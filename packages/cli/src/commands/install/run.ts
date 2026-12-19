@@ -126,17 +126,18 @@ function planFor(
 
 /** The answers given as flags; a flag not given keeps the saved answer. */
 export interface Given {
-  /** False with `--no-permissions`. */
+  /** False with `--no-permissions`, true with `--permissions`. */
   permissions?: boolean;
-  /** True with `--stop-hook` (Claude Code only). */
+  /** True with `--stop-hook`, false with `--no-stop-hook` (Claude Code only). */
   stopHook?: boolean;
-  model?: string;
+  /** The model with `--model`; null with `--no-model`, which drops the saved one. */
+  model?: string | null;
 }
 
 /** The flags over the saved answers, over the defaults (permissions granted, no Stop hook). */
 function answersFor(host: Host, saved: HostAnswers | undefined, given: Given): HostAnswers {
   const permissions = given.permissions ?? saved?.permissions ?? true;
-  const model = given.model ?? saved?.model;
+  const model = given.model === null ? undefined : (given.model ?? saved?.model);
   const withModel = model === undefined ? {} : { model };
   if (host === "opencode") return { permissions, ...withModel };
   const stopHook = given.stopHook ?? (saved && "stopHook" in saved ? saved.stopHook : false);

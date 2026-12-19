@@ -305,3 +305,30 @@ test("re-running install without a flag keeps the saved answer; a flag given ove
     assert.deepEqual(profile().hosts.claude, { ...first, model: "haiku" });
     assert.match(read(join(project, ".claude/agents/fv-director.md")), /^model: "haiku"$/m);
   }));
+
+test("--permissions, --no-stop-hook and --no-model put saved answers back to their defaults", () =>
+  withRig(async ({ ctx, project }) => {
+    const first = { permissions: false, stopHook: true, model: "opus" };
+    await install(ctx, { host: "claude", scope: "project", answers: first });
+    const reset = { permissions: true, stopHook: false, model: null };
+    await install(ctx, { host: "claude", scope: "project", answers: reset });
+    const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
+    assert.deepEqual(profile.hosts.claude, { permissions: true, stopHook: false });
+    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
+      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
+    });
+    assert.doesNotMatch(read(join(project, ".claude/agents/fv-director.md")), /^model:/m);
+  }));
+
+test("--no-model drops a saved OpenCode model and keeps the other answers", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, {
+      host: "opencode",
+      scope: "project",
+      answers: { permissions: false, model: "a/b" },
+    });
+    await install(ctx, { host: "opencode", scope: "project", answers: { model: null } });
+    const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
+    assert.deepEqual(profile.hosts.opencode, { permissions: false });
+    assert.doesNotMatch(read(join(project, ".opencode/agents/fv-director.md")), /^model:/m);
+  }));

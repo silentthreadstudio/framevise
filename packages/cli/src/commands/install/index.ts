@@ -6,7 +6,8 @@
  *
  * The answers: `--no-permissions` leaves the CLI allow rules out, `--stop-hook` opts in to the
  * Claude Code Stop hook (D6), `--model` sets the host's model (a Claude alias or `claude-…` id; an
- * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`.
+ * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`;
+ * `--permissions`, `--no-stop-hook` and `--no-model` put a saved answer back to its default.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -81,17 +82,32 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 const USAGE =
-  "--host claude|opencode [--scope project|user] [--check] [--no-permissions] [--stop-hook] [--model <model>] [--film <dir>] [--json]";
+  "--host claude|opencode [--scope project|user] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
+
+/** The answer a flag pair gives: true, false, or undefined when neither is set; both is a usage error. */
+function pair(values: Input["values"], yes: string, no: string): boolean | undefined {
+  if (values[yes] === true && values[no] === true) {
+    throw new UsageError(`--${yes} and --${no} contradict each other: pass one`);
+  }
+  if (values[yes] === true) return true;
+  return values[no] === true ? false : undefined;
+}
 
 /**
  * The answers given as flags, the model checked in the host's form before it is written. A flag not
  * given is left out, so the answer saved in `.fv/profile.json` stands.
  */
 function answers(host: Host | undefined, values: Input["values"]): Given {
+  const permissions = pair(values, "permissions", "no-permissions");
+  const stopHook = pair(values, "stop-hook", "no-stop-hook");
   const model = values.model as string | undefined;
-  const stopHook = values["stop-hook"] === true;
-  if (host === "opencode" && stopHook) {
-    throw new UsageError("--stop-hook is for --host claude: OpenCode has no blocking stop hook");
+  const noModel = values["no-model"] === true;
+  if (host === "opencode" && stopHook !== undefined) {
+    const flag = stopHook ? "--stop-hook" : "--no-stop-hook";
+    throw new UsageError(`${flag} is for --host claude: OpenCode has no blocking stop hook`);
+  }
+  if (model !== undefined && noModel) {
+    throw new UsageError("--model and --no-model contradict each other: pass one");
   }
   if (model !== undefined) {
     if (host === undefined) throw new UsageError("--model needs --host");
@@ -102,9 +118,9 @@ function answers(host: Host | undefined, values: Input["values"]): Given {
     }
   }
   return {
-    ...(values["no-permissions"] === true ? { permissions: false } : {}),
-    ...(stopHook ? { stopHook: true } : {}),
-    ...(model === undefined ? {} : { model }),
+    ...(permissions === undefined ? {} : { permissions }),
+    ...(stopHook === undefined ? {} : { stopHook }),
+    ...(noModel ? { model: null } : model === undefined ? {} : { model }),
   };
 }
 
@@ -114,9 +130,12 @@ const installCommand: Command = {
     host: { type: "string" },
     scope: { type: "string" },
     check: { type: "boolean" },
+    permissions: { type: "boolean" },
     "no-permissions": { type: "boolean" },
     "stop-hook": { type: "boolean" },
+    "no-stop-hook": { type: "boolean" },
     model: { type: "string" },
+    "no-model": { type: "boolean" },
   },
   run: ({ positionals, values }) =>
     refusing(async () => {

@@ -67,6 +67,10 @@ test("usage errors exit 2 and write nothing", () =>
       ["install", "--host", "claude", "--model", "anthropic/claude-sonnet-4-5"],
       ["install", "--host", "opencode", "--model", "sonnet"],
       ["install", "--host", "opencode", "--stop-hook"],
+      ["install", "--host", "opencode", "--no-stop-hook"],
+      ["install", "--host", "claude", "--permissions", "--no-permissions"],
+      ["install", "--host", "claude", "--stop-hook", "--no-stop-hook"],
+      ["install", "--host", "claude", "--model", "opus", "--no-model"],
       ["install", "--host", "claude", "extra"],
       ["update", "now"],
       ["uninstall", "--host", "nope"],
@@ -117,5 +121,26 @@ test("a flag left out on a second install keeps the saved answer", () =>
       {
         claude: { permissions: false, stopHook: true, model: "opus" },
       },
+    );
+  }));
+
+test("--permissions, --no-stop-hook and --no-model reset the saved answers", () =>
+  withRig(async (rig) => {
+    const first = [
+      "install",
+      "--host",
+      "claude",
+      "--model",
+      "opus",
+      "--stop-hook",
+      "--no-permissions",
+    ];
+    assert.equal((await framevise(rig, [...first, "--json"])).code, 0);
+    const reset = ["install", "--host", "claude", "--permissions", "--no-stop-hook", "--no-model"];
+    const run = await framevise(rig, [...reset, "--json"]);
+    assert.equal(run.code, 0, run.stdout);
+    assert.deepEqual(
+      (readJson(join(rig.project, ".fv/profile.json")) as { hosts: unknown }).hosts,
+      { claude: { permissions: true, stopHook: false } },
     );
   }));
