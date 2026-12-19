@@ -45,7 +45,11 @@ export type ReleaseAsset = z.infer<typeof ReleaseAsset>;
 
 /** A ComfyUI model file a workflow loads, from `workflows/comfy/<name>.meta.json`. Never shipped. */
 export const ComfyModel = z.strictObject({
-  name: z.string().min(1),
+  /** A bare file name, so joining it onto a models folder cannot leave that folder. */
+  name: z
+    .string()
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point; \p{Cc} would not port to Python's re through the JSON Schema
+    .regex(/^(?!\.{1,2}$)[^/\\\x00-\x1f\x7f]+$/, "must be a bare file name, not a path"),
   url: z.string().regex(/^https:\/\/\S+$/, "must be an https URL"),
   sha256: Sha256,
   licence: z.string().min(1),

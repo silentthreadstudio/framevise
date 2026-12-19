@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { z } from "zod";
-import { jsonSchemas, OpenCodeFloor, ReleaseManifest, validateRelease } from "../../src/index.ts";
+import {
+  ComfyModel,
+  jsonSchemas,
+  OpenCodeFloor,
+  ReleaseManifest,
+  validateRelease,
+} from "../../src/index.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const fixture = (name: string): unknown =>
@@ -46,6 +52,54 @@ describe("invalid release manifests", () => {
 
   test("rejects a skill listed twice", () => {
     assert.deepEqual(found("invalid/duplicate-skill"), [["duplicate-id", "/skills/2/id"]]);
+  });
+});
+
+describe("a ComfyUI model name", () => {
+  /** Zod and the emitted JSON Schema must give the same answer for every name. */
+  const modelSchema = ajv.compile(z.toJSONSchema(ComfyModel));
+  const accepts = (name: string) => {
+    const model = {
+      name,
+      url: "https://example.com/m.safetensors",
+      sha256: "0".repeat(64),
+      licence: "MIT",
+    };
+    const zod = ComfyModel.safeParse(model).success;
+    assert.equal(
+      modelSchema(model),
+      zod,
+      `JSON Schema and Zod disagree on ${JSON.stringify(name)}`,
+    );
+    return zod;
+  };
+
+  test("rejects a model named with a path", () => {
+    assert.deepEqual(found("invalid/comfy-name-path"), [
+      ["shape", "/requirements/workflows/still-frame/comfyModels/0/name"],
+    ]);
+  });
+
+  test("is a bare file name", () => {
+    for (const n of ["flux1-schnell.safetensors", "v1..2.ckpt", ".hidden.pt", "a b.pt"]) {
+      assert.equal(accepts(n), true, n);
+    }
+  });
+
+  test("refuses a slash, a backslash, '.' or '..' and control characters", () => {
+    for (const n of [
+      "",
+      ".",
+      "..",
+      "a/b.pt",
+      "/abs.pt",
+      "../x.pt",
+      "a\\b.pt",
+      "a\u0000b",
+      "a\nb",
+    ]) {
+      assert.equal(accepts(n), false, JSON.stringify(n));
+    }
   });
 });
 
