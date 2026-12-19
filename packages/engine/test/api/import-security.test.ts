@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { ImportResponse } from "@framevise/spec";
 import { API_MAX_BODY, serve } from "../../src/api/index.ts";
@@ -76,6 +76,16 @@ describe("POST /v0/import confines the lab and the target on real paths", () => 
     symlinkSync(h.lab, join(h.tmp, "plink"));
     const r = await h.engine()("import", { from: h.lab, to: join(h.tmp, "plink", "newfilm") });
     assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.deepEqual(listing(h.lab), before);
+  });
+
+  test("refuses a target inside the lab named in another letter case", async (t) => {
+    const upper = join(dirname(h.lab), "HASHMAP");
+    if (!existsSync(upper)) return t.skip("the temp folder is on a case-sensitive volume");
+    const before = listing(h.lab);
+    const r = await h.engine()("import", { from: h.lab, to: join(upper, "out") });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(String(r.body.message), /outside the lab/);
     assert.deepEqual(listing(h.lab), before);
   });
 

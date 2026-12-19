@@ -1,9 +1,12 @@
 /**
  * Confinement on real paths. A lexical check (`resolve`, `relative`) is fooled by a symlinked
  * folder or parent, so the importer compares real paths: the lab's, and the target's (or, for a
- * target not made yet, its nearest existing ancestor's). Every file read or copied out of the lab
- * must be a regular file, not a symlink, whose real path is still inside the lab (or the lab
- * repo, for the shared sounds), and is read from the descriptor that was checked (`openSource`).
+ * target not made yet, its nearest existing ancestor's). They come from `realpathSync.native`,
+ * which also gives each name its letter case on disk; Node's JS `realpathSync` keeps the case it
+ * was given, so `HASHMAP` and `hashmap` would compare as two folders on a case-insensitive
+ * volume. Every file read or copied out of the lab must be a regular file, not a symlink, whose
+ * real path is still inside the lab (or the lab repo, for the shared sounds), and is read from
+ * the descriptor that was checked (`openSource`).
  */
 import {
   closeSync,
@@ -48,7 +51,7 @@ export function realTarget(path: string): string {
   }
   if (there) {
     try {
-      return realpathSync(path);
+      return realpathSync.native(path);
     } catch {
       throw refuse(`${path} is a symlink that leads nowhere`);
     }
@@ -78,7 +81,7 @@ export interface Source {
 export function openSource(root: string, abs: string): Source | { why: string } {
   let folder: string;
   try {
-    folder = realpathSync(dirname(abs));
+    folder = realpathSync.native(dirname(abs));
   } catch {
     return { why: "does not exist" };
   }

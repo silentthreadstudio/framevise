@@ -155,4 +155,9 @@ describe("POST /v0/import keeps one writer per film id and per folder", () => {
     assert.ok(existsSync(join(h.target, "film.json")));
     assert.equal(existsSync(join(h.target, "inner")), false);
   });
+  test("refuses a running import's own folder named in another letter case", async (t) => {
+    // On a case-sensitive volume, Out and out are two folders.
+    if (!existsSync(h.tmp.toUpperCase())) return t.skip("the temp folder is case-sensitive");
+    nested(await overlap(join(h.tmp, "films", "Out"), join(h.tmp, "films", "out")));
+  });
 });

@@ -236,7 +236,7 @@ function checkFolders(from: string, to: string): Folders {
   }
   let lab: string;
   try {
-    lab = realpathSync(from);
+    lab = realpathSync.native(from);
   } catch {
     throw new RefusalError({ error: "not_found", message: `no lab folder at ${from}` });
   }

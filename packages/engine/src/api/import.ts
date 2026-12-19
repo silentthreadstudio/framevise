@@ -58,7 +58,7 @@ const running = { films: new Set<string>(), folders: new Set<string>() };
 /** The real path of a registered folder, or the folder as stored when it is gone. */
 function real(dir: string): string {
   try {
-    return realpathSync(dir);
+    return realpathSync.native(dir);
   } catch {
     return dir;
   }
