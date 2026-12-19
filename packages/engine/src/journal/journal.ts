@@ -11,10 +11,11 @@ import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
 import { migrate } from "./migrations.ts";
 
-/** A decision as the journal keeps it: the gate it decides, in the order decisions were made. */
+/** A decision as the journal keeps it: the gate it decides, and its `seq` in the log. */
 export interface DecisionEntry {
   gate_id: GateId;
   decision: Decision;
+  seq: number;
 }
 
 export interface Journal {
@@ -32,6 +33,11 @@ export interface Journal {
   jobs(film: string): Job[];
   /** Every decision, oldest first: a decision is history, never replaced. */
   decisions(film: string): DecisionEntry[];
+  /**
+   * Every stage row, oldest first, with its `seq`: the history behind `stages()`, so a reader can
+   * order a submission against the decisions around it.
+   */
+  submissions(film: string): { seq: number; stage: Stage }[];
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
@@ -111,7 +117,9 @@ function journalOn(db: Db, path: string): Journal {
            WHERE film = ? AND kind = ? GROUP BY key) AS rec ON log.seq = rec.last
      ORDER BY rec.first`,
   );
-  const history = db.prepare("SELECT key, body FROM log WHERE film = ? AND kind = ? ORDER BY seq");
+  const history = db.prepare(
+    "SELECT seq, key, body FROM log WHERE film = ? AND kind = ? ORDER BY seq",
+  );
 
   let closed = false;
   const live = () => {
@@ -143,6 +151,14 @@ function journalOn(db: Db, path: string): Journal {
       return history.all(film, "decision").map((row) => ({
         gate_id: String(row.key),
         decision: JSON.parse(String(row.body)) as Decision,
+        seq: Number(row.seq),
+      }));
+    },
+    submissions: (film) => {
+      live();
+      return history.all(film, "stage").map((row) => ({
+        seq: Number(row.seq),
+        stage: JSON.parse(String(row.body)) as Stage,
       }));
     },
     transaction: (fn) => {

@@ -137,12 +137,34 @@ for (const { name, openDb } of ADAPTERS) {
         const j = openJournal(path, openDb);
         const changes = decision("changes", "2026-12-19T10:00:00Z");
         const approve = decision("approve", "2026-12-19T11:00:00Z");
-        j.appendDecision("hashmap", "g1", changes);
-        j.appendDecision("hashmap", "g1", approve);
+        const first = j.appendDecision("hashmap", "g1", changes);
+        const second = j.appendDecision("hashmap", "g1", approve);
         assert.deepEqual(j.decisions("hashmap"), [
-          { gate_id: "g1", decision: changes },
-          { gate_id: "g1", decision: approve },
+          { gate_id: "g1", decision: changes, seq: first },
+          { gate_id: "g1", decision: approve, seq: second },
         ]);
+        j.close();
+      });
+    });
+
+    test("keeps every stage row as history with its seq, ordered against decisions", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        const submitted = j.appendStage("hashmap", stage("research", "research"));
+        const sentBack = j.appendDecision(
+          "hashmap",
+          "g1",
+          decision("changes", "2026-12-19T10:00:00Z"),
+        );
+        const resubmitted = j.appendStage("hashmap", stage("research", "research"));
+        j.appendStage("other", stage("research"));
+        assert.deepEqual(j.submissions("hashmap"), [
+          { seq: submitted, stage: stage("research", "research") },
+          { seq: resubmitted, stage: stage("research", "research") },
+        ]);
+        assert.ok(submitted < sentBack && sentBack < resubmitted);
+        assert.equal(j.decisions("hashmap")[0]?.seq, sentBack);
+        assert.equal(j.stages("hashmap").length, 1);
         j.close();
       });
     });
@@ -218,6 +240,7 @@ for (const { name, openDb } of ADAPTERS) {
         assert.throws(() => j.appendJob("hashmap", job("j1", "queued")), JournalClosedError);
         assert.throws(() => j.jobs("hashmap"), JournalClosedError);
         assert.throws(() => j.decisions("hashmap"), JournalClosedError);
+        assert.throws(() => j.submissions("hashmap"), JournalClosedError);
         assert.throws(() => j.transaction(() => 0), JournalClosedError);
       });
     });
