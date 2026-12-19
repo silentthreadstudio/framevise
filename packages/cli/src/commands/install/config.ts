@@ -83,15 +83,18 @@ export function addElement(config: ConfigDoc, pointer: string, value: JsonValue)
   return true;
 }
 
-/** Takes out the element with this hash (at `hint` when it is still there), then empty containers. */
+/**
+ * Takes out the element with this hash (at `hint` when it is still there), then empty containers;
+ * true when it was there to take out.
+ */
 export function removeElement(
   config: ConfigDoc,
   pointer: string,
   hash: string,
   hint: number,
-): void {
+): boolean {
   const at = indexOf(config, pointer, hash, hint);
-  if (at < 0) return;
+  if (at < 0) return false;
   arrayAt(config, pointer, false)?.splice(at, 1);
   config.dirty = true;
   const keys = segments(pointer);
@@ -107,6 +110,7 @@ export function removeElement(
     if (!empty) break;
     delete (parent as JsonObject)[key];
   }
+  return true;
 }
 
 /** Writes a changed file as 2-space JSON, or deletes it when nothing is left in it. */

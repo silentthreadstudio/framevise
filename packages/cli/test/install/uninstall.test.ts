@@ -1,6 +1,6 @@
 /** `framevise uninstall`: removes exactly what was recorded and leaves the project as it was. */
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { InstallRecord } from "@framevise/spec";
@@ -89,6 +89,34 @@ test("asks about an edited file and deletes it once the owner says yes", () =>
     await uninstall(ctx, "project");
     assert.match(asked.join("\n"), /fv-loop\.md was edited by hand/);
     assert.deepEqual(snapshot(rig.project), {});
+  }));
+
+test("uninstall reports no unmerge for a config file deleted by hand, and writes none", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: answers.claude });
+    rmSync(join(project, ".claude/settings.json"));
+    const result = await uninstall(ctx, "project");
+    assert.deepEqual(
+      result.changes.filter((c) => c.action === "unmerge"),
+      [],
+    );
+    assert.equal(existsSync(join(project, ".claude/settings.json")), false);
+    assert.deepEqual(snapshot(project), {});
+  }));
+
+test("uninstall reports only the unmerges of elements still in the config file", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: answers.claude });
+    const file = join(project, ".claude/settings.json");
+    const settings = readJson(file) as { permissions: { allow: string[] } };
+    settings.permissions.allow = ["Bash(fv:*)"];
+    writeFileSync(file, JSON.stringify(settings));
+    const result = await uninstall(ctx, "project");
+    assert.deepEqual(
+      result.changes.filter((c) => c.action === "unmerge").map((c) => c.pointer),
+      ["/hooks/Stop", "/permissions/allow"],
+      "one allow rule left of two, and the Stop hook",
+    );
   }));
 
 test("--host uninstalls one host and keeps the other", () =>

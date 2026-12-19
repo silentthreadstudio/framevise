@@ -273,8 +273,9 @@ export async function apply(
       case "unmerge": {
         const doc = docs.get(a.recorded.file) as ConfigDoc;
         const array = arrayOf(a.recorded.pointer);
-        removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer));
-        change(a.recorded.file, "unmerge", array);
+        if (removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer))) {
+          change(a.recorded.file, "unmerge", array);
+        }
         break;
       }
     }
