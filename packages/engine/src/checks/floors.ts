@@ -20,7 +20,11 @@ export interface TextLine {
   h: number;
   /** How many marks the line holds. */
   glyphs: number;
-  /** The line's glyph height: the 80th percentile of its marks' ink heights (about cap height). */
+  /**
+   * The line's glyph height: the tallest mark standing on its baseline, so about its cap height
+   * (descenders, brackets and quotes leave the baseline and are not counted). A line with no
+   * capital or ascender measures its x-height.
+   */
   glyphPx: number;
 }
 
@@ -80,7 +84,6 @@ export function textLines(rgb: Uint8Array, w: number, h: number): TextLine[] {
   const lines: TextLine[] = [];
   for (const group of groups.values()) {
     if (group.length < MIN_GLYPHS) continue;
-    const heights = group.map(height).sort((p, q) => p - q);
     const x = Math.min(...group.map((m) => m.x0));
     const y = Math.min(...group.map((m) => m.y0));
     lines.push({
@@ -89,10 +92,24 @@ export function textLines(rgb: Uint8Array, w: number, h: number): TextLine[] {
       w: Math.max(...group.map((m) => m.x1)) - x + 1,
       h: Math.max(...group.map((m) => m.y1)) - y + 1,
       glyphs: group.length,
-      glyphPx: heights[Math.floor(0.8 * (heights.length - 1))] as number,
+      glyphPx: onBaseline(group),
     });
   }
   return lines.sort((p, q) => p.y - q.y || p.x - q.x);
+}
+
+/** The tallest mark whose foot sits on the baseline most marks share. */
+function onBaseline(group: readonly Mark[]): number {
+  const heights = group.map((m) => m.y1 - m.y0 + 1).sort((p, q) => p - q);
+  const tolerance = Math.max(2, 0.1 * (heights[heights.length >> 1] ?? 0));
+  const near = (a: Mark, b: Mark) => Math.abs(a.y1 - b.y1) <= tolerance;
+  let base = group[0] as Mark;
+  let most = 0;
+  for (const m of group) {
+    const count = group.filter((o) => near(m, o)).length;
+    if (count > most || (count === most && m.y1 > base.y1)) [base, most] = [m, count];
+  }
+  return Math.max(...group.filter((m) => near(m, base)).map((m) => m.y1 - m.y0 + 1));
 }
 
 /** 1 where a pixel's luma is far from the frame's most common luma (the background). */

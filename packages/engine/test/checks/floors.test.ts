@@ -62,6 +62,18 @@ describe("textLines", () => {
     assert.deepEqual([lines[0]?.x, lines[0]?.y, lines[0]?.h], [20, 30, 24]);
   });
 
+  test("measures the tallest glyph on the baseline, not a descender or a bracket", () => {
+    const c = canvas();
+    const end = c.word(20, 40, 30, 4);
+    c.rect(end, 40, 4, 40); // a descender: from the cap line to 10 px under the baseline
+    c.rect(end + 12, 52, 4, 18); // a lowercase stroke on the baseline, shorter than the caps
+    const lines = textLines(c.rgb, W, H);
+    assert.deepEqual(
+      lines.map((l) => [l.glyphs, l.glyphPx]),
+      [[6, 30]],
+    );
+  });
+
   test("keeps two words with a space between them on one line", () => {
     const c = canvas();
     const end = c.word(20, 30, 24, 3);
