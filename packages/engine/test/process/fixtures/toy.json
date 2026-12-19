@@ -1,0 +1,23 @@
+{
+  "mode": "film",
+  "stages": [
+    {
+      "id": "research",
+      "agent": "researcher",
+      "skill": "research",
+      "refs": [],
+      "expects": ["research/subject.md"],
+      "allowedJobs": ["fetch"],
+      "gate": "research"
+    },
+    {
+      "id": "concept",
+      "agent": "director",
+      "skill": "concept",
+      "refs": [],
+      "expects": ["concepts.md"],
+      "allowedJobs": [],
+      "gate": "concept"
+    }
+  ]
+}
