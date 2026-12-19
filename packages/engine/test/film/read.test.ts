@@ -1,0 +1,122 @@
+/**
+ * The film file reader (T3 verify N6): a path stays inside its film folder and is read as written.
+ * Each case gets a fresh temp folder; nothing outside it is read or written.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { readFilm, readFilmFile } from "../../src/film/index.ts";
+import { RefusalError } from "../../src/process/index.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
+
+let root: string;
+let dir: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "fv-film-"));
+  dir = join(root, "film");
+  mkdirSync(dir);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const put = (path: string, text: string) => {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, text);
+};
+const read = (path: string) => readFilmFile(dir, path).toString("utf8");
+const refusal = (error: string, message: RegExp) => (e: unknown) =>
+  e instanceof RefusalError && e.body.error === error && message.test(e.message);
+
+describe("readFilmFile", () => {
+  test("reads a file inside the film folder", () => {
+    put(join(dir, "beats", "b1", "beat.json"), "{}");
+    assert.equal(read("beats/b1/beat.json"), "{}");
+  });
+
+  test("refuses a path holding a NUL byte", () => {
+    put(join(dir, "film.json"), "{}");
+    assert.throws(() => read("film.json\0.txt"), refusal("validation", /NUL byte/));
+  });
+
+  test("refuses a symlink that resolves outside the film folder", () => {
+    put(join(root, "secret.json"), "secret");
+    symlinkSync(join(root, "secret.json"), join(dir, "film.json"));
+    assert.throws(() => read("film.json"), refusal("validation", /outside the film folder/));
+  });
+
+  test("follows a symlink that stays inside the film folder", () => {
+    put(join(dir, "timeline", "words.json"), "[]");
+    symlinkSync("timeline/words.json", join(dir, "words.json"));
+    assert.equal(read("words.json"), "[]");
+  });
+
+  test("reads ~ as a folder name, never the home folder", () => {
+    put(join(dir, "~", "notes.md"), "inside");
+    assert.equal(read("~/notes.md"), "inside");
+  });
+
+  test("keeps a leading space as part of the name", () => {
+    put(join(dir, "film.json"), "plain");
+    put(join(dir, " film.json"), "spaced");
+    assert.equal(read(" film.json"), "spaced");
+  });
+
+  test("reads percent-encoding literally, never decoding %2e%2e into ..", () => {
+    put(join(root, "film.json"), "outside");
+    assert.throws(() => read("%2e%2e/film.json"), refusal("not_found", /%2e%2e/));
+    put(join(dir, "%2e%2e", "film.json"), "literal");
+    assert.equal(read("%2e%2e/film.json"), "literal");
+  });
+
+  test("refuses a .. segment and an absolute path before touching the disk", () => {
+    put(join(root, "film.json"), "outside");
+    assert.throws(() => read("../film.json"), refusal("validation", /'\.\.' segment/));
+    assert.throws(() => read(join(root, "film.json")), refusal("validation", /not absolute/));
+  });
+});
+
+describe("readFilm", () => {
+  const write = (path: string, value: unknown) => put(join(dir, path), JSON.stringify(value));
+  const words = [{ id: "w0", text: "queue", start: 0, end: 0.4 }];
+
+  test("returns the validated film, its beats and its words", () => {
+    write("film.json", film([beatRef("b1-open", 2, { slice: [0, 1], at: 0 })]));
+    write("beats/b1-open/beat.json", {
+      ...beat("b1-open", { triggers: { queue: { mark: "voice:w0.start", offset: 0.02 } } }),
+      roots: { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" },
+    });
+    write("timeline/words.json", words);
+    const f = readFilm(dir);
+    assert.deepEqual(f.film.runners, { hyperframes: "0.10.52" });
+    assert.deepEqual(Object.keys(f.beats), ["b1-open"]);
+    assert.equal(f.words[0]?.text, "queue");
+  });
+
+  test("refuses a film whose beat names a mark the driver does not emit, listing it", () => {
+    write("film.json", film([beatRef("b1-open", 2)], { formats: ["16x9"] }));
+    write(
+      "beats/b1-open/beat.json",
+      beat("b1-open", { triggers: { x: { mark: "voice:w9.end" } } }),
+    );
+    write("timeline/words.json", words);
+    assert.throws(
+      () => readFilm(dir),
+      (e: unknown) =>
+        e instanceof RefusalError &&
+        e.body.error === "validation" &&
+        /voice:w9\.end/.test(e.body.misses?.[0]?.message ?? ""),
+    );
+  });
+
+  test("reports a declared beat with no beat.json as missing", () => {
+    write("film.json", film([beatRef("b1-open", 2)], { formats: ["16x9"] }));
+    write("timeline/words.json", words);
+    assert.throws(
+      () => readFilm(dir),
+      (e: unknown) =>
+        e instanceof RefusalError && /missing-beat/.test(e.body.misses?.[0]?.message ?? ""),
+    );
+  });
+});
