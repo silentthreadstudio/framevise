@@ -200,3 +200,36 @@ test("S1, S2: removeAt refuses a file outside its root, even when the root is a 
     assert.throws(() => removeAt(join(rig.project, "a/b"), join(rig.root, "pro")), /is outside/);
     assert.ok(existsSync(join(rig.project, "a/b")));
   }));
+
+test("removeAt works through a root that is itself a link, and leaves the link", () =>
+  withRig((rig) => {
+    const away = outside(rig);
+    mkdirSync(join(away, "agents"));
+    writeFileSync(join(away, "agents/fv-director.md"), "ours\n");
+    writeFileSync(join(away, "CLAUDE.md"), "mine\n");
+    symlinkSync(away, join(rig.home, ".claude"));
+    const root = join(rig.home, ".claude");
+    removeAt(join(root, "agents/fv-director.md"), root, rig.home);
+    assert.deepEqual(snapshot(away), { "CLAUDE.md": "mine\n" });
+    assert.ok(existsSync(root));
+  }));
+
+test("removeAt prunes above its root only up to stop, and never through a link", () =>
+  withRig((rig) => {
+    const away = outside(rig);
+    mkdirSync(join(away, "opencode/agents"), { recursive: true });
+    writeFileSync(join(away, "opencode/agents/fv-director.md"), "ours\n");
+    symlinkSync(away, join(rig.home, "linked"));
+    const root = join(rig.home, "linked/opencode");
+    removeAt(join(root, "agents/fv-director.md"), root, rig.home);
+    assert.deepEqual(snapshot(away), { "opencode/": "" }, "the folder behind the link stays");
+    mkdirSync(join(rig.home, ".config/opencode/agents"), { recursive: true });
+    writeFileSync(join(rig.home, ".config/opencode/agents/fv-director.md"), "ours\n");
+    removeAt(
+      join(rig.home, ".config/opencode/agents/fv-director.md"),
+      join(rig.home, ".config/opencode"),
+      rig.home,
+    );
+    assert.equal(existsSync(join(rig.home, ".config")), false);
+    assert.ok(existsSync(rig.home));
+  }));

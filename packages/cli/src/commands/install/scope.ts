@@ -20,7 +20,10 @@ export interface Layout {
   fv: string;
   /** The folder a host's recorded paths are relative to. */
   root(host: Host): string;
-  /** Where pruning the folders a host's files leave empty stops (that folder itself stays). */
+  /**
+   * Where pruning the folders a host's files leave empty stops (that folder itself stays): the
+   * root, or above it the parent of the outermost folder the install recorded creating.
+   */
   stop(host: Host): string;
 }
 
@@ -45,7 +48,7 @@ export function layout(
     base: home,
     fv: join(home, ".fv"),
     root: (host) => roots[host],
-    stop: (host) => dirname(roots[host]),
+    stop: (host) => roots[host],
   };
 }
 
@@ -58,7 +61,7 @@ export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
   const root = (host: Host) => record.hosts[host]?.root ?? lay.root(host);
   const stop = (host: Host) => {
     const created = record.hosts[host]?.created;
-    return created === undefined ? dirname(root(host)) : dirname(created);
+    return created === undefined ? root(host) : dirname(created);
   };
   return { ...lay, root, stop };
 }

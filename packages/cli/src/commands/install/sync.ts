@@ -5,7 +5,7 @@
  * `drift` is the read-only twin behind `install --check`.
  */
 import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
 import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
 import { pathKey } from "@framevise/spec";
@@ -75,20 +75,32 @@ function writeAt(file: string, text: string): boolean {
 }
 
 /**
- * Deletes a file, then each folder it leaves empty, up to (not including) `stop`. Nothing between
- * `stop` and the file may be a link, and each folder is checked inside `stop` by its real path, so
- * the climb never leaves the install.
+ * Deletes a file below `root`, then each folder it leaves empty. Nothing between `root` and the
+ * file may be a link, and each of those folders is checked inside `root` by its real path. Above
+ * `root`, pruning goes on only up to (not including) `stop`: the root itself, then the folders the
+ * install recorded creating, each only while its real path is its spelling below `stop` (no link
+ * on the way). `root` itself may be a link (an owner's dotfiles); it is then left alone.
  */
-export function removeAt(file: string, stop: string): void {
-  guardFile(stop, file);
+export function removeAt(file: string, root: string, stop: string = root): void {
+  guardFile(root, file);
   rmSync(file, { force: true });
-  const realStop = real(stop);
-  for (let dir = dirname(file); below(stop, dir); dir = dirname(dir)) {
+  const realRoot = real(root);
+  let dir = dirname(file);
+  for (; below(root, dir); dir = dirname(dir)) {
     try {
-      if (!below(realStop, realpathSync(dir))) break;
+      if (!below(realRoot, realpathSync(dir))) return;
       rmdirSync(dir);
     } catch {
-      break;
+      return;
+    }
+  }
+  const realStop = real(stop);
+  for (; below(stop, dir); dir = dirname(dir)) {
+    try {
+      if (realpathSync(dir) !== join(realStop, relative(stop, dir))) return;
+      rmdirSync(dir);
+    } catch {
+      return;
     }
   }
 }
@@ -222,14 +234,14 @@ export async function apply(
         break;
       }
       case "delete":
-        removeAt(join(root, a.recorded.path), stop);
+        removeAt(join(root, a.recorded.path), root, stop);
         change(a.recorded.path, "delete");
         clearPending(a.recorded.path);
         break;
       case "orphan-edited": {
         const question = `${a.recorded.path} was edited by hand. Delete it anyway? [y/N] `;
         if (options.uninstalling && options.ask && (await options.ask(question))) {
-          removeAt(join(root, a.recorded.path), stop);
+          removeAt(join(root, a.recorded.path), root, stop);
           change(a.recorded.path, "delete");
         } else {
           out.kept.push({
@@ -267,7 +279,7 @@ export async function apply(
   }
 
   for (const doc of docs.values()) {
-    if (saveConfig(doc) === "deleted") removeAt(doc.file, stop);
+    if (saveConfig(doc) === "deleted") removeAt(doc.file, root, stop);
   }
   // Indexes are read last, once every element went in or out.
   const merged: MergedEntry[] = merges.map(({ file, array, hash }) => {
