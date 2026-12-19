@@ -219,14 +219,14 @@ describe("hyperframes runner", () => {
     }
   });
 
-  test("refuses input with no pinned version or a chunk over 120 frames", async () => {
+  test("refuses input with no pinned version, an unknown key or a chunk over 120 frames", async () => {
     const s = setup(fakeCli);
     try {
       assert.throws(() => s.render({ runners: undefined }), /runners\.hyperframes/);
       assert.throws(() => s.render({ runners: { hyperframes: "latest" } }), /runners\.hyperframes/);
-      // A version beside the film's pins is not read: the pin is the film's own field.
-      const loose = { runners: undefined, version: "0.10.50" };
-      assert.throws(() => s.render(loose), /runners\.hyperframes/);
+      // A caller still sending the old version beside the pin is told the key is not read.
+      const stale = { chunkFrames: 4, version: "9.9.9" };
+      assert.throws(() => s.render(stale), /unknown key version/);
       assert.deepEqual(s.journal.jobs(FILM), []);
       const { job } = await s.render({ chunkFrames: 121 }).done;
       assert.equal(job.status, "failed");

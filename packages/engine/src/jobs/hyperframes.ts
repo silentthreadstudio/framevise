@@ -178,8 +178,25 @@ function failure(chunk: Chunk, exit: Exit, stdout: string[]): string {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
+/** Every key the input may hold, checked complete against `HyperframesInput`. */
+const INPUT_KEYS: Record<keyof HyperframesInput, true> = {
+  project: true,
+  composition: true,
+  runners: true,
+  fps: true,
+  from: true,
+  to: true,
+  frames: true,
+  chunkFrames: true,
+};
+
 function parseInput(input: unknown): HyperframesInput {
   const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  // A key this runner does not read is a caller out of step with it, such as the old `version`.
+  const unknown = Object.keys(i).filter((key) => !Object.hasOwn(INPUT_KEYS, key));
+  if (unknown.length > 0) {
+    throw new Error(`hyperframes input: unknown key ${unknown.join(", ")}`);
+  }
   const text = (key: string) => typeof i[key] === "string" && i[key] !== "";
   // A path that reaches the CLI's argv: no NUL or other control character, and no leading `-`
   // that the CLI would read as a flag (`--include-outside-files`).
