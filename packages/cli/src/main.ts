@@ -97,22 +97,43 @@ function commandNames(): string[] {
 }
 
 /**
- * Links `fv` to `framevise` in `binDir` unless an `fv` is already on the PATH, and returns the name
- * to use. A link this function made before is kept and answers `fv`; any other `fv`, on the PATH or
- * in `binDir`, is left alone and the answer is `framevise`.
+ * Links `fv` to `framevise` in `binDir` unless another `fv` is on the PATH, and returns the name
+ * to use. The PATH is always scanned, skipping only a link this function made before: any other
+ * `fv`, on the PATH or in `binDir`, is left alone and the answer is `framevise`, even when our
+ * link exists. A missing `binDir`, or an `fv` created there meanwhile, also answers `framevise`.
  */
 export function linkAlias(
   binDir: string,
   path: string = process.env.PATH ?? "",
 ): "fv" | "framevise" {
   const alias = join(binDir, "fv");
-  if (isOurLink(alias, join(binDir, "framevise"))) return "fv";
-  const taken = path
-    .split(delimiter)
-    .some((dir) => dir !== "" && isExecutable(join(resolve(dir), "fv")));
-  if (taken || exists(alias)) return "framevise";
-  symlinkSync("framevise", alias);
+  const ours = isOurLink(alias, join(binDir, "framevise"));
+  const taken = path.split(delimiter).some((dir) => {
+    if (dir === "" || (ours && sameDir(dir, binDir))) return false;
+    return isExecutable(join(resolve(dir), "fv"));
+  });
+  if (taken) return "framevise";
+  if (ours) return "fv";
+  if (exists(alias)) return "framevise";
+  try {
+    symlinkSync("framevise", alias);
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code === "EEXIST" || code === "ENOENT") return "framevise";
+    throw e;
+  }
   return "fv";
+}
+
+function sameDir(a: string, b: string): boolean {
+  const real = (dir: string) => {
+    try {
+      return realpathSync(dir);
+    } catch {
+      return resolve(dir);
+    }
+  };
+  return real(a) === real(b);
 }
 
 function isOurLink(alias: string, target: string): boolean {

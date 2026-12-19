@@ -66,3 +66,24 @@ test("an fv already in the bin folder that is not the link is left alone", () =>
     writeFileSync(join(bin, "fv"), "someone else's");
     assert.equal(linkAlias(bin, other), "framevise");
   }));
+
+test("answers framevise when a foreign fv appears earlier on the PATH after linking", () =>
+  withBin((bin, other) => {
+    assert.equal(linkAlias(bin, bin), "fv");
+    script(join(other, "fv"));
+    assert.equal(linkAlias(bin, [other, bin].join(delimiter)), "framevise");
+  }));
+
+test("answers framevise when a foreign fv appears later on the PATH after linking", () =>
+  withBin((bin, other) => {
+    assert.equal(linkAlias(bin, bin), "fv");
+    script(join(other, "fv"));
+    assert.equal(linkAlias(bin, [bin, other].join(delimiter)), "framevise");
+  }));
+
+test("answers framevise when the bin folder is missing", () =>
+  withBin((bin, other) => {
+    const gone = join(bin, "missing");
+    assert.equal(linkAlias(gone, other), "framevise");
+    assert.equal(existsSync(gone), false);
+  }));
