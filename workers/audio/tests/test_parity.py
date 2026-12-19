@@ -103,6 +103,7 @@ CASES = {
     "attack at 2000 ms": (voice_bus(attackMs=2000), True),
     "attack over 2000 ms": (voice_bus(attackMs=2000.5), False),
     "release at 0.01 ms": (voice_bus(releaseMs=0.01), True),
+    "release under 0.01 ms": (voice_bus(releaseMs=0.009), False),
     "release of 0 ms": (voice_bus(releaseMs=0), False),
     "release at 9000 ms": (voice_bus(releaseMs=9000), True),
     "release over 9000 ms": (voice_bus(releaseMs=9000.5), False),
