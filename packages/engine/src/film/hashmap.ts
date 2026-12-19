@@ -18,7 +18,7 @@
  */
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -49,7 +49,7 @@ import { parseWords, placeVoice, type Word } from "../cues/index.ts";
 import { appendAssets, assetIdOf, kindOf, labAsset, labFiles } from "../manifest/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
-import { inside, realTarget, refusedSource } from "./confine.ts";
+import { inside, openSource, realTarget, type Source } from "./confine.ts";
 import {
   beatCues,
   beatEffects,
@@ -324,24 +324,37 @@ class Importer {
     };
   }
 
-  /**
-   * Copies a file out of the lab (or the lab repo, `root`) to a film path; returns its sha256.
-   * Refuses a symlink or a file whose real path leaves `root`.
-   */
+  /** Opens a file in the lab (or the lab repo, `root`) to copy; refuses one `openSource` refuses. */
+  open(abs: string, root = this.lab): Source {
+    const src = openSource(root, abs);
+    if ("why" in src) throw refuse(`${posix(relative(root, abs))} ${src.why}`);
+    return src;
+  }
+
+  /** Copies an opened lab file to a film path from its descriptor, then closes it; returns its sha256. */
+  copyFrom(src: Source, path: string): string {
+    try {
+      const bytes = readFileSync(src.fd);
+      const to = join(this.dir, path);
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, bytes);
+      return sha256(bytes);
+    } finally {
+      closeSync(src.fd);
+    }
+  }
+
+  /** Copies a file out of the lab (or the lab repo, `root`) to a film path; returns its sha256. */
   copy(abs: string, path: string, root = this.lab): string {
-    const why = refusedSource(root, abs);
-    if (why) throw refuse(`${posix(relative(root, abs))} ${why}`);
-    const to = join(this.dir, path);
-    mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(abs, to);
-    return sha256(readFileSync(to));
+    return this.copyFrom(this.open(abs, root), path);
   }
 
   /** Copies a stage document when the lab has it as a plain file; otherwise warns and skips it. */
   copyIfThere(from: string, to: string): void {
-    const why = refusedSource(this.lab, join(this.lab, from));
-    if (why === undefined) this.copy(join(this.lab, from), to);
-    else this.warn("missing-document", `the lab's ${from} ${why}; ${to} was not written`);
+    const src = openSource(this.lab, join(this.lab, from));
+    if ("why" in src)
+      this.warn("missing-document", `the lab's ${from} ${src.why}; ${to} was not written`);
+    else this.copyFrom(src, to);
   }
 
   /** Copies a lab folder's files (recursively unless `deep` is false) that `keep` accepts. */
@@ -373,7 +386,7 @@ class Importer {
       } else if (keep(name, false, depth)) {
         this.copy(abs, path);
         if (/\.(?:m?js|html)$/.test(name)) {
-          this.warnings.push(...textSelectors(path, readFileSync(abs, "utf8")));
+          this.warnings.push(...textSelectors(path, readFileSync(join(this.dir, path), "utf8")));
         }
       }
     }
@@ -398,12 +411,13 @@ class Importer {
     const words = parseWords(raw);
     this.copy(join(this.lab, "narration", "E-words.json"), "timeline/words.json");
     const take = "timeline/take.mp3";
-    const abs = join(this.lab, "narration", "E-local.mp3");
+    const src = this.open(join(this.lab, "narration", "E-local.mp3"));
+    const made = src.stat.mtime.toISOString();
     const model = this.labLog("narration/E-variants/E-qwen3.metrics.json")?.model;
     this.assets.push({
       id: assetIdOf(take),
       kind: "audio",
-      files: [{ path: take, sha256: this.copy(abs, take) }],
+      files: [{ path: take, sha256: this.copyFrom(src, take) }],
       tool: "tts",
       ...(typeof model === "string" ? { model } : {}),
       backend: "local",
@@ -414,7 +428,7 @@ class Importer {
           "the lab's final take, narration/E-local.mp3 (build-spec.md), copied by framevise " +
           "import; the lab recorded no licence for it.",
       },
-      made: { at: statSync(abs).mtime.toISOString() },
+      made: { at: made },
     });
     return words;
   }
@@ -457,12 +471,15 @@ class Importer {
         throw refuse(`the lab's manifest.jsonl line ${i + 1} is not JSON`);
       }
       const files = labFiles(raw).map((abs) => {
-        const why = isAbsolute(abs) ? refusedSource(this.lab, abs) : "is not an absolute path";
-        if (why) throw refuse(`the lab's manifest.jsonl line ${i + 1} names ${abs}, which ${why}`);
-        const real = realpathSync(abs);
-        const rel = posix(relative(this.lab, real));
+        const src = isAbsolute(abs)
+          ? openSource(this.lab, abs)
+          : { why: "is not an absolute path" };
+        if ("why" in src) {
+          throw refuse(`the lab's manifest.jsonl line ${i + 1} names ${abs}, which ${src.why}`);
+        }
+        const rel = posix(relative(this.lab, src.real));
         const path = rel.startsWith("music/") ? `sound/${rel}` : rel;
-        return { path, sha256: this.copy(real, path) };
+        return { path, sha256: this.copyFrom(src, path) };
       });
       if (files.length === 0) throw refuse(`the lab's manifest.jsonl line ${i + 1} names no file`);
       const asset = labAsset({ raw, line: i + 1, id: assetIdOf(files[0]?.path ?? ""), files });
@@ -492,23 +509,26 @@ class Importer {
   fileAsset(abs: string): Asset | undefined {
     const root = dirname(dirname(this.lab));
     const from = posix(relative(root, abs));
-    const why = refusedSource(root, abs);
-    if (why) {
-      this.warn("missing-sound", `an effect's sound ${from} ${why}; the effect was left out`);
+    const src = openSource(root, abs);
+    if ("why" in src) {
+      this.warn("missing-sound", `an effect's sound ${from} ${src.why}; the effect was left out`);
       return undefined;
     }
-    const rel = posix(relative(this.lab, abs));
+    const rel = posix(relative(this.lab, src.real));
     let path: string;
-    if (inside(this.lab, abs) && rel.startsWith("beats/") && existsSync(join(this.dir, rel))) {
+    let hash: string;
+    if (inside(this.lab, src.real) && rel.startsWith("beats/") && existsSync(join(this.dir, rel))) {
+      closeSync(src.fd);
       path = rel;
+      hash = sha256(readFileSync(join(this.dir, path)));
     } else {
       path = this.freePath("sound/sfx", basename(abs));
-      this.copy(abs, path, root);
+      hash = this.copyFrom(src, path);
     }
     return {
       id: this.freeId(assetIdOf(path)),
       kind: kindOf(path),
-      files: [{ path, sha256: sha256(readFileSync(join(this.dir, path))) }],
+      files: [{ path, sha256: hash }],
       tool: "framevise import",
       backend: "import",
       cost: { credits: 0 },
@@ -516,7 +536,7 @@ class Importer {
       source: {
         note: `copied from the lab's ${from} by framevise import; no licence or cost on record.`,
       },
-      made: { at: statSync(abs).mtime.toISOString() },
+      made: { at: src.stat.mtime.toISOString() },
     };
   }
 
@@ -695,9 +715,9 @@ class Importer {
       }
       const work: ImportedWork = { stage: id, ...(id === "script" ? { note: VOICE_NOTE } : {}) };
       const approval = APPROVALS.find((a) => a.stage === id);
-      const why = approval && refusedSource(this.lab, join(this.lab, approval.artifact));
-      if (approval && why === undefined) {
-        const mtime = statSync(join(this.lab, approval.artifact)).mtime.toISOString();
+      const judged = approval && this.labMtime(approval.artifact);
+      if (approval && judged && "mtime" in judged) {
+        const { mtime } = judged;
         const at = mtime < last ? last : mtime;
         const dated =
           at === mtime
@@ -711,15 +731,23 @@ class Importer {
           source: "imported",
         };
         last = at;
-      } else if (approval) {
+      } else if (approval && judged && "why" in judged) {
         this.warn(
           "approval-undated",
-          `${approval.artifact} ${why}, so the ${id} approval was not imported`,
+          `${approval.artifact} ${judged.why}, so the ${id} approval was not imported`,
         );
       }
       out.push(work);
     }
     return out;
+  }
+
+  /** The mtime of a lab file, from the descriptor `openSource` checked, or why it may not be read. */
+  labMtime(rel: string): { mtime: string } | { why: string } {
+    const src = openSource(this.lab, join(this.lab, rel));
+    if ("why" in src) return src;
+    closeSync(src.fd);
+    return { mtime: src.stat.mtime.toISOString() };
   }
 
   warn(code: string, message: string, file?: string): void {

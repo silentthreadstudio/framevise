@@ -3,9 +3,19 @@
  * folder or parent, so the importer compares real paths: the lab's, and the target's (or, for a
  * target not made yet, its nearest existing ancestor's). Every file read or copied out of the lab
  * must be a regular file, not a symlink, whose real path is still inside the lab (or the lab
- * repo, for the shared sounds).
+ * repo, for the shared sounds), and is read from the descriptor that was checked (`openSource`).
  */
-import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { RefusalError } from "../process/index.ts";
 
@@ -50,19 +60,42 @@ export function realTarget(path: string): string {
   return join(real, basename(path));
 }
 
+/** A file opened to be read out of the lab: its descriptor, what it fstats as, and its real path. */
+export interface Source {
+  fd: number;
+  stat: Stats;
+  /** Where it was opened: its folder's real path and its own name. */
+  real: string;
+}
+
 /**
- * Why `abs` may not be read out of `root` (a real path), or undefined when it may: it must exist
- * as a regular file, not be a symlink, and resolve inside `root`.
+ * Opens `abs` to be read out of `root` (a real path), or says why it may not be read. Its folder's
+ * real path must lie inside `root`; the file itself is opened with O_NOFOLLOW, so a symlink at its
+ * name fails to open instead of being followed; and the descriptor must fstat as a regular file
+ * (O_NONBLOCK keeps a FIFO from hanging the open). The caller reads from this descriptor and
+ * closes it, so the file checked is the file read, however the lab changes meanwhile.
  */
-export function refusedSource(root: string, abs: string): string | undefined {
-  let stat: ReturnType<typeof lstatSync>;
+export function openSource(root: string, abs: string): Source | { why: string } {
+  let folder: string;
   try {
-    stat = lstatSync(abs);
+    folder = realpathSync(dirname(abs));
   } catch {
-    return "does not exist";
+    return { why: "does not exist" };
   }
-  if (stat.isSymbolicLink()) return "is a symlink, and the import copies no symlink";
-  if (!stat.isFile()) return "is not a file";
-  if (!inside(root, realpathSync(abs))) return `resolves outside ${root}`;
-  return undefined;
+  const real = join(folder, basename(abs));
+  if (!inside(root, real)) return { why: `resolves outside ${root}` };
+  let fd: number;
+  try {
+    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    if (codeOf(e) === "ELOOP") return { why: "is a symlink, and the import copies no symlink" };
+    if (absent(e)) return { why: "does not exist" };
+    return { why: `cannot be read (${String(codeOf(e))})` };
+  }
+  const stat = fstatSync(fd);
+  if (!stat.isFile()) {
+    closeSync(fd);
+    return { why: "is not a file" };
+  }
+  return { fd, stat, real };
 }

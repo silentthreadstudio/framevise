@@ -3,14 +3,15 @@
  * (`film/edl.md`: beat table, voice slices, triggers, the mix), each beat's cues (`beat.json`, or
  * `shot.json` where the later beats have no beat.json) and its effects (`sfx.json`, in the three
  * builders' shapes). Read-only: nothing here writes, and every file read is a regular file whose
- * real path is inside the lab (`readLab`); a symlink is refused, never followed.
+ * real path is inside the lab, read from the descriptor that was checked (`readLab`); a symlink
+ * is refused, never followed.
  */
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { CueTime, SfxEvent } from "@framevise/spec";
 import type { SynthRecipe } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
-import { refusedSource } from "./confine.ts";
+import { openSource } from "./confine.ts";
 
 /** Whether the lab has an entry at `rel`, a symlink included (which `readLab` then refuses). */
 export function labHas(lab: string, rel: string): boolean {
@@ -24,9 +25,15 @@ export function labHas(lab: string, rel: string): boolean {
 
 /** The text of the lab file at `rel`; refuses a symlink or a file resolving outside the lab. */
 export function readLab(lab: string, rel: string): string {
-  const why = refusedSource(lab, join(lab, rel));
-  if (why) throw new RefusalError({ error: "validation", message: `the lab's ${rel} ${why}` });
-  return readFileSync(join(lab, rel), "utf8");
+  const src = openSource(lab, join(lab, rel));
+  if ("why" in src) {
+    throw new RefusalError({ error: "validation", message: `the lab's ${rel} ${src.why}` });
+  }
+  try {
+    return readFileSync(src.fd, "utf8");
+  } finally {
+    closeSync(src.fd);
+  }
 }
 
 export interface LabBeat {
