@@ -43,7 +43,12 @@ export function importFilm(
       `the journal already holds a film ${slug}; an import never writes over its history`,
     );
   }
-  const holder = registeredWithId(slug, home);
+  let holder: string | undefined;
+  try {
+    holder = registeredWithId(slug, home);
+  } catch (e) {
+    throw refuse(e instanceof Error ? e.message : String(e));
+  }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
 
   const imported = importHashmap({ from, to });

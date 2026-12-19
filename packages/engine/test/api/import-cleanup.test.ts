@@ -115,7 +115,16 @@ describe("POST /v0/import cleans up after a failure once the folder is written",
   });
 });
 
-describe("POST /v0/import never writes through the registry's temp name", () => {
+describe("POST /v0/import refuses clearly when the registry is in the way", () => {
+  test("refuses a registry it cannot read, before writing anything", async () => {
+    mkdirSync(enginePaths(h.home).registry);
+    const r = await h.engine()("import", { from: h.lab, to: h.target });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(String(r.body.message), /film registry .*films\.json cannot be read/);
+    assert.equal(existsSync(h.target), false);
+    assert.equal(h.journalRows("hashmap"), 0);
+  });
+
   test("refuses to write through a symlink planted at the registry's temp name", async () => {
     const victim = join(h.tmp, "victim.txt");
     writeFileSync(victim, "victim");

@@ -136,3 +136,19 @@ describe("writeRegistry", () => {
     assert.equal(lstatSync(enginePaths(home).registry).isSymbolicLink(), false);
   });
 });
+
+describe("a registry that cannot be read", () => {
+  test("says which file and why", () => {
+    mkdirSync(enginePaths(home).registry, { recursive: true });
+    assert.throws(
+      () => registeredWithId("hashmap", home),
+      /film registry .*films\.json cannot be read/,
+    );
+  });
+
+  test("says so when it is not JSON", () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(enginePaths(home).registry, "{ half");
+    assert.throws(() => registeredWithId("hashmap", home), /cannot be read/);
+  });
+});

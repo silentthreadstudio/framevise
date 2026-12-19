@@ -60,7 +60,12 @@ export function writeRegistry(
 /** The registry's entries as stored; none when the file is absent. */
 function readEntries(file: string): { dir: string; definition: unknown }[] {
   if (!existsSync(file)) return [];
-  const raw = JSON.parse(readFileSync(file, "utf8")) as { films?: unknown } | null;
+  let raw: { films?: unknown } | null;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`the film registry ${file} cannot be read: ${(e as Error).message}`);
+  }
   if (!Array.isArray(raw?.films)) throw new Error(`the film registry ${file} has no films list`);
   return raw.films as { dir: string; definition: unknown }[];
 }
