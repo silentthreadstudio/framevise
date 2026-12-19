@@ -108,6 +108,7 @@ describe("process in film mode", () => {
       assertRefused(rig, () => p.decide(RESEARCH, "changes"), {
         error: "out_of_order",
         expected: { gate: "research", status: "decided" },
+        hint: "run framevise next: do step concept, then framevise submit concept",
       });
       assert.equal(rig.journal.decisions(FILM).length, 1);
     }));

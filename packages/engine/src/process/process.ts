@@ -190,6 +190,32 @@ export function openProcess({
     if (v) throw new RefusalError(outOfOrder(v));
     throw new RefusalError({ error: "out_of_order", message: `every stage of ${film} is done` });
   };
+  /**
+   * Film mode: only the current stage's pending gate may be decided. Any other gate is refused
+   * with the hint for the current step; a gate the journal does not hold is left to `gates.decide`.
+   */
+  const checkCurrentGate = (id: string) => {
+    const status = gates.get(id)?.status;
+    const cur = current();
+    if (!status || (status === "pending" && cur?.gate?.id === id)) return;
+    if (!cur) {
+      if (status === "pending") refuse(cur);
+      return;
+    }
+    const told = outOfOrder(cur);
+    if (status === "pending") {
+      throw new RefusalError({
+        ...told,
+        message: `gate ${id} is not the current stage's gate; the current step is ${cur.stage.id}`,
+      });
+    }
+    throw new RefusalError({
+      error: "out_of_order",
+      message: `gate ${id} is ${status}, not pending; the current step is ${cur.stage.id}`,
+      expected: { gate: id.slice(film.length + 1), status },
+      hint: told.hint,
+    });
+  };
   const find = (id: string) => {
     const v = views().find((x) => x.stage.id === id);
     if (!v) throw new RefusalError({ error: "not_found", message: `no stage ${id} in ${film}` });
@@ -247,16 +273,7 @@ export function openProcess({
       return { gate_id: v.gate.id, status: "pending" };
     },
     decide: (id, verdict, note) => {
-      if (!lab && gates.get(id)?.status === "pending") {
-        const cur = current();
-        if (cur?.gate?.id !== id) {
-          if (!cur) return refuse(cur);
-          throw new RefusalError({
-            ...outOfOrder(cur),
-            message: `gate ${id} is not the current stage's gate; the current step is ${cur.stage.id}`,
-          });
-        }
-      }
+      if (!lab) checkCurrentGate(id);
       return gates.decide(id, verdict, note, verdict === "approve" ? afterApproval(id) : undefined);
     },
     wait: (id, maxMs) => gates.wait(id, maxMs),

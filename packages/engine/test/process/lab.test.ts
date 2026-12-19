@@ -163,6 +163,7 @@ describe("process in lab mode", () => {
         assertRefused(rig, () => film.decide(CONCEPT, "approve"), {
           error: "out_of_order",
           expected: { gate: "concept", status: "skipped" },
+          hint: "the owner asked for changes: redo research, then framevise submit research",
         });
       }));
 
