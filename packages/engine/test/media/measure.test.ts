@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import {
+  changedPct,
+  frames,
+  joins,
+  loudness,
+  probe,
+  ssim,
+  stills,
+} from "../../src/media/measure.ts";
+import { colourCuts, scratch, tone, video, withStill } from "./fixtures.ts";
+
+const tmp = scratch();
+after(tmp.cleanup);
+const at = (name: string) => join(tmp.dir, name);
+const SMALL = { w: 64, h: 36, fps: 30 };
+
+describe("probe", () => {
+  test("counts a video's frames and reads its size and rate", async () => {
+    const file = await video(at("p.mp4"), { ...SMALL, frames: 17 });
+    const p = await probe(file);
+    assert.deepEqual(p.video, { frames: 17, w: 64, h: 36, fps: 30 });
+    assert.equal(p.audio, undefined);
+  });
+
+  test("reads a sound file's length and rate, with no video", async () => {
+    const p = await probe(await tone(at("p.wav"), 0.5));
+    assert.equal(p.video, undefined);
+    assert.deepEqual(p.audio, { sampleRate: 48000, channels: 1 });
+    assert.ok(Math.abs(p.duration - 0.5) < 0.01, String(p.duration));
+  });
+
+  test("fails with ffprobe's reason on a file that is not media", async () => {
+    writeFileSync(at("junk.mp4"), "not a video");
+    await assert.rejects(probe(at("junk.mp4")), /ffprobe failed/);
+  });
+});
+
+test("loudness: a 1 kHz sine at 1/8 of full scale measures -21.1 LUFS and -18.1 dBTP", async () => {
+  const l = await loudness(await tone(at("l.wav"), 3, 1000));
+  assert.ok(Math.abs(l.lufs - -21.1) < 0.2, `lufs ${l.lufs}`);
+  assert.ok(Math.abs(l.dbtp - -18.1) < 0.3, `dbtp ${l.dbtp}`);
+});
+
+describe("stills", () => {
+  test("finds a 2 s still in the middle of moving picture", async () => {
+    const file = await withStill(at("s.mp4"), { ...SMALL, seconds: 1, stillSeconds: 2 });
+    const found = await stills(file);
+    assert.equal(found.length, 1);
+    assert.ok(Math.abs((found[0]?.start ?? 0) - 1) < 0.05, JSON.stringify(found));
+    assert.ok(Math.abs((found[0]?.end ?? 0) - 3) < 0.05, JSON.stringify(found));
+  });
+
+  test("a still that runs to the end ends with the file", async () => {
+    const found = await stills(await video(at("flat.mp4"), { ...SMALL, frames: 90, color: "red" }));
+    assert.deepEqual(found, [{ start: 0, end: 3 }]);
+  });
+
+  test("moving picture has none", async () => {
+    assert.deepEqual(await stills(await video(at("m.mp4"), { ...SMALL, frames: 90 })), []);
+  });
+});
+
+describe("frames and joins", () => {
+  test("decodes the frames asked for as RGB", async () => {
+    const file = await video(at("f.mp4"), { ...SMALL, frames: 30 });
+    const decoded = await frames(file, [12, 3, 3]);
+    try {
+      assert.equal(decoded.read(3).length, 64 * 36 * 3);
+      assert.equal(changedPct(decoded.read(3), decoded.read(3)), 0);
+      assert.ok(changedPct(decoded.read(3), decoded.read(12)) > 0);
+      assert.throws(() => decoded.read(4), /not decoded/);
+    } finally {
+      decoded.close();
+    }
+  });
+
+  test("refuses a frame the file does not have", async () => {
+    const file = await video(at("f2.mp4"), { ...SMALL, frames: 5 });
+    await assert.rejects(frames(file, [5]), /no frame 5/);
+  });
+
+  test("a cut between two flat colours changes every pixel, and nothing either side", async () => {
+    const file = await colourCuts(
+      at("cut.mp4"),
+      [
+        ["red", 10],
+        ["blue", 10],
+      ],
+      SMALL,
+    );
+    assert.deepEqual(await joins(file, [10]), [{ frame: 10, pct: 100, before: 0, after: 0 }]);
+  });
+
+  test("changedPct ignores moves of 10 or less", () => {
+    assert.equal(changedPct(Uint8Array.of(100, 100, 100), Uint8Array.of(110, 90, 100)), 0);
+    assert.equal(changedPct(Uint8Array.of(100, 100, 100), Uint8Array.of(100, 100, 111)), 100);
+  });
+});
+
+describe("ssim", () => {
+  test("a file against itself scores 1 on every sampled frame", async () => {
+    const file = await video(at("a.mp4"), { ...SMALL, frames: 20 });
+    const scores = await ssim(file, file, [15, 0, 5]);
+    assert.deepEqual(
+      scores.map((s) => s.frame),
+      [0, 5, 15],
+    );
+    assert.ok(scores.every((s) => s.ssim === 1));
+  });
+
+  test("a different picture scores under 0.99", async () => {
+    const a = await video(at("b.mp4"), { ...SMALL, frames: 10 });
+    const b = await video(at("c.mp4"), { ...SMALL, frames: 10, color: "gray" });
+    const scores = await ssim(a, b, [0, 9]);
+    assert.ok(
+      scores.every((s) => s.ssim < 0.99),
+      JSON.stringify(scores),
+    );
+  });
+});

@@ -1,0 +1,363 @@
+/**
+ * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
+ * that change across a join, SSIM against a reference, stills, frames as RGB and where a sound
+ * peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary `.noindex`
+ * folder, removed afterwards.
+ */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { frameFolder } from "../jobs/frames.ts";
+import { type Exec, filterPath, localExec, run } from "./exec.ts";
+
+export interface Probe {
+  /** Seconds, from the container. */
+  duration: number;
+  video?: { frames: number; w: number; h: number; fps: number };
+  audio?: { sampleRate: number; channels: number };
+}
+
+/** The file's first video and audio streams; video frames are counted, not estimated. */
+export async function probe(file: string, exec: Exec = localExec): Promise<Probe> {
+  const { lines } = await run(exec, [
+    "ffprobe",
+    "-v",
+    "error",
+    "-count_packets",
+    "-show_entries",
+    "stream=codec_type,width,height,r_frame_rate,nb_read_packets,sample_rate,channels:format=duration",
+    "-of",
+    "json",
+    file,
+  ]);
+  const json = JSON.parse(lines.join("\n")) as {
+    streams?: Record<string, string | number | undefined>[];
+    format?: { duration?: string };
+  };
+  const streams = json.streams ?? [];
+  const v = streams.find((s) => s.codec_type === "video");
+  const a = streams.find((s) => s.codec_type === "audio");
+  const out: Probe = { duration: Number(json.format?.duration ?? 0) };
+  if (v) {
+    const [num = 0, den = 1] = String(v.r_frame_rate).split("/").map(Number);
+    out.video = {
+      frames: Number(v.nb_read_packets),
+      w: Number(v.width),
+      h: Number(v.height),
+      fps: num / den,
+    };
+  }
+  if (a) out.audio = { sampleRate: Number(a.sample_rate), channels: Number(a.channels) };
+  return out;
+}
+
+export interface Loudness {
+  /** Integrated loudness, LUFS. */
+  lufs: number;
+  /** True peak, dBTP. */
+  dbtp: number;
+  /** Loudness range, LU. */
+  lra: number;
+}
+
+/** EBU R128 over the file's first audio stream (ffmpeg `ebur128`, true peak on). */
+export async function loudness(file: string, exec: Exec = localExec): Promise<Loudness> {
+  const { stderr } = await run(exec, [
+    "ffmpeg",
+    "-nostats",
+    "-hide_banner",
+    "-i",
+    file,
+    "-map",
+    "0:a:0",
+    "-af",
+    "ebur128=peak=true:framelog=quiet",
+    "-f",
+    "null",
+    "-",
+  ]);
+  const summary = stderr.slice(stderr.lastIndexOf("Summary:"));
+  const value = (label: string) => {
+    const m = new RegExp(`${label}:\\s+(-?[\\d.]+|-inf)`).exec(summary);
+    if (!m?.[1]) throw new Error(`ebur128 printed no ${label} for ${file}`);
+    return m[1] === "-inf" ? Number.NEGATIVE_INFINITY : Number(m[1]);
+  };
+  return { lufs: value("I"), dbtp: value("Peak"), lra: value("LRA") };
+}
+
+/** A still the picture holds, in seconds. */
+export interface Still {
+  start: number;
+  end: number;
+}
+
+/**
+ * Where the picture holds still for at least `minSeconds` (ffmpeg `freezedetect`; `noise` is its
+ * `n`). A still that runs to the end of the file ends there.
+ */
+export async function stills(
+  file: string,
+  opts: { noise?: number; minSeconds?: number } = {},
+  exec: Exec = localExec,
+): Promise<Still[]> {
+  const dir = mkdtempSync(join(tmpdir(), "fv-stills-"));
+  try {
+    const log = join(dir, "freeze.txt");
+    const filter = `freezedetect=n=${opts.noise ?? 0.0008}:d=${opts.minSeconds ?? 1},metadata=mode=print:file=${filterPath(log)}`;
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      filter,
+      "-f",
+      "null",
+      "-",
+    ]);
+    const text = readText(log);
+    const out: Still[] = [];
+    let open: number | undefined;
+    for (const m of text.matchAll(/lavfi\.freezedetect\.freeze_(start|end)=([\d.]+)/g)) {
+      if (m[1] === "start") open = Number(m[2]);
+      else if (open !== undefined) {
+        out.push({ start: open, end: Number(m[2]) });
+        open = undefined;
+      }
+    }
+    if (open !== undefined) {
+      const v = (await probe(file, exec)).video;
+      out.push({ start: open, end: v ? v.frames / v.fps : open });
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Frames decoded to RGB (8 bits per channel, row by row), read one at a time. */
+export interface Frames {
+  w: number;
+  h: number;
+  /** The frame's RGB bytes; it must be one of the frames asked for. */
+  read(frame: number): Uint8Array;
+  /** Removes the decoded frames. */
+  close(): void;
+}
+
+/** Decodes the listed frames (0-based) of a video once, stopping after the last one. */
+export async function frames(
+  file: string,
+  list: readonly number[],
+  exec: Exec = localExec,
+): Promise<Frames> {
+  const v = (await probe(file, exec)).video;
+  if (!v) throw new Error(`${file} has no video stream`);
+  const wanted = [...new Set(list)].sort((a, b) => a - b);
+  const bad = wanted.find((f) => !Number.isInteger(f) || f < 0 || f >= v.frames);
+  if (bad !== undefined) throw new RangeError(`${file} has no frame ${bad} (it has ${v.frames})`);
+  const dir = frameFolder(join(mkdtempSync(join(tmpdir(), "fv-frames-")), "frames"));
+  const remove = () => rmSync(join(dir, ".."), { recursive: true, force: true });
+  try {
+    if (wanted.length > 0) {
+      await run(exec, [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        file,
+        "-map",
+        "0:v:0",
+        "-vf",
+        `select=${selectExpr(wanted)}`,
+        "-fps_mode",
+        "passthrough",
+        "-frames:v",
+        String(wanted.length),
+        "-f",
+        "image2",
+        "-c:v",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        join(dir, "f_%06d.rgb"),
+      ]);
+    }
+  } catch (e) {
+    remove();
+    throw e;
+  }
+  const size = v.w * v.h * 3;
+  return {
+    w: v.w,
+    h: v.h,
+    read(frame) {
+      const k = wanted.indexOf(frame);
+      if (k < 0) throw new RangeError(`frame ${frame} was not decoded`);
+      const bytes = readFileSync(join(dir, `f_${String(k + 1).padStart(6, "0")}.rgb`));
+      if (bytes.length !== size) throw new Error(`frame ${frame} decoded to ${bytes.length} bytes`);
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
+    },
+    close: remove,
+  };
+}
+
+/** The `select` expression that keeps exactly these frame numbers. */
+function selectExpr(list: readonly number[]): string {
+  return list.map((f) => `eq(n\\,${f})`).join("+");
+}
+
+/** A channel counts as changed when it moves by more than this (of 255), as in the hash map's edit list. */
+export const CHANGE_THRESHOLD = 10;
+
+/** The percentage of pixels in which any channel differs by more than `threshold`. */
+export function changedPct(a: Uint8Array, b: Uint8Array, threshold = CHANGE_THRESHOLD): number {
+  if (a.length !== b.length || a.length % 3 !== 0) throw new Error("frames differ in size");
+  let changed = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    if (
+      Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > threshold ||
+      Math.abs((a[i + 1] ?? 0) - (b[i + 1] ?? 0)) > threshold ||
+      Math.abs((a[i + 2] ?? 0) - (b[i + 2] ?? 0)) > threshold
+    ) {
+      changed++;
+    }
+  }
+  return (100 * changed) / (a.length / 3);
+}
+
+/** One cut: the change across it, and the same measure one frame either side, inside the beats. */
+export interface Join {
+  /** The first frame after the cut. */
+  frame: number;
+  pct: number;
+  before: number;
+  after: number;
+}
+
+/** Measures each cut (the first frame of a beat) on the decoded file. */
+export async function joins(
+  file: string,
+  cuts: readonly number[],
+  exec: Exec = localExec,
+): Promise<Join[]> {
+  const decoded = await frames(
+    file,
+    cuts.flatMap((f) => [f - 2, f - 1, f, f + 1]),
+    exec,
+  );
+  try {
+    return cuts.map((f) => {
+      const [a, b, c, d] = [f - 2, f - 1, f, f + 1].map((n) => decoded.read(n)) as [
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+      ];
+      return { frame: f, pct: changedPct(b, c), before: changedPct(a, b), after: changedPct(c, d) };
+    });
+  } finally {
+    decoded.close();
+  }
+}
+
+/** SSIM (ffmpeg `ssim`, all planes) of each listed frame of `candidate` against `reference`. */
+export async function ssim(
+  candidate: string,
+  reference: string,
+  list: readonly number[],
+  exec: Exec = localExec,
+): Promise<{ frame: number; ssim: number }[]> {
+  const wanted = [...new Set(list)].sort((a, b) => a - b);
+  if (wanted.length === 0) return [];
+  const dir = mkdtempSync(join(tmpdir(), "fv-ssim-"));
+  try {
+    const stats = join(dir, "ssim.txt");
+    // Renumbered after selecting, so the two streams pair frame by frame whatever their start times.
+    const pick = `select=${selectExpr(wanted)},setpts=N/FRAME_RATE/TB`;
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      candidate,
+      "-i",
+      reference,
+      "-lavfi",
+      `[0:v]${pick}[a];[1:v]${pick}[b];[a][b]ssim=stats_file=${filterPath(stats)}`,
+      "-f",
+      "null",
+      "-",
+    ]);
+    const out: { frame: number; ssim: number }[] = [];
+    for (const m of readText(stats).matchAll(/^n:(\d+) .*?All:([\d.]+)/gm)) {
+      const frame = wanted[Number(m[1]) - 1];
+      if (frame !== undefined) out.push({ frame, ssim: Number(m[2]) });
+    }
+    if (out.length !== wanted.length) {
+      throw new Error(`ssim compared ${out.length} of ${wanted.length} frames`);
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The rate sounds are decoded at, as the audio worker mixes. */
+export const SAMPLE_RATE = 48_000;
+
+/**
+ * Seconds from `start` (into the file) to the sound's highest absolute sample, mixed to mono,
+ * within `dur` seconds (to the end when absent).
+ */
+export async function peakOffset(
+  file: string,
+  opts: { start?: number; dur?: number | null } = {},
+  exec: Exec = localExec,
+): Promise<number> {
+  const dir = mkdtempSync(join(tmpdir(), "fv-peak-"));
+  try {
+    const raw = join(dir, "mono.f32");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      ...(opts.start ? ["-ss", String(opts.start)] : []),
+      ...(opts.dur ? ["-t", String(opts.dur)] : []),
+      "-i",
+      file,
+      "-map",
+      "0:a:0",
+      "-ac",
+      "1",
+      "-ar",
+      String(SAMPLE_RATE),
+      "-f",
+      "f32le",
+      raw,
+    ]);
+    const bytes = readFileSync(raw);
+    const samples = new Float32Array(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+    );
+    if (samples.length === 0) throw new Error(`${file} has no sound in that span`);
+    let peak = 0;
+    for (let i = 1; i < samples.length; i++) {
+      if (Math.abs(samples[i] ?? 0) > Math.abs(samples[peak] ?? 0)) peak = i;
+    }
+    return peak / SAMPLE_RATE;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function readText(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
