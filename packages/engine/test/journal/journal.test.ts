@@ -34,16 +34,24 @@ const note = (id: string, state: Note["state"]): Note => ({
  * The adapter with a switch per statement: while `fail.COMMIT` or `fail.ROLLBACK` is `true`, that
  * statement throws instead of running, as SQLite does when it really fails (a ROLLBACK that fails
  * leaves the connection inside its transaction). `"after"` runs the statement, then throws.
+ * `thrown` keeps the last error the real COMMIT or ROLLBACK threw, so a test can match it.
  */
 function faulty(openDb: OpenDb) {
   const fail: Record<"COMMIT" | "ROLLBACK", boolean | "after"> = { COMMIT: false, ROLLBACK: false };
+  const thrown: Partial<Record<"COMMIT" | "ROLLBACK", unknown>> = {};
   const open: OpenDb = (path) => {
     const db = openDb(path);
     return {
       exec(sql) {
-        const mode = sql === "COMMIT" || sql === "ROLLBACK" ? fail[sql] : false;
+        const end = sql === "COMMIT" || sql === "ROLLBACK" ? sql : undefined;
+        const mode = end ? fail[end] : false;
         if (mode === true) throw new Error(`${sql} failed`);
-        db.exec(sql);
+        try {
+          db.exec(sql);
+        } catch (e) {
+          if (end) thrown[end] = e;
+          throw e;
+        }
         if (mode === "after") throw new Error(`${sql} failed`);
       },
       prepare: (sql) => db.prepare(sql),
@@ -51,7 +59,7 @@ function faulty(openDb: OpenDb) {
       close: () => db.close(),
     };
   };
-  return { open, fail };
+  return { open, fail, thrown };
 }
 
 /** Runs `fn` with a journal path in a fresh folder, then removes the folder. */
@@ -368,6 +376,41 @@ for (const { name, openDb } of ADAPTERS) {
         j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
         assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
         j.close();
+      });
+    });
+
+    test("rethrows the original error when fn closes the journal and then throws", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        const original = new Error("refused");
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              j.close();
+              throw original;
+            }),
+          (e) => e === original,
+        );
+      });
+    });
+
+    test("rethrows the commit error, with the rollback error as cause, when fn closes the journal", () => {
+      withJournal((path) => {
+        const { open, thrown } = faulty(openDb);
+        const j = openJournal(path, open);
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              j.close();
+              return 1;
+            }),
+          (e) => {
+            assert.ok(thrown.COMMIT instanceof Error && thrown.ROLLBACK instanceof Error);
+            assert.equal(e, thrown.COMMIT);
+            assert.equal((e as Error).cause, thrown.ROLLBACK);
+            return true;
+          },
+        );
       });
     });
 

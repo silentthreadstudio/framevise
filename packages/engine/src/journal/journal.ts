@@ -105,9 +105,21 @@ function inTransaction<T>(db: Db, fn: () => T, stuck?: () => void): T {
       db.exec("ROLLBACK");
     } catch (rollback) {
       keepCause(e, rollback);
-      if (db.inTransaction()) stuck?.();
+      if (transactionState(db) === true) stuck?.();
     }
     throw e;
+  }
+}
+
+/**
+ * Whether `db` is inside a transaction, or `undefined` when it cannot tell (the adapters throw once
+ * closed). Read in error paths, where a throw would replace the error being handled.
+ */
+function transactionState(db: Db): boolean | undefined {
+  try {
+    return db.inTransaction();
+  } catch {
+    return undefined;
   }
 }
 
@@ -152,7 +164,7 @@ function journalOn(db: Db, path: string): Journal {
     try {
       db.exec("ROLLBACK");
     } catch (e) {
-      if (db.inTransaction()) {
+      if (transactionState(db) !== false) {
         throw new JournalStuckError(`journal ${path} cannot roll back a failed transaction`, {
           cause: e,
         });
