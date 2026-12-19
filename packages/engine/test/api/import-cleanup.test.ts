@@ -101,6 +101,30 @@ describe("POST /v0/import cleans up after a failure once the folder is written",
     assert.equal(h.journalRows("hashmap"), 0);
   });
 
+  test("removes the parent folders its mkdir made", async () => {
+    await assert.rejects(() => importWith(failing("appendStage")), /the disk is full/);
+    assert.equal(existsSync(join(h.tmp, "films")), false);
+  });
+
+  test("keeps a parent folder that was there before", async () => {
+    mkdirSync(join(h.tmp, "films"));
+    await assert.rejects(() => importWith(failing("appendStage")), /the disk is full/);
+    assert.deepEqual(readdirSync(join(h.tmp, "films")), []);
+  });
+
+  test("keeps a parent folder it made once something else is in it", async () => {
+    const journal: Journal = {
+      ...h.journal,
+      appendStage: () => {
+        writeFileSync(join(h.tmp, "films", "other.txt"), "another import's");
+        throw new Error("the disk is full");
+      },
+    };
+    await assert.rejects(() => importWith(journal), /the disk is full/);
+    assert.equal(existsSync(h.target), false);
+    assert.deepEqual(readdirSync(join(h.tmp, "films")), ["other.txt"]);
+  });
+
   test("empties a target that was there before, and keeps the folder itself", async () => {
     mkdirSync(h.target, { recursive: true });
     await assert.rejects(() => importWith(failing("appendGate")), /the disk is full/);

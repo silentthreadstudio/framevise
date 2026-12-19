@@ -230,5 +230,6 @@ describe("importHashmap", () => {
     rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
     await assert.rejects(run, /no beats\/b2-turn/);
     assert.equal(existsSync(out), false);
+    assert.equal(existsSync(join(tmp, "films")), false);
   });
 });

@@ -29,6 +29,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -86,8 +87,12 @@ export interface HashmapImport {
   work: ImportedWork[];
   assets: number;
   warnings: ImportWarning[];
-  /** Whether the target folder was there (empty) before the import; `discardImport` keeps it. */
-  existed: boolean;
+  /**
+   * The topmost folder the import's mkdir made: the target, or the first of its ancestors that was
+   * not there. Undefined when the target was there (empty) before the import; `discardImport`
+   * then keeps it.
+   */
+  made: string | undefined;
 }
 
 /** The lab files the import reads first; a folder missing one is not the hash map lab. */
@@ -277,23 +282,33 @@ export async function importHashmap({
   if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0)) {
     refuseWith(`${target} already exists and is not an empty folder`);
   }
-  const existed = existsSync(target);
-  mkdirSync(target, { recursive: true });
+  const made = mkdirSync(target, { recursive: true });
   try {
-    return { ...(await new Importer(lab, target, slug).run()), existed };
+    return { ...(await new Importer(lab, target, slug).run()), made };
   } catch (e) {
-    discardImport({ dir: target, existed });
+    discardImport({ dir: target, made });
     throw e;
   }
 }
 
-/** Removes what an import wrote: its folder, or only the folder's contents if it was there before. */
-export function discardImport({ dir, existed }: Pick<HashmapImport, "dir" | "existed">): void {
-  if (!existed) {
-    rmSync(dir, { recursive: true, force: true });
+/**
+ * Removes what an import wrote: its folder and the folders above it that its mkdir made, or only
+ * the folder's contents if it was there before. A made folder above is removed only while it is
+ * empty, since another import may have written into it meanwhile.
+ */
+export function discardImport({ dir, made }: Pick<HashmapImport, "dir" | "made">): void {
+  if (made === undefined) {
+    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
     return;
   }
-  for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
+  for (let up = dirname(dir); up === made || inside(made, up); up = dirname(up)) {
+    try {
+      rmdirSync(up);
+    } catch {
+      return;
+    }
+  }
 }
 
 class Importer {
@@ -311,7 +326,7 @@ class Importer {
     this.slug = slug;
   }
 
-  async run(): Promise<Omit<HashmapImport, "existed">> {
+  async run(): Promise<Omit<HashmapImport, "made">> {
     const edl = readEditList(readLab(this.lab, "film/edl.md"));
     for (const [from, to] of DOCS) await this.copyIfThere(from, to);
     await this.copyFolder("checks", "research/checks", (name) => !name.endsWith(".pyc"));
