@@ -65,6 +65,8 @@ describe("engine API v0", () => {
   test("an import names both folders and answers the film, gates, assets and warnings", () => {
     assert.ok(ok(ImportRequest, { from: "/lab/hashmap", to: "/films/hashmap" }));
     assert.equal(ok(ImportRequest, { from: "/lab/hashmap" }), false);
+    assert.equal(ok(ImportRequest, { from: "lab/hashmap", to: "/films/hashmap" }), false);
+    assert.equal(ok(ImportRequest, { from: "/lab/hashmap", to: "/films/hash\0map" }), false);
     const answer = {
       film: "hashmap",
       dir: "/films/hashmap",

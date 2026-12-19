@@ -145,11 +145,19 @@ export const GateDecideResponse = z.strictObject({
 });
 export type GateDecideResponse = z.infer<typeof GateDecideResponse>;
 
+/** An absolute POSIX path with no control character (a NUL included): what an import names. */
+const AbsolutePath = z
+  .string()
+  .regex(/^\//, "must be an absolute path")
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
+  .regex(/^[^\x00-\x1f\x7f]*$/, "may not hold a control character");
+
 /**
  * `framevise import <path>`: the engine reads the folder at `from` (read-only) and writes a new
- * film folder at `to`, which must not exist yet or be empty. Both absolute.
+ * film folder at `to`, which must not exist yet or be empty. Both absolute, so neither is ever
+ * resolved against the engine's own working folder.
  */
-export const ImportRequest = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
+export const ImportRequest = z.strictObject({ from: AbsolutePath, to: AbsolutePath });
 export type ImportRequest = z.infer<typeof ImportRequest>;
 
 /** Something the import carried over that needs a person's eye, at a file and line of the new film. */
