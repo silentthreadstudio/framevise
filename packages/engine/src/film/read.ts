@@ -4,7 +4,7 @@
  * decoded. A path must pass the spec's `FilePath` (no NUL or other control character, no `..`, not
  * absolute), and the file it reaches, symlinks followed, must still lie inside the folder.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { Beat, FilePath, Film, validateFilm } from "@framevise/spec";
 import { parseWords, type Word } from "../cues/index.ts";
@@ -51,6 +51,7 @@ export function readFilmFile(dir: string, path: string): Buffer {
   if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     throw refuse(`${path} resolves outside the film folder, to ${real}`);
   }
+  if (!statSync(real).isFile()) throw refuse(`${path} is not a file`);
   return readFileSync(real);
 }
 

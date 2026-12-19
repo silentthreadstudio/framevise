@@ -70,6 +70,16 @@ describe("readFilmFile", () => {
     assert.equal(read("%2e%2e/film.json"), "literal");
   });
 
+  test("refuses a folder as a file", () => {
+    mkdirSync(join(dir, "beats"));
+    assert.throws(() => read("beats"), refusal("validation", /beats is not a file/));
+  });
+
+  test("answers a dangling symlink as not found", () => {
+    symlinkSync(join(dir, "nowhere"), join(dir, "dangling.json"));
+    assert.throws(() => read("dangling.json"), refusal("not_found", /dangling\.json/));
+  });
+
   test("refuses a .. segment and an absolute path before touching the disk", () => {
     put(join(root, "film.json"), "outside");
     assert.throws(() => read("../film.json"), refusal("validation", /'\.\.' segment/));
