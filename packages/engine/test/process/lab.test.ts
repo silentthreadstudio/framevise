@@ -313,6 +313,16 @@ describe("process in lab mode", () => {
           [LOOK, "approve"],
         ]);
       }));
+
+    test("promotion leaves the reopened gates pending: lab never ran past them", () =>
+      withFilm((rig) => {
+        const film = reopenedByResearch(rig)("film");
+        assert.deepEqual(film.promote(), []);
+        film.decide(CONCEPT, "approve");
+        assertRefused(rig, () => film.next(), { expected: { gate: "look", status: "pending" } });
+        film.decide(LOOK, "approve");
+        assert.equal(film.next(), null);
+      }));
   });
 
   test("a redo of the last stage holds the run until its gate is approved", () =>

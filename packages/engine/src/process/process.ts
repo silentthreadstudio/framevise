@@ -68,8 +68,8 @@ export interface Process {
   checkJob(kind: string): void;
   /**
    * In `film` mode, reopens the first gate skipped in lab mode once the stages before it are done,
-   * and puts back to `skipped: lab` any later gate lab mode opened ahead, so the gates open one at
-   * a time. Returns the gate rows it journaled.
+   * and puts back to `skipped: lab` any later gate lab mode opened ahead (not one D32 reopened), so
+   * the gates open one at a time. Returns the gate rows it journaled.
    */
   promote(): Gate[];
 }
@@ -296,10 +296,12 @@ export function openProcess({
       }
       const all = views();
       const cur = current(all);
+      // A later pending gate whose latest decision is an approval was reopened by D32, not
+      // opened ahead by lab mode: it stays pending.
       const ahead: Gate[] = all
         .slice((cur?.index ?? all.length) + 1)
         .flatMap(({ stage, gate }) =>
-          gate?.state === "pending"
+          gate?.state === "pending" && gate.verdicts.at(-1) !== "approve"
             ? [{ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" } as const]
             : [],
         );
