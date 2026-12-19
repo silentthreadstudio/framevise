@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, test } from "node:test";
 import {
   createScheduler,
@@ -216,6 +216,25 @@ for (const { name, spawn: adapter } of SPAWNS) {
     }
   });
 }
+
+test("refuses a project or composition that would read as a flag, and passes the project absolute", async () => {
+  const argvs: string[][] = [];
+  const s = setup(fakeCli, (argv, options) => {
+    argvs.push([...argv]);
+    return spawn(argv, options);
+  });
+  try {
+    assert.throws(() => s.render({ project: "--include-outside-files" }), /project/);
+    assert.throws(() => s.render({ composition: "--strict" }), /composition/);
+    assert.deepEqual(s.journal.jobs(FILM), []);
+    const project = join(s.dir, "tiny");
+    const { job } = await s.render({ project: relative(process.cwd(), project) }).done;
+    assert.equal(job.status, "done");
+    assert.equal(argvs[0]?.[argvs[0].indexOf("render") + 1], project);
+  } finally {
+    await s.teardown();
+  }
+});
 
 describe("hyperframes runner with the real CLI", () => {
   test(`renders a tiny composition in two chunks at ${REAL_VERSION}`, {

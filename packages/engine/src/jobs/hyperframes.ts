@@ -5,7 +5,7 @@
  * frame; a chunk whose frames are all there is not rendered again. Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Version } from "@framevise/spec";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
@@ -59,7 +59,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     },
     async run(raw, ctx) {
       const input = parseInput(raw);
-      const folder = frameFolder(input.frames);
+      const folder = frameFolder(resolve(input.frames));
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       for (const [i, chunk] of list.entries()) {
         if (!rendered(folder, chunk)) {
@@ -83,7 +83,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
 function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[] {
   return [
     "render",
-    input.project,
+    // Absolute, so a project path can never read as a flag.
+    resolve(input.project),
     ...(input.composition ? ["--composition", input.composition] : []),
     "--format",
     "png-sequence",
@@ -146,8 +147,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 function parseInput(input: unknown): HyperframesInput {
   const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const text = (key: string) => typeof i[key] === "string" && i[key] !== "";
-  // A path that reaches the CLI's argv: no NUL or other control character.
-  const path = (key: string) => text(key) && !CONTROL.test(i[key] as string);
+  // A path that reaches the CLI's argv: no NUL or other control character, and no leading `-`
+  // that the CLI would read as a flag (`--include-outside-files`).
+  const path = (key: string) =>
+    text(key) && !CONTROL.test(i[key] as string) && !(i[key] as string).startsWith("-");
   const whole = (key: string) => Number.isInteger(i[key]) && (i[key] as number) >= 0;
   const bad = [
     !path("project") && "project",
