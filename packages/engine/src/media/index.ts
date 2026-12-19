@@ -1,0 +1,45 @@
+/** engine/media: assemble per format, mix through the audio worker, measure (plan § 2.2). */
+export {
+  type Assembled,
+  type AssembleInput,
+  assemble,
+  type BeatRender,
+} from "./assemble.ts";
+export { type Exec, localExec } from "./exec.ts";
+export {
+  CHANGE_THRESHOLD,
+  changedPct,
+  type Frames,
+  frames,
+  type Join,
+  joins,
+  type Loudness,
+  loudness,
+  type Probe,
+  peakOffset,
+  probe,
+  SAMPLE_RATE,
+  type Still,
+  ssim,
+  stills,
+} from "./measure.ts";
+export {
+  beatStarts,
+  type Deliverable,
+  filmSeconds,
+  type MixOutput,
+  type MixPlan,
+  mixJob,
+  type PlacedEffect,
+  placeEffects,
+  type RunMixOptions,
+  runMix,
+} from "./mix.ts";
+export {
+  parseRecipe,
+  type RenderedSynth,
+  renderSynthAssets,
+  type SynthRecipe,
+  synthesize,
+  wav,
+} from "./synth.ts";
