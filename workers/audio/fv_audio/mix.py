@@ -1,0 +1,404 @@
+"""The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
+
+A port of the hash map film's proven chain. A voice bus (clips of one take, a 3:1 RMS compressor with
+makeup to the same loudness, then a peak limit 11 dB over it); an effects bus (each effect trimmed down,
+never up, so that inside the voice its momentary peak sits 6 dB under the voice's, then a transient limit
+12 dB over the voice loudness); the music ducked under every voiced span, set 9 LU under the voice and never
+closer than 8.5 LU in any one section; then one master gain to the deliverable's loudness target with a
+4x-oversampled look-ahead limiter at the true-peak ceiling. No compression on the master, no ambience bed.
+The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
+"""
+
+import argparse
+import json
+import math
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from scipy.ndimage import uniform_filter1d
+
+from .audio_io import SR, AudioError, ffmpeg_filter, load, write_wav
+from .loudness import limit, lufs, momentary, true_peak
+
+# The proven chain's settings (projects/hashmap/film/build.py).
+VOICE_REF_DB = -3.0  # the voice take is peak-normalised, then set 3 dB under full scale
+VOICE_PLR, EFFECTS_PLR = 11.0, 12.0  # bus peak ceilings, dB over the voice's loudness (pre-master)
+EFFECTS_UNDER = 6.0  # inside the voice, an effect's momentary peak sits at least this far under the voice's
+MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced spans
+MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
+DUCK_DB = -4.0
+RAMP_IN, RAMP_OUT, HOLD_T, BRIDGE = 0.25, 0.50, 0.15, 0.70  # duck ramps; words closer than BRIDGE join
+
+DELIVERABLES = ("film", "share", "short")
+HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
+HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
+
+
+class JobError(Exception):
+    """The job asks for something the mix task cannot do; reported as an error result."""
+
+
+@dataclass(frozen=True)
+class Clip:
+    """A slice [start, end) of the voice take, in take seconds, placed at film second `at`."""
+
+    start: float
+    end: float
+    at: float
+
+
+@dataclass(frozen=True)
+class Effect:
+    """A sound file placed at film second `at`, read from `start` for `dur` seconds (to its end if None)."""
+
+    file: Path
+    at: float
+    start: float
+    dur: float | None
+    gain_db: float
+    pan: float
+
+
+@dataclass(frozen=True)
+class Span:
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class MixJob:
+    deliverable: str
+    target_lufs: float
+    max_dbtp: float
+    duration: float
+    out_dir: Path
+    voice_file: Path
+    clips: list[Clip]
+    words: list[Span]  # film seconds
+    music_file: Path | None
+    effects: list[Effect]
+    sections: list[Span]  # film windows (beats) for the per-section duck cap
+    holds: list[Span]  # deliberate silences: voice and music are zero there, effects ring through
+
+
+# ---------------------------------------------------------------- job parsing
+
+
+def _obj(v: object, where: str) -> dict:
+    if not isinstance(v, dict):
+        raise JobError(f"{where} must be an object")
+    return v
+
+
+def _num(o: dict, key: str, where: str, default: float | None = None) -> float:
+    v = o.get(key, default)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise JobError(f"{where}.{key} must be a number")
+    return float(v)
+
+
+def _list(o: dict, key: str, where: str, required: bool = False) -> list:
+    v = o.get(key, None if required else [])
+    if not isinstance(v, list) or (required and not v):
+        raise JobError(f"{where}.{key} must be a {'non-empty ' if required else ''}list")
+    return v
+
+
+def _path(o: dict, key: str, where: str, base: Path) -> Path:
+    v = o.get(key)
+    if not isinstance(v, str) or not v:
+        raise JobError(f"{where}.{key} must be a path")
+    return (base / v).resolve()
+
+
+def _span(v: object, where: str, a: str = "from", b: str = "to") -> Span:
+    o = _obj(v, where)
+    s = Span(_num(o, a, where), _num(o, b, where))
+    if s.end < s.start:
+        raise JobError(f"{where} ends before it starts")
+    return s
+
+
+def parse_job(inp: object, base: Path) -> MixJob:
+    """Reads the mix task's `input`. Relative paths resolve against `base` (the job file's folder)."""
+    o = _obj(inp, "input")
+    deliverable = o.get("deliverable")
+    if deliverable not in DELIVERABLES:
+        raise JobError(f"input.deliverable must be one of {', '.join(DELIVERABLES)}")
+    targets = {**HOUSE_TARGET_LUFS, **_obj(o.get("targetLufs", {}), "input.targetLufs")}
+    duration = _num(o, "duration", "input")
+    if duration <= 0:
+        raise JobError("input.duration must be positive")
+    voice = _obj(o.get("voice"), "input.voice")
+    clips = []
+    for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
+        w = f"input.voice.clips[{i}]"
+        s = _span(c, w)
+        clips.append(Clip(s.start, s.end, _num(_obj(c, w), "at", w)))
+    words = [
+        _span(x, f"input.voice.words[{i}]", "start", "end")
+        for i, x in enumerate(_list(voice, "words", "input.voice", required=True))
+    ]
+    music = o.get("music")
+    effects = []
+    for i, e in enumerate(_list(o, "effects", "input")):
+        w = f"input.effects[{i}]"
+        e = _obj(e, w)
+        dur = None if e.get("dur") is None else _num(e, "dur", w)
+        effects.append(
+            Effect(
+                _path(e, "file", w, base),
+                _num(e, "at", w),
+                _num(e, "in", w, 0.0),
+                dur,
+                _num(e, "gainDb", w),
+                _num(e, "pan", w, 0.0),
+            )
+        )
+    return MixJob(
+        deliverable=deliverable,
+        target_lufs=_num(targets, deliverable, "input.targetLufs"),
+        max_dbtp=_num(o, "maxDbtp", "input", HOUSE_MAX_DBTP),
+        duration=duration,
+        out_dir=_path(o, "outDir", "input", base),
+        voice_file=_path(voice, "file", "input.voice", base),
+        clips=clips,
+        words=words,
+        music_file=None if music is None else _path(_obj(music, "input.music"), "file", "input.music", base),
+        effects=effects,
+        sections=[_span(x, f"input.sections[{i}]") for i, x in enumerate(_list(o, "sections", "input"))],
+        holds=[_span(x, f"input.holds[{i}]") for i, x in enumerate(_list(o, "holds", "input"))],
+    )
+
+
+# ---------------------------------------------------------------- buses
+
+
+def fade(a: np.ndarray, fin: float = 0.004, fout: float = 0.03) -> np.ndarray:
+    a = a.copy()
+    ni, no = int(fin * SR), int(fout * SR)
+    shape = (...,) + (None,) * (a.ndim - 1)
+    if ni:
+        a[:ni] *= np.linspace(0, 1, ni)[shape][: len(a)]
+    if no and len(a) > no:
+        a[-no:] *= np.linspace(1, 0, no)[shape]
+    return a
+
+
+def panned(m: np.ndarray, pan: float) -> np.ndarray:
+    """Mono to stereo with the builders' law: L sqrt(0.5(1-p)), R sqrt(0.5(1+p))."""
+    return np.stack([m * math.sqrt(0.5 * (1 - pan)), m * math.sqrt(0.5 * (1 + pan))], 1)
+
+
+def place(bus: np.ndarray, x: np.ndarray, t: float, gain_db: float = 0.0) -> None:
+    i = int(round(t * SR))
+    if i < 0:
+        x, i = x[-i:], 0
+    n = min(len(x), len(bus) - i)
+    if n > 0:
+        bus[i : i + n] += x[:n] * 10 ** (gain_db / 20)
+
+
+def gate(bus: np.ndarray, holds: list[Span]) -> None:
+    for h in holds:
+        bus[int(h.start * SR) : int(h.end * SR)] = 0.0
+
+
+def voiced_spans(words: list[Span]) -> list[Span]:
+    """Words joined into spans wherever the gap to the next word is under BRIDGE seconds."""
+    sp: list[list[float]] = []
+    for w in sorted(words, key=lambda w: w.start):
+        if sp and w.start - sp[-1][1] < BRIDGE:
+            sp[-1][1] = max(sp[-1][1], w.end)
+        else:
+            sp.append([w.start, w.end])
+    return [Span(s, e) for s, e in sp]
+
+
+def voiced_mask(spans: list[Span], n: int, lo: float = 0.0, hi: float = math.inf) -> np.ndarray:
+    m = np.zeros(n, bool)
+    for sp in spans:
+        s, e = max(sp.start, lo), min(sp.end, hi)
+        if e > s:
+            m[int(s * SR) : int(e * SR)] = True
+    return m
+
+
+def duck_env(spans: list[Span], sections: list[Span], n: int, extra: list[float]) -> np.ndarray:
+    """Gain envelope: DUCK_DB under every voiced span, deepened by extra[i] dB inside section i (a step
+    smoothed over 0.5 s, so a span bridged across a cut takes each section's own depth)."""
+    t = np.arange(n) / SR
+    sh = np.zeros(n)
+    for sp in spans:
+        up = np.clip((t - (sp.start - RAMP_IN)) / RAMP_IN, 0, 1)
+        dn = np.clip(((sp.end + HOLD_T + RAMP_OUT) - t) / RAMP_OUT, 0, 1)
+        sh = np.maximum(sh, np.minimum(up, dn))
+    sh = 0.5 - 0.5 * np.cos(np.pi * sh)
+    ex = np.zeros(n)
+    for sec, x in zip(sections, extra, strict=True):
+        ex[int(sec.start * SR) : int(sec.end * SR)] = x
+    ex = uniform_filter1d(ex, int(0.5 * SR), mode="nearest")
+    return 10 ** ((DUCK_DB - ex) * sh / 20)
+
+
+def build_voice(job: MixJob, n: int) -> np.ndarray:
+    take = load(job.voice_file)
+    peak = np.abs(take).max() if len(take) else 0.0
+    if peak == 0:
+        raise JobError(f"the voice take is silent: {job.voice_file}")
+    take = take / peak * 10 ** (VOICE_REF_DB / 20)
+    vbus = np.zeros((n, 2))
+    for c in job.clips:
+        x = take[int(round(c.start * SR)) : int(round(c.end * SR))]
+        if len(x):
+            place(vbus, panned(fade(x, 0.01, 0.03), 0.0), c.at)
+    loud = lufs(vbus)
+    if loud <= -70:
+        raise JobError("the voice clips are silent")
+    thr = 10 ** ((loud + 2.0) / 20)
+    y = ffmpeg_filter(
+        vbus,
+        f"acompressor=level_in=1:mode=downward:threshold={thr:.6f}:ratio=3:attack=5:release=120"
+        ":knee=4:detection=rms:link=maximum:makeup=1",
+    )
+    y *= 10 ** ((loud - lufs(y)) / 20)
+    y, _ = limit(y, loud + VOICE_PLR)
+    gate(y, job.holds)
+    return y
+
+
+def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
+    tv, lv_all = momentary(vbus)
+    v_loud = lufs(vbus)
+    v_floor = v_loud - 20
+    sbus = np.zeros_like(vbus)
+    sources: dict[Path, np.ndarray] = {}
+    for e in job.effects:
+        if e.file not in sources:  # every source file peak-normalised to 1, as the builders' loaders did
+            a = load(e.file)
+            sources[e.file] = a / (np.abs(a).max() + 1e-12)
+        a = sources[e.file]
+        i0 = int(e.start * SR)
+        x = a[i0:] if e.dur is None else a[i0 : i0 + int(e.dur * SR)]
+        if not len(x):
+            continue
+        x = panned(fade(x), e.pan) * 10 ** (e.gain_db / 20)
+        pre = int(0.4 * SR)
+        buf = np.zeros((len(x) + 2 * pre, 2))
+        buf[pre : pre + len(x)] = x
+        ts, ls = momentary(buf, e.at - 0.4)
+        span = min(2.0, len(x) / SR + 0.2)
+        w = (ts >= e.at) & (ts <= e.at + span)
+        wv = (tv >= e.at) & (tv <= e.at + span)
+        lv = lv_all[wv].max() if wv.any() else -200
+        trim = min(0.0, (lv - EFFECTS_UNDER) - ls[w].max()) if (lv > v_floor and w.any()) else 0.0
+        place(sbus, x, e.at, trim)
+    sbus, _ = limit(sbus, v_loud + EFFECTS_PLR)
+    return sbus
+
+
+def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
+    n = len(vbus)
+    mb = np.zeros((n, 2))
+    if job.music_file is None:
+        return mb
+    m = load(job.music_file, 2)[:n]
+    mb[: len(m)] = m
+    spans = voiced_spans(job.words)
+    vm = voiced_mask(spans, n)
+    if not vm.any():
+        raise JobError("no voice word falls inside the film")
+    flat = [0.0] * len(job.sections)
+    md = mb * duck_env(spans, job.sections, n, flat)[:, None]
+    g = (lufs(vbus[vm]) - MUSIC_UNDER) - lufs(md[vm], gated=False)
+    md *= 10 ** (g / 20)
+    extra = []
+    for sec in job.sections:
+        mk = voiced_mask(spans, n, sec.start, sec.end)
+        deepen = (lufs(md[mk], gated=False) - lufs(vbus[mk])) + MUSIC_CAP if mk.any() else 0.0
+        extra.append(round(max(0.0, deepen), 2))
+    out = mb * duck_env(spans, job.sections, n, extra)[:, None] * 10 ** (g / 20)
+    gate(out, job.holds)
+    return out
+
+
+def master(mix: np.ndarray, target: float, ceil: float) -> tuple[np.ndarray, float]:
+    """One static gain to the target, the limiter at the ceiling when the true peak passes it; the gain
+    is re-solved until the limited mix sits within 0.03 LU of the target. Returns (mix, gain dB)."""
+    g = target - lufs(mix)
+    out = mix
+    for _ in range(8):
+        out = mix * 10 ** (g / 20)
+        if true_peak(out) > ceil:
+            out, _ = limit(out, ceil)
+        loud = lufs(out)
+        if abs(loud - target) < 0.03:
+            break
+        g += target - loud
+    return out, g
+
+
+# ---------------------------------------------------------------- the task
+
+
+def progress(p: float, message: str) -> None:
+    print(json.dumps({"progress": p, "message": message}), flush=True)
+
+
+def run(job: MixJob) -> dict:
+    """Mixes the job, writes mix.wav and the three stems into out_dir, and returns the result output."""
+    n = int(job.duration * SR)
+    progress(0.0, "voice bus")
+    vbus = build_voice(job, n)
+    progress(0.3, "music bus")
+    mus = build_music(job, vbus)
+    progress(0.5, "effects bus")
+    sbus = build_effects(job, vbus)
+    progress(0.7, "master")
+    mix, g = master(vbus + sbus + mus, job.target_lufs, job.max_dbtp)
+    gain = 10 ** (g / 20)
+    files = {"mix": mix, "voice": vbus * gain, "music": mus * gain, "effects": sbus * gain}
+    paths = {k: job.out_dir / f"{k}.wav" for k in files}
+    for k, x in files.items():
+        write_wav(paths[k], x)
+    progress(1.0, "written")
+    return {
+        "deliverable": job.deliverable,
+        "targetLufs": job.target_lufs,
+        "lufs": round(lufs(mix), 2),
+        "dbtp": round(true_peak(mix), 2),
+        "samples": n,
+        "sampleRate": SR,
+        "mix": str(paths["mix"]),
+        "stems": {k: str(paths[k]) for k in ("voice", "music", "effects")},
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="mix", description="Mix voice, music and effects to a loudness target.")
+    ap.add_argument("--in", dest="inp", required=True, type=Path, help="job.json")
+    ap.add_argument("--out", required=True, type=Path, help="result.json")
+    args = ap.parse_args(argv)
+    try:
+        job = json.loads(args.inp.read_text())
+        job_id = job["id"]
+        if not isinstance(job_id, str) or not job_id:
+            raise ValueError("id must be a non-empty string")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"mix: cannot read the job {args.inp}: {e}", file=sys.stderr)
+        return 2
+    try:
+        if job.get("task") != "mix":
+            raise JobError(f"task must be mix, not {job.get('task')!r}")
+        output = run(parse_job(job.get("input"), args.inp.resolve().parent))
+        result = {"id": job_id, "ok": True, "output": output, "credits": 0}
+    except (JobError, AudioError) as e:
+        result = {"id": job_id, "ok": False, "error": str(e), "credits": 0}
+    args.out.write_text(json.dumps(result, indent=2) + "\n")
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

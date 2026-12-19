@@ -1,0 +1,58 @@
+"""Sound files in and out. Decoding and the compressor run in ffmpeg, as a separate program."""
+
+import subprocess
+import wave
+from pathlib import Path
+
+import numpy as np
+
+SR = 48000  # every bus runs at 48 kHz; the K-weighting coefficients in loudness.py assume it
+
+
+class AudioError(Exception):
+    """A sound file could not be read or written, or ffmpeg failed."""
+
+
+def _ffmpeg(args: list[str], data: bytes | None = None) -> bytes:
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", *args], input=data, capture_output=True)
+    except FileNotFoundError:
+        raise AudioError("ffmpeg is not on the PATH") from None
+    if r.returncode != 0:
+        raise AudioError(r.stderr.decode(errors="replace").strip() or f"ffmpeg exited {r.returncode}")
+    return r.stdout
+
+
+def load(path: Path, channels: int = 1) -> np.ndarray:
+    """Any file ffmpeg reads, as float64 at 48 kHz: shape (n,) for mono, (n, channels) otherwise."""
+    if not path.is_file():
+        raise AudioError(f"no such sound file: {path}")
+    raw = _ffmpeg(["-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"])
+    x = np.frombuffer(raw, np.float32).astype(np.float64)
+    return x.reshape(-1, channels) if channels > 1 else x
+
+
+def ffmpeg_filter(x: np.ndarray, af: str) -> np.ndarray:
+    """Runs an ffmpeg audio filter over a stereo buffer; the result keeps the input's length."""
+    raw = _ffmpeg(
+        ["-f", "f64le", "-ac", "2", "-ar", str(SR), "-i", "-", "-af", af]
+        + ["-f", "f64le", "-ac", "2", "-ar", str(SR), "-"],
+        x.astype(np.float64).tobytes(),
+    )
+    y = np.frombuffer(raw, np.float64).reshape(-1, 2)
+    out = np.zeros_like(x)
+    n = min(len(y), len(x))
+    out[:n] = y[:n]
+    return out
+
+
+def write_wav(path: Path, x: np.ndarray) -> None:
+    """Writes a 48 kHz, 24-bit PCM WAV; samples beyond full scale are clipped."""
+    x = x if x.ndim == 2 else x[:, None]
+    q = np.clip(np.round(x * (2**23 - 1)), -(2**23), 2**23 - 1).astype("<i4")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(x.shape[1])
+        w.setsampwidth(3)
+        w.setframerate(SR)
+        w.writeframes(np.frombuffer(q.tobytes(), np.uint8).reshape(-1, 4)[:, :3].tobytes())

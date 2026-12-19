@@ -1,0 +1,87 @@
+# workers/audio
+
+The Python audio worker. The engine runs it as a separate process through the worker contract (S5) and
+exchanges JSON files with it; no TypeScript code imports it. It needs [uv](https://docs.astral.sh/uv/) and
+`ffmpeg` on the PATH (run as a separate program, for decoding and the voice compressor).
+
+```sh
+uv run --project workers/audio pytest workers/audio
+```
+
+## mix
+
+```sh
+uv run --project workers/audio mix --in job.json --out result.json
+```
+
+Mixes one deliverable at 48 kHz: a voice bus (clips of one take, a 3:1 RMS compressor, a peak limit), an
+effects bus (each effect trimmed down where it would crowd the voice, then a transient limit), the music
+ducked under every voiced span, and one master gain to the deliverable's loudness target with a
+4x-oversampled look-ahead limiter at the true-peak ceiling. Progress goes to stdout as JSON lines.
+
+`job.json` (relative paths resolve against the job file's folder; times are in film seconds unless noted):
+
+```json
+{
+  "id": "job-1",
+  "task": "mix",
+  "input": {
+    "deliverable": "film",
+    "targetLufs": { "film": -16, "share": -16, "short": -14 },
+    "maxDbtp": -2.3,
+    "duration": 88.0,
+    "outDir": "mix/16x9",
+    "voice": {
+      "file": "voice.mp3",
+      "clips": [{ "from": 0.0, "to": 4.4, "at": 0.4 }],
+      "words": [{ "start": 0.4, "end": 0.72 }]
+    },
+    "music": { "file": "track.wav" },
+    "effects": [
+      { "file": "clink.wav", "at": 3.75, "in": 0.0, "dur": 0.35, "gainDb": -13, "pan": 0.25 }
+    ],
+    "sections": [{ "from": 0.0, "to": 5.0 }],
+    "holds": [{ "from": 61.6, "to": 63.05 }]
+  }
+}
+```
+
+- `deliverable` picks the target from `targetLufs`. Both `targetLufs` and `maxDbtp` are optional; the house
+  defaults are −16 (film), −16 (share), −14 (short) LUFS and −2.3 dBTP.
+- `voice.clips` are slices of the take in take seconds, each placed at film second `at`. `voice.words` are
+  the placed words; words less than 0.7 s apart form one voiced span, and the music ducks under each span.
+- `music` is optional and starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
+  plays the file to its end. Every voice take and effect file is peak-normalised before its gain.
+- `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
+  its duck deepens there.
+- `holds` are deliberate silences: voice and music are zero there; effects ring through.
+
+`result.json` on success (`ok: false` with an `error` otherwise, exit code 1; an unreadable job exits 2):
+
+```json
+{
+  "id": "job-1",
+  "ok": true,
+  "output": {
+    "deliverable": "film",
+    "targetLufs": -16.0,
+    "lufs": -16.0,
+    "dbtp": -2.3,
+    "samples": 4224000,
+    "sampleRate": 48000,
+    "mix": "/abs/mix/16x9/mix.wav",
+    "stems": {
+      "voice": "/abs/…/voice.wav",
+      "music": "/abs/…/music.wav",
+      "effects": "/abs/…/effects.wav"
+    }
+  },
+  "credits": 0
+}
+```
+
+The mix and the three stems are 24-bit stereo WAV, written every run. The stems carry the master gain but
+not the master limiter, so they sum to the mix wherever the limiter is idle.
+
+The test `tests/test_hashmap_lab.py` re-mixes the hash map film against its approved master. It needs the
+private lab and skips unless `FV_HASHMAP_LAB` points at its `projects/hashmap` folder.
