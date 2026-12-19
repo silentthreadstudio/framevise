@@ -40,6 +40,7 @@ import {
   type Format,
   type FormatId,
   type ImportWarning,
+  type Note,
   type ProcessDefinition,
   type SfxEvent,
   Slug,
@@ -67,6 +68,8 @@ import { importedDefinition } from "./stages.ts";
 export interface ImportedWork {
   stage: string;
   decision?: Decision;
+  /** A note for the owner about this stage's work, journaled with it. */
+  note?: Note;
 }
 
 export interface HashmapImport {
@@ -115,8 +118,9 @@ const ALIGNER_STEP_MS = 80;
 const SHORT_LUFS = -14;
 
 /**
- * The owner's recorded approvals of the hash map, from the lab's decision log, as decided gates
- * (`source: imported`). Each is dated by the file it judged.
+ * The owner's recorded approvals of the hash map, from the lab's decision log, in decision order,
+ * as decided gates (`source: imported`). Each is dated by the file it judged, never earlier than
+ * the decision before it.
  */
 const APPROVALS: { stage: string; artifact: string; said: string }[] = [
   {
@@ -134,13 +138,6 @@ const APPROVALS: { stage: string; artifact: string; said: string }[] = [
       "score, the payoff line)",
   },
   {
-    stage: "script",
-    artifact: "narration/E-local.mp3",
-    said:
-      "lab decisions 90 and 122: voice stays optional; the existing narration and its word " +
-      "timings are kept, with no new voice",
-  },
-  {
     stage: "beat",
     artifact: "beat-resize/renders/resize-16x9.mp4",
     said:
@@ -148,6 +145,24 @@ const APPROVALS: { stage: string; artifact: string; said: string }[] = [
       "the vertical works)",
   },
 ];
+
+/**
+ * The voice is not an approval: lab decision 90 found the free local take dead, and that take is
+ * the one imported. The script stage goes in as lab work, its voice gate unopened until the film
+ * is promoted, with decision 90's verdict as an open note for the owner.
+ */
+const VOICE_NOTE: Note = {
+  id: "lab-decision-90",
+  kind: "text",
+  where: {},
+  text:
+    "Imported from lab decision 90 on the hash map film: the film is good (the paper look works, " +
+    "though not as a coding look), but the free local voice sounds dead; the ElevenLabs clone is " +
+    "better. The take imported here, narration/E-local.mp3, is that free local voice, so the voice " +
+    "gate was not imported as approved: it opens for the owner when the film is promoted. Voice " +
+    "stays optional (plan, draft 122).",
+  state: "open",
+};
 
 /** The stages the lab's work covers, in order; the import stops at the first whose files are not in. */
 const LAB_WORK = ["research", "concept", "look", "styleframes", "script", "beat"];
@@ -667,6 +682,7 @@ class Importer {
   work(): ImportedWork[] {
     const stages = importedDefinition().stages;
     const out: ImportedWork[] = [];
+    let last = "";
     for (const id of LAB_WORK) {
       const stage = stages.find((s) => s.id === id);
       const missing = stage?.expects.find((p) => !existsSync(join(this.dir, p)));
@@ -677,24 +693,31 @@ class Importer {
         );
         break;
       }
+      const work: ImportedWork = { stage: id, ...(id === "script" ? { note: VOICE_NOTE } : {}) };
       const approval = APPROVALS.find((a) => a.stage === id);
-      const artifact = approval && join(this.lab, approval.artifact);
-      if (approval && artifact && existsSync(artifact)) {
-        const decision: Decision = {
+      const why = approval && refusedSource(this.lab, join(this.lab, approval.artifact));
+      if (approval && why === undefined) {
+        const mtime = statSync(join(this.lab, approval.artifact)).mtime.toISOString();
+        const at = mtime < last ? last : mtime;
+        const dated =
+          at === mtime
+            ? `Dated by the mtime of ${approval.artifact}, the artifact this gate judged.`
+            : `Dated ${at}, the decision before it, not by the mtime of ${approval.artifact} ` +
+              `(${mtime}, earlier), so the imported decisions keep the lab's order.`;
+        work.decision = {
           verdict: "approve",
-          note: `imported from ${approval.said}. Dated by the mtime of ${approval.artifact}, the artifact this gate judged.`,
-          at: statSync(artifact).mtime.toISOString(),
+          note: `imported from ${approval.said}. ${dated}`,
+          at,
           source: "imported",
         };
-        out.push({ stage: id, decision });
-      } else {
-        if (approval)
-          this.warn(
-            "approval-undated",
-            `${approval.artifact} is missing, so the ${id} approval was not imported`,
-          );
-        out.push({ stage: id });
+        last = at;
+      } else if (approval) {
+        this.warn(
+          "approval-undated",
+          `${approval.artifact} ${why}, so the ${id} approval was not imported`,
+        );
       }
+      out.push(work);
     }
     return out;
   }

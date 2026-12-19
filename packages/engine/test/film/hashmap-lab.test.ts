@@ -49,13 +49,19 @@ describe("framevise import on the hash map (local-only)", () => {
     assert.equal(folder.film.deliverables, undefined, "no burned-in captions");
   });
 
-  test("the four recorded approvals are decided gates with source imported", { skip }, () => {
+  test("the three recorded approvals are decided gates with source imported, in order", {
+    skip,
+  }, () => {
     const decided = answer.gates.filter((g) => g.status === "decided");
     assert.deepEqual(
       decided.map((g) => g.gate_id),
-      ["hashmap.concept", "hashmap.styleframes", "hashmap.voice", "hashmap.beat"],
+      ["hashmap.concept", "hashmap.styleframes", "hashmap.beat"],
     );
     for (const g of decided) assert.equal(g.decision.source, "imported");
+    const ats = decided.map((g) => (g.status === "decided" ? g.decision.at : ""));
+    assert.deepEqual([...ats].sort(), ats);
+    const voice = answer.gates.find((g) => g.gate_id === "hashmap.voice");
+    assert.equal(voice?.status, "skipped", "decision 90 did not approve the local voice");
     assert.equal(
       answer.gates.find((g) => g.gate_id === "hashmap.film"),
       undefined,

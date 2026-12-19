@@ -19,7 +19,7 @@ describe("framevise import", () => {
       assert.equal(run.code, 0, `${JSON.stringify(run.json)} ${run.stderr}`);
       const answer = ImportResponse.parse(run.json);
       const decided = answer.gates.filter((g) => g.status === "decided");
-      assert.equal(decided.length, 4);
+      assert.equal(decided.length, 3);
       for (const g of decided) assert.equal(g.decision.source, "imported");
       assert.ok(answer.warnings.some((w) => w.file === SELECTOR.file && w.line === SELECTOR.line));
       assert.equal(readFilm(out).film.id, "hashmap");

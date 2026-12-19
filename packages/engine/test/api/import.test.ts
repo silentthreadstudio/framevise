@@ -69,7 +69,7 @@ describe("POST /v0/import", () => {
       "concept:approve:imported",
       "look:skipped",
       "styleframes:approve:imported",
-      "script:approve:imported",
+      "script:skipped",
       "beat:approve:imported",
     ]);
     assert.deepEqual(
@@ -102,6 +102,22 @@ describe("POST /v0/import", () => {
     assert.equal(concept.status, "decided");
     assert.equal(concept.decisions[0].source, "imported");
     assert.match(concept.decisions[0].note, /lab decision 62/);
+  });
+
+  test("journals lab decision 90 as an open note on the voice, not as an approval", async () => {
+    const { body } = await doImport();
+    const voice = ImportResponse.parse(body).gates.find((g) => g.gate_id === "hashmap.voice");
+    assert.equal(voice?.status, "skipped");
+    const [note, ...rest] = journal.notes("hashmap");
+    assert.equal(rest.length, 0);
+    assert.equal(note?.state, "open");
+    assert.match(note?.text ?? "", /lab decision 90.*free local voice sounds dead/s);
+    assert.match(note?.text ?? "", /plan, draft 122/);
+    const dir = ImportResponse.parse(body).dir;
+    assert.equal(
+      JSON.parse(readFileSync(join(dir, "notes", `${note?.id}.json`), "utf8")).id,
+      note?.id,
+    );
   });
 
   test("refuses a second import of a film the journal already holds", async () => {

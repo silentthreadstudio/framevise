@@ -6,11 +6,18 @@
  * must be new to the journal and to the registry. Then the folder is written, the film is
  * registered, and its history is journaled in one transaction, as lab mode would have recorded it:
  * each lab stage submitted, each gate it ran past `skipped: lab`, the owner's recorded approvals
- * decided with `source: imported`. If registering or journaling fails, the folder and the
- * registry entry are removed again. Later stages, and the film gate, stay unopened for the run
+ * decided with `source: imported`, and the import's notes for the owner. If registering or
+ * journaling fails, the folder and the registry entry are removed again. Later stages, and the film gate, stay unopened for the run
  * that rebuilds the film.
  */
-import { Decision, Gate, type ImportRequest, type ImportResponse, Stage } from "@framevise/spec";
+import {
+  Decision,
+  Gate,
+  type ImportRequest,
+  type ImportResponse,
+  Note,
+  Stage,
+} from "@framevise/spec";
 import { registeredWithId, registerFilm, unregisterFilm } from "../client/registry.ts";
 import { discardImport, type HashmapImport, hashmapSlug, importHashmap } from "../film/index.ts";
 import { gateId, project } from "../gates/index.ts";
@@ -81,8 +88,8 @@ export function importFilm(
 
 /**
  * The lab's stages as lab mode records them, in one transaction: a stage row per stage, then a
- * `skipped: lab` row for each earlier gate still unopened, then the stage's imported decision.
- * The process reads these rows like any it wrote itself.
+ * `skipped: lab` row for each earlier gate still unopened, then the stage's imported decision and
+ * note. The process reads these rows like any it wrote itself.
  */
 function journalHistory(journal: Journal, slug: string, imported: HashmapImport): void {
   const stages = imported.definition.stages;
@@ -107,6 +114,7 @@ function journalHistory(journal: Journal, slug: string, imported: HashmapImport)
           unopened.push({ id, stage: stage.id });
         }
       }
+      if (work.note) journal.appendNote(slug, parseRecord(Note, work.note, "note"));
     }
   });
 }

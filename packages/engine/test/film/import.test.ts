@@ -11,6 +11,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -170,20 +171,32 @@ describe("importHashmap", () => {
     const r = run();
     assert.deepEqual(
       r.work.map((w) => `${w.stage}${w.decision ? ":approve" : ""}`),
-      [
-        "research",
-        "concept:approve",
-        "look",
-        "styleframes:approve",
-        "script:approve",
-        "beat:approve",
-      ],
+      ["research", "concept:approve", "look", "styleframes:approve", "script", "beat:approve"],
     );
+    assert.match(r.work.find((w) => w.stage === "script")?.note?.text ?? "", /lab decision 90/);
     const concept = r.work.find((w) => w.stage === "concept")?.decision;
     assert.equal(concept?.source, "imported");
     assert.equal(concept?.at, statSync(join(mini.lab, "treatment.md")).mtime.toISOString());
     assert.match(concept?.note ?? "", /lab decision 62.*mtime of treatment\.md/);
     assert.equal(r.definition.mode, "lab");
+  });
+
+  test("keeps the imported decisions in decision order, clamping a date that runs backwards", () => {
+    const date = (path: string, at: string) =>
+      utimesSync(join(mini.lab, path), new Date(at), new Date(at));
+    date("treatment.md", "2026-05-01T10:00:00Z");
+    date("styleframes/sheet.png", "2026-05-02T21:49:00Z");
+    date("beat-resize/renders/resize-16x9.mp4", "2026-05-02T21:47:00Z");
+    const decided = run().work.flatMap((w) => (w.decision ? [w] : []));
+    const ats = decided.map((w) => w.decision?.at ?? "");
+    assert.deepEqual([...ats].sort(), ats);
+    const last = decided.at(-1)?.decision;
+    assert.equal(last?.at, "2026-05-02T21:49:00.000Z");
+    assert.match(
+      last?.note ?? "",
+      /not by the mtime of beat-resize.*2026-05-02T21:47:00\.000Z, earlier/,
+    );
+    assert.match(decided[0]?.decision?.note ?? "", /Dated by the mtime of treatment\.md/);
   });
 
   test("copies no renders and never writes in the lab", () => {
