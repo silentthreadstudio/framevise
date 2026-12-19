@@ -18,6 +18,17 @@ export const profiles = {
   linkedHook: { cli: { name: "framevise", fvLinked: true }, stopHook: true },
 } satisfies Record<string, Profile>;
 
+/** Every `fvLinked` and `stopHook` combination, plus one with a model, by name. */
+export const everyProfile: Record<string, Profile> = Object.fromEntries([
+  ...[false, true].flatMap((fvLinked) =>
+    [false, true].map((stopHook): [string, Profile] => [
+      `fvLinked=${fvLinked} stopHook=${stopHook}`,
+      { cli: { name: "framevise", fvLinked }, stopHook },
+    ]),
+  ),
+  ["model=sonnet", { ...profiles.plain, model: "sonnet" }],
+]);
+
 export const HOSTS = ["claude", "opencode"] as const;
 
 const SKILL = `---
