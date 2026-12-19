@@ -39,19 +39,33 @@ function readEvents(dir: string): Event[] {
     .map((line) => JSON.parse(line) as Event);
 }
 
-/** Resolves with the first event matching `match`, watching the events folder until `ms` runs out. */
-function waitForEvent(dir: string, match: (e: Event) => boolean, ms: number): Promise<Event> {
+const POLL_MS = 200;
+
+/**
+ * Resolves with the first event matching `match`, until `ms` runs out. It watches the events folder and also
+ * looks every POLL_MS: macOS can fold two appends that land milliseconds apart into one watch event.
+ */
+export function waitForEvent(
+  dir: string,
+  match: (e: Event) => boolean,
+  ms: number,
+): Promise<Event> {
   return new Promise((resolve, reject) => {
     const watcher = watch(dir, () => look());
+    const poll = setInterval(look, POLL_MS);
     const timer = setTimeout(() => {
-      watcher.close();
+      stop();
       reject(new Error(`no matching event within ${ms} ms`));
     }, ms);
+    function stop() {
+      watcher.close();
+      clearInterval(poll);
+      clearTimeout(timer);
+    }
     function look() {
       const found = readEvents(dir).find(match);
       if (!found) return;
-      watcher.close();
-      clearTimeout(timer);
+      stop();
       resolve(found);
     }
     look();
