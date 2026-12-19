@@ -50,8 +50,10 @@ function shapeIssues(file: string, error: z.ZodError): Issue[] {
 
 /**
  * Parses film.json against the one branch its `beats` or `composition` key picks, so a shape error
- * lands on its field with its reason, not as the union's "Invalid input" at the root. It accepts
- * exactly what `Film` accepts: each branch is strict, so only the picked one could pass.
+ * lands on its field with its reason, not as the union's "Invalid input" at the root. For any
+ * JSON-parsed film.json it accepts exactly what `Film` accepts: each branch is strict, so only the
+ * picked one could pass. It reads own keys only, so a hand-built object with an inherited `beats` or
+ * a non-enumerable `composition` is refused where `Film` would accept it.
  */
 function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Issue[] } {
   const isObject = typeof raw === "object" && raw !== null && !Array.isArray(raw);
