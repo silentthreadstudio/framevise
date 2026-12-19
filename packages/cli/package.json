@@ -8,6 +8,13 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "bin": {
+    "framevise": "./src/main.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:node": "node --test \"test/**/*.test.ts\""
+  },
   "dependencies": {
     "@framevise/spec": "workspace:*",
     "@framevise/engine": "workspace:*",

@@ -1,0 +1,69 @@
+/**
+ * `framevise gate open|wait|decide`. `open` returns at once with the gate page's url (it carries
+ * the page's session token: it is for the owner); `wait` holds at most `--max` seconds (45 by
+ * default, the engine's cap) and answers `pending` or the decision with its notes; `decide` is the
+ * owner's terminal path.
+ */
+import { Verdict } from "@framevise/spec";
+import { findFilm, linkEngine } from "../../engine-link/index.ts";
+import type { Command } from "../../main.ts";
+import { UsageError } from "../../output/index.ts";
+
+const DEFAULT_MAX_S = 45;
+
+/** The one positional a subcommand takes, or a usage error naming its form. */
+function one(positionals: string[], usage: string): string {
+  const [value, ...extra] = positionals;
+  if (value === undefined || extra.length > 0) throw new UsageError(`framevise gate ${usage}`);
+  return value;
+}
+
+const open: Command = {
+  usage: "<stage> [--film <dir>] [--json]",
+  run: async ({ positionals, values }) => {
+    const stage = one(positionals, "open <stage>");
+    const film = findFilm(values.film as string | undefined);
+    const engine = await linkEngine();
+    return { body: await engine.gateOpen({ film, stage }) };
+  },
+};
+
+const wait: Command = {
+  usage: "<gate_id> [--max <seconds>] [--json]",
+  options: { max: { type: "string" } },
+  run: async ({ positionals, values }) => {
+    const gateId = one(positionals, "wait <gate_id> [--max <seconds>]");
+    const raw = values.max as string | undefined;
+    const seconds = raw === undefined ? DEFAULT_MAX_S : Number(raw);
+    if (!Number.isInteger(seconds) || seconds <= 0) {
+      throw new UsageError(`--max takes whole seconds above 0, not ${JSON.stringify(raw)}`);
+    }
+    const engine = await linkEngine();
+    return { body: await engine.gateWait({ gate_id: gateId, maxMs: seconds * 1000 }) };
+  },
+};
+
+const decide: Command = {
+  usage: "<gate_id> <approve|changes> [--note <text>] [--json]",
+  options: { note: { type: "string" } },
+  run: async ({ positionals, values }) => {
+    const [gateId, verdict, ...extra] = positionals;
+    const parsed = Verdict.safeParse(verdict);
+    if (gateId === undefined || !parsed.success || extra.length > 0) {
+      throw new UsageError("framevise gate decide <gate_id> <approve|changes> [--note <text>]");
+    }
+    const note = values.note as string | undefined;
+    const engine = await linkEngine();
+    return {
+      body: await engine.gateDecide({
+        gate_id: gateId,
+        verdict: parsed.data,
+        ...(note === undefined ? {} : { note }),
+      }),
+    };
+  },
+};
+
+const gate: Command = { subcommands: { open, wait, decide } };
+
+export default gate;

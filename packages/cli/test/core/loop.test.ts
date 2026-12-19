@@ -1,0 +1,155 @@
+/**
+ * The framevise binary driving the toy graph through a real engine process, autostarted on the
+ * runtime running the suite: JSON on stdout and the stable exit codes.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { enginePaths } from "@framevise/engine/client";
+import { framevise, SLUG, withRig } from "./helpers.ts";
+
+const RESEARCH = `${SLUG}.research`;
+
+describe("framevise loop", () => {
+  test("next, submit, gate open, decide and wait return JSON through a real engine", () =>
+    withRig(async ({ home, film }) => {
+      // From a folder inside the film, so the film is found by walking up to film.json.
+      const inside = join(film, "research");
+      mkdirSync(inside);
+      const run = (...args: string[]) => framevise([...args, "--json"], inside, home);
+
+      const next = await run("next");
+      assert.equal(next.code, 0, next.stdout);
+      assert.equal(next.stdout.trim().split("\n").length, 1, "one JSON line");
+      assert.deepEqual(next.json, {
+        step: "research",
+        stage: "research",
+        agent: "researcher",
+        skill: "research",
+        refs: [],
+        inputs: [],
+        expects: ["research/subject.md"],
+        allowedJobs: ["fetch"],
+      });
+
+      const submit = await run("submit", "research");
+      assert.equal(submit.code, 0, submit.stdout);
+      assert.deepEqual(submit.json, { ok: true, gate: "research" });
+
+      const open = await run("gate", "open", "research");
+      assert.equal(open.code, 0, open.stdout);
+      const opened = open.json as { gate_id: string; url: string; status: string };
+      assert.equal(opened.gate_id, RESEARCH);
+      assert.equal(opened.status, "pending");
+      assert.match(opened.url, /^http:\/\/127\.0\.0\.1:\d+\/gate\/toy\.research\?token=/);
+
+      const decide = await run(
+        "gate",
+        "decide",
+        RESEARCH,
+        "approve",
+        "--note",
+        "keep the cold open",
+      );
+      assert.equal(decide.code, 0, decide.stdout);
+      assert.equal((decide.json as { status: string }).status, "decided");
+
+      const wait = await run("gate", "wait", RESEARCH);
+      assert.equal(wait.code, 0, wait.stdout);
+      const decided = wait.json as {
+        status: string;
+        decision: { verdict: string; note?: string; at: string };
+        notes: unknown[];
+      };
+      assert.equal(decided.status, "decided");
+      assert.equal(decided.decision.verdict, "approve");
+      assert.equal(decided.decision.note, "keep the cold open");
+      assert.deepEqual(decided.notes, []);
+
+      const after = await run("next");
+      assert.equal((after.json as { step: string }).step, "concept");
+
+      const status = await run("status");
+      assert.equal(status.code, 0, status.stdout);
+      const state = status.json as { film: string; stage: string; gates: { status: string }[] };
+      assert.equal(state.film, SLUG);
+      assert.equal(state.stage, "concept");
+      assert.deepEqual(
+        state.gates.map((g) => g.status),
+        ["decided"],
+      );
+    }));
+
+  test("a pending gate waits up to --max and answers pending", () =>
+    withRig(async ({ root, home, film }) => {
+      const run = (...args: string[]) => framevise([...args, "--film", film, "--json"], root, home);
+      await run("submit", "research");
+      await run("gate", "open", "research");
+      const wait = await framevise(["gate", "wait", RESEARCH, "--max", "1", "--json"], root, home);
+      assert.equal(wait.code, 0, wait.stdout);
+      assert.equal((wait.json as { status: string }).status, "pending");
+    }));
+
+  test("out-of-order work exits 3 with the engine's refusal as JSON", () =>
+    withRig(async ({ home, film }) => {
+      const submit = await framevise(["submit", "concept", "--json"], film, home);
+      assert.equal(submit.code, 3, submit.stdout);
+      const refusal = submit.json as { error: string; hint?: string };
+      assert.equal(refusal.error, "out_of_order");
+      assert.match(refusal.hint ?? "", /framevise/);
+    }));
+
+  test("a gate of no registered film exits 2", () =>
+    withRig(async ({ home, film }) => {
+      const wait = await framevise(["gate", "wait", "other.research", "--json"], film, home);
+      assert.equal(wait.code, 2, wait.stdout);
+      assert.equal((wait.json as { error: string }).error, "not_found");
+    }));
+});
+
+describe("framevise usage", () => {
+  const usage = [
+    ["an unknown command", ["frobnicate"]],
+    ["no command", []],
+    ["an unknown gate subcommand", ["gate", "close", "x"]],
+    ["submit without a step", ["submit"]],
+    ["an unknown flag", ["next", "--fast"]],
+    ["a verdict that is not approve or changes", ["gate", "decide", RESEARCH, "maybe"]],
+    ["a --max that is not whole seconds", ["gate", "wait", RESEARCH, "--max", "0.5"]],
+  ] as const;
+
+  for (const [what, args] of usage) {
+    test(`${what} exits 2 and starts no engine`, () =>
+      withRig(async ({ home, film }) => {
+        const run = await framevise([...args, "--json"], film, home);
+        assert.equal(run.code, 2, run.stdout);
+        assert.equal((run.json as { error: string }).error, "usage");
+        assert.equal(existsSync(enginePaths(home).lock), false);
+      }));
+  }
+
+  test("a folder with no film.json above it exits 2", () =>
+    withRig(async ({ root, home }) => {
+      const run = await framevise(["next", "--json"], root, home);
+      assert.equal(run.code, 2, run.stdout);
+      assert.match((run.json as { message: string }).message, /--film/);
+    }));
+
+  test("an engine socket path over macOS's limit exits 5 and says so", () =>
+    withRig(async ({ root, film }) => {
+      const long = join(root, "h".repeat(120));
+      const run = await framevise(["next", "--json"], film, long);
+      assert.equal(run.code, 5, run.stdout);
+      assert.match((run.json as { message: string }).message, /FRAMEVISE_HOME/);
+      assert.equal(existsSync(long), false, "nothing was started there");
+    }));
+
+  test("without --json the same JSON is printed indented", () =>
+    withRig(async ({ home, film }) => {
+      const run = await framevise(["submit"], film, home);
+      assert.equal(run.code, 2);
+      assert.ok(run.stdout.trim().split("\n").length > 1);
+      assert.equal((run.json as { error: string }).error, "usage");
+    }));
+});

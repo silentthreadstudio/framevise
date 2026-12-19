@@ -1,0 +1,86 @@
+/**
+ * Runs the `framevise` binary as a child process against a fresh engine home (never the real one)
+ * holding the two-stage toy film, and stops the engine it autostarted there.
+ */
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enginePaths, writeRegistry } from "@framevise/engine/client";
+
+const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
+
+export const SLUG = "toy";
+
+export interface Rig {
+  root: string;
+  home: string;
+  /** The toy film's folder, registered. */
+  film: string;
+}
+
+export interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** stdout parsed as JSON. */
+  json: unknown;
+}
+
+/** The toy graph (research, then concept, each closed by a gate), as a film's definition. */
+export function toy(): unknown {
+  return JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "toy.json"), "utf8"));
+}
+
+/** Runs `fn` with a fresh engine home and the toy film, then stops any engine and removes both. */
+export async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), "fv-cli-"));
+  const home = join(root, "home");
+  const film = join(root, "films", SLUG);
+  mkdirSync(film, { recursive: true });
+  writeFileSync(join(film, "film.json"), JSON.stringify({ id: SLUG }));
+  writeRegistry([{ dir: film, definition: toy() }], home);
+  try {
+    await fn({ root, home, film });
+  } finally {
+    await stopEngine(home);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Runs `framevise <args>` on this runtime in `cwd` with `FRAMEVISE_HOME=home`. */
+export function framevise(args: string[], cwd: string, home: string): Promise<Run> {
+  const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
+  delete env.FRAMEVISE_ENGINE;
+  return new Promise((resolve) => {
+    execFile(process.execPath, [MAIN, ...args], { cwd, env }, (error, stdout, stderr) => {
+      const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
+      let json: unknown;
+      try {
+        json = JSON.parse(stdout);
+      } catch {
+        json = undefined;
+      }
+      resolve({ code, stdout, stderr, json });
+    });
+  });
+}
+
+/** Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). */
+export async function stopEngine(home: string): Promise<void> {
+  const { lock } = enginePaths(home);
+  if (!existsSync(lock)) return;
+  const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
+  signal(pid, "SIGTERM");
+  const deadline = Date.now() + 5_000;
+  while (existsSync(lock) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (existsSync(lock)) signal(pid, "SIGKILL");
+}
+
+function signal(pid: number, name: NodeJS.Signals): void {
+  try {
+    process.kill(pid, name);
+  } catch {}
+}
