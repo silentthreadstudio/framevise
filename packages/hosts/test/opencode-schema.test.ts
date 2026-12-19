@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { parse } from "yaml";
+import {
+  canonicalJson,
+  type FileWrite,
+  generate,
+  type JsonValue,
+  plan,
+  sha256,
+} from "../src/index.ts";
+import { agentSource, profiles } from "./helpers.ts";
+
+/** OpenCode's published config schema, vendored on 2026-12-19 (see test/vendor/README.md). */
+const SCHEMA_FILE = join(import.meta.dirname, "vendor", "opencode-config.schema.json");
+const SCHEMA_PIN = "331f1fe33a99299a3f044b8f8eb1428968d12159c6f852ce8be0ebe409b288ea";
+const schema = JSON.parse(readFileSync(SCHEMA_FILE, "utf8")) as Record<string, JsonValue>;
+
+/**
+ * Only the agent definition and the definitions it reaches are compiled: other parts of the schema
+ * point at models.dev, which a test must not fetch.
+ */
+const validateAgent = new Ajv2020({ strict: true, allErrors: true }).compile({
+  $defs: schema.$defs as JsonValue,
+  $ref: "#/$defs/Config.AgentEncoded",
+});
+
+/** An agent file as OpenCode reads it: the frontmatter keys, with the body as `system`. */
+function agentConfig(content: string): unknown {
+  const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(content);
+  assert.ok(m, "frontmatter");
+  return { ...parse(m[1] ?? ""), system: m[2] };
+}
+
+const agentsOf = (plan: FileWrite[]) =>
+  plan.filter((w) => w.kind === "file" && w.path.startsWith(".opencode/agents/"));
+
+describe("generated OpenCode agents against Config.AgentEncoded (OpenCode 2.6.4)", () => {
+  test("the vendored schema is the pinned copy", () => {
+    assert.equal(sha256(canonicalJson(schema)), SCHEMA_PIN);
+  });
+
+  for (const [name, profile] of Object.entries(profiles)) {
+    test(`fv-director validates with the ${name} profile`, () => {
+      const agents = agentsOf(generate("opencode", profile));
+      assert.equal(agents.length, 1);
+      for (const a of agents) {
+        if (a.kind !== "file") continue;
+        assert.ok(validateAgent(agentConfig(a.content)), JSON.stringify(validateAgent.errors));
+      }
+    });
+  }
+
+  test("an agent with every mapped field validates", () => {
+    const src = agentSource(
+      [
+        "disallowedTools: [Edit, Bash, WebFetch, Agent, AskUserQuestion]",
+        "color: red",
+        "effort: low",
+      ],
+      "version: 1.0.0\nhidden: true\n",
+    );
+    const out = plan(
+      "opencode",
+      { ...profiles.plain, model: "anthropic/claude-sonnet-5-5#high" },
+      src,
+    );
+    const [agent] = agentsOf(out);
+    assert.ok(agent?.kind === "file");
+    assert.ok(validateAgent(agentConfig(agent.content)), JSON.stringify(validateAgent.errors));
+  });
+
+  test("the schema refuses a V1 key, so the check has teeth", () => {
+    assert.equal(validateAgent({ description: "x", tools: { bash: false } }), false);
+  });
+});

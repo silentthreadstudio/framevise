@@ -1,0 +1,384 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { parse } from "yaml";
+import { DENIABLE_TOOLS, type FileWrite, generate, type Profile, plan } from "../src/index.ts";
+import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, source } from "./helpers.ts";
+
+const GOLDEN = join(import.meta.dirname, "golden");
+
+/** The frontmatter of a generated markdown file, parsed. */
+const frontOf = (content: string) => parse(/^---\n([\s\S]*?)\n---\n/.exec(content)?.[1] ?? "");
+
+/**
+ * Golden files hold the whole plan per host and profile. Run with UPDATE_GOLDEN=1 to rewrite them
+ * after a deliberate change, then review the diff.
+ */
+function assertGolden(name: string, actual: FileWrite[]): void {
+  const file = join(GOLDEN, `${name}.json`);
+  if (process.env.UPDATE_GOLDEN === "1")
+    writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
+  assert.ok(existsSync(file), `${file} is missing: run with UPDATE_GOLDEN=1`);
+  assert.deepEqual(actual, JSON.parse(readFileSync(file, "utf8")));
+}
+
+describe("golden plans from the repo source", () => {
+  for (const host of HOSTS) {
+    for (const [name, profile] of Object.entries(profiles)) {
+      test(`${host} with the ${name} profile matches its golden file`, () => {
+        assertGolden(`${host}-${name}`, generate(host, profile));
+      });
+    }
+  }
+
+  test("generating twice yields identical files", () => {
+    for (const host of HOSTS) {
+      assert.deepEqual(generate(host, profiles.linkedHook), generate(host, profiles.linkedHook));
+    }
+  });
+
+  test("each host gets one agent, one skill and the loop rules", () => {
+    const claude = generate("claude", profiles.plain).map((w) => (w.kind === "file" ? w.path : ""));
+    const opencode = generate("opencode", profiles.plain).map((w) =>
+      w.kind === "file" ? w.path : "",
+    );
+    for (const path of [
+      ".claude/agents/fv-director.md",
+      ".claude/skills/fv-directing/SKILL.md",
+      ".claude/rules/fv-loop.md",
+    ]) {
+      assert.ok(claude.includes(path), path);
+    }
+    for (const path of [
+      ".opencode/agents/fv-director.md",
+      ".opencode/skills/fv-directing/SKILL.md",
+      ".opencode/fv-loop.md",
+    ]) {
+      assert.ok(opencode.includes(path), path);
+    }
+  });
+
+  test("no output holds a profile tag or a ${CLAUDE_ variable", () => {
+    for (const host of HOSTS) {
+      for (const w of generate(host, profiles.linkedHook)) {
+        const text = w.kind === "file" ? w.content : JSON.stringify(w.value);
+        assert.ok(!text.includes("{{"), `${host}: a template tag is left`);
+        assert.ok(!text.includes("${CLAUDE_"), `${host}: a Claude variable is left`);
+      }
+    }
+  });
+});
+
+describe("permissions for the linked binary", () => {
+  test("Claude allows Bash(framevise:*), and Bash(fv:*) only when fv is linked", () => {
+    const allowed = (profile: Profile) =>
+      merges(generate("claude", profile))
+        .filter((m) => m.file === ".claude/settings.json" && m.pointer === "/permissions/allow")
+        .map((m) => m.value);
+    assert.deepEqual(allowed(profiles.plain), ["Bash(framevise:*)"]);
+    assert.deepEqual(allowed(profiles.linkedHook), ["Bash(framevise:*)", "Bash(fv:*)"]);
+  });
+
+  test("OpenCode allows the shell for framevise, and for fv only when linked", () => {
+    const rules = (profile: Profile) =>
+      merges(generate("opencode", profile))
+        .filter((m) => m.file === "opencode.jsonc" && m.pointer === "/permissions")
+        .map((m) => m.value);
+    assert.deepEqual(rules(profiles.plain), [
+      { action: "shell", resource: "framevise *", effect: "allow" },
+    ]);
+    assert.deepEqual(rules(profiles.linkedHook), [
+      { action: "shell", resource: "framevise *", effect: "allow" },
+      { action: "shell", resource: "fv *", effect: "allow" },
+    ]);
+  });
+
+  test("OpenCode lists the framevise-owned loop file in instructions", () => {
+    const instructions = merges(generate("opencode", profiles.plain)).filter(
+      (m) => m.pointer === "/instructions",
+    );
+    assert.deepEqual(instructions, [
+      {
+        kind: "merge",
+        file: "opencode.jsonc",
+        pointer: "/instructions",
+        value: ".opencode/fv-loop.md",
+      },
+    ]);
+  });
+});
+
+describe("the Stop hook (D6)", () => {
+  const stopHooks = (host: (typeof HOSTS)[number], profile: Profile) =>
+    merges(generate(host, profile)).filter((m) => m.pointer === "/hooks/Stop");
+
+  test("Claude gets it only when the profile opts in", () => {
+    assert.deepEqual(stopHooks("claude", profiles.plain), []);
+    assert.deepEqual(stopHooks("claude", profiles.linkedHook), [
+      {
+        kind: "merge",
+        file: ".claude/settings.json",
+        pointer: "/hooks/Stop",
+        value: { hooks: [{ type: "command", command: "framevise hook stop" }] },
+      },
+    ]);
+  });
+
+  test("OpenCode never gets one, even when opted in", () => {
+    const plan = generate("opencode", profiles.linkedHook);
+    assert.deepEqual(stopHooks("opencode", profiles.linkedHook), []);
+    assert.ok(!JSON.stringify(plan).includes("hook stop"));
+  });
+});
+
+describe("capabilities map as a deny list", () => {
+  const ALL_TOOLS = Object.keys(DENIABLE_TOOLS);
+
+  test("every deniable tool becomes an OpenCode deny rule, each action once", () => {
+    const out = plan("opencode", profiles.plain, agentSource([`disallowedTools: [${ALL_TOOLS}]`]));
+    const { permissions } = frontOf(fileAt(out, ".opencode/agents/fv-a.md").content);
+    assert.deepEqual(
+      permissions,
+      [
+        "read",
+        "grep",
+        "glob",
+        "edit",
+        "shell",
+        "webfetch",
+        "websearch",
+        "skill",
+        "subagent",
+        "question",
+      ].map((action) => ({ action, resource: "*", effect: "deny" })),
+    );
+  });
+
+  test("Claude keeps the deny list as disallowedTools", () => {
+    const out = plan("claude", profiles.plain, agentSource(["disallowedTools: [Edit, Write]"]));
+    assert.deepEqual(frontOf(fileAt(out, ".claude/agents/fv-a.md").content).disallowedTools, [
+      "Edit",
+      "Write",
+    ]);
+  });
+
+  test("a shell scope denies the shell, then allows the scope", () => {
+    const out = plan(
+      "opencode",
+      profiles.plain,
+      agentSource(["disallowedTools: [Edit]"], "version: 1.0.0\nshell_scope: framevise *\n"),
+    );
+    assert.deepEqual(frontOf(fileAt(out, ".opencode/agents/fv-a.md").content).permissions, [
+      { action: "edit", resource: "*", effect: "deny" },
+      { action: "shell", resource: "*", effect: "deny" },
+      { action: "shell", resource: "framevise *", effect: "allow" },
+    ]);
+  });
+
+  test("there is no browser capability", () => {
+    assert.ok(!Object.values(DENIABLE_TOOLS).includes("browser" as never));
+    assert.throws(
+      () => plan("opencode", profiles.plain, agentSource(["disallowedTools: [Browser]"])),
+      /"Browser" is not a capability/,
+    );
+  });
+
+  test("a tools allow-list is refused", () => {
+    for (const host of HOSTS) {
+      assert.throws(
+        () => plan(host, profiles.plain, agentSource(["tools: [Read]"])),
+        /capabilities are a deny list/,
+      );
+    }
+  });
+
+  test("a scoped tool such as Bash(git push *) is refused", () => {
+    assert.throws(
+      () => plan("claude", profiles.plain, agentSource(['disallowedTools: ["Bash(git push *)"]'])),
+      /is not a capability/,
+    );
+  });
+
+  test("a shell scope with the shell denied is refused", () => {
+    assert.throws(
+      () =>
+        plan(
+          "opencode",
+          profiles.plain,
+          agentSource(["disallowedTools: [Bash]"], "version: 1.0.0\nshell_scope: framevise *\n"),
+        ),
+      /shell_scope allows a shell/,
+    );
+  });
+});
+
+describe("the OpenCode agent converter", () => {
+  const director = () =>
+    fileAt(generate("opencode", profiles.plain), ".opencode/agents/fv-director.md").content;
+
+  test("writes only V2 keys: no name, tools or permission", () => {
+    const front = frontOf(director());
+    assert.deepEqual(Object.keys(front).sort(), ["color", "description", "mode", "permissions"]);
+  });
+
+  test("fv-director is primary, from its sidecar; an agent with none is a subagent", () => {
+    assert.equal(frontOf(director()).mode, "primary");
+    const out = plan("opencode", profiles.plain, agentSource([]));
+    assert.equal(frontOf(fileAt(out, ".opencode/agents/fv-a.md").content).mode, "subagent");
+  });
+
+  test("a preloaded skill becomes a body line and a skill allow rule", () => {
+    const text = director();
+    assert.match(text, /\n---\n\nBefore you start, load `fv-directing` with the `skill` tool\./);
+    assert.deepEqual(frontOf(text).permissions, [
+      { action: "skill", resource: "fv-directing", effect: "allow" },
+    ]);
+  });
+
+  test("maps the colour name to hex and keeps hidden from the sidecar", () => {
+    const out = plan(
+      "opencode",
+      profiles.plain,
+      agentSource(["color: cyan"], "version: 1.0.0\nhidden: true\n"),
+    );
+    const front = frontOf(fileAt(out, ".opencode/agents/fv-a.md").content);
+    assert.equal(front.color, "#22d3ee");
+    assert.equal(front.hidden, true);
+  });
+
+  test("drops Claude-only keys by name", () => {
+    const out = plan("opencode", profiles.plain, agentSource(["effort: high", "maxTurns: 5"]));
+    const front = frontOf(fileAt(out, ".opencode/agents/fv-a.md").content);
+    assert.equal(front.effort, undefined);
+    assert.equal(front.maxTurns, undefined);
+  });
+
+  test("an agent without a sidecar is refused: the sidecar holds its version", () => {
+    const src = source({ "agents/fv-a.md": agentMd(["name: fv-a", "description: A."]) });
+    assert.throws(() => plan("claude", profiles.plain, src), /fv-a\.fv\.yaml: missing/);
+  });
+
+  test("an unknown frontmatter key is an error", () => {
+    assert.throws(
+      () => plan("opencode", profiles.plain, agentSource(["temperature: 0.2"])),
+      /unknown frontmatter key "temperature"/,
+    );
+  });
+
+  test("rewrites AskUserQuestion to question", () => {
+    const out = plan(
+      "opencode",
+      profiles.plain,
+      agentSource([], undefined, "Use AskUserQuestion.\n"),
+    );
+    assert.match(fileAt(out, ".opencode/agents/fv-a.md").content, /Use question\./);
+  });
+
+  test("a profile model is written for each host, and never by default", () => {
+    const claude = plan("claude", { ...profiles.plain, model: "sonnet" }, agentSource([]));
+    assert.equal(frontOf(fileAt(claude, ".claude/agents/fv-a.md").content).model, "sonnet");
+    const opencode = plan(
+      "opencode",
+      { ...profiles.plain, model: "anthropic/claude-sonnet-5-5" },
+      agentSource([]),
+    );
+    assert.equal(
+      frontOf(fileAt(opencode, ".opencode/agents/fv-a.md").content).model,
+      "anthropic/claude-sonnet-5-5",
+    );
+    assert.equal(frontOf(director()).model, undefined);
+  });
+
+  test("a model in the source is refused", () => {
+    assert.throws(
+      () => plan("claude", profiles.plain, agentSource(["model: opus"])),
+      /inherit the session's model/,
+    );
+  });
+});
+
+describe("skills", () => {
+  test("the OpenCode copy keeps only portable keys", () => {
+    const skill = `---
+name: fv-test
+description: A test skill.
+license: Apache-2.0
+allowed-tools: Bash
+when_to_use: Always.
+disable-model-invocation: true
+metadata:
+  version: 1.0.0
+---
+
+Body.
+`;
+    const src = source({ "skills/fv-test/SKILL.md": skill });
+    const opencode = frontOf(
+      fileAt(plan("opencode", profiles.plain, src), ".opencode/skills/fv-test/SKILL.md").content,
+    );
+    assert.deepEqual(opencode, {
+      name: "fv-test",
+      description: "A test skill.",
+      license: "Apache-2.0",
+      metadata: { version: "1.0.0" },
+      "disable-model-invocation": true,
+    });
+    const claude = fileAt(plan("claude", profiles.plain, src), ".claude/skills/fv-test/SKILL.md");
+    assert.equal(claude.content, skill);
+  });
+
+  test("references are copied and sidecars never installed", () => {
+    const out = plan(
+      "opencode",
+      profiles.plain,
+      source({ "skills/fv-test/references/notes.md": "# Notes\n" }),
+    );
+    assert.equal(fileAt(out, ".opencode/skills/fv-test/references/notes.md").content, "# Notes\n");
+    assert.throws(
+      () => plan("claude", profiles.plain, source({ "skills/fv-test/fv.yaml": "knowledge: []\n" })),
+      /skill sidecars are not supported yet/,
+    );
+  });
+
+  test("a skill whose name is not its folder is refused", () => {
+    const bad = "---\nname: fv-other\ndescription: X.\nmetadata:\n  version: 1.0.0\n---\n";
+    assert.throws(
+      () => plan("claude", profiles.plain, source({ "skills/fv-test/SKILL.md": bad })),
+      /name must be "fv-test"/,
+    );
+  });
+
+  test("files carry their asset id and version", () => {
+    const out = generate("claude", profiles.plain);
+    const versions = out.flatMap((w) => (w.kind === "file" ? [[w.path, w.asset, w.version]] : []));
+    for (const [path, asset, version] of versions) {
+      assert.match(version as string, /^\d+\.\d+\.\d+$/, path);
+      assert.match(asset as string, /^fv-/, path);
+    }
+  });
+});
+
+describe("host tokens fail loudly", () => {
+  test("a ${CLAUDE_ variable left in an agent fails the plan for both hosts", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal Claude variable is the input under test
+    const src = agentSource([], undefined, "Read ${CLAUDE_SKILL_DIR}/notes.md.\n");
+    for (const host of HOSTS) {
+      assert.throws(() => plan(host, profiles.plain, src), /\$\{CLAUDE_…\} variable is left/);
+    }
+  });
+
+  test("a ${CLAUDE_ variable in a skill reference fails too", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal Claude variable is the input under test
+    const src = source({ "skills/fv-test/references/x.md": "See ${CLAUDE_PROJECT_DIR}.\n" });
+    for (const host of HOSTS) assert.throws(() => plan(host, profiles.plain, src), /CLAUDE_/);
+  });
+
+  test("an unknown template tag fails", () => {
+    assert.throws(
+      () =>
+        plan("claude", profiles.plain, agentSource([], undefined, "Run {{profile.cli.nmae}}.\n")),
+      /is not a string in the profile/,
+    );
+  });
+});
