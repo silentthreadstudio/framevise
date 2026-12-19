@@ -5,7 +5,7 @@
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
 import type { CueTime, FormatId } from "./common.ts";
-import { Film, type Window } from "./film.ts";
+import { BeatFilm, type Film, type Window, WindowedFilm } from "./film.ts";
 
 export type IssueRule =
   | "shape"
@@ -48,10 +48,30 @@ function shapeIssues(file: string, error: z.ZodError): Issue[] {
   }));
 }
 
+/**
+ * Parses film.json against the one branch its `beats` or `composition` key picks, so a shape error
+ * lands on its field with its reason, not as the union's "Invalid input" at the root. It accepts
+ * exactly what `Film` accepts: each branch is strict, so only the picked one could pass.
+ */
+function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Issue[] } {
+  const isObject = typeof raw === "object" && raw !== null && !Array.isArray(raw);
+  const beats = isObject && Object.hasOwn(raw, "beats");
+  const composition = isObject && Object.hasOwn(raw, "composition");
+  if (isObject && beats === composition) {
+    const message = beats
+      ? "a film has beats or a composition, never both"
+      : "a film needs beats or a composition";
+    return { issues: [{ rule: "shape", file: FILM, path: "", message }] };
+  }
+  // A film.json that is not an object fails either branch the same way.
+  const film = (composition ? WindowedFilm : BeatFilm).safeParse(raw);
+  return film.success ? { data: film.data } : { issues: shapeIssues(FILM, film.error) };
+}
+
 /** Returns every issue found; an empty list means the film is valid. */
 export function validateFilm(input: FilmInput): Issue[] {
-  const film = Film.safeParse(input.film);
-  if (!film.success) return shapeIssues(FILM, film.error);
+  const film = parseFilm(input.film);
+  if (film.issues) return film.issues;
 
   const declared = Object.keys(film.data.formats) as FormatId[];
   if ("composition" in film.data) {
