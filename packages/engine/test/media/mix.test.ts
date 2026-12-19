@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import type { Beat, SfxEvent } from "@framevise/spec";
+import { buildCues } from "../../src/cues/index.ts";
+import { probe } from "../../src/media/measure.ts";
+import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
+import { wav } from "../../src/media/synth.ts";
+import { beat } from "../cues/film.ts";
+import { beatFilm, scratch, tone } from "./fixtures.ts";
+
+const WORKER = join(import.meta.dirname, "..", "..", "..", "..", "workers", "audio");
+const tmp = scratch();
+after(tmp.cleanup);
+const at = (name: string) => join(tmp.dir, name);
+
+/** A click whose loudest sample is 0.25 s in. */
+function click(path: string): string {
+  const s = new Float64Array(24000);
+  for (let i = 0; i < 2400; i++) s[12000 + i] = 0.8 * Math.exp(-i / 200) * Math.sin(i / 3);
+  writeFileSync(path, wav(s));
+  return path;
+}
+
+const sfx = (id: string, t: SfxEvent["at"], extra: Partial<SfxEvent> = {}): SfxEvent => ({
+  id,
+  at: t,
+  asset: "click",
+  gainDb: -6,
+  kind: "action",
+  what: id,
+  ...extra,
+});
+
+/** Two 2 s beats, each playing a slice of the take, three effects and a hold at the end. */
+async function plan(): Promise<MixPlan> {
+  const film = beatFilm({ a: 2, b: 2 });
+  film.beats = [
+    { ...film.beats[0], id: "a", dur: 2, dir: "beats/a/", voice: { slice: [0, 1.5], at: 0.2 } },
+    { ...film.beats[1], id: "b", dur: 2, dir: "beats/b/", voice: { slice: [1.5, 3], at: 0.1 } },
+  ];
+  film.sound = {
+    music: { asset: "track" },
+    mix: {
+      targetLufs: { film: -16, share: -16, short: -14 },
+      maxDbtp: -2.3,
+      voiceBus: { ratio: 3, attackMs: 5, releaseMs: 120 },
+      duck: { db: 4, downMs: 250, upMs: 500 },
+      bed: false,
+    },
+    holds: [{ from: 3.8, to: 4 }],
+  };
+  const words = [
+    { id: "w1", text: "one", start: 0.3, end: 0.6 },
+    { id: "w2", text: "two", start: 0.8, end: 1.2 },
+    { id: "w3", text: "three", start: 1.6, end: 1.9 },
+  ];
+  const beats: Record<string, Beat> = {
+    a: beat("a", { sfx: [sfx("tap", { t: 0.5 }, { pan: 0.2 })] }),
+    b: beat("b", {
+      sfx: [
+        sfx("knock", { mark: "voice:w3.start", offset: -0.05 }, { in: 0.1, dur: 0.3 }),
+        sfx("hit", { t: 1 }, { align: "peak+1f" }),
+      ],
+    }),
+  };
+  const { table, issues } = buildCues({ film, beats, words });
+  assert.deepEqual(issues, []);
+  return {
+    film,
+    beats,
+    table,
+    assets: {
+      "take-1": await tone(at("take.wav"), 3.5, 300),
+      track: await tone(at("track.wav"), 4, 220),
+      click: click(at("click.wav")),
+    },
+    deliverable: "film",
+    outDir: at("mix/16x9"),
+  };
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+describe("mixJob", () => {
+  test("places the voice slices, words, effects, sections and holds on the film", async () => {
+    const p = await plan();
+    const job = await mixJob("job-1", p);
+    const input = job.input as Record<string, unknown> & {
+      voice: { clips: unknown; words: { start: number; end: number }[] };
+      effects: { at: number; in: number; dur: number | null; gainDb: number; pan: number }[];
+    };
+    assert.equal(job.task, "mix");
+    assert.equal(input.duration, 4);
+    assert.equal(input.outDir, p.outDir);
+    assert.deepEqual(input.targetLufs, p.film.sound.mix.targetLufs);
+    assert.equal(input.maxDbtp, -2.3);
+    assert.deepEqual(input.voiceBus, p.film.sound.mix.voiceBus);
+    assert.deepEqual(input.duck, p.film.sound.mix.duck);
+    assert.deepEqual(input.music, { file: p.assets.track });
+    assert.deepEqual(input.voice.clips, [
+      { from: 0, to: 1.5, at: 0.2 },
+      { from: 1.5, to: 3, at: 2.1 },
+    ]);
+    // Take seconds moved onto the film: beat start + slice `at` + distance into the slice.
+    const words = input.voice.words.map((w) => [w.start, w.end]);
+    for (const [got, want] of words.map((w, i) => [
+      w,
+      [
+        [0.5, 0.8],
+        [1, 1.4],
+        [2.2, 2.5],
+      ][i],
+    ])) {
+      assert.ok(
+        near(got?.[0] ?? 0, want?.[0] ?? 1) && near(got?.[1] ?? 0, want?.[1] ?? 1),
+        `${got}`,
+      );
+    }
+    assert.deepEqual(input.sections, [
+      { from: 0, to: 2 },
+      { from: 2, to: 4 },
+    ]);
+    assert.deepEqual(input.holds, [{ from: 3.8, to: 4 }]);
+    const [tap, knock, hit] = input.effects;
+    assert.deepEqual(tap, {
+      file: p.assets.click,
+      at: 0.5,
+      in: 0,
+      dur: null,
+      gainDb: -6,
+      pan: 0.2,
+    });
+    assert.ok(near(knock?.at ?? 0, 2.15), String(knock?.at));
+    assert.equal(knock?.in, 0.1);
+    assert.equal(knock?.dur, 0.3);
+    // Aligned peak+1f: the click peaks 0.25 s in, so it starts that much before cue + 1 frame.
+    assert.ok(Math.abs((hit?.at ?? 0) - (3 + 1 / 30 - 0.25)) < 1e-3, String(hit?.at));
+  });
+
+  test("placeEffects keeps each effect's picture cue: its mark, before the offset", async () => {
+    const placed = await placeEffects(await plan());
+    assert.deepEqual(
+      placed.map((e) => [e.beat, e.id]),
+      [
+        ["a", "tap"],
+        ["b", "knock"],
+        ["b", "hit"],
+      ],
+    );
+    assert.ok(near(placed[1]?.cue ?? 0, 2.2) && near(placed[1]?.at ?? 0, 2.15));
+    assert.equal(placed[2]?.cue, 3);
+  });
+
+  test("refuses a film with no voice driver, and an asset with no file", async () => {
+    const p = await plan();
+    await assert.rejects(
+      mixJob("j", { ...p, film: { ...p.film, timeline: { driver: { kind: "authored" } } } }),
+      /needs a voice driver/,
+    );
+    const { click: _, ...assets } = p.assets;
+    await assert.rejects(mixJob("j", { ...p, assets }), /effect "tap": asset "click" has no file/);
+  });
+});
+
+describe("runMix through the audio worker", () => {
+  test("creates the out folder, runs the worker and returns its output with its flags", {
+    timeout: 300_000,
+  }, async () => {
+    const p = await plan();
+    assert.equal(existsSync(p.outDir), false);
+    const out = await runMix(await mixJob("job-ok", p), { worker: WORKER, dir: at("job-ok") });
+    assert.equal(out.deliverable, "film");
+    assert.ok(Array.isArray(out.flags));
+    assert.equal(out.mix, join(realpathSync(p.outDir), "mix.wav"));
+    assert.ok(Math.abs((await probe(out.mix)).duration - 4) < 1e-3);
+    for (const stem of Object.values(out.stems)) assert.ok(existsSync(stem), stem);
+  });
+
+  test("throws the worker's error when the job fails", { timeout: 300_000 }, async () => {
+    const p = await plan();
+    const job = await mixJob("job-bad", {
+      ...p,
+      assets: { ...p.assets, "take-1": at("none.wav") },
+    });
+    await assert.rejects(
+      runMix(job, { worker: WORKER, dir: at("job-bad") }),
+      /the mix failed: no such sound file/,
+    );
+  });
+
+  test("refuses an effect that starts past the end of its file, before running", async () => {
+    const p = await plan();
+    const job = await mixJob("job-late", p);
+    const effects = (job.input as { effects: { in: number }[] }).effects;
+    effects[0] = { ...effects[0], in: 0.6 };
+    await assert.rejects(
+      runMix(job, { worker: WORKER, dir: at("job-late") }),
+      /effect 0 .* starts 0.6 s in, past the end of its 0.5 s file/,
+    );
+    assert.equal(existsSync(join(at("job-late"), "job.json")), false);
+  });
+});
