@@ -32,7 +32,10 @@ export interface Journal {
   jobs(film: string): Job[];
   /** Every decision, oldest first: a decision is history, never replaced. */
   decisions(film: string): DecisionEntry[];
-  /** Runs `fn` as one transaction: every append in it lands, or none does. */
+  /**
+   * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
+   * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
+   */
   transaction<T>(fn: () => T): T;
   /** Releases the file and its lock. A second call does nothing; any other call then throws. */
   close(): void;
@@ -72,17 +75,25 @@ function take(db: Db, path: string): void {
   if (mode !== "wal") throw new Error(`journal ${path} could not switch to WAL (got ${mode})`);
 }
 
+/**
+ * Runs `fn` between BEGIN and COMMIT. When `fn` or the COMMIT throws, it rolls back and rethrows
+ * that error; a ROLLBACK that fails too becomes the error's `cause` instead of hiding it. SQLite
+ * has no nested BEGIN, so a transaction started inside another throws.
+ */
 function inTransaction<T>(db: Db, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
-  let result: T;
   try {
-    result = fn();
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
   } catch (e) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch (rollback) {
+      if (e instanceof Error && e.cause === undefined) e.cause = rollback;
+    }
     throw e;
   }
-  db.exec("COMMIT");
-  return result;
 }
 
 function isBusy(e: unknown): boolean {

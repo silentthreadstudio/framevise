@@ -4,6 +4,7 @@ import type { Decision, Gate, Job, Note, Stage } from "@framevise/spec";
 import {
   JournalBusyError,
   JournalClosedError,
+  type OpenDb,
   openJournal,
   SCHEMA_VERSION,
 } from "../../src/journal/index.ts";
@@ -27,6 +28,26 @@ const note = (id: string, state: Note["state"]): Note => ({
   text: "the stamp lands late",
   state,
 });
+
+/**
+ * The adapter with a switch per statement: while `fail.COMMIT` or `fail.ROLLBACK` is set, that
+ * statement throws instead of running, so the journal's error paths can be reached.
+ */
+function faulty(openDb: OpenDb) {
+  const fail = { COMMIT: false, ROLLBACK: false };
+  const open: OpenDb = (path) => {
+    const db = openDb(path);
+    return {
+      exec(sql) {
+        if ((sql === "COMMIT" || sql === "ROLLBACK") && fail[sql]) throw new Error(`${sql} failed`);
+        db.exec(sql);
+      },
+      prepare: (sql) => db.prepare(sql),
+      close: () => db.close(),
+    };
+  };
+  return { open, fail };
+}
 
 /** Runs `fn` with a journal path in a fresh folder, then removes the folder. */
 function withJournal(fn: (path: string) => void): void {
@@ -215,6 +236,54 @@ for (const { name, openDb } of ADAPTERS) {
         assert.deepEqual(j.jobs("hashmap"), []);
         j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
         assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
+        j.close();
+      });
+    });
+
+    test("rethrows the original error when the rollback fails too, with the rollback as cause", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        const original = new Error("refused");
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              throw original;
+            }),
+          (e) => e === original && (e as Error).cause instanceof Error,
+        );
+        assert.match(String((original.cause as Error).message), /ROLLBACK failed/);
+        j.close();
+      });
+    });
+
+    test("rolls back when the commit fails", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.COMMIT = true;
+        assert.throws(() => j.transaction(() => j.appendJob("hashmap", job("j1", "queued"))), {
+          message: "COMMIT failed",
+        });
+        fail.COMMIT = false;
+        assert.deepEqual(j.jobs("hashmap"), []);
+        j.close();
+      });
+    });
+
+    test("refuses a nested transaction and rolls the outer one back", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        assert.throws(() =>
+          j.transaction(() => {
+            j.appendJob("hashmap", job("j1", "queued"));
+            j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
+          }),
+        );
+        assert.deepEqual(j.jobs("hashmap"), []);
+        j.appendJob("hashmap", job("j3", "queued"));
+        assert.deepEqual(j.jobs("hashmap"), [job("j3", "queued")]);
         j.close();
       });
     });
