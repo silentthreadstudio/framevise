@@ -30,6 +30,7 @@ export function film(
     id: "cue-test",
     title: "Cue test",
     fps: opts.fps ?? 30,
+    runners: { hyperframes: "0.10.52" },
     formats: Object.fromEntries(formats.map((f) => [f, FORMAT])),
     world: { seed: 1, tokens: {}, text: {} },
     timeline: { driver: opts.driver ?? VOICE },
