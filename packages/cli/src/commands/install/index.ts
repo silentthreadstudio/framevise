@@ -6,7 +6,7 @@
  *
  * The answers: `--no-permissions` leaves the CLI allow rules out, `--stop-hook` opts in to the
  * Claude Code Stop hook (D6), `--model` sets the host's model (a Claude alias or `claude-…` id; an
- * OpenCode `provider/model#variant`).
+ * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { ClaudeModel, Host, InstallScope, OpenCodeModel } from "@framevise/spec";
 import type { Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
-import { type Context, check, install } from "./run.ts";
+import { type Context, check, type Given, install } from "./run.ts";
 import { Refusal } from "./scope.ts";
 import type { Ask } from "./sync.ts";
 
@@ -83,10 +83,12 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 const USAGE =
   "--host claude|opencode [--scope project|user] [--check] [--no-permissions] [--stop-hook] [--model <model>] [--film <dir>] [--json]";
 
-/** The host's answers from the flags, the model checked in that host's form before it is written. */
-function answers(host: Host | undefined, values: Input["values"]) {
+/**
+ * The answers given as flags, the model checked in the host's form before it is written. A flag not
+ * given is left out, so the answer saved in `.fv/profile.json` stands.
+ */
+function answers(host: Host | undefined, values: Input["values"]): Given {
   const model = values.model as string | undefined;
-  const permissions = values["no-permissions"] !== true;
   const stopHook = values["stop-hook"] === true;
   if (host === "opencode" && stopHook) {
     throw new UsageError("--stop-hook is for --host claude: OpenCode has no blocking stop hook");
@@ -99,10 +101,11 @@ function answers(host: Host | undefined, values: Input["values"]) {
       throw new UsageError(`--model ${JSON.stringify(model)}: ${parsed.error.issues[0]?.message}`);
     }
   }
-  const withModel = model === undefined ? {} : { model };
-  return host === "claude"
-    ? { permissions, stopHook, ...withModel }
-    : { permissions, ...withModel };
+  return {
+    ...(values["no-permissions"] === true ? { permissions: false } : {}),
+    ...(stopHook ? { stopHook: true } : {}),
+    ...(model === undefined ? {} : { model }),
+  };
 }
 
 const installCommand: Command = {

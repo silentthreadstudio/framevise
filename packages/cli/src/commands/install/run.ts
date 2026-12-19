@@ -124,6 +124,25 @@ function planFor(
   return toScope(lay, host, plan);
 }
 
+/** The answers given as flags; a flag not given keeps the saved answer. */
+export interface Given {
+  /** False with `--no-permissions`. */
+  permissions?: boolean;
+  /** True with `--stop-hook` (Claude Code only). */
+  stopHook?: boolean;
+  model?: string;
+}
+
+/** The flags over the saved answers, over the defaults (permissions granted, no Stop hook). */
+function answersFor(host: Host, saved: HostAnswers | undefined, given: Given): HostAnswers {
+  const permissions = given.permissions ?? saved?.permissions ?? true;
+  const model = given.model ?? saved?.model;
+  const withModel = model === undefined ? {} : { model };
+  if (host === "opencode") return { permissions, ...withModel };
+  const stopHook = given.stopHook ?? (saved && "stopHook" in saved ? saved.stopHook : false);
+  return { permissions, stopHook, ...withModel };
+}
+
 /**
  * Plans each host for `cli` and prepares it (every refusal); then links the alias. Should the link
  * answer differently (an `fv` appeared meanwhile), the hosts are planned and prepared again for it.
@@ -147,7 +166,7 @@ function prepareAndLink(
 export interface InstallOptions {
   host: Host;
   scope: InstallScope;
-  answers: HostAnswers;
+  answers: Given;
 }
 
 export async function install(ctx: Context, options: InstallOptions) {
@@ -158,7 +177,7 @@ export async function install(ctx: Context, options: InstallOptions) {
   const saved = readProfile(lay);
   const version = hostVersion(host, ctx.env, ctx.home);
   checkFloor(host, version, release);
-  const answers = options.answers;
+  const answers = answersFor(host, saved?.hosts[host], options.answers);
   const { cli, prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
@@ -181,8 +200,8 @@ export interface CheckOptions {
   /** Only this host; otherwise every recorded host. */
   host?: Host;
   scope: InstallScope;
-  /** The answers for a host not installed yet. */
-  answers: HostAnswers;
+  /** Flags over the saved answers, as install would take them. */
+  answers: Given;
 }
 
 /** `install --check`: what differs from a fresh plan, by path; writes nothing. */
@@ -193,7 +212,7 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   const saved = readProfile(lay);
   const hosts = options.host ? [options.host] : (Object.keys(record?.hosts ?? {}) as Host[]);
   const found = hosts.flatMap((host) => {
-    const answers = saved?.hosts[host] ?? options.answers;
+    const answers = answersFor(host, saved?.hosts[host], options.answers);
     const plan = planFor(ctx, lay, host, saved?.cli ?? "framevise", answers);
     return drift(lay, host, record?.hosts[host], plan);
   });

@@ -285,3 +285,23 @@ test("--scope user follows XDG_CONFIG_HOME for OpenCode", () =>
     assert.ok(existsSync(join(xdg, "opencode/agents/fv-director.md")));
     assert.equal(existsSync(join(rig.home, ".config")), false);
   }));
+
+test("re-running install without a flag keeps the saved answer; a flag given overrides it", () =>
+  withRig(async ({ ctx, project }) => {
+    const first = { permissions: false, stopHook: true, model: "opus" };
+    await install(ctx, { host: "claude", scope: "project", answers: first });
+    await install(ctx, { host: "opencode", scope: "project", answers: { model: "a/b" } });
+    const before = snapshot(project);
+    const again = await install(ctx, { host: "claude", scope: "project", answers: {} });
+    assert.deepEqual(again.changes, []);
+    assert.deepEqual(snapshot(project), before);
+    const profile = () => InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
+    assert.deepEqual(profile().hosts, {
+      claude: first,
+      opencode: { permissions: true, model: "a/b" },
+    });
+
+    await install(ctx, { host: "claude", scope: "project", answers: { model: "haiku" } });
+    assert.deepEqual(profile().hosts.claude, { ...first, model: "haiku" });
+    assert.match(read(join(project, ".claude/agents/fv-director.md")), /^model: "haiku"$/m);
+  }));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { framevise, hostAt, snapshot, withRig } from "./helpers.ts";
+import { framevise, hostAt, readJson, snapshot, withRig } from "./helpers.ts";
 
 test("install, --check (0, then 4 naming the path), update and uninstall end to end", () =>
   withRig(async (rig) => {
@@ -93,4 +93,29 @@ test("a full claude- model id is accepted for Claude Code", () =>
 test("update with nothing installed exits 3", () =>
   withRig(async (rig) => {
     assert.equal((await framevise(rig, ["update", "--json"])).code, 3);
+  }));
+
+test("a flag left out on a second install keeps the saved answer", () =>
+  withRig(async (rig) => {
+    const first = [
+      "install",
+      "--host",
+      "claude",
+      "--model",
+      "opus",
+      "--stop-hook",
+      "--no-permissions",
+    ];
+    assert.equal((await framevise(rig, [...first, "--json"])).code, 0);
+    const before = snapshot(rig.project);
+    const again = await framevise(rig, ["install", "--host", "claude", "--json"]);
+    assert.equal(again.code, 0, again.stdout);
+    assert.deepEqual((again.json as { changes: unknown[] }).changes, []);
+    assert.deepEqual(snapshot(rig.project), before);
+    assert.deepEqual(
+      (readJson(join(rig.project, ".fv/profile.json")) as { hosts: unknown }).hosts,
+      {
+        claude: { permissions: false, stopHook: true, model: "opus" },
+      },
+    );
   }));
