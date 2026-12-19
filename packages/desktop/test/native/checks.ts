@@ -52,7 +52,8 @@ const POLL_MS = 200;
 
 /**
  * Resolves with the first event matching `match`, until `ms` runs out. It watches the events folder and also
- * looks every POLL_MS: macOS can fold two appends that land milliseconds apart into one watch event.
+ * looks every POLL_MS: macOS can fold two appends that land milliseconds apart into one watch event. A corrupt
+ * line before the last rejects it.
  */
 export function waitForEvent(
   dir: string,
@@ -71,8 +72,16 @@ export function waitForEvent(
       clearInterval(poll);
       clearTimeout(timer);
     }
+    // A corrupt line before the last rejects the wait instead of throwing from a timer, so the caller's cleanup runs.
     function look() {
-      const found = readEvents(dir).find(match);
+      let found: Event | undefined;
+      try {
+        found = readEvents(dir).find(match);
+      } catch (error) {
+        stop();
+        reject(error);
+        return;
+      }
       if (!found) return;
       stop();
       resolve(found);

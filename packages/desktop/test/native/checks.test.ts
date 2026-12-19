@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   appendFileSync,
   mkdirSync,
@@ -54,6 +54,37 @@ describe("waitForEvent", () => {
     setTimeout(() => appendFileSync(file, '{"t":2,"pid":7,"ev'), 50);
     setTimeout(() => appendFileSync(file, 'ent":"route"}\n'), 700);
     expect(await found).toMatchObject({ t: 2, event: "route" });
+  });
+
+  describe("a corrupt line before the last", () => {
+    afterEach(() => jest.useRealTimers());
+
+    function eventsFile(content: string) {
+      root = mkdtempSync(join(tmpdir(), "framevise-events-"));
+      const dir = join(root, "events");
+      const file = join(dir, "events.jsonl");
+      mkdirSync(dir);
+      writeFileSync(file, content);
+      return { dir, file };
+    }
+
+    test("rejects and stops its timers when the line is there from the start", async () => {
+      jest.useFakeTimers();
+      const { dir } = eventsFile(`{garbage\n${JSON.stringify({ t: 1, pid: 7, event: "route" })}\n`);
+      const found = waitForEvent(dir, (e) => e.event === "route", 1000);
+      await expect(found).rejects.toBeInstanceOf(SyntaxError);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test("rejects and stops its timers when the line is appended while it waits", async () => {
+      jest.useFakeTimers();
+      const { dir, file } = eventsFile(`${JSON.stringify({ t: 1, pid: 7, event: "capture" })}\n`);
+      const found = waitForEvent(dir, (e) => e.event === "route", 1000);
+      appendFileSync(file, `{garbage\n${JSON.stringify({ t: 2, pid: 7, event: "route" })}\n`);
+      jest.advanceTimersByTime(200);
+      await expect(found).rejects.toBeInstanceOf(SyntaxError);
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 });
 
