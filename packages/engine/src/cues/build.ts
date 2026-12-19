@@ -7,7 +7,7 @@
 import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
 import { placeVoice, type Word } from "./voice.ts";
 
-export type CueRule = "unknown-mark" | "unplaced-word" | "list-cue" | "mark-cycle";
+export type CueRule = "unknown-beat" | "unknown-mark" | "unplaced-word" | "list-cue" | "mark-cycle";
 
 export interface CueIssue {
   rule: CueRule;
@@ -44,7 +44,10 @@ export interface CueTable {
 
 export interface CueInput {
   film: BeatFilm;
-  /** Each `beats/<id>/beat.json`, parsed, keyed by beat id. */
+  /**
+   * Each `beats/<id>/beat.json`, parsed, keyed by beat id. A beat the film declares but this
+   * leaves out is an `unknown-beat` issue, and none of its times reach the table.
+   */
   beats: Record<string, Beat>;
   /** The voice driver's words (`timeline/words.json`, read with `parseWords`). */
   words?: readonly Word[];
@@ -137,8 +140,11 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
   const cues: Cue[] = [];
   for (const ref of film.beats) {
     const beat = beatOf(ref.id);
-    if (!beat) continue;
     const file = beatFile(ref.id);
+    if (!beat) {
+      issue("unknown-beat", file, "", `beat "${ref.id}" is in film.json but was not read`);
+      continue;
+    }
     const add = (kind: Cue["kind"], name: string, t: number | null, index?: number) => {
       if (t !== null)
         cues.push({

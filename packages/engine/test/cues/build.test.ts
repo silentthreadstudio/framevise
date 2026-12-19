@@ -31,8 +31,16 @@ const sfx = (id: string, at: SfxEvent["at"]): SfxEvent => ({
   what: "a test effect",
 });
 
+/** Resolves the film with the given beats; every other beat of the film is read as empty. */
 const build = (beats: Beat[], f = threeBeats()) =>
-  buildCues({ film: f, beats: Object.fromEntries(beats.map((b) => [b.id, b])), words });
+  buildCues({
+    film: f,
+    beats: Object.fromEntries([
+      ...f.beats.map((r) => [r.id, beat(r.id, {})] as const),
+      ...beats.map((b) => [b.id, b] as const),
+    ]),
+    words,
+  });
 
 describe("the voice driver's marks", () => {
   test("places each word's start and end through the slice that plays it", () => {
