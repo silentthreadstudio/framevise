@@ -34,6 +34,8 @@ HOLD_T, BRIDGE = 0.15, 0.70  # the duck holds 0.15 s past a span; words closer t
 DELIVERABLES = ("film", "share", "short")
 HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
+MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak meter oversamples it 4x
+GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 
 
 @dataclass(frozen=True)
@@ -112,10 +114,15 @@ def _obj(v: object, where: str) -> dict:
     return v
 
 
-def _num(o: dict, key: str, where: str, default: float | None = None) -> float:
+def _num(
+    o: dict, key: str, where: str, default: float | None = None, lo: float = -math.inf, hi: float = math.inf
+) -> float:
     v = o.get(key, default)
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise JobError(f"{where}.{key} must be a number")
+    if not lo <= v <= hi:
+        bound = f"{lo:g} or more" if hi == math.inf else f"{hi:g} or less" if lo == -math.inf else ""
+        raise JobError(f"{where}.{key} must be {bound or f'from {lo:g} to {hi:g}'}, not {v:g}")
     return float(v)
 
 
@@ -133,9 +140,9 @@ def _path(o: dict, key: str, where: str, base: Path) -> Path:
     return (base / v).resolve()
 
 
-def _span(v: object, where: str, a: str = "from", b: str = "to") -> Span:
+def _span(v: object, where: str, a: str = "from", b: str = "to", lo: float = -math.inf) -> Span:
     o = _obj(v, where)
-    s = Span(_num(o, a, where), _num(o, b, where))
+    s = Span(_num(o, a, where, lo=lo), _num(o, b, where, lo=lo))
     if s.end < s.start:
         raise JobError(f"{where} ends before it starts")
     return s
@@ -148,14 +155,17 @@ def parse_job(inp: object, base: Path) -> MixJob:
     if deliverable not in DELIVERABLES:
         raise JobError(f"input.deliverable must be one of {', '.join(DELIVERABLES)}")
     targets = {**HOUSE_TARGET_LUFS, **_obj(o.get("targetLufs", {}), "input.targetLufs")}
-    duration = _num(o, "duration", "input")
+    duration = _num(o, "duration", "input", hi=MAX_DURATION)
     if duration <= 0:
         raise JobError("input.duration must be positive")
+    out_dir = _path(o, "outDir", "input", base)
+    if out_dir.exists() and not out_dir.is_dir():
+        raise JobError(f"input.outDir is a file, not a folder: {out_dir}")
     voice = _obj(o.get("voice"), "input.voice")
     clips = []
     for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
         w = f"input.voice.clips[{i}]"
-        s = _span(c, w)
+        s = _span(c, w, lo=0.0)
         clips.append(Clip(s.start, s.end, _num(_obj(c, w), "at", w)))
     words = [
         _span(x, f"input.voice.words[{i}]", "start", "end")
@@ -167,14 +177,16 @@ def parse_job(inp: object, base: Path) -> MixJob:
         w = f"input.effects[{i}]"
         e = _obj(e, w)
         dur = None if e.get("dur") is None else _num(e, "dur", w)
+        if dur is not None and dur <= 0:
+            raise JobError(f"{w}.dur must be positive, or null to play the file to its end")
         effects.append(
             Effect(
                 _path(e, "file", w, base),
                 _num(e, "at", w),
-                _num(e, "in", w, 0.0),
+                _num(e, "in", w, 0.0, lo=0.0),
                 dur,
-                _num(e, "gainDb", w),
-                _num(e, "pan", w, 0.0),
+                _num(e, "gainDb", w, lo=GAIN_DB[0], hi=GAIN_DB[1]),
+                _num(e, "pan", w, 0.0, lo=-1.0, hi=1.0),
             )
         )
     return MixJob(
@@ -182,14 +194,16 @@ def parse_job(inp: object, base: Path) -> MixJob:
         target_lufs=_num(targets, deliverable, "input.targetLufs"),
         max_dbtp=_num(o, "maxDbtp", "input", HOUSE_MAX_DBTP),
         duration=duration,
-        out_dir=_path(o, "outDir", "input", base),
+        out_dir=out_dir,
         voice_file=_path(voice, "file", "input.voice", base),
         clips=clips,
         words=words,
         music_file=None if music is None else _path(_obj(music, "input.music"), "file", "input.music", base),
         effects=effects,
-        sections=[_span(x, f"input.sections[{i}]") for i, x in enumerate(_list(o, "sections", "input"))],
-        holds=[_span(x, f"input.holds[{i}]") for i, x in enumerate(_list(o, "holds", "input"))],
+        sections=[
+            _span(x, f"input.sections[{i}]", lo=0.0) for i, x in enumerate(_list(o, "sections", "input"))
+        ],
+        holds=[_span(x, f"input.holds[{i}]", lo=0.0) for i, x in enumerate(_list(o, "holds", "input"))],
         voice_bus=_voice_bus(o.get("voiceBus")),
         duck=_duck(o.get("duck")),
     )
@@ -442,6 +456,8 @@ def main(argv: list[str] | None = None) -> int:
         result = {"id": job_id, "ok": True, "output": output, "credits": 0}
     except (JobError, AudioError) as e:
         result = {"id": job_id, "ok": False, "error": str(e), "credits": 0}
+    except Exception as e:  # anything else still ends in a result the engine can read
+        result = {"id": job_id, "ok": False, "error": f"{type(e).__name__}: {e}", "credits": 0}
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     return 0 if result["ok"] else 1
 

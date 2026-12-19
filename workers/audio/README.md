@@ -60,8 +60,11 @@ ducked under every voiced span, and one master gain to the deliverable's loudnes
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - `holds` are deliberate silences: voice and music are zero there; effects ring through.
+- Bounds: `duration` up to 900 s; an effect's `in` 0 or more, `dur` above 0 (or `null`), `gainDb` from −120
+  to +24, `pan` from −1 to 1; clips, sections and holds start at 0 or later. A value outside them is refused.
 
-`result.json` on success (`ok: false` with an `error` otherwise, exit code 1; an unreadable job exits 2):
+`result.json` on success. Any failure, including an unexpected one, gives `ok: false` with an `error` and
+exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with no result.
 
 ```json
 {
