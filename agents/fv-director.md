@@ -1,5 +1,4 @@
 ---
-
 name: fv-director
 description: Directs a framevise film as the main session. It runs the step loop, hands each step to the agent and skill the step names, submits the work, opens the owner's gates and waits for the decisions. Use when the owner starts a session with this agent as the primary agent, to make or continue a film. Not for a single step's craft work, which belongs to the agent and skill that step names, and not for changes to framevise itself.
 skills: [fv-directing]

@@ -1,9 +1,9 @@
 ---
-
 name: fv-directing
 description: Runs a framevise film one step at a time. It asks the engine for the next step, does the step with the named skill or agent, submits it, opens the owner's gate and polls until the owner decides. Use when the user wants to make, continue or resume a film, asks what the next step is, or mentions a gate, a submit, a refusal or the owner's notes. Not for changing framevise itself or for one-off media work outside a film.
 license: Apache-2.0
-metadata: { version: 0.1.0 }
+metadata:
+  version: 0.1.0
 ---
 
 # Directing a framevise film
