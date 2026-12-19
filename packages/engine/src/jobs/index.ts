@@ -15,6 +15,7 @@ export {
   type HyperframesOptions,
   type HyperframesOutput,
   hyperframesRunner,
+  RENDER_STAMP,
 } from "./hyperframes.ts";
 export { declared, PEAKS, type Peak } from "./peaks.ts";
 export { type PortPool, portPool } from "./ports.ts";

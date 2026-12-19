@@ -155,16 +155,31 @@ describe("hyperframes runner", () => {
     }
   });
 
-  test("a chunk whose frames are all on disk is not rendered again", async () => {
+  test("a chunk whose frames are all on disk is not rendered again under the same pin", async () => {
     const s = setup(fakeCli);
     try {
       const folder = join(s.dir, "16x9.noindex");
-      mkdirSync(folder, { recursive: true });
-      for (const name of frameNames(0, 4)) writeFileSync(join(folder, name), "");
-      const result = await s.render({ chunkFrames: 4 }).done;
-      assert.equal(result.job.status, "done");
-      assert.equal(s.rec.runs.length, 1);
+      assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
+      rmSync(join(folder, frameFile(5)));
+      assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
+      assert.equal(s.rec.runs.length, 3);
       assert.deepEqual(pngs(folder), frameNames(0, 6));
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("frames from another pin or composition are cleared and rendered again", async () => {
+    const s = setup(fakeCli);
+    try {
+      const folder = join(s.dir, "16x9.noindex");
+      await s.render({ chunkFrames: 4 }).done;
+      writeFileSync(join(folder, frameFile(99)), "");
+      await s.render({ chunkFrames: 4, version: "0.10.50" }).done;
+      assert.equal(s.rec.runs.length, 4);
+      assert.deepEqual(pngs(folder), frameNames(0, 6));
+      await s.render({ chunkFrames: 4, version: "0.10.50", composition: "index.html" }).done;
+      assert.equal(s.rec.runs.length, 6);
     } finally {
       await s.teardown();
     }

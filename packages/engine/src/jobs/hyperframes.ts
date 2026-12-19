@@ -2,9 +2,11 @@
  * The HyperFrames render runner (plan § 2.2, A10): renders a composition's frames to a PNG
  * sequence through the HyperFrames CLI at the version the film pins, one chunk of at most 120
  * frames per process. Frames land in a `.noindex` folder as `frame_000000.png`, numbered by film
- * frame; a chunk whose frames are all there is not rendered again. Local work: 0 credits (A19).
+ * frame. A chunk whose frames are all there is not rendered again, but only when the folder's
+ * stamp shows they came from the same pin, composition and fps; otherwise the frames are cleared
+ * first, so a film is never rendered with two versions. Local work: 0 credits (A19).
  */
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Version } from "@framevise/spec";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
@@ -60,6 +62,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     async run(raw, ctx) {
       const input = parseInput(raw);
       const folder = frameFolder(resolve(input.frames));
+      claim(folder, input);
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       for (const [i, chunk] of list.entries()) {
         if (!rendered(folder, chunk)) {
@@ -101,6 +104,26 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     "--output",
     out,
   ];
+}
+
+/** The file in a frame folder that says how its frames were rendered. */
+export const RENDER_STAMP = ".render.json";
+
+/** Clears the folder's frames unless its stamp matches this render, then stamps it. */
+function claim(folder: string, input: HyperframesInput): void {
+  const stamp = JSON.stringify({
+    version: input.version,
+    composition: input.composition ?? null,
+    fps: input.fps,
+  });
+  const path = join(folder, RENDER_STAMP);
+  if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
+  for (const entry of readdirSync(folder)) {
+    if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-")) {
+      rmSync(join(folder, entry), { recursive: true, force: true });
+    }
+  }
+  writeFileSync(path, stamp);
 }
 
 function rendered(folder: string, chunk: Chunk): boolean {
