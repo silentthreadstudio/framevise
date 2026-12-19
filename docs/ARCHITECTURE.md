@@ -1,0 +1,43 @@
+# Architecture
+
+framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, Python workers under
+`workers/`. Every package changes for one reason, and dependencies point inward to `spec`.
+
+## The pieces
+
+- **`packages/spec`**: The Film Spec (`film.json` plus one `beat.json` per beat) and the engine API types, as schemas validated at every boundary.
+- **`packages/engine`**: A separate process, and the only writer of the journal. It runs the stage graph, the gates and the jobs under a memory and GPU budget. `@framevise/engine/client` is how everything else talks to it.
+- **`packages/cli`**: The `framevise` command. Drives the process through the engine client and installs host adapters.
+- **`packages/hosts`**: Compiles framevise's agents and skills into each host's format (Claude Code, OpenCode).
+- **`packages/desktop`**: The director's room, an Electron app. It starts the compiled engine and talks to it as a client.
+- **`workers/audio`**: Python (uv): voice, alignment, mixing and stems.
+- **`workers/blender`**: Python (uv): headless Blender scenes. GPL-3.0-or-later.
+
+Later, data folders join them: `workflows/` (ComfyUI), `knowledge/`, `agents/`, `skills/` and `examples/`.
+
+## How a film moves
+
+The host's agent asks the CLI what to do next. The CLI asks the engine, which reads the journal and answers
+with the next stage, or a refusal when a gate is still open. Work happens in jobs the engine schedules, one
+GPU-heavy job at a time on small machines. Outputs wait at a gate until the director decides in the room or
+with `framevise gate decide`. Every decision is written to the journal.
+
+## Dependency rules
+
+`bun run deps` checks these on every gate run (`scripts/check-deps.ts`):
+
+1. `spec` imports nothing in the workspace. Everything may import `spec`.
+2. `engine` imports `spec` only. `engine/src/client` imports `spec` only, so clients never pull in server code.
+3. `cli` imports `spec`, `@framevise/engine/client` and `hosts`. Never engine internals.
+4. `desktop` imports `spec` and `@framevise/engine/client`. It starts the engine binary; it never imports it.
+5. `hosts` imports `spec` only.
+6. Nothing imports `cli` or `desktop`.
+7. Python workers are reached only as processes exchanging JSON files. No TypeScript imports Python.
+8. GPL code lives only in `workers/blender`, run as a separate program.
+9. Bun-only APIs (`bun:sqlite`, `Bun.spawn`, `Bun.serve`) appear only in the engine's runtime adapters
+   (`journal/db/`, `jobs/proc/`, `api/transport/`), each with a Node twin.
+
+## Determinism
+
+Every frame is a pure function of time. Motion replays from time, never from per-frame deltas, and renders are
+checked by rendering twice plus a cold start and comparing.

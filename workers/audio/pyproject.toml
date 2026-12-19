@@ -1,0 +1,7 @@
+[project]
+name = "fv-audio"
+version = "0.0.0"
+description = "framevise audio worker: voice, alignment, mixing and stems, run by the engine as a separate process."
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = []

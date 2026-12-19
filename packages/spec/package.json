@@ -1,0 +1,11 @@
+{
+  "name": "@framevise/spec",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Film Spec (film.json, beat.json) and the engine API types, as schemas validated at every boundary. Imports nothing in the workspace.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

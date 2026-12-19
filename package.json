@@ -1,0 +1,28 @@
+{
+  "name": "framevise-monorepo",
+  "private": true,
+  "type": "module",
+  "description": "framevise: an open-source, host-agnostic system that takes an idea to a crafted, published film.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0",
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "deps": "bun scripts/check-deps.ts",
+    "test": "bun test",
+    "gate": "bun run typecheck && bun run lint && bun run deps && bun run test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}

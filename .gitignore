@@ -1,0 +1,29 @@
+# private docs and agent state: never committed
+.docs/
+.agentry/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# secrets
+.env
+.env.*
+
+# dependencies and build output
+node_modules/
+dist/
+out/
+*.tsbuildinfo
+
+# generated media
+renders/
+frames/
+*.mp4
+*.mov
+*.wav
+
+# misc
+*.log
+.DS_Store
+.idea/
+.vscode/

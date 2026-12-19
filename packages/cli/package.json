@@ -1,0 +1,16 @@
+{
+  "name": "@framevise/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The framevise command line: drives the process through the engine client and installs host adapters.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@framevise/spec": "workspace:*",
+    "@framevise/engine": "workspace:*",
+    "@framevise/hosts": "workspace:*"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/spec"
+    },
+    {
+      "path": "packages/engine"
+    },
+    {
+      "path": "packages/cli"
+    },
+    {
+      "path": "packages/hosts"
+    },
+    {
+      "path": "packages/desktop"
+    },
+    {
+      "path": "scripts"
+    }
+  ]
+}

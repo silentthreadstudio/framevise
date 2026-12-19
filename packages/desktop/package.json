@@ -1,0 +1,15 @@
+{
+  "name": "@framevise/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The desktop app (Electron): the director's room for review, gates and direction. Starts the compiled engine; never imports it.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@framevise/spec": "workspace:*",
+    "@framevise/engine": "workspace:*"
+  }
+}

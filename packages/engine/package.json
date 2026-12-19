@@ -1,0 +1,15 @@
+{
+  "name": "@framevise/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The engine: the single writer of the journal; runs the process, gates and jobs under a memory and GPU budget. Clients use @framevise/engine/client only.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "dependencies": {
+    "@framevise/spec": "workspace:*"
+  }
+}
