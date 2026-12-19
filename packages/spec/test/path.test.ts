@@ -65,6 +65,19 @@ describe("Path stays inside its root folder", () => {
     for (const p of [" ", "a/ /b", "a/ ", "  /x"]) assert.equal(accepts(p), false, p);
   });
 
+  test("refuses a segment that is only U+FEFF", () => {
+    for (const p of ["\ufeff", "a/\ufeff/b", "a/\ufeff\ufeff"]) {
+      assert.equal(accepts(p), false, JSON.stringify(p));
+    }
+    assert.equal(accepts("\ufeffa/b"), true);
+  });
+
+  test("the emitted pattern names U+FEFF, which Python's \\s leaves out", () => {
+    const { allOf } = z.toJSONSchema(Path) as { allOf: { pattern: string }[] };
+    const whitespace = allOf.find((p) => p.pattern.includes("+(?:\\/|$)"));
+    assert.match(whitespace?.pattern ?? "", /\\uFEFF/);
+  });
+
   test("refuses a NUL or other control character", () => {
     for (const p of ["a\u0000b", "\n", "a/b\r", "a\u001fb", "a\u007fb"]) {
       assert.equal(accepts(p), false, JSON.stringify(p));

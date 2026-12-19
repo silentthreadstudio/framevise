@@ -46,7 +46,8 @@ export const Path = z
   .regex(/^(?![A-Za-z][A-Za-z0-9+.-]*:)/, "may not start with a drive letter or a URL scheme")
   .regex(/^(?!(?:[\s\S]*\/)?\.(?:\/|$))/, "may not hold a '.' segment")
   .regex(/^(?![\s\S]*\/\/)/, "may not hold an empty segment")
-  .regex(/^(?!(?:[\s\S]*\/)?\s+(?:\/|$))/, "may not hold a whitespace-only segment")
+  // U+FEFF is named because JS \s holds it and Python's does not: both must refuse the same paths.
+  .regex(/^(?!(?:[\s\S]*\/)?[\s\uFEFF]+(?:\/|$))/, "may not hold a whitespace-only segment")
   // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point; \p{Cc} would not port to Python's re through the JSON Schema
   .regex(/^[^\x00-\x1f\x7f]*$/, "may not hold a control character");
 export type Path = z.infer<typeof Path>;
