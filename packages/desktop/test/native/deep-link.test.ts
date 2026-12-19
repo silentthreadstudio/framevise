@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deepLinksIn, gateIdFromUrl, gateUrl } from "../../src/main/native/deep-link.ts";
-import { SRGB_SWITCH, srgbRelaunchArgs } from "../../src/main/native/srgb.ts";
+import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "../../src/main/native/srgb.ts";
 
 describe("gateIdFromUrl", () => {
   test("reads the gate id from a gate link", () => {
@@ -81,6 +81,11 @@ describe("srgbRelaunchArgs", () => {
 
   test("does not relaunch a process that already has the switch", () => {
     expect(srgbRelaunchArgs([".", SRGB_SWITCH])).toBeUndefined();
+  });
+
+  test("relaunches at most once, even if the switch never reaches the new process", () => {
+    expect(srgbRelaunchArgs(["."], [], { [SRGB_RELAUNCHED]: "1" })).toBeUndefined();
+    expect(srgbRelaunchArgs(["."], [], {})).toEqual([".", SRGB_SWITCH]);
   });
 
   test("carries deep links received before the relaunch, once", () => {

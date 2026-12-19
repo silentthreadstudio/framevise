@@ -8,7 +8,7 @@ import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
-import { SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
+import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
@@ -39,17 +39,21 @@ function start() {
   check?.log("start", {
     args,
     srgb: args.includes(SRGB_SWITCH),
+    relaunched: process.env[SRGB_RELAUNCHED] === "1",
     electron: process.versions.electron,
   });
 
-  const relaunch = srgbRelaunchArgs(args, native.pendingUrls());
+  const relaunch = srgbRelaunchArgs(args, native.pendingUrls(), process.env);
   if (relaunch) {
     check?.log("relaunch", { args: relaunch });
+    process.env[SRGB_RELAUNCHED] = "1";
     app.releaseSingleInstanceLock();
     app.relaunch({ args: relaunch });
     app.exit(0);
     return;
   }
+  // The marker has done its job; processes this one starts must not inherit it.
+  delete process.env[SRGB_RELAUNCHED];
 
   if (process.defaultApp && process.argv[1]) {
     app.setAsDefaultProtocolClient(SCHEME, process.execPath, [resolve(process.argv[1])]);
