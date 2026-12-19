@@ -161,14 +161,19 @@ export async function checkPicture(
 export const MAX_STILL_SECONDS = 1;
 export const FREEZE_NOISE = 0.0008;
 
-/** No still over a second in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1). */
+/**
+ * No still over a second in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1). freezedetect
+ * reports a still of exactly a second too; "over" means longer, so that one passes.
+ */
 export async function checkFreeze(
   input: { files: FormatFiles },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
-    const found = await stills(file, { noise: FREEZE_NOISE, minSeconds: MAX_STILL_SECONDS }, exec);
+    const found = (
+      await stills(file, { noise: FREEZE_NOISE, minSeconds: MAX_STILL_SECONDS }, exec)
+    ).filter((s) => s.end - s.start > MAX_STILL_SECONDS + 1e-3);
     findings.push(
       ...found.map((s) => ({
         ok: false,

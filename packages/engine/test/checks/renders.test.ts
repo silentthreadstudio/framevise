@@ -127,6 +127,24 @@ describe("checkFreeze", () => {
     assert.match(r.findings[0]?.message ?? "", /holds still from 1\.0\d\d s to 3\.0\d\d s/);
   });
 
+  test("passes a still of exactly a second and fails one a frame longer", async () => {
+    const fps = SMALL.fps;
+    const exact = await withStill(at("one.mp4"), { ...SMALL, seconds: 1, stillSeconds: 1 });
+    const longer = await withStill(at("one-more.mp4"), {
+      ...SMALL,
+      seconds: 1,
+      stillSeconds: (fps + 1) / fps,
+    });
+    const r = await checkFreeze({ files: { "16x9": exact, "9x16": longer } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.format, f.ok]),
+      [
+        ["16x9", true],
+        ["9x16", false],
+      ],
+    );
+  });
+
   test("passes picture that never holds a second", async () => {
     const short = await withStill(at("brief.mp4"), { ...SMALL, seconds: 1, stillSeconds: 0.5 });
     const r = await checkFreeze({ files: { "16x9": short } });
