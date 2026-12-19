@@ -1,6 +1,19 @@
-/** `registerFilm` and `unregisterFilm`: one film per folder and per `film.json` id, kept at write time. */
+/**
+ * `registerFilm` and `unregisterFilm`: one film per folder and per `film.json` id, kept at write
+ * time; `writeRegistry` never writes through its temp file's name.
+ */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -9,6 +22,7 @@ import {
   registeredWithId,
   registerFilm,
   unregisterFilm,
+  writeRegistry,
 } from "../../src/client/index.ts";
 
 let tmp: string;
@@ -86,5 +100,39 @@ describe("unregisterFilm", () => {
     registerFilm({ dir: a, definition }, home);
     unregisterFilm(join(tmp, "nowhere"), home);
     assert.deepEqual(dirs(), [a]);
+  });
+});
+
+describe("writeRegistry", () => {
+  const tmpName = () => `${enginePaths(home).registry}.${process.pid}.tmp`;
+
+  test("refuses a symlink planted at its temp name, leaving the file it points at alone", () => {
+    mkdirSync(home, { recursive: true });
+    const victim = join(tmp, "victim.txt");
+    writeFileSync(victim, "victim");
+    symlinkSync(victim, tmpName());
+    assert.throws(() => writeRegistry([], home), /temp file .* is there already/);
+    assert.equal(readFileSync(victim, "utf8"), "victim");
+    assert.equal(existsSync(enginePaths(home).registry), false);
+  });
+
+  test("removes its temp file when the rename fails, so the next write is not blocked", () => {
+    mkdirSync(enginePaths(home).registry, { recursive: true });
+    assert.throws(() => writeRegistry([], home));
+    assert.equal(existsSync(tmpName()), false);
+    rmSync(enginePaths(home).registry, { recursive: true });
+    writeRegistry([], home);
+    assert.deepEqual(dirs(), []);
+    assert.deepEqual(readdirSync(home).sort(), ["films.json"]);
+  });
+
+  test("replaces a symlinked registry instead of writing through it", () => {
+    mkdirSync(home, { recursive: true });
+    const outside = join(tmp, "outside.json");
+    writeFileSync(outside, JSON.stringify({ films: [] }));
+    symlinkSync(outside, enginePaths(home).registry);
+    registerFilm({ dir: film("a", "alpha"), definition }, home);
+    assert.equal(readFileSync(outside, "utf8"), JSON.stringify({ films: [] }));
+    assert.equal(lstatSync(enginePaths(home).registry).isSymbolicLink(), false);
   });
 });

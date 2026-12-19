@@ -4,7 +4,7 @@
  * film's slug comes from its own `film.json` `id`. For v0 the stage graph lives here; it moves
  * into the film folder once the engine's film loader exists.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ProcessDefinition } from "@framevise/spec";
 import { engineHome, enginePaths } from "./paths.ts";
@@ -24,6 +24,8 @@ export interface Registry {
 /**
  * Replaces the registry with `entries`, each definition parsed with the spec's schema first. The
  * file is written whole (mode 0600) and renamed into place, so the engine never reads half of it.
+ * The temp file is created exclusively: anything already at its name, a planted symlink included,
+ * refuses the write instead of being written through.
  */
 export function writeRegistry(
   entries: readonly { dir: string; definition: unknown }[],
@@ -38,8 +40,21 @@ export function writeRegistry(
   const { registry: file } = enginePaths(home);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(registry, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, `${JSON.stringify(registry, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    if ((e as { code?: unknown }).code === "EEXIST") {
+      throw new Error(`the registry's temp file ${tmp} is there already; nothing was written`);
+    }
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  try {
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 /** The registry's entries as stored; none when the file is absent. */

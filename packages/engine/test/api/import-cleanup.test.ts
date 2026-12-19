@@ -4,11 +4,19 @@
  * failure after the folder is written leaves no folder, registry entry or journal row behind.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { importFilm } from "../../src/api/import.ts";
-import { writeRegistry } from "../../src/client/index.ts";
+import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import type { Journal } from "../../src/journal/index.ts";
 import { type ImportHome, importHome, quiet } from "./import-home.ts";
 
@@ -104,5 +112,20 @@ describe("POST /v0/import cleans up after a failure once the folder is written",
     assert.throws(() => importWith(failing("appendStage")));
     const r = await h.engine()("import", { from: h.lab, to: h.target });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+});
+
+describe("POST /v0/import never writes through the registry's temp name", () => {
+  test("refuses to write through a symlink planted at the registry's temp name", async () => {
+    const victim = join(h.tmp, "victim.txt");
+    writeFileSync(victim, "victim");
+    symlinkSync(victim, `${enginePaths(h.home).registry}.${process.pid}.tmp`);
+    const r = await h.engine()("import", { from: h.lab, to: h.target });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(String(r.body.message), /temp file .* is there already/);
+    assert.equal(readFileSync(victim, "utf8"), "victim");
+    assert.equal(existsSync(h.target), false);
+    assert.deepEqual(h.registered(), []);
+    assert.equal(h.journalRows("hashmap"), 0);
   });
 });
