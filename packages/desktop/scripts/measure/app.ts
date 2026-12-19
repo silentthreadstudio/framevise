@@ -1,6 +1,7 @@
 /**
- * Starting, watching and quitting a packaged Framevise.app the way a person does: through LaunchServices
- * (`open -a`), never by running its executable directly. macOS only.
+ * Starting, watching and quitting a packaged Framevise.app through LaunchServices (`open -g -a`), never by
+ * running its executable directly. `-g` keeps it in the background: a measurement never takes focus from
+ * whatever the person at the Mac is doing. macOS only.
  */
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -38,7 +39,7 @@ export interface Launch {
 
 /**
  * Runs in one osascript process so the clock and the window list are read in the same place: it takes t0,
- * runs `open -a`, then samples every 5 ms for an on-screen layer-0 window owned by a process of the bundle.
+ * runs `open -g -a`, then samples every 5 ms for an on-screen layer-0 window owned by a process of the bundle.
  * The app relaunches itself once for sRGB (a new pid, about 210 ms) before it opens a window, so the window
  * found always belongs to the relaunched process and the time includes the relaunch.
  */
@@ -51,7 +52,7 @@ function run(argv) {
   sh.includeStandardAdditions = true;
   const pids = [];
   const t0 = Date.now();
-  sh.doShellScript("/usr/bin/open -a '" + app.replace(/'/g, "'\\\\''") + "'");
+  sh.doShellScript("/usr/bin/open -g -a '" + app.replace(/'/g, "'\\\\''") + "'");
   const deadline = t0 + Number(timeoutMs);
   while (Date.now() < deadline) {
     const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(bundleId);

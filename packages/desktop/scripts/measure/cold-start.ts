@@ -1,5 +1,5 @@
 /**
- * Launch time: from just before `open -a` to the first window on screen, sRGB relaunch included (app.ts).
+ * Launch time: from just before `open -g -a` to the first window on screen, sRGB relaunch included (app.ts).
  * The first launch is the cold one when this runs right after a reboot; the rest are warm, for the median.
  */
 import { execFileSync } from "node:child_process";
