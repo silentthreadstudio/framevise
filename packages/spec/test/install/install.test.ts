@@ -70,6 +70,12 @@ describe("invalid install records", () => {
     ]);
   });
 
+  test("rejects a file path recorded twice in NFC and NFD (APFS treats them as one file)", () => {
+    assert.deepEqual(found("invalid/duplicate-path-nfd"), [
+      ["duplicate-path", "/hosts/claude/files/1/path"],
+    ]);
+  });
+
   test("rejects a merged entry recorded twice with the file in different case", () => {
     const record = InstallRecord.parse(fixture("valid/project"));
     const merged = record.hosts.opencode?.merged;

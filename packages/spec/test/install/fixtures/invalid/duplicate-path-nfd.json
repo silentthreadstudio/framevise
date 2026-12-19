@@ -1,0 +1,25 @@
+{
+  "specVersion": 0,
+  "framevise": "0.1.0",
+  "scope": "project",
+  "hosts": {
+    "claude": {
+      "version": "2.3.1",
+      "files": [
+        {
+          "path": ".claude/skills/fv-directing/references/caf\u00e9.md",
+          "sha256": "f935d3acd746a079ba6e9921459641aaa0135660976d1068dad03c0d3a1f68b3",
+          "asset": "fv-directing",
+          "version": "1.2.0"
+        },
+        {
+          "path": ".claude/skills/fv-directing/references/cafe\u0301.md",
+          "sha256": "f935d3acd746a079ba6e9921459641aaa0135660976d1068dad03c0d3a1f68b3",
+          "asset": "fv-directing",
+          "version": "1.2.0"
+        }
+      ],
+      "merged": []
+    }
+  }
+}

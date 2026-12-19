@@ -62,8 +62,11 @@ export const InstallRecord = z.strictObject({
 });
 export type InstallRecord = z.infer<typeof InstallRecord>;
 
-/** macOS disks are case-insensitive by default, so `FV-director.md` is `fv-director.md`. */
-const sameFile = (path: string) => path.toLowerCase();
+/**
+ * One file has one key. macOS disks ignore case by default, so `FV-director.md` is `fv-director.md`,
+ * and APFS treats a name in NFC and in NFD as one file, so names are normalised before folding.
+ */
+export const pathKey = (path: string) => path.normalize("NFC").toLowerCase();
 
 /** Returns every issue found; an empty list means the record is valid. */
 export function validateInstall(input: unknown): ManifestIssue[] {
@@ -72,7 +75,7 @@ export function validateInstall(input: unknown): ManifestIssue[] {
   return Object.entries(record.data.hosts).flatMap(([host, { files, merged }]) => [
     ...duplicateIssues(
       files,
-      (f) => sameFile(f.path),
+      (f) => pathKey(f.path),
       (f, i) => ({
         rule: "duplicate-path",
         path: `/hosts/${host}/files/${i}/path`,
@@ -81,7 +84,7 @@ export function validateInstall(input: unknown): ManifestIssue[] {
     ),
     ...duplicateIssues(
       merged,
-      (m) => JSON.stringify([sameFile(m.file), m.pointer]),
+      (m) => JSON.stringify([pathKey(m.file), m.pointer]),
       (m, i) => ({
         rule: "duplicate-entry",
         path: `/hosts/${host}/merged/${i}`,
