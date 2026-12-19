@@ -13,33 +13,65 @@ const H = 270;
 const PAPER = [230, 220, 200] as const;
 const INK = [30, 28, 26] as const;
 
-/** A paper-coloured RGB frame and a way to paint ink rectangles on it. */
+/** A paper-coloured RGB frame and block glyphs painted on it in ink. */
 function canvas() {
   const rgb = new Uint8Array(W * H * 3);
   for (let i = 0; i < W * H; i++) rgb.set(PAPER, i * 3);
   const rect = (x: number, y: number, w: number, h: number) => {
-    for (let yy = y; yy < y + h; yy++)
-      for (let xx = x; xx < x + w; xx++) rgb.set(INK, (yy * W + xx) * 3);
+    for (let yy = Math.round(y); yy < Math.round(y + h); yy++)
+      for (let xx = Math.round(x); xx < Math.round(x + w); xx++) rgb.set(INK, (yy * W + xx) * 3);
   };
-  /** `n` block letters (H, E, L in turn) `cap` px tall, `gap` apart, from x, y. Returns the right edge. */
-  const word = (x: number, y: number, cap: number, n: number, gap = Math.round(cap * 0.25)) => {
-    const w = Math.round(cap * 0.6);
-    const s = Math.max(2, Math.round(cap / 7));
-    for (let k = 0; k < n; k++) {
-      const gx = x + k * (w + gap);
-      rect(gx, y, s, cap); // every letter's stem
-      if (k % 3 === 0) {
-        rect(gx + w - s, y, s, cap);
-        rect(gx, y + Math.floor(cap / 2), w, s);
-      } else if (k % 3 === 1) {
-        rect(gx, y, w, s);
-        rect(gx, y + Math.floor(cap / 2), w, s);
-        rect(gx, y + cap - s, w, s);
-      } else {
-        rect(gx, y + cap - s, w, s);
-      }
-    }
-    return x + n * (w + gap);
+  const stroke = (h: number) => Math.max(2, Math.round(h / 7));
+  /** A capital E standing on `base`, `h` tall; returns its right edge. */
+  const cap = (x: number, base: number, h: number) => {
+    const w = Math.round(h * 0.6);
+    const s = stroke(h);
+    rect(x, base - h, s, h);
+    rect(x, base - h, w, s);
+    rect(x, base - Math.round(h / 2), w, s);
+    rect(x, base - s, w, s);
+    return x + w;
+  };
+  /** A lowercase n, `xh` tall and squarer than a capital. */
+  const low = (x: number, base: number, xh: number) => {
+    const w = Math.round(xh * 0.85);
+    const s = stroke(xh * 1.3);
+    rect(x, base - xh, s, xh);
+    rect(x + w - s, base - xh, s, xh);
+    rect(x, base - xh, w, s);
+    return x + w;
+  };
+  /** A lowercase d: an x-height bowl and a stem rising to `h`. */
+  const asc = (x: number, base: number, h: number, xh: number) => {
+    const w = Math.round(xh * 0.85);
+    const s = stroke(xh * 1.3);
+    rect(x, base - xh, s, xh);
+    rect(x, base - xh, w, s);
+    rect(x, base - s, w, s);
+    rect(x + w - s, base - h, s, h);
+    return x + w;
+  };
+  /** A numeral 0: an outline `h` tall around a counter. */
+  const zero = (x: number, base: number, h: number) => {
+    const w = Math.round(h * 0.6);
+    const s = stroke(h);
+    rect(x, base - h, w, s);
+    rect(x, base - s, w, s);
+    rect(x, base - h, s, h);
+    rect(x + w - s, base - h, s, h);
+    return x + w;
+  };
+  /** `n` capitals `h` tall from x, a quarter of their height apart. Returns the right edge. */
+  const caps = (x: number, base: number, h: number, n: number) => {
+    let at = x;
+    for (let k = 0; k < n; k++) at = cap(at, base, h) + Math.round(h / 4);
+    return at;
+  };
+  /** `n` lowercase n's of x-height `xh`. */
+  const lows = (x: number, base: number, xh: number, n: number) => {
+    let at = x;
+    for (let k = 0; k < n; k++) at = low(at, base, xh) + Math.round(xh / 4);
+    return at;
   };
   /** A square outline, as a plate's box. */
   const box = (x: number, y: number, side: number, s = 3) => {
@@ -48,63 +80,99 @@ function canvas() {
     rect(x, y, s, side);
     rect(x + side - s, y, s, side);
   };
-  return { rgb, rect, word, box };
+  return { rgb, rect, cap, low, asc, zero, caps, lows, box };
 }
 
 describe("textLines", () => {
-  test("finds a line of glyphs and measures its glyph height", () => {
+  test("finds a line of capitals and measures its cap height", () => {
     const c = canvas();
-    c.word(20, 30, 24, 5);
+    c.caps(20, 54, 24, 5);
+    const lines = textLines(c.rgb, W, H);
+    assert.deepEqual(lines, [{ x: 20, y: 30, w: 94, h: 24, glyphs: 5, capPx: 24 }]);
+  });
+
+  test("measures a capital, not a descender, a bracket or an ascender", () => {
+    // n n d n E n: x-height 20, the d's stem rising to 30, the capital 26 tall; then a
+    // descender and a bracket reaching under the baseline.
+    const c = canvas();
+    let at = c.lows(20, 100, 20, 2);
+    at = c.asc(at, 100, 30, 20) + 5;
+    at = c.low(at, 100, 20) + 5;
+    at = c.cap(at, 100, 26) + 6;
+    at = c.low(at, 100, 20) + 6;
+    c.rect(at, 80, 4, 30); // a descender, from the x-height to 10 px under the baseline
+    c.rect(at + 12, 66, 4, 44); // a bracket, over the capitals and under the baseline
     const lines = textLines(c.rgb, W, H);
     assert.equal(lines.length, 1);
-    assert.equal(lines[0]?.glyphs, 5);
-    assert.equal(lines[0]?.glyphPx, 24);
-    assert.deepEqual([lines[0]?.x, lines[0]?.y, lines[0]?.h], [20, 30, 24]);
+    assert.deepEqual([lines[0]?.capPx, lines[0]?.xPx], [26, 20]);
   });
 
-  test("measures the tallest glyph on the baseline, not a descender or a bracket", () => {
+  test("keeps the capital of a tilted line (a tag set at an angle)", () => {
+    // Each glyph sits 2 px lower than the one before: an n n n E on a sloping baseline.
     const c = canvas();
-    const end = c.word(20, 40, 30, 4);
-    c.rect(end, 40, 4, 40); // a descender: from the cap line to 10 px under the baseline
-    c.rect(end + 12, 52, 4, 18); // a lowercase stroke on the baseline, shorter than the caps
+    let at = 20;
+    for (let k = 0; k < 3; k++) at = c.low(at, 100 + 2 * k, 20) + 5;
+    c.cap(at, 106 + 2, 28);
     const lines = textLines(c.rgb, W, H);
-    assert.deepEqual(
-      lines.map((l) => [l.glyphs, l.glyphPx]),
-      [[6, 30]],
-    );
+    assert.deepEqual([lines[0]?.capPx, lines[0]?.xPx], [28, 20]);
   });
 
-  test("keeps two words with a space between them on one line", () => {
+  test("a line of lowercase has no cap on screen, only the range its x-height allows", () => {
     const c = canvas();
-    const end = c.word(20, 30, 24, 3);
-    c.word(end + 8, 30, 24, 3);
+    c.lows(20, 100, 30, 5);
     const lines = textLines(c.rgb, W, H);
-    assert.deepEqual(
-      lines.map((l) => l.glyphs),
-      [6],
-    );
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]?.capPx, undefined);
+    assert.deepEqual([lines[0]?.xPx, lines[0]?.capRange], [30, [37.5, 48]]);
   });
 
-  test("finds no text on blank paper, in two marks, or in marks set far apart", () => {
-    assert.deepEqual(textLines(canvas().rgb, W, H), []);
-    const pair = canvas();
-    pair.word(20, 30, 24, 2);
-    assert.deepEqual(textLines(pair.rgb, W, H), []);
-    const spread = canvas();
-    for (let k = 0; k < 4; k++) spread.rect(20 + k * 80, 30, 4, 24); // fence posts, not letters
-    assert.deepEqual(textLines(spread.rgb, W, H), []);
+  test("quotes and punctuation join the line without moving its baseline", () => {
+    // "EnE". : two quote bars each side over the x-height, a full stop after.
+    const c = canvas();
+    const q = (x: number) => {
+      c.rect(x, 70, 4, 10);
+      c.rect(x + 7, 70, 4, 10);
+      return x + 11 + 6;
+    };
+    let at = q(20);
+    at = c.cap(at, 100, 30) + 6;
+    at = c.low(at, 100, 22) + 6;
+    at = c.cap(at, 100, 30) + 6;
+    at = q(at);
+    c.rect(at, 94, 6, 6); // the full stop: a dot, not a glyph
+    const lines = textLines(c.rgb, W, H);
+    assert.equal(lines.length, 1);
+    assert.deepEqual([lines[0]?.glyphs, lines[0]?.capPx, lines[0]?.xPx], [7, 30, 22]);
   });
 
-  test("a box around a numeral is not a glyph", () => {
+  test("measures labels of one or two glyphs: a framed numeral, a pair of numerals", () => {
     const c = canvas();
     c.box(18, 20, 50);
-    c.word(30, 30, 30, 1);
-    c.word(100, 30, 30, 3);
+    c.cap(30, 60, 30); // framed: a plate's numeral
+    c.zero(120, 60, 20);
+    c.zero(136, 60, 20); // "00": two glyphs with counters on clear ground
     const lines = textLines(c.rgb, W, H);
     assert.deepEqual(
-      lines.map((l) => [l.glyphs, l.glyphPx]),
-      [[3, 30]],
+      lines.map((l) => [l.x, l.glyphs, l.capPx]),
+      [
+        [30, 1, 30],
+        [120, 2, 20],
+      ],
     );
+  });
+
+  test("a dotted path, a lone stroke and a lone ring are not text", () => {
+    const c = canvas();
+    for (let k = 0; k < 10; k++) c.rect(20 + 9 * k, 40, 6, 6); // dots, evenly spaced
+    for (let k = 0; k < 5; k++) c.rect(20 + 20 * k, 80, 10, 10); // larger round dots
+    c.rect(300, 40, 4, 30); // a lone stroke of a drawing: no counter, no frame
+    c.box(300, 120, 20, 3); // a lone ring: a counter, but round like an o
+    for (let k = 0; k < 4; k++) c.rect(20 + 80 * k, 180, 4, 24); // fence posts, far apart
+    assert.deepEqual(textLines(c.rgb, W, H), []);
+  });
+
+  test("finds no text on blank paper", () => {
+    assert.deepEqual(textLines(canvas().rgb, W, H), []);
   });
 });
 
@@ -143,29 +211,58 @@ describe("checkFloors", () => {
   }
   const spec = beatFilm({ a: 1 }, { "16x9": smallFormat(W, H) });
 
-  test("fails a seeded too-small label", async () => {
+  test("fails a seeded too-small line, with its headroom", async () => {
     const file = await film("small", (c) => {
-      c.word(20, 30, 48, 4);
-      c.word(20, 150, 20, 5);
+      c.caps(20, 78, 48, 4);
+      c.caps(20, 170, 20, 5);
     });
     const r = await checkFloors({ film: spec, files: { "16x9": file } });
     assert.equal(r.ok, false);
     assert.deepEqual(
       r.findings.map((f) => [f.subject, f.message]),
-      [["frame 15", "20 px line at 20,150 (80x20, 5 glyphs); the floor is 40 px"]],
+      [["frame 15", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"]],
     );
   });
 
-  test("passes text at or over the floor", async () => {
-    const file = await film("large", (c) => {
-      c.word(20, 30, 48, 4);
-      c.word(20, 150, 40, 5);
+  test("fails a two-numeral label under the floor", async () => {
+    const file = await film("label", (c) => {
+      c.zero(200, 100, 24);
+      c.zero(220, 100, 24);
+    });
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.equal(r.ok, false);
+    assert.match(r.findings[0]?.message ?? "", /^24 px cap at 200,76 \(34x24, 2 glyphs\), -16 px;/);
+  });
+
+  test("allows a pixel of rasterisation under the floor and reports the headroom", async () => {
+    const one = await film("one-under", (c) => c.caps(20, 100, 39, 4));
+    const two = await film("two-under", (c) => c.caps(20, 100, 38, 4));
+    const r = await checkFloors({ film: spec, files: { "16x9": one } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.match(r.findings[0]?.message ?? "", /the least headroom 39 px cap at .*, -1 px;/);
+    assert.equal((await checkFloors({ film: spec, files: { "16x9": two } })).ok, false);
+  });
+
+  test("passes a lowercase line whose x-height allows a cap at the floor", async () => {
+    const file = await film("lower", (c) => {
+      c.caps(20, 78, 48, 4);
+      c.lows(20, 170, 30, 5);
     });
     const r = await checkFloors({ film: spec, files: { "16x9": file } });
     assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.equal(
+      r.findings[0]?.message,
+      "2 text lines on 1 frames, the least headroom 48 px cap at 20,30 (152x48, 4 glyphs), +8 px; 1 with no cap on screen, the least no cap on screen at 20,140 (162x30, 5 glyphs): x-height 30 px allows a cap of 37.5-48 px, +8 px at most; the floor is 40 px cap",
+    );
+  });
+
+  test("fails a lowercase line too small for any cap to reach the floor", async () => {
+    const file = await film("tiny-lower", (c) => c.lows(20, 170, 16, 5));
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.equal(r.ok, false);
     assert.match(
       r.findings[0]?.message ?? "",
-      /^2 text lines on 1 frames, the smallest 40 px; the floor is 40 px$/,
+      /no cap on screen at .*: x-height 16 px allows a cap of 20-25\.6 px, -14\.4 px at most/,
     );
   });
 });
