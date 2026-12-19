@@ -1,0 +1,102 @@
+/**
+ * The audio worker's mix task (S5): the job's `input` and the result's `output`. The worker in
+ * workers/audio holds hand checks with the same bounds, and a parity test keeps the two agreeing.
+ * Paths are strings the worker resolves against the job file's folder; times are film seconds unless noted.
+ */
+import { z } from "zod";
+import { VoiceBus } from "../film/film.ts";
+
+export const Deliverable = z.enum(["film", "share", "short"]);
+export type Deliverable = z.infer<typeof Deliverable>;
+
+const ordered = { message: "ends before it starts" };
+
+/** A film window, starting at 0 or later. */
+const Window = z
+  .strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative() })
+  .refine((w) => w.to >= w.from, ordered);
+
+/** A slice of the voice take, in take seconds, placed at film second `at`. */
+const Clip = z
+  .strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative(), at: z.number() })
+  .refine((c) => c.to >= c.from, ordered);
+
+const Word = z
+  .strictObject({ start: z.number(), end: z.number() })
+  .refine((w) => w.end >= w.start, ordered);
+
+export const MixInput = z.strictObject({
+  deliverable: Deliverable,
+  /** Overrides the house targets (−16 film, −16 share, −14 short LUFS); the deliverable picks one. */
+  targetLufs: z
+    .strictObject({
+      film: z.number().optional(),
+      share: z.number().optional(),
+      short: z.number().optional(),
+    })
+    .optional(),
+  /** The true-peak ceiling; −2.3 dBTP when absent. */
+  maxDbtp: z.number().optional(),
+  voiceBus: VoiceBus.optional(),
+  /** How many dB the music dips under the voice, and its ramps down and back up. */
+  duck: z
+    .strictObject({
+      db: z.number().nonnegative(),
+      downMs: z.number().nonnegative(),
+      upMs: z.number().nonnegative(),
+    })
+    .optional(),
+  /** Every bus is held in memory, so a film runs 900 s at most. */
+  duration: z.number().positive().max(900),
+  outDir: z.string().min(1),
+  voice: z.strictObject({
+    file: z.string().min(1),
+    clips: z.array(Clip).min(1),
+    /** The placed words; the music ducks under each voiced span. */
+    words: z.array(Word).min(1),
+  }),
+  music: z.strictObject({ file: z.string().min(1) }).optional(),
+  effects: z
+    .array(
+      z.strictObject({
+        file: z.string().min(1),
+        at: z.number(),
+        /** Where to start reading the file, in file seconds. */
+        in: z.number().nonnegative().optional(),
+        /** How long to play; `null` or absent plays the file to its end. */
+        dur: z.number().positive().nullable().optional(),
+        /** Applied after the file is peak-normalised. */
+        gainDb: z.number().min(-120).max(24),
+        pan: z.number().min(-1).max(1).optional(),
+      }),
+    )
+    .optional(),
+  /** The beat windows: the duck deepens inside one where the music sits too close to the voice. */
+  sections: z.array(Window).optional(),
+  /** Deliberate silences: voice and music are zero there, effects ring through. */
+  holds: z.array(Window).optional(),
+});
+export type MixInput = z.infer<typeof MixInput>;
+
+/** What the mix could not deliver: the loudness target, or samples within full scale. */
+export const MixFlag = z.enum(["target-lufs-missed", "clipped"]);
+export type MixFlag = z.infer<typeof MixFlag>;
+
+export const MixOutput = z.strictObject({
+  deliverable: Deliverable,
+  targetLufs: z.number(),
+  /** Measured on the 24-bit samples written to `mix`. */
+  lufs: z.number(),
+  dbtp: z.number(),
+  flags: z.array(MixFlag),
+  samples: z.int().nonnegative(),
+  sampleRate: z.int().positive(),
+  /** Absolute paths of the written WAV files. */
+  mix: z.string().min(1),
+  stems: z.strictObject({
+    voice: z.string().min(1),
+    music: z.string().min(1),
+    effects: z.string().min(1),
+  }),
+});
+export type MixOutput = z.infer<typeof MixOutput>;

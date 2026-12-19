@@ -4,6 +4,9 @@
  */
 import { z } from "zod";
 import { JobId } from "../jobs/jobs.ts";
+import { MixInput, MixOutput } from "./mix.ts";
+
+export * from "./mix.ts";
 
 /** job.json: what the engine asks one worker task to do. `input` belongs to the task. */
 export const WorkerJob = z.strictObject({
@@ -29,6 +32,17 @@ export const WorkerResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type WorkerResult = z.infer<typeof WorkerResult>;
+
+/** The audio worker's mix task: job.json and result.json with its own input and output. */
+export const MixJob = WorkerJob.extend({ task: z.literal("mix"), input: MixInput });
+export type MixJob = z.infer<typeof MixJob>;
+
+const [WorkerDone, WorkerFailed] = WorkerResult.options;
+export const MixResult = z.discriminatedUnion("ok", [
+  WorkerDone.extend({ output: MixOutput }),
+  WorkerFailed,
+]);
+export type MixResult = z.infer<typeof MixResult>;
 
 /** One line of stdout while the task runs. */
 export const WorkerProgress = z.strictObject({

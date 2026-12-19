@@ -137,6 +137,14 @@ export const Composition = z.strictObject({
 });
 export type Composition = z.infer<typeof Composition>;
 
+/** The voice compressor. Ratio and attack stay inside ffmpeg's acompressor ranges, which refuse the rest. */
+export const VoiceBus = z.strictObject({
+  ratio: z.number().min(1).max(20),
+  attackMs: z.number().min(0.01),
+  releaseMs: z.number().nonnegative(),
+});
+export type VoiceBus = z.infer<typeof VoiceBus>;
+
 export const Sound = z.strictObject({
   music: z
     .strictObject({
@@ -149,13 +157,7 @@ export const Sound = z.strictObject({
     /** Loudness per deliverable, so no lane picks its own. */
     targetLufs: z.strictObject({ film: z.number(), share: z.number(), short: z.number() }),
     maxDbtp: z.number(),
-    voiceBus: z
-      .strictObject({
-        ratio: z.number().positive(),
-        attackMs: z.number().nonnegative(),
-        releaseMs: z.number().nonnegative(),
-      })
-      .optional(),
+    voiceBus: VoiceBus.optional(),
     duck: z
       .strictObject({
         db: z.number(),
