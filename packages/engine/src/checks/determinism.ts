@@ -13,7 +13,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { frameFile, HYPERFRAMES_KIND, type HyperframesOutput } from "../jobs/hyperframes.ts";
+import {
+  frameFile,
+  HYPERFRAMES_KIND,
+  type HyperframesInput,
+  type HyperframesOutput,
+} from "../jobs/hyperframes.ts";
 import type { Scheduler } from "../jobs/scheduler.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type ImageDiff, imageDiff } from "../media/measure.ts";
@@ -124,10 +129,13 @@ function described(diffs: readonly Difference[]): string {
   return `${frames}${size}${missing.length ? `, missing at frames ${span(missing)}` : ""}`;
 }
 
-/** A `RenderFrames` that renders through the scheduler with the HyperFrames runner. */
+/**
+ * A `RenderFrames` that renders through the scheduler with the HyperFrames runner, at the version
+ * the film pins (`runners`).
+ */
 export function hyperframesFrames(
   scheduler: Scheduler,
-  job: { film: string; project: string; composition?: string; version: string; fps: number },
+  job: { film: string } & Pick<HyperframesInput, "project" | "composition" | "runners" | "fps">,
 ): RenderFrames {
   return async (from, to, folder) => {
     const { film, ...rest } = job;

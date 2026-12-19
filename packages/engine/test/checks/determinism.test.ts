@@ -204,7 +204,7 @@ describe("through the scheduler with the real HyperFrames CLI", {
       const render = hyperframesFrames(scheduler, {
         film,
         project,
-        version: DEFAULT_HYPERFRAMES_VERSION,
+        runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
         fps: 30,
       });
       return await checkDeterminism({

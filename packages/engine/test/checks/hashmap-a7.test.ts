@@ -191,7 +191,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
             film: "hashmap",
             project,
             composition: ROOTS[format],
-            version: DEFAULT_HYPERFRAMES_VERSION,
+            runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
             fps: h.film.fps,
           }),
           from,
