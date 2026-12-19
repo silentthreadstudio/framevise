@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -85,6 +86,30 @@ describe("waitForEvent", () => {
       await expect(found).rejects.toBeInstanceOf(SyntaxError);
       expect(jest.getTimerCount()).toBe(0);
     });
+
+    // Fake timers do not count the fs.watch handle: only a real process that exits by itself shows it is closed.
+    test("lets the process exit once it rejects, watcher closed", () => {
+      const { dir, file } = eventsFile(`${JSON.stringify({ t: 1, pid: 7, event: "capture" })}\n`);
+      const script = `
+        import { appendFileSync } from "node:fs";
+        import { waitForEvent } from ${JSON.stringify(join(import.meta.dir, "checks.ts"))};
+        setTimeout(() => appendFileSync(${JSON.stringify(file)}, '{garbage\\n{"t":2,"pid":7,"event":"route"}\\n'), 50);
+        try {
+          await waitForEvent(${JSON.stringify(dir)}, (e) => e.event === "route", 60_000);
+          console.log("resolved");
+        } catch (error) {
+          console.log(error.constructor.name);
+        }`;
+      const run = spawnSync(process.execPath, ["--eval", script], {
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      expect({ signal: run.signal, status: run.status, out: run.stdout.trim() }).toEqual({
+        signal: null,
+        status: 0,
+        out: "SyntaxError",
+      });
+    }, 10_000);
   });
 });
 
