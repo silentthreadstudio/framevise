@@ -11,7 +11,23 @@ import { assertRefused, FILM, type Rig, toy, withFilm } from "./toy.ts";
 const RESEARCH = `${FILM}.research`;
 const CONCEPT = `${FILM}.concept`;
 
+const LOOK = `${FILM}.look`;
+
 const states = (rig: Rig) => rig.journal.gates(FILM).map((g) => [g.gate_id, g.status]);
+/** Each gate's latest state, with a decided gate shown by its verdict. */
+const verdicts = (rig: Rig) =>
+  rig.journal
+    .gates(FILM)
+    .map((g) => [g.gate_id, g.status === "decided" ? g.decision.verdict : g.status]);
+
+/** The toy graph plus a third stage, `look`, with its own gate: opens a process in either mode. */
+function threeStageGraph(rig: Rig) {
+  const graph = toy("lab") as { stages: { id: string }[] };
+  const look = { ...graph.stages[1], id: "look", skill: "look", gate: "look" };
+  const stages = [...graph.stages, look];
+  return (mode: "film" | "lab") =>
+    openProcess({ journal: rig.journal, film: FILM, dir: rig.dir, definition: { mode, stages } });
+}
 
 describe("process in lab mode", () => {
   test("runs ahead of an unopened gate and journals it as skipped: lab", () =>
@@ -251,6 +267,54 @@ describe("process in lab mode", () => {
       }));
   });
 
+  describe("D32 on three stages, with concept and look reopened by research's redo", () => {
+    /**
+     * Lab runs past research, sends concept back, redoes and approves it, then approves look. Film
+     * promotes, sends research back, redoes and approves it: D32 reopens concept and look.
+     */
+    function reopenedByResearch(rig: Rig) {
+      const open = threeStageGraph(rig);
+      const lab = open("lab");
+      lab.submit("research");
+      lab.submit("concept");
+      lab.openGate("concept");
+      lab.decide(CONCEPT, "changes", "tighter");
+      lab.submit("concept");
+      lab.openGate("concept");
+      lab.decide(CONCEPT, "approve");
+      lab.submit("look");
+      lab.openGate("look");
+      lab.decide(LOOK, "approve");
+      const film = open("film");
+      assert.deepEqual(
+        film.promote().map((g) => g.gate_id),
+        [RESEARCH],
+      );
+      film.decide(RESEARCH, "changes", "wrong year");
+      film.submit("research");
+      film.openGate("research");
+      film.decide(RESEARCH, "approve");
+      assert.deepEqual(verdicts(rig), [
+        [RESEARCH, "approve"],
+        [CONCEPT, "pending"],
+        [LOOK, "pending"],
+      ]);
+      return open;
+    }
+
+    test("re-approving a reopened gate that was not redone leaves later approvals standing", () =>
+      withFilm((rig) => {
+        const lab = reopenedByResearch(rig)("lab");
+        lab.decide(LOOK, "approve");
+        lab.decide(CONCEPT, "approve");
+        assert.deepEqual(verdicts(rig), [
+          [RESEARCH, "approve"],
+          [CONCEPT, "approve"],
+          [LOOK, "approve"],
+        ]);
+      }));
+  });
+
   test("a redo of the last stage holds the run until its gate is approved", () =>
     withFilm((rig) => {
       const p = rig.process("lab");
@@ -269,16 +333,7 @@ describe("process in lab mode", () => {
   describe("with three stages and two skipped gates", () => {
     /** The toy graph plus a third stage, `look`, run in lab mode past research and concept. */
     function threeStages(rig: Rig) {
-      const graph = toy("lab") as { stages: { id: string }[] };
-      const look = { ...graph.stages[1], id: "look", skill: "look", gate: "look" };
-      const stages = [...graph.stages, look];
-      const open = (mode: "film" | "lab") =>
-        openProcess({
-          journal: rig.journal,
-          film: FILM,
-          dir: rig.dir,
-          definition: { mode, stages },
-        });
+      const open = threeStageGraph(rig);
       const lab = open("lab");
       lab.submit("research");
       lab.submit("concept");
