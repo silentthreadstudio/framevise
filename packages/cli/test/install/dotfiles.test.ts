@@ -1,13 +1,15 @@
 /**
  * User scope where the host's config folder is itself a link (dotfiles): the owner chose that
- * folder, so install, update and uninstall all work through it (T9 recheck round 6, N5).
+ * folder, so install, update and uninstall all work through it (T9 recheck round 6, N5 and N7).
  */
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { InstallRecord } from "@framevise/spec";
 import { install, uninstall, update } from "../../src/commands/install/run.ts";
-import { type Rig, snapshot, withRig } from "./helpers.ts";
+import { Refusal } from "../../src/commands/install/scope.ts";
+import { type Rig, readJson, snapshot, withRig } from "./helpers.ts";
 
 /** `~/<link>` points at `~/dotfiles/<name>`, which holds the owner's own file. */
 function dotfiles(rig: Rig, link: string, name: string): string {
@@ -46,4 +48,20 @@ test("a ~/.claude that was there before install stays after uninstall, even empt
     await install(ctx, { host: "claude", scope: "user", answers: {} });
     await uninstall(ctx, "user");
     assert.deepEqual(snapshot(home), before);
+  }));
+
+test("refuses at read time a recorded created folder that is not the root or above it", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
+    const file = join(rig.home, ".fv/install.json");
+    const record = InstallRecord.parse(readJson(file));
+    const claude = record.hosts.claude;
+    assert.ok(claude);
+    claude.created = join(rig.root, "elsewhere");
+    writeFileSync(file, JSON.stringify(record));
+    const before = snapshot(rig.home);
+    for (const run of [() => update(rig.ctx, "user"), () => uninstall(rig.ctx, "user")]) {
+      await assert.rejects(run, (e: unknown) => e instanceof Refusal && /created/.test(e.message));
+    }
+    assert.deepEqual(snapshot(rig.home), before);
   }));

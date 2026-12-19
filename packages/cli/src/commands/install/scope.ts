@@ -6,7 +6,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
-import type { Host, InstallRecord, InstallScope } from "@framevise/spec";
+import type { Host, InstalledHost, InstallRecord, InstallScope } from "@framevise/spec";
 
 export class Refusal extends Error {
   override name = "Refusal";
@@ -55,10 +55,19 @@ export function layout(
 /**
  * A user-scope layout with each installed host's folder as recorded (`root`), and pruning that
  * reaches the outermost folder the install created (`created`). Project scope records neither.
+ * A `created` that is not the root or one of its parents is refused here, before any work.
  */
 export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
   if (lay.scope === "project" || record === undefined) return lay;
   const root = (host: Host) => record.hosts[host]?.root ?? lay.root(host);
+  for (const [host, installed] of Object.entries(record.hosts) as [Host, InstalledHost][]) {
+    const created = installed.created;
+    if (created !== undefined && created !== root(host) && !below(created, root(host))) {
+      throw new Refusal(
+        `${join(lay.fv, "install.json")}: ${host} created ${created}, which is not ${root(host)} or a folder above it`,
+      );
+    }
+  }
   const stop = (host: Host) => {
     const created = record.hosts[host]?.created;
     return created === undefined ? root(host) : dirname(created);
