@@ -36,6 +36,24 @@ describe("gateIdFromUrl", () => {
     }
   });
 
+  test("accepts the scheme in any case, as URL schemes are case-insensitive", () => {
+    expect(gateIdFromUrl("FRAMEVISE://gate/42")).toBe("42");
+  });
+
+  test("rejects links that only name a gate after URL normalisation", () => {
+    for (const link of [
+      "framevise://user:pw@gate/42",
+      "framevise://gate:80/42",
+      "framevise://gate/a/../42",
+      "framevise://gate/./42",
+      "framevise://gate/42\u0000",
+      "framevise://gate/42 ",
+      " framevise://gate/42",
+    ]) {
+      expect(gateIdFromUrl(link)).toBeUndefined();
+    }
+  });
+
   test("round-trips with gateUrl", () => {
     expect(gateIdFromUrl(gateUrl("7"))).toBe("7");
   });
@@ -46,6 +64,12 @@ describe("deepLinksIn", () => {
     const argv = ["/Applications/framevise", "--flag", "framevise://gate/9", "file.txt"];
     expect(deepLinksIn(argv)).toEqual(["framevise://gate/9"]);
     expect(deepLinksIn(["electron", "."])).toEqual([]);
+  });
+
+  test("matches the scheme in any case, as the parser does", () => {
+    const links = deepLinksIn(["app", "FRAMEVISE://gate/42", "Framevise://gate/7"]);
+    expect(links).toEqual(["FRAMEVISE://gate/42", "Framevise://gate/7"]);
+    expect(links.map(gateIdFromUrl)).toEqual(["42", "7"]);
   });
 });
 
