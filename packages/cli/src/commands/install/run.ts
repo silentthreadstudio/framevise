@@ -15,9 +15,18 @@ import {
   type InstallScope,
   validateInstall,
 } from "@framevise/spec";
-import { checkFloor, cliName, hostVersion, readRelease } from "./host.ts";
+import { type Cli, checkFloor, hostVersion, linkCli, probeCli, readRelease } from "./host.ts";
 import { guard, type Layout, layout, Refusal, shown, toScope } from "./scope.ts";
-import { type Ask, type Drift, drift, type Outcome, removeAt, sync } from "./sync.ts";
+import {
+  type Ask,
+  apply,
+  type Drift,
+  drift,
+  type Outcome,
+  type Prepared,
+  prepare,
+  removeAt,
+} from "./sync.ts";
 
 export interface Context {
   /** The project folder (project scope). */
@@ -115,6 +124,26 @@ function planFor(
   return toScope(lay, host, plan);
 }
 
+/**
+ * Plans each host for `cli` and prepares it (every refusal); then links the alias. Should the link
+ * answer differently (an `fv` appeared meanwhile), the hosts are planned and prepared again for it.
+ */
+function prepareAndLink(
+  ctx: Context,
+  lay: Layout,
+  hosts: [Host, InstalledHost | undefined, HostAnswers][],
+  unshadow: boolean,
+): { cli: Cli; prepared: Prepared[] } {
+  const prepareFor = (name: Cli["name"]) =>
+    hosts.map(([host, recorded, answers]) =>
+      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers)),
+    );
+  const probed = probeCli(ctx.env);
+  const prepared = prepareFor(probed);
+  const cli = linkCli(ctx.env, unshadow);
+  return { cli, prepared: cli.name === probed ? prepared : prepareFor(cli.name) };
+}
+
 export interface InstallOptions {
   host: Host;
   scope: InstallScope;
@@ -129,22 +158,15 @@ export async function install(ctx: Context, options: InstallOptions) {
   const saved = readProfile(lay);
   const version = hostVersion(host, ctx.env, ctx.home);
   checkFloor(host, version, release);
-  const cli = cliName(ctx.env, false).name;
+  const answers = options.answers;
+  const { cli, prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
+  const out: Outcome = { changes: [], kept: [] };
+  const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
     specVersion: 0,
-    cli,
-    hosts: { ...saved?.hosts, [host]: options.answers },
+    cli: cli.name,
+    hosts: { ...saved?.hosts, [host]: answers },
   };
-  const out: Outcome = { changes: [], kept: [] };
-  const plan = planFor(ctx, lay, host, cli, options.answers);
-  const files = await sync(
-    lay,
-    host,
-    record?.hosts[host],
-    plan,
-    { ask: ctx.ask, uninstalling: false },
-    out,
-  );
   writeJson(join(lay.fv, PROFILE), profile);
   writeRecord(lay, {
     specVersion: 0,
@@ -152,7 +174,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files } },
   });
-  return { ok: true, scope, host, version, cli, ...out };
+  return { ok: true, scope, host, version, cli: cli.name, ...out };
 }
 
 export interface CheckOptions {
@@ -187,29 +209,24 @@ export async function update(ctx: Context, scope: InstallScope) {
   if (!record || !saved) {
     throw new Refusal(`nothing is installed in ${lay.base}: run framevise install --host <host>`);
   }
-  const hosts = Object.keys(record.hosts) as Host[];
+  const hosts: [Host, InstalledHost | undefined, HostAnswers][] = [];
   const versions = new Map<Host, string>();
-  for (const host of hosts) {
-    if (!saved.hosts[host])
+  for (const host of Object.keys(record.hosts) as Host[]) {
+    const answers = saved.hosts[host];
+    if (!answers) {
       throw new Refusal(`${shown(lay, join(lay.fv, PROFILE))} has no answers for ${host}`);
+    }
     const version = hostVersion(host, ctx.env, ctx.home);
     checkFloor(host, version, release);
     versions.set(host, version);
+    hosts.push([host, record.hosts[host], answers]);
   }
-  const cli = cliName(ctx.env, true);
+  const { cli, prepared } = prepareAndLink(ctx, lay, hosts, true);
   const out: Outcome = { changes: [], kept: [] };
   const installed: Partial<Record<Host, InstalledHost>> = {};
-  for (const host of hosts) {
-    const plan = planFor(ctx, lay, host, cli.name, saved.hosts[host] as HostAnswers);
-    const files = await sync(
-      lay,
-      host,
-      record.hosts[host],
-      plan,
-      { ask: ctx.ask, uninstalling: false },
-      out,
-    );
-    installed[host] = { version: versions.get(host) as string, ...files };
+  for (const one of prepared) {
+    const files = await apply(one, { ask: ctx.ask, uninstalling: false }, out);
+    installed[one.host] = { version: versions.get(one.host) as string, ...files };
   }
   writeJson(join(lay.fv, PROFILE), { ...saved, cli: cli.name });
   writeRecord(lay, { ...record, framevise: ctx.version, hosts: installed });
@@ -230,12 +247,13 @@ export async function uninstall(ctx: Context, scope: InstallScope, only?: Host) 
   const hosts = (Object.keys(record.hosts) as Host[]).filter(
     (h) => only === undefined || h === only,
   );
+  const prepared = hosts.map((host) => prepare(lay, host, record.hosts[host], []));
   const left = { ...record.hosts };
   const answers = { ...saved?.hosts };
-  for (const host of hosts) {
-    await sync(lay, host, record.hosts[host], [], { ask: ctx.ask, uninstalling: true }, out);
-    delete left[host];
-    delete answers[host];
+  for (const one of prepared) {
+    await apply(one, { ask: ctx.ask, uninstalling: true }, out);
+    delete left[one.host];
+    delete answers[one.host];
   }
   if (Object.keys(left).length === 0) {
     removeAt(join(lay.fv, PROFILE), lay.base);

@@ -152,6 +152,18 @@ test("takes out our fv link once another fv is on the PATH, and stops allowing f
     );
   }));
 
+test("a refused update keeps our fv link, even with another fv on the PATH", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "opencode", scope: "project", answers: { permissions: true } });
+    writeFileSync(join(rig.project, "opencode.jsonc"), '{ "theme": "dark", }\n');
+    const other = join(rig.root, "other");
+    mkdirSync(other);
+    script(join(other, "fv"), "exit 0");
+    const ctx = { ...rig.ctx, env: { PATH: `${rig.bin}:${other}` } };
+    await assert.rejects(update(ctx, "project"), Refusal);
+    assert.ok(lstatSync(join(rig.bin, "fv")).isSymbolicLink());
+  }));
+
 test("refuses when nothing is installed", () =>
   withRig(async (rig) => {
     await assert.rejects(update(rig.ctx, "project"), Refusal);

@@ -123,19 +123,35 @@ export interface SyncOptions {
   uninstalling: boolean;
 }
 
-/** Brings one host's files to `plan` (empty: uninstall) and returns what to record for it. */
-export async function sync(
+/** One host's actions and the config files they touch, read and checked; nothing written yet. */
+export interface Prepared {
+  lay: Layout;
+  host: Host;
+  recorded: InstalledHost | undefined;
+  actions: Action[];
+  docs: Map<string, ConfigDoc>;
+}
+
+/** Everything that can refuse (a link in the way, an unreadable file, a commented config). */
+export function prepare(
   lay: Layout,
   host: Host,
   recorded: InstalledHost | undefined,
   plan: FileWrite[],
+): Prepared {
+  const actions = actionsFor(lay, host, recorded, plan);
+  return { lay, host, recorded, actions, docs: loadConfigs(lay, host, actions) };
+}
+
+/** Brings one host's files to its plan (empty: uninstall) and returns what to record for it. */
+export async function apply(
+  prepared: Prepared,
   options: SyncOptions,
   out: Outcome,
 ): Promise<Pick<InstalledHost, "files" | "merged">> {
+  const { lay, host, recorded, actions, docs } = prepared;
   const root = lay.root(host);
   const stop = pruneStop(lay, host);
-  const actions = actionsFor(lay, host, recorded, plan);
-  const docs = loadConfigs(lay, host, actions);
   const byKey = new Map((recorded?.files ?? []).map((f) => [pathKey(f.path), f]));
   const files: InstalledFile[] = [];
   const merges: { file: string; array: string; hash: string }[] = [];

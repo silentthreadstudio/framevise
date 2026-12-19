@@ -141,11 +141,16 @@ test("each host keeps its own model", () =>
     assert.equal(profile.hosts.opencode?.model, "anthropic/claude-sonnet-4-5");
   }));
 
-/** Runs `fn`, expects a refusal whose message matches, and checks the project is untouched. */
+/**
+ * Runs `fn`, expects a refusal whose message matches, and checks that neither the project nor the
+ * bin folder changed: a refused install links no `fv` either.
+ */
 async function refuses(rig: Rig, message: RegExp, fn: () => Promise<unknown>): Promise<void> {
   const before = snapshot(rig.project);
+  const bin = snapshot(rig.bin);
   await assert.rejects(fn, (e: unknown) => e instanceof Refusal && message.test(e.message));
   assert.deepEqual(snapshot(rig.project), before);
+  assert.deepEqual(snapshot(rig.bin), bin, "no fv link is left behind");
 }
 
 test("refuses OpenCode below 2.6.4, naming the version and the floor, and writes nothing", () =>

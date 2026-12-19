@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { type Host, OPENCODE_FLOOR, type ReleaseManifest, validateRelease } from "@framevise/spec";
-import { linkAlias } from "../../alias/index.ts";
+import { linkAlias, probeAlias } from "../../alias/index.ts";
 import { Refusal } from "./scope.ts";
 
 /** The first executable `name` on `path`, or undefined. */
@@ -114,12 +114,20 @@ const isOurLink = (file: string) => {
   }
 };
 
+/** The name to write, decided without touching the bin folder (`probeAlias`). */
+export function probeCli(env: NodeJS.ProcessEnv): Cli["name"] {
+  const path = env.PATH ?? "";
+  const binary = which("framevise", path);
+  return binary === undefined ? "framevise" : probeAlias(dirname(binary), path);
+}
+
 /**
  * Links `fv` beside the `framevise` found on the PATH (none found: no link, `framevise`). When
  * `unshadow` is set and the answer is `framevise` while our old link is still there, another `fv`
- * appeared on the PATH: the link is taken out so it no longer hides that `fv`.
+ * appeared on the PATH: the link is taken out so it no longer hides that `fv`. Called only once
+ * every refusal has passed.
  */
-export function cliName(env: NodeJS.ProcessEnv, unshadow: boolean): Cli {
+export function linkCli(env: NodeJS.ProcessEnv, unshadow: boolean): Cli {
   const path = env.PATH ?? "";
   const binary = which("framevise", path);
   if (binary === undefined) return { name: "framevise" };
