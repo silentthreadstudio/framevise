@@ -542,7 +542,9 @@ class Importer {
       if (asset.cost.credits === 0 && asset.backend === "comfy-cloud") {
         this.warn(
           "credits-unrecorded",
-          `lab manifest line ${i + 1} (${asset.id}) ran on comfy-cloud with no credits on record; imported as 0`,
+          `lab manifest line ${i + 1} (${asset.id}) ran on comfy-cloud, and manifest.jsonl ` +
+            "records no credits for it; imported as 0. The lab's notes.md:100 has a credits " +
+            "counter reading.",
         );
       }
       this.assets.push(asset);

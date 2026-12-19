@@ -95,8 +95,11 @@ export function labAsset({ raw, line, id, files }: LabLineInput): Asset {
 
   const lineCost = x.cost as { credits?: unknown } | undefined;
   const cost = credits(x.credits ?? lineCost?.credits);
-  if (!cost) notes.push("the lab recorded no credits for it, so it is imported as 0, not measured");
-  else if (cost.fromText) notes.push("its credits were read from the lab's text");
+  if (!cost) {
+    notes.push("manifest.jsonl records no credits for it, so it is imported as 0, not measured");
+    if (backend === "comfy-cloud")
+      notes.push("the lab's notes.md:100 has a credits counter reading");
+  } else if (cost.fromText) notes.push("its credits were read from the lab's text");
   const usd = typeof x.cost_usd === "number" && x.cost_usd >= 0 ? x.cost_usd : undefined;
 
   const licence = typeof x.licence === "string" && x.licence !== "" ? x.licence : "unknown";

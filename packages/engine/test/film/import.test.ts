@@ -167,6 +167,14 @@ describe("importHashmap", () => {
     assert.match(flagged[0]?.message ?? "", /textContent === 'No\.'/);
   });
 
+  test("says a comfy-cloud line's credits are not in manifest.jsonl, naming notes.md:100", async () => {
+    const r = await run();
+    const credits = r.warnings.filter((w) => w.code === "credits-unrecorded");
+    assert.equal(credits.length, 1);
+    assert.match(credits[0]?.message ?? "", /line 1 .*manifest\.jsonl records no credits/);
+    assert.match(credits[0]?.message ?? "", /notes\.md:100 has a credits counter reading/);
+  });
+
   test("records the lab's stages in order, with the recorded approvals as imported decisions", async () => {
     const r = await run();
     assert.deepEqual(

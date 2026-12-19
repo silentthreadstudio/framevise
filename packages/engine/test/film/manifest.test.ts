@@ -39,14 +39,15 @@ const take = {
 };
 
 describe("labAsset", () => {
-  test("a comfy-cloud still with no credits on record is imported as 0 and says so", () => {
+  test("a comfy-cloud still with no credits in manifest.jsonl is imported as 0 and says so", () => {
     const a = labAsset({ raw: comfy, line: 2, id: "art-coats", files: file("art/coats.png") });
     assert.ok(Asset.safeParse(a).success);
     assert.equal(a.kind, "image");
     assert.equal(a.backend, "comfy-cloud");
     assert.equal(a.tool, "comfyui");
     assert.deepEqual(a.cost, { credits: 0, provider: "comfy-cloud" });
-    assert.match(a.source?.note ?? "", /line 2.*no credits.*imported as 0/);
+    assert.match(a.source?.note ?? "", /line 2.*manifest\.jsonl records no credits.*imported as 0/);
+    assert.match(a.source?.note ?? "", /notes\.md:100 has a credits counter reading/);
     assert.deepEqual(a.params, { workflow: "pipelines/comfy/t2i.json", size: "1920x768" });
   });
 
