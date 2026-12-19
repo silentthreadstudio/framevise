@@ -1,64 +1,75 @@
 /**
  * `POST /v0/import` (T13): the engine imports the lab folder, registers the new film and journals
- * the lab's history, so the journal keeps its one writer. The lab's stages are submitted in lab
- * mode, which records each gate they ran past as `skipped: lab`; the owner's recorded approvals
- * are journaled as decided gates with `source: imported`. Later stages, and the film gate, stay
- * unopened for the run that rebuilds the film.
+ * the lab's history, so the journal and the registry keep their one writer.
+ *
+ * Nothing is written while a refusal is still possible: the folders are confined, and the film id
+ * must be new to the journal and to the registry. Then the folder is written, the film is
+ * registered, and its history is journaled in one transaction, as lab mode would have recorded it:
+ * each lab stage submitted, each gate it ran past `skipped: lab`, the owner's recorded approvals
+ * decided with `source: imported`. If registering or journaling fails, the folder and the
+ * registry entry are removed again. Later stages, and the film gate, stay unopened for the run
+ * that rebuilds the film.
  */
-import { Decision, Gate, type ImportRequest, type ImportResponse } from "@framevise/spec";
-import { registerFilm } from "../client/registry.ts";
-import { hashmapSlug, importHashmap } from "../film/index.ts";
+import { Decision, Gate, type ImportRequest, type ImportResponse, Stage } from "@framevise/spec";
+import { registeredWithId, registerFilm, unregisterFilm } from "../client/registry.ts";
+import { discardImport, type HashmapImport, hashmapSlug, importHashmap } from "../film/index.ts";
 import { gateId, project } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
-import type { Films } from "./films.ts";
 
 export interface ImportOptions {
   journal: Journal;
-  films: Films;
   /** The engine home, whose registry the film joins. */
   home: string;
+  log: (message: string) => void;
 }
+
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function importFilm(
   { from, to }: ImportRequest,
-  { journal, films, home }: ImportOptions,
+  { journal, home, log }: ImportOptions,
 ): ImportResponse {
   const slug = hashmapSlug(from, to);
   if (journal.gates(slug).length > 0 || journal.submissions(slug).length > 0) {
-    throw new RefusalError({
-      error: "validation",
-      message: `the journal already holds a film ${slug}; an import never writes over its history`,
-    });
-  }
-  const imported = importHashmap({ from, to });
-  try {
-    registerFilm({ dir: imported.dir, definition: imported.definition }, home);
-  } catch (e) {
-    throw new RefusalError({
-      error: "validation",
-      message: e instanceof Error ? e.message : String(e),
-    });
-  }
-  const { process } = films.byDir(imported.dir);
-  const stages = imported.definition.stages;
-  for (const { stage, decision } of imported.work) {
-    process.submit(stage);
-    const gate = stages.find((s) => s.id === stage)?.gate;
-    if (!gate || !decision) continue;
-    const id = gateId(slug, gate);
-    const record = parseRecord(Decision, decision, "decision");
-    const row = parseRecord(
-      Gate,
-      { gate_id: id, stage, status: "decided", decision: record },
-      "gate",
+    throw refuse(
+      `the journal already holds a film ${slug}; an import never writes over its history`,
     );
-    journal.transaction(() => {
-      journal.appendDecision(slug, id, record);
-      journal.appendGate(slug, row);
-    });
   }
-  project(journal, slug, imported.dir);
+  const holder = registeredWithId(slug, home);
+  if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
+
+  const imported = importHashmap({ from, to });
+  let registered = false;
+  try {
+    try {
+      registerFilm({ dir: imported.dir, definition: imported.definition }, home);
+    } catch (e) {
+      throw refuse(e instanceof Error ? e.message : String(e));
+    }
+    registered = true;
+    journalHistory(journal, slug, imported);
+  } catch (e) {
+    // Best effort: a cleanup that fails is logged, and the import's own error is the answer.
+    try {
+      if (registered) unregisterFilm(imported.dir, home);
+    } catch (cleanup) {
+      log(`the import of ${slug} failed and its registry entry could not be removed: ${cleanup}`);
+    }
+    try {
+      discardImport(imported);
+    } catch (cleanup) {
+      log(`the import of ${slug} failed and ${imported.dir} could not be removed: ${cleanup}`);
+    }
+    throw e;
+  }
+  try {
+    project(journal, slug, imported.dir);
+  } catch (e) {
+    log(
+      `the projection failed; the journal holds the import: ${e instanceof Error ? e.message : e}`,
+    );
+  }
   return {
     film: slug,
     dir: imported.dir,
@@ -66,4 +77,36 @@ export function importFilm(
     assets: imported.assets,
     warnings: imported.warnings,
   };
+}
+
+/**
+ * The lab's stages as lab mode records them, in one transaction: a stage row per stage, then a
+ * `skipped: lab` row for each earlier gate still unopened, then the stage's imported decision.
+ * The process reads these rows like any it wrote itself.
+ */
+function journalHistory(journal: Journal, slug: string, imported: HashmapImport): void {
+  const stages = imported.definition.stages;
+  const unopened: { id: string; stage: string }[] = [];
+  journal.transaction(() => {
+    for (const work of imported.work) {
+      const stage = stages.find((s) => s.id === work.stage);
+      if (!stage) throw new Error(`stage ${work.stage} is not in the imported definition`);
+      journal.appendStage(slug, parseRecord(Stage, stage, "stage"));
+      for (const gate of unopened.splice(0)) {
+        const row = { gate_id: gate.id, stage: gate.stage, status: "skipped", reason: "lab" };
+        journal.appendGate(slug, parseRecord(Gate, row, "gate"));
+      }
+      if (stage.gate) {
+        const id = gateId(slug, stage.gate);
+        if (work.decision) {
+          const decision = parseRecord(Decision, work.decision, "decision");
+          const row = { gate_id: id, stage: stage.id, status: "decided", decision };
+          journal.appendDecision(slug, id, decision);
+          journal.appendGate(slug, parseRecord(Gate, row, "gate"));
+        } else {
+          unopened.push({ id, stage: stage.id });
+        }
+      }
+    }
+  });
 }

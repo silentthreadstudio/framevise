@@ -78,6 +78,8 @@ export interface HashmapImport {
   work: ImportedWork[];
   assets: number;
   warnings: ImportWarning[];
+  /** Whether the target folder was there (empty) before the import; `discardImport` keeps it. */
+  existed: boolean;
 }
 
 /** The lab files the import reads first; a folder missing one is not the hash map lab. */
@@ -248,14 +250,20 @@ export function importHashmap({ from, to }: { from: string; to: string }): Hashm
   const existed = existsSync(target);
   mkdirSync(target, { recursive: true });
   try {
-    return new Importer(lab, target, slug).run();
+    return { ...new Importer(lab, target, slug).run(), existed };
   } catch (e) {
-    if (existed)
-      for (const name of readdirSync(target))
-        rmSync(join(target, name), { recursive: true, force: true });
-    else rmSync(target, { recursive: true, force: true });
+    discardImport({ dir: target, existed });
     throw e;
   }
+}
+
+/** Removes what an import wrote: its folder, or only the folder's contents if it was there before. */
+export function discardImport({ dir, existed }: Pick<HashmapImport, "dir" | "existed">): void {
+  if (!existed) {
+    rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
 }
 
 class Importer {
@@ -273,7 +281,7 @@ class Importer {
     this.slug = slug;
   }
 
-  run(): HashmapImport {
+  run(): Omit<HashmapImport, "existed"> {
     const edl = readEditList(readLab(this.lab, "film/edl.md"));
     for (const [from, to] of DOCS) this.copyIfThere(from, to);
     this.copyFolder("checks", "research/checks", (name) => !name.endsWith(".pyc"));
