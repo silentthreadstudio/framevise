@@ -17,8 +17,8 @@ export const EngineInfo = z.strictObject({
 });
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
-/** The film folder every film-scoped request names. */
-const FilmScoped = z.strictObject({ film: Path });
+/** The film folder every film-scoped request names, as the client found it (usually absolute). */
+const FilmScoped = z.strictObject({ film: z.string().min(1) });
 
 export const NextRequest = FilmScoped.extend({ role: z.string().min(1).optional() });
 export type NextRequest = z.infer<typeof NextRequest>;

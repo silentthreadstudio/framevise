@@ -30,8 +30,18 @@ export function ownKeys<T extends z.ZodType>(record: T) {
 export const Slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export type Slug = z.infer<typeof Slug>;
 
-/** A path relative to the film folder. */
-export const Path = z.string().min(1);
+/**
+ * A relative POSIX path inside the film folder. Agents write these and the engine opens them, so a
+ * path may not be absolute, climb out through a `..` segment, or hold a backslash, a drive letter or
+ * a URL scheme.
+ */
+export const Path = z
+  .string()
+  .min(1)
+  .regex(/^[^/]/, "must be relative to the film folder, not absolute")
+  .regex(/^(?!(?:[\s\S]*\/)?\.\.(?:\/|$))/, "may not hold a '..' segment")
+  .regex(/^[^\\]*$/, "must use / and never a backslash")
+  .regex(/^(?![A-Za-z][A-Za-z0-9+.-]*:)/, "may not start with a drive letter or a URL scheme");
 export type Path = z.infer<typeof Path>;
 
 /** The id of a manifest row (`manifest.jsonl`). */
