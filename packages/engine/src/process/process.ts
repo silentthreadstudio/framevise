@@ -3,11 +3,14 @@
  * is the journal's alone (a `stage` row is a submission, a `gate` row a gate's state), so a restarted
  * engine carries on where it stopped.
  *
+ * Submissions count per round: a gate sent back with `changes` opens a new round, and the stage is
+ * submitted again only by a stage row journaled after that decision.
+ *
  * In `film` mode a stage is done once it is submitted and its gate, if any, is approved; work on
- * any other stage is refused, naming what the engine expected. In `lab` mode (D13) a gate does not
- * hold the stages after it: submitting a later stage journals each earlier undecided gate as
- * `skipped: lab`, never as passed, and `promote()` reopens them in order once the film is back in
- * `film` mode.
+ * any other stage is refused, naming what the engine expected, and only the earliest pending gate
+ * may be decided. In `lab` mode (D13) a gate does not hold the stages after it: submitting a later
+ * stage journals each earlier undecided gate as `skipped: lab`, never as passed. Back in `film`
+ * mode, `promote()` reopens the first skipped gate, and each approval opens the next one.
  */
 import {
   type ApiError,
@@ -35,6 +38,11 @@ export interface ProcessOptions {
   dir: string;
   /** The stage graph and mode, parsed here with the spec's `ProcessDefinition`. */
   definition: unknown;
+  /**
+   * Hears of a projection that failed after its write was journaled; the write stands. Defaults to
+   * printing the error on stderr.
+   */
+  onProjectionError?: (error: unknown) => void;
 }
 
 export interface Process {
@@ -43,14 +51,15 @@ export interface Process {
   next(): Step | null;
   /** Records the step's submission; returns the gate to open next, when its stage has one. */
   submit(step: string): SubmitResponse;
-  /** Opens the gate of a submitted stage; opening a pending gate again returns it unchanged. */
+  /** Opens the gate of a stage submitted this round; opening a pending gate again returns it. */
   openGate(stage: string): { gate_id: string; status: "pending" };
+  /** In film mode only the earliest pending gate may be decided; approving it opens the next skipped one. */
   decide(gateId: string, verdict: Verdict, note?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
   putNote(note: unknown): Note;
-  /** Refuses a job kind the current step does not allow. */
+  /** Refuses a job kind the current step does not allow, or any job once the step is submitted. */
   checkJob(kind: string): void;
-  /** In `film` mode, reopens every gate skipped in lab mode as pending, in stage order. */
+  /** In `film` mode, reopens the first gate skipped in lab mode, once the stages before it are done. */
   promote(): Gate[];
 }
 
@@ -59,12 +68,23 @@ type GateState = "unopened" | "pending" | "approve" | "changes" | "skipped";
 interface View {
   stage: Stage;
   index: number;
+  /** Submitted in the current round: after the gate's latest `changes`, if it has one. */
   submitted: boolean;
   gate?: { id: string; slug: string; state: GateState };
 }
 
+const reportProjectionError = (error: unknown) => {
+  console.error("framevise: the projection failed; the journal holds the change", error);
+};
+
 /** Loads the definition and the film's journal state; refuses a definition that cannot run. */
-export function openProcess({ journal, film, dir, definition }: ProcessOptions): Process {
+export function openProcess({
+  journal,
+  film,
+  dir,
+  definition,
+  onProjectionError = reportProjectionError,
+}: ProcessOptions): Process {
   const def = parseRecord(ProcessDefinition, definition, "process definition");
   parseRecord(Slug, film, "film");
   checkUnique(
@@ -77,30 +97,38 @@ export function openProcess({ journal, film, dir, definition }: ProcessOptions):
   );
   for (const s of def.stages) if (s.gate) gateId(film, s.gate);
 
-  const gates = openGates(journal, film, dir);
+  const gates = openGates(journal, film, dir, onProjectionError);
   const lab = def.mode === "lab";
 
   const views = (): View[] => {
-    const submitted = new Set(journal.stages(film).map((s) => s.id));
+    const lastSubmit = new Map<string, number>();
+    for (const { seq, stage } of journal.submissions(film)) lastSubmit.set(stage.id, seq);
+    const lastChanges = new Map<string, number>();
+    for (const { gate_id, decision, seq } of journal.decisions(film)) {
+      if (decision.verdict === "changes") lastChanges.set(gate_id, seq);
+    }
     const latest = new Map(journal.gates(film).map((g) => [g.gate_id, g]));
     return def.stages.map((stage, index) => {
-      const view: View = { stage, index, submitted: submitted.has(stage.id) };
-      if (stage.gate) {
-        const id = gateId(film, stage.gate);
-        view.gate = { id, slug: stage.gate, state: stateOf(latest.get(id)) };
-      }
+      const id = stage.gate ? gateId(film, stage.gate) : undefined;
+      const submitSeq = lastSubmit.get(stage.id) ?? 0;
+      const sentBackSeq = (id && lastChanges.get(id)) || 0;
+      const view: View = { stage, index, submitted: submitSeq > sentBackSeq };
+      if (stage.gate && id) view.gate = { id, slug: stage.gate, state: stateOf(latest.get(id)) };
       return view;
     });
   };
   const done = (v: View) => {
     if (!v.submitted) return false;
-    if (lab) return v.gate?.state !== "changes";
+    if (lab) return true;
     return !v.gate || v.gate.state === "approve";
   };
   const current = (all = views()) => all.find((v) => !done(v));
-  /** A stage that may be (re)submitted: not yet submitted, or its gate unopened or sent back. */
-  const open = (v: View) =>
-    !v.submitted || v.gate?.state === "unopened" || v.gate?.state === "changes";
+  /** The gate rows that open the current stage's gate if lab mode skipped it (film mode only). */
+  const reopenSkipped = (): Gate[] => {
+    const cur = current();
+    if (lab || cur?.gate?.state !== "skipped") return [];
+    return [{ gate_id: cur.gate.id, stage: cur.stage.id, status: "pending" }];
+  };
 
   const refuse = (v: View | undefined): never => {
     if (v) throw new RefusalError(outOfOrder(v));
@@ -128,20 +156,22 @@ export function openProcess({ journal, film, dir, definition }: ProcessOptions):
     next: () => {
       const cur = current();
       if (!cur) return null;
-      return !cur.submitted || cur.gate?.state === "changes" ? step(cur) : refuse(cur);
+      return cur.submitted ? refuse(cur) : step(cur);
     },
     submit: (id) => {
       const v = find(id);
       const all = views();
       const cur = current(all);
-      if (v.index !== cur?.index || !open(cur)) return refuse(cur);
+      const state = cur?.gate?.state;
+      const resubmittable = !cur?.submitted || state === "unopened" || state === "changes";
+      if (v.index !== cur?.index || !resubmittable) return refuse(cur);
       const record = parseRecord(Stage, v.stage, "stage");
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       journal.transaction(() => {
         journal.appendStage(film, record);
         for (const gate of skipped) gates.append(gate);
       });
-      if (skipped.length > 0) gates.project();
+      if (skipped.length > 0) gates.changed(skipped.map((g) => g.gate_id));
       return { ok: true, ...(v.stage.gate ? { gate: v.stage.gate } : {}) };
     },
     openGate: (id) => {
@@ -157,16 +187,29 @@ export function openProcess({ journal, film, dir, definition }: ProcessOptions):
         (lab || v.index === cur?.index);
       if (!allowed) return refuse(lab ? v : cur);
       gates.append({ gate_id: v.gate.id, stage: v.stage.id, status: "pending" });
-      gates.project();
+      gates.changed([v.gate.id]);
       return { gate_id: v.gate.id, status: "pending" };
     },
-    decide: (id, verdict, note) => gates.decide(id, verdict, note),
+    decide: (id, verdict, note) => {
+      if (!lab) {
+        const first = views().find((v) => v.gate?.state === "pending");
+        if (first?.gate && first.gate.id !== id && gates.get(id)?.status === "pending") {
+          throw new RefusalError({
+            error: "out_of_order",
+            message: `gate ${first.gate.id} comes first`,
+            expected: { gate: first.gate.slug, status: "pending" },
+            hint: `decide gate ${first.gate.id} first`,
+          });
+        }
+      }
+      return gates.decide(id, verdict, note, verdict === "approve" ? reopenSkipped : undefined);
+    },
     wait: (id, maxMs) => gates.wait(id, maxMs),
     putNote: (note) => gates.putNote(note),
     checkJob: (kind) => {
       const cur = current();
-      if (cur && open(cur) && cur.stage.allowedJobs.includes(kind)) return;
-      if (!cur || !open(cur)) return refuse(cur);
+      if (!cur || cur.submitted) return refuse(cur);
+      if (cur.stage.allowedJobs.includes(kind)) return;
       throw new RefusalError({
         ...outOfOrder(cur),
         message: `step ${cur.stage.id} does not allow job kind ${kind}`,
@@ -179,26 +222,28 @@ export function openProcess({ journal, film, dir, definition }: ProcessOptions):
           message: `switch ${film}'s definition to film mode before promoting it`,
         });
       }
-      const reopened: Gate[] = views().flatMap((v) =>
-        v.gate?.state === "skipped"
-          ? [{ gate_id: v.gate.id, stage: v.stage.id, status: "pending" } as const]
-          : [],
-      );
-      if (reopened.length === 0) return [];
+      const opened = reopenSkipped();
+      if (opened.length === 0) return [];
       journal.transaction(() => {
-        for (const gate of reopened) gates.append(gate);
+        for (const gate of opened) gates.append(gate);
       });
-      gates.project();
-      return reopened;
+      gates.changed(opened.map((g) => g.gate_id));
+      return opened;
     },
   };
 }
 
-/** The `skipped: lab` rows for the undecided gates (unopened or pending) of the stages run past. */
+/**
+ * The `skipped: lab` rows for the gates of the stages run past that hold no answer for this round:
+ * never opened, pending, or sent back and not yet reopened.
+ */
 function runPast(earlier: View[]): Gate[] {
   const rows: Gate[] = [];
   for (const { stage, gate } of earlier) {
-    if (gate?.state === "unopened" || gate?.state === "pending") {
+    if (
+      gate &&
+      (gate.state === "unopened" || gate.state === "pending" || gate.state === "changes")
+    ) {
       rows.push({ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" });
     }
   }
@@ -221,16 +266,18 @@ function outOfOrder(v: View): ApiError {
     expected: { gate, status },
     hint,
   });
+  const state = v.gate?.state;
   if (!v.submitted) {
-    return say("unsubmitted", `run framevise next: do step ${id}, then framevise submit ${id}`);
+    return state === "changes"
+      ? say("changes", `the owner asked for changes: redo ${id}, then framevise submit ${id}`)
+      : say("unsubmitted", `run framevise next: do step ${id}, then framevise submit ${id}`);
   }
-  switch (v.gate?.state) {
+  switch (state) {
     case "unopened":
+    case "changes":
       return say("unopened", `run framevise gate open ${id}`);
     case "pending":
-      return say("pending", `run framevise gate wait ${v.gate.id}`);
-    case "changes":
-      return say("changes", `the owner asked for changes: redo ${id}, then framevise submit ${id}`);
+      return say("pending", `run framevise gate wait ${v.gate?.id}`);
     case "skipped":
       return say("skipped", "promote the film to film mode: its skipped gates open in order");
     default:

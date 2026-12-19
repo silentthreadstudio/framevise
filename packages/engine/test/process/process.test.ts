@@ -142,6 +142,52 @@ describe("process in film mode", () => {
       );
     }));
 
+  for (const mode of ["film", "lab"] as const) {
+    test(`${mode} mode: a gate sent back with changes does not reopen before a resubmit`, () =>
+      withFilm((rig) => {
+        const p = rig.process(mode);
+        p.submit("research");
+        p.openGate("research");
+        p.decide(RESEARCH, "changes", "redo it");
+        const body = assertRefused(rig, () => p.openGate("research"), {
+          error: "out_of_order",
+          expected: { gate: "research", status: "changes" },
+        });
+        assert.match(body.hint ?? "", /redo research, then framevise submit research/);
+      }));
+  }
+
+  test("after changes and a resubmit, next and checkJob point at gate open, not the step", () =>
+    withFilm((rig) => {
+      const p = rig.process();
+      p.submit("research");
+      p.openGate("research");
+      p.decide(RESEARCH, "changes");
+      p.checkJob("fetch");
+      p.submit("research");
+      const want = {
+        error: "out_of_order" as const,
+        expected: { gate: "research", status: "unopened" },
+        hint: "run framevise gate open research",
+      };
+      assertRefused(rig, () => p.next(), want);
+      assertRefused(rig, () => p.checkJob("fetch"), want);
+    }));
+
+  test("the round survives a restart: a sent-back stage stays unsubmitted until resubmitted", () =>
+    withFilm((rig) => {
+      const before = rig.process();
+      before.submit("research");
+      before.openGate("research");
+      before.decide(RESEARCH, "changes");
+      rig.restart();
+      const after = rig.process();
+      assert.equal(after.next()?.step, "research");
+      assertRefused(rig, () => after.openGate("research"), {
+        expected: { gate: "research", status: "changes" },
+      });
+    }));
+
   test("opening a pending gate again returns it and writes nothing", () =>
     withFilm((rig) => {
       const p = rig.process();

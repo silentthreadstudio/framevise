@@ -3,25 +3,13 @@
  * journal alone, so deleting it and projecting again gives the same bytes.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { project } from "../../src/gates/index.ts";
-import { assertRefused, FILM, type Rig, withFilm } from "../process/toy.ts";
+import { assertRefused, FILM, projection, type Rig, withFilm } from "../process/toy.ts";
 
 const RESEARCH = `${FILM}.research`;
-
-/** Every projected file, by its path in the film folder, with its text. */
-function projection(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const folder of ["decisions", "notes"]) {
-    if (!existsSync(join(dir, folder))) continue;
-    for (const name of readdirSync(join(dir, folder)).sort()) {
-      files[`${folder}/${name}`] = readFileSync(join(dir, folder, name), "utf8");
-    }
-  }
-  return files;
-}
 
 /** A film with a gate sent back once and then approved, and two notes, one of them changed. */
 function decidedFilm(rig: Rig) {

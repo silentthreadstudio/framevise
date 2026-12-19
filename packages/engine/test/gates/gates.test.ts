@@ -3,10 +3,12 @@
  * restart comes back after it (AC4 at unit level), once in the journal and the same on every ask.
  */
 import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { MAX_WAIT_MS, splitGateId } from "../../src/gates/index.ts";
-import { RefusalError } from "../../src/process/index.ts";
-import { FILM, withFilm } from "../process/toy.ts";
+import { openProcess, RefusalError } from "../../src/process/index.ts";
+import { FILM, toy, withFilm } from "../process/toy.ts";
 
 const RESEARCH = `${FILM}.research`;
 
@@ -25,7 +27,10 @@ describe("gates", () => {
         decision,
         notes: [],
       });
-      assert.deepEqual(rig.journal.decisions(FILM), [{ gate_id: RESEARCH, decision }]);
+      assert.deepEqual(
+        rig.journal.decisions(FILM).map((d) => [d.gate_id, d.decision]),
+        [[RESEARCH, decision]],
+      );
       assert.deepEqual(await after.wait(RESEARCH, 1000), {
         status: "decided",
         decision,
@@ -86,6 +91,48 @@ describe("gates", () => {
       p.submit("research");
       p.openGate("research");
       await assert.rejects(p.wait(RESEARCH, 0), RefusalError);
+    }));
+
+  test("a wait on a gate lab mode then runs past is refused as skipped, at once", () =>
+    withFilm(async (rig) => {
+      const p = rig.process("lab");
+      p.submit("research");
+      p.openGate("research");
+      const started = Date.now();
+      const waiting = p.wait(RESEARCH, 5000);
+      p.submit("concept");
+      await assert.rejects(waiting, (e) => {
+        assert.ok(e instanceof RefusalError);
+        assert.deepEqual(e.body.expected, { gate: "research", status: "skipped" });
+        return true;
+      });
+      assert.ok(Date.now() - started < 1000, "the skip woke the wait");
+      await assert.rejects(p.wait(RESEARCH, 10), RefusalError);
+    }));
+
+  test("a projection that fails after a decision is reported, and the decision stands", () =>
+    withFilm(async (rig) => {
+      const errors: unknown[] = [];
+      const p = openProcess({
+        journal: rig.journal,
+        film: FILM,
+        dir: rig.dir,
+        definition: toy(),
+        onProjectionError: (e) => errors.push(e),
+      });
+      p.submit("research");
+      p.openGate("research");
+      const waiting = p.wait(RESEARCH, 5000);
+      rmSync(join(rig.dir, "decisions"), { recursive: true });
+      writeFileSync(join(rig.dir, "decisions"), "not a folder\n");
+
+      const { decision } = p.decide(RESEARCH, "approve");
+      assert.equal(errors.length, 1);
+      assert.deepEqual(await waiting, { status: "decided", decision, notes: [] });
+      assert.deepEqual(
+        rig.journal.decisions(FILM).map((d) => d.decision),
+        [decision],
+      );
     }));
 
   test("a gate id splits into its film and gate on the first dot", () => {

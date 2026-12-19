@@ -52,7 +52,7 @@ export async function withFilm(fn: (rig: Rig) => void | Promise<void>): Promise<
   }
 }
 
-/** Everything the journal holds for the toy film, to show a refusal wrote nothing. */
+/** Everything the journal and the projection hold for the toy film, to show a refusal wrote nothing. */
 export function snapshot(rig: Rig) {
   const j = rig.journal;
   return {
@@ -60,10 +60,20 @@ export function snapshot(rig: Rig) {
     gates: j.gates(FILM),
     decisions: j.decisions(FILM),
     notes: j.notes(FILM),
-    projection: ["decisions", "notes"].map((d) =>
-      existsSync(join(rig.dir, d)) ? readdirSync(join(rig.dir, d)) : null,
-    ),
+    projection: projection(rig.dir),
   };
+}
+
+/** Every projected file, by its path in the film folder, with its text. */
+export function projection(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const folder of ["decisions", "notes"]) {
+    if (!existsSync(join(dir, folder))) continue;
+    for (const name of readdirSync(join(dir, folder)).sort()) {
+      files[`${folder}/${name}`] = readFileSync(join(dir, folder, name), "utf8");
+    }
+  }
+  return files;
 }
 
 /** Asserts `fn` is refused with `want` (a subset of the ApiError body) and writes nothing. */
