@@ -32,6 +32,11 @@ export interface RunResult {
 
 export interface Runner {
   readonly kind: string;
+  /**
+   * The account whose credits this kind spends, a key of the film's `budget.credits` such as
+   * `comfy-cloud`. Absent for local work, which spends none.
+   */
+  readonly provider?: string;
   /** The job's declaration for this input; throws when the input is not this kind's. */
   resources(input: unknown): Resources;
   run(input: unknown, ctx: RunContext): Promise<RunResult>;

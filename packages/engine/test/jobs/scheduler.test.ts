@@ -18,6 +18,7 @@ import {
   alive,
   FAKES,
   type FakeInput,
+  fakeRunner,
   gone,
   IDLE,
   jobHistory,
@@ -362,6 +363,86 @@ describe("scheduler admission", () => {
       const result = await s.scheduler.submit({ film: FILM, kind: "fake.port", input: {} }).done;
       assert.equal(result.job.status, "done");
       assert.ok(Number.isInteger(result.output) && (result.output as number) > 0);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
+/**
+ * A fake cloud job on the comfy-cloud account: it declares `declare` credits as its estimate and
+ * reports `credits` as spent.
+ */
+const cloud: Runner = {
+  ...fakeRunner("fake.cloud", { memGb: 0, gpu: "none" }),
+  provider: "comfy-cloud",
+  resources: (input) => ({
+    memGb: 0,
+    gpu: "none",
+    credits: (input as { declare: number }).declare,
+  }),
+};
+const spend = (label: string, declare: number, credits: number, ms = 20): JobRequest => ({
+  film: FILM,
+  kind: "fake.cloud",
+  input: { label, ms, declare, credits },
+});
+
+describe("scheduler credit caps", () => {
+  const caps = (film: string) => (film === FILM ? { "comfy-cloud": 100 } : undefined);
+
+  test("refuses a job whose estimate passes the film's cap, journaled with its reason, never run", async () => {
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
+    try {
+      const { job } = await s.scheduler.submit(spend("big", 120, 0)).done;
+      assert.equal(job.status, "refused");
+      assert.equal(job.reason, "budget: needs 120 comfy-cloud credits, 100 of 100 left");
+      assert.deepEqual(s.journal.jobs(FILM), [job]);
+      assert.deepEqual(s.rec.runs, []);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("counts the estimates of queued and running jobs against the cap", async () => {
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
+    try {
+      const running = s.scheduler.submit(spend("a", 60, 60, 200));
+      const over = s.scheduler.submit(spend("b", 50, 50));
+      const fits = s.scheduler.submit(spend("c", 40, 40));
+      assert.equal(
+        (await over.done).job.reason,
+        "budget: needs 50 comfy-cloud credits, 40 of 100 left",
+      );
+      assert.equal((await running.done).job.status, "done");
+      assert.equal((await fits.done).job.status, "done");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("counts the credits done jobs reported, even past their estimate", async () => {
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
+    try {
+      assert.equal((await s.scheduler.submit(spend("a", 50, 70)).done).job.credits, 70);
+      const { job } = await s.scheduler.submit(spend("b", 40, 40)).done;
+      assert.equal(job.status, "refused");
+      assert.equal(job.reason, "budget: needs 40 comfy-cloud credits, 30 of 100 left");
+      assert.equal((await s.scheduler.submit(spend("c", 30, 30)).done).job.status, "done");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a film with no cap for the provider, and local jobs, are never refused for credits", async () => {
+    const s = setup(SPAWNS[0]?.spawn as Spawn, {
+      runners: [cloud, FAKES.heavy],
+      creditCaps: () => ({ elevenlabs: 0 }),
+    });
+    try {
+      assert.equal((await s.scheduler.submit(spend("a", 500, 500)).done).job.status, "done");
+      const local = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 1 }));
+      assert.equal((await local.done).job.status, "done");
     } finally {
       await s.teardown();
     }

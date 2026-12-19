@@ -1,5 +1,7 @@
 /**
- * The job scheduler (ADR 008): every heavy job passes through one FIFO queue of tickets. A ticket
+ * The job scheduler (ADR 008): every heavy job passes through one FIFO queue of tickets. A job that
+ * spends credits is refused at submit when its estimate would pass the film's cap for its
+ * provider; opening a budget gate instead comes with the process engine. A ticket
  * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
  * A ticket is one process, so the slot it takes is held by that process and freed only when the
@@ -31,6 +33,8 @@ export interface SchedulerOptions {
   spawn?: Spawn;
   headroom?: Partial<Headroom>;
   killGraceMs?: number;
+  /** The film's credit caps by provider (its `budget.credits`); no cap, no limit. */
+  creditCaps?: (film: string) => Readonly<Record<string, number>> | undefined;
 }
 
 export interface SubmitOptions {
@@ -38,7 +42,7 @@ export interface SubmitOptions {
   signal?: AbortSignal;
 }
 
-/** How a job ended: its final record (done, failed or cancelled) and, when done, its output. */
+/** How a job ended: its final record (done, failed, cancelled or refused) and, when done, its output. */
 export interface JobResult {
   job: Job;
   output?: unknown;
@@ -52,7 +56,10 @@ export interface JobHandle {
 }
 
 export interface Scheduler {
-  /** Queues a job and returns at once; throws for a kind with no runner or input it refuses. */
+  /**
+   * Queues a job and returns at once; throws for a kind with no runner or input it refuses. A job
+   * over the film's credit cap is journaled `refused` with its reason and never runs.
+   */
   submit(request: JobRequest, options?: SubmitOptions): JobHandle;
   /** Cancels every job, waits until each of its processes has exited, then stops. */
   close(): Promise<void>;
@@ -63,6 +70,7 @@ interface LiveJob {
   readonly film: string;
   readonly kind: string;
   readonly resources: Resources;
+  readonly provider: string | undefined;
   readonly abort: AbortController;
   readonly procs: Set<Proc>;
   readonly ports: Set<number>;
@@ -100,6 +108,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     job.record = { id: job.id, kind: job.kind, ...next };
     journal.appendJob(job.film, job.record);
     return job.record;
+  };
+
+  /**
+   * Why the film's cap refuses this job, or `undefined` when it fits. What is left is the cap,
+   * minus the credits done jobs reported (from the journal), minus the estimates of the jobs still
+   * queued or running.
+   */
+  const overBudget = (job: LiveJob): string | undefined => {
+    const { film, provider } = job;
+    const cap = provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
+    if (cap === undefined) return undefined;
+    const sameAccount = (kind: string) => runners.get(kind)?.provider === provider;
+    const spent = journal
+      .jobs(film)
+      .filter((j) => j.status === "done" && sameAccount(j.kind))
+      .reduce((sum, j) => sum + (j.credits ?? 0), 0);
+    const reserved = [...live.values()]
+      .map((l) => l.job)
+      .filter((j) => j.film === film && j.provider === provider)
+      .filter((j) => j.record.status === "queued" || j.record.status === "running")
+      .reduce((sum, j) => sum + (j.resources.credits ?? 0), 0);
+    const left = cap - spent - reserved;
+    const needs = job.resources.credits ?? 0;
+    if (needs <= left) return undefined;
+    return `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
   };
 
   /** Why `t` cannot be admitted beside the running tickets, or `undefined` when it fits. */
@@ -261,11 +294,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         film: request.film,
         kind: request.kind,
         resources: runner.resources(request.input),
+        provider: runner.provider,
         abort: new AbortController(),
         procs: new Set(),
         ports: new Set(),
         record: { id: "", kind: request.kind, status: "queued" },
       };
+      const refused = overBudget(job);
+      if (refused) {
+        const done = Promise.resolve({ job: write(job, { status: "refused", reason: refused }) });
+        return { id: job.id, done, cancel: () => {} };
+      }
       write(job, { status: "queued" });
 
       const { signal } = submitOptions;

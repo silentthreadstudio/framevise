@@ -19,6 +19,7 @@ import {
   type HyperframesInput,
   type HyperframesOptions,
   hyperframesRunner,
+  type SchedulerOptions,
   type Spawn,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
@@ -34,7 +35,11 @@ const spawn = SPAWNS[0]?.spawn as Spawn;
  * A scheduler with only the HyperFrames runner, and a temporary folder for frames and a copy of
  * the fixture: the CLI writes its own state into the project it renders.
  */
-function setup(runner: HyperframesOptions, processes: Spawn = spawn) {
+function setup(
+  runner: HyperframesOptions,
+  processes: Spawn = spawn,
+  creditCaps?: SchedulerOptions["creditCaps"],
+) {
   const { path, cleanup } = tempJournal();
   const journal = openJournal(path);
   const dir = mkdtempSync(join(tmpdir(), "fv-render-"));
@@ -47,6 +52,7 @@ function setup(runner: HyperframesOptions, processes: Spawn = spawn) {
     machine: { memBudgetGb: 11 },
     spawn: rec.spawn,
     headroom: IDLE,
+    ...(creditCaps ? { creditCaps } : {}),
   });
   const render = (input: Partial<Record<keyof HyperframesInput, unknown>>) =>
     scheduler.submit({
@@ -112,6 +118,18 @@ describe("hyperframes runner", () => {
         assert.equal(flag(argv, "--format"), "png-sequence");
         assert.equal(flag(argv, "--workers"), "1");
       }
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("spends no credits: runs under a zero cap on every account and reports 0", async () => {
+    const s = setup(fakeCli, spawn, () => ({ "comfy-cloud": 0, elevenlabs: 0 }));
+    try {
+      assert.equal(hyperframesRunner().provider, undefined);
+      const { job } = await s.render({}).done;
+      assert.equal(job.status, "done");
+      assert.equal(job.credits, 0);
     } finally {
       await s.teardown();
     }
