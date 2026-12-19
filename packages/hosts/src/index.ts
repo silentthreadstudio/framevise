@@ -15,3 +15,4 @@ export {
 } from "./files.ts";
 export { generate, plan } from "./plan.ts";
 export { Profile } from "./profile.ts";
+export { type Action, type Disk, reconcile } from "./reconcile.ts";
