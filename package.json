@@ -19,7 +19,8 @@
     "deps": "bun scripts/check-deps.ts",
     "test": "bun test",
     "test:node": "bun run --cwd packages/spec test:node && bun run --cwd packages/engine test:node",
-    "gate": "bun run typecheck && bun run lint && bun run deps && bun run test && bun run test:node"
+    "test:audio": "uv run --project workers/audio pytest workers/audio -q",
+    "gate": "bun run typecheck && bun run lint && bun run deps && bun run test && bun run test:node && bun run test:audio"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
