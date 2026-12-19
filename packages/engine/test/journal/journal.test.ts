@@ -299,18 +299,88 @@ for (const { name, openDb } of ADAPTERS) {
       });
     });
 
-    test("rethrows a frozen original error when the rollback fails too", () => {
+    const originals: [string, () => unknown][] = [
+      ["a frozen Error", () => Object.freeze(new Error("refused"))],
+      ["a sealed Error", () => Object.seal(new Error("refused"))],
+      ["a non-extensible Error", () => Object.preventExtensions(new Error("refused"))],
+      ["a frozen TypeError", () => Object.freeze(new TypeError("refused"))],
+      ["a frozen AggregateError", () => Object.freeze(new AggregateError([], "refused"))],
+      [
+        "an Error with a read-only cause",
+        () => {
+          const e = new Error("refused");
+          Object.defineProperty(e, "cause", { value: undefined, writable: false });
+          return e;
+        },
+      ],
+      [
+        "an Error whose cause setter throws",
+        () =>
+          new (class extends Error {
+            override get cause(): unknown {
+              return undefined;
+            }
+            override set cause(_: unknown) {
+              throw new Error("setter refused");
+            }
+          })("refused"),
+      ],
+      [
+        "an Error whose cause getter throws",
+        () =>
+          new (class extends Error {
+            override get cause(): unknown {
+              throw new Error("getter refused");
+            }
+          })("refused"),
+      ],
+      [
+        "a Proxy whose set trap throws",
+        () =>
+          new Proxy(new Error("refused"), {
+            set() {
+              throw new Error("trap refused");
+            },
+          }),
+      ],
+      ["a string", () => "refused"],
+      ["undefined", () => undefined],
+      ["null", () => null],
+      ["a number", () => 7],
+    ];
+    for (const [label, make] of originals) {
+      test(`rethrows ${label} unchanged when the rollback fails too`, () => {
+        withJournal((path) => {
+          const { open, fail } = faulty(openDb);
+          const j = openJournal(path, open);
+          fail.ROLLBACK = true;
+          const original = make();
+          let caught: unknown = Symbol("nothing thrown");
+          try {
+            j.transaction(() => {
+              throw original;
+            });
+          } catch (e) {
+            caught = e;
+          }
+          assert.ok(Object.is(caught, original));
+          j.close();
+        });
+      });
+    }
+
+    test("keeps an original error's own cause when the rollback fails too", () => {
       withJournal((path) => {
         const { open, fail } = faulty(openDb);
         const j = openJournal(path, open);
         fail.ROLLBACK = true;
-        const original = Object.freeze(new Error("refused"));
+        const original = new Error("refused", { cause: "first" });
         assert.throws(
           () =>
             j.transaction(() => {
               throw original;
             }),
-          (e) => e === original,
+          (e) => e === original && original.cause === "first",
         );
         j.close();
       });

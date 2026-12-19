@@ -125,11 +125,14 @@ function transactionState(db: Db): boolean | undefined {
   }
 }
 
-/** Sets `cause` on `e` when it has none; an Error that refuses it (frozen, say) is left as it is. */
+/**
+ * Sets `cause` on `e` when it has none; an Error that refuses it (frozen, or with a `cause` accessor
+ * that throws) is left as it is.
+ */
 function keepCause(e: unknown, cause: unknown): void {
-  if (!(e instanceof Error) || e.cause !== undefined) return;
+  if (!(e instanceof Error)) return;
   try {
-    e.cause = cause;
+    if (e.cause === undefined) e.cause = cause;
   } catch {
     // Throwing here would replace the error the caller needs to see.
   }
