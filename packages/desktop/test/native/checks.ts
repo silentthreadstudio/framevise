@@ -1,0 +1,239 @@
+/**
+ * The native checks, on a real Mac (never part of `bun test`):
+ *
+ *   bun test/native/checks.ts auto [--out <dir>]    deep link cold and warm, sRGB capture, second launch
+ *   bun test/native/checks.ts manual [--out <dir>]  opens the app in check mode for the checks a person does
+ *
+ * Both build a check bundle (bundle.ts) and close every process they start. `auto` prints a results table,
+ * writes `<out>/results.json` and exits 1 if any check fails.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DESKTOP, makeBundle, unregister } from "./bundle.ts";
+import { scorePattern } from "./pattern.ts";
+import { decodePng } from "./png.ts";
+
+interface Event {
+  t: number;
+  pid: number;
+  event: string;
+  [key: string]: unknown;
+}
+
+interface Row {
+  check: string;
+  pass: boolean;
+  measured: string;
+}
+
+const MAX_P99 = 1;
+
+function readEvents(dir: string): Event[] {
+  const file = join(dir, "events.jsonl");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Event);
+}
+
+/** Resolves with the first event matching `match`, watching the events folder until `ms` runs out. */
+function waitForEvent(dir: string, match: (e: Event) => boolean, ms: number): Promise<Event> {
+  return new Promise((resolve, reject) => {
+    const watcher = watch(dir, () => look());
+    const timer = setTimeout(() => {
+      watcher.close();
+      reject(new Error(`no matching event within ${ms} ms`));
+    }, ms);
+    function look() {
+      const found = readEvents(dir).find(match);
+      if (!found) return;
+      watcher.close();
+      clearTimeout(timer);
+      resolve(found);
+    }
+    look();
+  });
+}
+
+/** Retries `test` every 100 ms; resolves with the ms it took to hold, or undefined if it never did. */
+async function until(test: () => boolean, ms: number): Promise<number | undefined> {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    if (test()) return Date.now() - start;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return undefined;
+}
+
+/** The bundle id of the frontmost app (lsappinfo needs no Accessibility permission). */
+function frontmost(): string {
+  const asn = execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim();
+  const info = execFileSync("lsappinfo", ["info", "-only", "bundleid", asn], { encoding: "utf8" });
+  return /"CFBundleIdentifier"="([^"]*)"/.exec(info)?.[1] ?? "";
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ends every check bundle's processes, wherever it lives (helpers go with the main process): they all share one
+ * user-data folder, so a stray one would hold the single-instance lock.
+ */
+async function stopAll() {
+  const main = "Framevise Check.app/Contents/MacOS/";
+  spawnSync("pkill", ["-f", main]);
+  const gone = await until(() => spawnSync("pgrep", ["-f", main]).status !== 0, 5000);
+  if (gone === undefined) spawnSync("pkill", ["-9", "-f", main]);
+}
+
+const open = (...args: string[]) => execFileSync("open", args);
+
+async function auto(out: string): Promise<Row[]> {
+  const events = join(out, "events");
+  rmSync(events, { recursive: true, force: true });
+  mkdirSync(events, { recursive: true });
+  const { app, bundleId } = makeBundle(out, { FRAMEVISE_CHECK_DIR: events });
+  await stopAll();
+  const rows: Row[] = [];
+  const fail = (check: string, error: unknown) =>
+    rows.push({
+      check,
+      pass: false,
+      measured: error instanceof Error ? error.message : String(error),
+    });
+
+  try {
+    let t0 = Date.now();
+    open("framevise://gate/42");
+    let first: Event;
+    try {
+      first = await waitForEvent(events, (e) => e.event === "route" && e.gateId === "42", 20_000);
+      const relaunch = readEvents(events).find((e) => e.event === "relaunch");
+      rows.push({
+        check: "Deep link, cold: `open framevise://gate/42` with the app closed",
+        pass: true,
+        measured: `routed gate 42 in ${first.t - t0} ms (open to window); launch URL carried across the sRGB relaunch, pid ${relaunch?.pid} to ${first.pid}`,
+      });
+    } catch (error) {
+      fail("Deep link, cold", error);
+      return rows;
+    }
+    const pid = first.pid;
+
+    try {
+      t0 = Date.now();
+      open("framevise://gate/43");
+      const warm = await waitForEvent(
+        events,
+        (e) => e.event === "route" && e.gateId === "43",
+        10_000,
+      );
+      rows.push({
+        check: "Deep link, warm: `open framevise://gate/43` with the app running",
+        pass: warm.pid === pid,
+        measured: `routed gate 43 via ${String(warm.via)} in ${warm.t - t0} ms, pid ${warm.pid} (running instance ${pid})`,
+      });
+    } catch (error) {
+      fail("Deep link, warm", error);
+    }
+
+    try {
+      const start = readEvents(events).find((e) => e.event === "start" && e.pid === pid);
+      const shot = await waitForEvent(
+        events,
+        (e) => e.event === "capture" && e.pid === pid,
+        10_000,
+      );
+      const score = scorePattern(decodePng(readFileSync(String(shot.file))));
+      rows.push({
+        check: `sRGB: frame captured after the relaunch, ΔE2000 p99 ≤ ${MAX_P99} against the sRGB reference`,
+        pass: start?.srgb === true && score.p99 <= MAX_P99,
+        measured: `p99 ${score.p99.toFixed(3)}, max ${score.max.toFixed(3)} over ${score.pixels} px (worst patch ${score.worst.color}, mean ${score.worst.mean.toFixed(3)}); switch on the command line: ${start?.srgb === true}`,
+      });
+    } catch (error) {
+      fail("sRGB capture", error);
+    }
+
+    try {
+      open("-a", "Finder");
+      if ((await until(() => frontmost() === "com.apple.finder", 5000)) === undefined) {
+        throw new Error(`could not put Finder in front first (front: ${frontmost()})`);
+      }
+      t0 = Date.now();
+      const second = spawnSync("open", ["-n", "-W", "-a", app], { timeout: 30_000 });
+      const secondMs = Date.now() - t0;
+      await waitForEvent(events, (e) => e.event === "second-instance" && e.pid === pid, 5000);
+      const focusMs = await until(() => frontmost() === bundleId, 5000);
+      rows.push({
+        check: "Second launch (`open -n`) focuses the first",
+        pass: second.status === 0 && focusMs !== undefined && alive(pid),
+        measured: `second process exited ${second.status} after ${secondMs} ms; first instance got second-instance and was frontmost ${focusMs === undefined ? "never (5 s)" : `${focusMs} ms later`}; first still running: ${alive(pid)}`,
+      });
+    } catch (error) {
+      fail("Second launch focuses the first", error);
+    }
+  } finally {
+    await stopAll();
+    unregister(app);
+  }
+  return rows;
+}
+
+const CHECKLIST = `
+Checks for a person (the app is open in check mode):
+1. Notification: "Gate 7 is waiting" appears (allow Framevise Check if macOS asks). Click it: the window shows "Gate: 7".
+2. Tray badge: the menu bar shows the title "3" (enabled here; off by default, D13).
+3. Finder drop: drag a file from Finder onto the window. "Dropped" shows its full path; compare with Finder's ⌥⌘C.
+4. Quit the app (⌘Q); this script then prints what main recorded.
+5. Report each check as pass or fail, with what you saw.
+`;
+
+async function manual(out: string) {
+  const events = join(out, "events-manual");
+  rmSync(events, { recursive: true, force: true });
+  mkdirSync(events, { recursive: true });
+  const { app } = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, FRAMEVISE_CHECK_MANUAL: "1" });
+  await stopAll();
+  console.log(CHECKLIST);
+  try {
+    open("-a", app);
+    // `open -W` would return as soon as the first process relaunches itself for sRGB: wait on the relaunched one.
+    const shell = await waitForEvent(events, (e) => e.event === "start" && e.srgb === true, 20_000);
+    await until(() => !alive(shell.pid), 60 * 60_000);
+  } finally {
+    await stopAll();
+    unregister(app);
+  }
+  for (const e of readEvents(events)) console.log(JSON.stringify(e));
+}
+
+if (import.meta.main) {
+  const [mode] = process.argv.slice(2);
+  const at = process.argv.indexOf("--out");
+  const out = at > 0 ? (process.argv[at + 1] ?? "") : join(DESKTOP, "out/native-check");
+  if (process.platform !== "darwin") throw new Error("the native checks run on macOS");
+  if (mode === "auto") {
+    const rows = await auto(out);
+    const table = [
+      "| Check | Result | Measured |",
+      "|---|---|---|",
+      ...rows.map((r) => `| ${r.check} | ${r.pass ? "pass" : "FAIL"} | ${r.measured} |`),
+    ].join("\n");
+    console.log(table);
+    writeFileSync(join(out, "results.json"), JSON.stringify(rows, null, 2));
+    process.exit(rows.length > 0 && rows.every((r) => r.pass) ? 0 : 1);
+  } else if (mode === "manual") {
+    await manual(out);
+  } else {
+    console.log("usage: bun test/native/checks.ts auto|manual [--out <dir>]");
+    process.exit(2);
+  }
+}
