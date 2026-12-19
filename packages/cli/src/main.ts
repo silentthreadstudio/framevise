@@ -4,8 +4,21 @@
  * a `Command`; the folder name is the command's name, so adding a command never edits this file.
  * Every command takes `--json` and `--film <dir>`; what it prints and its exit code come from
  * `output/`.
+ *
+ * `linkAlias` links the short name `fv` beside the binary, only when no `fv` is on the PATH (D15);
+ * the installer calls it and records the name it returns.
  */
-import { readdirSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
@@ -81,6 +94,52 @@ function commandNames(): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+}
+
+/**
+ * Links `fv` to `framevise` in `binDir` unless an `fv` is already on the PATH, and returns the name
+ * to use. A link this function made before is kept and answers `fv`; any other `fv`, on the PATH or
+ * in `binDir`, is left alone and the answer is `framevise`.
+ */
+export function linkAlias(
+  binDir: string,
+  path: string = process.env.PATH ?? "",
+): "fv" | "framevise" {
+  const alias = join(binDir, "fv");
+  if (isOurLink(alias, join(binDir, "framevise"))) return "fv";
+  const taken = path
+    .split(delimiter)
+    .some((dir) => dir !== "" && isExecutable(join(resolve(dir), "fv")));
+  if (taken || exists(alias)) return "framevise";
+  symlinkSync("framevise", alias);
+  return "fv";
+}
+
+function isOurLink(alias: string, target: string): boolean {
+  try {
+    if (!lstatSync(alias).isSymbolicLink()) return false;
+    return readlinkSync(alias) === "framevise" || realpathSync(alias) === realpathSync(target);
+  } catch {
+    return false;
+  }
+}
+
+function isExecutable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function exists(file: string): boolean {
+  try {
+    lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
