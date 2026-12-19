@@ -4,7 +4,7 @@
  * The user-scope record has the same shape.
  */
 import { z } from "zod";
-import { ownKeys, Path } from "../film/common.ts";
+import { FilePath, ownKeys } from "../film/common.ts";
 import { duplicateIssues, type ManifestIssue, shapeIssues } from "../release/issues.ts";
 import { ReleaseAssetId, Sha256, Version } from "../release/release.ts";
 
@@ -17,7 +17,7 @@ export type InstallScope = z.infer<typeof InstallScope>;
 
 /** A file framevise wrote whole, and the release asset it came from. */
 export const InstalledFile = z.strictObject({
-  path: Path,
+  path: FilePath,
   /** Of the bytes written, so an edit by hand shows as a different hash. */
   sha256: Sha256,
   asset: ReleaseAssetId,
@@ -35,7 +35,7 @@ export type JsonPointer = z.infer<typeof JsonPointer>;
  * takes out only framevise's lines.
  */
 export const MergedEntry = z.strictObject({
-  file: Path,
+  file: FilePath,
   pointer: JsonPointer,
   /** Of the merged value as canonical JSON. */
   sha256: Sha256,
@@ -58,6 +58,9 @@ export const InstallRecord = z.strictObject({
 });
 export type InstallRecord = z.infer<typeof InstallRecord>;
 
+/** macOS disks are case-insensitive by default, so `FV-director.md` is `fv-director.md`. */
+const sameFile = (path: string) => path.toLowerCase();
+
 /** Returns every issue found; an empty list means the record is valid. */
 export function validateInstall(input: unknown): ManifestIssue[] {
   const record = InstallRecord.safeParse(input);
@@ -65,7 +68,7 @@ export function validateInstall(input: unknown): ManifestIssue[] {
   return Object.entries(record.data.hosts).flatMap(([host, { files, merged }]) => [
     ...duplicateIssues(
       files,
-      (f) => f.path,
+      (f) => sameFile(f.path),
       (f, i) => ({
         rule: "duplicate-path",
         path: `/hosts/${host}/files/${i}/path`,
@@ -74,7 +77,7 @@ export function validateInstall(input: unknown): ManifestIssue[] {
     ),
     ...duplicateIssues(
       merged,
-      (m) => JSON.stringify([m.file, m.pointer]),
+      (m) => JSON.stringify([sameFile(m.file), m.pointer]),
       (m, i) => ({
         rule: "duplicate-entry",
         path: `/hosts/${host}/merged/${i}`,

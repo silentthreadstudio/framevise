@@ -64,6 +64,47 @@ describe("invalid install records", () => {
     ]);
   });
 
+  test("rejects a file path recorded twice in different case (macOS disks ignore case)", () => {
+    assert.deepEqual(found("invalid/duplicate-path-case"), [
+      ["duplicate-path", "/hosts/claude/files/3/path"],
+    ]);
+  });
+
+  test("rejects a merged entry recorded twice with the file in different case", () => {
+    const record = InstallRecord.parse(fixture("valid/project"));
+    const merged = record.hosts.opencode?.merged;
+    assert.ok(merged?.[0]);
+    merged.push({ ...merged[0], file: "OpenCode.jsonc" });
+    assert.deepEqual(
+      validateInstall(record).map((i) => [i.rule, i.path]),
+      [["duplicate-entry", "/hosts/opencode/merged/2"]],
+    );
+  });
+
+  test("rejects a path that ends in /, which names a folder", () => {
+    assert.deepEqual(found("invalid/folder-path"), [["shape", "/hosts/claude/files/0/path"]]);
+  });
+
+  test("rejects a merged file that ends in /", () => {
+    const record = InstallRecord.parse(fixture("valid/project"));
+    const entry = record.hosts.opencode?.merged[0];
+    assert.ok(entry);
+    entry.file = ".opencode/";
+    assert.deepEqual(
+      validateInstall(record).map((i) => [i.rule, i.path]),
+      [["shape", "/hosts/opencode/merged/0/file"]],
+    );
+  });
+
+  test("rejects a second spelling of a path ('.' segment), so one file has one entry", () => {
+    assert.deepEqual(found("invalid/dot-segment-path"), [["shape", "/hosts/claude/files/0/path"]]);
+  });
+
+  test("a path error names the root folder, not the film", () => {
+    const [issue] = validateInstall(fixture("invalid/absolute-path"));
+    assert.equal(issue?.message, "must be relative to its root folder, not absolute");
+  });
+
   test("the same path under two hosts is not a duplicate", () => {
     const record = InstallRecord.parse(fixture("valid/project"));
     const shared = record.hosts.claude?.files[0];
