@@ -117,6 +117,15 @@ describe("framevise usage", () => {
     ["an unknown flag", ["next", "--fast"]],
     ["a verdict that is not approve or changes", ["gate", "decide", RESEARCH, "maybe"]],
     ["a --max that is not whole seconds", ["gate", "wait", RESEARCH, "--max", "0.5"]],
+    ["a --film with a newline and an escape", ["next", "--film", "/tmp/a\nb\u001b[31m"]],
+    ["a --film= with a carriage return and a bell", ["status", "--film=x\r\u0007"]],
+    ["a step with a newline", ["submit", "re\nsearch"]],
+    ["a stage with an escape", ["gate", "open", "research\u001b[2J"]],
+    ["a gate id with a C0 control", ["gate", "wait", `${RESEARCH}\u0001`, "--max", "1"]],
+    ["a note with an escape", ["gate", "decide", RESEARCH, "approve", "--note", "x\u001b[2Jy"]],
+    ["a role with a newline", ["next", "--role", "a\nb"]],
+    ["a step with DEL", ["submit", "research\u007f"]],
+    ["a step with a C1 control", ["submit", "research\u009b"]],
   ] as const;
 
   for (const [what, args] of usage) {

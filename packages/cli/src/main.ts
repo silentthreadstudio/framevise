@@ -85,7 +85,21 @@ async function dispatch(argv: string[]): Promise<Outcome> {
     const why = e instanceof Error ? e.message : String(e);
     throw new UsageError(`${why}: framevise ${path.join(" ")} ${command.usage}`);
   }
+  for (const value of [...input.positionals, ...Object.values(input.values)].flat()) {
+    if (typeof value === "string" && hasControl(value)) {
+      throw new UsageError(`${JSON.stringify(value)} holds a control character`);
+    }
+  }
   return command.run(input);
+}
+
+/** A C0 control, DEL or a C1 control: never part of a step, gate, path or note the CLI sends. */
+function hasControl(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
 }
 
 /** The commands this build has: one folder each under `commands/`. */
