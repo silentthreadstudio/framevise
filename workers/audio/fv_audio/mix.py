@@ -1,11 +1,12 @@
 """The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
 
-A port of the hash map film's proven chain. A voice bus (clips of one take, a 3:1 RMS compressor with
-makeup to the same loudness, then a peak limit 11 dB over it); an effects bus (each effect trimmed down,
-never up, so that inside the voice its momentary peak sits 6 dB under the voice's, then a transient limit
-12 dB over the voice loudness); the music ducked under every voiced span, set 9 LU under the voice and never
-closer than 8.5 LU in any one section; then one master gain to the deliverable's loudness target with a
-4x-oversampled look-ahead limiter at the true-peak ceiling. No compression on the master, no ambience bed.
+A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of one
+take, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
+bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
+voice's, then a transient limit 12 dB over the voice loudness); the music ducked 4 dB under every voiced
+span, set 9 LU under the voice and never closer than 8.5 LU in any one section; then one master gain to the
+deliverable's loudness target with a 4x-oversampled look-ahead limiter at the true-peak ceiling. No
+compression on the master, no ambience bed. The job may set the compressor (voiceBus) and the duck (duck).
 The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
 """
 
@@ -28,12 +29,29 @@ VOICE_PLR, EFFECTS_PLR = 11.0, 12.0  # bus peak ceilings, dB over the voice's lo
 EFFECTS_UNDER = 6.0  # inside the voice, an effect's momentary peak sits at least this far under the voice's
 MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced spans
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
-DUCK_DB = -4.0
-RAMP_IN, RAMP_OUT, HOLD_T, BRIDGE = 0.25, 0.50, 0.15, 0.70  # duck ramps; words closer than BRIDGE join
+HOLD_T, BRIDGE = 0.15, 0.70  # the duck holds 0.15 s past a span; words closer than BRIDGE s join
 
 DELIVERABLES = ("film", "share", "short")
 HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
+
+
+@dataclass(frozen=True)
+class VoiceBus:
+    """The voice compressor (Sound.mix.voiceBus); the defaults are the hash map's."""
+
+    ratio: float = 3.0
+    attack_ms: float = 5.0
+    release_ms: float = 120.0
+
+
+@dataclass(frozen=True)
+class Duck:
+    """How far the music dips under the voice, in dB, and its ramps down and back up (Sound.mix.duck)."""
+
+    db: float = 4.0
+    down_ms: float = 250.0
+    up_ms: float = 500.0
 
 
 class JobError(Exception):
@@ -81,6 +99,8 @@ class MixJob:
     effects: list[Effect]
     sections: list[Span]  # film windows (beats) for the per-section duck cap
     holds: list[Span]  # deliberate silences: voice and music are zero there, effects ring through
+    voice_bus: VoiceBus = VoiceBus()
+    duck: Duck = Duck()
 
 
 # ---------------------------------------------------------------- job parsing
@@ -170,7 +190,29 @@ def parse_job(inp: object, base: Path) -> MixJob:
         effects=effects,
         sections=[_span(x, f"input.sections[{i}]") for i, x in enumerate(_list(o, "sections", "input"))],
         holds=[_span(x, f"input.holds[{i}]") for i, x in enumerate(_list(o, "holds", "input"))],
+        voice_bus=_voice_bus(o.get("voiceBus")),
+        duck=_duck(o.get("duck")),
     )
+
+
+def _voice_bus(v: object) -> VoiceBus:
+    if v is None:
+        return VoiceBus()
+    o, w = _obj(v, "input.voiceBus"), "input.voiceBus"
+    vb = VoiceBus(_num(o, "ratio", w), _num(o, "attackMs", w), _num(o, "releaseMs", w))
+    if vb.ratio <= 0 or vb.attack_ms < 0 or vb.release_ms < 0:
+        raise JobError("input.voiceBus needs a positive ratio and attack and release of 0 ms or more")
+    return vb
+
+
+def _duck(v: object) -> Duck:
+    if v is None:
+        return Duck()
+    o, w = _obj(v, "input.duck"), "input.duck"
+    d = Duck(_num(o, "db", w), _num(o, "downMs", w), _num(o, "upMs", w))
+    if d.db < 0 or d.down_ms < 0 or d.up_ms < 0:
+        raise JobError("input.duck.db is a depth in dB, and the ramps are in ms: all 0 or more")
+    return d
 
 
 # ---------------------------------------------------------------- buses
@@ -226,21 +268,24 @@ def voiced_mask(spans: list[Span], n: int, lo: float = 0.0, hi: float = math.inf
     return m
 
 
-def duck_env(spans: list[Span], sections: list[Span], n: int, extra: list[float]) -> np.ndarray:
-    """Gain envelope: DUCK_DB under every voiced span, deepened by extra[i] dB inside section i (a step
+def duck_env(
+    spans: list[Span], sections: list[Span], n: int, extra: list[float], duck: Duck
+) -> np.ndarray:
+    """Gain envelope: duck.db down under every voiced span, deepened by extra[i] dB inside section i (a step
     smoothed over 0.5 s, so a span bridged across a cut takes each section's own depth)."""
     t = np.arange(n) / SR
     sh = np.zeros(n)
+    down, up_ramp = max(duck.down_ms / 1000, 1 / SR), max(duck.up_ms / 1000, 1 / SR)
     for sp in spans:
-        up = np.clip((t - (sp.start - RAMP_IN)) / RAMP_IN, 0, 1)
-        dn = np.clip(((sp.end + HOLD_T + RAMP_OUT) - t) / RAMP_OUT, 0, 1)
+        up = np.clip((t - (sp.start - down)) / down, 0, 1)
+        dn = np.clip(((sp.end + HOLD_T + up_ramp) - t) / up_ramp, 0, 1)
         sh = np.maximum(sh, np.minimum(up, dn))
     sh = 0.5 - 0.5 * np.cos(np.pi * sh)
     ex = np.zeros(n)
     for sec, x in zip(sections, extra, strict=True):
         ex[int(sec.start * SR) : int(sec.end * SR)] = x
     ex = uniform_filter1d(ex, int(0.5 * SR), mode="nearest")
-    return 10 ** ((DUCK_DB - ex) * sh / 20)
+    return 10 ** ((-duck.db - ex) * sh / 20)
 
 
 def build_voice(job: MixJob, n: int) -> np.ndarray:
@@ -258,10 +303,11 @@ def build_voice(job: MixJob, n: int) -> np.ndarray:
     if loud <= -70:
         raise JobError("the voice clips are silent")
     thr = 10 ** ((loud + 2.0) / 20)
+    vb = job.voice_bus
     y = ffmpeg_filter(
         vbus,
-        f"acompressor=level_in=1:mode=downward:threshold={thr:.6f}:ratio=3:attack=5:release=120"
-        ":knee=4:detection=rms:link=maximum:makeup=1",
+        f"acompressor=level_in=1:mode=downward:threshold={thr:.6f}:ratio={vb.ratio:g}:attack={vb.attack_ms:g}"
+        f":release={vb.release_ms:g}:knee=4:detection=rms:link=maximum:makeup=1",
     )
     y *= 10 ** ((loud - lufs(y)) / 20)
     y, _ = limit(y, loud + VOICE_PLR)
@@ -311,7 +357,7 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     if not vm.any():
         raise JobError("no voice word falls inside the film")
     flat = [0.0] * len(job.sections)
-    md = mb * duck_env(spans, job.sections, n, flat)[:, None]
+    md = mb * duck_env(spans, job.sections, n, flat, job.duck)[:, None]
     g = (lufs(vbus[vm]) - MUSIC_UNDER) - lufs(md[vm], gated=False)
     md *= 10 ** (g / 20)
     extra = []
@@ -319,7 +365,7 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
         mk = voiced_mask(spans, n, sec.start, sec.end)
         deepen = (lufs(md[mk], gated=False) - lufs(vbus[mk])) + MUSIC_CAP if mk.any() else 0.0
         extra.append(round(max(0.0, deepen), 2))
-    out = mb * duck_env(spans, job.sections, n, extra)[:, None] * 10 ** (g / 20)
+    out = mb * duck_env(spans, job.sections, n, extra, job.duck)[:, None] * 10 ** (g / 20)
     gate(out, job.holds)
     return out
 

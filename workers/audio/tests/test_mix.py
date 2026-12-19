@@ -85,6 +85,44 @@ def test_music_ducks_under_the_voice(tmp_path, job):
     assert rms_db(under_voice) < rms_db(after_voice) - 3.0
 
 
+def music_level(tmp_path: Path, job: dict, t0: float, t1: float) -> float:
+    """The music stem's level over [t0, t1], relative to its level under the voice (1.0-3.0 s)."""
+    _, result = mix(tmp_path, job)
+    music = load(Path(result["output"]["stems"]["music"]), 2)
+    return rms_db(music[int(t0 * SR) : int(t1 * SR)]) - rms_db(music[int(1.0 * SR) : int(3.0 * SR)])
+
+
+def test_the_job_sets_the_duck_depth(tmp_path, job):
+    # the voiced span runs 0.5-3.3 s; by 4.0 s the default duck (4 dB, 500 ms back up) has fully recovered
+    proven = music_level(tmp_path, job, 4.0, 4.4)
+    job["input"]["duck"] = {"db": 12, "downMs": 250, "upMs": 500}
+    deeper = music_level(tmp_path, job, 4.0, 4.4)
+    assert abs(proven - 4.0) < 1.0
+    assert deeper > proven + 6.0
+
+
+def test_the_job_sets_the_duck_ramps(tmp_path, job):
+    proven = music_level(tmp_path, job, 4.0, 4.4)
+    job["input"]["duck"] = {"db": 4, "downMs": 250, "upMs": 2000}  # still climbing back at 4.0-4.4 s
+    slow = music_level(tmp_path, job, 4.0, 4.4)
+    assert slow < proven - 1.0
+
+
+def test_the_job_sets_the_voice_compressor(tmp_path, job):
+    _, result = mix(tmp_path, job)
+    proven = load(Path(result["output"]["stems"]["voice"]), 2)
+    job["input"]["voiceBus"] = {"ratio": 20, "attackMs": 1, "releaseMs": 50}
+    _, result = mix(tmp_path, job)
+    hard = load(Path(result["output"]["stems"]["voice"]), 2)
+    assert not np.allclose(proven, hard, atol=1e-4)
+
+
+def test_a_negative_duck_depth_is_an_error_result(tmp_path, job):
+    job["input"]["duck"] = {"db": -9, "downMs": 200, "upMs": 220}
+    code, result = mix(tmp_path, job)
+    assert code == 1 and "duck" in result["error"]
+
+
 def test_an_effect_inside_the_voice_is_trimmed_under_it(tmp_path, job, sounds):
     loud = {"file": str(sounds["click"]), "gainDb": 0, "pan": 0.0}
     job["input"]["effects"] = [{**loud, "at": 1.5}, {**loud, "at": 4.0}]

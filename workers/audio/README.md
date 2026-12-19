@@ -29,6 +29,8 @@ ducked under every voiced span, and one master gain to the deliverable's loudnes
     "deliverable": "film",
     "targetLufs": { "film": -16, "share": -16, "short": -14 },
     "maxDbtp": -2.3,
+    "voiceBus": { "ratio": 3, "attackMs": 5, "releaseMs": 120 },
+    "duck": { "db": 4, "downMs": 250, "upMs": 500 },
     "duration": 88.0,
     "outDir": "mix/16x9",
     "voice": {
@@ -48,6 +50,9 @@ ducked under every voiced span, and one master gain to the deliverable's loudnes
 
 - `deliverable` picks the target from `targetLufs`. Both `targetLufs` and `maxDbtp` are optional; the house
   defaults are −16 (film), −16 (share), −14 (short) LUFS and −2.3 dBTP.
+- `voiceBus` (the voice compressor) and `duck` (how many dB the music dips under the voice, and its ramps
+  down before a span and back up after it) are optional, as in the Film Spec's `sound.mix`. The defaults
+  are the values shown, the hash map's proven ones.
 - `voice.clips` are slices of the take in take seconds, each placed at film second `at`. `voice.words` are
   the placed words; words less than 0.7 s apart form one voiced span, and the music ducks under each span.
 - `music` is optional and starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
