@@ -13,5 +13,6 @@ export * from "./jobs/jobs.ts";
 export * from "./process/process.ts";
 export type { ManifestIssue, ManifestRule } from "./release/issues.ts";
 export * from "./release/release.ts";
+export * from "./runners.ts";
 export * from "./schema.ts";
 export * from "./workers/workers.ts";

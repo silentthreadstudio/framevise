@@ -10,15 +10,15 @@
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Runners } from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import type { Runner } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
-/** The version a new film pins (hyperframes 0.10.52, Apache-2.0); films keep their own pin. */
-export const DEFAULT_HYPERFRAMES_VERSION = "0.10.52";
+/** The version a new film pins, from the spec (one source); films keep their own pin. */
+export { DEFAULT_HYPERFRAMES_VERSION };
 
 /** The owner's call: renders never send HyperFrames telemetry. Set over the inherited env. */
 const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
