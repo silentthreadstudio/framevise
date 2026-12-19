@@ -18,7 +18,7 @@ result back. The owner decides at each gate. These rules hold for the whole sess
 ## The loop
 
 1. **Ask.** Run `{{profile.cli.name}} next --json`. The step names its `stage`, the `skill` to load, the
-   `agent` to delegate to (if any), the `refs` to read, the `inputs`, and the files it `expects`.
+   `agent` to delegate to, the `refs` to read, the `inputs`, and the files it `expects`.
 2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage.
 3. **Do.** Do the step yourself, or delegate it to the named agent with the step id, `refs` and
    `expects`. Write only what `expects` lists.
