@@ -203,6 +203,20 @@ const reachable = await new Promise<boolean>((resolve) =>
   ),
 );
 
+for (const { name, spawn: adapter } of SPAWNS) {
+  test(`a project path with a NUL or control character is refused, and the slot stays free, on ${name}`, async () => {
+    const s = setup(fakeCli, adapter);
+    try {
+      assert.throws(() => s.render({ project: "proj\0ect" }), /project/);
+      assert.throws(() => s.render({ composition: "a\nb.html" }), /composition/);
+      const { job } = await s.render({}).done;
+      assert.equal(job.status, "done");
+    } finally {
+      await s.teardown();
+    }
+  });
+}
+
 describe("hyperframes runner with the real CLI", () => {
   test(`renders a tiny composition in two chunks at ${REAL_VERSION}`, {
     timeout: 120_000,

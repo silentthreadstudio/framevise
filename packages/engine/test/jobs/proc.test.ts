@@ -43,6 +43,12 @@ for (const { name, spawn } of SPAWNS) {
       assert.match(exit.error ?? "", /ENOENT|no such file|not found/i);
     });
 
+    test("an argument the OS refuses (a NUL byte) settles with an error instead of throwing", async () => {
+      const exit = await spawn([process.execPath, "a\0b"]).exited;
+      assert.equal(exit.code, null);
+      assert.ok(exit.error, "no error was reported");
+    });
+
     test("kill reaches everything in the process group", async () => {
       const lines: string[] = [];
       let ready: () => void = () => {};

@@ -241,17 +241,32 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     void pump();
     if (!(await admitted)) return CANCELLED;
 
-    if (job.record.status === "queued") write(job, { status: "running" });
-    const proc = spawn(argv, spawnOptions);
-    job.procs.add(proc);
-    if (job.abort.signal.aborted) stop(proc);
-    const exit = await proc.exited;
-    // The engine reaps what it starts: whatever the process left in its group goes with it.
-    proc.kill("SIGKILL");
-    job.procs.delete(proc);
-    running.splice(running.indexOf(ticket), 1);
-    void pump();
-    return exit;
+    let proc: Proc | undefined;
+    try {
+      if (job.record.status === "queued") write(job, { status: "running" });
+      proc = spawn(argv, spawnOptions);
+      job.procs.add(proc);
+      if (job.abort.signal.aborted) stop(proc);
+      return await proc.exited;
+    } finally {
+      // Whatever threw, the slot goes back, but never while the process still lives.
+      if (proc) {
+        await proc.exited;
+        job.procs.delete(proc);
+        reap(proc);
+      }
+      running.splice(running.indexOf(ticket), 1);
+      void pump();
+    }
+  };
+
+  /** The engine reaps what it starts: whatever the process left in its group goes with it. */
+  const reap = (proc: Proc) => {
+    try {
+      proc.kill("SIGKILL");
+    } catch {
+      // A group member we may not signal (EPERM) is no longer the job's to hold a slot for.
+    }
   };
 
   const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {

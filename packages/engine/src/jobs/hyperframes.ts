@@ -140,18 +140,23 @@ function failure(chunk: Chunk, exit: Exit, stdout: string[]): string {
   return `${where} (${how}): ${exit.stderr.trim() || "no output"}`;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
 function parseInput(input: unknown): HyperframesInput {
   const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const text = (key: string) => typeof i[key] === "string" && i[key] !== "";
+  // A path that reaches the CLI's argv: no NUL or other control character.
+  const path = (key: string) => text(key) && !CONTROL.test(i[key] as string);
   const whole = (key: string) => Number.isInteger(i[key]) && (i[key] as number) >= 0;
   const bad = [
-    !text("project") && "project",
-    i.composition !== undefined && !text("composition") && "composition",
+    !path("project") && "project",
+    i.composition !== undefined && !path("composition") && "composition",
     !Version.safeParse(i.version).success && "version (MAJOR.MINOR.PATCH, pinned by the film)",
     !(typeof i.fps === "number" && i.fps > 0) && "fps",
     !whole("from") && "from",
     !(whole("to") && (i.to as number) > (i.from as number)) && "to (after from)",
-    !text("frames") && "frames",
+    !path("frames") && "frames",
     i.chunkFrames !== undefined && !whole("chunkFrames") && "chunkFrames",
   ].filter(Boolean);
   if (bad.length > 0) throw new Error(`hyperframes input: bad or missing ${bad.join(", ")}`);

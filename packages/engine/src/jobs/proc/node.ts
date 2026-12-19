@@ -10,12 +10,20 @@ interface ChildEvents {
 
 export const spawn: Spawn = (argv, options = {}) => {
   const [command = "", ...args] = argv;
-  const child = nodeSpawn(command, args, {
-    ...(options.cwd ? { cwd: options.cwd } : {}),
-    ...(options.env ? { env: options.env } : {}),
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
-  });
+  let child: ReturnType<typeof nodeSpawn>;
+  try {
+    child = nodeSpawn(command, args, {
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      ...(options.env ? { env: options.env } : {}),
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
+  } catch (e) {
+    // Bad arguments (a NUL byte, say) throw here instead of emitting `error`: settle the same way.
+    const error = e instanceof Error ? e.message : String(e);
+    const exited = Promise.resolve<Exit>({ code: null, signal: null, stderr: "", error });
+    return { pid: 0, exited, kill: () => {} };
+  }
   const pid = child.pid ?? 0;
 
   const lines = lineReader(options.onLine);

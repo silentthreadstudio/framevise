@@ -30,6 +30,21 @@ import {
 const FILM = "hashmap";
 const req = (kind: string, input: FakeInput): JobRequest => ({ film: FILM, kind, input });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Resolves `"timeout"` when `p` has not settled within `ms`, so a stuck queue fails, not hangs. */
+const within = <T>(p: Promise<T>, ms: number) =>
+  Promise.race([p, sleep(ms).then(() => "timeout" as const)]);
+
+/** A heavy job that runs the argv its input carries, and fails unless it exits 0. */
+const rawHeavy: Runner = {
+  kind: "fake.raw",
+  resources: () => ({ memGb: 1, gpu: "heavy" }),
+  async run(input, ctx) {
+    const exit = await ctx.exec(input as string[]);
+    if (exit.code !== 0) throw new Error(`exit ${exit.code}: ${exit.error ?? exit.stderr}`);
+    return { credits: 0 };
+  },
+};
+const raw = (argv: string[]): JobRequest => ({ film: FILM, kind: "fake.raw", input: argv });
 
 /** A scheduler over a fresh journal with 1 GPU slot and an 11 GB budget unless overridden. */
 function setup(spawn: Spawn, options: Partial<SchedulerOptions> = {}) {
@@ -287,6 +302,41 @@ for (const { name, spawn } of SPAWNS) {
         const job = s.scheduler.submit(req("fake.heavy", { label: "a", ms: 1, credits: 7 }));
         assert.equal((await job.done).job.credits, 7);
         assert.equal(s.latest(job.id)?.credits, 7);
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a process that cannot start fails its job and gives the GPU slot back", async () => {
+      const s = setup(spawn, { runners: [rawHeavy, FAKES.heavy] });
+      try {
+        const bad = await within(s.scheduler.submit(raw([process.execPath, "a\0b"])).done, 2_000);
+        assert.notEqual(bad, "timeout", "the job whose process cannot start never ended");
+        const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+        const ran = await within(next.done, 3_000);
+        assert.notEqual(ran, "timeout", `the slot leaked: ${JSON.stringify(s.latest(next.id))}`);
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a reap that may not signal the group still gives the GPU slot back", async () => {
+      const refusing: Spawn = (argv, options) => {
+        const proc = spawn(argv, options);
+        return {
+          pid: proc.pid,
+          exited: proc.exited,
+          kill: () => {
+            throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+          },
+        };
+      };
+      const s = setup(refusing);
+      try {
+        await within(s.scheduler.submit(req("fake.heavy", { label: "a", ms: 10 })).done, 2_000);
+        const next = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 10 }));
+        const ran = await within(next.done, 3_000);
+        assert.notEqual(ran, "timeout", `the slot leaked: ${JSON.stringify(s.latest(next.id))}`);
       } finally {
         await s.teardown();
       }
