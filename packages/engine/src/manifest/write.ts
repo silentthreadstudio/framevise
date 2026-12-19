@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { Asset } from "@framevise/spec";
-import { readFilmFile } from "../film/index.ts";
+import { readFilmFile } from "../film/read.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 
 export const MANIFEST = "manifest.jsonl";

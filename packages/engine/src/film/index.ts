@@ -1,2 +1,5 @@
-/** engine/film: reading a film folder safely and validating it (plan § 3.1). */
+/** engine/film: reading a film folder safely, and importing the hash map lab into a new one. */
+export { type HashmapImport, hashmapSlug, type ImportedWork, importHashmap } from "./hashmap.ts";
 export { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "./read.ts";
+export { textSelectors } from "./selectors.ts";
+export { importedDefinition } from "./stages.ts";

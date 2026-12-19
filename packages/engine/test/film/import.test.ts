@@ -1,0 +1,218 @@
+/**
+ * `importHashmap` on a made-up lab in the hash map's layout (`mini-lab.ts`): the new folder
+ * validates, triggers name their words, every asset the film names has a manifest row, the
+ * selector warning names its file and line, and the lab is never written.
+ */
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { checkSync } from "../../src/checks/index.ts";
+import { buildCues } from "../../src/cues/index.ts";
+import { importHashmap, readFilm } from "../../src/film/index.ts";
+import { readManifest } from "../../src/manifest/index.ts";
+import { RefusalError } from "../../src/process/index.ts";
+import { type MiniLab, SELECTOR, writeMiniLab } from "./mini-lab.ts";
+
+let tmp: string;
+let mini: MiniLab;
+let out: string;
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "fv-import-"));
+  mini = writeMiniLab(join(tmp, "repo"));
+  out = join(tmp, "films", "hashmap");
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** Every file under `dir` with its size and mtime, to show a folder was not touched. */
+function snapshot(dir: string): string[] {
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const abs = join(d, name);
+      const s = statSync(abs);
+      if (s.isDirectory()) walk(abs);
+      else files.push(`${relative(dir, abs)} ${s.size} ${s.mtimeMs}`);
+    }
+  };
+  walk(dir);
+  return files.sort();
+}
+
+const run = () => importHashmap({ from: mini.lab, to: out });
+
+describe("importHashmap", () => {
+  test("writes a film folder that validates against the Film Spec", () => {
+    run();
+    const f = readFilm(out);
+    assert.equal(f.film.id, "hashmap");
+    assert.equal(f.film.title, "Mini map");
+    assert.deepEqual(Object.keys(f.beats), ["b1-open", "b2-turn"]);
+    assert.equal(f.words.length, 4);
+  });
+
+  test("pins the default HyperFrames version and burns in no captions", () => {
+    run();
+    const { film } = readFilm(out);
+    assert.deepEqual(film.runners, { hyperframes: DEFAULT_HYPERFRAMES_VERSION });
+    assert.equal(film.deliverables, undefined);
+  });
+
+  test("carries the edit list's beats, voice slices, mix and held beat", () => {
+    run();
+    const { film } = readFilm(out);
+    assert.ok("beats" in film);
+    assert.deepEqual(film.beats[1], {
+      id: "b2-turn",
+      dur: 2,
+      dir: "beats/b2-turn/",
+      voice: { slice: [0.8, 2], at: 0.2 },
+    });
+    assert.deepEqual(film.sound.mix.voiceBus, { ratio: 3, attackMs: 5, releaseMs: 120 });
+    assert.deepEqual(film.sound.mix.duck, { db: 4, downMs: 250, upMs: 500 });
+    assert.deepEqual(film.sound.mix.targetLufs, { film: -16, share: -16, short: -14 });
+    assert.equal(film.sound.mix.maxDbtp, -2.3);
+    assert.deepEqual(film.sound.holds, [{ from: 2.5, to: 2.9 }]);
+    assert.equal(
+      film.timeline.driver.kind === "voice" && film.timeline.driver.aligner.model,
+      "forced-aligner-test",
+    );
+  });
+
+  test("imports a trigger as its word's voice mark plus the picture's offset from it", () => {
+    run();
+    const { beats } = readFilm(out);
+    assert.deepEqual(beats["b1-open"]?.triggers, { queue: { mark: "voice:w2.start", offset: 0 } });
+    assert.deepEqual(beats["b2-turn"]?.triggers, {
+      coat: { mark: "voice:w3.start", offset: 0.033 },
+      "coat ends": { mark: "voice:w3.end", offset: 0 },
+      "voice ends": { t: 1.4 },
+    });
+  });
+
+  test("the sync check compares an imported trigger with its word, so a late one fails", () => {
+    run();
+    const f = readFilm(out);
+    assert.ok("beats" in f.film);
+    const { table } = buildCues({ film: f.film, beats: f.beats, words: f.words });
+    const sync = checkSync({ film: f.film, table, words: f.words });
+    const coat = sync.findings.find((x) => x.subject === 'b2-turn "coat"');
+    assert.equal(coat?.ok, true, "33 ms is one frame at 30 fps");
+    const late = structuredClone(f.beats);
+    const trigger = late["b2-turn"]?.triggers.coat;
+    if (trigger && "mark" in trigger) trigger.offset = 0.1;
+    const moved = buildCues({ film: f.film, beats: late, words: f.words }).table;
+    const after = checkSync({ film: f.film, table: moved, words: f.words });
+    assert.equal(after.findings.find((x) => x.subject === 'b2-turn "coat"')?.ok, false);
+  });
+
+  test("imports cues as beat-local times, skipping notes and times outside the beat", () => {
+    run();
+    const { beats } = readFilm(out);
+    assert.deepEqual(beats["b1-open"]?.cues, {
+      card: { t: 0.2 },
+      travel: [{ t: 0.3 }, { t: 0.5 }],
+    });
+  });
+
+  test("gives every effect an asset row and leaves the score placeholders out", () => {
+    run();
+    const { beats } = readFilm(out);
+    const ids = new Set(readManifest(out).map((a) => a.id));
+    const sfx = Object.values(beats).flatMap((b) => b.sfx);
+    assert.deepEqual(
+      sfx.map((e) => e.what),
+      ["tick", "hook retracts", "coat handed over"],
+    );
+    for (const e of sfx) assert.ok(ids.has(e.asset), `${e.asset} has a manifest row`);
+    const synth = readManifest(out).find((a) => a.backend === "synth");
+    assert.deepEqual(synth?.params, { recipe: "knock", f0: 330 });
+    assert.ok(existsSync(join(out, synth?.files[0]?.path ?? "missing")));
+  });
+
+  test("writes the lab's lines, the take and the effects as valid manifest rows", () => {
+    const r = run();
+    const rows = readManifest(out);
+    assert.equal(rows.length, r.assets);
+    assert.equal(
+      rows.filter((a) => /lab's manifest\.jsonl, line/.test(a.source?.note ?? "")).length,
+      2,
+    );
+    const take = rows.find((a) => a.id === "timeline-take");
+    assert.equal(take?.files[0]?.path, "timeline/take.mp3");
+    const { film } = readFilm(out);
+    assert.equal(film.sound.music?.asset, "sound-music-track");
+    assert.ok(rows.some((a) => a.id === "sound-music-track"));
+  });
+
+  test("warns on the line that selects by visible text, naming the file and line", () => {
+    const r = run();
+    const flagged = r.warnings.filter((w) => w.code === "text-selector");
+    assert.deepEqual(
+      flagged.map((w) => `${w.file}:${w.line}`),
+      [`${SELECTOR.file}:${SELECTOR.line}`],
+    );
+    assert.match(flagged[0]?.message ?? "", /"No\."/);
+  });
+
+  test("records the lab's stages in order, with the recorded approvals as imported decisions", () => {
+    const r = run();
+    assert.deepEqual(
+      r.work.map((w) => `${w.stage}${w.decision ? ":approve" : ""}`),
+      [
+        "research",
+        "concept:approve",
+        "look",
+        "styleframes:approve",
+        "script:approve",
+        "beat:approve",
+      ],
+    );
+    const concept = r.work.find((w) => w.stage === "concept")?.decision;
+    assert.equal(concept?.source, "imported");
+    assert.equal(concept?.at, statSync(join(mini.lab, "treatment.md")).mtime.toISOString());
+    assert.match(concept?.note ?? "", /lab decision 62.*mtime of treatment\.md/);
+    assert.equal(r.definition.mode, "lab");
+  });
+
+  test("copies no renders and never writes in the lab", () => {
+    const before = snapshot(mini.root);
+    run();
+    assert.deepEqual(snapshot(mini.root), before);
+    assert.equal(existsSync(join(out, "beats", "b1-open", "renders")), false);
+  });
+
+  test("refuses a folder that is not the hash map lab", () => {
+    rmSync(join(mini.lab, "film", "edl.md"));
+    assert.throws(run, (e: unknown) => e instanceof RefusalError && e.body.error === "not_found");
+    assert.equal(existsSync(out), false);
+  });
+
+  test("refuses a target inside the lab, or one that is not empty", () => {
+    assert.throws(
+      () => importHashmap({ from: mini.lab, to: join(mini.lab, "film-out") }),
+      /outside the lab/,
+    );
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, "keep.txt"), "mine");
+    assert.throws(run, /not an empty folder/);
+    assert.deepEqual(readdirSync(out), ["keep.txt"]);
+  });
+
+  test("removes what it wrote when the import fails part way", () => {
+    rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
+    assert.throws(run, /no beats\/b2-turn/);
+    assert.equal(existsSync(out), false);
+  });
+});
