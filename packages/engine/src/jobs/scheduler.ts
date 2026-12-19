@@ -83,6 +83,8 @@ interface Ticket {
   readonly admit: (admitted: boolean) => void;
 }
 
+const BEHIND_PAUSED = "waiting behind a paused GPU job";
+
 const CANCELLED: Exit = { code: null, signal: null, stderr: "", error: "cancelled" };
 
 export function createScheduler(options: SchedulerOptions): Scheduler {
@@ -188,9 +190,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       if (why) {
         note(head.job, why);
-        // The queue is strict FIFO: say why the jobs behind a paused head wait too.
-        if (pausedHead)
-          for (const t of queue.slice(1)) note(t.job, "waiting behind a paused GPU job");
+        // The queue is strict FIFO: say why the jobs behind a paused head wait too, and take that
+        // reason back once the head waits for something else.
+        for (const t of queue.slice(1)) {
+          if (pausedHead) note(t.job, BEHIND_PAUSED);
+          else if (t.job.record.reason === BEHIND_PAUSED)
+            note(t.job, "waiting behind earlier jobs");
+        }
         return;
       }
       queue.shift();

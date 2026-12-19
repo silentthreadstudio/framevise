@@ -234,6 +234,28 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("a job behind a paused head drops the paused reason once the head resumes", async () => {
+      let load = 25;
+      const s = setup(spawn, {
+        headroom: { read: async () => ({ load, freePct: 80 }), recheckMs: 30 },
+      });
+      try {
+        const a = s.scheduler.submit(req("fake.heavy", { label: "a", ms: 400 }));
+        const b = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 10 }));
+        const c = s.scheduler.submit(req("fake.heavy", { label: "c", ms: 10 }));
+        await sleep(80);
+        assert.equal(s.latest(c.id)?.reason, "waiting behind a paused GPU job");
+        load = 1;
+        await s.rec.started("a#1");
+        await sleep(80);
+        assert.equal(s.latest(b.id)?.reason, "waiting for a GPU slot (1 of 1 in use)");
+        assert.equal(s.latest(c.id)?.reason, "waiting behind earlier jobs");
+        await Promise.all([a.done, b.done, c.done]);
+      } finally {
+        await s.teardown();
+      }
+    });
+
     test("heavy jobs pause, not fail, while the machine is loaded; a job queued before them still runs", async () => {
       let reads = 0;
       const s = setup(spawn, {
