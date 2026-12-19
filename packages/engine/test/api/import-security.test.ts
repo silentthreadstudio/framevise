@@ -79,6 +79,23 @@ describe("POST /v0/import confines the lab and the target on real paths", () => 
     assert.deepEqual(listing(h.lab), before);
   });
 
+  test("refuses a target that is a dangling symlink into the lab, with a 4xx", async () => {
+    const before = listing(h.lab);
+    symlinkSync(join(h.lab, "newdir"), join(h.tmp, "dangling"));
+    const r = await h.engine()("import", { from: h.lab, to: join(h.tmp, "dangling") });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(String(r.body.message), /symlink that leads nowhere/);
+    assert.deepEqual(listing(h.lab), before);
+  });
+
+  test("refuses a target whose parent is a dangling symlink into the lab, with a 4xx", async () => {
+    const before = listing(h.lab);
+    symlinkSync(join(h.lab, "newdir"), join(h.tmp, "dangling"));
+    const r = await h.engine()("import", { from: h.lab, to: join(h.tmp, "dangling", "film") });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.deepEqual(listing(h.lab), before);
+  });
+
   test("refuses a lab reached through a symlink when the target is inside the real lab", async () => {
     const before = listing(h.lab);
     symlinkSync(h.lab, join(h.tmp, "hashmap"));
@@ -158,6 +175,13 @@ describe("POST /v0/import refuses bad paths with a 4xx", () => {
       assert.equal(r.body.error, "validation");
     });
   }
+
+  test("refuses a target whose ancestor is a file", async () => {
+    writeFileSync(join(h.tmp, "afile"), "x");
+    const r = await h.engine()("import", { from: h.lab, to: join(h.tmp, "afile", "out") });
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(String(r.body.message), /afile is not a folder/);
+  });
 
   test("never resolves a relative target against the engine's working folder", async () => {
     const cwd = process.cwd();

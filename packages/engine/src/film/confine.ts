@@ -5,8 +5,17 @@
  * must be a regular file, not a symlink, whose real path is still inside the lab (or the lab
  * repo, for the shared sounds).
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { RefusalError } from "../process/index.ts";
+
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
+
+/** The error code of a failed file call. */
+const codeOf = (e: unknown) => (e as { code?: unknown }).code;
+
+/** Whether an `lstat` failed because nothing is at the path (or an ancestor is not a folder). */
+const absent = (e: unknown) => codeOf(e) === "ENOENT" || codeOf(e) === "ENOTDIR";
 
 /** Whether `path` lies strictly inside `root` (both already real or both lexical). */
 export function inside(root: string, path: string): boolean {
@@ -14,12 +23,31 @@ export function inside(root: string, path: string): boolean {
   return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
 }
 
-/** The real path of `path`, or of its nearest existing ancestor with the rest appended. */
+/**
+ * The real path of `path`, or of its nearest existing ancestor with the rest appended. An entry
+ * counts as there when `lstat` sees it, so a symlink to nothing (which `existsSync` calls absent)
+ * is refused rather than written through, and the nearest existing ancestor must be a folder.
+ */
 export function realTarget(path: string): string {
-  if (existsSync(path)) return realpathSync(path);
+  let there = true;
+  try {
+    lstatSync(path);
+  } catch (e) {
+    if (!absent(e)) throw e;
+    there = false;
+  }
+  if (there) {
+    try {
+      return realpathSync(path);
+    } catch {
+      throw refuse(`${path} is a symlink that leads nowhere`);
+    }
+  }
   const parent = dirname(path);
   if (parent === path) return path;
-  return join(realTarget(parent), basename(path));
+  const real = realTarget(parent);
+  if (existsSync(real) && !statSync(real).isDirectory()) throw refuse(`${parent} is not a folder`);
+  return join(real, basename(path));
 }
 
 /**
