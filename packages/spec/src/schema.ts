@@ -1,6 +1,6 @@
 /**
  * The JSON Schema files emitted from the Zod schemas, for editors, Python workers and anything else
- * without TypeScript. `bun run schema` writes them to `packages/spec/schema/`; a test keeps them current.
+ * without TypeScript. `bun run schema` writes them to `packages/spec/schema/`, which is never committed.
  * JSON Schema holds the shape only: the cross-file rules live in `validateFilm`.
  */
 import { z } from "zod";

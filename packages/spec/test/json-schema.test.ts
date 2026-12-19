@@ -6,29 +6,22 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { Beat, Film, JSON_SCHEMAS, jsonSchemas, type SchemaFile } from "../src/index.ts";
 import { FIXTURES, fixtureNames } from "./load-fixture.ts";
 
-const SCHEMA_DIR = join(import.meta.dirname, "..", "schema");
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 
-/** An independent validator reads the committed files, not the Zod schemas. */
+/** The JSON Schema `bun run schema` would write, checked by an independent validator. */
+const emitted = jsonSchemas();
 const ajv = new Ajv2020({ strict: true, allErrors: true, validateFormats: false });
-const committed = (file: SchemaFile) => ajv.compile(readJson(join(SCHEMA_DIR, file)) as object);
+const compile = (file: SchemaFile) => ajv.compile(emitted[file]);
 
 describe("emitted JSON Schema", () => {
-  test("the committed files match what the Zod schemas emit (run `bun run schema`)", () => {
-    assert.deepEqual(readdirSync(SCHEMA_DIR).sort(), Object.keys(JSON_SCHEMAS).sort());
-    for (const [file, schema] of Object.entries(jsonSchemas())) {
-      assert.deepEqual(readJson(join(SCHEMA_DIR, file)), schema, file);
-    }
-  });
-
   test("every file compiles as strict draft 2020-12", () => {
-    for (const file of Object.keys(JSON_SCHEMAS) as SchemaFile[]) assert.ok(committed(file), file);
+    for (const file of Object.keys(JSON_SCHEMAS) as SchemaFile[]) assert.ok(compile(file), file);
   });
 });
 
 describe("JSON Schema validates the same fixtures (AC8)", () => {
-  const film = committed("film.v0.json");
-  const beat = committed("beat.v0.json");
+  const film = compile("film.v0.json");
+  const beat = compile("beat.v0.json");
 
   for (const name of fixtureNames()) {
     test(`${name}: JSON Schema and Zod agree on the shape of every file`, () => {
