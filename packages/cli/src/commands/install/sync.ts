@@ -23,7 +23,6 @@ import {
   guardFile,
   type Layout,
   pendingFile,
-  pruneStop,
   Refusal,
   real,
   shown,
@@ -178,7 +177,7 @@ export async function apply(
 ): Promise<Pick<InstalledHost, "files" | "merged">> {
   const { lay, host, recorded, actions, docs } = prepared;
   const root = lay.root(host);
-  const stop = pruneStop(lay, host);
+  const stop = lay.stop(host);
   const byKey = new Map((recorded?.files ?? []).map((f) => [pathKey(f.path), f]));
   const files: InstalledFile[] = [];
   const merges: { file: string; array: string; hash: string }[] = [];

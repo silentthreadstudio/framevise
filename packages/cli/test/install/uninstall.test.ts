@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { InstallRecord } from "@framevise/spec";
-import { install, uninstall, update } from "../../src/commands/install/run.ts";
+import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
 import { read, readJson, snapshot, withRig } from "./helpers.ts";
 
 const answers = {
@@ -117,6 +117,25 @@ test("--scope user uninstalls from the temp HOME", () =>
     // The config folders' parents stay (~/.config is shared); everything framevise wrote is gone.
     delete after[".config/"];
     assert.deepEqual(after, before);
+  }));
+
+test("uninstall finds the OpenCode folder recorded at install, after XDG_CONFIG_HOME moved", () =>
+  withRig(async (rig) => {
+    const first = join(rig.root, "xdg-first");
+    const later = join(rig.root, "xdg-later");
+    const at = (xdg: string) => ({ ...rig.ctx, env: { ...rig.ctx.env, XDG_CONFIG_HOME: xdg } });
+    await install(at(first), { host: "opencode", scope: "user", answers: answers.opencode });
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    assert.equal(check(at(later), { scope: "user", answers: {} }).ok, false, "stale, not missing");
+    assert.deepEqual(
+      check(at(later), { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
+      [["skills/fv-directing/SKILL.md", "stale"]],
+    );
+    await update(at(later), "user");
+    assert.match(read(join(first, "opencode/skills/fv-directing/SKILL.md")), /Release 2\./);
+    await uninstall(at(later), "user");
+    assert.equal(existsSync(join(first, "opencode")), false, "the recorded folder is emptied");
+    assert.equal(existsSync(later), false, "nothing was written to the new one");
   }));
 
 test("uninstall with nothing installed changes nothing", () =>

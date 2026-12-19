@@ -6,7 +6,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
-import type { Host, InstallScope } from "@framevise/spec";
+import type { Host, InstallRecord, InstallScope } from "@framevise/spec";
 
 export class Refusal extends Error {
   override name = "Refusal";
@@ -20,6 +20,8 @@ export interface Layout {
   fv: string;
   /** The folder a host's recorded paths are relative to. */
   root(host: Host): string;
+  /** Where pruning the folders a host's files leave empty stops (that folder itself stays). */
+  stop(host: Host): string;
 }
 
 export function layout(
@@ -29,7 +31,8 @@ export function layout(
   env: NodeJS.ProcessEnv,
 ): Layout {
   if (scope === "project") {
-    return { scope, base: project, fv: join(project, ".fv"), root: () => project };
+    const fv = join(project, ".fv");
+    return { scope, base: project, fv, root: () => project, stop: () => project };
   }
   const xdg = env.XDG_CONFIG_HOME;
   const config = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
@@ -37,12 +40,23 @@ export function layout(
     claude: join(home, ".claude"),
     opencode: join(config, "opencode"),
   };
-  return { scope, base: home, fv: join(home, ".fv"), root: (host) => roots[host] };
+  return {
+    scope,
+    base: home,
+    fv: join(home, ".fv"),
+    root: (host) => roots[host],
+    stop: (host) => dirname(roots[host]),
+  };
 }
 
-/** The folder a host's own folder hangs from: pruning empty folders stops there. */
-export function pruneStop(lay: Layout, host: Host): string {
-  return lay.scope === "project" ? lay.base : dirname(lay.root(host));
+/**
+ * A user-scope layout with each installed host's folder as recorded (`root`), so a later
+ * `XDG_CONFIG_HOME` change cannot strand its files. Project scope records none.
+ */
+export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
+  if (lay.scope === "project" || record === undefined) return lay;
+  const root = (host: Host) => record.hosts[host]?.root ?? lay.root(host);
+  return { ...lay, root, stop: (host) => dirname(root(host)) };
 }
 
 const PREFIX: Record<Host, string> = { claude: ".claude/", opencode: ".opencode/" };

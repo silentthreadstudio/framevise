@@ -16,7 +16,7 @@ import {
   validateInstall,
 } from "@framevise/spec";
 import { type Cli, checkFloor, hostVersion, linkCli, probeCli, readRelease } from "./host.ts";
-import { guard, type Layout, layout, Refusal, shown, toScope } from "./scope.ts";
+import { guard, type Layout, layout, pin, Refusal, shown, toScope } from "./scope.ts";
 import {
   type Ask,
   apply,
@@ -163,6 +163,11 @@ function prepareAndLink(
   return { cli, prepared: cli.name === probed ? prepared : prepareFor(cli.name) };
 }
 
+/** What a user-scope record keeps about a host's folder: where it is (`root`). */
+function folders(lay: Layout, host: Host): Pick<InstalledHost, "root"> {
+  return lay.scope === "project" ? {} : { root: lay.root(host) };
+}
+
 export interface InstallOptions {
   host: Host;
   scope: InstallScope;
@@ -171,13 +176,15 @@ export interface InstallOptions {
 
 export async function install(ctx: Context, options: InstallOptions) {
   const { host, scope } = options;
-  const lay = layout(scope, ctx.project, ctx.home, ctx.env);
+  const unpinned = layout(scope, ctx.project, ctx.home, ctx.env);
   const release = readRelease(ctx.source);
-  const record = readRecord(lay);
+  const record = readRecord(unpinned);
+  const lay = pin(unpinned, record);
   const saved = readProfile(lay);
   const version = hostVersion(host, ctx.env, ctx.home);
   checkFloor(host, version, release);
   const answers = answersFor(host, saved?.hosts[host], options.answers);
+  const where = folders(lay, host);
   const { cli, prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
@@ -191,7 +198,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     specVersion: 0,
     framevise: ctx.version,
     scope,
-    hosts: { ...record?.hosts, [host]: { version, ...files } },
+    hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
   return { ok: true, scope, host, version, cli: cli.name, ...out };
 }
@@ -206,9 +213,10 @@ export interface CheckOptions {
 
 /** `install --check`: what differs from a fresh plan, by path; writes nothing. */
 export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift: Drift[] } {
-  const lay = layout(options.scope, ctx.project, ctx.home, ctx.env);
+  const unpinned = layout(options.scope, ctx.project, ctx.home, ctx.env);
   readRelease(ctx.source);
-  const record = readRecord(lay);
+  const record = readRecord(unpinned);
+  const lay = pin(unpinned, record);
   const saved = readProfile(lay);
   const hosts = options.host ? [options.host] : (Object.keys(record?.hosts ?? {}) as Host[]);
   const found = hosts.flatMap((host) => {
@@ -221,9 +229,10 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
 
 /** Brings every recorded host up to this release with the saved answers (plan § 5.5). */
 export async function update(ctx: Context, scope: InstallScope) {
-  const lay = layout(scope, ctx.project, ctx.home, ctx.env);
+  const unpinned = layout(scope, ctx.project, ctx.home, ctx.env);
   const release = readRelease(ctx.source);
-  const record = readRecord(lay);
+  const record = readRecord(unpinned);
+  const lay = pin(unpinned, record);
   const saved = readProfile(lay);
   if (!record || !saved) {
     throw new Refusal(`nothing is installed in ${lay.base}: run framevise install --host <host>`);
@@ -245,7 +254,12 @@ export async function update(ctx: Context, scope: InstallScope) {
   const installed: Partial<Record<Host, InstalledHost>> = {};
   for (const one of prepared) {
     const files = await apply(one, { ask: ctx.ask, uninstalling: false }, out);
-    installed[one.host] = { version: versions.get(one.host) as string, ...files };
+    const root = record.hosts[one.host]?.root;
+    installed[one.host] = {
+      version: versions.get(one.host) as string,
+      ...files,
+      ...(root === undefined ? {} : { root }),
+    };
   }
   writeJson(join(lay.fv, PROFILE), { ...saved, cli: cli.name });
   writeRecord(lay, { ...record, framevise: ctx.version, hosts: installed });
@@ -257,9 +271,10 @@ export async function update(ctx: Context, scope: InstallScope) {
 
 /** Removes exactly what is recorded, for one host or all; an edited file only after asking. */
 export async function uninstall(ctx: Context, scope: InstallScope, only?: Host) {
-  const lay = layout(scope, ctx.project, ctx.home, ctx.env);
+  const unpinned = layout(scope, ctx.project, ctx.home, ctx.env);
   readRelease(ctx.source);
-  const record = readRecord(lay);
+  const record = readRecord(unpinned);
+  const lay = pin(unpinned, record);
   const saved = readProfile(lay);
   const out: Outcome = { changes: [], kept: [] };
   if (!record) return { ok: true, scope, ...out };
