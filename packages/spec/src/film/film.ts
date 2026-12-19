@@ -137,13 +137,27 @@ export const Composition = z.strictObject({
 });
 export type Composition = z.infer<typeof Composition>;
 
-/** The voice compressor. Ratio and attack stay inside ffmpeg's acompressor ranges, which refuse the rest. */
+/** The voice compressor, inside the ranges ffmpeg's acompressor accepts; it refuses anything else. */
 export const VoiceBus = z.strictObject({
   ratio: z.number().min(1).max(20),
-  attackMs: z.number().min(0.01),
-  releaseMs: z.number().nonnegative(),
+  attackMs: z.number().min(0.01).max(2000),
+  releaseMs: z.number().min(0.01).max(9000),
 });
 export type VoiceBus = z.infer<typeof VoiceBus>;
+
+/** How many dB the music dips under the voice, and its ramps down and back up, in ms. */
+export const Duck = z.strictObject({
+  db: z.number().nonnegative(),
+  downMs: z.number().nonnegative(),
+  upMs: z.number().nonnegative(),
+});
+export type Duck = z.infer<typeof Duck>;
+
+/** A deliberate silence, in film seconds: voice and music are zero there. */
+export const Hold = z
+  .strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative() })
+  .refine((h) => h.to >= h.from, { message: "ends before it starts" });
+export type Hold = z.infer<typeof Hold>;
 
 export const Sound = z.strictObject({
   music: z
@@ -158,20 +172,12 @@ export const Sound = z.strictObject({
     targetLufs: z.strictObject({ film: z.number(), share: z.number(), short: z.number() }),
     maxDbtp: z.number(),
     voiceBus: VoiceBus.optional(),
-    duck: z
-      .strictObject({
-        db: z.number(),
-        downMs: z.number().nonnegative(),
-        upMs: z.number().nonnegative(),
-      })
-      .optional(),
+    duck: Duck.optional(),
     /** No ambience bed. */
     bed: z.literal(false),
   }),
   /** Deliberate silences, in film seconds. */
-  holds: z
-    .array(z.strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative() }))
-    .optional(),
+  holds: z.array(Hold).optional(),
 });
 export type Sound = z.infer<typeof Sound>;
 

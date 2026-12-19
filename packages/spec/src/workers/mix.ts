@@ -4,7 +4,7 @@
  * Paths are strings the worker resolves against the job file's folder; times are film seconds unless noted.
  */
 import { z } from "zod";
-import { VoiceBus } from "../film/film.ts";
+import { Duck, Hold, VoiceBus } from "../film/film.ts";
 
 export const Deliverable = z.enum(["film", "share", "short"]);
 export type Deliverable = z.infer<typeof Deliverable>;
@@ -38,14 +38,7 @@ export const MixInput = z.strictObject({
   /** The true-peak ceiling; −2.3 dBTP when absent. */
   maxDbtp: z.number().optional(),
   voiceBus: VoiceBus.optional(),
-  /** How many dB the music dips under the voice, and its ramps down and back up. */
-  duck: z
-    .strictObject({
-      db: z.number().nonnegative(),
-      downMs: z.number().nonnegative(),
-      upMs: z.number().nonnegative(),
-    })
-    .optional(),
+  duck: Duck.optional(),
   /** Every bus is held in memory, so a film runs 900 s at most. */
   duration: z.number().positive().max(900),
   outDir: z.string().min(1),
@@ -74,7 +67,7 @@ export const MixInput = z.strictObject({
   /** The beat windows: the duck deepens inside one where the music sits too close to the voice. */
   sections: z.array(Window).optional(),
   /** Deliberate silences: voice and music are zero there, effects ring through. */
-  holds: z.array(Window).optional(),
+  holds: z.array(Hold).optional(),
 });
 export type MixInput = z.infer<typeof MixInput>;
 

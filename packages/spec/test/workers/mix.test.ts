@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { Film, jsonSchemas, MixJob, MixResult } from "../../src/index.ts";
+import { Film, jsonSchemas, MixJob, type MixOutput, MixResult } from "../../src/index.ts";
 import { FIXTURES } from "../load-fixture.ts";
 
 /** The JSON Schema `bun run schema` writes, checked by an independent validator. */
@@ -13,39 +13,18 @@ const filmSchema = ajv.compile(emitted["film.v0.json"]);
 const jobSchema = ajv.compile(emitted["worker-mix-job.v0.json"]);
 const resultSchema = ajv.compile(emitted["worker-mix-result.v0.json"]);
 
-/** The job and result workers/audio/README.md documents. */
-const job = {
-  id: "job-1",
-  task: "mix",
-  input: {
-    deliverable: "film",
-    targetLufs: { film: -16, share: -16, short: -14 },
-    maxDbtp: -2.3,
-    voiceBus: { ratio: 3, attackMs: 5, releaseMs: 120 },
-    duck: { db: 4, downMs: 250, upMs: 500 },
-    duration: 88.0,
-    outDir: "mix/16x9",
-    voice: {
-      file: "voice.mp3",
-      clips: [{ from: 0.0, to: 4.4, at: 0.4 }],
-      words: [{ start: 0.4, end: 0.72 }],
-    },
-    music: { file: "track.wav" },
-    effects: [{ file: "clink.wav", at: 3.75, in: 0.0, dur: 0.35, gainDb: -13, pan: 0.25 }],
-    sections: [{ from: 0.0, to: 5.0 }],
-    holds: [{ from: 61.6, to: 63.05 }],
-  },
-};
-const output = {
-  deliverable: "film",
-  targetLufs: -16.0,
-  lufs: -16.0,
-  dbtp: -2.3,
-  flags: [],
-  samples: 4224000,
-  sampleRate: 48000,
-  mix: "/abs/mix/16x9/mix.wav",
-  stems: { voice: "/abs/voice.wav", music: "/abs/music.wav", effects: "/abs/effects.wav" },
+/** The JSON examples in workers/audio/README.md, in order: the job, then the result. */
+const README = join(import.meta.dirname, "..", "..", "..", "..", "workers", "audio", "README.md");
+const readme = [...readFileSync(README, "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map(
+  (m): unknown => JSON.parse(m[1] ?? ""),
+);
+const [readmeJob, readmeResult] = readme;
+const job = readmeJob as MixJob;
+const output = (readmeResult as { output: MixOutput }).output;
+
+/** The beat film fixture's film.json, to change one field per test. */
+const film = JSON.parse(readFileSync(join(FIXTURES, "valid/beat-film/film.json"), "utf8")) as {
+  sound: { mix: Record<string, unknown>; holds?: unknown };
 };
 
 /** Asserts that Zod and the emitted JSON Schema both give `value` the verdict `ok`. */
@@ -61,17 +40,17 @@ function agree(
 }
 
 describe("Sound.mix voiceBus stays inside ffmpeg's compressor ranges", () => {
-  const film = JSON.parse(readFileSync(join(FIXTURES, "valid/beat-film/film.json"), "utf8")) as {
-    sound: { mix: Record<string, unknown> };
-  };
   const cases: [Record<string, number>, boolean][] = [
     [{ ratio: 3, attackMs: 5, releaseMs: 120 }, true],
-    [{ ratio: 1, attackMs: 0.01, releaseMs: 0 }, true],
+    [{ ratio: 1, attackMs: 0.01, releaseMs: 0.01 }, true],
     [{ ratio: 20, attackMs: 2000, releaseMs: 9000 }, true],
     [{ ratio: 0.99, attackMs: 5, releaseMs: 120 }, false],
     [{ ratio: 20.01, attackMs: 5, releaseMs: 120 }, false],
     [{ ratio: 3, attackMs: 0.009, releaseMs: 120 }, false],
     [{ ratio: 3, attackMs: 0, releaseMs: 120 }, false],
+    [{ ratio: 3, attackMs: 2000.01, releaseMs: 120 }, false],
+    [{ ratio: 3, attackMs: 5, releaseMs: 0 }, false],
+    [{ ratio: 3, attackMs: 5, releaseMs: 9000.01 }, false],
     [{ ratio: 3, attackMs: 5, releaseMs: -1 }, false],
   ];
   for (const [voiceBus, ok] of cases) {
@@ -86,9 +65,40 @@ describe("Sound.mix voiceBus stays inside ffmpeg's compressor ranges", () => {
   }
 });
 
+describe("a film's sound reads the way the mix job does", () => {
+  for (const [duck, ok] of [
+    [{ db: 4, downMs: 250, upMs: 500 }, true],
+    [{ db: 0, downMs: 0, upMs: 0 }, true],
+    [{ db: -1, downMs: 250, upMs: 500 }, false],
+  ] as const) {
+    test(`duck ${JSON.stringify(duck)} is ${ok ? "accepted" : "refused"} by both`, () => {
+      const candidate = structuredClone(film);
+      candidate.sound.mix.duck = duck;
+      agree(Film, filmSchema, candidate, ok, "film.json");
+      agree(MixJob, jobSchema, { ...job, input: { ...job.input, duck } }, ok, "mix job");
+    });
+  }
+
+  for (const [holds, ok] of [
+    [[{ from: 2, to: 2 }], true],
+    [[{ from: 3, to: 2 }], false],
+  ] as const) {
+    test(`holds ${JSON.stringify(holds)} are ${ok ? "accepted" : "refused"} by both`, () => {
+      const candidate = structuredClone(film);
+      candidate.sound.holds = holds;
+      assert.equal(Film.safeParse(candidate).success, ok, "film.json");
+      assert.equal(MixJob.safeParse({ ...job, input: { ...job.input, holds } }).success, ok);
+    });
+  }
+});
+
 describe("the mix job", () => {
+  test("the README has two examples: a job, then its result", () => {
+    assert.equal(readme.length, 2);
+  });
+
   test("the README's job is valid", () => {
-    agree(MixJob, jobSchema, job, true, "README job");
+    agree(MixJob, jobSchema, readmeJob, true, "README job");
   });
 
   test("only the mix task", () => {
@@ -104,7 +114,7 @@ describe("the mix job", () => {
 
 describe("the mix result", () => {
   test("the README's result is valid", () => {
-    agree(MixResult, resultSchema, { id: "job-1", ok: true, output, credits: 0 }, true, "README");
+    agree(MixResult, resultSchema, readmeResult, true, "README result");
   });
 
   test("carries the two flags the worker raises, and no other", () => {
