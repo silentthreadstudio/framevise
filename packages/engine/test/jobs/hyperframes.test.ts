@@ -135,6 +135,16 @@ describe("hyperframes runner", () => {
     }
   });
 
+  test("runs the CLI with telemetry off, over the inherited environment", async () => {
+    const s = setup(fakeCli);
+    try {
+      assert.equal((await s.render({}).done).job.status, "done");
+      assert.deepEqual(s.rec.runs[0]?.lines, ["env 1 1 inherited"]);
+    } finally {
+      await s.teardown();
+    }
+  });
+
   test("runs the CLI at the version the film pins, through bunx by default", async () => {
     const argvs: string[][] = [];
     const refuse: Spawn = (argv) => {

@@ -20,6 +20,9 @@ export const HYPERFRAMES_KIND = "hyperframes";
 /** The version a new film pins (hyperframes 0.10.52, Apache-2.0); films keep their own pin. */
 export const DEFAULT_HYPERFRAMES_VERSION = "0.10.52";
 
+/** The owner's call: renders never send HyperFrames telemetry. Set over the inherited env. */
+const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
+
 export interface HyperframesInput {
   /** The HyperFrames project folder. */
   project: string;
@@ -72,6 +75,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           rmSync(out, { recursive: true, force: true });
           const stdout: string[] = [];
           const exit = await ctx.exec([...cli(input.version), ...renderArgs(input, chunk, out)], {
+            env: { ...process.env, ...NO_TELEMETRY },
             onLine: (line) => stdout.push(line),
           });
           if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
