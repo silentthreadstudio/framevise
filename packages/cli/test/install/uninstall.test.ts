@@ -1,0 +1,127 @@
+/** `framevise uninstall`: removes exactly what was recorded and leaves the project as it was. */
+import assert from "node:assert/strict";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { InstallRecord } from "@framevise/spec";
+import { install, uninstall, update } from "../../src/commands/install/run.ts";
+import { read, readJson, snapshot, withRig } from "./helpers.ts";
+
+const answers = {
+  claude: { permissions: true, stopHook: true, model: "sonnet" },
+  opencode: { permissions: true },
+} as const;
+
+for (const host of ["claude", "opencode"] as const) {
+  test(`uninstall leaves a fresh project exactly as before ${host} was installed`, () =>
+    withRig(async ({ ctx, project }) => {
+      const before = snapshot(project);
+      await install(ctx, { host, scope: "project", answers: answers[host] });
+      assert.notDeepEqual(snapshot(project), before);
+      await uninstall(ctx, "project");
+      assert.deepEqual(snapshot(project), before);
+    }));
+}
+
+test("uninstall restores the user's own config files byte for byte", () =>
+  withRig(async ({ ctx, project }) => {
+    mkdirSync(join(project, ".claude"));
+    const settings = {
+      model: "opus",
+      permissions: { allow: ["Read"], deny: [] },
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] },
+    };
+    writeFileSync(join(project, ".claude/settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
+    writeFileSync(
+      join(project, "opencode.jsonc"),
+      `${JSON.stringify({ instructions: ["docs/style.md"], theme: "dark" }, null, 2)}\n`,
+    );
+    writeFileSync(join(project, "AGENTS.md"), "# Mine\n");
+    const before = snapshot(project);
+    await install(ctx, { host: "claude", scope: "project", answers: answers.claude });
+    await install(ctx, { host: "opencode", scope: "project", answers: answers.opencode });
+    assert.equal(read(join(project, "AGENTS.md")), "# Mine\n");
+    await uninstall(ctx, "project");
+    assert.deepEqual(snapshot(project), before);
+  }));
+
+test("uninstall after an update with a pending file removes the pending file too", () =>
+  withRig(async (rig) => {
+    const before = snapshot(rig.project);
+    await install(rig.ctx, { host: "claude", scope: "project", answers: answers.claude });
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nMore.\n");
+    const loop = join(rig.project, ".claude/skills/fv-directing/SKILL.md");
+    const original = read(loop);
+    appendFileSync(loop, "Mine.\n");
+    await update(rig.ctx, "project");
+    assert.ok(existsSync(join(rig.project, ".fv/pending")));
+    writeFileSync(loop, original);
+    await uninstall(rig.ctx, "project");
+    assert.deepEqual(snapshot(rig.project), before);
+  }));
+
+test("keeps an edited file without a terminal, and lists it", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "project", answers: answers.claude });
+    const rules = join(rig.project, ".claude/rules/fv-loop.md");
+    appendFileSync(rules, "Mine.\n");
+    const result = await uninstall(rig.ctx, "project");
+    assert.deepEqual(
+      result.kept.map((k) => k.path),
+      [".claude/rules/fv-loop.md"],
+    );
+    assert.match(read(rules), /Mine\./);
+    assert.equal(existsSync(join(rig.project, ".fv")), false);
+  }));
+
+test("asks about an edited file and deletes it once the owner says yes", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "project", answers: answers.claude });
+    appendFileSync(join(rig.project, ".claude/rules/fv-loop.md"), "Mine.\n");
+    const asked: string[] = [];
+    const ctx = {
+      ...rig.ctx,
+      ask: async (q: string) => {
+        asked.push(q);
+        return true;
+      },
+    };
+    await uninstall(ctx, "project");
+    assert.match(asked.join("\n"), /fv-loop\.md was edited by hand/);
+    assert.deepEqual(snapshot(rig.project), {});
+  }));
+
+test("--host uninstalls one host and keeps the other", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: answers.claude });
+    await install(ctx, { host: "opencode", scope: "project", answers: answers.opencode });
+    await uninstall(ctx, "project", "opencode");
+    assert.equal(existsSync(join(project, ".opencode")), false);
+    assert.equal(existsSync(join(project, "opencode.jsonc")), false);
+    assert.ok(existsSync(join(project, ".claude/agents/fv-director.md")));
+    const record = InstallRecord.parse(readJson(join(project, ".fv/install.json")));
+    assert.deepEqual(Object.keys(record.hosts), ["claude"]);
+    assert.deepEqual(
+      Object.keys((readJson(join(project, ".fv/profile.json")) as { hosts: object }).hosts),
+      ["claude"],
+    );
+  }));
+
+test("--scope user uninstalls from the temp HOME", () =>
+  withRig(async ({ ctx, home }) => {
+    const before = snapshot(home);
+    await install(ctx, { host: "claude", scope: "user", answers: answers.claude });
+    await install(ctx, { host: "opencode", scope: "user", answers: answers.opencode });
+    await uninstall(ctx, "user");
+    const after = snapshot(home);
+    // The config folders' parents stay (~/.config is shared); everything framevise wrote is gone.
+    delete after[".config/"];
+    assert.deepEqual(after, before);
+  }));
+
+test("uninstall with nothing installed changes nothing", () =>
+  withRig(async ({ ctx, project }) => {
+    const result = await uninstall(ctx, "project");
+    assert.deepEqual(result.changes, []);
+    assert.deepEqual(snapshot(project), {});
+  }));

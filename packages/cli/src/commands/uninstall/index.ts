@@ -1,0 +1,26 @@
+/**
+ * `framevise uninstall [--host claude|opencode] [--scope user]` (plan § 5.5): removes exactly the
+ * files and config elements `.fv/install.json` records, for one host or every one. A file edited by
+ * hand is removed only after asking; with `--json` or no terminal it is kept and listed. The `fv`
+ * link stays: every project on the machine shares it.
+ */
+import type { Command } from "../../main.ts";
+import { UsageError } from "../../output/index.ts";
+import { context, parseHost, parseScope, refusing } from "../install/index.ts";
+import { uninstall } from "../install/run.ts";
+
+const USAGE = "[--host claude|opencode] [--scope project|user] [--film <dir>] [--json]";
+
+const uninstallCommand: Command = {
+  usage: USAGE,
+  options: { host: { type: "string" }, scope: { type: "string" } },
+  run: ({ positionals, values }) =>
+    refusing(async () => {
+      if (positionals.length > 0) throw new UsageError(`framevise uninstall ${USAGE}`);
+      const host = parseHost(values.host);
+      const scope = parseScope(values.scope);
+      return { body: await uninstall(context(values), scope, host) };
+    }),
+};
+
+export default uninstallCommand;

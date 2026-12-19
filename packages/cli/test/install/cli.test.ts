@@ -1,0 +1,96 @@
+/** The real `framevise install|update|uninstall` binary: flags, JSON and exit codes (plan § 4.1). */
+import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { framevise, hostAt, snapshot, withRig } from "./helpers.ts";
+
+test("install, --check (0, then 4 naming the path), update and uninstall end to end", () =>
+  withRig(async (rig) => {
+    const installed = await framevise(rig, ["install", "--host", "claude", "--json"]);
+    assert.equal(installed.code, 0, installed.stdout);
+    assert.equal((installed.json as { cli: string }).cli, "fv");
+    assert.equal((await framevise(rig, ["install", "--check", "--json"])).code, 0);
+
+    appendFileSync(join(rig.project, ".claude/agents/fv-director.md"), "Mine.\n");
+    const drift = await framevise(rig, ["install", "--check", "--json"]);
+    assert.equal(drift.code, 4);
+    assert.deepEqual(drift.json, {
+      ok: false,
+      drift: [{ host: "claude", path: ".claude/agents/fv-director.md", state: "edited" }],
+    });
+
+    assert.equal((await framevise(rig, ["update", "--json"])).code, 0);
+    const removed = await framevise(rig, ["uninstall", "--json"]);
+    assert.equal(removed.code, 0);
+    assert.deepEqual(
+      Object.keys(snapshot(rig.project)),
+      [".claude/", ".claude/agents/", ".claude/agents/fv-director.md"],
+      "only the edited file stays",
+    );
+  }));
+
+test("--scope user installs into the temp HOME only", () =>
+  withRig(async (rig) => {
+    const run = await framevise(rig, [
+      "install",
+      "--host",
+      "opencode",
+      "--scope",
+      "user",
+      "--json",
+    ]);
+    assert.equal(run.code, 0, run.stdout);
+    assert.deepEqual(snapshot(rig.project), {});
+    assert.ok(snapshot(rig.home)[".config/opencode/agents/fv-director.md"]);
+  }));
+
+test("an OpenCode below the floor exits 3 with a message naming both versions", () =>
+  withRig(async (rig) => {
+    hostAt(rig, "opencode", "2.5.0");
+    const run = await framevise(rig, ["install", "--host", "opencode", "--json"]);
+    assert.equal(run.code, 3);
+    assert.deepEqual(Object.keys(run.json as object), ["error", "message"]);
+    assert.match(
+      (run.json as { message: string }).message,
+      /OpenCode 2\.5\.0 is older than 2\.6\.4/,
+    );
+    assert.deepEqual(snapshot(rig.project), {});
+  }));
+
+test("usage errors exit 2 and write nothing", () =>
+  withRig(async (rig) => {
+    for (const args of [
+      ["install"],
+      ["install", "--host", "cursor"],
+      ["install", "--host", "claude", "--scope", "machine"],
+      ["install", "--host", "claude", "--model", "anthropic/claude-sonnet-4-5"],
+      ["install", "--host", "opencode", "--model", "sonnet"],
+      ["install", "--host", "opencode", "--stop-hook"],
+      ["install", "--host", "claude", "extra"],
+      ["update", "now"],
+      ["uninstall", "--host", "nope"],
+    ]) {
+      const run = await framevise(rig, [...args, "--json"]);
+      assert.equal(run.code, 2, `${args.join(" ")}: ${run.stdout}`);
+    }
+    assert.deepEqual(snapshot(rig.project), {});
+  }));
+
+test("a full claude- model id is accepted for Claude Code", () =>
+  withRig(async (rig) => {
+    const run = await framevise(rig, [
+      "install",
+      "--host",
+      "claude",
+      "--model",
+      "claude-opus-4-1",
+      "--json",
+    ]);
+    assert.equal(run.code, 0, run.stdout);
+  }));
+
+test("update with nothing installed exits 3", () =>
+  withRig(async (rig) => {
+    assert.equal((await framevise(rig, ["update", "--json"])).code, 3);
+  }));
