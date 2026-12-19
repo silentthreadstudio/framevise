@@ -13,8 +13,8 @@
  * mode, `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
  * ahead), and each approval opens the next one.
  *
- * When a stage sent back with changes is redone and its gate approved, every later gate approved
- * before that send-back goes back to pending, so no approval stands on rejected work (D32).
+ * When a stage sent back with changes is redone and its gate approved, every later approved gate
+ * goes back to pending, whenever it was approved, so no approval stands on rejected work (D32).
  */
 import {
   type ApiError,
@@ -59,7 +59,7 @@ export interface Process {
   openGate(stage: string): { gate_id: string; status: "pending" };
   /**
    * In film mode only the current stage's gate may be decided. Approving a redone stage's gate
-   * reopens the later gates approved before its send-back (D32); approving opens the next skipped one.
+   * reopens every later approved gate (D32); approving opens the next skipped one.
    */
   decide(gateId: string, verdict: Verdict, note?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
@@ -83,11 +83,8 @@ interface View {
   submitted: boolean;
   /** Done in this mode; see `isDone`. */
   done: boolean;
-  /**
-   * `sentBackAt`: the journal seq of the gate's latest `changes` decision, 0 when it has none.
-   * `decidedAt`: the seq of its latest decision, 0 when it has none.
-   */
-  gate?: { id: string; slug: string; state: GateState; sentBackAt: number; decidedAt: number };
+  /** `sentBackAt`: the journal seq of the gate's latest `changes` decision, 0 when it has none. */
+  gate?: { id: string; slug: string; state: GateState; sentBackAt: number };
 }
 
 const reportProjectionError = (error: unknown) => {
@@ -121,9 +118,7 @@ export function openProcess({
     const lastSubmit = new Map<string, number>();
     for (const { seq, stage } of journal.submissions(film)) lastSubmit.set(stage.id, seq);
     const lastChanges = new Map<string, number>();
-    const lastDecided = new Map<string, number>();
     for (const { gate_id, decision, seq } of journal.decisions(film)) {
-      lastDecided.set(gate_id, seq);
       if (decision.verdict === "changes") lastChanges.set(gate_id, seq);
     }
     const latest = new Map(journal.gates(film).map((g) => [g.gate_id, g]));
@@ -134,8 +129,7 @@ export function openProcess({
       const view: View = { stage, index, submitted: submitSeq > sentBackAt, done: false };
       if (stage.gate && id) {
         const state = stateOf(latest.get(id));
-        const decidedAt = lastDecided.get(id) ?? 0;
-        view.gate = { id, slug: stage.gate, state, sentBackAt, decidedAt };
+        view.gate = { id, slug: stage.gate, state, sentBackAt };
       }
       return view;
     });
@@ -167,8 +161,8 @@ export function openProcess({
   };
   /**
    * The gate rows journaled with the approval of `id`, after it. When `id` was sent back, every
-   * later gate approved before that send-back goes back to pending (D32); then the current stage's
-   * skipped gate opens, unless a reopened gate comes first.
+   * later approved gate goes back to pending, whenever it was approved (D32); then the current
+   * stage's skipped gate opens, unless a reopened gate comes first.
    */
   const afterApproval = (id: string) => (): Gate[] => {
     const all = views();
@@ -177,7 +171,7 @@ export function openProcess({
     const review: Gate[] = [];
     let first = all.length;
     for (const v of sentBackAt > 0 ? all.slice(at + 1) : []) {
-      if (v.gate?.state === "approve" && v.gate.decidedAt < sentBackAt) {
+      if (v.gate?.state === "approve") {
         review.push({ gate_id: v.gate.id, stage: v.stage.id, status: "pending" });
         first = Math.min(first, v.index);
       }

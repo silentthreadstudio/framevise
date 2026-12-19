@@ -190,7 +190,7 @@ describe("process in lab mode", () => {
       }));
   });
 
-  describe("a later gate approved before an earlier stage's redo (D32)", () => {
+  describe("a later approved gate when an earlier stage's redo is approved (D32)", () => {
     /** Lab runs past research and concept's gate is approved; returns a promoted film-mode process. */
     function approvedAhead(rig: Rig) {
       const lab = rig.process("lab");
@@ -230,7 +230,7 @@ describe("process in lab mode", () => {
         assert.equal(film.next(), null);
       }));
 
-    test("stands when it was approved after the send-back, on the redone work", () =>
+    test("goes back to pending too when it was approved after the send-back", () =>
       withFilm((rig) => {
         const p = rig.process("lab");
         p.submit("research");
@@ -245,9 +245,9 @@ describe("process in lab mode", () => {
         film.decide(RESEARCH, "approve");
         assert.deepEqual(states(rig), [
           [RESEARCH, "decided"],
-          [CONCEPT, "decided"],
+          [CONCEPT, "pending"],
         ]);
-        assert.equal(film.next(), null);
+        assertRefused(rig, () => film.next(), { expected: { gate: "concept", status: "pending" } });
       }));
   });
 
