@@ -189,6 +189,67 @@ describe("process in lab mode", () => {
       }));
   });
 
+  describe("a later gate approved before an earlier stage's redo (D32)", () => {
+    /** Lab runs past research and concept's gate is approved; returns a promoted film-mode process. */
+    function approvedAhead(rig: Rig) {
+      const lab = rig.process("lab");
+      lab.submit("research");
+      lab.submit("concept");
+      lab.openGate("concept");
+      lab.decide(CONCEPT, "approve");
+      const film = rig.process("film");
+      film.promote();
+      return film;
+    }
+
+    test("goes back to pending once the redo is approved, and is reviewed again", () =>
+      withFilm((rig) => {
+        const film = approvedAhead(rig);
+        film.decide(RESEARCH, "changes", "redo");
+        film.submit("research");
+        film.openGate("research");
+        film.decide(RESEARCH, "approve");
+        assert.deepEqual(states(rig), [
+          [RESEARCH, "decided"],
+          [CONCEPT, "pending"],
+        ]);
+        assertRefused(rig, () => film.next(), { expected: { gate: "concept", status: "pending" } });
+        film.decide(CONCEPT, "approve");
+        assert.equal(film.next(), null);
+      }));
+
+    test("stands when the earlier gate is approved without a redo", () =>
+      withFilm((rig) => {
+        const film = approvedAhead(rig);
+        film.decide(RESEARCH, "approve");
+        assert.deepEqual(states(rig), [
+          [RESEARCH, "decided"],
+          [CONCEPT, "decided"],
+        ]);
+        assert.equal(film.next(), null);
+      }));
+
+    test("stands when it was approved after the send-back, on the redone work", () =>
+      withFilm((rig) => {
+        const p = rig.process("lab");
+        p.submit("research");
+        p.openGate("research");
+        p.decide(RESEARCH, "changes", "redo");
+        p.submit("research");
+        p.submit("concept");
+        p.openGate("concept");
+        p.decide(CONCEPT, "approve");
+        const film = rig.process("film");
+        film.promote();
+        film.decide(RESEARCH, "approve");
+        assert.deepEqual(states(rig), [
+          [RESEARCH, "decided"],
+          [CONCEPT, "decided"],
+        ]);
+        assert.equal(film.next(), null);
+      }));
+  });
+
   test("a redo of the last stage holds the run until its gate is approved", () =>
     withFilm((rig) => {
       const p = rig.process("lab");
