@@ -4,6 +4,28 @@
  */
 import { z } from "zod";
 
+/** The key of a named record entry (a cue, a trigger, a token, a text id): any name but `__proto__`. */
+export const RecordKey = z.string().regex(/^(?!__proto__$)./);
+
+/**
+ * Zod's records skip an own `__proto__` key without a word, so a cue named that would vanish
+ * instead of failing. This refuses it before the record parses; JSON Schema refuses it through
+ * the key pattern or the key enum.
+ */
+export function ownKeys<T extends z.ZodType>(record: T) {
+  return z.preprocess((value, ctx) => {
+    if (typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")) {
+      ctx.issues.push({
+        code: "custom",
+        message: "a key may not be named __proto__",
+        path: ["__proto__"],
+        input: value,
+      });
+    }
+    return value;
+  }, record);
+}
+
 /** A lowercase id made of words joined by hyphens: `hashmap`, `b1-hook`. */
 export const Slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export type Slug = z.infer<typeof Slug>;
@@ -49,5 +71,5 @@ export const CueTime = z.union([
 export type CueTime = z.infer<typeof CueTime>;
 
 /** One entry per format a film declares. */
-export const FormatRoots = z.partialRecord(FormatId, Path);
+export const FormatRoots = ownKeys(z.partialRecord(FormatId, Path));
 export type FormatRoots = z.infer<typeof FormatRoots>;

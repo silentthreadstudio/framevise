@@ -1,6 +1,6 @@
 /** beats/<id>/beat.json: one per beat, owned by the builder of that beat (plan § 3.2). */
 import { z } from "zod";
-import { AssetId, CueTime, FormatRoots, Slug } from "./common.ts";
+import { AssetId, CueTime, FormatRoots, ownKeys, RecordKey, Slug } from "./common.ts";
 
 /** One sound effect, placed on a cue. */
 export const SfxEvent = z.strictObject({
@@ -22,9 +22,9 @@ export type SfxEvent = z.infer<typeof SfxEvent>;
 export const Beat = z.strictObject({
   id: Slug,
   /** Picture cues the critics check against their words. */
-  triggers: z.record(z.string().min(1), CueTime),
+  triggers: ownKeys(z.record(RecordKey, CueTime)),
   /** Beat-local animation cues the composition reads; others reference them as `beat:<id>.cue:<name>`. */
-  cues: z.record(z.string().min(1), z.union([CueTime, z.array(CueTime)])),
+  cues: ownKeys(z.record(RecordKey, z.union([CueTime, z.array(CueTime)]))),
   sfx: z.array(SfxEvent),
   /** One HyperFrames root per format. */
   roots: FormatRoots,

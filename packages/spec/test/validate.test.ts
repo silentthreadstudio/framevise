@@ -110,6 +110,20 @@ describe("cross-file rules", () => {
     ]);
   });
 
+  test("a cue or trigger keyed __proto__ is refused, not dropped", () => {
+    const input = loadFixture("valid/beat-film");
+    for (const field of ["cues", "triggers"]) {
+      const beat = structuredClone(input.beats["b1-open"]) as Record<string, unknown>;
+      beat[field] = JSON.parse('{"__proto__": {"mark": "voice:w404.start"}}');
+      const issues = validateFilm({ ...input, beats: { ...input.beats, "b1-open": beat } });
+      assert.deepEqual(
+        issues.map((i) => [i.rule, i.file, i.path]),
+        [["shape", "beats/b1-open/beat.json", `/${field}/__proto__`]],
+        field,
+      );
+    }
+  });
+
   test("shape errors in a beat.json name that file", () => {
     const input = loadFixture("valid/beat-film");
     const beat = structuredClone(input.beats["b1-open"]) as { sfx: [{ gainDb: unknown }] };

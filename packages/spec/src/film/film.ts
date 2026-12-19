@@ -3,7 +3,17 @@
  * composition with named windows, never both.
  */
 import { z } from "zod";
-import { AssetId, Box, FormatId, FormatRoots, Lang, Path, Slug } from "./common.ts";
+import {
+  AssetId,
+  Box,
+  FormatId,
+  FormatRoots,
+  Lang,
+  ownKeys,
+  Path,
+  RecordKey,
+  Slug,
+} from "./common.ts";
 
 export const Format = z.strictObject({
   w: z.int().positive(),
@@ -28,9 +38,9 @@ export type Format = z.infer<typeof Format>;
 export const World = z.strictObject({
   seed: z.int(),
   /** Palette and type tokens from the stylesheet. */
-  tokens: z.record(z.string().min(1), z.string()),
+  tokens: ownKeys(z.record(RecordKey, z.string())),
   /** On-screen text by id, then by language. Compositions read text by id, never by what it says. */
-  text: z.record(z.string().min(1), z.record(Lang, z.string())),
+  text: ownKeys(z.record(RecordKey, ownKeys(z.record(Lang, z.string())))),
   /** Owned by the film; validated by the film's own `world.schema.json` when present. */
   ext: z.unknown().optional(),
 });
@@ -69,7 +79,7 @@ export const Driver = z.discriminatedUnion("kind", [
         /** Words with fillers included. */
         transcript: Path,
         /** Face boxes per format. */
-        reframe: z.partialRecord(FormatId, Path).optional(),
+        reframe: ownKeys(z.partialRecord(FormatId, Path)).optional(),
       }),
     ),
     /** Segments as source word ranges, with seams in measured pauses. */
@@ -177,7 +187,7 @@ const FilmBase = z.strictObject({
   idea: z.string().optional(),
   /** Every time lands on 1/fps. */
   fps: z.literal([24, 25, 30, 60]),
-  formats: z.partialRecord(FormatId, Format),
+  formats: ownKeys(z.partialRecord(FormatId, Format)),
   world: World,
   timeline: z.strictObject({ driver: Driver }),
   sound: Sound,
@@ -190,7 +200,7 @@ const FilmBase = z.strictObject({
   /** Credit caps per provider, such as `{ "comfy-cloud": 200 }`. */
   budget: z
     .strictObject({
-      credits: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+      credits: ownKeys(z.record(RecordKey, z.number().nonnegative())).optional(),
       note: z.string().optional(),
     })
     .optional(),

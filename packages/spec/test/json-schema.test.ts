@@ -43,6 +43,16 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
     }
   });
 
+  test("JSON Schema and Zod both refuse a __proto__ key in a record", () => {
+    const base = readJson(join(FIXTURES, "valid/beat-film/beats/b1-open/beat.json")) as object;
+    for (const field of ["cues", "triggers", "roots"]) {
+      const value = field === "roots" ? '"x.html"' : '{"t": 1}';
+      const bad = { ...base, [field]: JSON.parse(`{"__proto__": ${value}}`) };
+      assert.equal(beat(bad), false, `JSON Schema, ${field}`);
+      assert.equal(Beat.safeParse(bad).success, false, `Zod, ${field}`);
+    }
+  });
+
   test("JSON Schema rejects a film with both beats and a composition", () => {
     assert.equal(film(readJson(join(FIXTURES, "invalid/beats-and-composition/film.json"))), false);
   });
