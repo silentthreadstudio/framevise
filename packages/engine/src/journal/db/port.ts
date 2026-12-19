@@ -20,6 +20,7 @@ export interface Db {
   /** Runs one or more statements that take no parameters. */
   exec(sql: string): void;
   prepare(sql: string): Statement;
+  /** Releases the file at once (and any lock on it). A second call does nothing. */
   close(): void;
 }
 

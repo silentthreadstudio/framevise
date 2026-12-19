@@ -4,6 +4,7 @@ export {
   type DecisionEntry,
   type Journal,
   JournalBusyError,
+  JournalClosedError,
   openJournal,
 } from "./journal.ts";
 export { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";

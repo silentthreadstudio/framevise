@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Decision, Gate, Job, Note, Stage } from "@framevise/spec";
-import { JournalBusyError, openJournal, SCHEMA_VERSION } from "../../src/journal/index.ts";
+import {
+  JournalBusyError,
+  JournalClosedError,
+  openJournal,
+  SCHEMA_VERSION,
+} from "../../src/journal/index.ts";
 import { ADAPTERS, tempJournal } from "./adapters.ts";
 
 const stage = (id: string, gate?: string): Stage => ({
@@ -171,6 +176,28 @@ for (const { name, openDb } of ADAPTERS) {
           { gate_id: "g1", stage: "research", status: "pending" },
         ]);
         again.close();
+      });
+    });
+
+    test("a second close does nothing, on the journal and on the adapter", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        j.close();
+        assert.doesNotThrow(() => j.close());
+        const raw = openDb(path);
+        raw.close();
+        assert.doesNotThrow(() => raw.close());
+      });
+    });
+
+    test("refuses every use after close with JournalClosedError", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        j.close();
+        assert.throws(() => j.appendJob("hashmap", job("j1", "queued")), JournalClosedError);
+        assert.throws(() => j.jobs("hashmap"), JournalClosedError);
+        assert.throws(() => j.decisions("hashmap"), JournalClosedError);
+        assert.throws(() => j.transaction(() => 0), JournalClosedError);
       });
     });
 

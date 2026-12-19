@@ -34,12 +34,18 @@ export interface Journal {
   decisions(film: string): DecisionEntry[];
   /** Runs `fn` as one transaction: every append in it lands, or none does. */
   transaction<T>(fn: () => T): T;
+  /** Releases the file and its lock. A second call does nothing; any other call then throws. */
   close(): void;
 }
 
 /** Another process (or connection) already holds this journal. */
 export class JournalBusyError extends Error {
   override name = "JournalBusyError";
+}
+
+/** The journal was used after `close()`. */
+export class JournalClosedError extends Error {
+  override name = "JournalClosedError";
 }
 
 type Kind = "stage" | "gate" | "decision" | "note" | "job";
@@ -96,10 +102,19 @@ function journalOn(db: Db, path: string): Journal {
   );
   const history = db.prepare("SELECT key, body FROM log WHERE film = ? AND kind = ? ORDER BY seq");
 
-  const append = (film: string, kind: Kind, key: string, body: unknown) =>
-    insert.run(film, kind, key, JSON.stringify(body));
-  const current = <T>(stmt: Statement, film: string, kind: Kind): T[] =>
-    stmt.all(film, kind).map((row) => JSON.parse(String(row.body)) as T);
+  let closed = false;
+  const live = () => {
+    if (closed) throw new JournalClosedError(`journal ${path} is closed`);
+  };
+
+  const append = (film: string, kind: Kind, key: string, body: unknown) => {
+    live();
+    return insert.run(film, kind, key, JSON.stringify(body));
+  };
+  const current = <T>(stmt: Statement, film: string, kind: Kind): T[] => {
+    live();
+    return stmt.all(film, kind).map((row) => JSON.parse(String(row.body)) as T);
+  };
 
   return {
     path,
@@ -112,12 +127,21 @@ function journalOn(db: Db, path: string): Journal {
     gates: (film) => current<Gate>(latest, film, "gate"),
     notes: (film) => current<Note>(latest, film, "note"),
     jobs: (film) => current<Job>(latest, film, "job"),
-    decisions: (film) =>
-      history.all(film, "decision").map((row) => ({
+    decisions: (film) => {
+      live();
+      return history.all(film, "decision").map((row) => ({
         gate_id: String(row.key),
         decision: JSON.parse(String(row.body)) as Decision,
-      })),
-    transaction: (fn) => inTransaction(db, fn),
-    close: () => db.close(),
+      }));
+    },
+    transaction: (fn) => {
+      live();
+      return inTransaction(db, fn);
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      db.close();
+    },
   };
 }
