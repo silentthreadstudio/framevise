@@ -164,7 +164,7 @@ describe("importHashmap", () => {
       flagged.map((w) => `${w.file}:${w.line}`),
       [`${SELECTOR.file}:${SELECTOR.line}`],
     );
-    assert.match(flagged[0]?.message ?? "", /"No\."/);
+    assert.match(flagged[0]?.message ?? "", /textContent === 'No\.'/);
   });
 
   test("records the lab's stages in order, with the recorded approvals as imported decisions", () => {
