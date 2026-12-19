@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { waitForEvent } from "./checks.ts";
+import { PassThrough } from "node:stream";
+import { ask, waitForEvent } from "./checks.ts";
 
 describe("waitForEvent", () => {
   let root = "";
@@ -41,5 +42,23 @@ describe("waitForEvent", () => {
     await expect(waitForEvent(dir, (e) => e.event === "route", 400)).rejects.toThrow(
       "no matching event within 400 ms",
     );
+  });
+});
+
+describe("ask", () => {
+  const terminal = () => ({ input: new PassThrough(), output: new PassThrough() });
+
+  test("resolves when the person presses Enter", async () => {
+    const { input, output } = terminal();
+    const asked = ask("Press Enter", input, output);
+    input.write("\n");
+    await expect(asked).resolves.toBeUndefined();
+  });
+
+  test("resolves when stdin ends, as with < /dev/null or Ctrl-D", async () => {
+    const { input, output } = terminal();
+    const asked = ask("Press Enter", input, output);
+    input.end();
+    await expect(asked).resolves.toBeUndefined();
   });
 });

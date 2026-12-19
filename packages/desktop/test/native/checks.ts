@@ -202,6 +202,29 @@ async function auto(out: string): Promise<Row[]> {
   return rows;
 }
 
+/**
+ * Prints `query` and waits for Enter on `input`. The end of input (Ctrl-D, `< /dev/null`) counts as Enter:
+ * `question()` never settles once the interface closes, and an unsettled top-level await would exit before the
+ * caller's cleanup runs.
+ */
+export async function ask(
+  query: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<void> {
+  const terminal = createInterface({ input, output });
+  // With two @types/node versions installed, Interface loses its EventEmitter methods at type level.
+  const events = terminal as unknown as { once(event: "close", listener: () => void): void };
+  const closed = new Promise<void>((resolve) => events.once("close", resolve));
+  // A question cut short by the close may reject: that is the end of input too.
+  const answered = terminal.question(query).then(
+    () => undefined,
+    () => undefined,
+  );
+  await Promise.race([answered, closed]);
+  terminal.close();
+}
+
 const checklist = (app: string) => `
 Checks for a person (the app is open in check mode):
 1. Notification: a new bundle's first launch shows macOS's permission prompt instead of the notification. Press Allow,
@@ -222,9 +245,7 @@ async function manual(out: string) {
   try {
     open("-a", app);
     // The owner may quit and reopen the app (the notification prompt needs it), so wait on Enter, not on the app.
-    const terminal = createInterface({ input: process.stdin, output: process.stdout });
-    await terminal.question(checklist(app));
-    terminal.close();
+    await ask(checklist(app));
   } finally {
     await stopAll();
     unregister(app);
