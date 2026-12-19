@@ -103,9 +103,10 @@ test("asks about an edited file, and replaces it when the owner says yes", () =>
     assert.equal((await update(ctx, "project")).changes.length, 0);
   }));
 
-test("the question shows the lines that differ: the owner's copy -, this release's +", () =>
+test("the question shows the lines that differ with two around: mine -, the release's +", () =>
   withRig(async (rig) => {
     await installed(rig);
+    const last = read(join(rig.project, REFERENCE)).trimEnd().split("\n").at(-1);
     appendFileSync(join(rig.project, REFERENCE), "\nMy note.\n");
     nextRelease(rig);
     const questions: string[] = [];
@@ -119,10 +120,37 @@ test("the question shows the lines that differ: the owner's copy -, this release
     await update(ctx, "project");
     const lines = (questions[0] ?? "").split("\n");
     assert.deepEqual(lines.slice(1), [
+      "…",
+      `  ${last}`,
+      "  ",
       "- My note.",
       "+ New line.",
+      "  ",
       "Replace your copy with it? [y/N] ",
     ]);
+  }));
+
+test("two changes far apart show as two runs with … between them", () =>
+  withRig(async (rig) => {
+    await installed(rig);
+    const file = join(rig.project, REFERENCE);
+    writeFileSync(file, `Mine.\n${read(file)}`);
+    nextRelease(rig);
+    const questions: string[] = [];
+    const ctx = {
+      ...rig.ctx,
+      ask: async (q: string) => {
+        questions.push(q);
+        return false;
+      },
+    };
+    await update(ctx, "project");
+    const lines = (questions[0] ?? "").split("\n").slice(1, -1);
+    assert.equal(lines[0], "- Mine.");
+    assert.deepEqual(
+      lines.map((l) => (l === "…" ? "…" : l.slice(0, 2).trim() || " ")),
+      ["-", " ", " ", "…", " ", " ", "+", "+"],
+    );
   }));
 
 test("the question escapes control characters in the diff, a tab excepted", () =>

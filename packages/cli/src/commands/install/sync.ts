@@ -70,12 +70,35 @@ function readAt(root: string, path: string): string | undefined {
 /** A line as the terminal may show it: every refused character but tab escaped. */
 const printable = (line: string) => line.split("\t").map(escaped).join("\t");
 
-/** The lines that differ between the owner's copy (`-`) and this release's version (`+`). */
+/** The unchanged lines shown on each side of a change. */
+const CONTEXT = 2;
+
+/**
+ * The lines that differ between the owner's copy (`-`) and this release's version (`+`), with
+ * `CONTEXT` unchanged lines around each change; `…` stands for the unchanged lines left out.
+ */
 function changedLines(mine: string, release: string): string {
-  return diff(mine.split("\n"), release.split("\n"))
-    .filter(([op]) => op !== 0)
-    .map(([op, line]) => `${op === 1 ? "-" : "+"} ${printable(line)}`)
-    .join("\n");
+  const entries = diff(mine.split("\n"), release.split("\n"));
+  const shown = entries.map(() => false);
+  for (const [i, [op]] of entries.entries()) {
+    if (op === 0) continue;
+    for (let j = Math.max(0, i - CONTEXT); j <= Math.min(entries.length - 1, i + CONTEXT); j++) {
+      shown[j] = true;
+    }
+  }
+  const out: string[] = [];
+  let skipped = false;
+  for (const [i, [op, line]] of entries.entries()) {
+    if (!shown[i]) {
+      skipped = true;
+      continue;
+    }
+    if (skipped) out.push("…");
+    skipped = false;
+    out.push(`${op === 0 ? " " : op === 1 ? "-" : "+"} ${printable(line)}`);
+  }
+  if (skipped) out.push("…");
+  return out.join("\n");
 }
 
 /** Writes `text` unless the file already holds it; true when written. */
