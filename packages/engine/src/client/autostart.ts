@@ -46,11 +46,18 @@ export function claimStart(paths: EnginePaths, staleMs: number): boolean {
 /** The spawned child's events; with two @types/node versions installed, ChildProcess loses them. */
 interface ChildEvents {
   once(event: "error", listener: (error: Error) => void): void;
+  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
+}
+
+/** The started engine ended (or never started) before the client stopped waiting for it. */
+export class EngineExitedError extends Error {
+  override name = "EngineExitedError";
 }
 
 /**
  * Starts the engine detached from this process, so it outlives the client. Returns a promise
- * that rejects only if the command could not start at all.
+ * that rejects with `EngineExitedError` if the command could not start or once it exits; an
+ * engine that answers keeps running, so the caller stops listening by then.
  */
 export function startEngine(argv: readonly string[], paths: EnginePaths): Promise<never> {
   const [command = "", ...args] = argv;
@@ -62,9 +69,19 @@ export function startEngine(argv: readonly string[], paths: EnginePaths): Promis
       stdio: ["ignore", log, log],
       env: { ...process.env, FRAMEVISE_HOME: paths.home },
     });
+    const events = child as unknown as ChildEvents;
     const failed = new Promise<never>((_, reject) => {
-      (child as unknown as ChildEvents).once("error", (e) =>
-        reject(new Error(`could not start the engine (${argv.join(" ")}): ${e.message}`)),
+      events.once("error", (e) =>
+        reject(
+          new EngineExitedError(`could not start the engine (${argv.join(" ")}): ${e.message}`),
+        ),
+      );
+      events.once("exit", (code, signal) =>
+        reject(
+          new EngineExitedError(
+            `the engine (${argv.join(" ")}) exited with ${signal ?? `code ${code}`}`,
+          ),
+        ),
       );
     });
     child.unref();

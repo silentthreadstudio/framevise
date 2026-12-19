@@ -25,7 +25,7 @@ import {
   type SubmitRequest,
   SubmitResponse,
 } from "@framevise/spec";
-import { claimStart, engineCommand, startEngine } from "./autostart.ts";
+import { claimStart, EngineExitedError, engineCommand, startEngine } from "./autostart.ts";
 import { EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
 
@@ -87,6 +87,8 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
         await (started ? Promise.race([client.info(), started]) : client.info());
         return client;
       } catch (e) {
+        // The engine we started is gone: another one may have taken the home, or none will.
+        if (e instanceof EngineExitedError) return await answering(client, e, paths);
         if (!(e instanceof EngineUnavailableError) || options.autostart === false) throw e;
         if (Date.now() >= deadline) {
           throw new EngineUnavailableError(
@@ -102,6 +104,21 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
     }
   } finally {
     if (started) rmSync(paths.starting, { force: true });
+  }
+}
+
+/** The client, when an engine answers after the one this client started exited. */
+async function answering(
+  client: EngineClient,
+  exited: EngineExitedError,
+  paths: EnginePaths,
+): Promise<EngineClient> {
+  try {
+    await client.info();
+    return client;
+  } catch (e) {
+    if (!(e instanceof EngineUnavailableError)) throw e;
+    throw new EngineUnavailableError(`${exited.message} before it answered; see ${paths.log}`);
   }
 }
 

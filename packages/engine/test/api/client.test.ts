@@ -225,6 +225,25 @@ describe("engine client", () => {
       assert.deepEqual([status.gates, status.stage], [[], "research"]);
     }));
 
+  test("fails at once when the engine it started exits before answering", () =>
+    withHome(async ({ home }) => {
+      const t0 = Date.now();
+      await assert.rejects(
+        connect({
+          home,
+          engine: [process.execPath, "-e", "process.exit(7)"],
+          startTimeoutMs: 10_000,
+        }),
+        (e) => {
+          assert.ok(e instanceof EngineUnavailableError, `got ${e}`);
+          assert.match(e.message, /exited with code 7 before it answered/);
+          return true;
+        },
+      );
+      assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
+      assert.equal(existsSync(enginePaths(home).starting), false);
+    }));
+
   test("refuses an engine that speaks another protocol", async () => {
     await withHome(async ({ home }) => {
       const paths = enginePaths(home);
