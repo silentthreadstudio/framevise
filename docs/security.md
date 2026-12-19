@@ -1,0 +1,61 @@
+# Security
+
+## Why the desktop app is unsigned
+
+framevise is pre-alpha. The macOS app, Framevise, has no Apple Developer ID signature yet and Apple has not
+notarised it. Both need a paid Apple Developer Program membership, which will be taken up once people use
+the app.
+
+What that means for you:
+
+- **macOS blocks the first open.** Gatekeeper can't tell who built the app, so it asks you to allow it once
+  ([install.md](install.md#first-open)).
+- **The app has an ad-hoc signature only.** It shows that the bundle hasn't changed since it was built. It
+  doesn't say who built it. Apple silicon Macs refuse to run code with no signature at all.
+- **Homebrew's official repository has no cask for it**, because Homebrew disables casks that fail
+  Gatekeeper's checks. A local cask still works ([install.md](install.md#from-a-local-homebrew-cask)).
+- **Updates are not installed automatically.** Automatic updates need a signed app.
+
+Since no signature tells you who built the app, check your download against its published SHA-256, or build
+the app from source.
+
+## Verify a download
+
+Every DMG and zip comes with a SHA-256 checksum. In Terminal:
+
+```sh
+shasum -a 256 ~/Downloads/Framevise-<version>-arm64.dmg
+```
+
+The 64 characters it prints must match the published checksum exactly. If one character differs, the file is
+not the one that was built: delete it.
+
+After installing, you can also check that the bundle is intact. A bundle that was changed after it was built
+fails this check:
+
+```sh
+codesign --verify --deep --strict /Applications/Framevise.app
+```
+
+It prints nothing when the bundle is intact.
+
+## What the app may access
+
+The current app is a small shell: one window, no room screens yet. It:
+
+- **registers the `framevise://` link scheme.** It opens gate links (`framevise://gate/<id>`) and ignores any
+  other link;
+- **may post notifications** about a gate waiting for you. macOS asks your permission first;
+- **may show a badge in the menu bar.** This is off by default;
+- **reads the path of a file you drop on its window.** It reads only the path, not the file;
+- **keeps its settings and caches** in `~/Library/Application Support/Framevise`;
+- **relaunches itself once at start-up** with `--force-color-profile=srgb`, so review frames are drawn in
+  sRGB.
+
+The window's page runs sandboxed, with context isolation on and no Node.js access. It reaches the app only
+through a narrow bridge for the features listed above. The app's own code makes no network requests.
+
+## Reporting a vulnerability
+
+> **TODO (owner):** the contact for reporting vulnerabilities has not been decided. Add it here before the
+> first public release.
