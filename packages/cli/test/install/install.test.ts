@@ -1,0 +1,282 @@
+/** `framevise install`: a working setup per host and scope, idempotent, refusing before it writes. */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { sha256 } from "@framevise/hosts";
+import { InstallProfile, InstallRecord, validateInstall } from "@framevise/spec";
+import { install } from "../../src/commands/install/run.ts";
+import { Refusal } from "../../src/commands/install/scope.ts";
+import { hostAt, type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
+
+const claude = { permissions: true, stopHook: false };
+const opencode = { permissions: true };
+
+/** Every recorded file is on disk with the recorded hash, and the record passes validateInstall. */
+function assertRecorded(base: string, root: (host: string) => string): InstallRecord {
+  const json = readJson(join(base, ".fv", "install.json"));
+  assert.deepEqual(validateInstall(json), []);
+  const record = InstallRecord.parse(json);
+  for (const [host, installed] of Object.entries(record.hosts)) {
+    for (const file of installed.files) {
+      assert.equal(sha256(read(join(root(host), file.path))), file.sha256, file.path);
+    }
+  }
+  return record;
+}
+
+test("a fresh project gets a working Claude Code setup", () =>
+  withRig(async ({ ctx, project }) => {
+    const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.equal(result.version, "2.1.353");
+    for (const path of [
+      ".claude/agents/fv-director.md",
+      ".claude/skills/fv-directing/SKILL.md",
+      ".claude/skills/fv-directing/references/commands.md",
+      ".claude/rules/fv-loop.md",
+    ]) {
+      assert.ok(existsSync(join(project, path)), path);
+    }
+    assert.match(read(join(project, ".claude/rules/fv-loop.md")), /`framevise next --json`/);
+    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
+      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
+    });
+    const record = assertRecorded(project, () => project);
+    assert.equal(record.scope, "project");
+    assert.deepEqual(
+      record.hosts.claude?.merged.map((m) => m.pointer),
+      ["/permissions/allow/0", "/permissions/allow/1"],
+    );
+    for (const shared of ["AGENTS.md", "CLAUDE.md"])
+      assert.equal(existsSync(join(project, shared)), false);
+  }));
+
+test("a fresh project gets a working OpenCode setup", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "opencode", scope: "project", answers: opencode });
+    for (const path of [
+      ".opencode/agents/fv-director.md",
+      ".opencode/skills/fv-directing/SKILL.md",
+      ".opencode/fv-loop.md",
+    ]) {
+      assert.ok(existsSync(join(project, path)), path);
+    }
+    const config = readJson(join(project, "opencode.jsonc")) as Record<string, unknown>;
+    assert.deepEqual(config.instructions, [".opencode/fv-loop.md"]);
+    assert.deepEqual(config.permissions, [
+      { action: "shell", resource: "framevise *", effect: "allow" },
+      { action: "shell", resource: "fv *", effect: "allow" },
+    ]);
+    assertRecorded(project, () => project);
+    for (const shared of ["AGENTS.md", "CLAUDE.md"])
+      assert.equal(existsSync(join(project, shared)), false);
+  }));
+
+for (const [host, answers] of [
+  ["claude", claude],
+  ["opencode", opencode],
+] as const) {
+  test(`installing ${host} twice changes nothing`, () =>
+    withRig(async ({ ctx, root }) => {
+      await install(ctx, { host, scope: "project", answers });
+      const before = snapshot(root);
+      const again = await install(ctx, { host, scope: "project", answers });
+      assert.deepEqual(again.changes, []);
+      assert.deepEqual(snapshot(root), before);
+    }));
+}
+
+test("links fv when it is free and records the name in profile.json", () =>
+  withRig(async ({ ctx, project, bin }) => {
+    const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.equal(result.cli, "fv");
+    assert.equal(readlinkSync(join(bin, "fv")), "framevise");
+    const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
+    assert.equal(profile.cli, "fv");
+    assert.deepEqual(profile.hosts, { claude });
+  }));
+
+test("uses framevise when another fv is on the PATH, and allows only framevise", () =>
+  withRig(async (rig) => {
+    const other = join(rig.root, "other");
+    mkdirSync(other);
+    script(join(other, "fv"), "exit 0");
+    const ctx = { ...rig.ctx, env: { PATH: `${other}:${rig.bin}` } };
+    const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.equal(result.cli, "framevise");
+    assert.equal(existsSync(join(rig.bin, "fv")), false);
+    assert.deepEqual(readJson(join(rig.project, ".claude/settings.json")), {
+      permissions: { allow: ["Bash(framevise:*)"] },
+    });
+  }));
+
+test("declining permissions leaves the allow rules out; the Stop hook is opt-in", () =>
+  withRig(async ({ ctx, project }) => {
+    const answers = { permissions: false, stopHook: true };
+    await install(ctx, { host: "claude", scope: "project", answers });
+    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "framevise hook stop" }] }] },
+    });
+    await install(ctx, { host: "opencode", scope: "project", answers: { permissions: false } });
+    assert.deepEqual(readJson(join(project, "opencode.jsonc")), {
+      instructions: [".opencode/fv-loop.md"],
+    });
+  }));
+
+test("each host keeps its own model", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: { ...claude, model: "opus" } });
+    await install(ctx, {
+      host: "opencode",
+      scope: "project",
+      answers: { permissions: true, model: "anthropic/claude-sonnet-4-5" },
+    });
+    assert.match(read(join(project, ".claude/agents/fv-director.md")), /^model: "opus"$/m);
+    assert.match(
+      read(join(project, ".opencode/agents/fv-director.md")),
+      /^model: anthropic\/claude-sonnet-4-5$/m,
+    );
+    const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
+    assert.equal(profile.hosts.claude?.model, "opus");
+    assert.equal(profile.hosts.opencode?.model, "anthropic/claude-sonnet-4-5");
+  }));
+
+/** Runs `fn`, expects a refusal whose message matches, and checks the project is untouched. */
+async function refuses(rig: Rig, message: RegExp, fn: () => Promise<unknown>): Promise<void> {
+  const before = snapshot(rig.project);
+  await assert.rejects(fn, (e: unknown) => e instanceof Refusal && message.test(e.message));
+  assert.deepEqual(snapshot(rig.project), before);
+}
+
+test("refuses OpenCode below 2.6.4, naming the version and the floor, and writes nothing", () =>
+  withRig(async (rig) => {
+    hostAt(rig, "opencode", "opencode 2.6.3");
+    await refuses(rig, /OpenCode 2\.6\.3 is older than 2\.6\.4/, () =>
+      install(rig.ctx, { host: "opencode", scope: "project", answers: opencode }),
+    );
+    hostAt(rig, "opencode", "2.6.4");
+    await install(rig.ctx, { host: "opencode", scope: "project", answers: opencode });
+  }));
+
+test("refuses a host that is not installed", () =>
+  withRig(async (rig) => {
+    const ctx = { ...rig.ctx, env: { PATH: join(rig.root, "empty") } };
+    await refuses(rig, /Claude Code is not installed/, () =>
+      install(ctx, { host: "claude", scope: "project", answers: claude }),
+    );
+  }));
+
+test("takes the OpenCode floor from a shipped release.json", () =>
+  withRig(async (rig) => {
+    const release = {
+      specVersion: 0,
+      agents: [],
+      skills: [],
+      floors: { opencode: "2.7.0", claude: "2.1.0" },
+      requirements: { hyperframes: "0.4.2", blender: "4.2.3", workflows: {} },
+    };
+    writeFileSync(join(rig.source, "release.json"), JSON.stringify(release));
+    hostAt(rig, "opencode", "2.6.9");
+    await refuses(rig, /older than 2\.7\.0/, () =>
+      install(rig.ctx, { host: "opencode", scope: "project", answers: opencode }),
+    );
+  }));
+
+test("refuses a release.json that validateRelease rejects (an id listed twice)", () =>
+  withRig(async (rig) => {
+    const asset = { id: "fv-directing", version: "1.0.0", sha256: "a".repeat(64) };
+    const release = {
+      specVersion: 0,
+      agents: [],
+      skills: [asset, asset],
+      floors: { opencode: "2.6.4", claude: "2.1.0" },
+      requirements: { hyperframes: "0.4.2", blender: "4.2.3", workflows: {} },
+    };
+    writeFileSync(join(rig.source, "release.json"), JSON.stringify(release));
+    await refuses(rig, /listed twice/, () =>
+      install(rig.ctx, { host: "claude", scope: "project", answers: claude }),
+    );
+  }));
+
+test("refuses an install.json that validateInstall rejects (a path recorded twice)", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "project", answers: claude });
+    const file = join(rig.project, ".fv/install.json");
+    const record = InstallRecord.parse(readJson(file));
+    const first = record.hosts.claude?.files[0];
+    assert.ok(first);
+    record.hosts.claude?.files.push({ ...first, path: first.path.toUpperCase() });
+    writeFileSync(file, JSON.stringify(record));
+    await refuses(rig, /recorded twice/, () =>
+      install(rig.ctx, { host: "claude", scope: "project", answers: claude }),
+    );
+  }));
+
+test("refuses an opencode.jsonc holding comments, and writes nothing", () =>
+  withRig(async (rig) => {
+    writeFileSync(join(rig.project, "opencode.jsonc"), '{\n  // mine\n  "theme": "dark"\n}\n');
+    await refuses(rig, /opencode\.jsonc is not plain JSON/, () =>
+      install(rig.ctx, { host: "opencode", scope: "project", answers: opencode }),
+    );
+  }));
+
+test("refuses to write through a symbolic link", () =>
+  withRig(async (rig) => {
+    const outside = join(rig.root, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(rig.project, ".claude"));
+    await refuses(rig, /symbolic link/, () =>
+      install(rig.ctx, { host: "claude", scope: "project", answers: claude }),
+    );
+    assert.deepEqual(snapshot(outside), {});
+  }));
+
+test("keeps the user's own settings and an equal permission they wrote", () =>
+  withRig(async ({ ctx, project }) => {
+    mkdirSync(join(project, ".claude"));
+    const mine = { model: "opus", permissions: { allow: ["Bash(framevise:*)", "Read"] } };
+    writeFileSync(join(project, ".claude/settings.json"), JSON.stringify(mine));
+    await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
+      model: "opus",
+      permissions: { allow: ["Bash(framevise:*)", "Read", "Bash(fv:*)"] },
+    });
+    const record = InstallRecord.parse(readJson(join(project, ".fv/install.json")));
+    assert.deepEqual(
+      record.hosts.claude?.merged.map((m) => m.pointer),
+      ["/permissions/allow/2"],
+      "the user's equal element is theirs, not recorded",
+    );
+  }));
+
+test("--scope user writes to the temp HOME's config folders, never the project", () =>
+  withRig(async ({ ctx, project, home }) => {
+    await install(ctx, { host: "claude", scope: "user", answers: claude });
+    await install(ctx, { host: "opencode", scope: "user", answers: opencode });
+    assert.deepEqual(snapshot(project), {});
+    assert.ok(existsSync(join(home, ".claude/agents/fv-director.md")));
+    assert.ok(existsSync(join(home, ".claude/rules/fv-loop.md")));
+    assert.ok(existsSync(join(home, ".config/opencode/agents/fv-director.md")));
+    assert.ok(existsSync(join(home, ".config/opencode/skills/fv-directing/SKILL.md")));
+    const config = readJson(join(home, ".config/opencode/opencode.jsonc")) as Record<
+      string,
+      unknown
+    >;
+    assert.deepEqual(config.instructions, [join(home, ".config/opencode/fv-loop.md")]);
+    assert.ok(existsSync(join(home, ".claude/settings.json")));
+    const record = assertRecorded(home, (host) =>
+      host === "claude" ? join(home, ".claude") : join(home, ".config/opencode"),
+    );
+    assert.equal(record.scope, "user");
+    assert.ok(record.hosts.claude?.files.some((f) => f.path === "agents/fv-director.md"));
+    assert.ok(existsSync(join(home, ".fv/profile.json")));
+  }));
+
+test("--scope user follows XDG_CONFIG_HOME for OpenCode", () =>
+  withRig(async (rig) => {
+    const xdg = join(rig.root, "xdg");
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, XDG_CONFIG_HOME: xdg } };
+    await install(ctx, { host: "opencode", scope: "user", answers: opencode });
+    assert.ok(existsSync(join(xdg, "opencode/agents/fv-director.md")));
+    assert.equal(existsSync(join(rig.home, ".config")), false);
+  }));

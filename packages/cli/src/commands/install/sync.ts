@@ -1,0 +1,290 @@
+/**
+ * Applies `reconcile`'s actions for one host (plan § 5.5): writes and deletes files, puts a
+ * hand-edited file's new version in `.fv/pending/<path>` and asks, merges and unmerges config
+ * elements, and returns what to record. install, update and uninstall all go through here;
+ * `drift` is the read-only twin behind `install --check`.
+ */
+import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
+import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
+import { pathKey } from "@framevise/spec";
+import {
+  addElement,
+  type ConfigDoc,
+  indexOf,
+  loadConfig,
+  removeElement,
+  saveConfig,
+} from "./config.ts";
+import { guard, type Layout, pendingFile, pruneStop, Refusal, shown } from "./scope.ts";
+
+/** Asks the owner a yes/no question; absent when there is no terminal to ask on. */
+export type Ask = (question: string) => Promise<boolean>;
+
+export interface Change {
+  host: Host;
+  /** From the host's root; a merged element also names its `pointer`. */
+  path: string;
+  pointer?: string;
+  action: "write" | "replace" | "delete" | "merge" | "unmerge";
+}
+
+/** A file kept as the owner left it: its new version waits in `pending`, or it is no longer framevise's. */
+export interface Kept {
+  host: Host;
+  path: string;
+  /** Where this release's version waits, from the base folder. */
+  pending?: string;
+  why: string;
+}
+
+export interface Outcome {
+  changes: Change[];
+  kept: Kept[];
+}
+
+/** One file's text, or undefined when there is none. */
+function readAt(root: string, path: string): string | undefined {
+  guard(root, path);
+  try {
+    return readFileSync(join(root, path), "utf8");
+  } catch (e) {
+    if ((e as { code?: unknown }).code === "ENOENT") return undefined;
+    throw new Refusal(`${join(root, path)} cannot be read: ${(e as Error).message}`);
+  }
+}
+
+/** Writes `text` unless the file already holds it; true when written. */
+function writeAt(file: string, text: string): boolean {
+  try {
+    if (readFileSync(file, "utf8") === text) return false;
+  } catch {}
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return true;
+}
+
+/** Deletes a file, then each folder it leaves empty, up to (not including) `stop`. */
+export function removeAt(file: string, stop: string): void {
+  rmSync(file, { force: true });
+  for (let dir = dirname(file); dir !== stop && dir.startsWith(stop); dir = dirname(dir)) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      break;
+    }
+  }
+}
+
+const recordOf = (w: FileWrite & { kind: "file" }): InstalledFile => ({
+  path: w.path,
+  sha256: sha256(w.content),
+  asset: w.asset,
+  version: w.version,
+});
+
+const arrayOf = (pointer: string) => pointer.slice(0, pointer.lastIndexOf("/"));
+const indexIn = (pointer: string) => Number(pointer.slice(pointer.lastIndexOf("/") + 1));
+
+/** Every config file the actions touch, loaded (and checked) before anything is written. */
+function loadConfigs(lay: Layout, host: Host, actions: Action[]): Map<string, ConfigDoc> {
+  const root = lay.root(host);
+  const docs = new Map<string, ConfigDoc>();
+  for (const a of actions) {
+    const file =
+      a.type === "merge" || a.type === "keep-merge"
+        ? a.entry.file
+        : a.type === "unmerge"
+          ? a.recorded.file
+          : undefined;
+    if (file === undefined || docs.has(file)) continue;
+    guard(root, file);
+    docs.set(file, loadConfig(join(root, file), shown(lay, join(root, file))));
+  }
+  return docs;
+}
+
+/** Plans against what is recorded and on disk; reading only. */
+function actionsFor(
+  lay: Layout,
+  host: Host,
+  recorded: InstalledHost | undefined,
+  plan: FileWrite[],
+) {
+  const root = lay.root(host);
+  for (const w of plan) guard(root, w.kind === "file" ? w.path : w.file);
+  return reconcile(recorded, plan, (path) => readAt(root, path));
+}
+
+export interface SyncOptions {
+  ask: Ask | undefined;
+  /** Uninstall asks before deleting an edited file; update keeps it. */
+  uninstalling: boolean;
+}
+
+/** Brings one host's files to `plan` (empty: uninstall) and returns what to record for it. */
+export async function sync(
+  lay: Layout,
+  host: Host,
+  recorded: InstalledHost | undefined,
+  plan: FileWrite[],
+  options: SyncOptions,
+  out: Outcome,
+): Promise<Pick<InstalledHost, "files" | "merged">> {
+  const root = lay.root(host);
+  const stop = pruneStop(lay, host);
+  const actions = actionsFor(lay, host, recorded, plan);
+  const docs = loadConfigs(lay, host, actions);
+  const byKey = new Map((recorded?.files ?? []).map((f) => [pathKey(f.path), f]));
+  const files: InstalledFile[] = [];
+  const merges: { file: string; array: string; hash: string }[] = [];
+  const change = (path: string, action: Change["action"], pointer?: string) =>
+    out.changes.push({ host, path, ...(pointer === undefined ? {} : { pointer }), action });
+  const clearPending = (path: string) => removeAt(pendingFile(lay, host, path), lay.base);
+
+  for (const a of actions) {
+    switch (a.type) {
+      case "write":
+        writeAt(join(root, a.file.path), a.file.content);
+        files.push(recordOf(a.file));
+        change(a.file.path, a.reason === "stale" ? "replace" : "write");
+        clearPending(a.file.path);
+        break;
+      case "unchanged":
+      case "edited":
+        files.push(byKey.get(pathKey(a.file.path)) ?? recordOf(a.file));
+        clearPending(a.file.path);
+        break;
+      case "pending": {
+        const waiting = pendingFile(lay, host, a.file.path);
+        writeAt(waiting, a.file.content);
+        const question =
+          `${a.file.path} was edited by hand; this release's version is in ` +
+          `${shown(lay, waiting)}. Replace your copy with it? [y/N] `;
+        if (options.ask && (await options.ask(question))) {
+          writeAt(join(root, a.file.path), a.file.content);
+          files.push(recordOf(a.file));
+          change(a.file.path, "replace");
+          clearPending(a.file.path);
+        } else {
+          const before = byKey.get(pathKey(a.file.path));
+          if (before) files.push(before);
+          out.kept.push({
+            host,
+            path: a.file.path,
+            pending: shown(lay, waiting),
+            why: "edited by hand; this release's version waits in pending",
+          });
+        }
+        break;
+      }
+      case "delete":
+        removeAt(join(root, a.recorded.path), stop);
+        change(a.recorded.path, "delete");
+        clearPending(a.recorded.path);
+        break;
+      case "orphan-edited": {
+        const question = `${a.recorded.path} was edited by hand. Delete it anyway? [y/N] `;
+        if (options.uninstalling && options.ask && (await options.ask(question))) {
+          removeAt(join(root, a.recorded.path), stop);
+          change(a.recorded.path, "delete");
+        } else {
+          out.kept.push({
+            host,
+            path: a.recorded.path,
+            why: "edited by hand and no longer framevise's: kept",
+          });
+        }
+        clearPending(a.recorded.path);
+        break;
+      }
+      case "forget":
+        clearPending(a.recorded.path);
+        break;
+      case "merge":
+      case "keep-merge": {
+        const doc = docs.get(a.entry.file) as ConfigDoc;
+        const hash = sha256(canonicalJson(a.entry.value));
+        const added = addElement(doc, a.entry.pointer, a.entry.value);
+        if (added) change(a.entry.file, "merge", a.entry.pointer);
+        // An equal element the user wrote is theirs: framevise neither records nor removes it.
+        if (added || a.type === "keep-merge") {
+          merges.push({ file: a.entry.file, array: a.entry.pointer, hash });
+        }
+        break;
+      }
+      case "unmerge": {
+        const doc = docs.get(a.recorded.file) as ConfigDoc;
+        const array = arrayOf(a.recorded.pointer);
+        removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer));
+        change(a.recorded.file, "unmerge", array);
+        break;
+      }
+    }
+  }
+
+  for (const doc of docs.values()) {
+    if (saveConfig(doc) === "deleted") removeAt(doc.file, stop);
+  }
+  // Indexes are read last, once every element went in or out.
+  const merged: MergedEntry[] = merges.map(({ file, array, hash }) => {
+    const doc = docs.get(file) as ConfigDoc;
+    return { file, pointer: `${array}/${indexOf(doc, array, hash)}`, sha256: hash };
+  });
+  return { files, merged };
+}
+
+export interface Drift {
+  host: Host;
+  path: string;
+  pointer?: string;
+  state: "edited" | "stale" | "missing";
+}
+
+/** How the disk differs from `plan` and the record, for `install --check`; writes nothing. */
+export function drift(
+  lay: Layout,
+  host: Host,
+  recorded: InstalledHost | undefined,
+  plan: FileWrite[],
+): Drift[] {
+  const actions = actionsFor(lay, host, recorded, plan);
+  const docs = loadConfigs(lay, host, actions);
+  const found: Drift[] = [];
+  const add = (path: string, state: Drift["state"], pointer?: string) =>
+    found.push({ host, path, ...(pointer === undefined ? {} : { pointer }), state });
+  for (const a of actions) {
+    switch (a.type) {
+      case "write":
+        add(a.file.path, a.reason === "stale" ? "stale" : "missing");
+        break;
+      case "edited":
+      case "pending":
+        add(a.file.path, "edited");
+        break;
+      case "delete":
+        add(a.recorded.path, "stale");
+        break;
+      case "orphan-edited":
+        add(a.recorded.path, "edited");
+        break;
+      case "forget":
+        add(a.recorded.path, "missing");
+        break;
+      case "merge":
+      case "keep-merge": {
+        const doc = docs.get(a.entry.file) as ConfigDoc;
+        const hash = sha256(canonicalJson(a.entry.value));
+        if (indexOf(doc, a.entry.pointer, hash) < 0) add(a.entry.file, "missing", a.entry.pointer);
+        break;
+      }
+      case "unmerge":
+        add(a.recorded.file, "stale", arrayOf(a.recorded.pointer));
+        break;
+      case "unchanged":
+        break;
+    }
+  }
+  return found;
+}

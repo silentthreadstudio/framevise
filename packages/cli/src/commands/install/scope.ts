@@ -1,0 +1,100 @@
+/**
+ * Where an install lives (D7). Project scope: every host path is relative to the project, and the
+ * record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
+ * (`~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in `~/.fv/`.
+ */
+import { lstatSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import type { FileWrite } from "@framevise/hosts";
+import type { Host, InstallScope } from "@framevise/spec";
+
+export class Refusal extends Error {
+  override name = "Refusal";
+}
+
+export interface Layout {
+  scope: InstallScope;
+  /** The project, or HOME: `.fv/` sits here, and folders left empty are pruned up to it. */
+  base: string;
+  /** `.fv/`: `install.json`, `profile.json` and `pending/`. */
+  fv: string;
+  /** The folder a host's recorded paths are relative to. */
+  root(host: Host): string;
+}
+
+export function layout(
+  scope: InstallScope,
+  project: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+): Layout {
+  if (scope === "project") {
+    return { scope, base: project, fv: join(project, ".fv"), root: () => project };
+  }
+  const xdg = env.XDG_CONFIG_HOME;
+  const config = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
+  const roots: Record<Host, string> = {
+    claude: join(home, ".claude"),
+    opencode: join(config, "opencode"),
+  };
+  return { scope, base: home, fv: join(home, ".fv"), root: (host) => roots[host] };
+}
+
+/** The folder a host's own folder hangs from: pruning empty folders stops there. */
+export function pruneStop(lay: Layout, host: Host): string {
+  return lay.scope === "project" ? lay.base : dirname(lay.root(host));
+}
+
+const PREFIX: Record<Host, string> = { claude: ".claude/", opencode: ".opencode/" };
+
+/**
+ * A host plan is project-scoped. For user scope, each path loses its `.claude/` or `.opencode/`
+ * prefix (`opencode.jsonc` stays at the config folder's top), and an `instructions` entry naming a
+ * planned file becomes that file's absolute path: OpenCode searches a relative entry from the
+ * workspace, never from its config folder.
+ */
+export function toScope(lay: Layout, host: Host, plan: readonly FileWrite[]): FileWrite[] {
+  if (lay.scope === "project") return [...plan];
+  const prefix = PREFIX[host];
+  const strip = (path: string) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const planned = new Set(plan.flatMap((w) => (w.kind === "file" ? [w.path] : [])));
+  return plan.map((w) => {
+    if (w.kind === "file") return { ...w, path: strip(w.path) };
+    const value =
+      typeof w.value === "string" && planned.has(w.value)
+        ? join(lay.root(host), strip(w.value))
+        : w.value;
+    return { ...w, file: strip(w.file), value };
+  });
+}
+
+/** Where a file's new version waits for the owner: `.fv/pending/<path>` (`<host>/<path>` per user). */
+export function pendingFile(lay: Layout, host: Host, path: string): string {
+  return lay.scope === "project"
+    ? join(lay.fv, "pending", path)
+    : join(lay.fv, "pending", host, path);
+}
+
+/** A path as the owner reads it: from the base folder when inside it. */
+export function shown(lay: Layout, file: string): string {
+  const rel = relative(lay.base, file);
+  return rel.startsWith("..") || isAbsolute(rel) ? file : rel.split(sep).join("/");
+}
+
+/**
+ * Refuses a path that passes through a symbolic link below `root`: framevise writes and deletes
+ * plain files only, so a link can never send a write outside the install.
+ */
+export function guard(root: string, path: string): void {
+  let at = root;
+  for (const segment of path.split("/")) {
+    at = join(at, segment);
+    let link: boolean;
+    try {
+      link = lstatSync(at).isSymbolicLink();
+    } catch {
+      return;
+    }
+    if (link) throw new Refusal(`${at} is a symbolic link: framevise writes only plain files`);
+  }
+}

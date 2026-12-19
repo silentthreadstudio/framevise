@@ -1,0 +1,134 @@
+/**
+ * What the installer reads from the machine: the host's version (D28 refuses OpenCode below its
+ * floor), the shipped `release.json` when there is one, and the CLI name to write (D15).
+ */
+import { execFileSync } from "node:child_process";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { type Host, OPENCODE_FLOOR, type ReleaseManifest, validateRelease } from "@framevise/spec";
+import { linkAlias } from "../../main.ts";
+import { Refusal } from "./scope.ts";
+
+/** The first executable `name` on `path`, or undefined. */
+export function which(name: string, path: string): string | undefined {
+  for (const dir of path.split(delimiter)) {
+    if (dir === "") continue;
+    const file = join(resolve(dir), name);
+    try {
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
+    } catch {}
+  }
+  return undefined;
+}
+
+const NAMES: Record<Host, string> = { claude: "Claude Code", opencode: "OpenCode" };
+
+/** The host's MAJOR.MINOR.PATCH from `<host> --version`; OpenCode is also looked for in ~/.opencode/bin. */
+export function hostVersion(host: Host, env: NodeJS.ProcessEnv, home: string): string {
+  const fallback = join(home, ".opencode", "bin", "opencode");
+  const bin =
+    which(host, env.PATH ?? "") ??
+    (host === "opencode" && existsSync(fallback) ? fallback : undefined);
+  if (bin === undefined) {
+    throw new Refusal(`${NAMES[host]} is not installed: no ${host} on the PATH`);
+  }
+  let out: string;
+  try {
+    out = execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      env,
+      timeout: 15_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (e) {
+    throw new Refusal(`${bin} --version failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(out);
+  if (!m) throw new Refusal(`${bin} --version printed no version: ${JSON.stringify(out.trim())}`);
+  return [m[1], m[2], m[3]].map(Number).join(".");
+}
+
+const parts = (version: string) => version.split(".").map(Number);
+
+function below(version: string, floor: string): boolean {
+  const [a, b] = [parts(version), parts(floor)];
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  }
+  return false;
+}
+
+/** Refuses OpenCode older than the release's floor, or 2.6.4 without a release (D28). */
+export function checkFloor(
+  host: Host,
+  version: string,
+  release: ReleaseManifest | undefined,
+): void {
+  if (host !== "opencode") return;
+  const floor = release?.floors.opencode ?? OPENCODE_FLOOR;
+  if (below(version, floor)) {
+    throw new Refusal(
+      `OpenCode ${version} is older than ${floor}, the oldest framevise installs into: upgrade OpenCode, then run this again`,
+    );
+  }
+}
+
+/** `release.json` at the source root, checked with `validateRelease`; undefined when none ships. */
+export function readRelease(source: string): ReleaseManifest | undefined {
+  const file = join(source, "release.json");
+  if (!existsSync(file)) return undefined;
+  let json: unknown;
+  try {
+    json = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Refusal(`${file} is not valid JSON`);
+  }
+  const issues = validateRelease(json);
+  if (issues.length > 0) {
+    throw new Refusal(`${file}: ${issues.map((i) => `${i.path} ${i.message}`).join("; ")}`);
+  }
+  return json as ReleaseManifest;
+}
+
+export interface Cli {
+  name: "fv" | "framevise";
+  /** Set when update took out our `fv` link because another `fv` is on the PATH. */
+  removed?: string;
+}
+
+const isOurLink = (file: string) => {
+  try {
+    return lstatSync(file).isSymbolicLink() && readlinkSync(file) === "framevise";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Links `fv` beside the `framevise` found on the PATH (none found: no link, `framevise`). When
+ * `unshadow` is set and the answer is `framevise` while our old link is still there, another `fv`
+ * appeared on the PATH: the link is taken out so it no longer hides that `fv`.
+ */
+export function cliName(env: NodeJS.ProcessEnv, unshadow: boolean): Cli {
+  const path = env.PATH ?? "";
+  const binary = which("framevise", path);
+  if (binary === undefined) return { name: "framevise" };
+  const binDir = dirname(binary);
+  const name = linkAlias(binDir, path);
+  const link = join(binDir, "fv");
+  if (name === "framevise" && unshadow && isOurLink(link)) {
+    unlinkSync(link);
+    return { name, removed: link };
+  }
+  return { name };
+}
