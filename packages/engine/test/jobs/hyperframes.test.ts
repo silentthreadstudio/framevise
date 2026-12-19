@@ -60,7 +60,7 @@ function setup(
       kind: HYPERFRAMES_KIND,
       input: {
         project,
-        version: "0.10.49",
+        runners: { hyperframes: "0.10.49" },
         fps: 30,
         from: 0,
         to: 6,
@@ -157,7 +157,7 @@ describe("hyperframes runner", () => {
     };
     const s = setup({}, refuse);
     try {
-      await s.render({ version: "0.10.50" }).done;
+      await s.render({ runners: { hyperframes: "0.10.50" } }).done;
       assert.deepEqual(argvs[0]?.slice(0, 3), ["bunx", "hyperframes@0.10.50", "render"]);
       assert.equal(DEFAULT_HYPERFRAMES_VERSION, "0.10.52");
     } finally {
@@ -185,16 +185,20 @@ describe("hyperframes runner", () => {
       const folder = join(s.dir, "16x9.noindex");
       await s.render({ chunkFrames: 4 }).done;
       writeFileSync(join(folder, frameFile(99)), "");
-      await s.render({ chunkFrames: 4, version: "0.10.50" }).done;
+      await s.render({ chunkFrames: 4, runners: { hyperframes: "0.10.50" } }).done;
       assert.equal(s.rec.runs.length, 4);
       assert.deepEqual(pngs(folder), frameNames(0, 6));
-      await s.render({ chunkFrames: 4, version: "0.10.50", composition: "index.html" }).done;
+      await s.render({
+        chunkFrames: 4,
+        runners: { hyperframes: "0.10.50" },
+        composition: "index.html",
+      }).done;
       assert.equal(s.rec.runs.length, 6);
       const other = join(s.dir, "other");
       cpSync(join(s.dir, "tiny"), other, { recursive: true });
       await s.render({
         chunkFrames: 4,
-        version: "0.10.50",
+        runners: { hyperframes: "0.10.50" },
         composition: "index.html",
         project: other,
       }).done;
@@ -218,8 +222,11 @@ describe("hyperframes runner", () => {
   test("refuses input with no pinned version or a chunk over 120 frames", async () => {
     const s = setup(fakeCli);
     try {
-      assert.throws(() => s.render({ version: undefined }), /version/);
-      assert.throws(() => s.render({ version: "latest" }), /version/);
+      assert.throws(() => s.render({ runners: undefined }), /runners\.hyperframes/);
+      assert.throws(() => s.render({ runners: { hyperframes: "latest" } }), /runners\.hyperframes/);
+      // A version beside the film's pins is not read: the pin is the film's own field.
+      const loose = { runners: undefined, version: "0.10.50" };
+      assert.throws(() => s.render(loose), /runners\.hyperframes/);
       assert.deepEqual(s.journal.jobs(FILM), []);
       const { job } = await s.render({ chunkFrames: 121 }).done;
       assert.equal(job.status, "failed");
@@ -277,7 +284,8 @@ describe("hyperframes runner with the real CLI", () => {
   }, async () => {
     const s = setup({});
     try {
-      const result = await s.render({ version: REAL_VERSION, chunkFrames: 4 }).done;
+      const result = await s.render({ runners: { hyperframes: REAL_VERSION }, chunkFrames: 4 })
+        .done;
       assert.equal(result.job.status, "done", result.job.reason);
       assert.equal(s.rec.runs.length, 2);
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));

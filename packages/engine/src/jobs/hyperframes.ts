@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Version } from "@framevise/spec";
+import { Runners } from "@framevise/spec";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
@@ -28,8 +28,8 @@ export interface HyperframesInput {
   project: string;
   /** A composition file inside it; the project's `index.html` when absent. */
   composition?: string;
-  /** The HyperFrames version the film pins, `MAJOR.MINOR.PATCH`. */
-  version: string;
+  /** The film's pins (`film.runners`); renders at `hyperframes`, `MAJOR.MINOR.PATCH`. */
+  runners: Runners;
   fps: number;
   /** Film frames `[from, to)` to render. */
   from: number;
@@ -66,6 +66,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     },
     async run(raw, ctx) {
       const input = parseInput(raw);
+      const version = input.runners.hyperframes;
       const folder = frameFolder(resolve(input.frames));
       claim(folder, input);
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
@@ -74,7 +75,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           const out = join(folder, `.chunk-${chunk.start}`);
           rmSync(out, { recursive: true, force: true });
           const stdout: string[] = [];
-          const exit = await ctx.exec([...cli(input.version), ...renderArgs(input, chunk, out)], {
+          const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
             env: { ...process.env, ...NO_TELEMETRY },
             onLine: (line) => stdout.push(line),
           });
@@ -122,7 +123,7 @@ export const RENDER_STAMP = ".render.json";
 function claim(folder: string, input: HyperframesInput): void {
   const stamp = JSON.stringify({
     project: resolve(input.project),
-    version: input.version,
+    version: input.runners.hyperframes,
     composition: input.composition ?? null,
     fps: input.fps,
   });
@@ -188,7 +189,8 @@ function parseInput(input: unknown): HyperframesInput {
   const bad = [
     !path("project") && "project",
     i.composition !== undefined && !path("composition") && "composition",
-    !Version.safeParse(i.version).success && "version (MAJOR.MINOR.PATCH, pinned by the film)",
+    !Runners.safeParse(i.runners).success &&
+      "runners.hyperframes (MAJOR.MINOR.PATCH, the film's pin)",
     !(typeof i.fps === "number" && i.fps > 0) && "fps",
     !whole("from") && "from",
     !(whole("to") && (i.to as number) > (i.from as number)) && "to (after from)",
