@@ -31,7 +31,14 @@ import { type EnginePaths, enginePaths } from "./paths.ts";
 
 export { EngineUnavailableError } from "./http.ts";
 export { DEFAULT_HOME, type EnginePaths, engineHome, enginePaths } from "./paths.ts";
-export { type Registry, type RegistryEntry, writeRegistry } from "./registry.ts";
+export {
+  type Registry,
+  type RegistryEntry,
+  registeredWithId,
+  registerFilm,
+  unregisterFilm,
+  writeRegistry,
+} from "./registry.ts";
 
 /** The engine refused or failed a request; `body` is its `ApiError`, `status` the HTTP status. */
 export class EngineError extends Error {

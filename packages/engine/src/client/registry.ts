@@ -5,7 +5,7 @@
  * into the film folder once the engine's film loader exists.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { ProcessDefinition } from "@framevise/spec";
 import { engineHome, enginePaths } from "./paths.ts";
 
@@ -42,24 +42,53 @@ export function writeRegistry(
   renameSync(tmp, file);
 }
 
+/** The registry's entries as stored; none when the file is absent. */
+function readEntries(file: string): { dir: string; definition: unknown }[] {
+  if (!existsSync(file)) return [];
+  const raw = JSON.parse(readFileSync(file, "utf8")) as { films?: unknown } | null;
+  if (!Array.isArray(raw?.films)) throw new Error(`the film registry ${file} has no films list`);
+  return raw.films as { dir: string; definition: unknown }[];
+}
+
+/** The `id` in a folder's `film.json`, or undefined when it has none to read. */
+function filmId(dir: string): unknown {
+  try {
+    return (JSON.parse(readFileSync(join(dir, "film.json"), "utf8")) as { id?: unknown } | null)
+      ?.id;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Adds one film to the registry, keeping every entry already there; refuses a folder that is
- * registered already. Written whole and renamed into place, like `writeRegistry`.
+ * The registered folder whose `film.json` id is `id`, if any. The engine serves one film per id
+ * (a second one is refused when it loads), so a writer checks this before adding a film.
+ */
+export function registeredWithId(id: string, home: string = engineHome()): string | undefined {
+  return readEntries(enginePaths(home).registry).find((f) => filmId(f.dir) === id)?.dir;
+}
+
+/**
+ * Adds one film to the registry, keeping every entry already there. Refuses a folder registered
+ * already, and a film whose `film.json` id another registered folder holds. Written whole and
+ * renamed into place, like `writeRegistry`.
  */
 export function registerFilm(
   entry: { dir: string; definition: unknown },
   home: string = engineHome(),
 ): void {
-  const { registry: file } = enginePaths(home);
-  let films: { dir: string; definition: unknown }[] = [];
-  if (existsSync(file)) {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { films?: unknown } | null;
-    if (!Array.isArray(raw?.films)) throw new Error(`the film registry ${file} has no films list`);
-    films = raw.films as { dir: string; definition: unknown }[];
-  }
+  const films = readEntries(enginePaths(home).registry);
   const dir = resolve(entry.dir);
-  if (films.some((f) => resolve(f.dir) === dir)) {
-    throw new Error(`${dir} is registered already`);
-  }
+  if (films.some((f) => resolve(f.dir) === dir)) throw new Error(`${dir} is registered already`);
+  const id = filmId(dir);
+  const other = typeof id === "string" ? films.find((f) => filmId(f.dir) === id) : undefined;
+  if (other) throw new Error(`film id ${String(id)} is registered already, at ${other.dir}`);
   writeRegistry([...films, { dir, definition: entry.definition }], home);
+}
+
+/** Removes `dir` from the registry; a folder not in it leaves the registry as it is. */
+export function unregisterFilm(dir: string, home: string = engineHome()): void {
+  const films = readEntries(enginePaths(home).registry);
+  const kept = films.filter((f) => resolve(f.dir) !== resolve(dir));
+  if (kept.length !== films.length) writeRegistry(kept, home);
 }
