@@ -7,10 +7,12 @@ import {
   frames,
   joins,
   loudness,
+  peakOffset,
   probe,
   ssim,
   stills,
 } from "../../src/media/measure.ts";
+import { wav } from "../../src/media/synth.ts";
 import { colourCuts, scratch, tone, video, withStill } from "./fixtures.ts";
 
 const tmp = scratch();
@@ -120,5 +122,25 @@ describe("ssim", () => {
       scores.every((s) => s.ssim < 0.99),
       JSON.stringify(scores),
     );
+  });
+});
+
+describe("peakOffset", () => {
+  const click = (path: string) => {
+    const s = new Float64Array(48000);
+    s[12000] = 0.9; // 0.25 s
+    s[24000] = 0.5;
+    writeFileSync(path, wav(s));
+    return path;
+  };
+
+  test("finds the loudest sample, in seconds from the start", async () => {
+    assert.ok(Math.abs((await peakOffset(click(at("k.wav")))) - 0.25) < 1e-3);
+  });
+
+  test("counts from `start` and stops after `dur`", async () => {
+    const file = click(at("k2.wav"));
+    assert.ok(Math.abs((await peakOffset(file, { start: 0.1 })) - 0.15) < 1e-3);
+    assert.ok(Math.abs((await peakOffset(file, { start: 0.3, dur: 0.5 })) - 0.2) < 1e-3);
   });
 });
