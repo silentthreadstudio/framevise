@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { Beat, BeatFilm, CueTime } from "@framevise/spec";
+import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
+import { buildCues, type Word } from "../../src/cues/index.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
+
+/** One 3 s beat playing the take from 0.5 s: "the hook" at 0.2-0.6 s of the take, "lands" at 1.0. */
+const FILM: BeatFilm = film([beatRef("b1", 3, { slice: [0, 2], at: 0.5 })]);
+const WORDS: Word[] = [
+  { id: "w1", text: "the", start: 0.2, end: 0.35 },
+  { id: "w2", text: "hook", start: 0.4, end: 0.6 },
+  { id: "w3", text: "lands", start: 1.0, end: 1.4 },
+];
+
+function sync(triggers: Record<string, CueTime>) {
+  const beats: Record<string, Beat> = { b1: beat("b1", { triggers }) };
+  const { table, issues } = buildCues({ film: FILM, beats, words: WORDS });
+  assert.deepEqual(issues, []);
+  return checkSync({ film: FILM, table, words: WORDS });
+}
+
+describe("checkSync", () => {
+  test("passes triggers on their words, by a word run's start or a name's end", () => {
+    const r = sync({
+      "the hook": { t: 0.7 }, // "the" starts at 0.5 + 0.2
+      lands: { mark: "voice:w3.start" },
+      "lands ends": { t: 1.9 },
+      "voice ends": { t: 2.5 }, // the slice's end: 0.5 + 2
+    });
+    assert.equal(r.kind, "sync");
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.equal(r.findings.length, 4);
+    assert.match(r.findings[0]?.message ?? "", /16x9 0, 9x16 0, 1x1 0 frames/);
+  });
+
+  test("one frame off passes; two frames off fails in every format", () => {
+    const r = sync({ hook: { t: 0.9 + 1 / 30 }, lands: { t: 1.5 + 2 / 30 } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.ok]),
+      [
+        ['b1 "hook"', true],
+        ['b1 "lands"', false],
+      ],
+    );
+    assert.match(r.findings[1]?.message ?? "", /16x9 \+2, 9x16 \+2, 1x1 \+2 frames from its word/);
+    assert.equal(r.ok, false);
+  });
+
+  test("a trigger no word spells fails", () => {
+    const r = sync({ coat: { t: 1 } });
+    assert.deepEqual(r.findings, [
+      { ok: false, subject: 'b1 "coat"', message: "no word in the beat spells this trigger" },
+    ]);
+  });
+
+  test("takes the matching word nearest the trigger", () => {
+    const words: Word[] = [...WORDS, { id: "w4", text: "hook", start: 1.8, end: 1.95 }];
+    const beats = { b1: beat("b1", { triggers: { hook: { t: 2.3 } } }) };
+    const { table } = buildCues({ film: FILM, beats, words });
+    assert.ok(checkSync({ film: FILM, table, words }).ok);
+  });
+});
+
+describe("checkCueRange", () => {
+  function range(cues: Beat["cues"]) {
+    const beats = { b1: beat("b1", { cues }) };
+    const { table, issues } = buildCues({ film: FILM, beats, words: WORDS });
+    assert.deepEqual(issues, []);
+    return checkCueRange({ film: FILM, table });
+  }
+
+  test("passes cues inside the film, its very end included", () => {
+    const r = range({ open: { t: 0 }, close: { t: 3 } });
+    assert.deepEqual(r, {
+      kind: "cue-range",
+      ok: true,
+      findings: [{ ok: true, subject: "every cue", message: "2 cues inside the film's 0-3 s" }],
+    });
+  });
+
+  test("flags a cue before 0 s and one after the film's end", () => {
+    const r = range({
+      early: { mark: "voice:w1.start", offset: -1 },
+      late: [{ t: 1 }, { t: 3.2 }],
+    });
+    assert.equal(r.ok, false);
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.message]),
+      [
+        ['b1 cue "early"', "resolves to -0.3 s, outside the film's 0-3 s"],
+        ['b1 cue "late"[1]', "resolves to 3.2 s, outside the film's 0-3 s"],
+      ],
+    );
+  });
+});
