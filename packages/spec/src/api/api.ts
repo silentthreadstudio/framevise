@@ -57,11 +57,15 @@ export type GateId = z.infer<typeof GateId>;
 export const Verdict = z.enum(["approve", "changes"]);
 export type Verdict = z.infer<typeof Verdict>;
 
-/** The owner's decision on a gate. */
+/**
+ * The owner's decision on a gate. `source: "imported"` marks one recorded from work made before
+ * framevise (`framevise import`), not decided in the room; its note names where it was recorded.
+ */
 export const Decision = z.strictObject({
   verdict: Verdict,
   note: z.string().optional(),
   at: z.iso.datetime({ offset: true }),
+  source: z.literal("imported").optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 
@@ -140,6 +144,32 @@ export const GateDecideResponse = z.strictObject({
   decision: Decision,
 });
 export type GateDecideResponse = z.infer<typeof GateDecideResponse>;
+
+/**
+ * `framevise import <path>`: the engine reads the folder at `from` (read-only) and writes a new
+ * film folder at `to`, which must not exist yet or be empty. Both absolute.
+ */
+export const ImportRequest = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
+export type ImportRequest = z.infer<typeof ImportRequest>;
+
+/** Something the import carried over that needs a person's eye, at a file and line of the new film. */
+export const ImportWarning = z.strictObject({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  file: z.string().min(1).optional(),
+  line: z.int().positive().optional(),
+});
+export type ImportWarning = z.infer<typeof ImportWarning>;
+
+/** The registered film: its slug and folder, its gates as journaled, its manifest rows, the warnings. */
+export const ImportResponse = z.strictObject({
+  film: Slug,
+  dir: z.string().min(1),
+  gates: z.array(Gate),
+  assets: z.int().nonnegative(),
+  warnings: z.array(ImportWarning),
+});
+export type ImportResponse = z.infer<typeof ImportResponse>;
 
 export const StatusRequest = FilmScoped;
 export type StatusRequest = z.infer<typeof StatusRequest>;

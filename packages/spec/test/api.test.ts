@@ -4,6 +4,8 @@ import {
   ApiError,
   Gate,
   GateWaitResponse,
+  ImportRequest,
+  ImportResponse,
   MATERIAL_FIRST_STAGES,
   ProcessDefinition,
   SubmitResponse,
@@ -45,6 +47,36 @@ describe("engine API v0", () => {
   test("a gate run past in lab mode is skipped with reason lab, never decided", () => {
     assert.ok(ok(Gate, { gate_id: "g1", stage: "concept", status: "skipped", reason: "lab" }));
     assert.equal(ok(Gate, { gate_id: "g1", stage: "concept", status: "skipped" }), false);
+  });
+
+  test("an imported decision is marked source imported, and no other source parses", () => {
+    const at = "2026-12-18T21:27:28.000Z";
+    const gate = (decision: unknown) => ({
+      gate_id: "hashmap.concept",
+      stage: "concept",
+      status: "decided",
+      decision,
+    });
+    assert.ok(ok(Gate, gate({ verdict: "approve", at, source: "imported", note: "lab 62" })));
+    assert.ok(ok(Gate, gate({ verdict: "approve", at })));
+    assert.equal(ok(Gate, gate({ verdict: "approve", at, source: "room" })), false);
+  });
+
+  test("an import names both folders and answers the film, gates, assets and warnings", () => {
+    assert.ok(ok(ImportRequest, { from: "/lab/hashmap", to: "/films/hashmap" }));
+    assert.equal(ok(ImportRequest, { from: "/lab/hashmap" }), false);
+    const answer = {
+      film: "hashmap",
+      dir: "/films/hashmap",
+      gates: [{ gate_id: "hashmap.research", stage: "research", status: "skipped", reason: "lab" }],
+      assets: 10,
+      warnings: [
+        { code: "text-selector", message: "selects by visible text", file: "a.js", line: 3 },
+      ],
+    };
+    assert.ok(ok(ImportResponse, answer));
+    const zeroLine = { ...answer, warnings: [{ code: "x", message: "y", line: 0 }] };
+    assert.equal(ok(ImportResponse, zeroLine), false);
   });
 
   test("submit returns ok with the next gate, or at least one miss", () => {
