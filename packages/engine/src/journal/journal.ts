@@ -1,0 +1,123 @@
+/**
+ * The journal: the engine's process state in one SQLite file per user (D3, ADR 001). Every append
+ * goes to one log, scoped by film, so the log is the event history and each record's latest row is
+ * its current state. One process holds the file: WAL in exclusive locking mode refuses a second
+ * writer at open, and the OS drops the lock if the engine dies.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Decision, Gate, GateId, Job, Note, Stage } from "@framevise/spec";
+import { openRuntimeDb } from "./db/index.ts";
+import type { Db, OpenDb, Statement } from "./db/port.ts";
+import { migrate } from "./migrations.ts";
+
+/** A decision as the journal keeps it: the gate it decides, in the order decisions were made. */
+export interface DecisionEntry {
+  gate_id: GateId;
+  decision: Decision;
+}
+
+export interface Journal {
+  readonly path: string;
+  /** Each append returns the record's `seq` in the log, the order of every change in the journal. */
+  appendStage(film: string, stage: Stage): number;
+  appendGate(film: string, gate: Gate): number;
+  appendDecision(film: string, gateId: GateId, decision: Decision): number;
+  appendNote(film: string, note: Note): number;
+  appendJob(film: string, job: Job): number;
+  /** Each record's latest state, in the order the records first appeared. */
+  stages(film: string): Stage[];
+  gates(film: string): Gate[];
+  notes(film: string): Note[];
+  jobs(film: string): Job[];
+  /** Every decision, oldest first: a decision is history, never replaced. */
+  decisions(film: string): DecisionEntry[];
+  /** Runs `fn` as one transaction: every append in it lands, or none does. */
+  transaction<T>(fn: () => T): T;
+  close(): void;
+}
+
+/** Another process (or connection) already holds this journal. */
+export class JournalBusyError extends Error {
+  override name = "JournalBusyError";
+}
+
+type Kind = "stage" | "gate" | "decision" | "note" | "job";
+
+/** Opens the journal at `path`, creating it and running its migrations; refuses a second writer. */
+export function openJournal(path: string, openDb: OpenDb = openRuntimeDb): Journal {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = openDb(path);
+  try {
+    take(db, path);
+    inTransaction(db, () => migrate(db));
+  } catch (e) {
+    db.close();
+    throw isBusy(e) ? new JournalBusyError(`journal ${path} is open in another writer`) : e;
+  }
+  return journalOn(db, path);
+}
+
+/** WAL in exclusive locking mode: the first write takes the file's lock and keeps it until close. */
+function take(db: Db, path: string): void {
+  db.exec("PRAGMA busy_timeout = 0");
+  db.exec("PRAGMA locking_mode = EXCLUSIVE");
+  const mode = db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode;
+  if (mode !== "wal") throw new Error(`journal ${path} could not switch to WAL (got ${mode})`);
+}
+
+function inTransaction<T>(db: Db, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  let result: T;
+  try {
+    result = fn();
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  db.exec("COMMIT");
+  return result;
+}
+
+function isBusy(e: unknown): boolean {
+  if (typeof e !== "object" || e === null) return false;
+  const { code, errcode, errno } = e as { code?: unknown; errcode?: unknown; errno?: unknown };
+  const primary = Number(errcode ?? errno) & 0xff;
+  return code === "SQLITE_BUSY" || primary === 5;
+}
+
+function journalOn(db: Db, path: string): Journal {
+  const insert = db.prepare("INSERT INTO log (film, kind, key, body) VALUES (?, ?, ?, ?)");
+  const latest = db.prepare(
+    `SELECT log.body FROM log
+     JOIN (SELECT min(seq) AS first, max(seq) AS last FROM log
+           WHERE film = ? AND kind = ? GROUP BY key) AS rec ON log.seq = rec.last
+     ORDER BY rec.first`,
+  );
+  const history = db.prepare("SELECT key, body FROM log WHERE film = ? AND kind = ? ORDER BY seq");
+
+  const append = (film: string, kind: Kind, key: string, body: unknown) =>
+    insert.run(film, kind, key, JSON.stringify(body));
+  const current = <T>(stmt: Statement, film: string, kind: Kind): T[] =>
+    stmt.all(film, kind).map((row) => JSON.parse(String(row.body)) as T);
+
+  return {
+    path,
+    appendStage: (film, stage) => append(film, "stage", stage.id, stage),
+    appendGate: (film, gate) => append(film, "gate", gate.gate_id, gate),
+    appendDecision: (film, gateId, decision) => append(film, "decision", gateId, decision),
+    appendNote: (film, note) => append(film, "note", note.id, note),
+    appendJob: (film, job) => append(film, "job", job.id, job),
+    stages: (film) => current<Stage>(latest, film, "stage"),
+    gates: (film) => current<Gate>(latest, film, "gate"),
+    notes: (film) => current<Note>(latest, film, "note"),
+    jobs: (film) => current<Job>(latest, film, "job"),
+    decisions: (film) =>
+      history.all(film, "decision").map((row) => ({
+        gate_id: String(row.key),
+        decision: JSON.parse(String(row.body)) as Decision,
+      })),
+    transaction: (fn) => inTransaction(db, fn),
+    close: () => db.close(),
+  };
+}
