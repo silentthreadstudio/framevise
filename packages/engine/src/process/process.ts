@@ -30,7 +30,7 @@ import {
   type SubmitResponse,
   type Verdict,
 } from "@framevise/spec";
-import { gateId, openGates } from "../gates/index.ts";
+import { gateId, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
@@ -359,7 +359,7 @@ function outOfOrder(v: View): ApiError {
     case "pending":
       return say("pending", `run framevise gate wait ${v.gate?.id}`);
     case "skipped":
-      return say("skipped", "promote the film to film mode: its skipped gates open in order");
+      return say("skipped", SKIPPED_HINT);
     default:
       return say("approve", `gate ${gate} is approved; run framevise next`);
   }

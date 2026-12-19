@@ -22,6 +22,9 @@ import { assertNoteId, project } from "./projection.ts";
  */
 export const GATE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/** What a refusal on a gate skipped in lab mode tells the caller to do next. */
+export const SKIPPED_HINT = "promote the film to film mode: its skipped gates open in order";
+
 /** The longest a `wait` holds, well inside the hosts' 2-minute shell timeout (plan § 4.2). */
 export const MAX_WAIT_MS = 45_000;
 
@@ -102,7 +105,7 @@ export function openGates(
         error: "out_of_order",
         message: `gate ${id} was skipped in lab mode`,
         expected: { gate: slugOf(id), status: "skipped" },
-        hint: "promote the film to film mode: its skipped gates open in order",
+        hint: SKIPPED_HINT,
       });
     }
     if (gate.status !== "decided") return undefined;
@@ -135,6 +138,7 @@ export function openGates(
           error: "out_of_order",
           message: `gate ${id} is ${gate.status}, not pending`,
           expected: { gate: slugOf(id), status: gate.status },
+          ...(gate.status === "skipped" ? { hint: SKIPPED_HINT } : {}),
         });
       }
       const decision = parseRecord(

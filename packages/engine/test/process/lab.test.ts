@@ -53,6 +53,7 @@ describe("process in lab mode", () => {
       ]);
       assertRefused(rig, () => p.decide(RESEARCH, "approve"), {
         expected: { gate: "research", status: "skipped" },
+        hint: "promote the film to film mode: its skipped gates open in order",
       });
     }));
 
