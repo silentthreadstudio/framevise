@@ -10,8 +10,10 @@
  * journaling fails, the folder and the registry entry are removed again. Later stages, and the film gate, stay unopened for the run
  * that rebuilds the film.
  *
- * The import copies with streams, so the engine answers other requests meanwhile; a second import
- * of the same film id, or into the same folder, is refused (`out_of_order`) while one runs.
+ * The import copies with streams, so the engine answers other requests meanwhile. While one runs,
+ * a second import of the same film id, or into a folder that is its folder, holds it or lies
+ * inside it, is refused (`out_of_order`): a failed import's undo removes its whole folder, so the
+ * two may not nest.
  */
 import {
   Decision,
@@ -22,7 +24,13 @@ import {
   Stage,
 } from "@framevise/spec";
 import { registeredWithId, registerFilm, unregisterFilm } from "../client/registry.ts";
-import { discardImport, type HashmapImport, hashmapFolders, importHashmap } from "../film/index.ts";
+import {
+  discardImport,
+  type HashmapImport,
+  hashmapFolders,
+  importHashmap,
+  inside,
+} from "../film/index.ts";
 import { gateId, project } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
@@ -36,19 +44,27 @@ export interface ImportOptions {
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
-/** The film ids (per engine home) and the real target folders of the imports running now. */
-const running = new Set<string>();
+/** The film ids (keyed with their engine home) and the real target folders of running imports. */
+const running = { films: new Set<string>(), folders: new Set<string>() };
+
+/** Whether two real folders are one folder, or either holds the other. */
+const nest = (a: string, b: string) => a === b || inside(a, b) || inside(b, a);
 
 export async function importFilm(
   { from, to }: ImportRequest,
   { journal, home, log }: ImportOptions,
 ): Promise<ImportResponse> {
   const { slug, target } = hashmapFolders(from, to);
-  const slot = [`film ${slug} in ${home}`, `folder ${target}`];
-  if (slot.some((key) => running.has(key))) {
+  const film = `${slug} in ${home}`;
+  const overlap = [...running.folders].find((folder) => nest(folder, target));
+  if (running.films.has(film) || overlap !== undefined) {
     throw new RefusalError({
       error: "out_of_order",
-      message: `an import of film ${slug}, or into ${target}, is running already`,
+      message:
+        overlap === undefined
+          ? `an import of film ${slug} is running already`
+          : `an import into ${overlap} is running already, and ${target} is that folder, ` +
+            "holds it or lies inside it",
     });
   }
   if (journal.gates(slug).length > 0 || journal.submissions(slug).length > 0) {
@@ -64,11 +80,13 @@ export async function importFilm(
   }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
 
-  for (const key of slot) running.add(key);
+  running.films.add(film);
+  running.folders.add(target);
   try {
     return await writeImport({ from, to }, slug, { journal, home, log });
   } finally {
-    for (const key of slot) running.delete(key);
+    running.films.delete(film);
+    running.folders.delete(target);
   }
 }
 

@@ -1,4 +1,6 @@
 /** engine/film: reading a film folder safely, and importing the hash map lab into a new one. */
+
+export { inside } from "./confine.ts";
 export {
   discardImport,
   type HashmapImport,
