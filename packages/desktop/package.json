@@ -14,7 +14,8 @@
     "build": "bun build src/main/index.ts --target=node --format=cjs --external=electron --outfile=dist/main/index.cjs && bun build src/preload/index.ts --target=node --format=cjs --external=electron --outfile=dist/preload/index.cjs",
     "start": "bun run build && electron .",
     "check:native": "bun test/native/checks.ts",
-    "package": "bun run build && electron-builder"
+    "package": "bun run build && electron-builder",
+    "measure": "bun scripts/measure/index.ts"
   },
   "dependencies": {
     "@framevise/spec": "workspace:*",
