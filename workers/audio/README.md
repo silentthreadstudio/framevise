@@ -75,6 +75,7 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
     "targetLufs": -16.0,
     "lufs": -16.0,
     "dbtp": -2.3,
+    "flags": [],
     "samples": 4224000,
     "sampleRate": 48000,
     "mix": "/abs/mix/16x9/mix.wav",
@@ -87,6 +88,11 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
   "credits": 0
 }
 ```
+
+`lufs` and `dbtp` are measured on the 24-bit samples written to `mix.wav`. `flags` names what the mix could
+not deliver: `target-lufs-missed` (more than 0.1 LU from the target, e.g. a target too loud for the
+ceiling) and `clipped` (samples beyond full scale were clipped on writing). A `mix.wav` more than 0.05 dB over
+`maxDbtp` fails the job.
 
 The mix and the three stems are 24-bit stereo WAV, written every run. The stems carry the master gain but
 not the master limiter, so they sum to the mix wherever the limiter is idle.

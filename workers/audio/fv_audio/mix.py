@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 
-from .audio_io import SR, AudioError, ffmpeg_filter, load, write_wav
+from .audio_io import PCM24_FULL, SR, AudioError, ffmpeg_filter, load, pcm24, write_wav
 from .loudness import limit, lufs, momentary, true_peak
 
 # The proven chain's settings (projects/hashmap/film/build.py).
@@ -36,6 +36,8 @@ HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
 MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak meter oversamples it 4x
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
+TARGET_TOLERANCE = 0.1  # LU: a delivered loudness further than this from the target is flagged
+CEILING_TOLERANCE = 0.05  # dB: a delivered true peak further than this over the ceiling fails the job
 
 
 @dataclass(frozen=True)
@@ -408,7 +410,10 @@ def progress(p: float, message: str) -> None:
 
 
 def run(job: MixJob) -> dict:
-    """Mixes the job, writes mix.wav and the three stems into out_dir, and returns the result output."""
+    """Mixes the job, writes mix.wav and the three stems into out_dir, and returns the result output.
+
+    Loudness and true peak are measured on the samples written to mix.wav. A missed loudness target and
+    clipping are flagged in `flags`; a file over the true-peak ceiling fails the job (JobError)."""
     n = int(job.duration * SR)
     progress(0.0, "voice bus")
     vbus = build_voice(job, n)
@@ -424,11 +429,21 @@ def run(job: MixJob) -> dict:
     for k, x in files.items():
         write_wav(paths[k], x)
     progress(1.0, "written")
+    delivered = pcm24(mix) / PCM24_FULL
+    loud, peak = lufs(delivered), true_peak(delivered)
+    if peak > job.max_dbtp + CEILING_TOLERANCE:
+        raise JobError(f"mix.wav peaks at {peak:.2f} dBTP, over the {job.max_dbtp:g} dBTP ceiling")
+    flags = []
+    if abs(loud - job.target_lufs) > TARGET_TOLERANCE:
+        flags.append("target-lufs-missed")
+    if np.abs(mix).max() > 1.0:
+        flags.append("clipped")
     return {
         "deliverable": job.deliverable,
         "targetLufs": job.target_lufs,
-        "lufs": round(lufs(mix), 2),
-        "dbtp": round(true_peak(mix), 2),
+        "lufs": round(loud, 2),
+        "dbtp": round(peak, 2),
+        "flags": flags,
         "samples": n,
         "sampleRate": SR,
         "mix": str(paths["mix"]),

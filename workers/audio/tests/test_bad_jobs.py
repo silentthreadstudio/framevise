@@ -7,6 +7,8 @@ import pytest
 from conftest import write_job
 
 import fv_audio.mix
+from fv_audio.audio_io import load
+from fv_audio.loudness import lufs, true_peak
 from fv_audio.mix import main
 
 
@@ -55,3 +57,37 @@ def test_an_unexpected_failure_is_still_an_error_result(tmp_path, job, monkeypat
     code, result = mix(tmp_path, job)
     assert code == 1
     assert result == {"id": "job-1", "ok": False, "error": "RuntimeError: the disk went away", "credits": 0}
+
+
+def test_an_unreachable_target_is_flagged_and_reports_the_file(tmp_path, job):
+    job["input"]["targetLufs"] = {"film": -3}
+    code, result = mix(tmp_path, job)
+    out = result["output"]
+    assert code == 0 and result["ok"] is True
+    assert "target-lufs-missed" in out["flags"]
+    assert out["lufs"] < -4.0
+    assert abs(out["lufs"] - lufs(load(Path(out["mix"]), 2))) < 0.05
+
+
+def test_a_reachable_target_has_no_flags(tmp_path, job):
+    _, result = mix(tmp_path, job)
+    assert result["output"]["flags"] == []
+
+
+def test_a_clipped_file_is_flagged_and_its_peak_is_the_files(tmp_path, job):
+    job["input"]["maxDbtp"] = 3.0
+    job["input"]["targetLufs"] = {"film": -6}
+    code, result = mix(tmp_path, job)
+    out = result["output"]
+    assert code == 0
+    assert "clipped" in out["flags"]
+    assert abs(out["dbtp"] - true_peak(load(Path(out["mix"]), 2))) < 0.1
+    assert out["dbtp"] < 3.0
+
+
+def test_a_file_over_the_ceiling_is_an_error_result(tmp_path, job, monkeypatch):
+    monkeypatch.setattr(fv_audio.mix, "limit", lambda x, _ceil: (x, 0.0))  # a limiter that does nothing
+    job["input"]["targetLufs"] = {"film": -8}
+    code, result = mix(tmp_path, job)
+    assert code == 1 and result["ok"] is False
+    assert "dBTP" in result["error"] and "-2.3" in result["error"]

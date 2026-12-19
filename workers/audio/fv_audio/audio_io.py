@@ -46,10 +46,18 @@ def ffmpeg_filter(x: np.ndarray, af: str) -> np.ndarray:
     return out
 
 
+PCM24_FULL = 2**23 - 1
+
+
+def pcm24(x: np.ndarray) -> np.ndarray:
+    """The 24-bit samples write_wav stores, as int32: samples beyond full scale are clipped."""
+    return np.clip(np.round(x * PCM24_FULL), -(2**23), PCM24_FULL).astype("<i4")
+
+
 def write_wav(path: Path, x: np.ndarray) -> None:
-    """Writes a 48 kHz, 24-bit PCM WAV; samples beyond full scale are clipped."""
+    """Writes a 48 kHz, 24-bit PCM WAV of pcm24(x)."""
     x = x if x.ndim == 2 else x[:, None]
-    q = np.clip(np.round(x * (2**23 - 1)), -(2**23), 2**23 - 1).astype("<i4")
+    q = pcm24(x)
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(x.shape[1])
