@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -191,6 +192,19 @@ describe("POST /v0/import refuses bad paths with a 4xx", () => {
     const r = await h.engine()("import", { from: h.lab, to: join(h.tmp, "afile", "out") });
     assert.equal(r.status, 422, JSON.stringify(r.body));
     assert.match(String(r.body.message), /afile is not a folder/);
+  });
+
+  test("refuses a target under a folder it cannot search, naming that folder", async () => {
+    const locked = join(h.tmp, "locked");
+    mkdirSync(join(locked, "sub"), { recursive: true });
+    chmodSync(locked, 0o000);
+    try {
+      const r = await h.engine()("import", { from: h.lab, to: join(locked, "sub", "film") });
+      assert.equal(r.status, 422, JSON.stringify(r.body));
+      assert.match(String(r.body.message), /locked cannot be searched \(EACCES\)/);
+    } finally {
+      chmodSync(locked, 0o700);
+    }
   });
 
   test("never resolves a relative target against the engine's working folder", async () => {

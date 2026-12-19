@@ -40,13 +40,19 @@ export function inside(root: string, path: string): boolean {
  * The real path of `path`, or of its nearest existing ancestor with the rest appended. An entry
  * counts as there when `lstat` sees it, so a symlink to nothing (which `existsSync` calls absent)
  * is refused rather than written through, and the nearest existing ancestor must be a folder.
+ * A folder on the way that cannot be searched (EACCES) is refused by name.
  */
 export function realTarget(path: string): string {
   let there = true;
   try {
     lstatSync(path);
   } catch (e) {
-    if (!absent(e)) throw e;
+    if (!absent(e)) {
+      // The folder holding `path` cannot be searched; a folder above it may be the first that can't.
+      const parent = dirname(path);
+      if (parent !== path) realTarget(parent);
+      throw refuse(`${parent} cannot be searched (${String(codeOf(e))})`);
+    }
     there = false;
   }
   if (there) {
