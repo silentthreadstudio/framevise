@@ -10,6 +10,7 @@
  */
 import { readdirSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { hasControl, quoted } from "./control/index.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
 /** A command's parsed arguments: its positionals and its flags, `json` and `film` among them. */
@@ -77,19 +78,10 @@ async function dispatch(argv: string[]): Promise<Outcome> {
   }
   for (const value of [...input.positionals, ...Object.values(input.values)].flat()) {
     if (typeof value === "string" && hasControl(value)) {
-      throw new UsageError(`${JSON.stringify(value)} holds a control character`);
+      throw new UsageError(`${quoted(value)} holds a control character`);
     }
   }
   return command.run(input);
-}
-
-/** A C0 control, DEL or a C1 control: never part of a step, gate, path or note the CLI sends. */
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
-  }
-  return false;
 }
 
 /** The commands this build has: one folder each under `commands/`. */

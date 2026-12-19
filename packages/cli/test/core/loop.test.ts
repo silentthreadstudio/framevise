@@ -139,6 +139,29 @@ describe("framevise usage", () => {
       }));
   }
 
+  // The bidi embeddings, overrides and isolates, the zero width space and the line separators.
+  const invisible = [
+    0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200b, 0x2028, 0x2029,
+  ];
+  for (const code of invisible) {
+    const hex = code.toString(16);
+    test(`a note with U+${hex.toUpperCase()} exits 2, starts no engine and never prints it`, () =>
+      withRig(async ({ home, film }) => {
+        const note = `ok${String.fromCodePoint(code)}txt.exe`;
+        const run = await framevise(
+          ["gate", "decide", RESEARCH, "approve", "--note", note, "--json"],
+          film,
+          home,
+        );
+        assert.equal(run.code, 2, run.stdout);
+        const refusal = run.json as { error: string; message: string };
+        assert.equal(refusal.error, "usage");
+        assert.ok(!run.stdout.includes(String.fromCodePoint(code)), "the character is escaped");
+        assert.ok(refusal.message.includes(`"ok\\u${hex}txt.exe"`), refusal.message);
+        assert.equal(existsSync(enginePaths(home).lock), false);
+      }));
+  }
+
   test("a folder with no film.json above it exits 2", () =>
     withRig(async ({ root, home }) => {
       const run = await framevise(["next", "--json"], root, home);
