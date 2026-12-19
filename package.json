@@ -18,7 +18,7 @@
     "format": "biome check --write .",
     "deps": "bun scripts/check-deps.ts",
     "test": "bun test",
-    "test:node": "bun run --cwd packages/spec test:node",
+    "test:node": "bun run --cwd packages/spec test:node && bun run --cwd packages/engine test:node",
     "gate": "bun run typecheck && bun run lint && bun run deps && bun run test && bun run test:node"
   },
   "devDependencies": {
