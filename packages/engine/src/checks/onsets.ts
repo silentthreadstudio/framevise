@@ -76,7 +76,7 @@ export async function checkOnsets(
       subject: e.subject,
       message: `${NAMES[anchor]} ${Math.round((lands - e.cue) * 1000)} ms (${frames.toFixed(2)} frames) after its cue${from}; the window is ${ONSET_FRAMES.min} to +${ONSET_FRAMES.max} frames`,
     };
-    if (finding.ok && !inside(frames, ONSET_TARGET)) {
+    if (finding.ok === true && !inside(frames, ONSET_TARGET)) {
       finding.note = `outside the ${ONSET_TARGET.min}-${ONSET_TARGET.max} frame target`;
     }
     findings.push(finding);

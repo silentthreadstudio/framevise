@@ -28,10 +28,13 @@ const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as Format
 function passes(r: CheckReport) {
   console.log(
     `[${r.kind}] ${r.ok ? "PASS" : "FAIL"}\n${r.findings
-      .map((f) => `  ${f.ok ? "ok  " : "FAIL"} ${f.format ?? ""} ${f.subject}: ${f.message}`)
+      .map(
+        (f) =>
+          `  ${f.ok === false ? "FAIL" : f.ok ? "ok  " : "--  "} ${f.format ?? ""} ${f.subject}: ${f.message}`,
+      )
       .join("\n")}`,
   );
-  assert.ok(r.ok, `${r.kind}: ${JSON.stringify(r.findings.filter((f) => !f.ok))}`);
+  assert.ok(r.ok, `${r.kind}: ${JSON.stringify(r.findings.filter((f) => f.ok === false))}`);
 }
 
 describe("AC5 on the hash map's approved masters (positive control, local-only)", () => {
