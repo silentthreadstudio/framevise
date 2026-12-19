@@ -1,0 +1,13 @@
+{
+  "specVersion": 0,
+  "framevise": "0.1.0",
+  "scope": "user",
+  "hosts": {
+    "opencode": {
+      "version": "2.6.4",
+      "files": [],
+      "merged": [],
+      "root": "home/.config/opencode"
+    }
+  }
+}

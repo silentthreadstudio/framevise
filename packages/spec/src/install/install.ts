@@ -42,10 +42,26 @@ export const MergedEntry = z.strictObject({
 });
 export type MergedEntry = z.infer<typeof MergedEntry>;
 
+/** An absolute folder, spelled once: no `.` or `..` segment, no empty segment, no control character. */
+export const AbsoluteDir = z
+  .string()
+  .regex(/^\//, "must be an absolute path")
+  .regex(/^(?![\s\S]*\/\.{1,2}(?:\/|$))/, "may not hold a '.' or '..' segment")
+  .regex(/^(?![\s\S]*\/\/)/, "may not hold an empty segment")
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point; \p{Cc} would not port to Python's re through the JSON Schema
+  .regex(/^[^\x00-\x1f\x7f]*$/, "may not hold a control character");
+
 export const InstalledHost = z.strictObject({
   version: Version,
   files: z.array(InstalledFile),
   merged: z.array(MergedEntry),
+  /**
+   * User scope: the host's config folder at install time. Update, uninstall and `--check` use it,
+   * so a later `XDG_CONFIG_HOME` change cannot strand the files.
+   */
+  root: AbsoluteDir.optional(),
+  /** User scope: the outermost folder on the way to `root` that the install created; uninstall prunes it when empty. */
+  created: AbsoluteDir.optional(),
 });
 export type InstalledHost = z.infer<typeof InstalledHost>;
 

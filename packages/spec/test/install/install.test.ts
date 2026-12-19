@@ -134,6 +134,42 @@ describe("invalid install records", () => {
   });
 });
 
+describe("user-scope host folders", () => {
+  const withRoot = (root: unknown, created?: unknown) => ({
+    specVersion: 0,
+    framevise: "0.1.0",
+    scope: "user",
+    hosts: {
+      opencode: {
+        version: "2.6.4",
+        files: [],
+        merged: [],
+        root,
+        ...(created === undefined ? {} : { created }),
+      },
+    },
+  });
+
+  test("an absolute root and created folder pass", () => {
+    const record = withRoot("/Users/a/.config/opencode", "/Users/a/.config");
+    assert.deepEqual(validateInstall(record), []);
+    assert.equal(jsonSchema(record), true);
+  });
+
+  test("refuses a relative root", () => {
+    assert.deepEqual(found("invalid/relative-root"), [["shape", "/hosts/opencode/root"]]);
+  });
+
+  test("refuses a root that is not spelled once, in Zod and JSON Schema alike", () => {
+    for (const root of ["/a/../b", "/a/./b", "/a//b", "/a/\nb", "/a/.."]) {
+      const record = withRoot(root);
+      assert.equal(validateInstall(record)[0]?.path, "/hosts/opencode/root", root);
+      assert.equal(jsonSchema(record), false, root);
+    }
+    assert.equal(validateInstall(withRoot("/a", "rel"))[0]?.path, "/hosts/opencode/created");
+  });
+});
+
 describe("install JSON Schema", () => {
   for (const name of fixtureNames()) {
     test(`${name}: JSON Schema and Zod agree`, () => {
