@@ -1,18 +1,29 @@
 /**
  * The determinism check (A7): a composition renders the same frames every time. Two seconds are
- * rendered twice, then once more starting cold in the middle of that span; every frame's hash must
- * match across the three. A second run that differs catches `Math.random` and clock reads; a cold
- * start that differs catches state carried from frame to frame, such as damping.
+ * rendered twice, then once more starting cold in the middle of that span, and every frame is
+ * compared across the three. A second render that differs catches clock reads (HyperFrames
+ * 0.10.52 seeds `Math.random` and `crypto.getRandomValues`, so those render alike; a wall-clock
+ * source such as `performance.timeOrigin` does not); a cold start that differs catches state
+ * carried from frame to frame, such as damping.
+ *
+ * A warm and a cold render rasterise text edges a hair apart (at most 6 of 255 on the hash map's
+ * masters), so the check passes frames that differ within a tolerance and says they are not
+ * byte-identical, with the size of each difference.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { frameFile, HYPERFRAMES_KIND, type HyperframesOutput } from "../jobs/hyperframes.ts";
 import type { Scheduler } from "../jobs/scheduler.ts";
+import { type Exec, localExec } from "../media/exec.ts";
+import { type ImageDiff, imageDiff } from "../media/measure.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
 /** How long the rendered span is, seconds (A7). */
 export const DETERMINISM_SECONDS = 2;
+
+/** Frames that differ pass when every channel is within `maxDelta` and SSIM is at least `ssim`. */
+export const DETERMINISM_TOLERANCE = { maxDelta: 8, ssim: 0.9999 } as const;
 
 /**
  * Renders frames `[from, to)` of one composition into a new folder at `folder`, and returns the
@@ -28,11 +39,14 @@ export interface DeterminismSubject {
   to: number;
 }
 
+/** One frame that is not byte-identical: its difference, or missing from a render. */
+type Difference = { frame: number } & (ImageDiff | { missing: true });
+
 /** Renders each subject three times into `dir` (cleared afterwards) and compares the frames. */
-export async function checkDeterminism(input: {
-  subjects: readonly DeterminismSubject[];
-  dir: string;
-}): Promise<CheckReport> {
+export async function checkDeterminism(
+  input: { subjects: readonly DeterminismSubject[]; dir: string },
+  exec: Exec = localExec,
+): Promise<CheckReport> {
   const findings: Finding[] = [];
   for (const [k, s] of input.subjects.entries()) {
     const mid = s.from + Math.floor((s.to - s.from) / 2);
@@ -45,23 +59,31 @@ export async function checkDeterminism(input: {
       const a = await s.render(s.from, s.to, folders[0] as string);
       const b = await s.render(s.from, s.to, folders[1] as string);
       const cold = await s.render(mid, s.to, folders[2] as string);
-      const rerun: number[] = [];
-      const coldStart: number[] = [];
+      const rerun: Difference[] = [];
+      const coldStart: Difference[] = [];
       for (let f = s.from; f < s.to; f++) {
-        const hash = frameHash(a, f);
-        if (hash === undefined || hash !== frameHash(b, f)) rerun.push(f);
-        if (f >= mid && (hash === undefined || hash !== frameHash(cold, f))) coldStart.push(f);
+        const second = await compare(a, b, f, exec);
+        if (second) rerun.push(second);
+        const fresh = f >= mid ? await compare(a, cold, f, exec) : undefined;
+        if (fresh) coldStart.push(fresh);
       }
-      const problems = [
-        rerun.length ? `a second render differs at frames ${span(rerun)}` : "",
-        coldStart.length ? `a cold start at frame ${mid} differs at frames ${span(coldStart)}` : "",
+      const beyond = [...rerun, ...coldStart].filter((d) => !within(d)).map((d) => d.frame);
+      const parts = [
+        rerun.length ? `a second render differs at frames ${described(rerun)}` : "",
+        coldStart.length
+          ? `a cold start at frame ${mid} differs at frames ${described(coldStart)}`
+          : "",
       ].filter(Boolean);
+      const { maxDelta, ssim } = DETERMINISM_TOLERANCE;
       findings.push({
-        ok: problems.length === 0,
+        ok: beyond.length === 0,
         subject: s.subject,
-        message: problems.length
-          ? problems.join("; ")
-          : `frames ${s.from}-${s.to - 1} match across two renders and a cold start at ${mid}`,
+        message:
+          parts.length === 0
+            ? `frames ${s.from}-${s.to - 1} byte-identical across two renders and a cold start at ${mid}`
+            : beyond.length === 0
+              ? `not byte-identical, within the tolerance (delta <= ${maxDelta}, SSIM >= ${ssim}): ${parts.join("; ")}`
+              : `${parts.join("; ")}; beyond the tolerance (delta <= ${maxDelta}, SSIM >= ${ssim}) at frames ${span([...new Set(beyond)].sort((p, q) => p - q))}`,
       });
     } finally {
       for (const folder of folders) {
@@ -71,6 +93,35 @@ export async function checkDeterminism(input: {
     }
   }
   return report("determinism", findings);
+}
+
+/** How frame `frame` differs between two renders; undefined when byte-identical. */
+async function compare(
+  p: string,
+  q: string,
+  frame: number,
+  exec: Exec,
+): Promise<Difference | undefined> {
+  const [x, y] = [join(p, frameFile(frame)), join(q, frameFile(frame))];
+  if (!existsSync(x) || !existsSync(y)) return { frame, missing: true };
+  if (sha256(x) === sha256(y)) return undefined;
+  return { frame, ...(await imageDiff(x, y, exec)) };
+}
+
+const within = (d: Difference) =>
+  !("missing" in d) &&
+  d.maxDelta <= DETERMINISM_TOLERANCE.maxDelta &&
+  d.ssim >= DETERMINISM_TOLERANCE.ssim;
+
+/** Differing frames as runs, with the largest difference among them. */
+function described(diffs: readonly Difference[]): string {
+  const frames = span(diffs.map((d) => d.frame));
+  const missing = diffs.filter((d) => "missing" in d).map((d) => d.frame);
+  const sized = diffs.filter((d): d is { frame: number } & ImageDiff => !("missing" in d));
+  const size = sized.length
+    ? ` (max delta ${Math.max(...sized.map((d) => d.maxDelta))}/255, up to ${Math.max(...sized.map((d) => d.pixels))} pixels, SSIM >= ${Math.min(...sized.map((d) => d.ssim)).toFixed(6)})`
+    : "";
+  return `${frames}${size}${missing.length ? `, missing at frames ${span(missing)}` : ""}`;
 }
 
 /** A `RenderFrames` that renders through the scheduler with the HyperFrames runner. */
@@ -94,11 +145,8 @@ export function hyperframesFrames(
   };
 }
 
-function frameHash(folder: string, frame: number): string | undefined {
-  const path = join(folder, frameFile(frame));
-  return existsSync(path)
-    ? createHash("sha256").update(readFileSync(path)).digest("hex")
-    : undefined;
+function sha256(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 /** Frame numbers as runs: `3-5, 9`. */

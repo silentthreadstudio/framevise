@@ -306,6 +306,65 @@ export async function ssim(
   }
 }
 
+/** How two still images differ: the largest channel difference, how many pixels, and SSIM. */
+export interface ImageDiff {
+  /** The largest difference of any channel of any pixel, 0-255. */
+  maxDelta: number;
+  /** Pixels with any channel different. */
+  pixels: number;
+  /** SSIM (ffmpeg `ssim`, all planes); 1 when the pixels are identical. */
+  ssim: number;
+}
+
+/** Compares two still images of one size (a rendered frame twice), pixel by pixel. */
+export async function imageDiff(a: string, b: string, exec: Exec = localExec): Promise<ImageDiff> {
+  const dir = mkdtempSync(join(tmpdir(), "fv-diff-"));
+  try {
+    const rgb = async (image: string, name: string) => {
+      const raw = join(dir, name);
+      await run(exec, [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        image,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        raw,
+      ]);
+      return readFileSync(raw);
+    };
+    const [p, q] = [await rgb(a, "a.rgb"), await rgb(b, "b.rgb")];
+    if (p.length !== q.length) throw new Error(`${a} and ${b} differ in size`);
+    let maxDelta = 0;
+    let pixels = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      let d = 0;
+      for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs((p[i + c] ?? 0) - (q[i + c] ?? 0)));
+      if (d > 0) pixels++;
+      maxDelta = Math.max(maxDelta, d);
+    }
+    if (pixels === 0) return { maxDelta, pixels, ssim: 1 };
+    const stats = join(dir, "ssim.log");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      ...["-i", a, "-i", b],
+      "-lavfi",
+      `ssim=stats_file=${filterPath(stats)}`,
+      ...["-f", "null", "-"],
+    ]);
+    const all = /All:([\d.]+)/.exec(readText(stats))?.[1];
+    if (all === undefined) throw new Error(`no ssim for ${a} against ${b}`);
+    return { maxDelta, pixels, ssim: Number(all) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The rate sounds are decoded at, as the audio worker mixes. */
 export const SAMPLE_RATE = 48_000;
 /** How long after first reaching half its maximum a sound's attack peak is looked for, seconds. */

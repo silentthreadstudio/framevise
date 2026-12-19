@@ -11,6 +11,8 @@ export {
   changedPct,
   type Frames,
   frames,
+  type ImageDiff,
+  imageDiff,
   type Join,
   joins,
   type Loudness,

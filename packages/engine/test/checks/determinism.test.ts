@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
@@ -16,21 +16,54 @@ import {
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { tempJournal } from "../journal/adapters.ts";
-import { scratch } from "../media/fixtures.ts";
+import { ffmpeg, scratch } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-determinism-");
 after(tmp.cleanup);
 
+const W = 320;
+const H = 180;
+type Rgb = readonly [number, number, number];
+/** A frame's look: a flat fill, and pixels nudged by `delta` levels on every channel. */
+interface Look {
+  fill: Rgb;
+  nudged?: { pixels: number; delta: number };
+}
+
+/** The PNG of a look, written once and shared. */
+const pngs = new Map<string, Promise<string>>();
+function png(look: Look): Promise<string> {
+  const key = JSON.stringify(look);
+  let path = pngs.get(key);
+  if (!path) {
+    path = (async () => {
+      const rgb = new Uint8Array(W * H * 3);
+      for (let i = 0; i < W * H; i++) rgb.set(look.fill, i * 3);
+      const { pixels = 0, delta = 0 } = look.nudged ?? {};
+      for (let i = 0; i < pixels * 3; i++) rgb[i] = (rgb[i] ?? 0) + delta;
+      const raw = join(tmp.dir, `look-${pngs.size}.rgb`);
+      const out = join(tmp.dir, `look-${pngs.size}.png`);
+      writeFileSync(raw, rgb);
+      await ffmpeg(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-i", raw, out]);
+      return out;
+    })();
+    pngs.set(key, path);
+  }
+  return path;
+}
+
+const GREY: Rgb = [128, 120, 110];
+
 /**
- * A fake renderer: frame `f` holds `content(f, run)`, where `run` counts the renders so far and
- * `from` is where this render started.
+ * A fake renderer: frame `f` is a PNG of `look(f, run, from)`, where `run` counts the renders so
+ * far and `from` is where this render started.
  */
-function fake(content: (f: number, run: number, from: number) => string): RenderFrames {
+function fake(look: (f: number, run: number, from: number) => Look): RenderFrames {
   let run = 0;
   return async (from, to, folder) => {
     mkdirSync(folder, { recursive: true });
     for (let f = from; f < to; f++)
-      writeFileSync(join(folder, frameFile(f)), content(f, run, from));
+      copyFileSync(await png(look(f, run, from)), join(folder, frameFile(f)));
     run++;
     return folder;
   };
@@ -39,7 +72,7 @@ function fake(content: (f: number, run: number, from: number) => string): Render
 describe("checkDeterminism", () => {
   test("passes a composition that renders the same frames every time", async () => {
     const r = await checkDeterminism({
-      subjects: [{ subject: "b1 16x9", render: fake((f) => `frame ${f}`), from: 30, to: 90 }],
+      subjects: [{ subject: "b1 16x9", render: fake(() => ({ fill: GREY })), from: 30, to: 38 }],
       dir: tmp.dir,
     });
     assert.deepEqual(r, {
@@ -49,38 +82,73 @@ describe("checkDeterminism", () => {
         {
           ok: true,
           subject: "b1 16x9",
-          message: "frames 30-89 match across two renders and a cold start at 60",
+          message: "frames 30-37 byte-identical across two renders and a cold start at 34",
         },
       ],
     });
   });
 
-  test("fails one whose second render differs (Math.random, a clock)", async () => {
-    const noisy = fake((f, run) =>
-      f >= 40 && f < 43 && run === 1 ? `noise ${Math.random()}` : `${f}`,
+  test("passes frames that differ within the tolerance, and says how much", async () => {
+    // A cold start draws two frames' edges a few levels apart, as warm and cold text does.
+    const edgy = fake((f, _run, from) =>
+      from === 34 && f < 36 ? { fill: GREY, nudged: { pixels: 4, delta: 6 } } : { fill: GREY },
     );
     const r = await checkDeterminism({
-      subjects: [{ subject: "b2 16x9", render: noisy, from: 30, to: 90 }],
+      subjects: [{ subject: "b8 9x16", render: edgy, from: 30, to: 38 }],
+      dir: tmp.dir,
+    });
+    assert.ok(r.ok, r.findings[0]?.message);
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^not byte-identical, within the tolerance \(delta <= 8, SSIM >= 0\.9999\): a cold start at frame 34 differs at frames 34-35 \(max delta 6\/255, up to 4 pixels, SSIM >= 0\.9999\d*\)$/,
+    );
+  });
+
+  test("fails one whose second render differs beyond the tolerance (a clock read)", async () => {
+    const noisy = fake((f, run) =>
+      f >= 31 && f < 33 && run === 1 ? { fill: [200, 40, 40] } : { fill: GREY },
+    );
+    const r = await checkDeterminism({
+      subjects: [{ subject: "b2 16x9", render: noisy, from: 30, to: 38 }],
       dir: tmp.dir,
     });
     assert.equal(r.ok, false);
-    assert.equal(r.findings[0]?.message, "a second render differs at frames 40-42");
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^a second render differs at frames 31-32 \(max delta 80\/255, up to 57600 pixels, SSIM >= [\d.]+\); beyond the tolerance \(delta <= 8, SSIM >= 0\.9999\) at frames 31-32$/,
+    );
   });
 
   test("fails one that carries state from frame to frame (a cold start differs)", async () => {
     // Damping: each frame depends on how many frames this render has drawn before it.
-    const damped = fake((f, _run, from) => `${f}:${Math.min(f - from, 10)}`);
+    const damped = fake((_f, _run, from) => ({
+      fill: [128, 120, 110 + Math.min(_f - from, 3) * 20],
+    }));
     const r = await checkDeterminism({
-      subjects: [{ subject: "b3 16x9", render: damped, from: 0, to: 60 }],
+      subjects: [{ subject: "b3 16x9", render: damped, from: 0, to: 8 }],
       dir: tmp.dir,
     });
     assert.equal(r.ok, false);
-    assert.equal(r.findings[0]?.message, "a cold start at frame 30 differs at frames 30-39");
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^a cold start at frame 4 differs at frames 4-6 \(max delta 60\/255/,
+    );
+  });
+
+  test("fails a render that is missing a frame", async () => {
+    const short: RenderFrames = async (from, to, folder) =>
+      fake(() => ({ fill: GREY }))(from, from === 0 ? to - 1 : to, folder);
+    const r = await checkDeterminism({
+      subjects: [{ subject: "b4", render: short, from: 0, to: 4 }],
+      dir: tmp.dir,
+    });
+    assert.equal(r.ok, false);
+    assert.match(r.findings[0]?.message ?? "", /missing at frames 3/);
   });
 
   test("clears the frames it rendered", async () => {
     await checkDeterminism({
-      subjects: [{ subject: "b1", render: fake((f) => `${f}`), from: 0, to: 4 }],
+      subjects: [{ subject: "b1", render: fake(() => ({ fill: GREY })), from: 0, to: 4 }],
       dir: tmp.dir,
     });
     assert.equal(existsSync(join(tmp.dir, "0-a")), false);
@@ -96,39 +164,76 @@ const reachable = await new Promise<boolean>((resolve) =>
   ),
 );
 
-test("renders through the scheduler with the real HyperFrames CLI", {
-  timeout: 300_000,
+/** A HyperFrames project whose background is set once at load from the page's wall clock. */
+function wallClock(project: string) {
+  mkdirSync(project, { recursive: true });
+  writeFileSync(
+    join(project, "index.html"),
+    `<!doctype html>
+<html lang="en">
+  <body style="margin: 0">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="0.2" data-width="64"
+      data-height="36" style="position: absolute; inset: 0; background: #123456"></div>
+    <script>
+      // HyperFrames seeds Math.random and crypto.getRandomValues; the page's clock origin is not.
+      const v = Math.floor(performance.timeOrigin) % 255;
+      document.getElementById("root").style.background = "rgb(" + v + "," + (255 - v) + ",40)";
+    </script>
+  </body>
+</html>
+`,
+  );
+}
+
+describe("through the scheduler with the real HyperFrames CLI", {
   skip: reachable
     ? false
     : `bunx cannot reach hyperframes@${DEFAULT_HYPERFRAMES_VERSION} (offline?)`,
-}, async () => {
-  const { path, cleanup } = tempJournal();
-  const journal = openJournal(path);
-  // The CLI writes its own state into the project, so it renders a copy of the fixture.
-  const project = join(tmp.dir, "tiny");
-  cpSync(join(import.meta.dirname, "..", "jobs", "fixtures", "tiny"), project, { recursive: true });
-  const scheduler = createScheduler({
-    journal,
-    runners: [hyperframesRunner()],
-    machine: { memBudgetGb: 11 },
-    headroom: { read: async () => ({ load: 0, freePct: 100 }) },
-  });
-  try {
-    const render = hyperframesFrames(scheduler, {
-      film: "tiny",
-      project,
-      version: DEFAULT_HYPERFRAMES_VERSION,
-      fps: 30,
+}, () => {
+  /** Renders `project` 6 frames twice plus a cold start and returns the report. */
+  async function check(film: string, project: string) {
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const scheduler = createScheduler({
+      journal,
+      runners: [hyperframesRunner()],
+      machine: { memBudgetGb: 11 },
+      headroom: { read: async () => ({ load: 0, freePct: 100 }) },
     });
-    const r = await checkDeterminism({
-      subjects: [{ subject: "tiny 16x9", render, from: 0, to: 6 }],
-      dir: join(tmp.dir, "renders"),
+    try {
+      const render = hyperframesFrames(scheduler, {
+        film,
+        project,
+        version: DEFAULT_HYPERFRAMES_VERSION,
+        fps: 30,
+      });
+      return await checkDeterminism({
+        subjects: [{ subject: `${film} 16x9`, render, from: 0, to: 6 }],
+        dir: join(tmp.dir, `renders-${film}`),
+      });
+    } finally {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+    }
+  }
+
+  test("passes a deterministic composition", { timeout: 300_000 }, async () => {
+    // The CLI writes its own state into the project, so it renders a copy of the fixture.
+    const project = join(tmp.dir, "tiny");
+    cpSync(join(import.meta.dirname, "..", "jobs", "fixtures", "tiny"), project, {
+      recursive: true,
     });
+    const r = await check("tiny", project);
     assert.equal(r.findings.length, 1);
     assert.ok(r.ok, r.findings[0]?.message);
-  } finally {
-    await scheduler.close();
-    journal.close();
-    cleanup();
-  }
+  });
+
+  test("fails a composition coloured from the wall clock", { timeout: 300_000 }, async () => {
+    const project = join(tmp.dir, "clock");
+    wallClock(project);
+    const r = await check("clock", project);
+    assert.equal(r.ok, false, r.findings[0]?.message);
+    assert.match(r.findings[0]?.message ?? "", /beyond the tolerance/);
+  });
 });
