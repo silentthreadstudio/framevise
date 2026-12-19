@@ -1,0 +1,71 @@
+{
+  "specVersion": 0,
+  "framevise": "0.1.0",
+  "scope": "project",
+  "hosts": {
+    "claude": {
+      "version": "2.3.1",
+      "files": [
+        {
+          "path": ".claude/agents/fv-director.md",
+          "sha256": "ef7d74898c22a4bf0be437d30987bc945310dcdf1ddb48a6bce085f376b302a",
+          "asset": "fv-director",
+          "version": "1.0.0"
+        },
+        {
+          "path": ".claude/skills/fv-directing/SKILL.md",
+          "sha256": "f935d3acd746a079ba6e9921459641aaa0135660976d1068dad03c0d3a1f68b3",
+          "asset": "fv-directing",
+          "version": "1.2.0"
+        },
+        {
+          "path": ".claude/rules/fv-loop.md",
+          "sha256": "254637f72efcddb6a545bccbd0c3bb84e6393647deb5fd344de6584ccc1e743c",
+          "asset": "fv-loop",
+          "version": "1.0.0"
+        }
+      ],
+      "merged": [
+        {
+          "file": ".claude/settings.json",
+          "pointer": "/permissions/allow/0",
+          "sha256": "410083735735a10e658a19edd1704e606c9dd112e225825b63fafeded766c8b9"
+        },
+        {
+          "file": ".claude/settings.json",
+          "pointer": "/hooks/Stop/0",
+          "sha256": "6c45cb72a36e63d522aa54ed8adbd7a29a989474f2f77e0458af8800564ef3cb"
+        }
+      ]
+    },
+    "opencode": {
+      "version": "2.6.4",
+      "files": [
+        {
+          "path": ".opencode/agents/fv-director.md",
+          "sha256": "6a91695bea313263e44bede4a4aef9482113b1b3bf85451aa07f1c15de97cb2a",
+          "asset": "fv-director",
+          "version": "1.0.0"
+        },
+        {
+          "path": ".opencode/fv-loop.md",
+          "sha256": "3de8d403a36a04e1e97d8981148f883521699228bc2583574f3b4caebb6ae4bb",
+          "asset": "fv-loop",
+          "version": "1.0.0"
+        }
+      ],
+      "merged": [
+        {
+          "file": "opencode.jsonc",
+          "pointer": "/instructions/0",
+          "sha256": "bf5f4400481065a29433f97eda4ad3ce698428d2cbf0c7d5f7163deefd6c1062"
+        },
+        {
+          "file": "opencode.jsonc",
+          "pointer": "/permissions/0",
+          "sha256": "017a80b680ac2531b4caa82c4659f007fcfbac1195d57c9ebbbf0e5eb8766eb5"
+        }
+      ]
+    }
+  }
+}

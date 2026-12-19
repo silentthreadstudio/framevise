@@ -1,0 +1,45 @@
+{
+  "specVersion": 0,
+  "agents": [
+    {
+      "id": "fv-director",
+      "version": "1.0.0",
+      "sha256": "ef7d74898c22a4bf0be437d30987bc945310dcdf1ddb48a6bce085f376b302ae"
+    }
+  ],
+  "skills": [
+    {
+      "id": "fv-directing",
+      "version": "1.2.0",
+      "sha256": "f935d3acd746a079ba6e9921459641aaa0135660976d1068dad03c0d3a1f68b3"
+    },
+    {
+      "id": "fv-sound-design",
+      "version": "0.3.0",
+      "sha256": "dd29442deca69f52c50006b831cb216edf78a7da33748f0a80ff19f2ebe57ecd"
+    }
+  ],
+  "floors": {
+    "opencode": "2.6.4",
+    "claude": "2.3.1"
+  },
+  "requirements": {
+    "hyperframes": "0.4.2",
+    "blender": "4.2.3",
+    "workflows": {
+      "still-frame": {
+        "comfyModels": [
+          {
+            "name": "flux1-schnell.safetensors",
+            "url": "https://example.com/models/flux1-schnell.safetensors",
+            "sha256": "a2e10207c7be30e1d07b0b7e353ecc1a1364f39057e1acedd3f76c5d2ceed180",
+            "licence": "Apache-2.0"
+          }
+        ]
+      },
+      "no-models": {
+        "comfyModels": []
+      }
+    }
+  }
+}

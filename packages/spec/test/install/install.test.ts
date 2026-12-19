@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { InstallRecord, jsonSchemas, validateInstall } from "../../src/index.ts";
+
+const FIXTURES = join(import.meta.dirname, "fixtures");
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
+const fixtureNames = () =>
+  ["valid", "invalid"].flatMap((kind) =>
+    readdirSync(join(FIXTURES, kind)).map((f) => `${kind}/${f.replace(/\.json$/, "")}`),
+  );
+const found = (name: string) => validateInstall(fixture(name)).map((i) => [i.rule, i.path]);
+
+/** The JSON Schema `bun run schema` writes, checked by an independent validator. */
+const jsonSchema = new Ajv2020({ strict: true, allErrors: true }).compile(
+  jsonSchemas()["install.v0.json"],
+);
+
+describe("valid install records", () => {
+  test("a project install for both hosts, with merged entries, passes", () => {
+    assert.deepEqual(validateInstall(fixture("valid/project")), []);
+  });
+
+  test("a user-scope install passes", () => {
+    assert.deepEqual(validateInstall(fixture("valid/user-scope")), []);
+  });
+});
+
+describe("invalid install records", () => {
+  test("rejects a file with no hash", () => {
+    assert.deepEqual(found("invalid/missing-hash"), [["shape", "/hosts/claude/files/0/sha256"]]);
+  });
+
+  test("rejects a sha256 that is not hex", () => {
+    assert.deepEqual(found("invalid/sha256-not-hex"), [["shape", "/hosts/claude/files/0/sha256"]]);
+  });
+
+  test("rejects a sha256 of the wrong length", () => {
+    assert.deepEqual(found("invalid/sha256-wrong-length"), [
+      ["shape", "/hosts/claude/files/0/sha256"],
+    ]);
+  });
+
+  test("rejects an absolute path", () => {
+    assert.deepEqual(found("invalid/absolute-path"), [["shape", "/hosts/claude/files/0/path"]]);
+  });
+
+  test("rejects a path with a '..' segment", () => {
+    assert.deepEqual(found("invalid/dotdot-path"), [["shape", "/hosts/claude/files/0/path"]]);
+  });
+
+  test("rejects a file path recorded twice for one host", () => {
+    assert.deepEqual(found("invalid/duplicate-path"), [
+      ["duplicate-path", "/hosts/claude/files/3/path"],
+    ]);
+  });
+
+  test("rejects a merged entry recorded twice (same file and pointer)", () => {
+    assert.deepEqual(found("invalid/duplicate-merged"), [
+      ["duplicate-entry", "/hosts/opencode/merged/2"],
+    ]);
+  });
+
+  test("the same path under two hosts is not a duplicate", () => {
+    const record = InstallRecord.parse(fixture("valid/project"));
+    const shared = record.hosts.claude?.files[0];
+    assert.ok(shared);
+    record.hosts.opencode?.files.push(shared);
+    assert.deepEqual(validateInstall(record), []);
+  });
+
+  test("rejects a merged pointer that is not a JSON Pointer below the root", () => {
+    for (const pointer of ["", "permissions/0", "/a~2b"]) {
+      const record = InstallRecord.parse(fixture("valid/project"));
+      const entry = record.hosts.opencode?.merged[0];
+      assert.ok(entry);
+      entry.pointer = pointer;
+      assert.deepEqual(
+        validateInstall(record).map((i) => [i.rule, i.path]),
+        [["shape", "/hosts/opencode/merged/0/pointer"]],
+        JSON.stringify(pointer),
+      );
+    }
+  });
+});
+
+describe("install JSON Schema", () => {
+  for (const name of fixtureNames()) {
+    test(`${name}: JSON Schema and Zod agree`, () => {
+      const json = fixture(name);
+      assert.equal(jsonSchema(json), InstallRecord.safeParse(json).success);
+    });
+  }
+
+  test("the valid records pass JSON Schema", () => {
+    for (const name of ["valid/project", "valid/user-scope"]) {
+      assert.ok(jsonSchema(fixture(name)), name);
+    }
+  });
+
+  test("JSON Schema and Zod both refuse a __proto__ host key", () => {
+    const record = fixture("valid/user-scope") as { hosts: { claude: unknown } };
+    const bad = {
+      ...record,
+      hosts: JSON.parse(`{"__proto__": ${JSON.stringify(record.hosts.claude)}}`),
+    };
+    assert.equal(jsonSchema(bad), false, "JSON Schema");
+    assert.equal(InstallRecord.safeParse(bad).success, false, "Zod");
+  });
+});

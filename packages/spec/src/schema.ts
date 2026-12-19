@@ -7,7 +7,9 @@ import { z } from "zod";
 import { Asset } from "./film/asset.ts";
 import { Beat } from "./film/beat.ts";
 import { Film } from "./film/film.ts";
+import { InstallRecord } from "./install/install.ts";
 import { ProcessDefinition } from "./process/process.ts";
+import { ReleaseManifest } from "./release/release.ts";
 import { WorkerJob, WorkerProgress, WorkerResult } from "./workers/workers.ts";
 
 export const JSON_SCHEMAS = {
@@ -18,6 +20,8 @@ export const JSON_SCHEMAS = {
   "worker-job.v0.json": WorkerJob,
   "worker-result.v0.json": WorkerResult,
   "worker-progress.v0.json": WorkerProgress,
+  "install.v0.json": InstallRecord,
+  "release.v0.json": ReleaseManifest,
 } as const;
 
 export type SchemaFile = keyof typeof JSON_SCHEMAS;
