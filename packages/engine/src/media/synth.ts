@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { Asset } from "@framevise/spec";
 import { SAMPLE_RATE } from "./measure.ts";
 
@@ -113,30 +113,33 @@ export interface RenderedSynth {
 
 /**
  * Renders every `synth` asset into the film folder at its first file's path, so the mix can read
- * it like any other sound. Other assets are left alone. A path that would land outside the film
- * folder is refused before anything is written.
+ * it like any other sound. Other assets are left alone. The whole list is checked first: a path
+ * that would land outside the film folder (a `..` segment climbing out, an absolute path) or
+ * params that are not a recipe refuse it before any file is written.
  */
 export function renderSynthAssets(assets: readonly Asset[], filmDir: string): RenderedSynth[] {
-  return assets
+  const root = resolve(filmDir);
+  const planned = assets
     .filter((a) => a.backend === "synth")
     .map((a) => {
       const file = a.files[0];
       if (!file) throw new Error(`synth asset ${a.id} names no file`);
-      const path = resolve(filmDir, file.path);
-      const inside = relative(resolve(filmDir), path);
-      if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+      const path = resolve(root, file.path);
+      const inside = relative(root, path);
+      if (inside === "" || isAbsolute(inside) || inside.split(sep)[0] === "..") {
         throw new Error(`synth asset ${a.id}: ${file.path} is outside the film folder`);
       }
-      let bytes: Uint8Array;
       try {
-        bytes = wav(synthesize(parseRecipe(a.params), a.seed ?? 0));
+        return { id: a.id, path, bytes: wav(synthesize(parseRecipe(a.params), a.seed ?? 0)) };
       } catch (e) {
         throw new Error(`synth asset ${a.id}: ${e instanceof Error ? e.message : String(e)}`);
       }
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, bytes);
-      return { id: a.id, path, sha256: createHash("sha256").update(bytes).digest("hex") };
     });
+  return planned.map(({ id, path, bytes }) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+    return { id, path, sha256: createHash("sha256").update(bytes).digest("hex") };
+  });
 }
 
 function normalise(s: Float64Array): Float64Array {

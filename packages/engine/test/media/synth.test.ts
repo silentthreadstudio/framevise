@@ -110,6 +110,39 @@ describe("renderSynthAssets", () => {
     assert.equal(existsSync(join(tmp.dir, "escape.wav")), false);
   });
 
+  test("checks the whole list before writing: one bad asset, nothing written", () => {
+    const film = join(tmp.dir, "film-list");
+    const bad = {
+      ...row("out", "synth", { recipe: "tick" }),
+      files: [{ path: "../x.wav", sha256: "0".repeat(64) }],
+    };
+    assert.throws(
+      () => renderSynthAssets([row("first", "synth", { recipe: "tick" }), bad], film),
+      /out: \.\.\/x\.wav is outside the film folder/,
+    );
+    assert.equal(existsSync(join(film, "assets/sfx/first.wav")), false);
+    assert.throws(
+      () =>
+        renderSynthAssets(
+          [row("ok", "synth", { recipe: "tick" }), row("odd", "synth", { recipe: "bell" })],
+          film,
+        ),
+      /odd/,
+    );
+    assert.equal(existsSync(join(film, "assets/sfx/ok.wav")), false);
+  });
+
+  test("allows a file name that starts with two dots", () => {
+    const film = join(tmp.dir, "film-dots");
+    const asset = {
+      ...row("dots", "synth", { recipe: "tick" }),
+      files: [{ path: "audio/..tick.wav", sha256: "0".repeat(64) }],
+    };
+    const [out] = renderSynthAssets([asset], film);
+    assert.equal(out?.path, join(film, "audio/..tick.wav"));
+    assert.ok(existsSync(join(film, "audio/..tick.wav")));
+  });
+
   test("names the asset whose params are not a recipe", () => {
     assert.throws(
       () => renderSynthAssets([row("odd", "synth", { recipe: "bell" })], tmp.dir),
