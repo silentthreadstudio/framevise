@@ -281,6 +281,23 @@ for (const { name, openDb } of ADAPTERS) {
       });
     });
 
+    test("rethrows a frozen original error when the rollback fails too", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        const original = Object.freeze(new Error("refused"));
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              throw original;
+            }),
+          (e) => e === original,
+        );
+        j.close();
+      });
+    });
+
     test("rolls back when the commit fails", () => {
       withJournal((path) => {
         const { open, fail } = faulty(openDb);

@@ -96,9 +96,19 @@ function inTransaction<T>(db: Db, fn: () => T): T {
     try {
       db.exec("ROLLBACK");
     } catch (rollback) {
-      if (e instanceof Error && e.cause === undefined) e.cause = rollback;
+      keepCause(e, rollback);
     }
     throw e;
+  }
+}
+
+/** Sets `cause` on `e` when it has none; an Error that refuses it (frozen, say) is left as it is. */
+function keepCause(e: unknown, cause: unknown): void {
+  if (!(e instanceof Error) || e.cause !== undefined) return;
+  try {
+    e.cause = cause;
+  } catch {
+    // Throwing here would replace the error the caller needs to see.
   }
 }
 
