@@ -81,18 +81,15 @@ export interface Source {
  * Opens `abs` to be read out of `root` (a real path), or says why it may not be read. Its folder's
  * real path must lie inside `root`; the file itself is opened with O_NOFOLLOW, so a symlink at its
  * name fails to open instead of being followed; and the descriptor must fstat as a regular file
- * (O_NONBLOCK keeps a FIFO from hanging the open). The caller reads from this descriptor and
- * closes it, so the file checked is the file read, however the lab changes meanwhile.
+ * (O_NONBLOCK keeps a FIFO from hanging the open). O_NOFOLLOW guards only the last name, so a
+ * folder swapped for a symlink between the real-path check and the open would be followed:
+ * after the open, the path is resolved again and must still reach, inside `root`, the very file
+ * the descriptor holds (same device and inode). The caller reads from this descriptor and closes
+ * it, so the file checked is the file read, however the lab changes meanwhile.
  */
 export function openSource(root: string, abs: string): Source | { why: string } {
-  let folder: string;
-  try {
-    folder = realpathSync.native(dirname(abs));
-  } catch {
-    return { why: "does not exist" };
-  }
-  const real = join(folder, basename(abs));
-  if (!inside(root, real)) return { why: `resolves outside ${root}` };
+  const real = confined(root, abs);
+  if (typeof real !== "string") return real;
   let fd: number;
   try {
     fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -102,9 +99,33 @@ export function openSource(root: string, abs: string): Source | { why: string } 
     return { why: `cannot be read (${String(codeOf(e))})` };
   }
   const stat = fstatSync(fd);
-  if (!stat.isFile()) {
+  const why = stat.isFile() ? changed(root, abs, stat) : "is not a file";
+  if (why) {
     closeSync(fd);
-    return { why: "is not a file" };
+    return { why };
   }
   return { fd, stat, real };
+}
+
+/** The real path of `abs` (its folder's real path and its own name) if it lies inside `root`. */
+function confined(root: string, abs: string): string | { why: string } {
+  let folder: string;
+  try {
+    folder = realpathSync.native(dirname(abs));
+  } catch {
+    return { why: "does not exist" };
+  }
+  const real = join(folder, basename(abs));
+  return inside(root, real) ? real : { why: `resolves outside ${root}` };
+}
+
+/** Why `abs` no longer reaches the opened file `stat` inside `root`, if it does not. */
+function changed(root: string, abs: string, stat: Stats): string | undefined {
+  const real = confined(root, abs);
+  if (typeof real !== "string") return real.why;
+  try {
+    const now = lstatSync(real);
+    if (now.dev === stat.dev && now.ino === stat.ino) return undefined;
+  } catch {}
+  return "changed while it was opened";
 }

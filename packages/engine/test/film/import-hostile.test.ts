@@ -144,4 +144,35 @@ describe("importHashmap copies from the file it checked", () => {
       child.kill("SIGKILL");
     }
   });
+
+  test("leaks nothing while a process flips a lab folder to a symlink, in 400 imports", {
+    timeout: 120_000,
+  }, async () => {
+    // Flips beats/b1-open/assets between the real folder and a symlink to `outside` (which holds
+    // a secret.js): O_NOFOLLOW guards only the last name, so the folder is checked after the open.
+    const assets = join(lab, "beats", "b1-open", "assets");
+    const flipper = `
+      const fs = require("fs");
+      const [assets, outside] = process.argv.slice(-2);
+      const ra = assets + ".ra", sa = assets + ".sa";
+      for (;;) {
+        try { fs.renameSync(assets, ra); fs.rmSync(sa, { force: true }); fs.symlinkSync(outside, sa); fs.renameSync(sa, assets); } catch {}
+        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}
+      }`;
+    const child = spawn(process.execPath, ["-e", flipper, assets, outside], { stdio: "ignore" });
+    try {
+      await new Promise((ready) => setTimeout(ready, 200));
+      const leaked: string[] = [];
+      for (let run = 0; run < 400; run++) {
+        const to = join(tmp, "out", String(run));
+        // A refusal is fine here (the folder is briefly gone or a symlink); a leak is not.
+        await importHashmap({ from: lab, to }).catch(() => undefined);
+        leaked.push(...leaks(to).map((p) => `${run}/${p}`));
+        rmSync(to, { recursive: true, force: true });
+      }
+      assert.deepEqual(leaked, []);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
 });
