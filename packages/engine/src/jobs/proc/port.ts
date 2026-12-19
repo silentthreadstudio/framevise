@@ -24,8 +24,10 @@ export interface Proc {
   readonly pid: number;
   /**
    * Settles once the process itself has exited; never rejects. Its group is killed at that moment,
-   * so nothing it left behind (holding its pipes or not) outlives it, and the pipes are drained
-   * for at most `DRAIN_MS` more.
+   * so nothing it left in its group (holding its pipes or not) outlives it, and the pipes are
+   * drained for at most `DRAIN_MS` more. A child that starts its own process group (or session)
+   * escapes this reap and can outlive the job; holding the pipes, it delays `exited` by at most
+   * `DRAIN_MS`, so it never holds a slot.
    */
   readonly exited: Promise<Exit>;
   /** Signals the whole process group; does nothing once the group is gone. */
