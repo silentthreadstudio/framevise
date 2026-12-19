@@ -4,8 +4,7 @@
  * lock released and only its committed appends behind.
  */
 import assert from "node:assert/strict";
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { once } from "node:events";
+import { type ChildProcess, execFile } from "node:child_process";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { JournalBusyError, openJournal } from "../../src/journal/index.ts";
@@ -13,25 +12,44 @@ import { ADAPTERS, tempJournal } from "./adapters.ts";
 
 const HOLDER = join(import.meta.dirname, "children", "holder.ts");
 
-/** Starts a holder in a new process and resolves once it prints `line`. */
+interface Holder {
+  child: ChildProcess;
+  /** Settles once the holder has exited and its pipes have closed, however it ended. */
+  exited: Promise<void>;
+}
+
+/**
+ * Starts a holder in a new process and resolves once it prints `line`. The exit is read from
+ * execFile's callback rather than ChildProcess events: with two @types/node versions installed
+ * (one nested under bun-types), ChildProcess loses its EventEmitter methods at type level.
+ */
 function startHolder(
   path: string,
   adapter: string,
   mode: "hold" | "crash",
   line: string,
-): Promise<ChildProcessWithoutNullStreams> {
-  const child = spawn(process.execPath, [HOLDER, path, adapter, mode]);
+): Promise<Holder> {
   return new Promise((resolve, reject) => {
     let out = "";
-    let err = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-      if (out.includes(line)) resolve(child);
+    let ready = false;
+    const exited = new Promise<void>((done) => {
+      const child = execFile(
+        process.execPath,
+        [HOLDER, path, adapter, mode],
+        (error, _, stderr) => {
+          done();
+          if (!ready)
+            reject(new Error(`holder exited before "${line}": ${error?.message} ${stderr}`));
+        },
+      );
+      child.stdout?.on("data", (chunk) => {
+        out += chunk;
+        if (!ready && out.includes(line)) {
+          ready = true;
+          resolve({ child, exited });
+        }
+      });
     });
-    child.stderr.on("data", (chunk) => {
-      err += chunk;
-    });
-    child.on("exit", (code) => reject(new Error(`holder exited ${code} before "${line}": ${err}`)));
   });
 }
 
@@ -46,8 +64,8 @@ for (const { name, openDb } of ADAPTERS) {
           try {
             assert.throws(() => openJournal(path, openDb), JournalBusyError);
           } finally {
-            holder.stdin.end();
-            await once(holder, "exit");
+            holder.child.stdin?.end();
+            await holder.exited;
           }
           openJournal(path, openDb).close();
         } finally {
@@ -60,8 +78,8 @@ for (const { name, openDb } of ADAPTERS) {
       const { path, cleanup } = tempJournal();
       try {
         const holder = await startHolder(path, name, "crash", "mid");
-        holder.kill("SIGKILL");
-        await once(holder, "exit");
+        holder.child.kill("SIGKILL");
+        await holder.exited;
         const j = openJournal(path, openDb);
         assert.deepEqual(
           j.jobs("hashmap").map((job) => job.id),
