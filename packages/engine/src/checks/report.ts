@@ -22,6 +22,8 @@ export interface Finding {
   /** What was found, with the measure and the limit. */
   message: string;
   format?: FormatId;
+  /** A passing finding the owner should still see (outside a target, not a limit). */
+  note?: string;
 }
 
 export interface CheckReport {

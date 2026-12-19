@@ -11,6 +11,7 @@ import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec"
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
+import { soundPoints } from "../../src/media/measure.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
 
@@ -164,33 +165,83 @@ function isScore(e: Record<string, unknown>): boolean {
   return what.startsWith("score") || file.split("/").at(-1)?.includes("pluck") === true;
 }
 
+/** How far (s) from an effect's placement a picture cue may sit and be its cue: 1.5 frames. */
+const CUE_REACH = 0.05;
+
+interface PictureCue {
+  name: string;
+  /** Film seconds. */
+  t: number;
+}
+
+/**
+ * A beat's picture cues in film seconds, from the `cues` of its `beat.json` (or `shot.json`, the
+ * later beats have no beat.json): flat times, lists of times, timed rows (`[t, hooks]` knocks,
+ * `[name, hook, t]` stays, `[label, t]` sweeps) and b5's cues per guest. Voice triggers, notes,
+ * counts and steps (`typeFrames`, `hookStep`, seeds) are not picture cues.
+ */
+function pictureCues(beat: string, start: number, dur: number): PictureCue[] {
+  const dir = join(LAB, "beats", beat);
+  const path = [join(dir, "beat.json"), join(dir, "shot.json")].find((p) => existsSync(p));
+  if (!path) return [];
+  const cues = (JSON.parse(readFileSync(path, "utf8")).cues ?? {}) as Record<string, unknown>;
+  const out: PictureCue[] = [];
+  const push = (name: string, t: number) => {
+    if (t >= 0 && t <= dur) out.push({ name, t: start + t });
+  };
+  const add = (name: string, v: unknown, base = 0) => {
+    if (/^_|^triggers$|^end$|Frames|Step|Seed/.test(name)) return;
+    if (typeof v === "number") return push(name, base + v);
+    if (!Array.isArray(v)) return;
+    for (const item of v) {
+      if (typeof item === "number") push(name, base + item);
+      else if (Array.isArray(item)) {
+        // A timed row: its time leads (`[t, hooks]`) or ends a labelled row (`[name, hook, t]`).
+        const t = typeof item[0] === "number" ? item[0] : item.at(-1);
+        if (typeof t === "number") push(name, base + t);
+      }
+    }
+  };
+  for (const [name, v] of Object.entries(cues)) add(name, v);
+  // b5: every guest runs the same cues from its own start.
+  const guest = cues.guest as Record<string, unknown> | undefined;
+  for (const g of (cues.guests as { key: string; at: number }[] | undefined) ?? [])
+    for (const [name, v] of Object.entries(guest ?? {})) add(`${g.key} ${name}`, v, g.at);
+  return out;
+}
+
 /**
  * Every effect the approved mix plays (16:9 timing), with its sound: the three builders' shapes,
  * and the synthesised ticks, knocks and swishes rendered with the engine's recipes into `dir`.
- * Each effect's cue is where the beat places it, as the builders placed effects on their cues.
+ * Each effect's cue is its beat's picture cue nearest its placement (within `CUE_REACH`); a
+ * reversed sound built to peak on the lift is timed by that designed peak, the lift's time not
+ * being on file; an effect with no picture cue near it has none.
  */
 export async function effects(h: Hashmap, dir: string): Promise<OnsetEffect[]> {
   const out: OnsetEffect[] = [];
   let synthCount = 0;
   for (const ref of h.film.beats) {
+    const start = h.starts.get(ref.id) ?? 0;
+    const cues = pictureCues(ref.id, start, ref.dur);
     const sfx = JSON.parse(readFileSync(join(LAB, "beats", ref.id, "sfx.json"), "utf8")) as {
       events: Record<string, unknown>[];
     };
     for (const [i, e] of sfx.events.entries()) {
       if (isScore(e)) continue;
-      const at = (h.starts.get(ref.id) ?? 0) + Number(e.t);
-      const subject = `${ref.id} #${i} ${String(e.what ?? e.action ?? "")}`;
+      const at = start + Number(e.t);
+      const what = String(e.what ?? e.action ?? "");
+      const subject = `${ref.id} #${i} ${what}`;
       const dur = e.dur === undefined || e.dur === null ? null : Number(e.dur);
+      let sound: Pick<OnsetEffect, "file" | "in" | "dur">;
       if (typeof e.file === "string") {
-        out.push({ subject, cue: at, at, file: resolve(LAB, e.file), in: Number(e.in ?? 0), dur });
+        sound = { file: resolve(LAB, e.file), in: Number(e.in ?? 0), dur };
       } else if (typeof e.src === "string") {
-        const file = resolve(LAB, "beats", ref.id, e.src);
-        out.push({ subject, cue: at, at, file, in: Number(e.in ?? 0), dur });
+        sound = { file: resolve(LAB, "beats", ref.id, e.src), in: Number(e.in ?? 0), dur };
       } else if (typeof e.sound === "string") {
         // From the lab repo's root, onset-trimmed; with no length, it rings out from just before.
         const file = resolve(dirname(dirname(LAB)), e.sound);
         const o = await onset(file);
-        out.push({ subject, cue: at, at, file, in: dur ? o : Math.max(0, o - 0.005), dur });
+        sound = { file, in: dur ? o : Math.max(0, o - 0.005), dur };
       } else {
         const recipe = (
           e.synth === "knock"
@@ -201,8 +252,31 @@ export async function effects(h: Hashmap, dir: string): Promise<OnsetEffect[]> {
         ) as SynthRecipe;
         const file = join(dir, `synth-${synthCount++}.wav`);
         writeFileSync(file, wav(synthesize(recipe, 20261218)));
-        out.push({ subject, cue: at, at, file });
+        sound = { file };
       }
+      if (/peaks on the lift/.test(what)) {
+        const { peak } = await soundPoints(sound.file, {
+          start: sound.in ?? 0,
+          dur: sound.dur ?? null,
+        });
+        out.push({
+          subject,
+          ...sound,
+          at,
+          cue: at + peak,
+          cueFrom: "its designed peak",
+          anchor: "peak",
+        });
+        continue;
+      }
+      const near = cues
+        .filter((c) => Math.abs(c.t - at) <= CUE_REACH)
+        .sort((p, q) => Math.abs(p.t - at) - Math.abs(q.t - at))[0];
+      out.push(
+        near
+          ? { subject, ...sound, at, cue: near.t, cueFrom: `${ref.id} cue ${near.name}` }
+          : { subject, ...sound, at, cue: null },
+      );
     }
   }
   return out;

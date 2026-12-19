@@ -310,6 +310,12 @@ export async function ssim(
 export const SAMPLE_RATE = 48_000;
 /** How long after first reaching half its maximum a sound's attack peak is looked for, seconds. */
 const ATTACK_WINDOW = 0.01;
+/** A sound's onset: its first sample at 3 % of its peak (-30 dB), as the builders trimmed. */
+export const ONSET_LEVEL = 0.03;
+/** A sound's first hit: its first sample at a quarter of its peak, then the top of that attack. */
+const HIT_LEVEL = 0.25;
+/** A sound hits hard (a transient) when its first hit tops out this soon after its onset, s. */
+const HARD_RISE = 0.02;
 
 /**
  * Seconds from `start` (into the file) to the sound's attack peak, mixed to mono, within `dur`
@@ -322,6 +328,51 @@ export async function peakOffset(
   opts: { start?: number; dur?: number | null } = {},
   exec: Exec = localExec,
 ): Promise<number> {
+  const x = await mono(file, opts, exec);
+  const max = loudest(x).level;
+  const hit = x.findIndex((v) => Math.abs(v) >= max / 2);
+  return topOfAttack(x, hit) / SAMPLE_RATE;
+}
+
+/** Where a sound starts, first hits and peaks, seconds from the start of the span played. */
+export interface SoundPoints {
+  /** The first sample at `ONSET_LEVEL` of the peak. */
+  onset: number;
+  /** The top of the first hit: the first of a run of key ticks, a knock, a clink. */
+  transient: number;
+  /** The loudest sample: where a designed swell or a reversed sound peaks. */
+  peak: number;
+  /** Whether the first hit tops out within `HARD_RISE` of the onset (else the sound swells). */
+  hard: boolean;
+}
+
+/** A sound's onset, first hit and peak over the span the mix plays (`peakOffset`'s options). */
+export async function soundPoints(
+  file: string,
+  opts: { start?: number; dur?: number | null } = {},
+  exec: Exec = localExec,
+): Promise<SoundPoints> {
+  const x = await mono(file, opts, exec);
+  const { level: max, at } = loudest(x);
+  const onset = x.findIndex((v) => Math.abs(v) >= ONSET_LEVEL * max);
+  const transient = topOfAttack(
+    x,
+    x.findIndex((v) => Math.abs(v) >= HIT_LEVEL * max),
+  );
+  return {
+    onset: onset / SAMPLE_RATE,
+    transient: transient / SAMPLE_RATE,
+    peak: at / SAMPLE_RATE,
+    hard: transient - onset <= HARD_RISE * SAMPLE_RATE,
+  };
+}
+
+/** A span of a file's first sound stream, mixed to mono at `SAMPLE_RATE`. */
+async function mono(
+  file: string,
+  opts: { start?: number; dur?: number | null },
+  exec: Exec,
+): Promise<Float32Array> {
   const dir = mkdtempSync(join(tmpdir(), "fv-peak-"));
   try {
     const raw = join(dir, "mono.f32");
@@ -348,17 +399,29 @@ export async function peakOffset(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
     );
     if (samples.length === 0) throw new Error(`${file} has no sound in that span`);
-    const level = (i: number) => Math.abs(samples[i] ?? 0);
-    let max = 0;
-    for (let i = 0; i < samples.length; i++) max = Math.max(max, level(i));
-    const hit = samples.findIndex((v) => Math.abs(v) >= max / 2);
-    let peak = hit;
-    const end = Math.min(samples.length, hit + ATTACK_WINDOW * SAMPLE_RATE);
-    for (let i = hit; i < end; i++) if (level(i) > level(peak)) peak = i;
-    return peak / SAMPLE_RATE;
+    return samples;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The loudest sample's level and index. */
+function loudest(x: Float32Array): { level: number; at: number } {
+  let level = 0;
+  let at = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = Math.abs(x[i] ?? 0);
+    if (v > level) [level, at] = [v, i];
+  }
+  return { level, at };
+}
+
+/** The highest sample in the `ATTACK_WINDOW` from `from`. */
+function topOfAttack(x: Float32Array, from: number): number {
+  let top = from;
+  const end = Math.min(x.length, from + ATTACK_WINDOW * SAMPLE_RATE);
+  for (let i = from; i < end; i++) if (Math.abs(x[i] ?? 0) > Math.abs(x[top] ?? 0)) top = i;
+  return top;
 }
 
 function readText(path: string): string {

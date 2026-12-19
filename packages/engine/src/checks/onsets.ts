@@ -1,20 +1,34 @@
 /**
- * The onsets check (A7): an effect's attack peak lands 1 to 3 frames after its picture cue,
- * where motion was measured to read with its sound (34-58 ms at 30 fps). The peak is found in the
- * effect's own file, over the span the mix plays, and placed where the mix starts it.
+ * The onsets check (A7): an effect's sound lands 0 to 3 frames after its picture cue, aiming for
+ * 1 to 2, where motion was measured to read with its sound (34-58 ms at 30 fps). Outside 0-3 it
+ * fails; outside 1-2 it passes with a note. The sound is read in the effect's own file, over the
+ * span the mix plays, and placed where the mix starts it. Which point of the sound is timed:
+ *
+ * - a sound that hits hard (a tick, a knock, a run of key ticks) by its first hit;
+ * - a sound that swells (a slide, a pen stroke) by its onset;
+ * - or the point the effect declares (`anchor`): a reversed clink is built to peak on the lift.
+ *
+ * An effect with no picture cue on file is reported as such, never as late or early.
  */
 import { type Exec, localExec } from "../media/exec.ts";
-import { peakOffset } from "../media/measure.ts";
+import { soundPoints } from "../media/measure.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
-/** The window an effect's peak must land in, frames after its cue (A7). */
-export const ONSET_FRAMES = { min: 1, max: 3 } as const;
+/** The window an effect's sound must land in, frames after its cue (A7, the owner's call). */
+export const ONSET_FRAMES = { min: 0, max: 3 } as const;
+/** The target inside it; outside, the effect passes with a note. */
+export const ONSET_TARGET = { min: 1, max: 2 } as const;
+
+/** The point of a sound the check times. */
+export type OnsetAnchor = "transient" | "onset" | "peak";
 
 export interface OnsetEffect {
   /** How the effect is named in the report: its beat and id. */
   subject: string;
-  /** The picture cue, film seconds. */
-  cue: number;
+  /** The picture cue, film seconds; null when no picture cue is on file. */
+  cue: number | null;
+  /** Where the cue comes from, for the report (a beat's cue name, the sound's design). */
+  cueFrom?: string;
   /** Where the mix starts the effect's sound, film seconds. */
   at: number;
   file: string;
@@ -22,25 +36,48 @@ export interface OnsetEffect {
   in?: number;
   /** Seconds played; to the file's end when absent or null. */
   dur?: number | null;
+  /** The point to time; by default the first hit of a hard sound, else the onset. */
+  anchor?: OnsetAnchor;
 }
 
-/** Each effect's peak against its cue, in frames at `fps`. */
+const NAMES: Record<OnsetAnchor, string> = {
+  transient: "first hit",
+  onset: "onset",
+  peak: "peak",
+};
+
+/** Each effect's sound against its cue, in frames at `fps`. */
 export async function checkOnsets(
   input: { effects: readonly OnsetEffect[]; fps: number },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
-  const { min, max } = ONSET_FRAMES;
   const findings: Finding[] = [];
+  // A thousandth of a frame of slack, so float noise at a window's edges does not decide.
+  const inside = (v: number, w: { min: number; max: number }) =>
+    v >= w.min - 1e-3 && v <= w.max + 1e-3;
   for (const e of input.effects) {
-    const peak = e.at + (await peakOffset(e.file, { start: e.in ?? 0, dur: e.dur ?? null }, exec));
-    const frames = (peak - e.cue) * input.fps;
-    // A thousandth of a frame of slack, so float noise at the window's edges does not decide.
-    const ok = frames >= min - 1e-3 && frames <= max + 1e-3;
-    findings.push({
-      ok,
+    const points = await soundPoints(e.file, { start: e.in ?? 0, dur: e.dur ?? null }, exec);
+    const anchor = e.anchor ?? (points.hard ? "transient" : "onset");
+    const lands = e.at + points[anchor];
+    if (e.cue === null) {
+      findings.push({
+        ok: true,
+        subject: e.subject,
+        message: `no picture cue; its ${NAMES[anchor]} plays at ${lands.toFixed(3)} s`,
+      });
+      continue;
+    }
+    const frames = (lands - e.cue) * input.fps;
+    const from = e.cueFrom ? ` (${e.cueFrom})` : "";
+    const finding: Finding = {
+      ok: inside(frames, ONSET_FRAMES),
       subject: e.subject,
-      message: `peaks ${Math.round((peak - e.cue) * 1000)} ms (${frames.toFixed(2)} frames) after its cue (${min}-${max} frames)`,
-    });
+      message: `${NAMES[anchor]} ${Math.round((lands - e.cue) * 1000)} ms (${frames.toFixed(2)} frames) after its cue${from}; the window is ${ONSET_FRAMES.min}-${ONSET_FRAMES.max} frames`,
+    };
+    if (finding.ok && !inside(frames, ONSET_TARGET)) {
+      finding.note = `outside the ${ONSET_TARGET.min}-${ONSET_TARGET.max} frame target`;
+    }
+    findings.push(finding);
   }
   return report("onsets", findings);
 }
