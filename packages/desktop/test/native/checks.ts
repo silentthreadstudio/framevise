@@ -1,11 +1,14 @@
 /**
  * The native checks, on a real Mac (never part of `bun test`):
  *
- *   bun test/native/checks.ts auto [--out <dir>]    deep link cold and warm, sRGB capture, second launch
+ *   bun test/native/checks.ts auto [--out <dir>]    deep link cold and warm, sRGB capture
+ *   bun test/native/checks.ts focus [--out <dir>]   second launch focuses the first (puts Finder in front first)
  *   bun test/native/checks.ts manual [--out <dir>]  opens the app in check mode for the checks a person does
  *
- * Both build a check bundle (bundle.ts) and close every process they start. `auto` prints a results table,
- * writes `<out>/results.json` and exits 1 if any check fails.
+ * Each builds a check bundle (bundle.ts), launches it in the background (`open -g`) and closes every process it
+ * starts. Only `focus` moves focus itself, but the app still brings itself forward when it shows its window or
+ * routes a link. `auto` and `focus` print a results table, write `<out>/results.json` (`results-focus.json`) and
+ * exit 1 if any check fails.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
@@ -111,29 +114,36 @@ async function stopAll() {
 
 const open = (...args: string[]) => execFileSync("open", args);
 
-async function auto(out: string): Promise<Row[]> {
-  const events = join(out, "events");
+const failed = (check: string, error: unknown): Row => ({
+  check,
+  pass: false,
+  measured: error instanceof Error ? error.message : String(error),
+});
+
+/** Empties `<out>/<folder>`, builds a bundle that logs there and stops any check app still running. */
+async function prepare(out: string, folder: string, env: Record<string, string> = {}) {
+  const events = join(out, folder);
   rmSync(events, { recursive: true, force: true });
   mkdirSync(events, { recursive: true });
-  const { app, bundleId } = makeBundle(out, { FRAMEVISE_CHECK_DIR: events });
+  const bundle = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, ...env });
   await stopAll();
+  return { events, ...bundle };
+}
+
+async function auto(out: string): Promise<Row[]> {
+  const { events, app } = await prepare(out, "events");
   const rows: Row[] = [];
-  const fail = (check: string, error: unknown) =>
-    rows.push({
-      check,
-      pass: false,
-      measured: error instanceof Error ? error.message : String(error),
-    });
+  const fail = (check: string, error: unknown) => rows.push(failed(check, error));
 
   try {
     let t0 = Date.now();
-    open("framevise://gate/42");
+    open("-g", "framevise://gate/42");
     let first: Event;
     try {
       first = await waitForEvent(events, (e) => e.event === "route" && e.gateId === "42", 20_000);
       const relaunch = readEvents(events).find((e) => e.event === "relaunch");
       rows.push({
-        check: "Deep link, cold: `open framevise://gate/42` with the app closed",
+        check: "Deep link, cold: `open -g framevise://gate/42` with the app closed",
         pass: true,
         measured: `routed gate 42 in ${first.t - t0} ms (open to window); launch URL carried across the sRGB relaunch, pid ${relaunch?.pid} to ${first.pid}`,
       });
@@ -145,14 +155,14 @@ async function auto(out: string): Promise<Row[]> {
 
     try {
       t0 = Date.now();
-      open("framevise://gate/43");
+      open("-g", "framevise://gate/43");
       const warm = await waitForEvent(
         events,
         (e) => e.event === "route" && e.gateId === "43",
         10_000,
       );
       rows.push({
-        check: "Deep link, warm: `open framevise://gate/43` with the app running",
+        check: "Deep link, warm: `open -g framevise://gate/43` with the app running",
         pass: warm.pid === pid,
         measured: `routed gate 43 via ${String(warm.via)} in ${warm.t - t0} ms, pid ${warm.pid} (running instance ${pid})`,
       });
@@ -176,25 +186,37 @@ async function auto(out: string): Promise<Row[]> {
     } catch (error) {
       fail("sRGB capture", error);
     }
+  } finally {
+    await stopAll();
+    unregister(app);
+  }
+  return rows;
+}
 
-    try {
-      open("-a", "Finder");
-      if ((await until(() => frontmost() === "com.apple.finder", 5000)) === undefined) {
-        throw new Error(`could not put Finder in front first (front: ${frontmost()})`);
-      }
-      t0 = Date.now();
-      const second = spawnSync("open", ["-n", "-W", "-a", app], { timeout: 30_000 });
-      const secondMs = Date.now() - t0;
-      await waitForEvent(events, (e) => e.event === "second-instance" && e.pid === pid, 5000);
-      const focusMs = await until(() => frontmost() === bundleId, 5000);
-      rows.push({
-        check: "Second launch (`open -n`) focuses the first",
-        pass: second.status === 0 && focusMs !== undefined && alive(pid),
-        measured: `second process exited ${second.status} after ${secondMs} ms; first instance got second-instance and was frontmost ${focusMs === undefined ? "never (5 s)" : `${focusMs} ms later`}; first still running: ${alive(pid)}`,
-      });
-    } catch (error) {
-      fail("Second launch focuses the first", error);
+/** The one check that must move focus: run it only when the owner can leave the Mac alone for a minute. */
+async function focus(out: string): Promise<Row[]> {
+  const { events, app, bundleId } = await prepare(out, "events-focus");
+  const rows: Row[] = [];
+  try {
+    open("-g", "-a", app);
+    // Only the process that survives the sRGB relaunch captures.
+    const { pid } = await waitForEvent(events, (e) => e.event === "capture", 20_000);
+    open("-a", "Finder");
+    if ((await until(() => frontmost() === "com.apple.finder", 5000)) === undefined) {
+      throw new Error(`could not put Finder in front first (front: ${frontmost()})`);
     }
+    const t0 = Date.now();
+    const second = spawnSync("open", ["-n", "-W", "-a", app], { timeout: 30_000 });
+    const secondMs = Date.now() - t0;
+    await waitForEvent(events, (e) => e.event === "second-instance" && e.pid === pid, 5000);
+    const focusMs = await until(() => frontmost() === bundleId, 5000);
+    rows.push({
+      check: "Second launch (`open -n`) focuses the first",
+      pass: second.status === 0 && focusMs !== undefined && alive(pid),
+      measured: `second process exited ${second.status} after ${secondMs} ms; first instance got second-instance and was frontmost ${focusMs === undefined ? "never (5 s)" : `${focusMs} ms later`}; first still running: ${alive(pid)}`,
+    });
+  } catch (error) {
+    rows.push(failed("Second launch focuses the first", error));
   } finally {
     await stopAll();
     unregister(app);
@@ -226,7 +248,7 @@ export async function ask(
 }
 
 const checklist = (app: string) => `
-Checks for a person (the app is open in check mode):
+Checks for a person (the app is open in check mode; if it stayed behind, click it in the Dock):
 1. Notification: a new bundle's first launch shows macOS's permission prompt instead of the notification. Press Allow,
    quit the app (⌘Q) and reopen it: open -a "${app}"
    Then "Gate 7 is waiting" appears. Click it: the window shows "Gate: 7".
@@ -237,13 +259,9 @@ Checks for a person (the app is open in check mode):
 `;
 
 async function manual(out: string) {
-  const events = join(out, "events-manual");
-  rmSync(events, { recursive: true, force: true });
-  mkdirSync(events, { recursive: true });
-  const { app } = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, FRAMEVISE_CHECK_MANUAL: "1" });
-  await stopAll();
+  const { events, app } = await prepare(out, "events-manual", { FRAMEVISE_CHECK_MANUAL: "1" });
   try {
-    open("-a", app);
+    open("-g", "-a", app);
     // The owner may quit and reopen the app (the notification prompt needs it), so wait on Enter, not on the app.
     await ask(checklist(app));
   } finally {
@@ -258,20 +276,21 @@ if (import.meta.main) {
   const at = process.argv.indexOf("--out");
   const out = at > 0 ? (process.argv[at + 1] ?? "") : join(DESKTOP, "out/native-check");
   if (process.platform !== "darwin") throw new Error("the native checks run on macOS");
-  if (mode === "auto") {
-    const rows = await auto(out);
+  if (mode === "auto" || mode === "focus") {
+    const rows = mode === "auto" ? await auto(out) : await focus(out);
     const table = [
       "| Check | Result | Measured |",
       "|---|---|---|",
       ...rows.map((r) => `| ${r.check} | ${r.pass ? "pass" : "FAIL"} | ${r.measured} |`),
     ].join("\n");
     console.log(table);
-    writeFileSync(join(out, "results.json"), JSON.stringify(rows, null, 2));
+    const results = mode === "auto" ? "results.json" : "results-focus.json";
+    writeFileSync(join(out, results), JSON.stringify(rows, null, 2));
     process.exit(rows.length > 0 && rows.every((r) => r.pass) ? 0 : 1);
   } else if (mode === "manual") {
     await manual(out);
   } else {
-    console.log("usage: bun test/native/checks.ts auto|manual [--out <dir>]");
+    console.log("usage: bun test/native/checks.ts auto|focus|manual [--out <dir>]");
     process.exit(2);
   }
 }
