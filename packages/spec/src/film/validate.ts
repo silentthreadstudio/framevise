@@ -70,7 +70,8 @@ export function validateFilm(input: FilmInput): Issue[] {
       return;
     }
     declaredBeats.add(ref.id);
-    const raw = input.beats?.[ref.id];
+    // Own keys only: a beat id such as `constructor` must not find Object.prototype.
+    const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {
       issues.push({
         rule: "missing-beat",

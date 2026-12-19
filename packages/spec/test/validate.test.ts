@@ -83,6 +83,17 @@ describe("cross-file rules", () => {
     assert.deepEqual(rules(input), ["missing-beat"]);
   });
 
+  test("a declared beat named like an Object property, with no beat.json, is missing", () => {
+    const input = loadFixture("valid/beat-film");
+    const film = BeatFilm.parse(input.film);
+    film.beats.push({ id: "constructor", dur: 2, dir: "beats/constructor/" });
+    const issues = validateFilm({ ...input, film });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file]),
+      [["missing-beat", "beats/constructor/beat.json"]],
+    );
+  });
+
   test("a beat id declared twice is reported", () => {
     const input = loadFixture("valid/beat-film");
     const film = BeatFilm.parse(input.film);
