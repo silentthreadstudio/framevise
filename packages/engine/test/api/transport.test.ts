@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
+import { connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -32,6 +33,22 @@ function post(port: number, size: number, chunked: boolean, path = "/"): Promise
     const chunk = Buffer.alloc(256, 97);
     for (let sent = 0; sent < size; sent += chunk.length) req.write(chunk);
     req.end();
+  });
+}
+
+/** Sends `text` byte for byte over TCP and returns all the server answered. */
+function rawHttp(port: number, text: string): Promise<string> {
+  return new Promise((resolve) => {
+    let reply = "";
+    // Written, not ended: Node closes a half-closed connection before a slow handler answers.
+    const socket = tcp(port, "127.0.0.1", () => socket.write(text));
+    socket.setTimeout(3_000, () => socket.destroy());
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      reply += chunk;
+    });
+    socket.on("close", () => resolve(reply));
+    socket.on("error", () => resolve(reply));
   });
 }
 
@@ -101,6 +118,52 @@ for (const { name, listen } of LISTENS) {
         await listener.stop();
       }
     });
+
+    test("a failing handler answers 500 without echoing the request's URL", async () => {
+      const fail = async (request: Request): Promise<Response> => {
+        throw new Error(`failed on ${request.url}`);
+      };
+      const listener = await listen({ hostname: "127.0.0.1", port: 0, maxBody: MAX }, fail);
+      try {
+        const port = listener.port ?? 0;
+        const reply = await rawHttp(
+          port,
+          `GET /x?token=secret HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`,
+        );
+        assert.match(reply, /^HTTP\/1\.1 500/);
+        assert.equal(reply.includes("secret"), false, reply);
+      } finally {
+        await listener.stop();
+      }
+    });
+
+    if (name === "node") {
+      test("answers 400 to a repeated or malformed Host, never echoing the target", async () => {
+        const listener = await listen({ hostname: "127.0.0.1", port: 0, maxBody: MAX }, echo);
+        try {
+          const port = listener.port ?? 0;
+          const get = (hosts: string[]) =>
+            rawHttp(
+              port,
+              `GET /x?token=secret HTTP/1.1\r\n${hosts.map((h) => `Host: ${h}\r\n`).join("")}Connection: close\r\n\r\n`,
+            );
+          for (const hosts of [
+            [`127.0.0.1:${port}`, "evil.example"],
+            [`127.0.0.1:${port}.evil.example`],
+            [""],
+            [`127.0.0.1:${port}/x`],
+            ["user@127.0.0.1"],
+          ]) {
+            const reply = await get(hosts);
+            assert.match(reply, /^HTTP\/1\.1 400/, `${hosts}: ${reply.slice(0, 40)}`);
+            assert.equal(reply.includes("secret"), false, reply);
+          }
+          assert.match(await get([`127.0.0.1:${port}`]), /^HTTP\/1\.1 201/);
+        } finally {
+          await listener.stop();
+        }
+      });
+    }
 
     test("stop closes a request still being held", async () => {
       const dir = mkdtempSync(join(tmpdir(), "fv-transport-"));

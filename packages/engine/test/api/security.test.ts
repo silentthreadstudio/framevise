@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { connect, type EngineClient, EngineError, enginePaths } from "../../src/client/index.ts";
@@ -45,6 +46,21 @@ function raw(r: Raw): Promise<{ status: number; text: string }> {
     } else {
       req.end(r.body);
     }
+  });
+}
+
+/** Sends `text` byte for byte over TCP (node:http would rewrite an empty Host) and returns the reply. */
+function rawTcp(port: number, text: string): Promise<string> {
+  return new Promise((resolve) => {
+    let reply = "";
+    const socket = tcp(port, "127.0.0.1", () => socket.write(text));
+    socket.setEncoding("utf8");
+    socket.setTimeout(3_000, () => socket.destroy());
+    socket.on("data", (chunk: string) => {
+      reply += chunk;
+    });
+    socket.on("close", () => resolve(reply));
+    socket.on("error", () => resolve(reply));
   });
 }
 
@@ -103,6 +119,39 @@ describe("engine security", () => {
       assert.equal((await get(`127.0.0.1:${port + 1}`)).status, 403);
       assert.equal((await get(`127.0.0.1:${port}`)).status, 200);
       assert.equal((await get(`localhost:${port}`)).status, 200);
+    }));
+
+  test("odd Host headers sent byte for byte are never served and never echo the token", () =>
+    withOpenGate(async ({ home, client, film, url, port }) => {
+      const target = `${url.pathname}${url.search}`;
+      const token = url.searchParams.get("token") ?? "";
+      const end = "Connection: close\r\n\r\n";
+      const cases: [string, string][] = [
+        ["empty Host", `GET ${target} HTTP/1.1\r\nHost: \r\n${end}`],
+        ["HTTP/1.0 without Host", `GET ${target} HTTP/1.0\r\n\r\n`],
+        ["HTTP/1.1 without Host", `GET ${target} HTTP/1.1\r\n${end}`],
+        [
+          "absolute target, evil Host",
+          `GET http://127.0.0.1:${port}${target} HTTP/1.1\r\nHost: evil.example\r\n${end}`,
+        ],
+        [
+          "own Host, then an evil one",
+          `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nHost: evil.example\r\n${end}`,
+        ],
+        [
+          "port with junk",
+          `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${port}.evil.example\r\n${end}`,
+        ],
+        ["upper-case LOCALHOST", `GET ${target} HTTP/1.1\r\nHost: LOCALHOST:${port}\r\n${end}`],
+      ];
+      for (const [label, text] of cases) {
+        const reply = await rawTcp(port, text);
+        const status = /^HTTP\/1\.[01] (\d{3})/.exec(reply)?.[1];
+        assert.notEqual(status, "200", `${label}: served`);
+        assert.equal(reply.includes(token), false, `${label}: echoed the token`);
+      }
+      assert.equal(readFileSync(enginePaths(home).log, "utf8").includes(token), false);
+      assert.equal(await gateStatus(client, film), "pending");
     }));
 
   test("the page refuses near-miss tokens and a token sent only in the body", () =>

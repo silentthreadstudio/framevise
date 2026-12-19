@@ -35,7 +35,9 @@ class TooLarge extends Error {}
  * Turns Node's request into a web `Request`, and the handler's `Response` back. The body is read
  * only when the handler reads it, and never past `maxBody`: a request declaring more is answered
  * 413 at once, and one that streams more fails its read and is answered 413. A response sent
- * before the body was read closes the connection, so the rest is never taken in.
+ * before the body was read closes the connection, so the rest is never taken in. A repeated or
+ * malformed Host is answered 400 before any of it, and a failure never echoes the request's URL
+ * (it can hold the page's token).
  */
 async function respond(
   req: IncomingMessage,
@@ -53,6 +55,14 @@ async function respond(
   };
   const tooLarge = () => new Response(`the body is larger than ${maxBody} bytes`, { status: 413 });
   try {
+    const host = hostOf(req);
+    let url: string;
+    try {
+      if (host === null) throw new Error("bad Host");
+      url = new URL(`http://${host ?? "localhost"}${req.url ?? "/"}`).href;
+    } catch {
+      return await send(new Response("bad Host or target", { status: 400 }));
+    }
     if (Number(req.headers["content-length"] ?? 0) > maxBody) return await send(tooLarge());
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) {
@@ -74,7 +84,6 @@ async function respond(
       },
     });
     const init = { method, headers, ...(unread ? { body, duplex: "half" } : {}) };
-    const url = `http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`;
     let response: Response;
     try {
       response = await handler(new Request(url, init as RequestInit));
@@ -84,11 +93,30 @@ async function respond(
     }
     // A handler that caught the failed read itself still answers 413.
     await send(read > maxBody ? tooLarge() : response);
-  } catch (e) {
+  } catch {
     if (res.headersSent) {
       res.end();
       return;
     }
-    await send(new Response(e instanceof Error ? e.message : String(e), { status: 500 }));
+    await send(new Response("the engine failed this request", { status: 500 }));
+  }
+}
+
+/**
+ * The request's one Host header: undefined when it sent none, null when it sent several or one
+ * that is not exactly a URL host (`127.0.0.1:1.evil`, a path, a default port spelled out).
+ */
+function hostOf(req: IncomingMessage): string | undefined | null {
+  const hosts: string[] = [];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i]?.toLowerCase() === "host") hosts.push(req.rawHeaders[i + 1] ?? "");
+  }
+  const [host] = hosts;
+  if (host === undefined) return undefined;
+  if (hosts.length > 1 || host === "") return null;
+  try {
+    return new URL(`http://${host}`).host === host.toLowerCase() ? host : null;
+  } catch {
+    return null;
   }
 }
