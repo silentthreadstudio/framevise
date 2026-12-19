@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Asset } from "@framevise/spec";
@@ -96,6 +96,18 @@ describe("renderSynthAssets", () => {
     const second = renderSynthAssets([asset], tmp.dir)[0];
     assert.equal(second?.sha256, first?.sha256);
     assert.deepEqual(readFileSync(join(tmp.dir, "assets/sfx/swish.wav")), bytes);
+  });
+
+  test("refuses a path outside the film folder and writes nothing", () => {
+    const film = join(tmp.dir, "film");
+    for (const path of ["../escape.wav", "/tmp/fv-escape.wav", "assets/../../escape.wav", "."]) {
+      const asset = {
+        ...row("out", "synth", { recipe: "tick" }),
+        files: [{ path, sha256: "0".repeat(64) }],
+      };
+      assert.throws(() => renderSynthAssets([asset], film), /out: .* is outside the film folder/);
+    }
+    assert.equal(existsSync(join(tmp.dir, "escape.wav")), false);
   });
 
   test("names the asset whose params are not a recipe", () => {
