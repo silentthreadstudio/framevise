@@ -75,8 +75,10 @@ interface View {
   index: number;
   /** Submitted in the current round: after the gate's latest `changes`, if it has one. */
   submitted: boolean;
-  /** `sentBack`: the owner has asked for changes at this gate at least once. */
-  gate?: { id: string; slug: string; state: GateState; sentBack: boolean };
+  /** Done in this mode; see `isDone`. */
+  done: boolean;
+  /** `sentBackAt`: the journal seq of the gate's latest `changes` decision, 0 when it has none. */
+  gate?: { id: string; slug: string; state: GateState; sentBackAt: number };
 }
 
 const reportProjectionError = (error: unknown) => {
@@ -114,32 +116,39 @@ export function openProcess({
       if (decision.verdict === "changes") lastChanges.set(gate_id, seq);
     }
     const latest = new Map(journal.gates(film).map((g) => [g.gate_id, g]));
-    return def.stages.map((stage, index) => {
+    const all = def.stages.map((stage, index) => {
       const id = stage.gate ? gateId(film, stage.gate) : undefined;
       const submitSeq = lastSubmit.get(stage.id) ?? 0;
-      const sentBackSeq = (id && lastChanges.get(id)) || 0;
-      const view: View = { stage, index, submitted: submitSeq > sentBackSeq };
+      const sentBackAt = (id && lastChanges.get(id)) || 0;
+      const view: View = { stage, index, submitted: submitSeq > sentBackAt, done: false };
       if (stage.gate && id) {
-        const state = stateOf(latest.get(id));
-        view.gate = { id, slug: stage.gate, state, sentBack: lastChanges.has(id) };
+        view.gate = { id, slug: stage.gate, state: stateOf(latest.get(id)), sentBackAt };
       }
       return view;
     });
+    let restDone = true;
+    for (const v of all.toReversed()) {
+      v.done = isDone(v, restDone);
+      restDone &&= v.done;
+    }
+    return all;
   };
   /**
    * Film mode: submitted and approved. Lab mode: submitted, since gates do not hold the stages
-   * after them; but a stage sent back with changes waits until its gate is approved or skipped
-   * again, so a lab run never ends over a redo the owner has not seen.
+   * after them. A lab redo (sent back, resubmitted, its gate not yet approved or skipped again)
+   * holds only where nothing after it is left to run (`restDone`), so the run never ends over a
+   * redo the owner has not seen, and still runs ahead of one otherwise.
    */
-  const done = (v: View) => {
+  const isDone = (v: View, restDone: boolean) => {
     if (!v.submitted) return false;
     if (!v.gate || v.gate.state === "approve") return true;
-    return lab && (!v.gate.sentBack || v.gate.state === "skipped");
+    if (!lab) return false;
+    const redo = v.gate.sentBackAt > 0 && v.gate.state !== "skipped";
+    return !redo || !restDone;
   };
-  const current = (all = views()) => all.find((v) => !done(v));
-  /** The gate rows that open the current stage's gate if lab mode skipped it (film mode only). */
-  const reopenSkipped = (all = views()): Gate[] => {
-    const cur = current(all);
+  const current = (all = views()) => all.find((v) => !v.done);
+  /** The gate row that opens `cur`'s gate if lab mode skipped it (film mode only). */
+  const reopenSkipped = (cur: View | undefined): Gate[] => {
     if (lab || cur?.gate?.state !== "skipped") return [];
     return [{ gate_id: cur.gate.id, stage: cur.stage.id, status: "pending" }];
   };
@@ -215,7 +224,12 @@ export function openProcess({
           });
         }
       }
-      return gates.decide(id, verdict, note, verdict === "approve" ? reopenSkipped : undefined);
+      return gates.decide(
+        id,
+        verdict,
+        note,
+        verdict === "approve" ? () => reopenSkipped(current()) : undefined,
+      );
     },
     wait: (id, maxMs) => gates.wait(id, maxMs),
     putNote: (note) => gates.putNote(note),
@@ -244,7 +258,7 @@ export function openProcess({
             ? [{ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" } as const]
             : [],
         );
-      const rows = [...reopenSkipped(all), ...ahead];
+      const rows = [...reopenSkipped(cur), ...ahead];
       if (rows.length === 0) return [];
       journal.transaction(() => {
         for (const gate of rows) gates.append(gate);
@@ -255,11 +269,14 @@ export function openProcess({
   };
 }
 
-/** The `skipped: lab` rows for the undecided gates (unopened or pending) of the stages run past. */
+/**
+ * The `skipped: lab` rows for the gates of the stages run past that hold no answer for this round:
+ * never opened, pending, or sent back and resubmitted but not reopened.
+ */
 function runPast(earlier: View[]): Gate[] {
   const rows: Gate[] = [];
   for (const { stage, gate } of earlier) {
-    if (gate?.state === "unopened" || gate?.state === "pending") {
+    if (gate?.state === "unopened" || gate?.state === "pending" || gate?.state === "changes") {
       rows.push({ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" });
     }
   }

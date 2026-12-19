@@ -40,6 +40,36 @@ describe("process in lab mode", () => {
       });
     }));
 
+  test("runs ahead of a redo's undecided gate and journals it as skipped: lab", () =>
+    withFilm((rig) => {
+      const p = rig.process("lab");
+      p.submit("research");
+      p.openGate("research");
+      p.decide(RESEARCH, "changes", "redo");
+      p.submit("research");
+      assert.equal(p.next()?.step, "concept");
+      p.submit("concept");
+      assert.deepEqual(states(rig), [[RESEARCH, "skipped"]]);
+    }));
+
+  test("a redo holds the run when every later stage is already done", () =>
+    withFilm((rig) => {
+      const first = rig.process("lab");
+      first.submit("research");
+      first.submit("concept");
+      const film = rig.process("film");
+      film.promote();
+      film.decide(RESEARCH, "changes", "redo");
+
+      const p = rig.process("lab");
+      p.submit("research");
+      assertRefused(rig, () => p.next(), { expected: { gate: "research", status: "unopened" } });
+      p.openGate("research");
+      assertRefused(rig, () => p.next(), { expected: { gate: "research", status: "pending" } });
+      p.decide(RESEARCH, "approve");
+      assert.equal(p.next(), null);
+    }));
+
   test("still takes stages in order", () =>
     withFilm((rig) => {
       const p = rig.process("lab");
@@ -159,7 +189,7 @@ describe("process in lab mode", () => {
       }));
   });
 
-  test("a stage sent back after the later stages ran is not done until its gate is approved", () =>
+  test("a redo of the last stage holds the run until its gate is approved", () =>
     withFilm((rig) => {
       const p = rig.process("lab");
       p.submit("research");
