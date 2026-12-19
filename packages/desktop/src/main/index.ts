@@ -1,0 +1,78 @@
+/**
+ * Electron main: one window, the native adapter and nothing else (no room screens yet).
+ * It never imports the engine (dependency rule 4).
+ */
+import { join, resolve } from "node:path";
+import { app, BrowserWindow } from "electron";
+import { checkFromEnv, runCheck } from "./native/check.ts";
+import { shellPage } from "./native/check-page.ts";
+import { SCHEME } from "./native/deep-link.ts";
+import { createNativeAdapter } from "./native/index.ts";
+import { SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
+
+const check = checkFromEnv(process.env);
+const native = createNativeAdapter({
+  trayBadge: check?.manual ?? false,
+  onRoute: (gateId, via) => check?.log("route", { gateId, via }),
+});
+
+// macOS delivers a launch URL early: a listener added at `ready` would miss it.
+app.on("open-url", (event, link) => {
+  event.preventDefault();
+  native.openUrl(link, "open-url");
+});
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_event, argv) => {
+    check?.log("second-instance");
+    native.focus();
+    native.openArgv(argv, "second-instance");
+  });
+  app.on("window-all-closed", () => app.quit());
+  app.whenReady().then(start);
+}
+
+function start() {
+  const args = process.argv.slice(1);
+  check?.log("start", {
+    args,
+    srgb: args.includes(SRGB_SWITCH),
+    electron: process.versions.electron,
+  });
+
+  const relaunch = srgbRelaunchArgs(args, native.pendingUrls());
+  if (relaunch) {
+    check?.log("relaunch", { args: relaunch });
+    app.releaseSingleInstanceLock();
+    app.relaunch({ args: relaunch });
+    app.exit(0);
+    return;
+  }
+
+  if (process.defaultApp && process.argv[1]) {
+    app.setAsDefaultProtocolClient(SCHEME, process.execPath, [resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient(SCHEME);
+  }
+
+  const win = new BrowserWindow({
+    width: 640,
+    height: 480,
+    useContentSize: true,
+    title: "framevise",
+    webPreferences: {
+      preload: join(app.getAppPath(), "dist/preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  native.attach(win);
+  native.openArgv(process.argv, "argv");
+  win
+    .loadURL(shellPage({ pattern: check !== undefined }))
+    .then(() => check && runCheck(win, native, check))
+    .catch((error: unknown) => check?.log("error", { message: String(error) }));
+}
