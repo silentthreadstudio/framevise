@@ -75,12 +75,26 @@ export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
   return { ...lay, root, stop };
 }
 
-/** The outermost missing folder on the way to `dir` (`dir` itself at most), or undefined. */
+/**
+ * The outermost missing folder on the way to `dir` (`dir` itself at most), or undefined. Each
+ * folder is read with lstat: a link to a missing folder is refused, since creating folders through
+ * it would fail half-way.
+ */
 export function firstMissing(dir: string): string | undefined {
-  if (existsSync(dir)) return undefined;
+  if (present(dir)) return undefined;
   let missing = dir;
-  while (dirname(missing) !== missing && !existsSync(dirname(missing))) missing = dirname(missing);
+  while (dirname(missing) !== missing && !present(dirname(missing))) missing = dirname(missing);
   return missing;
+}
+
+/** Whether `path` is there; a link counts only when its target is there too, else it is refused. */
+function present(path: string): boolean {
+  try {
+    if (!lstatSync(path).isSymbolicLink() || existsSync(path)) return true;
+  } catch {
+    return false;
+  }
+  throw new Refusal(`${path} is a link to a missing folder: point it at a folder or remove it`);
 }
 
 const PREFIX: Record<Host, string> = { claude: ".claude/", opencode: ".opencode/" };

@@ -19,6 +19,7 @@ import {
 } from "./config.ts";
 import {
   below,
+  firstMissing,
   guard,
   guardFile,
   type Layout,
@@ -167,6 +168,7 @@ export function prepare(
   recorded: InstalledHost | undefined,
   plan: FileWrite[],
 ): Prepared {
+  firstMissing(lay.root(host)); // refuses a link to a missing folder on the way to the root
   const actions = actionsFor(lay, host, recorded, plan);
   // Every file action may write or clear its `.fv/pending` copy: no link may sit on that path.
   for (const a of actions) {
