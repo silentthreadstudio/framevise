@@ -19,6 +19,13 @@ effects bus (each effect trimmed down where it would crowd the voice, then a tra
 ducked under every voiced span, and one master gain to the deliverable's loudness target with a
 4x-oversampled look-ahead limiter at the true-peak ceiling. Progress goes to stdout as JSON lines.
 
+The job and its result are typed in `packages/spec`: `MixJob` and `MixResult` in
+[`src/workers/workers.ts`](../../packages/spec/src/workers/workers.ts), with the task's `MixInput` and
+`MixOutput` in [`src/workers/mix.ts`](../../packages/spec/src/workers/mix.ts), emitted as
+`worker-mix-job.v0.json` and `worker-mix-result.v0.json` by `bun run schema`. The worker holds the same bounds
+by hand (no schema library), and `tests/test_parity.py` runs sample jobs through both and requires the same
+verdict. The example and notes below follow those types.
+
 `job.json` (relative paths resolve against the job file's folder; times are in film seconds unless noted):
 
 ```json
@@ -60,8 +67,11 @@ ducked under every voiced span, and one master gain to the deliverable's loudnes
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - `holds` are deliberate silences: voice and music are zero there; effects ring through.
-- Bounds: `duration` up to 900 s; an effect's `in` 0 or more, `dur` above 0 (or `null`), `gainDb` from −120
-  to +24, `pan` from −1 to 1; clips, sections and holds start at 0 or later. A value outside them is refused.
+- Bounds: `duration` up to 900 s; `voiceBus.ratio` from 1 to 20, `attackMs` 0.01 or more (ffmpeg's
+  compressor refuses the rest), `releaseMs` and the `duck` fields 0 or more; an effect's `in` 0 or more, `dur`
+  above 0 (or `null`), `gainDb` from −120 to +24, `pan` from −1 to 1; clips, sections and holds start at 0 or
+  later and end no earlier than they start. A value outside them is refused, and so is a field the spec does
+  not name. An optional object (`music`, `voiceBus`, `duck`) is left out, never `null`.
 
 `result.json` on success. Any failure, including an unexpected one, gives `ok: false` with an `error` and
 exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with no result.

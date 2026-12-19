@@ -8,6 +8,9 @@ span, set 9 LU under the voice and never closer than 8.5 LU in any one section; 
 deliverable's loudness target with a 4x-oversampled look-ahead limiter at the true-peak ceiling. No
 compression on the master, no ambience bed. The job may set the compressor (voiceBus) and the duck (duck).
 The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
+
+The job's shape is `MixJob` in packages/spec (src/workers/mix.ts). parse_job holds the same bounds by hand,
+and tests/test_parity.py runs sample jobs through both.
 """
 
 import argparse
@@ -38,6 +41,12 @@ MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak 
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 TARGET_TOLERANCE = 0.1  # LU: a delivered loudness further than this from the target is flagged
 CEILING_TOLERANCE = 0.05  # dB: a delivered true peak further than this over the ceiling fails the job
+VOICE_RATIO = (1.0, 20.0)  # the compressor ratio range ffmpeg accepts
+VOICE_MIN_ATTACK_MS = 0.01  # ... and its shortest attack
+INPUT_FIELDS = (  # the fields of the spec's MixInput; any other is refused
+    "deliverable", "targetLufs", "maxDbtp", "voiceBus", "duck", "duration",
+    "outDir", "voice", "music", "effects", "sections", "holds",
+)
 
 
 @dataclass(frozen=True)
@@ -110,9 +119,13 @@ class MixJob:
 # ---------------------------------------------------------------- job parsing
 
 
-def _obj(v: object, where: str) -> dict:
+def _obj(v: object, where: str, keys: tuple[str, ...]) -> dict:
+    """An object whose fields are all among `keys`, as the spec's strict objects are."""
     if not isinstance(v, dict):
         raise JobError(f"{where} must be an object")
+    unknown = [k for k in v if k not in keys]
+    if unknown:
+        raise JobError(f"{where} has an unknown field {unknown[0]!r}")
     return v
 
 
@@ -142,8 +155,10 @@ def _path(o: dict, key: str, where: str, base: Path) -> Path:
     return (base / v).resolve()
 
 
-def _span(v: object, where: str, a: str = "from", b: str = "to", lo: float = -math.inf) -> Span:
-    o = _obj(v, where)
+def _span(
+    v: object, where: str, a: str = "from", b: str = "to", lo: float = -math.inf, more: tuple[str, ...] = ()
+) -> Span:
+    o = _obj(v, where, (a, b, *more))
     s = Span(_num(o, a, where, lo=lo), _num(o, b, where, lo=lo))
     if s.end < s.start:
         raise JobError(f"{where} ends before it starts")
@@ -152,32 +167,32 @@ def _span(v: object, where: str, a: str = "from", b: str = "to", lo: float = -ma
 
 def parse_job(inp: object, base: Path) -> MixJob:
     """Reads the mix task's `input`. Relative paths resolve against `base` (the job file's folder)."""
-    o = _obj(inp, "input")
+    o = _obj(inp, "input", INPUT_FIELDS)
     deliverable = o.get("deliverable")
     if deliverable not in DELIVERABLES:
         raise JobError(f"input.deliverable must be one of {', '.join(DELIVERABLES)}")
-    targets = {**HOUSE_TARGET_LUFS, **_obj(o.get("targetLufs", {}), "input.targetLufs")}
+    t = _obj(o.get("targetLufs", {}), "input.targetLufs", DELIVERABLES)
+    targets = {**HOUSE_TARGET_LUFS, **{k: _num(t, k, "input.targetLufs") for k in t}}
     duration = _num(o, "duration", "input", hi=MAX_DURATION)
     if duration <= 0:
         raise JobError("input.duration must be positive")
     out_dir = _path(o, "outDir", "input", base)
     if out_dir.exists() and not out_dir.is_dir():
         raise JobError(f"input.outDir is a file, not a folder: {out_dir}")
-    voice = _obj(o.get("voice"), "input.voice")
+    voice = _obj(o.get("voice"), "input.voice", ("file", "clips", "words"))
     clips = []
     for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
         w = f"input.voice.clips[{i}]"
-        s = _span(c, w, lo=0.0)
-        clips.append(Clip(s.start, s.end, _num(_obj(c, w), "at", w)))
+        s = _span(c, w, lo=0.0, more=("at",))
+        clips.append(Clip(s.start, s.end, _num(c, "at", w)))
     words = [
         _span(x, f"input.voice.words[{i}]", "start", "end")
         for i, x in enumerate(_list(voice, "words", "input.voice", required=True))
     ]
-    music = o.get("music")
     effects = []
     for i, e in enumerate(_list(o, "effects", "input")):
         w = f"input.effects[{i}]"
-        e = _obj(e, w)
+        e = _obj(e, w, ("file", "at", "in", "dur", "gainDb", "pan"))
         dur = None if e.get("dur") is None else _num(e, "dur", w)
         if dur is not None and dur <= 0:
             raise JobError(f"{w}.dur must be positive, or null to play the file to its end")
@@ -200,35 +215,35 @@ def parse_job(inp: object, base: Path) -> MixJob:
         voice_file=_path(voice, "file", "input.voice", base),
         clips=clips,
         words=words,
-        music_file=None if music is None else _path(_obj(music, "input.music"), "file", "input.music", base),
+        music_file=_path(_obj(o["music"], "input.music", ("file",)), "file", "input.music", base)
+        if "music" in o
+        else None,
         effects=effects,
         sections=[
             _span(x, f"input.sections[{i}]", lo=0.0) for i, x in enumerate(_list(o, "sections", "input"))
         ],
         holds=[_span(x, f"input.holds[{i}]", lo=0.0) for i, x in enumerate(_list(o, "holds", "input"))],
-        voice_bus=_voice_bus(o.get("voiceBus")),
-        duck=_duck(o.get("duck")),
+        voice_bus=_voice_bus(o["voiceBus"]) if "voiceBus" in o else VoiceBus(),
+        duck=_duck(o["duck"]) if "duck" in o else Duck(),
     )
 
 
 def _voice_bus(v: object) -> VoiceBus:
-    if v is None:
-        return VoiceBus()
-    o, w = _obj(v, "input.voiceBus"), "input.voiceBus"
-    vb = VoiceBus(_num(o, "ratio", w), _num(o, "attackMs", w), _num(o, "releaseMs", w))
-    if vb.ratio <= 0 or vb.attack_ms < 0 or vb.release_ms < 0:
-        raise JobError("input.voiceBus needs a positive ratio and attack and release of 0 ms or more")
-    return vb
+    """ffmpeg's acompressor refuses a ratio outside 1..20 and an attack under 0.01 ms."""
+    w = "input.voiceBus"
+    o = _obj(v, w, ("ratio", "attackMs", "releaseMs"))
+    return VoiceBus(
+        _num(o, "ratio", w, lo=VOICE_RATIO[0], hi=VOICE_RATIO[1]),
+        _num(o, "attackMs", w, lo=VOICE_MIN_ATTACK_MS),
+        _num(o, "releaseMs", w, lo=0.0),
+    )
 
 
 def _duck(v: object) -> Duck:
-    if v is None:
-        return Duck()
-    o, w = _obj(v, "input.duck"), "input.duck"
-    d = Duck(_num(o, "db", w), _num(o, "downMs", w), _num(o, "upMs", w))
-    if d.db < 0 or d.down_ms < 0 or d.up_ms < 0:
-        raise JobError("input.duck.db is a depth in dB, and the ramps are in ms: all 0 or more")
-    return d
+    """The depth is in dB and the ramps in ms, all 0 or more."""
+    w = "input.duck"
+    o = _obj(v, w, ("db", "downMs", "upMs"))
+    return Duck(_num(o, "db", w, lo=0.0), _num(o, "downMs", w, lo=0.0), _num(o, "upMs", w, lo=0.0))
 
 
 # ---------------------------------------------------------------- buses

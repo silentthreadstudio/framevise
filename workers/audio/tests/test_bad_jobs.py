@@ -36,6 +36,15 @@ REFUSED = {
         "input.voice.clips[0]",
     ),
     "outDir names a file": (lambda i, s: i.__setitem__("outDir", str(s["voice"])), "input.outDir"),
+    "compressor ratio over 20": (
+        lambda i, _: i.__setitem__("voiceBus", {"ratio": 30, "attackMs": 5, "releaseMs": 120}),
+        "input.voiceBus.ratio",
+    ),
+    "compressor attack under 0.01 ms": (
+        lambda i, _: i.__setitem__("voiceBus", {"ratio": 3, "attackMs": 0, "releaseMs": 120}),
+        "input.voiceBus.attackMs",
+    ),
+    "a field the spec does not know": (lambda i, _: i.__setitem__("voicebus", {}), "input has an unknown field"),
 }
 
 
