@@ -1,0 +1,296 @@
+/**
+ * The job scheduler (ADR 008): every heavy job passes through one FIFO queue of tickets. A ticket
+ * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
+ * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
+ * A ticket is one process, so the slot it takes is held by that process and freed only when the
+ * engine sees it exit, never because a client went away. Each job's status lands in the journal.
+ */
+import { randomUUID } from "node:crypto";
+import type { Job, JobId, JobRequest, Resources } from "@framevise/spec";
+import type { Journal } from "../journal/index.ts";
+import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
+import { portPool } from "./ports.ts";
+import { type Exit, type Proc, runtimeSpawn, type Spawn } from "./proc/index.ts";
+import type { RunContext, Runner } from "./runner.ts";
+
+/** What framevise may use on this machine; `framevise doctor` measures it, the owner confirms. */
+export interface Machine {
+  memBudgetGb: number;
+  /** Heavy GPU jobs that may run at once; 1 on a 16 GB Mac. */
+  gpuSlots?: number;
+}
+
+export const DEFAULT_GPU_SLOTS = 1;
+/** How long a cancelled job's process has after SIGTERM before it gets SIGKILL. */
+export const DEFAULT_KILL_GRACE_MS = 5_000;
+
+export interface SchedulerOptions {
+  journal: Journal;
+  runners: readonly Runner[];
+  machine: Machine;
+  spawn?: Spawn;
+  headroom?: Partial<Headroom>;
+  killGraceMs?: number;
+}
+
+export interface SubmitOptions {
+  /** Cancels the job when it aborts; its process is stopped, and its slot freed once it exits. */
+  signal?: AbortSignal;
+}
+
+/** How a job ended: its final record (done, failed or cancelled) and, when done, its output. */
+export interface JobResult {
+  job: Job;
+  output?: unknown;
+}
+
+export interface JobHandle {
+  readonly id: JobId;
+  /** Settles when the job has ended and every process it started has exited. Never rejects. */
+  readonly done: Promise<JobResult>;
+  cancel(): void;
+}
+
+export interface Scheduler {
+  /** Queues a job and returns at once; throws for a kind with no runner or input it refuses. */
+  submit(request: JobRequest, options?: SubmitOptions): JobHandle;
+  /** Cancels every job, waits until each of its processes has exited, then stops. */
+  close(): Promise<void>;
+}
+
+interface LiveJob {
+  readonly id: JobId;
+  readonly film: string;
+  readonly kind: string;
+  readonly resources: Resources;
+  readonly abort: AbortController;
+  readonly procs: Set<Proc>;
+  readonly ports: Set<number>;
+  record: Job;
+}
+
+interface Ticket {
+  readonly job: LiveJob;
+  /** Resolves `true` when admitted, `false` when the job was cancelled first. */
+  readonly admit: (admitted: boolean) => void;
+}
+
+const CANCELLED: Exit = { code: null, signal: null, stderr: "", error: "cancelled" };
+
+export function createScheduler(options: SchedulerOptions): Scheduler {
+  const { journal, machine } = options;
+  const gpuSlots = machine.gpuSlots ?? DEFAULT_GPU_SLOTS;
+  if (!(machine.memBudgetGb > 0)) throw new RangeError("machine.memBudgetGb must be above 0");
+  if (!Number.isInteger(gpuSlots) || gpuSlots < 1) {
+    throw new RangeError("machine.gpuSlots must be a whole number of at least 1");
+  }
+  const spawn = options.spawn ?? runtimeSpawn;
+  const headroom: Headroom = { ...DEFAULT_HEADROOM, ...options.headroom };
+  const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+  const runners = new Map(options.runners.map((r) => [r.kind, r]));
+  const ports = portPool();
+
+  const live = new Map<JobId, { job: LiveJob; done: Promise<JobResult> }>();
+  let queue: Ticket[] = [];
+  const running: Ticket[] = [];
+  let closed = false;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+
+  const write = (job: LiveJob, next: Omit<Job, "id" | "kind">): Job => {
+    job.record = { id: job.id, kind: job.kind, ...next };
+    journal.appendJob(job.film, job.record);
+    return job.record;
+  };
+
+  /** Why `t` cannot be admitted beside the running tickets, or `undefined` when it fits. */
+  const blockedBy = ({ job: { resources: r } }: Ticket): string | undefined => {
+    if (running.some((t) => t.job.resources.exclusive)) return "waiting: an exclusive job runs";
+    if (r.exclusive && running.length > 0) return "waiting to run alone (exclusive)";
+    const heavy = running.filter((t) => t.job.resources.gpu === "heavy").length;
+    if (r.gpu === "heavy" && heavy >= gpuSlots) {
+      return `waiting for a GPU slot (${heavy} of ${gpuSlots} in use)`;
+    }
+    const used = running.reduce((sum, t) => sum + t.job.resources.memGb, 0);
+    if (running.length > 0 && used + r.memGb > machine.memBudgetGb) {
+      return r.memGb > machine.memBudgetGb
+        ? `over the memory budget (${r.memGb} of ${machine.memBudgetGb} GB): waiting to run alone`
+        : `waiting for memory: needs ${r.memGb} GB, ${round(machine.memBudgetGb - used)} of ${machine.memBudgetGb} GB free`;
+    }
+    return undefined;
+  };
+
+  const paused = async (): Promise<string | undefined> => {
+    try {
+      return pauseReason(await headroom.read(), headroom);
+    } catch {
+      // The live reading is a second guard, never the only one: the declarations still hold.
+      return undefined;
+    }
+  };
+
+  /** Shows why a queued job waits; a running job between two processes keeps its record. */
+  const note = (job: LiveJob, reason: string) => {
+    if (job.record.status === "queued" && job.record.reason !== reason) {
+      write(job, { status: "queued", reason });
+    }
+  };
+
+  /** Admits tickets from the head of the queue, in order, until one does not fit. */
+  const drain = async () => {
+    for (;;) {
+      const head = queue[0];
+      if (!head) return;
+      let why = blockedBy(head);
+      if (!why && head.job.resources.gpu === "heavy") {
+        why = await paused();
+        if (queue[0] !== head) continue;
+        if (why) scheduleRecheck();
+        else why = blockedBy(head);
+      }
+      if (why) return note(head.job, why);
+      queue.shift();
+      running.push(head);
+      head.admit(true);
+    }
+  };
+
+  let pumping = false;
+  let again = false;
+  const pump = async () => {
+    if (pumping) {
+      again = true;
+      return;
+    }
+    pumping = true;
+    try {
+      do {
+        again = false;
+        await drain();
+      } while (again);
+    } finally {
+      pumping = false;
+    }
+  };
+
+  const scheduleRecheck = () => {
+    if (recheck || closed) return;
+    recheck = setTimeout(() => {
+      recheck = undefined;
+      void pump();
+    }, headroom.recheckMs);
+  };
+
+  /** SIGTERM to the process group, then SIGKILL once the grace runs out. */
+  const stop = (proc: Proc) => {
+    proc.kill("SIGTERM");
+    const timer = setTimeout(() => proc.kill("SIGKILL"), killGraceMs);
+    void proc.exited.then(() => clearTimeout(timer));
+  };
+
+  const cancel = (job: LiveJob) => {
+    if (job.abort.signal.aborted) return;
+    job.abort.abort();
+    const mine = queue.filter((t) => t.job === job);
+    queue = queue.filter((t) => t.job !== job);
+    for (const t of mine) t.admit(false);
+    for (const proc of job.procs) stop(proc);
+    void pump();
+  };
+
+  const exec = async (job: LiveJob, argv: readonly string[], spawnOptions = {}) => {
+    if (job.abort.signal.aborted) return CANCELLED;
+    let admit: Ticket["admit"] = () => {};
+    const admitted = new Promise<boolean>((resolve) => {
+      admit = resolve;
+    });
+    const ticket: Ticket = { job, admit };
+    queue.push(ticket);
+    void pump();
+    if (!(await admitted)) return CANCELLED;
+
+    if (job.record.status === "queued") write(job, { status: "running" });
+    const proc = spawn(argv, spawnOptions);
+    job.procs.add(proc);
+    if (job.abort.signal.aborted) stop(proc);
+    const exit = await proc.exited;
+    // The engine reaps what it starts: whatever the process left in its group goes with it.
+    proc.kill("SIGKILL");
+    job.procs.delete(proc);
+    running.splice(running.indexOf(ticket), 1);
+    void pump();
+    return exit;
+  };
+
+  const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {
+    const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: write(job, next) });
+    const ctx: RunContext = {
+      job: job.id,
+      film: job.film,
+      signal: job.abort.signal,
+      exec: (argv, spawnOptions) => exec(job, argv, spawnOptions),
+      port: async () => {
+        const port = await ports.allocate();
+        job.ports.add(port);
+        return port;
+      },
+      progress: (fraction) => {
+        if (job.record.status !== "running" || job.abort.signal.aborted) return;
+        write(job, { status: "running", progress: Math.min(1, Math.max(0, fraction)) });
+      },
+    };
+    try {
+      const result = await runner.run(input, ctx);
+      if (job.abort.signal.aborted) return end({ status: "cancelled" });
+      const done = end({ status: "done", progress: 1, credits: result.credits });
+      return result.output === undefined ? done : { ...done, output: result.output };
+    } catch (e) {
+      if (job.abort.signal.aborted) return end({ status: "cancelled" });
+      return end({ status: "failed", reason: e instanceof Error ? e.message : String(e) });
+    } finally {
+      for (const port of job.ports) ports.release(port);
+    }
+  };
+
+  return {
+    submit(request, submitOptions = {}) {
+      if (closed) throw new Error("the scheduler is closed");
+      const runner = runners.get(request.kind);
+      if (!runner) throw new Error(`no runner for job kind "${request.kind}"`);
+      const job: LiveJob = {
+        id: randomUUID(),
+        film: request.film,
+        kind: request.kind,
+        resources: runner.resources(request.input),
+        abort: new AbortController(),
+        procs: new Set(),
+        ports: new Set(),
+        record: { id: "", kind: request.kind, status: "queued" },
+      };
+      write(job, { status: "queued" });
+
+      const { signal } = submitOptions;
+      const onAbort = () => cancel(job);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) cancel(job);
+      const done = run(job, runner, request.input).finally(() => {
+        signal?.removeEventListener("abort", onAbort);
+        live.delete(job.id);
+      });
+      live.set(job.id, { job, done });
+      return { id: job.id, done, cancel: () => cancel(job) };
+    },
+
+    async close() {
+      closed = true;
+      const all = [...live.values()];
+      for (const { job } of all) cancel(job);
+      await Promise.all(all.map(({ done }) => done));
+      clearTimeout(recheck);
+      recheck = undefined;
+    },
+  };
+}
+
+function round(gb: number): number {
+  return Math.round(gb * 10) / 10;
+}

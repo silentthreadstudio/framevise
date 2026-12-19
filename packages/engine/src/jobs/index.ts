@@ -1,0 +1,24 @@
+/** engine/jobs: the scheduler every heavy job passes through, and its runners (ADR 008, S4). */
+export { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
+export {
+  DEFAULT_HEADROOM,
+  type Headroom,
+  type MachineLoad,
+  pauseReason,
+  readMachineLoad,
+} from "./headroom.ts";
+export { declared, PEAKS, type Peak } from "./peaks.ts";
+export { type PortPool, portPool } from "./ports.ts";
+export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";
+export type { RunContext, Runner, RunResult } from "./runner.ts";
+export {
+  createScheduler,
+  DEFAULT_GPU_SLOTS,
+  DEFAULT_KILL_GRACE_MS,
+  type JobHandle,
+  type JobResult,
+  type Machine,
+  type Scheduler,
+  type SchedulerOptions,
+  type SubmitOptions,
+} from "./scheduler.ts";

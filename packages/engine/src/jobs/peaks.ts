@@ -1,0 +1,48 @@
+/**
+ * Measured peaks (ADR 008, A18): what each job kind declares to the scheduler, with where the
+ * figure came from. A runner declares from this table; a runner with no row here is refused in
+ * review. Memory is the peak footprint on a 16 GB M1 Pro (A2), GPU-heavy means WebGL on ANGLE
+ * Metal or an MPS model. demucs and beat_this run on the CPU (demucs fails on MPS) and have no
+ * measured memory peak yet, so they have no row.
+ */
+import type { Resources } from "@framevise/spec";
+
+export interface Peak extends Resources {
+  /** Where the figure was measured. */
+  source: string;
+}
+
+export const PEAKS = {
+  hyperframes: {
+    memGb: 1,
+    gpu: "heavy",
+    source:
+      "0.31-0.32 GB summed footprint of the process tree for a 120-frame 1080p png-sequence chunk, " +
+      "HyperFrames 0.10.52 with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
+  },
+  "qwen3-tts": { memGb: 9.6, gpu: "heavy", source: "lab local-audio measurements" },
+  "forced-aligner": { memGb: 3.3, gpu: "heavy", source: "lab local-audio measurements" },
+  voxcpm2: { memGb: 6.9, gpu: "heavy", source: "lab local-audio measurements" },
+  chatterbox: { memGb: 4.7, gpu: "heavy", source: "lab local-audio measurements" },
+  "mflux-z-image": { memGb: 11.8, gpu: "heavy", source: "lab synthesis § 5" },
+  seedvr2: { memGb: 20, gpu: "heavy", source: "lab synthesis § 5: about 20 GB, swaps on 16 GB" },
+  "hunyuan3d-2mini": { memGb: 10.9, gpu: "heavy", source: "lab synthesis § 5, local" },
+  "ace-step-1.5": {
+    memGb: 22.4,
+    gpu: "heavy",
+    exclusive: true,
+    source: "overnight run: 22.3-22.4 GB footprint, swaps on 16 GB, run alone",
+  },
+  birefnet: {
+    memGb: 6.4,
+    gpu: "heavy",
+    source: "overnight run: 0.8 GB RSS, the rest is the MPS cache",
+  },
+  "siglip-2": { memGb: 2.6, gpu: "heavy", source: "overnight run: driver allocation" },
+  "depth-anything-v2-small": { memGb: 2.3, gpu: "heavy", source: "overnight run" },
+} as const satisfies Record<string, Peak>;
+
+/** A peak's declaration without its source, as `Runner.resources` returns it. */
+export function declared({ source: _, ...resources }: Peak): Resources {
+  return resources;
+}

@@ -1,0 +1,38 @@
+/**
+ * The Runner port (S4, ADR 008): a job kind declares its resources from measured peaks and runs
+ * through a context the scheduler hands it. The scheduler admits each process the runner starts,
+ * not the runner itself, so a slot is held exactly while a job's process lives.
+ */
+import type { JobId, Resources } from "@framevise/spec";
+import type { Exit, SpawnOptions } from "./proc/index.ts";
+
+export interface RunContext {
+  readonly job: JobId;
+  readonly film: string;
+  /** Aborts when the job is cancelled; `exec` then stops the process it runs. */
+  readonly signal: AbortSignal;
+  /**
+   * Runs one process under the job's declared resources: waits for its turn in the FIFO queue,
+   * holds the resources while the process lives, and gives the turn back when it exits. A chunked
+   * render calls this once per chunk, so a job queued behind it starts within one chunk. A job
+   * runs one process at a time.
+   */
+  exec(argv: readonly string[], options?: SpawnOptions): Promise<Exit>;
+  /** A local TCP port no other job holds, released when the job ends. */
+  port(): Promise<number>;
+  /** Reports progress from 0 to 1. */
+  progress(fraction: number): void;
+}
+
+/** What a run returns: its output and the credits it spent (A19; 0 for local work). */
+export interface RunResult {
+  credits: number;
+  output?: unknown;
+}
+
+export interface Runner {
+  readonly kind: string;
+  /** The job's declaration for this input; throws when the input is not this kind's. */
+  resources(input: unknown): Resources;
+  run(input: unknown, ctx: RunContext): Promise<RunResult>;
+}
