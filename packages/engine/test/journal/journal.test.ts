@@ -4,6 +4,7 @@ import type { Decision, Gate, Job, Note, Stage } from "@framevise/spec";
 import {
   JournalBusyError,
   JournalClosedError,
+  JournalStuckError,
   type OpenDb,
   openJournal,
   SCHEMA_VERSION,
@@ -30,19 +31,23 @@ const note = (id: string, state: Note["state"]): Note => ({
 });
 
 /**
- * The adapter with a switch per statement: while `fail.COMMIT` or `fail.ROLLBACK` is set, that
- * statement throws instead of running, so the journal's error paths can be reached.
+ * The adapter with a switch per statement: while `fail.COMMIT` or `fail.ROLLBACK` is `true`, that
+ * statement throws instead of running, as SQLite does when it really fails (a ROLLBACK that fails
+ * leaves the connection inside its transaction). `"after"` runs the statement, then throws.
  */
 function faulty(openDb: OpenDb) {
-  const fail = { COMMIT: false, ROLLBACK: false };
+  const fail: Record<"COMMIT" | "ROLLBACK", boolean | "after"> = { COMMIT: false, ROLLBACK: false };
   const open: OpenDb = (path) => {
     const db = openDb(path);
     return {
       exec(sql) {
-        if ((sql === "COMMIT" || sql === "ROLLBACK") && fail[sql]) throw new Error(`${sql} failed`);
+        const mode = sql === "COMMIT" || sql === "ROLLBACK" ? fail[sql] : false;
+        if (mode === true) throw new Error(`${sql} failed`);
         db.exec(sql);
+        if (mode === "after") throw new Error(`${sql} failed`);
       },
       prepare: (sql) => db.prepare(sql),
+      inTransaction: () => db.inTransaction(),
       close: () => db.close(),
     };
   };
@@ -294,6 +299,74 @@ for (const { name, openDb } of ADAPTERS) {
             }),
           (e) => e === original,
         );
+        j.close();
+      });
+    });
+
+    test("refuses every use with JournalStuckError while a failed rollback keeps failing", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              j.appendJob("hashmap", job("j1", "queued"));
+              throw new Error("refused");
+            }),
+          /refused/,
+        );
+        assert.throws(() => j.transaction(() => 0), JournalStuckError);
+        assert.throws(() => j.appendJob("hashmap", job("j2", "queued")), JournalStuckError);
+        assert.throws(
+          () => j.jobs("hashmap"),
+          (e) => {
+            assert.ok(e instanceof JournalStuckError);
+            assert.match(String((e.cause as Error).message), /ROLLBACK failed/);
+            return true;
+          },
+        );
+        j.close();
+        const again = openJournal(path, openDb);
+        assert.deepEqual(again.jobs("hashmap"), []);
+        again.close();
+      });
+    });
+
+    test("recovers on the next transaction once the rollback succeeds", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        assert.throws(() =>
+          j.transaction(() => {
+            j.appendJob("hashmap", job("j1", "queued"));
+            throw new Error("refused");
+          }),
+        );
+        fail.ROLLBACK = false;
+        j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
+        assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
+        j.close();
+        const again = openJournal(path, openDb);
+        assert.deepEqual(again.jobs("hashmap"), [job("j2", "queued")]);
+        again.close();
+      });
+    });
+
+    test("stays usable when the rollback fails after ending the transaction", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = "after";
+        assert.throws(() =>
+          j.transaction(() => {
+            j.appendJob("hashmap", job("j1", "queued"));
+            throw new Error("refused");
+          }),
+        );
+        j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
+        assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
         j.close();
       });
     });

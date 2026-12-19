@@ -14,6 +14,7 @@ export const openDb: OpenDb = (path) => {
         all: (...params) => stmt.all(...params) as Row[],
       };
     },
+    inTransaction: () => db.isTransaction,
     close: () => {
       if (db.isOpen) db.close();
     },

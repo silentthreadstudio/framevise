@@ -14,6 +14,7 @@ export const openDb: OpenDb = (path) => {
         all: (...params) => stmt.all(...params),
       };
     },
+    inTransaction: () => db.inTransaction,
     // `true` finalizes live statements and releases the file now; the default defers the release
     // (and the journal's lock) until every statement is collected.
     close: () => db.close(true),

@@ -41,6 +41,8 @@ export interface Journal {
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
+   * When the rollback itself fails and leaves the transaction open, every later call but `close()`
+   * retries the rollback first and throws JournalStuckError until it succeeds or the journal reopens.
    */
   transaction<T>(fn: () => T): T;
   /** Releases the file and its lock. A second call does nothing; any other call then throws. */
@@ -55,6 +57,11 @@ export class JournalBusyError extends Error {
 /** The journal was used after `close()`. */
 export class JournalClosedError extends Error {
   override name = "JournalClosedError";
+}
+
+/** A transaction failed and could not be rolled back, so the journal refuses use until it can. */
+export class JournalStuckError extends Error {
+  override name = "JournalStuckError";
 }
 
 type Kind = "stage" | "gate" | "decision" | "note" | "job";
@@ -83,10 +90,11 @@ function take(db: Db, path: string): void {
 
 /**
  * Runs `fn` between BEGIN and COMMIT. When `fn` or the COMMIT throws, it rolls back and rethrows
- * that error; a ROLLBACK that fails too becomes the error's `cause` instead of hiding it. SQLite
- * has no nested BEGIN, so a transaction started inside another throws.
+ * that error; a ROLLBACK that fails too becomes the error's `cause` instead of hiding it, and
+ * `stuck` is called when that failure left the transaction open. SQLite has no nested BEGIN, so a
+ * transaction started inside another throws.
  */
-function inTransaction<T>(db: Db, fn: () => T): T {
+function inTransaction<T>(db: Db, fn: () => T, stuck?: () => void): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = fn();
@@ -97,6 +105,7 @@ function inTransaction<T>(db: Db, fn: () => T): T {
       db.exec("ROLLBACK");
     } catch (rollback) {
       keepCause(e, rollback);
+      if (db.inTransaction()) stuck?.();
     }
     throw e;
   }
@@ -132,8 +141,24 @@ function journalOn(db: Db, path: string): Journal {
   );
 
   let closed = false;
+  // A failed ROLLBACK left the connection inside the transaction: until a ROLLBACK succeeds, every
+  // write would join it and every read would see its rows.
+  let stuck = false;
   const live = () => {
     if (closed) throw new JournalClosedError(`journal ${path} is closed`);
+    if (stuck) unstick();
+  };
+  const unstick = () => {
+    try {
+      db.exec("ROLLBACK");
+    } catch (e) {
+      if (db.inTransaction()) {
+        throw new JournalStuckError(`journal ${path} cannot roll back a failed transaction`, {
+          cause: e,
+        });
+      }
+    }
+    stuck = false;
   };
 
   const append = (film: string, kind: Kind, key: string, body: unknown) => {
@@ -173,7 +198,9 @@ function journalOn(db: Db, path: string): Journal {
     },
     transaction: (fn) => {
       live();
-      return inTransaction(db, fn);
+      return inTransaction(db, fn, () => {
+        stuck = true;
+      });
     },
     close: () => {
       if (closed) return;

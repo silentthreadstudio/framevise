@@ -5,6 +5,7 @@ export {
   type Journal,
   JournalBusyError,
   JournalClosedError,
+  JournalStuckError,
   openJournal,
 } from "./journal.ts";
 export { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";
