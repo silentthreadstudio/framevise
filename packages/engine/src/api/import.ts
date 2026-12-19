@@ -9,6 +9,9 @@
  * decided with `source: imported`, and the import's notes for the owner. If registering or
  * journaling fails, the folder and the registry entry are removed again. Later stages, and the film gate, stay unopened for the run
  * that rebuilds the film.
+ *
+ * The import copies with streams, so the engine answers other requests meanwhile; a second import
+ * of the same film id, or into the same folder, is refused (`out_of_order`) while one runs.
  */
 import {
   Decision,
@@ -19,7 +22,7 @@ import {
   Stage,
 } from "@framevise/spec";
 import { registeredWithId, registerFilm, unregisterFilm } from "../client/registry.ts";
-import { discardImport, type HashmapImport, hashmapSlug, importHashmap } from "../film/index.ts";
+import { discardImport, type HashmapImport, hashmapFolders, importHashmap } from "../film/index.ts";
 import { gateId, project } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
@@ -33,11 +36,21 @@ export interface ImportOptions {
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
+/** The film ids (per engine home) and the real target folders of the imports running now. */
+const running = new Set<string>();
+
 export async function importFilm(
   { from, to }: ImportRequest,
   { journal, home, log }: ImportOptions,
 ): Promise<ImportResponse> {
-  const slug = hashmapSlug(from, to);
+  const { slug, target } = hashmapFolders(from, to);
+  const slot = [`film ${slug} in ${home}`, `folder ${target}`];
+  if (slot.some((key) => running.has(key))) {
+    throw new RefusalError({
+      error: "out_of_order",
+      message: `an import of film ${slug}, or into ${target}, is running already`,
+    });
+  }
   if (journal.gates(slug).length > 0 || journal.submissions(slug).length > 0) {
     throw refuse(
       `the journal already holds a film ${slug}; an import never writes over its history`,
@@ -51,6 +64,20 @@ export async function importFilm(
   }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
 
+  for (const key of slot) running.add(key);
+  try {
+    return await writeImport({ from, to }, slug, { journal, home, log });
+  } finally {
+    for (const key of slot) running.delete(key);
+  }
+}
+
+/** Writes the folder, registers the film and journals its history, undoing all of it on a failure. */
+async function writeImport(
+  { from, to }: ImportRequest,
+  slug: string,
+  { journal, home, log }: ImportOptions,
+): Promise<ImportResponse> {
   const imported = await importHashmap({ from, to });
   let registered = false;
   try {

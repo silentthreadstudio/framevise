@@ -247,9 +247,6 @@ function checkFolders(from: string, to: string): Folders {
   if (lab === dir || inside(lab, dir) || inside(dir, lab)) {
     refuseWith("the new film folder must be outside the lab, and the lab outside it");
   }
-  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
-    refuseWith(`${dir} already exists and is not an empty folder`);
-  }
   const slug = basename(lab).toLowerCase();
   if (!Slug.safeParse(slug).success) refuseWith(`the lab folder's name ${slug} is not a slug`);
   return { lab, target: dir, slug };
@@ -259,9 +256,13 @@ function refuseWith(message: string): never {
   throw refuse(message);
 }
 
-/** The slug a lab folder imports as, after the same checks the import makes. */
-export function hashmapSlug(from: string, to: string): string {
-  return checkFolders(from, to).slug;
+/**
+ * The slug a lab folder imports as and the real target folder, after the import's checks on the
+ * two folders (all but the target's being empty, which `importHashmap` checks as it starts).
+ */
+export function hashmapFolders(from: string, to: string): { slug: string; target: string } {
+  const { slug, target } = checkFolders(from, to);
+  return { slug, target };
 }
 
 /** Imports the lab at `from` into a new film folder at `to`; see the module comment. */
@@ -273,6 +274,9 @@ export async function importHashmap({
   to: string;
 }): Promise<HashmapImport> {
   const { lab, target, slug } = checkFolders(from, to);
+  if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0)) {
+    refuseWith(`${target} already exists and is not an empty folder`);
+  }
   const existed = existsSync(target);
   mkdirSync(target, { recursive: true });
   try {

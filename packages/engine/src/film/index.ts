@@ -2,7 +2,7 @@
 export {
   discardImport,
   type HashmapImport,
-  hashmapSlug,
+  hashmapFolders,
   type ImportedWork,
   importHashmap,
 } from "./hashmap.ts";
