@@ -31,18 +31,29 @@ export const Slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export type Slug = z.infer<typeof Slug>;
 
 /**
- * A relative POSIX path inside the film folder. Agents write these and the engine opens them, so a
- * path may not be absolute, climb out through a `..` segment, or hold a backslash, a drive letter or
- * a URL scheme.
+ * A relative POSIX path inside its root folder: the film folder, or an install's scope root. Agents
+ * write these and the engine and installer open them, so a path may not be absolute, climb out
+ * through a `..` segment, or hold a backslash, a drive letter or a URL scheme. It is also canonical,
+ * so one file has one spelling: no `.` or empty segment, no whitespace-only segment, no control
+ * character. A trailing `/` is the folder form (`beats/b1-open/`).
  */
 export const Path = z
   .string()
   .min(1)
-  .regex(/^[^/]/, "must be relative to the film folder, not absolute")
+  .regex(/^[^/]/, "must be relative to its root folder, not absolute")
   .regex(/^(?!(?:[\s\S]*\/)?\.\.(?:\/|$))/, "may not hold a '..' segment")
   .regex(/^[^\\]*$/, "must use / and never a backslash")
-  .regex(/^(?![A-Za-z][A-Za-z0-9+.-]*:)/, "may not start with a drive letter or a URL scheme");
+  .regex(/^(?![A-Za-z][A-Za-z0-9+.-]*:)/, "may not start with a drive letter or a URL scheme")
+  .regex(/^(?!(?:[\s\S]*\/)?\.(?:\/|$))/, "may not hold a '.' segment")
+  .regex(/^(?![\s\S]*\/\/)/, "may not hold an empty segment")
+  .regex(/^(?!(?:[\s\S]*\/)?\s+(?:\/|$))/, "may not hold a whitespace-only segment")
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point; \p{Cc} would not port to Python's re through the JSON Schema
+  .regex(/^[^\x00-\x1f\x7f]*$/, "may not hold a control character");
 export type Path = z.infer<typeof Path>;
+
+/** A `Path` that names a file, never a folder: no trailing `/`. */
+export const FilePath = Path.regex(/[^/]$/, "must name a file, not end in /");
+export type FilePath = z.infer<typeof FilePath>;
 
 /** The id of a manifest row (`manifest.jsonl`). */
 export const AssetId = z.string().min(1);
