@@ -28,15 +28,20 @@ export function hasControl(value: string): boolean {
   return false;
 }
 
-/**
- * `value` as a JSON string with every refused character escaped (`\u202e`), so a refusal never
- * prints the character it names: JSON.stringify escapes C0 controls only.
- */
-export function quoted(value: string): string {
+/** `text` with every refused character written as its escape (`\u202e`), so none is printed. */
+export function escaped(text: string): string {
   let out = "";
-  for (const char of JSON.stringify(value)) {
+  for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
     out += isControl(code) ? `\\u${code.toString(16).padStart(4, "0")}` : char;
   }
   return out;
+}
+
+/**
+ * `value` as a JSON string with every refused character escaped, so a refusal never prints the
+ * character it names: JSON.stringify escapes C0 controls only.
+ */
+export function quoted(value: string): string {
+  return escaped(JSON.stringify(value));
 }

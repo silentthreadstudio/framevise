@@ -10,7 +10,7 @@
  */
 import { readdirSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { hasControl, quoted } from "./control/index.ts";
+import { escaped, hasControl, quoted } from "./control/index.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
 /** A command's parsed arguments: its positionals and its flags, `json` and `film` among them. */
@@ -47,7 +47,7 @@ async function dispatch(argv: string[]): Promise<Outcome> {
   const names = commandNames();
   const [name, ...rest] = argv;
   if (name === undefined || !names.includes(name)) {
-    const given = name === undefined ? "no command" : `unknown command ${JSON.stringify(name)}`;
+    const given = name === undefined ? "no command" : `unknown command ${quoted(name)}`;
     throw new UsageError(`${given}: framevise <${names.join("|")}> …`);
   }
   const loaded: { default: Command } = await import(`./commands/${name}/index.ts`);
@@ -73,7 +73,7 @@ async function dispatch(argv: string[]): Promise<Outcome> {
       strict: true,
     });
   } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
+    const why = escaped(e instanceof Error ? e.message : String(e));
     throw new UsageError(`${why}: framevise ${path.join(" ")} ${command.usage}`);
   }
   for (const value of [...input.positionals, ...Object.values(input.values)].flat()) {

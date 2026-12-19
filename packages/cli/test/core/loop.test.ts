@@ -162,6 +162,20 @@ describe("framevise usage", () => {
       }));
   }
 
+  const echoed = [
+    ["an unknown command", ["ne\u202ext"], "ne\\u202ext"],
+    ["an unknown option", ["next", "--fi\u202elm"], "--fi\\u202elm"],
+  ] as const;
+  for (const [what, args, shown] of echoed) {
+    test(`${what} holding U+202E exits 2 and never prints it`, () =>
+      withRig(async ({ home, film }) => {
+        const run = await framevise([...args, "--json"], film, home);
+        assert.equal(run.code, 2, run.stdout);
+        assert.ok(!run.stdout.includes("\u202e"), "the character is escaped");
+        assert.ok((run.json as { message: string }).message.includes(shown), run.stdout);
+      }));
+  }
+
   test("a film folder found from the current folder with U+202E in its path exits 2", () =>
     withRig(async ({ root, home }) => {
       const film = join(root, "films", "cut\u202eneg");
