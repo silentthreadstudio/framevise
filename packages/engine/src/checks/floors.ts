@@ -8,14 +8,26 @@
  * - the line's baseline is fitted through its marks' feet, so a tilted tag keeps its capitals;
  *   marks off the baseline (descenders, brackets, quotes) are not measured;
  * - the shortest marks on the baseline are the x-height; the taller ones are capitals, digits or
- *   ascenders. When the tallest of them rise only a little over the next ones, they are taken as
- *   ascenders (in text faces ascenders rise a few percent over the capitals);
- * - a line with no capital or digit derives its cap from its x-height by a declared ratio;
+ *   ascenders, and a tall mark that rises over the x-height as a single stem (b d h k l t) is an
+ *   ascender, not measured;
+ * - a line with no capital or digit has no cap on screen: it fails only when even the upper
+ *   declared cap-to-x-height ratio leaves it under the floor;
+ * - a label of one or two glyphs counts when it reads as a capital or numeral, has clear ground
+ *   round it, and is framed or holds a counter;
  * - solid round marks are dots (punctuation, a dotted path), never measured, and a line of dots
  *   is not text.
  *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
+ *
+ * Known limits (measured on real faces, none on the hash map's masters):
+ * - narrow monospaced lowercase with no taller glyph ("sums", "a = n % m") stands as tall against
+ *   its width as capitals do, so it is measured as capitals and can fail at a passing size;
+ * - a lowercase-only line is held only to the upper ratio, so it can pass up to about 20 % under
+ *   the floor in a face whose real ratio is low (JetBrains Mono's is 1.26);
+ * - some short labels are never measured, a false pass: an unframed "No." whose own full stop
+ *   sits in its clearance, unframed numerals with no counter ("17", "7"), a lone round or wide
+ *   capital (O, M, W), and one-character code tokens set apart by spaces.
  */
 import type { BeatFilm, Format } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
