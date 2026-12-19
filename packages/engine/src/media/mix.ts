@@ -82,7 +82,7 @@ function assetPath(plan: MixPlan, id: AssetId, what: string): string {
 
 /**
  * Every effect of every beat, in film order, at its resolved time. An effect aligned `peak+1f`
- * moves so its loudest sample lands one frame after its cue, which means decoding its file.
+ * moves so its attack peak lands one frame after its cue, which means decoding its file.
  */
 export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promise<PlacedEffect[]> {
   const out: PlacedEffect[] = [];

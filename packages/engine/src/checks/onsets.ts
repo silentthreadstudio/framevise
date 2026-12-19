@@ -1,5 +1,5 @@
 /**
- * The onsets check (A7): an effect's loudest moment lands 1 to 3 frames after its picture cue,
+ * The onsets check (A7): an effect's attack peak lands 1 to 3 frames after its picture cue,
  * where motion was measured to read with its sound (34-58 ms at 30 fps). The peak is found in the
  * effect's own file, over the span the mix plays, and placed where the mix starts it.
  */

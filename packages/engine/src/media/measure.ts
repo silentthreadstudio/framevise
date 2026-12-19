@@ -308,10 +308,14 @@ export async function ssim(
 
 /** The rate sounds are decoded at, as the audio worker mixes. */
 export const SAMPLE_RATE = 48_000;
+/** How long after first reaching half its maximum a sound's attack peak is looked for, seconds. */
+const ATTACK_WINDOW = 0.01;
 
 /**
- * Seconds from `start` (into the file) to the sound's highest absolute sample, mixed to mono,
- * within `dur` seconds (to the end when absent).
+ * Seconds from `start` (into the file) to the sound's attack peak, mixed to mono, within `dur`
+ * seconds (to the end when absent). The attack peak is the highest sample in the 10 ms after the
+ * sound first reaches half its maximum: where a sound hits, not the loudest of a run of hits (a
+ * line of typing, a slide that swells).
  */
 export async function peakOffset(
   file: string,
@@ -344,10 +348,13 @@ export async function peakOffset(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
     );
     if (samples.length === 0) throw new Error(`${file} has no sound in that span`);
-    let peak = 0;
-    for (let i = 1; i < samples.length; i++) {
-      if (Math.abs(samples[i] ?? 0) > Math.abs(samples[peak] ?? 0)) peak = i;
-    }
+    const level = (i: number) => Math.abs(samples[i] ?? 0);
+    let max = 0;
+    for (let i = 0; i < samples.length; i++) max = Math.max(max, level(i));
+    const hit = samples.findIndex((v) => Math.abs(v) >= max / 2);
+    let peak = hit;
+    const end = Math.min(samples.length, hit + ATTACK_WINDOW * SAMPLE_RATE);
+    for (let i = hit; i < end; i++) if (level(i) > level(peak)) peak = i;
     return peak / SAMPLE_RATE;
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -134,8 +134,17 @@ describe("peakOffset", () => {
     return path;
   };
 
-  test("finds the loudest sample, in seconds from the start", async () => {
+  test("finds the attack peak, in seconds from the start", async () => {
     assert.ok(Math.abs((await peakOffset(click(at("k.wav")))) - 0.25) < 1e-3);
+  });
+
+  test("takes where a run of hits starts, not its loudest hit", async () => {
+    const s = new Float64Array(48000);
+    for (let i = 0; i < 200; i++) s[4800 + i] = 0.6 * Math.exp(-i / 40); // 0.1 s
+    s[4805] = 0.7;
+    s[19200] = 1; // 0.4 s, louder
+    writeFileSync(at("run.wav"), wav(s));
+    assert.ok(Math.abs((await peakOffset(at("run.wav"))) - 4805 / 48000) < 1e-4);
   });
 
   test("counts from `start` and stops after `dur`", async () => {
