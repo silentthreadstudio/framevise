@@ -1,0 +1,32 @@
+/** engine/checks: the mechanical critics, each returning its findings (plan § 2.2, AC5, A7). */
+export { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
+export {
+  checkDeterminism,
+  DETERMINISM_SECONDS,
+  type DeterminismSubject,
+  hyperframesFrames,
+  type RenderFrames,
+} from "./determinism.ts";
+export { checkFloors, lowestFloor, type TextLine, textLines } from "./floors.ts";
+export { checkOnsets, ONSET_FRAMES, type OnsetEffect } from "./onsets.ts";
+export {
+  checkFreeze,
+  checkJoins,
+  checkLength,
+  checkLoudness,
+  checkPicture,
+  type FormatFiles,
+  FREEZE_NOISE,
+  type LoudnessLimits,
+  MAX_STILL_SECONDS,
+  type PublishedJoin,
+  SSIM_FLOOR,
+} from "./renders.ts";
+export {
+  A7_CHECKS,
+  AC5_CHECKS,
+  type CheckKind,
+  type CheckReport,
+  type Finding,
+  report,
+} from "./report.ts";
