@@ -106,8 +106,8 @@ function inTransaction<T>(db: Db, fn: () => T, stuck?: () => void): T {
     try {
       db.exec("ROLLBACK");
     } catch (rollback) {
-      keepCause(e, rollback);
       if (transactionState(db) !== false) stuck?.();
+      keepCause(e, rollback);
     }
     throw e;
   }
@@ -126,13 +126,12 @@ function transactionState(db: Db): boolean | undefined {
 }
 
 /**
- * Sets `cause` on `e` when it has none; an Error that refuses it (frozen, or with a `cause` accessor
- * that throws) is left as it is.
+ * Sets `cause` on `e` when it is an Error with none; a value that refuses it (frozen, with a `cause`
+ * accessor that throws, or a Proxy whose traps throw) is left as it is.
  */
 function keepCause(e: unknown, cause: unknown): void {
-  if (!(e instanceof Error)) return;
   try {
-    if (e.cause === undefined) e.cause = cause;
+    if (e instanceof Error && e.cause === undefined) e.cause = cause;
   } catch {
     // Throwing here would replace the error the caller needs to see.
   }

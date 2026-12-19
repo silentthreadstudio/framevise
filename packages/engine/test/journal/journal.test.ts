@@ -369,6 +369,33 @@ for (const { name, openDb } of ADAPTERS) {
       });
     }
 
+    test("marks the journal stuck and rethrows a value whose prototype cannot be read", () => {
+      withJournal((path) => {
+        const { open, fail } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        const original = new Proxy(new Error("refused"), {
+          getPrototypeOf() {
+            throw new Error("trap refused");
+          },
+        });
+        let caught: unknown;
+        try {
+          j.transaction(() => {
+            j.appendJob("hashmap", job("j1", "queued"));
+            throw original;
+          });
+        } catch (e) {
+          caught = e;
+        }
+        assert.ok(Object.is(caught, original));
+        assert.throws(() => j.jobs("hashmap"), JournalStuckError);
+        fail.ROLLBACK = false;
+        assert.deepEqual(j.jobs("hashmap"), []);
+        j.close();
+      });
+    });
+
     test("keeps an original error's own cause when the rollback fails too", () => {
       withJournal((path) => {
         const { open, fail } = faulty(openDb);
