@@ -149,16 +149,13 @@ describe("POST /v0/import refuses clearly when the registry is in the way", () =
     assert.equal(h.journalRows("hashmap"), 0);
   });
 
-  test("refuses to write through a symlink planted at the registry's temp name", async () => {
+  test("never writes through a symlink planted at the registry's temp name", async () => {
     const victim = join(h.tmp, "victim.txt");
     writeFileSync(victim, "victim");
     symlinkSync(victim, `${enginePaths(h.home).registry}.${process.pid}.tmp`);
     const r = await h.engine()("import", { from: h.lab, to: h.target });
-    assert.equal(r.status, 422, JSON.stringify(r.body));
-    assert.match(String(r.body.message), /temp file .* is there already/);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(readFileSync(victim, "utf8"), "victim");
-    assert.equal(existsSync(h.target), false);
-    assert.deepEqual(h.registered(), []);
-    assert.equal(h.journalRows("hashmap"), 0);
+    assert.deepEqual(h.registered(), [r.body.dir]);
   });
 });

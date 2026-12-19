@@ -24,8 +24,9 @@ export interface Registry {
 /**
  * Replaces the registry with `entries`, each definition parsed with the spec's schema first. The
  * file is written whole (mode 0600) and renamed into place, so the engine never reads half of it.
- * The temp file is created exclusively: anything already at its name, a planted symlink included,
- * refuses the write instead of being written through.
+ * A stale temp file at its name is removed first (a symlink is unlinked, never followed), then
+ * the temp file is created exclusively, so anything planted there meanwhile refuses the write
+ * instead of being written through.
  */
 export function writeRegistry(
   entries: readonly { dir: string; definition: unknown }[],
@@ -40,11 +41,12 @@ export function writeRegistry(
   const { registry: file } = enginePaths(home);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
+  rmSync(tmp, { force: true });
   try {
     writeFileSync(tmp, `${JSON.stringify(registry, null, 2)}\n`, { mode: 0o600, flag: "wx" });
   } catch (e) {
     if ((e as { code?: unknown }).code === "EEXIST") {
-      throw new Error(`the registry's temp file ${tmp} is there already; nothing was written`);
+      throw new Error(`the registry's temp file ${tmp} appeared meanwhile; nothing was written`);
     }
     rmSync(tmp, { force: true });
     throw e;

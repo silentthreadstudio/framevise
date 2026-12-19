@@ -106,14 +106,23 @@ describe("unregisterFilm", () => {
 describe("writeRegistry", () => {
   const tmpName = () => `${enginePaths(home).registry}.${process.pid}.tmp`;
 
-  test("refuses a symlink planted at its temp name, leaving the file it points at alone", () => {
+  test("never writes through a symlink planted at its temp name", () => {
     mkdirSync(home, { recursive: true });
     const victim = join(tmp, "victim.txt");
     writeFileSync(victim, "victim");
     symlinkSync(victim, tmpName());
-    assert.throws(() => writeRegistry([], home), /temp file .* is there already/);
+    writeRegistry([], home);
     assert.equal(readFileSync(victim, "utf8"), "victim");
-    assert.equal(existsSync(enginePaths(home).registry), false);
+    assert.equal(lstatSync(enginePaths(home).registry).isSymbolicLink(), false);
+    assert.deepEqual(dirs(), []);
+  });
+
+  test("replaces a stale temp file instead of being blocked by it", () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(tmpName(), "left by a crash");
+    registerFilm({ dir: film("a", "alpha"), definition }, home);
+    assert.deepEqual(dirs(), [join(tmp, "a")]);
+    assert.equal(existsSync(tmpName()), false);
   });
 
   test("removes its temp file when the rename fails, so the next write is not blocked", () => {
