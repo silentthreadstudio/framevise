@@ -3,10 +3,18 @@
  * first write, so nothing lands or disappears outside the install (T9 verifier round 4, N1).
  */
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { install, update } from "../../src/commands/install/run.ts";
+import { install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { removeAt } from "../../src/commands/install/sync.ts";
 import { framevise, type Rig, snapshot, withRig } from "./helpers.ts";
@@ -104,4 +112,91 @@ test("removeAt never deletes through a link between its stop folder and the file
       removeAt(join(rig.project, ".claude/link/agents/fv-director.md"), rig.project),
     );
     assert.deepEqual(snapshot(away), before);
+  }));
+
+test("D1: a link at .fv/pending/.claude/skills is refused before update writes", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
+    editedAndReleased(rig, join(rig.project, SKILL));
+    mkdirSync(join(rig.project, ".fv/pending/.claude"), { recursive: true });
+    symlinkSync(away, join(rig.project, ".fv/pending/.claude/skills"));
+    await refusedUntouched(rig, away, () => update(rig.ctx, "project"));
+  }));
+
+test("D2: a pending file that is itself a link to an outside file is never deleted through", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
+    writeFileSync(join(away, "victim.md"), "victim\n");
+    mkdirSync(join(rig.project, ".fv/pending/.claude/skills/fv-directing"), { recursive: true });
+    symlinkSync(join(away, "victim.md"), join(rig.project, ".fv/pending", SKILL));
+    await install(rig.ctx, { host: "claude", scope: "project", answers: {} }).catch((e: unknown) =>
+      assert.ok(e instanceof Refusal),
+    );
+    assert.equal(readFileSync(join(away, "victim.md"), "utf8"), "victim\n");
+  }));
+
+test("D3: .fv/pending/.opencode linked outside: an OpenCode install refuses", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    mkdirSync(join(away, "agents"));
+    writeFileSync(join(away, "agents/fv-director.md"), "victim\n");
+    mkdirSync(join(rig.project, ".fv/pending"), { recursive: true });
+    symlinkSync(away, join(rig.project, ".fv/pending/.opencode"));
+    await refusedUntouched(rig, away, () =>
+      install(rig.ctx, { host: "opencode", scope: "project", answers: {} }),
+    );
+  }));
+
+test("D4: user scope, ~/.fv/pending/claude linked outside: update refuses", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
+    editedAndReleased(rig, join(rig.home, ".claude/skills/fv-directing/SKILL.md"));
+    mkdirSync(join(rig.home, ".fv/pending"), { recursive: true });
+    symlinkSync(away, join(rig.home, ".fv/pending/claude"));
+    await refusedUntouched(rig, away, () => update(rig.ctx, "user"));
+  }));
+
+test("D5: uninstall through a linked .fv/pending refuses and keeps both sides", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
+    mkdirSync(join(away, ".claude/agents"), { recursive: true });
+    writeFileSync(join(away, ".claude/agents/fv-director.md"), "victim\n");
+    symlinkSync(away, join(rig.project, ".fv/pending"));
+    await refusedUntouched(rig, away, () => uninstall(rig.ctx, "project"));
+  }));
+
+test("W1: .fv/pending swapped for a link while update asks: nothing lands outside", () =>
+  withRig(async (rig) => {
+    const away = outside(rig);
+    await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
+    editedAndReleased(rig, join(rig.project, SKILL));
+    appendFileSync(join(rig.project, ".claude/agents/fv-director.md"), "\nowner edit\n");
+    appendFileSync(join(rig.source, "agents/fv-director.md"), "\nrelease 2\n");
+    let asked = 0;
+    rig.ctx.ask = async () => {
+      if (asked++ === 0) {
+        renameSync(join(rig.project, ".fv/pending"), join(rig.root, "moved"));
+        symlinkSync(away, join(rig.project, ".fv/pending"));
+      }
+      return false;
+    };
+    await assert.rejects(update(rig.ctx, "project"), Refusal);
+    assert.deepEqual(snapshot(away), {});
+  }));
+
+test("S1, S2: removeAt refuses a file outside its root, even when the root is a name prefix", () =>
+  withRig((rig) => {
+    mkdirSync(join(rig.root, "project2"));
+    writeFileSync(join(rig.root, "project2/x"), "v\n");
+    assert.throws(() => removeAt(join(rig.root, "project2/x"), rig.project), /is outside/);
+    assert.ok(existsSync(join(rig.root, "project2/x")));
+    mkdirSync(join(rig.root, "pro"));
+    mkdirSync(join(rig.project, "a"));
+    writeFileSync(join(rig.project, "a/b"), "v\n");
+    assert.throws(() => removeAt(join(rig.project, "a/b"), join(rig.root, "pro")), /is outside/);
+    assert.ok(existsSync(join(rig.project, "a/b")));
   }));
