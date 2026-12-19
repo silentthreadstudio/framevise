@@ -57,5 +57,5 @@ through a narrow bridge for the features listed above. The app's own code makes 
 
 ## Reporting a vulnerability
 
-> **TODO (owner):** the contact for reporting vulnerabilities has not been decided. Add it here before the
-> first public release.
+Report it privately on GitHub: open the repository's **Security** tab and click **Report a vulnerability**.
+Please don't open a public issue for it. Private reporting is switched on when the repository goes public.
