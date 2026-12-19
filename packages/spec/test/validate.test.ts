@@ -43,6 +43,17 @@ describe("invalid films (AC8)", () => {
     );
   });
 
+  test("rejects a film that pins no HyperFrames version, by shape", () => {
+    const input = loadFixture("valid/beat-film");
+    const film = structuredClone(input.film) as { runners: Record<string, unknown> };
+    delete film.runners.hyperframes;
+    const issues = validateFilm({ ...input, film });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file]),
+      [["shape", "film.json"]],
+    );
+  });
+
   test("rejects a film with both beats and a composition, by shape", () => {
     const found = rules(loadFixture("invalid/beats-and-composition"));
     assert.ok(found.length > 0);

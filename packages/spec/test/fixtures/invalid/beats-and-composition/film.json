@@ -5,6 +5,9 @@
   "title": "Two beats",
   "idea": "A fixture film cut from two beats.",
   "fps": 30,
+  "runners": {
+    "hyperframes": "0.10.52"
+  },
   "formats": {
     "16x9": {
       "w": 1920,

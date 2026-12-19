@@ -3,6 +3,7 @@
  * composition with named windows, never both.
  */
 import { z } from "zod";
+import { Version } from "../release/release.ts";
 import {
   AssetId,
   Box,
@@ -187,6 +188,11 @@ const FilmBase = z.strictObject({
   idea: z.string().optional(),
   /** Every time lands on 1/fps. */
   fps: z.literal([24, 25, 30, 60]),
+  /**
+   * The runner versions the film pins, so it renders the same on every machine (plan R6). The
+   * default in release.json only seeds new films.
+   */
+  runners: z.strictObject({ hyperframes: Version }),
   formats: ownKeys(z.partialRecord(FormatId, Format)),
   world: World,
   timeline: z.strictObject({ driver: Driver }),

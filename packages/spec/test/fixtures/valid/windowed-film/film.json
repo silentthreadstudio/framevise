@@ -4,6 +4,9 @@
   "id": "one-shot",
   "title": "One composition",
   "fps": 30,
+  "runners": {
+    "hyperframes": "0.10.52"
+  },
   "formats": {
     "16x9": {
       "w": 1920,

@@ -53,6 +53,28 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
     }
   });
 
+  test("JSON Schema and Zod agree on the pinned HyperFrames version", () => {
+    const base = readJson(join(FIXTURES, "valid/beat-film/film.json")) as Record<string, unknown>;
+    const cases: [unknown, boolean][] = [
+      [{ hyperframes: "0.10.52" }, true],
+      [{ hyperframes: "1.0.0" }, true],
+      [undefined, false],
+      [{}, false],
+      [{ hyperframes: "0.10" }, false],
+      [{ hyperframes: "v0.10.52" }, false],
+      [{ hyperframes: "0.10.52-beta.1" }, false],
+      [{ hyperframes: "0.010.52" }, false],
+      [{ hyperframes: "latest" }, false],
+      [{ hyperframes: "0.10.52", remotion: "4.0.0" }, false],
+    ];
+    for (const [runners, ok] of cases) {
+      const candidate = { ...base, runners };
+      const label = JSON.stringify(runners);
+      assert.equal(film(candidate), ok, `JSON Schema, ${label}`);
+      assert.equal(Film.safeParse(candidate).success, ok, `Zod, ${label}`);
+    }
+  });
+
   test("JSON Schema rejects a film with both beats and a composition", () => {
     assert.equal(film(readJson(join(FIXTURES, "invalid/beats-and-composition/film.json"))), false);
   });
