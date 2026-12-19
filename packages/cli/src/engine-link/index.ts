@@ -18,9 +18,11 @@ export const SOCKET_PATH_MAX = 103;
 
 /**
  * The film folder, absolute: `flag` resolved against `cwd`, else the nearest folder at or above
- * `cwd` holding a `film.json`. The engine checks the folder is a registered film.
+ * `cwd` holding a `film.json`. An empty `--film=` is refused rather than read as `cwd`. The engine
+ * checks the folder is a registered film.
  */
 export function findFilm(flag: string | undefined, cwd: string = process.cwd()): string {
+  if (flag === "") throw new UsageError("--film needs a folder: pass --film <dir>");
   if (flag !== undefined) return resolve(cwd, flag);
   for (let dir = resolve(cwd); ; dir = dirname(dir)) {
     if (existsSync(join(dir, "film.json"))) return dir;

@@ -117,6 +117,7 @@ describe("framevise usage", () => {
     ["an unknown flag", ["next", "--fast"]],
     ["a verdict that is not approve or changes", ["gate", "decide", RESEARCH, "maybe"]],
     ["a --max that is not whole seconds", ["gate", "wait", RESEARCH, "--max", "0.5"]],
+    ["an empty --film", ["next", "--film="]],
     ["a --film with a newline and an escape", ["next", "--film", "/tmp/a\nb\u001b[31m"]],
     ["a --film= with a carriage return and a bell", ["status", "--film=x\r\u0007"]],
     ["a step with a newline", ["submit", "re\nsearch"]],
