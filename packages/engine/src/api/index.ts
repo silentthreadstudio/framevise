@@ -18,6 +18,10 @@ export { JournalBusyError };
 
 export const ENGINE_VERSION = "0.0.0";
 
+/** The largest request body each listener takes: a decision form, and an API request. */
+export const PAGE_MAX_BODY = 64 * 1024;
+export const API_MAX_BODY = 1024 * 1024;
+
 export interface ServeOptions {
   /** The engine home; defaults to `FRAMEVISE_HOME` or the user's default. */
   home?: string;
@@ -31,7 +35,7 @@ export interface Engine {
   readonly info: EngineInfo;
   /** The gate page's TCP port on 127.0.0.1. */
   readonly pagePort: number;
-  /** Stops both listeners, closes the journal and removes the socket and the lock file. */
+  /** Stops both listeners, closes the journal and removes the socket, the lock and the token. */
   stop(): Promise<void>;
 }
 
@@ -85,6 +89,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     journal.close();
     rmSync(paths.socket, { force: true });
     rmSync(paths.lock, { force: true });
+    rmSync(paths.token, { force: true });
   };
 
   try {
@@ -104,12 +109,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
         ),
       log,
     });
+    let pagePort = 0;
     const page = await listen(
-      { hostname: "127.0.0.1", port: 0 },
-      createPage({ journal, films, token }),
+      { hostname: "127.0.0.1", port: 0, maxBody: PAGE_MAX_BODY },
+      createPage({ journal, films, token, port: () => pagePort }),
     );
     listeners.push(page);
-    const pagePort = page.port ?? 0;
+    pagePort = page.port ?? 0;
     const api = createApi({
       info,
       journal,
@@ -117,7 +123,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,
     });
-    listeners.push(await listen({ unix: paths.socket }, api));
+    listeners.push(await listen({ unix: paths.socket, maxBody: API_MAX_BODY }, api));
     chmodSync(paths.socket, 0o600);
 
     const lock = { ...info, binary: process.execPath, page: pagePort };

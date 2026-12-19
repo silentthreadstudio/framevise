@@ -5,11 +5,17 @@ export const listen: Listen = async (options, handler) => {
   const fetch = (request: Request) => handler(request);
   const server =
     "unix" in options
-      ? Bun.serve({ unix: options.unix, idleTimeout: IDLE_TIMEOUT_S, fetch })
+      ? Bun.serve({
+          unix: options.unix,
+          idleTimeout: IDLE_TIMEOUT_S,
+          maxRequestBodySize: options.maxBody,
+          fetch,
+        })
       : Bun.serve({
           hostname: options.hostname,
           port: options.port,
           idleTimeout: IDLE_TIMEOUT_S,
+          maxRequestBodySize: options.maxBody,
           fetch,
         });
   return {

@@ -1,0 +1,221 @@
+/**
+ * The engine's security surface against a real engine (the verifier's T6 probe, kept as tests):
+ * private files, the gate page's token, Host and Origin checks, body caps, and film paths that
+ * resolve only to registered folders.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { connect, type EngineClient, EngineError, enginePaths } from "../../src/client/index.ts";
+import { stopEngine, withHome } from "./helpers.ts";
+
+interface Raw {
+  port?: number;
+  socketPath?: string;
+  method: string;
+  path: string;
+  headers?: Record<string, string>;
+  /** A body sent whole, or the size of one streamed in chunks. */
+  body?: string | { chunked: number };
+}
+
+/** One HTTP request with exactly these headers; a connection reset is status -1. */
+function raw(r: Raw): Promise<{ status: number; text: string }> {
+  return new Promise((resolve) => {
+    const target = r.socketPath
+      ? { socketPath: r.socketPath }
+      : { host: "127.0.0.1", port: r.port };
+    const headers = { ...r.headers };
+    if (typeof r.body === "object") headers["transfer-encoding"] = "chunked";
+    const req = request({ ...target, method: r.method, path: r.path, headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (c: string) => {
+        text += c;
+      });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
+    });
+    req.on("error", () => resolve({ status: -1, text: "" }));
+    if (typeof r.body === "object") {
+      const chunk = Buffer.alloc(16 * 1024, 97);
+      for (let sent = 0; sent < r.body.chunked; sent += chunk.length) req.write(chunk);
+      req.end();
+    } else {
+      req.end(r.body);
+    }
+  });
+}
+
+const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+const FORM = { "content-type": "application/x-www-form-urlencoded" };
+
+/** An engine on a fresh home with the toy film's research gate open. */
+function withOpenGate(
+  fn: (g: {
+    home: string;
+    film: string;
+    root: string;
+    client: EngineClient;
+    url: URL;
+    port: number;
+  }) => Promise<void>,
+) {
+  return withHome(async ({ home, film, root }) => {
+    const client = await connect({ home });
+    await client.submit({ film, step: "research" });
+    const url = new URL((await client.gateOpen({ film, stage: "research" })).url);
+    await fn({ home, film, root, client, url, port: Number(url.port) });
+  });
+}
+
+async function gateStatus(client: EngineClient, film: string) {
+  return (await client.status({ film })).gates[0]?.status;
+}
+
+describe("engine security", () => {
+  test("keeps its files private, the token out of the lock and the log, and removes them on stop", () =>
+    withOpenGate(async ({ home, client, url }) => {
+      const paths = enginePaths(home);
+      const token = readFileSync(paths.token, "utf8");
+      assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(url.searchParams.get("token"), token);
+      for (const file of [paths.token, paths.socket, paths.lock]) assert.equal(mode(file), "600");
+      assert.equal(mode(home), "700");
+      assert.equal(readFileSync(paths.lock, "utf8").includes(token), false);
+
+      await assert.rejects(client.status({ film: "relative" }), EngineError);
+      assert.equal(readFileSync(paths.log, "utf8").includes(token), false);
+
+      await stopEngine(home);
+      for (const file of [paths.lock, paths.socket, paths.token]) {
+        assert.equal(existsSync(file), false, `${file} is left after stop`);
+      }
+    }));
+
+  test("the page answers only its own loopback Host", () =>
+    withOpenGate(async ({ url, port }) => {
+      const path = `${url.pathname}${url.search}`;
+      const get = (host: string) => raw({ port, method: "GET", path, headers: { host } });
+      assert.equal((await get(`evil.example:${port}`)).status, 403);
+      assert.equal((await get("127.0.0.1")).status, 403);
+      assert.equal((await get(`127.0.0.1:${port + 1}`)).status, 403);
+      assert.equal((await get(`127.0.0.1:${port}`)).status, 200);
+      assert.equal((await get(`localhost:${port}`)).status, 200);
+    }));
+
+  test("the page refuses near-miss tokens and a token sent only in the body", () =>
+    withOpenGate(async ({ client, film, url, port }) => {
+      const token = url.searchParams.get("token") ?? "";
+      const tries = ["", token.slice(0, 42), `${token}x`, token.toUpperCase(), `${token}%00`];
+      for (const t of tries) {
+        const r = await raw({ port, method: "GET", path: `${url.pathname}?token=${t}` });
+        assert.equal(r.status, 403, `token ${JSON.stringify(t)}`);
+      }
+      const inBody = await raw({
+        port,
+        method: "POST",
+        path: `${url.pathname}/decide`,
+        headers: FORM,
+        body: `token=${token}&verdict=approve`,
+      });
+      assert.equal(inBody.status, 403);
+      const markup = await raw({ port, method: "GET", path: `/gate/%3Cscript%3E${url.search}` });
+      assert.equal(markup.status, 404);
+      assert.equal(markup.text.includes("<script>"), false);
+      assert.equal(await gateStatus(client, film), "pending");
+    }));
+
+  test("a decision posted from another origin is refused", () =>
+    withOpenGate(async ({ client, film, url, port }) => {
+      const path = `${url.pathname}/decide${url.search}`;
+      const post = (headers: Record<string, string>) =>
+        raw({
+          port,
+          method: "POST",
+          path,
+          headers: { ...FORM, ...headers },
+          body: "verdict=changes",
+        });
+
+      assert.equal((await post({ origin: "http://evil.example" })).status, 403);
+      assert.equal((await post({ origin: `http://127.0.0.1:${port + 1}` })).status, 403);
+      assert.equal((await post({ origin: "null" })).status, 403);
+      assert.equal((await post({ "sec-fetch-site": "cross-site" })).status, 403);
+      assert.equal(await gateStatus(client, film), "pending");
+
+      const own = await post({
+        origin: `http://127.0.0.1:${port}`,
+        "sec-fetch-site": "same-origin",
+      });
+      assert.equal(own.status, 200);
+      assert.equal(await gateStatus(client, film), "decided");
+    }));
+
+  test("an oversized body is refused without being taken in, with or without the token", () =>
+    withOpenGate(async ({ home, client, film, url, port }) => {
+      const decide = `${url.pathname}/decide`;
+      const big = 4 * 1024 * 1024;
+      for (const body of [{ chunked: big }, "a".repeat(big)]) {
+        const tokenless = await raw({ port, method: "POST", path: decide, headers: FORM, body });
+        assert.ok([403, 413, -1].includes(tokenless.status), `tokenless: ${tokenless.status}`);
+      }
+      const note = `verdict=approve&note=${"a".repeat(128 * 1024)}`;
+      const withToken = await raw({
+        port,
+        method: "POST",
+        path: `${decide}${url.search}`,
+        headers: FORM,
+        body: note,
+      });
+      assert.ok([413, -1].includes(withToken.status), `with the token: ${withToken.status}`);
+
+      const api = await raw({
+        socketPath: enginePaths(home).socket,
+        method: "POST",
+        path: "/v0/status",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ film: "a".repeat(2 * 1024 * 1024) }),
+      });
+      assert.ok([413, -1].includes(api.status), `api: ${api.status}`);
+
+      assert.equal(await gateStatus(client, film), "pending");
+      assert.equal((await client.info()).protocol, 0);
+    }));
+
+  test("a film path names a registered folder only through its real path", () =>
+    withHome(async ({ root, home, film }) => {
+      symlinkSync("/etc", join(film, "escape"));
+      mkdirSync(join(film, "sub"));
+      symlinkSync(film, join(film, "self"));
+      const outside = join(root, "outside");
+      mkdirSync(outside);
+      writeFileSync(join(outside, "film.json"), JSON.stringify({ id: "outside" }));
+      symlinkSync(outside, join(film, "out"));
+      const client = await connect({ home });
+
+      const cases: [string, string][] = [
+        [`${film}/escape`, "not_found"],
+        [`${film}/sub`, "not_found"],
+        [`${film}/out`, "not_found"],
+        [`${film}%2f..`, "not_found"],
+        [`file://${film}`, "not_found"],
+        [`${film}/self`, "ok"],
+        [`${film}/`, "ok"],
+        [`${film}/sub/..`, "ok"],
+      ];
+      for (const [path, want] of cases) {
+        const got = await client.next({ film: path }).then(
+          () => "ok",
+          (e) => (e instanceof EngineError ? e.body.error : String(e)),
+        );
+        assert.equal(got, want, path);
+      }
+      await assert.rejects(client.gateWait({ gate_id: "outside.research", maxMs: 1 }), (e) => {
+        assert.ok(e instanceof EngineError);
+        assert.equal(e.body.error, "not_found");
+        return true;
+      });
+    }));
+});

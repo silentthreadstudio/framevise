@@ -2,8 +2,10 @@
  * The minimal gate page (D5): the owner approves a gate or asks for changes, with a text note,
  * until the room's gate board lands in M1. It is served on 127.0.0.1 only, separately from the
  * API, and answers nothing without the engine's per-session token (ADR 001), so another local
- * page or process cannot decide a gate. The decision goes through the film's one process, so it
- * wakes the clients waiting on the gate.
+ * page or process cannot decide a gate. It also refuses any Host but its own loopback address (a
+ * rebound DNS name), and a decision posted from another origin, since the token travels in a URL
+ * that hosts print. The decision goes through the film's one process, so it wakes the clients
+ * waiting on the gate.
  */
 import { timingSafeEqual } from "node:crypto";
 import { type Gate, GateDecideRequest } from "@framevise/spec";
@@ -17,6 +19,8 @@ export interface PageOptions {
   journal: Journal;
   films: Films;
   token: string;
+  /** The page's TCP port, known once it listens. */
+  port: () => number;
 }
 
 /** The page for `gateId`, as `gate open` returns it. */
@@ -26,25 +30,34 @@ export function pageUrl(origin: string, gateId: string, token: string): string {
 
 const ROUTE = /^\/gate\/([^/]+)(\/decide)?$/;
 
-export function createPage({ journal, films, token }: PageOptions): Handler {
+export function createPage({ journal, films, token, port }: PageOptions): Handler {
   const allowed = (given: string | null) => {
     if (given === null) return false;
     const a = Buffer.from(given);
     const b = Buffer.from(token);
     return a.length === b.length && timingSafeEqual(a, b);
   };
+  const hosts = () => [`127.0.0.1:${port()}`, `localhost:${port()}`];
+  /** A decision posted from a page of another origin; absent headers (curl, old browsers) pass. */
+  const crossOrigin = (request: Request) => {
+    const origin = request.headers.get("origin");
+    if (origin !== null && !hosts().some((h) => origin === `http://${h}`)) return true;
+    return request.headers.get("sec-fetch-site") === "cross-site";
+  };
+  const refused = () =>
+    html(403, "Not allowed", "<p>This page needs the link the engine gave out.</p>");
 
   return async (request) => {
+    if (!hosts().includes(request.headers.get("host") ?? "")) return refused();
     const url = new URL(request.url);
-    if (!allowed(url.searchParams.get("token"))) {
-      return html(403, "Not allowed", "<p>This page needs the link the engine gave out.</p>");
-    }
+    if (!allowed(url.searchParams.get("token"))) return refused();
     const match = ROUTE.exec(url.pathname);
     const id = match?.[1] === undefined ? undefined : safeDecode(match[1]);
     const decide = match?.[2] !== undefined;
     if (id === undefined || request.method !== (decide ? "POST" : "GET")) {
       return html(404, "Not found", "<p>No such page.</p>");
     }
+    if (decide && crossOrigin(request)) return refused();
     try {
       const film = films.byGate(id);
       if (decide) {

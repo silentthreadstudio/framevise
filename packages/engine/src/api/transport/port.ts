@@ -5,8 +5,13 @@
 
 export type Handler = (request: Request) => Promise<Response>;
 
-/** A Unix socket path, or a TCP host and port (0 picks a free one). */
-export type ListenOptions = { unix: string } | { hostname: string; port: number };
+/**
+ * A Unix socket path, or a TCP host and port (0 picks a free one), and the largest request body
+ * it takes in bytes: a larger one is answered 413 without being held in memory.
+ */
+export type ListenOptions = ({ unix: string } | { hostname: string; port: number }) & {
+  maxBody: number;
+};
 
 export interface Listener {
   /** The TCP port it listens on; undefined on a Unix socket. */
