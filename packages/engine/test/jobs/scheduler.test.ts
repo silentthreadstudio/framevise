@@ -208,7 +208,33 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
-    test("heavy jobs pause, not fail, while the machine is loaded; other jobs still run", async () => {
+    test("jobs queued behind a paused heavy job wait, and show why", async () => {
+      const s = setup(spawn, {
+        headroom: { read: async () => ({ load: 25, freePct: 80 }), recheckMs: 30 },
+      });
+      try {
+        const heavy = s.scheduler.submit(req("fake.heavy", { label: "heavy", ms: 10 }));
+        const cpu = s.scheduler.submit(req("fake.big", { label: "cpu", ms: 10 }));
+        await sleep(100);
+        assert.equal(s.latest(heavy.id)?.reason, "paused: load 25.0 is above 20");
+        assert.deepEqual(s.latest(cpu.id), {
+          id: cpu.id,
+          kind: "fake.big",
+          status: "queued",
+          reason: "waiting behind a paused GPU job",
+        });
+        heavy.cancel();
+        assert.notEqual(await within(cpu.done, 2_000), "timeout", "cpu never ran");
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["cpu#1"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("heavy jobs pause, not fail, while the machine is loaded; a job queued before them still runs", async () => {
       let reads = 0;
       const s = setup(spawn, {
         headroom: {

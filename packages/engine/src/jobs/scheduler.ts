@@ -174,13 +174,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       const head = queue[0];
       if (!head) return;
       let why = blockedBy(head);
+      let pausedHead = false;
       if (!why && head.job.resources.gpu === "heavy") {
         why = await paused();
         if (queue[0] !== head) continue;
-        if (why) scheduleRecheck();
+        pausedHead = why !== undefined;
+        if (pausedHead) scheduleRecheck();
         else why = blockedBy(head);
       }
-      if (why) return note(head.job, why);
+      if (why) {
+        note(head.job, why);
+        // The queue is strict FIFO: say why the jobs behind a paused head wait too.
+        if (pausedHead)
+          for (const t of queue.slice(1)) note(t.job, "waiting behind a paused GPU job");
+        return;
+      }
       queue.shift();
       running.push(head);
       head.admit(true);
