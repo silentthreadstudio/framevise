@@ -15,7 +15,8 @@
     "start": "bun run build && electron .",
     "check:native": "bun test/native/checks.ts",
     "package": "bun run build && electron-builder",
-    "measure": "bun scripts/measure/index.ts"
+    "measure": "bun scripts/measure/index.ts",
+    "cask": "bun packaging/cask/tap.ts"
   },
   "dependencies": {
     "@framevise/spec": "workspace:*",

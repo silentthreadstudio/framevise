@@ -5,7 +5,7 @@
     "outDir": "dist/types",
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
-  "include": ["src", "test", "scripts"],
+  "include": ["src", "test", "scripts", "packaging"],
   "references": [
     {
       "path": "../spec"
