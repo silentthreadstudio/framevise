@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { type Host, OPENCODE_FLOOR, type ReleaseManifest, validateRelease } from "@framevise/spec";
-import { linkAlias } from "../../main.ts";
+import { linkAlias } from "../../alias/index.ts";
 import { Refusal } from "./scope.ts";
 
 /** The first executable `name` on `path`, or undefined. */

@@ -5,20 +5,10 @@
  * Every command takes `--json` and `--film <dir>`; what it prints and its exit code come from
  * `output/`.
  *
- * `linkAlias` links the short name `fv` beside the binary, only when no `fv` is on the PATH (D15);
- * the installer calls it and records the name it returns.
+ * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
+ * when no `fv` is on the PATH (D15); the installer calls it and records the name it returns.
  */
-import {
-  accessSync,
-  constants,
-  lstatSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-  statSync,
-  symlinkSync,
-} from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { readdirSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
@@ -110,71 +100,6 @@ function commandNames(): string[] {
     .sort();
 }
 
-/**
- * Links `fv` to `framevise` in `binDir` unless another `fv` is on the PATH, and returns the name
- * to use. The PATH is always scanned, skipping only a link this function made before: any other
- * `fv`, on the PATH or in `binDir`, is left alone and the answer is `framevise`, even when our
- * link exists. A missing `binDir`, or an `fv` created there meanwhile, also answers `framevise`.
- */
-export function linkAlias(
-  binDir: string,
-  path: string = process.env.PATH ?? "",
-): "fv" | "framevise" {
-  const alias = join(binDir, "fv");
-  const ours = isOurLink(alias, join(binDir, "framevise"));
-  const taken = path.split(delimiter).some((dir) => {
-    if (dir === "" || (ours && sameDir(dir, binDir))) return false;
-    return isExecutable(join(resolve(dir), "fv"));
-  });
-  if (taken) return "framevise";
-  if (ours) return "fv";
-  if (exists(alias)) return "framevise";
-  try {
-    symlinkSync("framevise", alias);
-  } catch (e) {
-    const code = (e as { code?: unknown }).code;
-    if (code === "EEXIST" || code === "ENOENT") return "framevise";
-    throw e;
-  }
-  return "fv";
-}
-
-function sameDir(a: string, b: string): boolean {
-  const real = (dir: string) => {
-    try {
-      return realpathSync(dir);
-    } catch {
-      return resolve(dir);
-    }
-  };
-  return real(a) === real(b);
-}
-
-function isOurLink(alias: string, target: string): boolean {
-  try {
-    if (!lstatSync(alias).isSymbolicLink()) return false;
-    return readlinkSync(alias) === "framevise" || realpathSync(alias) === realpathSync(target);
-  } catch {
-    return false;
-  }
-}
-
-function isExecutable(file: string): boolean {
-  try {
-    accessSync(file, constants.X_OK);
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function exists(file: string): boolean {
-  try {
-    lstatSync(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { linkAlias } from "./alias/index.ts";
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
