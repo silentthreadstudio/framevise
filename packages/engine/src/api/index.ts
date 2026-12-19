@@ -120,6 +120,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       info,
       journal,
       films,
+      home: paths.home,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,
     });

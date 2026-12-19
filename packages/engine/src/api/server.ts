@@ -9,6 +9,8 @@ import {
   GateOpenRequest,
   type GateOpenResponse,
   GateWaitRequest,
+  ImportRequest,
+  type ImportResponse,
   NextRequest,
   StatusRequest,
   type StatusResponse,
@@ -17,6 +19,7 @@ import {
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film, Films } from "./films.ts";
+import { importFilm } from "./import.ts";
 import { pageUrl } from "./page.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
@@ -25,12 +28,14 @@ export interface ApiOptions {
   info: EngineInfo;
   journal: Journal;
   films: Films;
+  /** The engine home: an imported film joins its registry. */
+  home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
   page: { origin: string; token: string };
   log: (message: string) => void;
 }
 
-export function createApi({ info, journal, films, page, log }: ApiOptions): Handler {
+export function createApi({ info, journal, films, home, page, log }: ApiOptions): Handler {
   const routes: Record<string, (body: unknown) => unknown> = {
     next: (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
@@ -53,6 +58,8 @@ export function createApi({ info, journal, films, page, log }: ApiOptions): Hand
       const { gate_id, verdict, note } = parseRecord(GateDecideRequest, body, "request");
       return films.byGate(gate_id).process.decide(gate_id, verdict, note);
     },
+    import: (body): ImportResponse =>
+      importFilm(parseRecord(ImportRequest, body, "request"), { journal, films, home }),
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
       const f = films.byDir(film);
