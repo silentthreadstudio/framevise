@@ -1,0 +1,178 @@
+/**
+ * Engine API v0 (S2): the requests and responses the CLI and the room exchange with the engine,
+ * and the events it streams. Field names follow the JSON the host loop reads (plan § 4).
+ */
+import { z } from "zod";
+import { Box, FormatId, Path, Slug } from "../film/common.ts";
+import { Job } from "../jobs/jobs.ts";
+import { ProcessMode } from "../process/process.ts";
+
+export const PROTOCOL = 0;
+
+/** What the engine answers first, so a client refuses an engine of another protocol. */
+export const EngineInfo = z.strictObject({
+  protocol: z.literal(PROTOCOL),
+  version: z.string().min(1),
+  pid: z.int().positive(),
+});
+export type EngineInfo = z.infer<typeof EngineInfo>;
+
+/** The film folder every film-scoped request names. */
+const FilmScoped = z.strictObject({ film: Path });
+
+export const NextRequest = FilmScoped.extend({ role: z.string().min(1).optional() });
+export type NextRequest = z.infer<typeof NextRequest>;
+
+/** The next step: what to do, with which skill, and what to hand back. */
+export const Step = z.strictObject({
+  step: z.string().min(1),
+  stage: Slug,
+  agent: z.string().min(1),
+  skill: z.string().min(1),
+  refs: z.array(z.string().min(1)),
+  inputs: z.array(Path),
+  expects: z.array(Path),
+  allowedJobs: z.array(z.string().min(1)),
+  parallel: z.boolean().optional(),
+});
+export type Step = z.infer<typeof Step>;
+
+export const SubmitRequest = FilmScoped.extend({ step: z.string().min(1) });
+export type SubmitRequest = z.infer<typeof SubmitRequest>;
+
+/** One way the submitted outputs fall short. */
+export const Miss = z.strictObject({ path: Path.optional(), message: z.string().min(1) });
+export type Miss = z.infer<typeof Miss>;
+
+/** `ok`, with the gate to open next when the stage has one, or the misses to fix. */
+export const SubmitResponse = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), gate: Slug.optional() }),
+  z.strictObject({ ok: z.literal(false), misses: z.array(Miss).min(1) }),
+]);
+export type SubmitResponse = z.infer<typeof SubmitResponse>;
+
+export const GateId = z.string().min(1);
+export type GateId = z.infer<typeof GateId>;
+
+export const Verdict = z.enum(["approve", "changes"]);
+export type Verdict = z.infer<typeof Verdict>;
+
+/** The owner's decision on a gate. */
+export const Decision = z.strictObject({
+  verdict: Verdict,
+  note: z.string().optional(),
+  at: z.iso.datetime({ offset: true }),
+});
+export type Decision = z.infer<typeof Decision>;
+
+/** Where a note is pinned: a frame time, a time range, a format and a region in source pixels. */
+export const NoteWhere = z.strictObject({
+  time: z.number().nonnegative().optional(),
+  range: z.tuple([z.number().nonnegative(), z.number().nonnegative()]).optional(),
+  format: FormatId.optional(),
+  region: Box.optional(),
+});
+export type NoteWhere = z.infer<typeof NoteWhere>;
+
+/** A note opens, the agent marks its fix ready, and only the owner closes it. */
+export const Note = z.strictObject({
+  id: z.string().min(1),
+  kind: z.enum(["frame", "range", "text"]),
+  where: NoteWhere,
+  text: z.string(),
+  state: z.enum(["open", "ready", "closed"]),
+  fix: Path.optional(),
+});
+export type Note = z.infer<typeof Note>;
+
+/** A gate as the journal holds it. In lab mode a gate run past is `skipped` with reason `lab`. */
+export const Gate = z.discriminatedUnion("status", [
+  z.strictObject({ gate_id: GateId, stage: Slug, status: z.literal("pending") }),
+  z.strictObject({
+    gate_id: GateId,
+    stage: Slug,
+    status: z.literal("decided"),
+    decision: Decision,
+  }),
+  z.strictObject({
+    gate_id: GateId,
+    stage: Slug,
+    status: z.literal("skipped"),
+    reason: z.literal("lab"),
+  }),
+]);
+export type Gate = z.infer<typeof Gate>;
+
+export const GateOpenRequest = FilmScoped.extend({ stage: Slug });
+export type GateOpenRequest = z.infer<typeof GateOpenRequest>;
+
+/** Returns at once; the room opens on `url`. */
+export const GateOpenResponse = z.strictObject({
+  gate_id: GateId,
+  url: z.string().min(1),
+  status: z.literal("pending"),
+});
+export type GateOpenResponse = z.infer<typeof GateOpenResponse>;
+
+export const GateWaitRequest = z.strictObject({
+  gate_id: GateId,
+  /** The longest the engine holds the request; the CLI defaults to 45 s. */
+  maxMs: z.int().positive().optional(),
+});
+export type GateWaitRequest = z.infer<typeof GateWaitRequest>;
+
+export const GateWaitResponse = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("pending"), polled_at: z.iso.datetime({ offset: true }) }),
+  z.strictObject({ status: z.literal("decided"), decision: Decision, notes: z.array(Note) }),
+]);
+export type GateWaitResponse = z.infer<typeof GateWaitResponse>;
+
+export const GateDecideRequest = z.strictObject({
+  gate_id: GateId,
+  verdict: Verdict,
+  note: z.string().optional(),
+});
+export type GateDecideRequest = z.infer<typeof GateDecideRequest>;
+
+export const GateDecideResponse = z.strictObject({
+  gate_id: GateId,
+  status: z.literal("decided"),
+  decision: Decision,
+});
+export type GateDecideResponse = z.infer<typeof GateDecideResponse>;
+
+export const StatusRequest = FilmScoped;
+export type StatusRequest = z.infer<typeof StatusRequest>;
+
+/** Stage, gates, jobs and notes; pending gates are what waits on the owner. */
+export const StatusResponse = z.strictObject({
+  film: Slug,
+  mode: ProcessMode,
+  stage: Slug.nullable(),
+  gates: z.array(Gate),
+  jobs: z.array(Job),
+  notes: z.array(Note),
+});
+export type StatusResponse = z.infer<typeof StatusResponse>;
+
+/**
+ * A refusal or failure. `out_of_order` names what the engine expected and a hint that teaches the
+ * loop, for example `{"error":"out_of_order","expected":{"gate":"styleframes","status":"pending"},
+ * "hint":"run framevise gate wait g42"}`.
+ */
+export const ApiError = z.strictObject({
+  error: z.enum(["bad_request", "not_found", "out_of_order", "validation", "budget"]),
+  message: z.string().optional(),
+  expected: z.strictObject({ gate: Slug, status: z.string().min(1) }).optional(),
+  hint: z.string().optional(),
+  misses: z.array(Miss).optional(),
+});
+export type ApiError = z.infer<typeof ApiError>;
+
+/** What the engine streams to the room as the journal changes. */
+export const EngineEvent = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("gate"), seq: z.int().nonnegative(), gate: Gate }),
+  z.strictObject({ type: z.literal("job"), seq: z.int().nonnegative(), job: Job }),
+  z.strictObject({ type: z.literal("note"), seq: z.int().nonnegative(), note: Note }),
+]);
+export type EngineEvent = z.infer<typeof EngineEvent>;

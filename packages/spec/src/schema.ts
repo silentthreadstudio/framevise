@@ -7,11 +7,17 @@ import { z } from "zod";
 import { Asset } from "./film/asset.ts";
 import { Beat } from "./film/beat.ts";
 import { Film } from "./film/film.ts";
+import { ProcessDefinition } from "./process/process.ts";
+import { WorkerJob, WorkerProgress, WorkerResult } from "./workers/workers.ts";
 
 export const JSON_SCHEMAS = {
   "film.v0.json": Film,
   "beat.v0.json": Beat,
   "asset.v0.json": Asset,
+  "process.v0.json": ProcessDefinition,
+  "worker-job.v0.json": WorkerJob,
+  "worker-result.v0.json": WorkerResult,
+  "worker-progress.v0.json": WorkerProgress,
 } as const;
 
 export type SchemaFile = keyof typeof JSON_SCHEMAS;

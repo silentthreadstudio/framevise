@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  ApiError,
+  Gate,
+  GateWaitResponse,
+  MATERIAL_FIRST_STAGES,
+  ProcessDefinition,
+  SubmitResponse,
+  WorkerResult,
+} from "../src/index.ts";
+
+const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
+  schema.safeParse(value).success;
+
+describe("engine API v0", () => {
+  test("the out-of-order refusal the host loop reads parses", () => {
+    const refusal = {
+      error: "out_of_order",
+      expected: { gate: "styleframes", status: "pending" },
+      hint: "run framevise gate wait g42",
+    };
+    assert.ok(ok(ApiError, refusal));
+  });
+
+  test("gate wait returns pending with a poll time, or the decision with its notes", () => {
+    assert.ok(ok(GateWaitResponse, { status: "pending", polled_at: "2026-12-19T10:00:00Z" }));
+    const decided = {
+      status: "decided",
+      decision: { verdict: "changes", note: "tighten the open", at: "2026-12-19T10:01:00Z" },
+      notes: [
+        {
+          id: "n1",
+          kind: "frame",
+          where: { time: 2.5, format: "9x16", region: { x: 10, y: 20, w: 300, h: 120 } },
+          text: "the label clips",
+          state: "open",
+        },
+      ],
+    };
+    assert.ok(ok(GateWaitResponse, decided));
+    assert.equal(ok(GateWaitResponse, { status: "decided", decision: decided.decision }), false);
+  });
+
+  test("a gate run past in lab mode is skipped with reason lab, never decided", () => {
+    assert.ok(ok(Gate, { gate_id: "g1", stage: "concept", status: "skipped", reason: "lab" }));
+    assert.equal(ok(Gate, { gate_id: "g1", stage: "concept", status: "skipped" }), false);
+  });
+
+  test("submit returns ok with the next gate, or at least one miss", () => {
+    assert.ok(ok(SubmitResponse, { ok: true, gate: "styleframes" }));
+    assert.equal(ok(SubmitResponse, { ok: false, misses: [] }), false);
+  });
+});
+
+describe("worker contract and stage graph", () => {
+  test("a failed worker result carries its error and the credits spent", () => {
+    assert.ok(ok(WorkerResult, { id: "j1", ok: false, error: "out of memory", credits: 0 }));
+    assert.equal(ok(WorkerResult, { id: "j1", ok: false, credits: 0 }), false);
+  });
+
+  test("a material-first graph is data the process schema accepts", () => {
+    const stages = MATERIAL_FIRST_STAGES.map((id) => ({
+      id,
+      agent: "director",
+      skill: id,
+      refs: [],
+      expects: [],
+      allowedJobs: [],
+    }));
+    assert.ok(ok(ProcessDefinition, { mode: "lab", stages }));
+    assert.ok(MATERIAL_FIRST_STAGES.indexOf("material") < MATERIAL_FIRST_STAGES.indexOf("concept"));
+  });
+});
