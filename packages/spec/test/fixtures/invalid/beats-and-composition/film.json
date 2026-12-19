@@ -1,0 +1,195 @@
+{
+  "$schema": "../../../../schema/film.v0.json",
+  "specVersion": 0,
+  "id": "two-beats",
+  "title": "Two beats",
+  "idea": "A fixture film cut from two beats.",
+  "fps": 30,
+  "formats": {
+    "16x9": {
+      "w": 1920,
+      "h": 1080,
+      "safe": {
+        "title": {
+          "x": 96,
+          "y": 54,
+          "w": 1728,
+          "h": 972
+        },
+        "action": {
+          "x": 48,
+          "y": 27,
+          "w": 1824,
+          "h": 1026
+        },
+        "captions": {
+          "x": 192,
+          "y": 880,
+          "w": 1536,
+          "h": 160
+        }
+      },
+      "floors": {
+        "textPx": 40,
+        "labelCapPx": 54,
+        "codePx": 44
+      },
+      "camera": {
+        "minScale": 0.55
+      }
+    },
+    "9x16": {
+      "w": 1080,
+      "h": 1920,
+      "safe": {
+        "title": {
+          "x": 48,
+          "y": 288,
+          "w": 984,
+          "h": 1042
+        },
+        "action": {
+          "x": 48,
+          "y": 96,
+          "w": 984,
+          "h": 1728
+        },
+        "captions": {
+          "x": 96,
+          "y": 1400,
+          "w": 888,
+          "h": 220
+        },
+        "decorationBelowY": 1330
+      },
+      "floors": {
+        "textPx": 40,
+        "labelCapPx": 54
+      },
+      "camera": {
+        "minScale": 0.62
+      }
+    }
+  },
+  "world": {
+    "seed": 1,
+    "tokens": {
+      "ink": "#101010",
+      "paper": "#f0f0f0"
+    },
+    "text": {
+      "open-title": {
+        "en": "Hello",
+        "es": "Hola"
+      }
+    }
+  },
+  "timeline": {
+    "driver": {
+      "kind": "voice",
+      "take": "take-1",
+      "words": "timeline/words.json",
+      "aligner": {
+        "model": "forced-aligner",
+        "stepMs": 80
+      }
+    }
+  },
+  "beats": [
+    {
+      "id": "b1-open",
+      "title": "Open",
+      "dur": 6.5,
+      "dir": "beats/b1-open/",
+      "voice": {
+        "slice": [0, 6.2],
+        "at": 0.2
+      },
+      "edges": {
+        "first": "free",
+        "last": "join"
+      }
+    },
+    {
+      "id": "b2-turn",
+      "dur": 8,
+      "dir": "beats/b2-turn/",
+      "voice": {
+        "slice": [6.2, 13.9],
+        "at": 0
+      },
+      "transitionIn": {
+        "kind": "cut"
+      },
+      "edges": {
+        "first": "join",
+        "last": "free"
+      }
+    }
+  ],
+  "sound": {
+    "mix": {
+      "targetLufs": {
+        "film": -16,
+        "share": -16,
+        "short": -14
+      },
+      "maxDbtp": -2,
+      "voiceBus": {
+        "ratio": 3,
+        "attackMs": 5,
+        "releaseMs": 120
+      },
+      "duck": {
+        "db": 9,
+        "downMs": 200,
+        "upMs": 220
+      },
+      "bed": false
+    },
+    "holds": [
+      {
+        "from": 12.1,
+        "to": 13.4
+      }
+    ]
+  },
+  "deliverables": {
+    "share": {
+      "crf": 20
+    },
+    "captions": {
+      "langs": ["en", "es"],
+      "burnIn": ["9x16"]
+    }
+  },
+  "budget": {
+    "credits": {
+      "comfy-cloud": 200
+    }
+  },
+  "composition": {
+    "roots": {
+      "16x9": "film/16x9.html",
+      "9x16": "film/9x16.html",
+      "1x1": "film/1x1.html"
+    },
+    "windows": [
+      {
+        "id": "open",
+        "from": 0,
+        "to": 8
+      },
+      {
+        "id": "turn",
+        "from": 8,
+        "to": 14.8
+      },
+      {
+        "id": "close",
+        "from": 14.8,
+        "to": 23
+      }
+    ]
+  }
+}

@@ -1,0 +1,208 @@
+/**
+ * film.json: the root of a film (plan § 3.2, ADR 002). A film is either a list of beats or one
+ * composition with named windows, never both.
+ */
+import { z } from "zod";
+import { AssetId, Box, FormatId, FormatRoots, Lang, Path, Slug } from "./common.ts";
+
+export const Format = z.strictObject({
+  w: z.int().positive(),
+  h: z.int().positive(),
+  /** The camera solver keeps every zone clear, captions included. */
+  safe: z.strictObject({
+    title: Box,
+    action: Box,
+    captions: Box,
+    decorationBelowY: z.number().nonnegative().optional(),
+  }),
+  floors: z.strictObject({
+    textPx: z.number().positive(),
+    labelCapPx: z.number().positive(),
+    codePx: z.number().positive().optional(),
+  }),
+  camera: z.strictObject({ minScale: z.number().positive() }).optional(),
+});
+export type Format = z.infer<typeof Format>;
+
+/** The one shared world every beat, the engine and the mixer read. */
+export const World = z.strictObject({
+  seed: z.int(),
+  /** Palette and type tokens from the stylesheet. */
+  tokens: z.record(z.string().min(1), z.string()),
+  /** On-screen text by id, then by language. Compositions read text by id, never by what it says. */
+  text: z.record(z.string().min(1), z.record(Lang, z.string())),
+  /** Owned by the film; validated by the film's own `world.schema.json` when present. */
+  ext: z.unknown().optional(),
+});
+export type World = z.infer<typeof World>;
+
+/** The timeline drivers. Types only in v0: the music and footage drivers land later. */
+export const Driver = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("voice"),
+    take: AssetId,
+    words: Path,
+    aligner: z.strictObject({ model: z.string().min(1), stepMs: z.number().positive() }),
+  }),
+  z.strictObject({
+    kind: z.literal("music"),
+    track: AssetId,
+    /** Fitted to the downbeats; the fit error is kept. */
+    grid: z.strictObject({
+      bpm: z.number().positive(),
+      offset: z.number(),
+      meter: z.tuple([z.int().positive(), z.int().positive()]),
+      downbeats: z.array(z.number().nonnegative()),
+      fitError: z.number().nonnegative(),
+    }),
+    /** Sung words, each with its source (aligner or hand) and the aligners' disagreement. */
+    lyrics: Path.optional(),
+    /** A vocal energy envelope: a continuous signal, not marks. */
+    energy: Path.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("footage"),
+    sources: z.array(
+      z.strictObject({
+        id: z.string().min(1),
+        asset: AssetId,
+        /** Words with fillers included. */
+        transcript: Path,
+        /** Face boxes per format. */
+        reframe: z.partialRecord(FormatId, Path).optional(),
+      }),
+    ),
+    /** Segments as source word ranges, with seams in measured pauses. */
+    paperEdit: Path.optional(),
+    /** The ASR result of the cut. */
+    roundtrip: Path.optional(),
+  }),
+  /** Effects-only films: beats give times directly, or name data series and capture logs. */
+  z.strictObject({ kind: z.literal("authored") }),
+]);
+export type Driver = z.infer<typeof Driver>;
+
+export const BeatRef = z.strictObject({
+  id: Slug,
+  title: z.string().optional(),
+  /** Exact length in seconds; the beat's window follows from the order of `beats`. */
+  dur: z.number().positive(),
+  dir: Path,
+  /** A slice of the take, placed at a beat-local time. */
+  voice: z
+    .strictObject({
+      slice: z.tuple([z.number().nonnegative(), z.number().nonnegative()]),
+      at: z.number().nonnegative(),
+    })
+    .optional(),
+  transitionIn: z
+    .discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("cut") }),
+      z.strictObject({
+        kind: z.literal("device"),
+        device: z.string().min(1),
+        dur: z.number().positive(),
+        params: z.unknown().optional(),
+      }),
+    ])
+    .optional(),
+  edges: z
+    .strictObject({ first: z.enum(["join", "free"]), last: z.enum(["join", "free"]) })
+    .optional(),
+});
+export type BeatRef = z.infer<typeof BeatRef>;
+
+/** A named span of a one-composition film, in film seconds. The beat gate judges one window. */
+export const Window = z.strictObject({
+  id: Slug,
+  from: z.number().nonnegative(),
+  to: z.number().positive(),
+});
+export type Window = z.infer<typeof Window>;
+
+export const Composition = z.strictObject({
+  roots: FormatRoots,
+  windows: z.array(Window).min(1),
+});
+export type Composition = z.infer<typeof Composition>;
+
+export const Sound = z.strictObject({
+  music: z
+    .strictObject({
+      asset: AssetId,
+      stems: z.array(AssetId).optional(),
+      gate: z.literal("per-beat-layer").optional(),
+    })
+    .optional(),
+  mix: z.strictObject({
+    /** Loudness per deliverable, so no lane picks its own. */
+    targetLufs: z.strictObject({ film: z.number(), share: z.number(), short: z.number() }),
+    maxDbtp: z.number(),
+    voiceBus: z
+      .strictObject({
+        ratio: z.number().positive(),
+        attackMs: z.number().nonnegative(),
+        releaseMs: z.number().nonnegative(),
+      })
+      .optional(),
+    duck: z
+      .strictObject({
+        db: z.number(),
+        downMs: z.number().nonnegative(),
+        upMs: z.number().nonnegative(),
+      })
+      .optional(),
+    /** No ambience bed. */
+    bed: z.literal(false),
+  }),
+  /** Deliberate silences, in film seconds. */
+  holds: z
+    .array(z.strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative() }))
+    .optional(),
+});
+export type Sound = z.infer<typeof Sound>;
+
+/** SRT and VTT sidecars per language come from the cue table; `burnIn` lists burned-in copies. */
+export const CaptionStyle = z.strictObject({
+  langs: z.array(Lang).min(1),
+  burnIn: z.array(FormatId).optional(),
+});
+export type CaptionStyle = z.infer<typeof CaptionStyle>;
+
+const FilmBase = z.strictObject({
+  $schema: z.string(),
+  specVersion: z.literal(0),
+  id: Slug,
+  title: z.string().min(1),
+  idea: z.string().optional(),
+  /** Every time lands on 1/fps. */
+  fps: z.literal([24, 25, 30, 60]),
+  formats: z.partialRecord(FormatId, Format),
+  world: World,
+  timeline: z.strictObject({ driver: Driver }),
+  sound: Sound,
+  deliverables: z
+    .strictObject({
+      share: z.strictObject({ crf: z.int().nonnegative() }).optional(),
+      captions: CaptionStyle.optional(),
+    })
+    .optional(),
+  /** Credit caps per provider, such as `{ "comfy-cloud": 200 }`. */
+  budget: z
+    .strictObject({
+      credits: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+      note: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** A film cut from beats: the order of `beats` is the film order. */
+export const BeatFilm = FilmBase.extend({ beats: z.array(BeatRef).min(1) });
+export type BeatFilm = z.infer<typeof BeatFilm>;
+
+/** A film rendered as one composition, judged window by window. */
+export const WindowedFilm = FilmBase.extend({ composition: Composition });
+export type WindowedFilm = z.infer<typeof WindowedFilm>;
+
+export const Film = z.union([BeatFilm, WindowedFilm]);
+export type Film = z.infer<typeof Film>;

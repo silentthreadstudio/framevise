@@ -1,0 +1,178 @@
+/**
+ * Validates a film in two steps (ADR 002): the shape of each file, then the rules that span files,
+ * which JSON Schema cannot express. Pure: the caller reads the folder and resolves the driver's marks.
+ */
+import type { z } from "zod";
+import { Beat } from "./beat.ts";
+import type { CueTime, FormatId } from "./common.ts";
+import { Film, type Window } from "./film.ts";
+
+export type IssueRule =
+  | "shape"
+  | "missing-beat"
+  | "duplicate-id"
+  | "format-root"
+  | "unknown-mark"
+  | "window-range"
+  | "window-overlap";
+
+export interface Issue {
+  rule: IssueRule;
+  /** The file, relative to the film folder: `film.json` or `beats/<id>/beat.json`. */
+  file: string;
+  /** Where in that file, as a JSON Pointer. */
+  path: string;
+  message: string;
+}
+
+export interface FilmInput {
+  /** The parsed `film.json`. */
+  film: unknown;
+  /** Each parsed `beats/<id>/beat.json`, keyed by beat id. */
+  beats?: Record<string, unknown>;
+  /** Every mark the driver emits (`voice:w12.start`, …). Beat cues are added from the beats. */
+  marks?: Iterable<string>;
+}
+
+const FILM = "film.json";
+const beatFile = (id: string) => `beats/${id}/beat.json`;
+const pointer = (path: readonly PropertyKey[]) =>
+  path.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+function shapeIssues(file: string, error: z.ZodError): Issue[] {
+  return error.issues.map((i) => ({
+    rule: "shape",
+    file,
+    path: pointer(i.path),
+    message: i.message,
+  }));
+}
+
+/** Returns every issue found; an empty list means the film is valid. */
+export function validateFilm(input: FilmInput): Issue[] {
+  const film = Film.safeParse(input.film);
+  if (!film.success) return shapeIssues(FILM, film.error);
+
+  const declared = Object.keys(film.data.formats) as FormatId[];
+  if ("composition" in film.data) {
+    return [
+      ...missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared),
+      ...windowIssues(film.data.composition.windows),
+    ];
+  }
+
+  const issues: Issue[] = [];
+  const declaredBeats = new Set<string>();
+  const beats = new Map<string, Beat>();
+  film.data.beats.forEach((ref, i) => {
+    if (declaredBeats.has(ref.id)) {
+      issues.push(dup(FILM, `/beats/${i}/id`, "beat", ref.id));
+      return;
+    }
+    declaredBeats.add(ref.id);
+    const raw = input.beats?.[ref.id];
+    if (raw === undefined) {
+      issues.push({
+        rule: "missing-beat",
+        file: beatFile(ref.id),
+        path: "",
+        message: `beat "${ref.id}" is declared in film.json but has no beat.json`,
+      });
+      return;
+    }
+    const beat = Beat.safeParse(raw);
+    if (beat.success) beats.set(ref.id, beat.data);
+    else issues.push(...shapeIssues(beatFile(ref.id), beat.error));
+  });
+
+  const known = new Set(input.marks ?? []);
+  for (const [id, beat] of beats) {
+    for (const cue of Object.keys(beat.cues)) known.add(`beat:${id}.cue:${cue}`);
+  }
+
+  // A beat already reported as missing or misshapen would only repeat itself as unknown marks.
+  const unreadable = (mark: string) => {
+    const id = /^beat:([^.]+)\./.exec(mark)?.[1];
+    return id !== undefined && declaredBeats.has(id) && !beats.has(id);
+  };
+
+  for (const [id, beat] of beats) {
+    issues.push(...missingRoots(beatFile(id), "/roots", beat.roots, declared));
+    for (const [path, time] of cueTimes(beat)) {
+      if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
+        issues.push({
+          rule: "unknown-mark",
+          file: beatFile(id),
+          path,
+          message: `"${time.mark}" names a mark the driver and the beats do not emit`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+function missingRoots(
+  file: string,
+  at: string,
+  roots: Partial<Record<FormatId, string>>,
+  declared: readonly FormatId[],
+): Issue[] {
+  return declared
+    .filter((f) => roots[f] === undefined)
+    .map((f) => ({
+      rule: "format-root",
+      file,
+      path: `${at}/${f}`,
+      message: `the film declares format ${f} but this has no root for it`,
+    }));
+}
+
+/** Every cue time a beat references, with its JSON Pointer: triggers, cues and sfx. */
+function cueTimes(beat: Beat): [string, CueTime][] {
+  const out: [string, CueTime][] = [];
+  for (const [name, t] of Object.entries(beat.triggers)) out.push([pointer(["triggers", name]), t]);
+  for (const [name, t] of Object.entries(beat.cues)) {
+    if (!Array.isArray(t)) out.push([pointer(["cues", name]), t]);
+    else for (const [i, x] of t.entries()) out.push([pointer(["cues", name, i]), x]);
+  }
+  for (const [i, s] of beat.sfx.entries()) out.push([pointer(["sfx", i, "at"]), s.at]);
+  return out;
+}
+
+/** Windows are half-open spans [from, to): touching windows do not overlap. */
+function windowIssues(windows: readonly Window[]): Issue[] {
+  const issues: Issue[] = [];
+  const seen = new Set<string>();
+  windows.forEach((w, i) => {
+    if (seen.has(w.id)) issues.push(dup(FILM, `/composition/windows/${i}/id`, "window", w.id));
+    seen.add(w.id);
+    if (w.to <= w.from) {
+      issues.push({
+        rule: "window-range",
+        file: FILM,
+        path: `/composition/windows/${i}`,
+        message: `window "${w.id}" ends at ${w.to}, not after its start at ${w.from}`,
+      });
+    }
+  });
+  // Sorted by start, a window overlaps when it starts before the furthest end seen so far.
+  let reach: Window | undefined;
+  const order = windows.map((w, i) => ({ w, i })).sort((a, b) => a.w.from - b.w.from);
+  for (const { w, i } of order) {
+    if (reach && w.from < reach.to) {
+      issues.push({
+        rule: "window-overlap",
+        file: FILM,
+        path: `/composition/windows/${i}`,
+        message: `window "${w.id}" starts at ${w.from}, inside window "${reach.id}" (${reach.from}-${reach.to})`,
+      });
+    }
+    if (!reach || w.to > reach.to) reach = w;
+  }
+  return issues;
+}
+
+function dup(file: string, path: string, what: string, id: string): Issue {
+  return { rule: "duplicate-id", file, path, message: `${what} id "${id}" is used twice` };
+}

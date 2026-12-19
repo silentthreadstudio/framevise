@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { Beat, BeatFilm, type FilmInput, validateFilm, WindowedFilm } from "../src/index.ts";
+import { loadFixture } from "./load-fixture.ts";
+
+const rules = (input: FilmInput) => validateFilm(input).map((i) => i.rule);
+
+/** The windowed fixture's film.json, parsed, to change one field per test. */
+const windowedFilm = () => WindowedFilm.parse(loadFixture("valid/windowed-film").film);
+
+describe("valid films (AC8)", () => {
+  test("a beat film passes", () => {
+    assert.deepEqual(validateFilm(loadFixture("valid/beat-film")), []);
+  });
+
+  test("a windowed film passes; touching windows do not overlap", () => {
+    assert.deepEqual(validateFilm(loadFixture("valid/windowed-film")), []);
+  });
+});
+
+describe("invalid films (AC8)", () => {
+  test("rejects a beat with no root for a declared format", () => {
+    const issues = validateFilm(loadFixture("invalid/missing-format"));
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["format-root", "beats/b2-turn/beat.json", "/roots/9x16"]],
+    );
+  });
+
+  test("rejects a cue that names an unknown mark", () => {
+    const issues = validateFilm(loadFixture("invalid/unknown-mark"));
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["unknown-mark", "beats/b2-turn/beat.json", "/cues/slide"]],
+    );
+  });
+
+  test("rejects overlapping beat windows", () => {
+    const issues = validateFilm(loadFixture("invalid/overlapping-windows"));
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.path]),
+      [["window-overlap", "/composition/windows/1"]],
+    );
+  });
+
+  test("rejects a film with both beats and a composition, by shape", () => {
+    const found = rules(loadFixture("invalid/beats-and-composition"));
+    assert.ok(found.length > 0);
+    assert.ok(found.every((r) => r === "shape"));
+  });
+});
+
+describe("cross-file rules", () => {
+  test("a window inside a longer one overlaps even when its neighbour does not", () => {
+    const film = windowedFilm();
+    film.composition.windows = [
+      { id: "long", from: 0, to: 10 },
+      { id: "short", from: 2, to: 3 },
+      { id: "late", from: 5, to: 6 },
+    ];
+    assert.deepEqual(rules({ film }), ["window-overlap", "window-overlap"]);
+  });
+
+  test("a window that ends before it starts is rejected", () => {
+    const film = windowedFilm();
+    film.composition.windows = [{ id: "back", from: 4, to: 2 }];
+    assert.deepEqual(rules({ film }), ["window-range"]);
+  });
+
+  test("a composition needs a root for every declared format", () => {
+    const film = windowedFilm();
+    delete film.composition.roots["1x1"];
+    const issues = validateFilm({ film });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.path]),
+      [["format-root", "/composition/roots/1x1"]],
+    );
+  });
+
+  test("a declared beat with no beat.json is reported", () => {
+    const input = loadFixture("valid/beat-film");
+    delete input.beats["b2-turn"];
+    assert.deepEqual(rules(input), ["missing-beat"]);
+  });
+
+  test("a beat id declared twice is reported", () => {
+    const input = loadFixture("valid/beat-film");
+    const film = BeatFilm.parse(input.film);
+    film.beats.push({ id: "b1-open", dur: 2, dir: "beats/b1-open/" });
+    assert.deepEqual(rules({ ...input, film }), ["duplicate-id"]);
+  });
+
+  test("a mark naming a cue the other beat does not have is unknown", () => {
+    const input = loadFixture("valid/beat-film");
+    const beat = Beat.parse(input.beats["b2-turn"]);
+    beat.cues.echo = { mark: "beat:b1-open.cue:missing" };
+    assert.deepEqual(rules({ ...input, beats: { ...input.beats, "b2-turn": beat } }), [
+      "unknown-mark",
+    ]);
+  });
+
+  test("shape errors in a beat.json name that file", () => {
+    const input = loadFixture("valid/beat-film");
+    const beat = structuredClone(input.beats["b1-open"]) as { sfx: [{ gainDb: unknown }] };
+    beat.sfx[0].gainDb = "loud";
+    const issues = validateFilm({ ...input, beats: { ...input.beats, "b1-open": beat } });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["shape", "beats/b1-open/beat.json", "/sfx/0/gainDb"]],
+    );
+  });
+});

@@ -1,0 +1,26 @@
+/**
+ * The JSON Schema files emitted from the Zod schemas, for editors, Python workers and anything else
+ * without TypeScript. `bun run schema` writes them to `packages/spec/schema/`; a test keeps them current.
+ * JSON Schema holds the shape only: the cross-file rules live in `validateFilm`.
+ */
+import { z } from "zod";
+import { Asset } from "./film/asset.ts";
+import { Beat } from "./film/beat.ts";
+import { Film } from "./film/film.ts";
+
+export const JSON_SCHEMAS = {
+  "film.v0.json": Film,
+  "beat.v0.json": Beat,
+  "asset.v0.json": Asset,
+} as const;
+
+export type SchemaFile = keyof typeof JSON_SCHEMAS;
+
+/** Each schema file's name and the JSON Schema it holds. */
+export function jsonSchemas(): Record<SchemaFile, object> {
+  const out = {} as Record<SchemaFile, object>;
+  for (const [file, schema] of Object.entries(JSON_SCHEMAS)) {
+    out[file as SchemaFile] = z.toJSONSchema(schema);
+  }
+  return out;
+}

@@ -1,6 +1,10 @@
 /**
  * @framevise/spec: the Film Spec and the engine API types.
  * Every package may import this one; it imports nothing in the workspace.
- * The v0 schemas land with proof 2.
  */
-export {};
+export * from "./film/asset.ts";
+export * from "./film/beat.ts";
+export * from "./film/common.ts";
+export * from "./film/film.ts";
+export * from "./film/validate.ts";
+export * from "./schema.ts";

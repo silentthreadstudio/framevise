@@ -1,0 +1,34 @@
+{
+  "id": "b2-turn",
+  "triggers": {
+    "turn": {
+      "mark": "voice:w14.start"
+    }
+  },
+  "cues": {
+    "slide": {
+      "mark": "voice:w16.start"
+    },
+    "echo": {
+      "mark": "beat:b1-open.cue:stamp",
+      "offset": -0.2
+    }
+  },
+  "sfx": [
+    {
+      "id": "whoosh",
+      "at": {
+        "t": 2.4
+      },
+      "asset": "sfx-whoosh",
+      "gainDb": -9,
+      "pan": 0.3,
+      "kind": "action",
+      "what": "the card slides in"
+    }
+  ],
+  "roots": {
+    "16x9": "beats/b2-turn/16x9.html",
+    "9x16": "beats/b2-turn/9x16.html"
+  }
+}

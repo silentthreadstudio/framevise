@@ -1,0 +1,39 @@
+{
+  "id": "b1-open",
+  "triggers": {
+    "wave": {
+      "mark": "voice:w3.start"
+    }
+  },
+  "cues": {
+    "stamp": {
+      "mark": "voice:w5.end",
+      "offset": 0.1
+    },
+    "settle": [
+      {
+        "t": 4
+      },
+      {
+        "t": 5.5
+      }
+    ]
+  },
+  "sfx": [
+    {
+      "id": "stamp-hit",
+      "at": {
+        "mark": "beat:b1-open.cue:stamp"
+      },
+      "asset": "sfx-stamp",
+      "gainDb": -6,
+      "align": "peak+1f",
+      "kind": "accent",
+      "what": "the stamp lands"
+    }
+  ],
+  "roots": {
+    "16x9": "beats/b1-open/16x9.html",
+    "9x16": "beats/b1-open/9x16.html"
+  }
+}

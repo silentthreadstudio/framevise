@@ -1,0 +1,53 @@
+/**
+ * Building blocks shared by film.json, beat.json and the manifest (plan § 3.2).
+ * Plain data only: no transforms, dates or maps, so every schema emits as JSON Schema.
+ */
+import { z } from "zod";
+
+/** A lowercase id made of words joined by hyphens: `hashmap`, `b1-hook`. */
+export const Slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export type Slug = z.infer<typeof Slug>;
+
+/** A path relative to the film folder. */
+export const Path = z.string().min(1);
+export type Path = z.infer<typeof Path>;
+
+/** The id of a manifest row (`manifest.jsonl`). */
+export const AssetId = z.string().min(1);
+export type AssetId = z.infer<typeof AssetId>;
+
+/** The three formats a film is designed in, never cropped from one another. */
+export const FormatId = z.enum(["16x9", "9x16", "1x1"]);
+export type FormatId = z.infer<typeof FormatId>;
+
+/** A language tag such as `en` or `es-MX`. */
+export const Lang = z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/);
+export type Lang = z.infer<typeof Lang>;
+
+/** A rectangle in source pixels of its format. */
+export const Box = z.strictObject({
+  x: z.number().nonnegative(),
+  y: z.number().nonnegative(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+});
+export type Box = z.infer<typeof Box>;
+
+/**
+ * A named mark on the timeline: `voice:w12.start`, `music:bar9.beat1`, `footage:src2.seg14.end`,
+ * `beat:b3.cue:stamp`, `data:<series>.<key>` or `capture:<tape>.<event>`. Drivers emit marks;
+ * beats reference them by name; `framevise cues build` resolves them (plan § 3.3).
+ */
+export const MarkRef = z.string().regex(/^(?:voice|music|footage|beat|data|capture):\S+$/);
+export type MarkRef = z.infer<typeof MarkRef>;
+
+/** A time as a mark plus an optional offset in seconds, or `t`, in beat-local seconds. */
+export const CueTime = z.union([
+  z.strictObject({ mark: MarkRef, offset: z.number().optional() }),
+  z.strictObject({ t: z.number().nonnegative() }),
+]);
+export type CueTime = z.infer<typeof CueTime>;
+
+/** One entry per format a film declares. */
+export const FormatRoots = z.partialRecord(FormatId, Path);
+export type FormatRoots = z.infer<typeof FormatRoots>;
