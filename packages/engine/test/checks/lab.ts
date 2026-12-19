@@ -11,7 +11,6 @@ import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec"
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
-import { soundPoints } from "../../src/media/measure.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
 
@@ -213,9 +212,9 @@ function pictureCues(beat: string, start: number, dur: number): PictureCue[] {
 /**
  * Every effect the approved mix plays (16:9 timing), with its sound: the three builders' shapes,
  * and the synthesised ticks, knocks and swishes rendered with the engine's recipes into `dir`.
- * Each effect's cue is its beat's picture cue nearest its placement (within `CUE_REACH`); a
- * reversed sound built to peak on the lift is timed by that designed peak, the lift's time not
- * being on file; an effect with no picture cue near it has none.
+ * Each effect's cue is its beat's picture cue nearest its placement (within `CUE_REACH`); an
+ * effect with no picture cue near it has none, nor has a reversed sound built to peak on the lift
+ * (the lift's time is not on file), so neither is judged.
  */
 export async function effects(h: Hashmap, dir: string): Promise<OnsetEffect[]> {
   const out: OnsetEffect[] = [];
@@ -255,18 +254,9 @@ export async function effects(h: Hashmap, dir: string): Promise<OnsetEffect[]> {
         sound = { file };
       }
       if (/peaks on the lift/.test(what)) {
-        const { peak } = await soundPoints(sound.file, {
-          start: sound.in ?? 0,
-          dur: sound.dur ?? null,
-        });
-        out.push({
-          subject,
-          ...sound,
-          at,
-          cue: at + peak,
-          cueFrom: "its designed peak",
-          anchor: "peak",
-        });
+        // Built to peak on the lift, whose time is not on file: only its own peak would cue it.
+        const cueFrom = "built to peak on the lift, whose time is not on file";
+        out.push({ subject, ...sound, at, cue: null, cueFrom, anchor: "peak" });
         continue;
       }
       const near = cues

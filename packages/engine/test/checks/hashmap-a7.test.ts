@@ -36,15 +36,19 @@ after(tmp.cleanup);
 
 const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as FormatFiles;
 
-/** Prints the report and its notes for the owner; requires that the check measured something. */
+/**
+ * Prints the report for the owner, with the count of passes, failures and findings not judged,
+ * and each note; requires that the check measured something.
+ */
 function reported(r: CheckReport) {
-  const failed = r.findings.filter((f) => !f.ok);
+  const count = (ok: boolean | null) => r.findings.filter((f) => f.ok === ok).length;
   const notes = r.findings.filter((f) => f.note).length;
+  const mark = (ok: boolean | null) => (ok === null ? "--  " : ok ? "ok  " : "FAIL");
   console.log(
-    `[${r.kind}] ${r.ok ? "PASS" : `${failed.length} of ${r.findings.length} findings fail`}${notes ? `, ${notes} with a note` : ""}\n${r.findings
+    `[${r.kind}] ${r.ok ? "PASS" : "FAIL"}: ${count(true)} pass, ${count(false)} fail, ${count(null)} not judged, ${notes} with a note\n${r.findings
       .map(
         (f) =>
-          `  ${f.ok ? "ok  " : "FAIL"} ${f.format ?? ""} ${f.subject}: ${f.message}${f.note ? ` (note: ${f.note})` : ""}`,
+          `  ${mark(f.ok)} ${f.format ?? ""} ${f.subject}: ${f.message}${f.note ? ` (note: ${f.note})` : ""}`,
       )
       .join("\n")}`,
   );
@@ -91,7 +95,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     for (const f of r.findings) {
       const frames = Number(/\((-?[\d.]+) frames\)/.exec(f.message)?.[1] ?? 0);
       assert.ok(frames <= ONSET_FRAMES.max + 1e-3, `${f.subject}: ${f.message}`);
-      if (!f.ok) {
+      if (f.ok === false) {
         assert.ok(frames < ONSET_FRAMES.min, `${f.subject}: ${f.message}`);
         assert.ok(frames > ONSET_FRAMES.min - 0.5, `${f.subject}: ${f.message}`);
       }
@@ -106,7 +110,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     const r = await checkFloors({ film: h.film, files: masters });
     reported(r);
     // Only the ticket's "No." is under the floor: every flagged line's cap is under half of it.
-    for (const f of r.findings.filter((x) => !x.ok)) {
+    for (const f of r.findings.filter((x) => x.ok === false)) {
       const spec = f.format ? h.film.formats[f.format] : undefined;
       const half = spec ? lowestFloor(spec) / 2 : 0;
       for (const line of f.message.split("; ").slice(0, -1)) {

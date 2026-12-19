@@ -1,6 +1,6 @@
 /**
  * What a check returns (plan § 2.2, `check(kind)` → findings): findings for what it measured,
- * each passing or not, so a report shows what was looked at as well as what failed.
+ * each passing, failing or not judged, so a report shows what was looked at as well as what failed.
  */
 import type { FormatId } from "@framevise/spec";
 
@@ -16,7 +16,8 @@ export type CheckKind =
   | "cue-range";
 
 export interface Finding {
-  ok: boolean;
+  /** Passed, failed, or null: not judged (nothing on file to judge it against). */
+  ok: boolean | null;
   /** What was measured: a file, a cue, an effect, a frame. */
   subject: string;
   /** What was found, with the measure and the limit. */
@@ -28,13 +29,13 @@ export interface Finding {
 
 export interface CheckReport {
   kind: CheckKind;
-  /** Every finding passed. */
+  /** No finding failed. */
   ok: boolean;
   findings: Finding[];
 }
 
 export function report(kind: CheckKind, findings: Finding[]): CheckReport {
-  return { kind, ok: findings.every((f) => f.ok), findings };
+  return { kind, ok: findings.every((f) => f.ok !== false), findings };
 }
 
 /** A per-format map as `[format, value]` pairs. */

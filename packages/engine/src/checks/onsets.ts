@@ -9,7 +9,8 @@
  * - a sound that swells (a slide, a pen stroke) by its onset;
  * - or the point the effect declares (`anchor`): a reversed clink is built to peak on the lift.
  *
- * An effect with no picture cue on file is reported as such, never as late or early.
+ * An effect with no picture cue on file (a reversed sound timed only by its own designed peak has
+ * none either) is not judged: reported as such, never as late, early or passing.
  */
 import { type Exec, localExec } from "../media/exec.ts";
 import { soundPoints } from "../media/measure.ts";
@@ -28,7 +29,7 @@ export interface OnsetEffect {
   subject: string;
   /** The picture cue, film seconds; null when no picture cue is on file. */
   cue: number | null;
-  /** Where the cue comes from, for the report (a beat's cue name, the sound's design). */
+  /** Where the cue comes from, or why there is none, for the report. */
   cueFrom?: string;
   /** Where the mix starts the effect's sound, film seconds. */
   at: number;
@@ -60,16 +61,16 @@ export async function checkOnsets(
     const points = await soundPoints(e.file, { start: e.in ?? 0, dur: e.dur ?? null }, exec);
     const anchor = e.anchor ?? (points.hard ? "transient" : "onset");
     const lands = e.at + points[anchor];
+    const from = e.cueFrom ? ` (${e.cueFrom})` : "";
     if (e.cue === null) {
       findings.push({
-        ok: true,
+        ok: null,
         subject: e.subject,
-        message: `no picture cue; its ${NAMES[anchor]} plays at ${lands.toFixed(3)} s`,
+        message: `not judged: no picture cue${from}; its ${NAMES[anchor]} plays at ${lands.toFixed(3)} s`,
       });
       continue;
     }
     const frames = (lands - e.cue) * input.fps;
-    const from = e.cueFrom ? ` (${e.cueFrom})` : "";
     const finding: Finding = {
       ok: inside(frames, ONSET_FRAMES),
       subject: e.subject,

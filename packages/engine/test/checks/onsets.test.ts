@@ -120,14 +120,39 @@ test("times a swelling sound by its onset, or by the point it declares", async (
   assert.match(r.findings[1]?.message ?? "", /^peak (49|50) ms \(1\.[45]\d frames\)/);
 });
 
-test("an effect with no picture cue is labelled, not judged late or early", async () => {
+test("an effect with no picture cue is not judged: neither a pass nor a failure", async () => {
+  const f = burst("nocue.wav", 0.05);
   const r = await checkOnsets({
-    effects: [{ subject: "b2 rail", cue: null, at: 5, file: burst("nocue.wav", 0.05) }],
+    effects: [
+      { subject: "b2 rail", cue: null, at: 5, file: f },
+      {
+        subject: "b2 clink",
+        cue: null,
+        cueFrom: "built to peak on the lift",
+        at: 5,
+        file: f,
+        anchor: "peak",
+      },
+    ],
     fps: 30,
   });
-  assert.deepEqual(r.findings, [
-    { ok: true, subject: "b2 rail", message: "no picture cue; its first hit plays at 5.050 s" },
-  ]);
+  assert.deepEqual(r, {
+    kind: "onsets",
+    ok: true,
+    findings: [
+      {
+        ok: null,
+        subject: "b2 rail",
+        message: "not judged: no picture cue; its first hit plays at 5.050 s",
+      },
+      {
+        ok: null,
+        subject: "b2 clink",
+        message:
+          "not judged: no picture cue (built to peak on the lift); its peak plays at 5.050 s",
+      },
+    ],
+  });
 });
 
 test("names where the cue comes from, and measures only the span the mix plays", async () => {
