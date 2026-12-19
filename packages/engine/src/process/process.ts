@@ -7,10 +7,11 @@
  * submitted again only by a stage row journaled after that decision.
  *
  * In `film` mode a stage is done once it is submitted and its gate, if any, is approved; work on
- * any other stage is refused, naming what the engine expected, and only the earliest pending gate
+ * any other stage is refused, naming what the engine expected, and only the current stage's gate
  * may be decided. In `lab` mode (D13) a gate does not hold the stages after it: submitting a later
  * stage journals each earlier undecided gate as `skipped: lab`, never as passed. Back in `film`
- * mode, `promote()` reopens the first skipped gate, and each approval opens the next one.
+ * mode, `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
+ * ahead), and each approval opens the next one.
  */
 import {
   type ApiError,
@@ -53,13 +54,17 @@ export interface Process {
   submit(step: string): SubmitResponse;
   /** Opens the gate of a stage submitted this round; opening a pending gate again returns it. */
   openGate(stage: string): { gate_id: string; status: "pending" };
-  /** In film mode only the earliest pending gate may be decided; approving it opens the next skipped one. */
+  /** In film mode only the current stage's gate may be decided; approving it opens the next skipped one. */
   decide(gateId: string, verdict: Verdict, note?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
   putNote(note: unknown): Note;
   /** Refuses a job kind the current step does not allow, or any job once the step is submitted. */
   checkJob(kind: string): void;
-  /** In `film` mode, reopens the first gate skipped in lab mode, once the stages before it are done. */
+  /**
+   * In `film` mode, reopens the first gate skipped in lab mode once the stages before it are done,
+   * and puts back to `skipped: lab` any later gate lab mode opened ahead, so the gates open one at
+   * a time. Returns the gate rows it journaled.
+   */
   promote(): Gate[];
 }
 
@@ -70,7 +75,8 @@ interface View {
   index: number;
   /** Submitted in the current round: after the gate's latest `changes`, if it has one. */
   submitted: boolean;
-  gate?: { id: string; slug: string; state: GateState };
+  /** `sentBack`: the owner has asked for changes at this gate at least once. */
+  gate?: { id: string; slug: string; state: GateState; sentBack: boolean };
 }
 
 const reportProjectionError = (error: unknown) => {
@@ -113,19 +119,27 @@ export function openProcess({
       const submitSeq = lastSubmit.get(stage.id) ?? 0;
       const sentBackSeq = (id && lastChanges.get(id)) || 0;
       const view: View = { stage, index, submitted: submitSeq > sentBackSeq };
-      if (stage.gate && id) view.gate = { id, slug: stage.gate, state: stateOf(latest.get(id)) };
+      if (stage.gate && id) {
+        const state = stateOf(latest.get(id));
+        view.gate = { id, slug: stage.gate, state, sentBack: lastChanges.has(id) };
+      }
       return view;
     });
   };
+  /**
+   * Film mode: submitted and approved. Lab mode: submitted, since gates do not hold the stages
+   * after them; but a stage sent back with changes waits until its gate is approved or skipped
+   * again, so a lab run never ends over a redo the owner has not seen.
+   */
   const done = (v: View) => {
     if (!v.submitted) return false;
-    if (lab) return true;
-    return !v.gate || v.gate.state === "approve";
+    if (!v.gate || v.gate.state === "approve") return true;
+    return lab && (!v.gate.sentBack || v.gate.state === "skipped");
   };
   const current = (all = views()) => all.find((v) => !done(v));
   /** The gate rows that open the current stage's gate if lab mode skipped it (film mode only). */
-  const reopenSkipped = (): Gate[] => {
-    const cur = current();
+  const reopenSkipped = (all = views()): Gate[] => {
+    const cur = current(all);
     if (lab || cur?.gate?.state !== "skipped") return [];
     return [{ gate_id: cur.gate.id, stage: cur.stage.id, status: "pending" }];
   };
@@ -191,14 +205,13 @@ export function openProcess({
       return { gate_id: v.gate.id, status: "pending" };
     },
     decide: (id, verdict, note) => {
-      if (!lab) {
-        const first = views().find((v) => v.gate?.state === "pending");
-        if (first?.gate && first.gate.id !== id && gates.get(id)?.status === "pending") {
+      if (!lab && gates.get(id)?.status === "pending") {
+        const cur = current();
+        if (cur?.gate?.id !== id) {
+          if (!cur) return refuse(cur);
           throw new RefusalError({
-            error: "out_of_order",
-            message: `gate ${first.gate.id} comes first`,
-            expected: { gate: first.gate.slug, status: "pending" },
-            hint: `decide gate ${first.gate.id} first`,
+            ...outOfOrder(cur),
+            message: `gate ${id} is not the current stage's gate; the current step is ${cur.stage.id}`,
           });
         }
       }
@@ -222,28 +235,31 @@ export function openProcess({
           message: `switch ${film}'s definition to film mode before promoting it`,
         });
       }
-      const opened = reopenSkipped();
-      if (opened.length === 0) return [];
+      const all = views();
+      const cur = current(all);
+      const ahead: Gate[] = all
+        .slice((cur?.index ?? all.length) + 1)
+        .flatMap(({ stage, gate }) =>
+          gate?.state === "pending"
+            ? [{ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" } as const]
+            : [],
+        );
+      const rows = [...reopenSkipped(all), ...ahead];
+      if (rows.length === 0) return [];
       journal.transaction(() => {
-        for (const gate of opened) gates.append(gate);
+        for (const gate of rows) gates.append(gate);
       });
-      gates.changed(opened.map((g) => g.gate_id));
-      return opened;
+      gates.changed(rows.map((g) => g.gate_id));
+      return rows;
     },
   };
 }
 
-/**
- * The `skipped: lab` rows for the gates of the stages run past that hold no answer for this round:
- * never opened, pending, or sent back and not yet reopened.
- */
+/** The `skipped: lab` rows for the undecided gates (unopened or pending) of the stages run past. */
 function runPast(earlier: View[]): Gate[] {
   const rows: Gate[] = [];
   for (const { stage, gate } of earlier) {
-    if (
-      gate &&
-      (gate.state === "unopened" || gate.state === "pending" || gate.state === "changes")
-    ) {
+    if (gate?.state === "unopened" || gate?.state === "pending") {
       rows.push({ gate_id: gate.id, stage: stage.id, status: "skipped", reason: "lab" });
     }
   }

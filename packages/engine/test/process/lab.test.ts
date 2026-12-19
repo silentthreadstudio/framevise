@@ -5,11 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { openProcess } from "../../src/process/index.ts";
+import { openProcess, RefusalError } from "../../src/process/index.ts";
 import { assertRefused, FILM, type Rig, toy, withFilm } from "./toy.ts";
 
 const RESEARCH = `${FILM}.research`;
 const CONCEPT = `${FILM}.concept`;
+
+const states = (rig: Rig) => rig.journal.gates(FILM).map((g) => [g.gate_id, g.status]);
 
 describe("process in lab mode", () => {
   test("runs ahead of an unopened gate and journals it as skipped: lab", () =>
@@ -83,20 +85,93 @@ describe("process in lab mode", () => {
       assert.equal(film.next(), null);
     }));
 
-  test("after promotion, a later pending gate cannot be decided before the first", () =>
-    withFilm((rig) => {
+  describe("a later gate lab mode opened ahead", () => {
+    /** Lab runs past research and opens concept's gate ahead; returns a film-mode process. */
+    function labAhead(rig: Rig) {
       const lab = rig.process("lab");
       lab.submit("research");
-      lab.openGate("research");
       lab.submit("concept");
       lab.openGate("concept");
-      const film = rig.process("film");
-      film.promote();
-      assertRefused(rig, () => film.decide(CONCEPT, "approve"), {
-        error: "out_of_order",
-        expected: { gate: "research", status: "pending" },
-        hint: `decide gate ${RESEARCH} first`,
-      });
+      assert.deepEqual(states(rig), [
+        [RESEARCH, "skipped"],
+        [CONCEPT, "pending"],
+      ]);
+      return rig.process("film");
+    }
+
+    test("cannot be decided in film mode before promotion", () =>
+      withFilm((rig) => {
+        const film = labAhead(rig);
+        assertRefused(rig, () => film.decide(CONCEPT, "approve"), {
+          error: "out_of_order",
+          expected: { gate: "research", status: "skipped" },
+        });
+      }));
+
+    test("is skipped again by promotion, so it opens after the gate before it", () =>
+      withFilm((rig) => {
+        const film = labAhead(rig);
+        assert.deepEqual(film.promote(), [
+          { gate_id: RESEARCH, stage: "research", status: "pending" },
+          { gate_id: CONCEPT, stage: "concept", status: "skipped", reason: "lab" },
+        ]);
+        assertRefused(rig, () => film.decide(CONCEPT, "approve"), {
+          expected: { gate: "concept", status: "skipped" },
+        });
+        film.decide(RESEARCH, "approve");
+        assert.deepEqual(states(rig), [
+          [RESEARCH, "decided"],
+          [CONCEPT, "pending"],
+        ]);
+      }));
+
+    test("cannot be decided while the gate before it is sent back with changes", () =>
+      withFilm((rig) => {
+        const film = labAhead(rig);
+        film.promote();
+        film.decide(RESEARCH, "changes", "redo");
+        assertRefused(rig, () => film.decide(CONCEPT, "approve"), {
+          error: "out_of_order",
+          expected: { gate: "concept", status: "skipped" },
+        });
+      }));
+
+    test("is reviewed after the redo: the film does not finish over it", () =>
+      withFilm((rig) => {
+        const film = labAhead(rig);
+        film.promote();
+        film.decide(RESEARCH, "changes", "redo");
+        assert.throws(() => film.decide(CONCEPT, "approve"), RefusalError);
+        film.submit("research");
+        film.openGate("research");
+        film.decide(RESEARCH, "approve");
+        assertRefused(rig, () => film.next(), { expected: { gate: "concept", status: "pending" } });
+        film.decide(CONCEPT, "approve");
+        assert.equal(film.next(), null);
+        assert.deepEqual(
+          rig.journal.decisions(FILM).map((d) => [d.gate_id, d.decision.verdict]),
+          [
+            [RESEARCH, "changes"],
+            [RESEARCH, "approve"],
+            [CONCEPT, "approve"],
+          ],
+        );
+      }));
+  });
+
+  test("a stage sent back after the later stages ran is not done until its gate is approved", () =>
+    withFilm((rig) => {
+      const p = rig.process("lab");
+      p.submit("research");
+      p.submit("concept");
+      p.openGate("concept");
+      p.decide(CONCEPT, "changes", "shorter");
+      p.submit("concept");
+      assertRefused(rig, () => p.next(), { expected: { gate: "concept", status: "unopened" } });
+      p.openGate("concept");
+      assertRefused(rig, () => p.next(), { expected: { gate: "concept", status: "pending" } });
+      p.decide(CONCEPT, "approve");
+      assert.equal(p.next(), null);
     }));
 
   describe("with three stages and two skipped gates", () => {
@@ -119,7 +194,6 @@ describe("process in lab mode", () => {
       lab.submit("look");
       return open("film");
     }
-    const states = (rig: Rig) => rig.journal.gates(FILM).map((g) => [g.gate_id, g.status]);
 
     test("promotion opens only the first; deciding the later one first is refused", () =>
       withFilm((rig) => {
