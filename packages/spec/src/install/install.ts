@@ -93,3 +93,45 @@ export function validateInstall(input: unknown): ManifestIssue[] {
     ),
   ]);
 }
+
+/** A Claude Code model: an alias, or a full model id such as `claude-opus-4-1`. */
+export const ClaudeModel = z
+  .string()
+  .regex(
+    /^(?:sonnet|opus|haiku|inherit|claude-[a-z0-9][a-z0-9.-]*)$/,
+    "must be sonnet, opus, haiku, inherit or a full claude-… model id",
+  );
+
+/** An OpenCode model: `provider/model`, with an optional `#variant`. */
+export const OpenCodeModel = z
+  .string()
+  .regex(/^[^/#]+\/[^#]+(?:#[^#]+)?$/, "must be provider/model#variant");
+
+/** The answers that change what a host gets. `permissions` false drops the CLI allow rules. */
+export const ClaudeProfile = z.strictObject({
+  permissions: z.boolean(),
+  /** The opt-in Stop hook (D6). */
+  stopHook: z.boolean(),
+  model: ClaudeModel.optional(),
+});
+export const OpenCodeProfile = z.strictObject({
+  permissions: z.boolean(),
+  model: OpenCodeModel.optional(),
+});
+
+/**
+ * .fv/profile.json (plan § 5.3): the installer's answers and the CLI name it linked, so `framevise
+ * update` re-renders after an upgrade without asking again. One model per host, each checked in
+ * that host's form.
+ */
+export const InstallProfile = z.strictObject({
+  $schema: z.string().optional(),
+  specVersion: z.literal(0),
+  /** The name every generated rule and permission calls: `fv` only when the installer linked it (D15). */
+  cli: z.enum(["fv", "framevise"]),
+  hosts: z.strictObject({
+    claude: ClaudeProfile.optional(),
+    opencode: OpenCodeProfile.optional(),
+  }),
+});
+export type InstallProfile = z.infer<typeof InstallProfile>;

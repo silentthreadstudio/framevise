@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { InstallRecord, jsonSchemas, validateInstall } from "../../src/index.ts";
+import { InstallProfile, InstallRecord, jsonSchemas, validateInstall } from "../../src/index.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const fixture = (name: string): unknown =>
@@ -156,5 +156,66 @@ describe("install JSON Schema", () => {
     };
     assert.equal(jsonSchema(bad), false, "JSON Schema");
     assert.equal(InstallRecord.safeParse(bad).success, false, "Zod");
+  });
+});
+
+describe("install profile", () => {
+  const profileSchema = new Ajv2020({ strict: true, allErrors: true }).compile(
+    jsonSchemas()["profile.v0.json"],
+  );
+  /** Zod and the emitted JSON Schema must give the same answer for every profile. */
+  const accepts = (profile: unknown) => {
+    const zod = InstallProfile.safeParse(profile).success;
+    assert.equal(
+      profileSchema(profile),
+      zod,
+      `JSON Schema and Zod disagree on ${JSON.stringify(profile)}`,
+    );
+    return zod;
+  };
+  const withModels = (claude: string, opencode: string) => ({
+    specVersion: 0,
+    cli: "fv",
+    hosts: {
+      claude: { permissions: true, stopHook: false, model: claude },
+      opencode: { permissions: false, model: opencode },
+    },
+  });
+
+  test("a profile with one model per host passes", () => {
+    assert.equal(accepts(withModels("sonnet", "anthropic/claude-sonnet-4-5#high")), true);
+    assert.equal(accepts({ specVersion: 0, cli: "framevise", hosts: {} }), true);
+  });
+
+  test("a Claude model is an alias or a full claude- id", () => {
+    for (const model of ["sonnet", "opus", "haiku", "inherit", "claude-opus-4-1", "claude-3.5-x"]) {
+      assert.equal(accepts(withModels(model, "a/b")), true, model);
+    }
+    for (const model of [
+      "anthropic/claude-sonnet-4-5",
+      "gpt-5",
+      "Sonnet",
+      "claude-",
+      "",
+      "sonnet ",
+    ]) {
+      assert.equal(accepts(withModels(model, "a/b")), false, model);
+    }
+  });
+
+  test("an OpenCode model is provider/model with an optional #variant", () => {
+    for (const model of ["sonnet", "a/b#c#d", "/b", ""]) {
+      assert.equal(accepts(withModels("opus", model)), false, model);
+    }
+  });
+
+  test("refuses an unknown host, key or CLI name", () => {
+    assert.equal(accepts({ specVersion: 0, cli: "framevise", hosts: { cursor: {} } }), false);
+    assert.equal(accepts({ specVersion: 0, cli: "fvx", hosts: {} }), false);
+    const extra = withModels("opus", "a/b");
+    assert.equal(
+      accepts({ ...extra, hosts: { opencode: { permissions: true, stopHook: true } } }),
+      false,
+    );
   });
 });
