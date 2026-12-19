@@ -33,13 +33,19 @@ interface Row {
 
 const MAX_P99 = 1;
 
+/** The events so far. A last line that does not parse is an append caught mid-write: it is skipped, not fatal. */
 function readEvents(dir: string): Event[] {
   const file = join(dir, "events.jsonl");
   if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Event);
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  return lines.flatMap((line, i) => {
+    try {
+      return [JSON.parse(line) as Event];
+    } catch (error) {
+      if (i < lines.length - 1) throw error;
+      return [];
+    }
+  });
 }
 
 const POLL_MS = 200;

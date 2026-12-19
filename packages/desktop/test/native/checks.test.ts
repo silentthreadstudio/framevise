@@ -43,6 +43,18 @@ describe("waitForEvent", () => {
       "no matching event within 400 ms",
     );
   });
+
+  test("waits past a half-written last line until it is whole", async () => {
+    root = mkdtempSync(join(tmpdir(), "framevise-events-"));
+    const dir = join(root, "events");
+    const file = join(dir, "events.jsonl");
+    mkdirSync(dir);
+    writeFileSync(file, `${JSON.stringify({ t: 1, pid: 7, event: "capture" })}\n`);
+    const found = waitForEvent(dir, (e) => e.event === "route", 3000);
+    setTimeout(() => appendFileSync(file, '{"t":2,"pid":7,"ev'), 50);
+    setTimeout(() => appendFileSync(file, 'ent":"route"}\n'), 700);
+    expect(await found).toMatchObject({ t: 2, event: "route" });
+  });
 });
 
 describe("ask", () => {
