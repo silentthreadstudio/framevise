@@ -3,7 +3,7 @@
  * runtime running the suite: JSON on stdout and the stable exit codes.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
@@ -161,6 +161,37 @@ describe("framevise usage", () => {
         assert.equal(existsSync(enginePaths(home).lock), false);
       }));
   }
+
+  test("a film folder found from the current folder with U+202E in its path exits 2", () =>
+    withRig(async ({ root, home }) => {
+      const film = join(root, "films", "cut\u202eneg");
+      mkdirSync(film, { recursive: true });
+      writeFileSync(join(film, "film.json"), "{}");
+      const run = await framevise(["next", "--json"], film, home);
+      assert.equal(run.code, 2, run.stdout);
+      assert.match((run.json as { message: string }).message, /cut\\u202eneg/);
+      assert.ok(!run.stdout.includes("\u202e"), "the character is escaped");
+      assert.equal(existsSync(enginePaths(home).lock), false);
+    }));
+
+  test("a --film resolved against a current folder holding a newline exits 2", () =>
+    withRig(async ({ root, home }) => {
+      const cwd = join(root, "a\nb");
+      mkdirSync(join(cwd, "film"), { recursive: true });
+      const run = await framevise(["status", "--film", "film", "--json"], cwd, home);
+      assert.equal(run.code, 2, run.stdout);
+      assert.equal((run.json as { error: string }).error, "usage");
+      assert.equal(existsSync(enginePaths(home).lock), false);
+    }));
+
+  test("a current folder holding U+202E below a clean film folder still finds the film", () =>
+    withRig(async ({ home, film }) => {
+      const inside = join(film, "x\u202ey");
+      mkdirSync(inside);
+      const run = await framevise(["next", "--json"], inside, home);
+      assert.equal(run.code, 0, run.stdout);
+      assert.equal((run.json as { step: string }).step, "research");
+    }));
 
   test("a folder with no film.json above it exits 2", () =>
     withRig(async ({ root, home }) => {

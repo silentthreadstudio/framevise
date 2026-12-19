@@ -11,6 +11,7 @@ import {
   engineHome,
   enginePaths,
 } from "@framevise/engine/client";
+import { hasControl, quoted } from "../control/index.ts";
 import { UsageError } from "../output/index.ts";
 
 /** macOS keeps a Unix socket path in 104 bytes, its closing NUL included. */
@@ -18,17 +19,24 @@ export const SOCKET_PATH_MAX = 103;
 
 /**
  * The film folder, absolute: `flag` resolved against `cwd`, else the nearest folder at or above
- * `cwd` holding a `film.json`. An empty `--film=` is refused rather than read as `cwd`. The engine
+ * `cwd` holding a `film.json`. An empty `--film=` is refused rather than read as `cwd`, and so is a
+ * folder whose path holds a control character (the arguments are checked, `cwd` is not). The engine
  * checks the folder is a registered film.
  */
 export function findFilm(flag: string | undefined, cwd: string = process.cwd()): string {
   if (flag === "") throw new UsageError("--film needs a folder: pass --film <dir>");
-  if (flag !== undefined) return resolve(cwd, flag);
+  const film = flag === undefined ? nearestFilm(cwd) : resolve(cwd, flag);
+  if (hasControl(film))
+    throw new UsageError(`the film folder ${quoted(film)} holds a control character`);
+  return film;
+}
+
+function nearestFilm(cwd: string): string {
   for (let dir = resolve(cwd); ; dir = dirname(dir)) {
     if (existsSync(join(dir, "film.json"))) return dir;
     if (dirname(dir) === dir) break;
   }
-  throw new UsageError(`no film.json in ${cwd} or any folder above it: pass --film <dir>`);
+  throw new UsageError(`no film.json in ${quoted(cwd)} or any folder above it: pass --film <dir>`);
 }
 
 /**
