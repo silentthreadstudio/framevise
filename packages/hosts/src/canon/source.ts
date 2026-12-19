@@ -26,6 +26,26 @@ export const LOOP_TEMPLATE = fileURLToPath(
   new URL("../../templates/fv-loop.md.hbs", import.meta.url),
 );
 
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * Source files are text: every one is rendered or copied as a string. A binary file (an image, a
+ * font) would be corrupted on the way, so it is refused until assets are supported.
+ */
+function readText(root: string, path: string): string {
+  const bytes = readFileSync(join(root, path));
+  let text: string | undefined;
+  try {
+    text = UTF8.decode(bytes);
+  } catch {
+    text = undefined;
+  }
+  if (text === undefined || text.includes("\0")) {
+    throw new Error(`${path}: binary or non-UTF-8 files are not supported in the source yet`);
+  }
+  return text;
+}
+
 function walk(root: string, rel: string, out: SourceFile[]): void {
   let entries: string[];
   try {
@@ -37,7 +57,7 @@ function walk(root: string, rel: string, out: SourceFile[]): void {
     if (name.startsWith(".")) continue;
     const path = `${rel}/${name}`;
     if (statSync(join(root, path)).isDirectory()) walk(root, path, out);
-    else out.push({ path, content: readFileSync(join(root, path), "utf8") });
+    else out.push({ path, content: readText(root, path) });
   }
 }
 
