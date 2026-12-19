@@ -4,18 +4,15 @@
  * what each workflow needs from the machine. `framevise doctor` checks the floors and requirements.
  */
 import { z } from "zod";
-import { ownKeys, Slug } from "../film/common.ts";
+import { ownKeys, Slug, Version } from "../film/common.ts";
 import { duplicateIssues, type ManifestIssue, shapeIssues } from "./issues.ts";
+
+/** Re-exported for the install record, which reads it from here. */
+export { Version };
 
 /** A sha256 digest as 64 lowercase hex digits. */
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex digits");
 export type Sha256 = z.infer<typeof Sha256>;
-
-/** A plain `MAJOR.MINOR.PATCH` version, with no prerelease or build suffix. */
-export const Version = z
-  .string()
-  .regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, "must be MAJOR.MINOR.PATCH");
-export type Version = z.infer<typeof Version>;
 
 /** The oldest OpenCode framevise installs into (D28). */
 export const OPENCODE_FLOOR = "2.6.4";

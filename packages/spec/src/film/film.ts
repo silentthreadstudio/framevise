@@ -3,7 +3,6 @@
  * composition with named windows, never both.
  */
 import { z } from "zod";
-import { Version } from "../release/release.ts";
 import {
   AssetId,
   Box,
@@ -14,6 +13,7 @@ import {
   Path,
   RecordKey,
   Slug,
+  Version,
 } from "./common.ts";
 
 export const Format = z.strictObject({

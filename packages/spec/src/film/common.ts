@@ -55,6 +55,12 @@ export type Path = z.infer<typeof Path>;
 export const FilePath = Path.regex(/[^/]$/, "must name a file, not end in /");
 export type FilePath = z.infer<typeof FilePath>;
 
+/** A plain `MAJOR.MINOR.PATCH` version, with no prerelease or build suffix. */
+export const Version = z
+  .string()
+  .regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, "must be MAJOR.MINOR.PATCH");
+export type Version = z.infer<typeof Version>;
+
 /** The id of a manifest row (`manifest.jsonl`). */
 export const AssetId = z.string().min(1);
 export type AssetId = z.infer<typeof AssetId>;
