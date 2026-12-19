@@ -40,6 +40,10 @@ REFUSED = {
         lambda i, _: i.__setitem__("voiceBus", {"ratio": 30, "attackMs": 5, "releaseMs": 120}),
         "input.voiceBus.ratio",
     ),
+    "compressor release of 0 ms": (
+        lambda i, _: i.__setitem__("voiceBus", {"ratio": 3, "attackMs": 5, "releaseMs": 0}),
+        "input.voiceBus.releaseMs",
+    ),
     "compressor attack under 0.01 ms": (
         lambda i, _: i.__setitem__("voiceBus", {"ratio": 3, "attackMs": 0, "releaseMs": 120}),
         "input.voiceBus.attackMs",
@@ -56,6 +60,14 @@ def test_a_refused_input_is_an_error_result(tmp_path, job, sounds, case):
     assert code == 1
     assert result["ok"] is False and result["id"] == "job-1" and result["credits"] == 0
     assert field in result["error"]
+
+
+def test_a_job_field_the_spec_does_not_know_is_an_error_result(tmp_path, job):
+    job["extra"] = 1
+    code, result = mix(tmp_path, job)
+    assert code == 1
+    assert result["ok"] is False and result["id"] == "job-1"
+    assert "unknown field 'extra'" in result["error"]
 
 
 def test_an_unexpected_failure_is_still_an_error_result(tmp_path, job, monkeypatch):

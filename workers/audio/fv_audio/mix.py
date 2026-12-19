@@ -41,8 +41,10 @@ MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak 
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 TARGET_TOLERANCE = 0.1  # LU: a delivered loudness further than this from the target is flagged
 CEILING_TOLERANCE = 0.05  # dB: a delivered true peak further than this over the ceiling fails the job
-VOICE_RATIO = (1.0, 20.0)  # the compressor ratio range ffmpeg accepts
-VOICE_MIN_ATTACK_MS = 0.01  # ... and its shortest attack
+VOICE_RATIO = (1.0, 20.0)  # the compressor ranges ffmpeg accepts: ratio,
+VOICE_ATTACK_MS = (0.01, 2000.0)  # attack
+VOICE_RELEASE_MS = (0.01, 9000.0)  # and release
+JOB_FIELDS = ("id", "task", "input")
 INPUT_FIELDS = (  # the fields of the spec's MixInput; any other is refused
     "deliverable", "targetLufs", "maxDbtp", "voiceBus", "duck", "duration",
     "outDir", "voice", "music", "effects", "sections", "holds",
@@ -229,13 +231,13 @@ def parse_job(inp: object, base: Path) -> MixJob:
 
 
 def _voice_bus(v: object) -> VoiceBus:
-    """ffmpeg's acompressor refuses a ratio outside 1..20 and an attack under 0.01 ms."""
+    """Held to the ranges ffmpeg's acompressor accepts, so a job it would refuse never reaches it."""
     w = "input.voiceBus"
     o = _obj(v, w, ("ratio", "attackMs", "releaseMs"))
     return VoiceBus(
         _num(o, "ratio", w, lo=VOICE_RATIO[0], hi=VOICE_RATIO[1]),
-        _num(o, "attackMs", w, lo=VOICE_MIN_ATTACK_MS),
-        _num(o, "releaseMs", w, lo=0.0),
+        _num(o, "attackMs", w, lo=VOICE_ATTACK_MS[0], hi=VOICE_ATTACK_MS[1]),
+        _num(o, "releaseMs", w, lo=VOICE_RELEASE_MS[0], hi=VOICE_RELEASE_MS[1]),
     )
 
 
@@ -480,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mix: cannot read the job {args.inp}: {e}", file=sys.stderr)
         return 2
     try:
+        _obj(job, "the job", JOB_FIELDS)
         if job.get("task") != "mix":
             raise JobError(f"task must be mix, not {job.get('task')!r}")
         output = run(parse_job(job.get("input"), args.inp.resolve().parent))

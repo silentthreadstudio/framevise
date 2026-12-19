@@ -1,5 +1,8 @@
 """The worker's hand checks and the spec's `MixJob` (packages/spec) give every sample job the same verdict.
 
+Each job goes whole, envelope included, through Zod and through the worker's `main()` with the mixing itself
+stubbed out, so the worker's verdict is the result it writes.
+
 Node reads the spec's Zod schema straight from its TypeScript source, so this test needs `node` (24 or later)
 on the PATH and the workspace's packages installed.
 """
@@ -11,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from fv_audio.mix import JobError, parse_job
+import fv_audio.mix
+from fv_audio.mix import main
 
 SPEC = Path(__file__).resolve().parents[3] / "packages" / "spec" / "src" / "workers" / "workers.ts"
 
@@ -51,7 +55,7 @@ FULL = {
 
 
 def put(**fields):
-    return lambda i: i.update(fields)
+    return lambda job: job["input"].update(fields)
 
 
 def voice_bus(**fields):
@@ -63,17 +67,32 @@ def effect(**fields):
 
 
 def drop(key):
-    return lambda i: i.pop(key)
+    return lambda job: job["input"].pop(key)
 
 
 def voice(key, value):
-    return lambda i: i["voice"].__setitem__(key, value)
+    return lambda job: job["input"]["voice"].__setitem__(key, value)
 
 
-# name: (change to the base input, whether the job is valid)
+def envelope(**fields):
+    return lambda job: job.update(fields)
+
+
+def drop_envelope(key):
+    return lambda job: job.pop(key)
+
+
+# name: (change to the base job, whether the job is valid)
 CASES = {
-    "the base job": (lambda i: None, True),
-    "every optional field": (lambda i: i.update(copy.deepcopy(FULL)), True),
+    "the base job": (lambda job: None, True),
+    "every optional field": (put(**copy.deepcopy(FULL)), True),
+    "an unknown job field": (envelope(extra=1), False),
+    "a __proto__ job field": (envelope(__proto__=1), False),
+    "a constructor job field": (envelope(constructor=1), False),
+    "another task": (envelope(task="render"), False),
+    "an empty id": (envelope(id=""), False),
+    "no id": (drop_envelope("id"), False),
+    "no input": (drop_envelope("input"), False),
     "ratio at 1": (voice_bus(ratio=1), True),
     "ratio at 20": (voice_bus(ratio=20), True),
     "ratio under 1": (voice_bus(ratio=0.99), False),
@@ -81,7 +100,12 @@ CASES = {
     "attack at 0.01 ms": (voice_bus(attackMs=0.01), True),
     "attack under 0.01 ms": (voice_bus(attackMs=0.009), False),
     "attack of 0 ms": (voice_bus(attackMs=0), False),
-    "release of 0 ms": (voice_bus(releaseMs=0), True),
+    "attack at 2000 ms": (voice_bus(attackMs=2000), True),
+    "attack over 2000 ms": (voice_bus(attackMs=2000.5), False),
+    "release at 0.01 ms": (voice_bus(releaseMs=0.01), True),
+    "release of 0 ms": (voice_bus(releaseMs=0), False),
+    "release at 9000 ms": (voice_bus(releaseMs=9000), True),
+    "release over 9000 ms": (voice_bus(releaseMs=9000.5), False),
     "negative release": (voice_bus(releaseMs=-1), False),
     "voiceBus without its release": (put(voiceBus={"ratio": 3, "attackMs": 5}), False),
     "voiceBus null": (put(voiceBus=None), False),
@@ -125,16 +149,16 @@ CASES = {
 
 def sample(change) -> dict:
     job = copy.deepcopy(BASE)
-    change(job["input"])
+    change(job)
     return job
 
 
-def worker_accepts(job: dict, base: Path) -> bool:
-    try:
-        parse_job(job["input"], base)
-    except JobError:
-        return False
-    return True
+def worker_accepts(job: dict, tmp_path: Path) -> bool:
+    """Whether the worker's main() writes an ok result; an unreadable job (exit 2) writes none."""
+    job_file, out = tmp_path / "job.json", tmp_path / "result.json"
+    job_file.write_text(json.dumps(job))
+    code = main(["--in", str(job_file), "--out", str(out)])
+    return code == 0 and json.loads(out.read_text())["ok"] is True
 
 
 @pytest.fixture(scope="module")
@@ -151,7 +175,7 @@ def zod_verdicts() -> dict[str, bool]:
 
 
 @pytest.mark.parametrize("case", CASES, ids=list(CASES))
-def test_zod_and_the_worker_agree(tmp_path, zod_verdicts, case):
+def test_zod_and_the_worker_agree(tmp_path, monkeypatch, zod_verdicts, case):
+    monkeypatch.setattr(fv_audio.mix, "run", lambda _job: {"stubbed": True})
     change, valid = CASES[case]
-    job = sample(change)
-    assert (zod_verdicts[case], worker_accepts(job, tmp_path)) == (valid, valid)
+    assert (zod_verdicts[case], worker_accepts(sample(change), tmp_path)) == (valid, valid)
