@@ -58,7 +58,7 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
       const { gate_id, verdict, note } = parseRecord(GateDecideRequest, body, "request");
       return films.byGate(gate_id).process.decide(gate_id, verdict, note);
     },
-    import: (body): ImportResponse =>
+    import: (body): Promise<ImportResponse> =>
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");

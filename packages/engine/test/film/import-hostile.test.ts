@@ -89,9 +89,9 @@ describe("importHashmap refuses a lab whose folders lead outside it", () => {
     ],
   ];
   for (const [name, layout] of layouts) {
-    test(`refuses ${name}, leaving no folder`, () => {
+    test(`refuses ${name}, leaving no folder`, async () => {
       layout();
-      assert.throws(() => importHashmap({ from: lab, to: target }), refusal);
+      await assert.rejects(() => importHashmap({ from: lab, to: target }), refusal);
       assert.equal(existsSync(target), false);
       assert.deepEqual(leaks(join(tmp, "films")), []);
     });
@@ -123,7 +123,7 @@ describe("importHashmap copies from the file it checked", () => {
       for (let run = 0; run < 400; run++) {
         const to = join(tmp, "out", String(run));
         try {
-          const { warnings } = importHashmap({ from: lab, to });
+          const { warnings } = await importHashmap({ from: lab, to });
           if (existsSync(join(to, "research", "notes.md"))) copied++;
           if (warnings.some((w) => w.code === "missing-document" && /notes\.md/.test(w.message))) {
             skipped++;

@@ -81,11 +81,11 @@ describe("POST /v0/import registers a film id once", () => {
 });
 
 describe("POST /v0/import cleans up after a failure once the folder is written", () => {
-  test("removes the folder when registering the film fails", () => {
+  test("removes the folder when registering the film fails", async () => {
     writeRegistry([], h.home);
     chmodSync(h.home, 0o500);
     try {
-      assert.throws(() => importWith(h.journal));
+      await assert.rejects(() => importWith(h.journal));
     } finally {
       chmodSync(h.home, 0o700);
     }
@@ -94,22 +94,22 @@ describe("POST /v0/import cleans up after a failure once the folder is written",
     assert.equal(h.journalRows("hashmap"), 0);
   });
 
-  test("removes the folder and its registry entry when journaling fails, writing no row", () => {
-    assert.throws(() => importWith(failing("appendStage")), /the disk is full/);
+  test("removes the folder and its registry entry when journaling fails, writing no row", async () => {
+    await assert.rejects(() => importWith(failing("appendStage")), /the disk is full/);
     assert.equal(existsSync(h.target), false);
     assert.deepEqual(h.registered(), []);
     assert.equal(h.journalRows("hashmap"), 0);
   });
 
-  test("empties a target that was there before, and keeps the folder itself", () => {
+  test("empties a target that was there before, and keeps the folder itself", async () => {
     mkdirSync(h.target, { recursive: true });
-    assert.throws(() => importWith(failing("appendGate")), /the disk is full/);
+    await assert.rejects(() => importWith(failing("appendGate")), /the disk is full/);
     assert.deepEqual(readdirSync(h.target), []);
     assert.deepEqual(h.registered(), []);
   });
 
   test("can import again once a failed import cleaned up", async () => {
-    assert.throws(() => importWith(failing("appendStage")));
+    await assert.rejects(() => importWith(failing("appendStage")));
     const r = await h.engine()("import", { from: h.lab, to: h.target });
     assert.equal(r.status, 200, JSON.stringify(r.body));
   });

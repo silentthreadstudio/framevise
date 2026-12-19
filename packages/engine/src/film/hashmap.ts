@@ -15,10 +15,14 @@
  *   `import` (or `synth`) row too, so each asset id the film names has its row.
  * - The film pins the default HyperFrames version, and has no burned-in captions: they would
  *   change the picture the SSIM floor compares.
+ * - Files are copied with streams, so the engine keeps answering other requests while a large lab
+ *   is copied.
  */
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  createReadStream,
+  createWriteStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -30,6 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import {
   type Asset,
   type Beat,
@@ -260,12 +265,18 @@ export function hashmapSlug(from: string, to: string): string {
 }
 
 /** Imports the lab at `from` into a new film folder at `to`; see the module comment. */
-export function importHashmap({ from, to }: { from: string; to: string }): HashmapImport {
+export async function importHashmap({
+  from,
+  to,
+}: {
+  from: string;
+  to: string;
+}): Promise<HashmapImport> {
   const { lab, target, slug } = checkFolders(from, to);
   const existed = existsSync(target);
   mkdirSync(target, { recursive: true });
   try {
-    return { ...new Importer(lab, target, slug).run(), existed };
+    return { ...(await new Importer(lab, target, slug).run()), existed };
   } catch (e) {
     discardImport({ dir: target, existed });
     throw e;
@@ -296,19 +307,24 @@ class Importer {
     this.slug = slug;
   }
 
-  run(): Omit<HashmapImport, "existed"> {
+  async run(): Promise<Omit<HashmapImport, "existed">> {
     const edl = readEditList(readLab(this.lab, "film/edl.md"));
-    for (const [from, to] of DOCS) this.copyIfThere(from, to);
-    this.copyFolder("checks", "research/checks", (name) => !name.endsWith(".pyc"));
-    this.copyFolder("styleframes", "research/styleframes", (name) => name.endsWith(".png"), false);
-    for (const beat of edl.beats) this.copyBeat(beat.id);
-    const words = this.voice();
-    this.labManifest();
+    for (const [from, to] of DOCS) await this.copyIfThere(from, to);
+    await this.copyFolder("checks", "research/checks", (name) => !name.endsWith(".pyc"));
+    await this.copyFolder(
+      "styleframes",
+      "research/styleframes",
+      (name) => name.endsWith(".png"),
+      false,
+    );
+    for (const beat of edl.beats) await this.copyBeat(beat.id);
+    const words = await this.voice();
+    await this.labManifest();
 
     const film = this.film(edl);
     const placed = placeVoice(film, words).marks;
     for (const beat of edl.beats) {
-      this.writeJson(`beats/${beat.id}/beat.json`, this.beat(edl, beat.id, words, placed));
+      this.writeJson(`beats/${beat.id}/beat.json`, await this.beat(edl, beat.id, words, placed));
     }
     this.writeJson("film.json", film);
     appendAssets(this.dir, this.assets);
@@ -331,49 +347,68 @@ class Importer {
     return src;
   }
 
-  /** Copies an opened lab file to a film path from its descriptor, then closes it; returns its sha256. */
-  copyFrom(src: Source, path: string): string {
+  /**
+   * Streams an opened lab file to a film path from its descriptor, which the stream closes;
+   * returns its sha256.
+   */
+  async copyFrom(src: Source, path: string): Promise<string> {
+    const input = createReadStream("", { fd: src.fd });
+    const to = join(this.dir, path);
     try {
-      const bytes = readFileSync(src.fd);
-      const to = join(this.dir, path);
       mkdirSync(dirname(to), { recursive: true });
-      writeFileSync(to, bytes);
-      return sha256(bytes);
-    } finally {
-      closeSync(src.fd);
+    } catch (e) {
+      input.destroy();
+      throw e;
     }
+    const hash = createHash("sha256");
+    await pipeline(
+      input,
+      async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          hash.update(chunk);
+          yield chunk;
+        }
+      },
+      createWriteStream(to),
+    );
+    return hash.digest("hex");
   }
 
   /** Copies a file out of the lab (or the lab repo, `root`) to a film path; returns its sha256. */
-  copy(abs: string, path: string, root = this.lab): string {
+  copy(abs: string, path: string, root = this.lab): Promise<string> {
     return this.copyFrom(this.open(abs, root), path);
   }
 
   /** Copies a stage document when the lab has it as a plain file; otherwise warns and skips it. */
-  copyIfThere(from: string, to: string): void {
+  async copyIfThere(from: string, to: string): Promise<void> {
     const src = openSource(this.lab, join(this.lab, from));
     if ("why" in src)
       this.warn("missing-document", `the lab's ${from} ${src.why}; ${to} was not written`);
-    else this.copyFrom(src, to);
+    else await this.copyFrom(src, to);
   }
 
   /** Copies a lab folder's files (recursively unless `deep` is false) that `keep` accepts. */
-  copyFolder(from: string, to: string, keep: (name: string) => boolean, deep = true): void {
+  async copyFolder(
+    from: string,
+    to: string,
+    keep: (name: string) => boolean,
+    deep = true,
+  ): Promise<void> {
     const src = join(this.lab, from);
     if (!existsSync(src)) {
       this.warn("missing-document", `the lab has no ${from}/; ${to}/ was not written`);
       return;
     }
-    this.copyTree(src, to, (name, isDir) => (isDir ? deep && !SKIP.has(name) : keep(name)));
+    await this.copyTree(src, to, (name, isDir) => (isDir ? deep && !SKIP.has(name) : keep(name)));
   }
 
   /** Copies a tree file by file; a symlink is never followed or copied, only reported. */
-  copyTree(
+  async copyTree(
     src: string,
     to: string,
     keep: (name: string, isDir: boolean, depth: number) => boolean,
     depth = 0,
-  ): void {
+  ): Promise<void> {
     for (const name of readdirSync(src).sort()) {
       const abs = join(src, name);
       const path = `${to}/${name}`;
@@ -382,9 +417,9 @@ class Importer {
         const rel = posix(relative(this.lab, abs));
         this.warn("symlink-skipped", `${rel} is a symlink; it was not copied`);
       } else if (stat.isDirectory()) {
-        if (keep(name, true, depth)) this.copyTree(abs, path, keep, depth + 1);
+        if (keep(name, true, depth)) await this.copyTree(abs, path, keep, depth + 1);
       } else if (keep(name, false, depth)) {
-        this.copy(abs, path);
+        await this.copy(abs, path);
         if (/\.(?:m?js|html)$/.test(name)) {
           this.warnings.push(...textSelectors(path, readFileSync(join(this.dir, path), "utf8")));
         }
@@ -393,12 +428,12 @@ class Importer {
   }
 
   /** A beat's HyperFrames project, without its renders, previews or lab records. */
-  copyBeat(id: string): void {
+  async copyBeat(id: string): Promise<void> {
     const src = join(this.lab, "beats", id);
     if (!existsSync(src)) {
       throw refuse(`the edit list names beat ${id}, but the lab has no beats/${id}/`);
     }
-    this.copyTree(
+    await this.copyTree(
       src,
       `beats/${id}`,
       (name, isDir, depth) => !SKIP.has(name) && (isDir || depth > 0 || !SKIP_TOP.has(name)),
@@ -406,18 +441,19 @@ class Importer {
   }
 
   /** The take and its words, copied into `timeline/`; returns the words. */
-  voice(): Word[] {
+  async voice(): Promise<Word[]> {
     const raw = JSON.parse(readLab(this.lab, "narration/E-words.json"));
     const words = parseWords(raw);
-    this.copy(join(this.lab, "narration", "E-words.json"), "timeline/words.json");
+    await this.copy(join(this.lab, "narration", "E-words.json"), "timeline/words.json");
     const take = "timeline/take.mp3";
     const src = this.open(join(this.lab, "narration", "E-local.mp3"));
     const made = src.stat.mtime.toISOString();
+    const sha256 = await this.copyFrom(src, take);
     const model = this.labLog("narration/E-variants/E-qwen3.metrics.json")?.model;
     this.assets.push({
       id: assetIdOf(take),
       kind: "audio",
-      files: [{ path: take, sha256: this.copyFrom(src, take) }],
+      files: [{ path: take, sha256 }],
       tool: "tts",
       ...(typeof model === "string" ? { model } : {}),
       backend: "local",
@@ -460,7 +496,7 @@ class Importer {
   }
 
   /** The ten lab manifest lines, their files copied in (music under `sound/`). */
-  labManifest(): void {
+  async labManifest(): Promise<void> {
     const lines = readLab(this.lab, "manifest.jsonl").split("\n");
     for (const [i, text] of lines.entries()) {
       if (text.trim() === "") continue;
@@ -470,7 +506,8 @@ class Importer {
       } catch {
         throw refuse(`the lab's manifest.jsonl line ${i + 1} is not JSON`);
       }
-      const files = labFiles(raw).map((abs) => {
+      const files: Asset["files"] = [];
+      for (const abs of labFiles(raw)) {
         const src = isAbsolute(abs)
           ? openSource(this.lab, abs)
           : { why: "is not an absolute path" };
@@ -479,8 +516,8 @@ class Importer {
         }
         const rel = posix(relative(this.lab, src.real));
         const path = rel.startsWith("music/") ? `sound/${rel}` : rel;
-        return { path, sha256: this.copyFrom(src, path) };
-      });
+        files.push({ path, sha256: await this.copyFrom(src, path) });
+      }
       if (files.length === 0) throw refuse(`the lab's manifest.jsonl line ${i + 1} names no file`);
       const asset = labAsset({ raw, line: i + 1, id: assetIdOf(files[0]?.path ?? ""), files });
       if (asset.cost.credits === 0 && asset.backend === "comfy-cloud") {
@@ -494,11 +531,11 @@ class Importer {
   }
 
   /** The asset id of an effect's sound, adding its row (and copying or rendering its file) once. */
-  soundAsset(sound: LabSound): string | undefined {
+  async soundAsset(sound: LabSound): Promise<string | undefined> {
     const key = "file" in sound ? sound.file : JSON.stringify(sound.synth);
     const known = this.sounds.get(key);
     if (known) return known;
-    const asset = "file" in sound ? this.fileAsset(sound.file) : this.synthAsset(sound.synth);
+    const asset = "file" in sound ? await this.fileAsset(sound.file) : this.synthAsset(sound.synth);
     if (!asset) return undefined;
     this.assets.push(asset);
     this.sounds.set(key, asset.id);
@@ -506,7 +543,7 @@ class Importer {
   }
 
   /** A recorded effect: the beat's copy when it is a beat file, else copied under `sound/sfx/`. */
-  fileAsset(abs: string): Asset | undefined {
+  async fileAsset(abs: string): Promise<Asset | undefined> {
     const root = dirname(dirname(this.lab));
     const from = posix(relative(root, abs));
     const src = openSource(root, abs);
@@ -523,7 +560,7 @@ class Importer {
       hash = sha256(readFileSync(join(this.dir, path)));
     } else {
       path = this.freePath("sound/sfx", basename(abs));
-      hash = this.copyFrom(src, path);
+      hash = await this.copyFrom(src, path);
     }
     return {
       id: this.freeId(assetIdOf(path)),
@@ -647,12 +684,12 @@ class Importer {
   }
 
   /** A beat's spec `beat.json`: triggers as voice marks, cues as `{t}`, effects on assets. */
-  beat(
+  async beat(
     edl: EditList,
     id: string,
     words: readonly Word[],
     placed: ReadonlyMap<string, number>,
-  ): Beat {
+  ): Promise<Beat> {
     const beat = edl.beats.find((b) => b.id === id);
     const start = beat?.start ?? 0;
     const end = start + (beat?.dur ?? 0);
@@ -679,7 +716,7 @@ class Importer {
     }
     const sfx: SfxEvent[] = [];
     for (const { event, sound } of beatEffects(this.lab, id)) {
-      const asset = this.soundAsset(sound);
+      const asset = await this.soundAsset(sound);
       if (asset) sfx.push({ ...event, asset });
     }
     const roots: Partial<Record<FormatId, string>> = {};

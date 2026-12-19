@@ -33,10 +33,10 @@ export interface ImportOptions {
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
-export function importFilm(
+export async function importFilm(
   { from, to }: ImportRequest,
   { journal, home, log }: ImportOptions,
-): ImportResponse {
+): Promise<ImportResponse> {
   const slug = hashmapSlug(from, to);
   if (journal.gates(slug).length > 0 || journal.submissions(slug).length > 0) {
     throw refuse(
@@ -51,7 +51,7 @@ export function importFilm(
   }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
 
-  const imported = importHashmap({ from, to });
+  const imported = await importHashmap({ from, to });
   let registered = false;
   try {
     try {

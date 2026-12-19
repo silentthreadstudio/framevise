@@ -54,8 +54,8 @@ function snapshot(dir: string): string[] {
 const run = () => importHashmap({ from: mini.lab, to: out });
 
 describe("importHashmap", () => {
-  test("writes a film folder that validates against the Film Spec", () => {
-    run();
+  test("writes a film folder that validates against the Film Spec", async () => {
+    await run();
     const f = readFilm(out);
     assert.equal(f.film.id, "hashmap");
     assert.equal(f.film.title, "Mini map");
@@ -63,15 +63,15 @@ describe("importHashmap", () => {
     assert.equal(f.words.length, 4);
   });
 
-  test("pins the default HyperFrames version and burns in no captions", () => {
-    run();
+  test("pins the default HyperFrames version and burns in no captions", async () => {
+    await run();
     const { film } = readFilm(out);
     assert.deepEqual(film.runners, { hyperframes: DEFAULT_HYPERFRAMES_VERSION });
     assert.equal(film.deliverables, undefined);
   });
 
-  test("carries the edit list's beats, voice slices, mix and held beat", () => {
-    run();
+  test("carries the edit list's beats, voice slices, mix and held beat", async () => {
+    await run();
     const { film } = readFilm(out);
     assert.ok("beats" in film);
     assert.deepEqual(film.beats[1], {
@@ -91,8 +91,8 @@ describe("importHashmap", () => {
     );
   });
 
-  test("imports a trigger as its word's voice mark plus the picture's offset from it", () => {
-    run();
+  test("imports a trigger as its word's voice mark plus the picture's offset from it", async () => {
+    await run();
     const { beats } = readFilm(out);
     assert.deepEqual(beats["b1-open"]?.triggers, { queue: { mark: "voice:w2.start", offset: 0 } });
     assert.deepEqual(beats["b2-turn"]?.triggers, {
@@ -102,8 +102,8 @@ describe("importHashmap", () => {
     });
   });
 
-  test("the sync check compares an imported trigger with its word, so a late one fails", () => {
-    run();
+  test("the sync check compares an imported trigger with its word, so a late one fails", async () => {
+    await run();
     const f = readFilm(out);
     assert.ok("beats" in f.film);
     const { table } = buildCues({ film: f.film, beats: f.beats, words: f.words });
@@ -118,8 +118,8 @@ describe("importHashmap", () => {
     assert.equal(after.findings.find((x) => x.subject === 'b2-turn "coat"')?.ok, false);
   });
 
-  test("imports cues as beat-local times, skipping notes and times outside the beat", () => {
-    run();
+  test("imports cues as beat-local times, skipping notes and times outside the beat", async () => {
+    await run();
     const { beats } = readFilm(out);
     assert.deepEqual(beats["b1-open"]?.cues, {
       card: { t: 0.2 },
@@ -127,8 +127,8 @@ describe("importHashmap", () => {
     });
   });
 
-  test("gives every effect an asset row and leaves the score placeholders out", () => {
-    run();
+  test("gives every effect an asset row and leaves the score placeholders out", async () => {
+    await run();
     const { beats } = readFilm(out);
     const ids = new Set(readManifest(out).map((a) => a.id));
     const sfx = Object.values(beats).flatMap((b) => b.sfx);
@@ -142,8 +142,8 @@ describe("importHashmap", () => {
     assert.ok(existsSync(join(out, synth?.files[0]?.path ?? "missing")));
   });
 
-  test("writes the lab's lines, the take and the effects as valid manifest rows", () => {
-    const r = run();
+  test("writes the lab's lines, the take and the effects as valid manifest rows", async () => {
+    const r = await run();
     const rows = readManifest(out);
     assert.equal(rows.length, r.assets);
     assert.equal(
@@ -157,8 +157,8 @@ describe("importHashmap", () => {
     assert.ok(rows.some((a) => a.id === "sound-music-track"));
   });
 
-  test("warns on the line that selects by visible text, naming the file and line", () => {
-    const r = run();
+  test("warns on the line that selects by visible text, naming the file and line", async () => {
+    const r = await run();
     const flagged = r.warnings.filter((w) => w.code === "text-selector");
     assert.deepEqual(
       flagged.map((w) => `${w.file}:${w.line}`),
@@ -167,8 +167,8 @@ describe("importHashmap", () => {
     assert.match(flagged[0]?.message ?? "", /textContent === 'No\.'/);
   });
 
-  test("records the lab's stages in order, with the recorded approvals as imported decisions", () => {
-    const r = run();
+  test("records the lab's stages in order, with the recorded approvals as imported decisions", async () => {
+    const r = await run();
     assert.deepEqual(
       r.work.map((w) => `${w.stage}${w.decision ? ":approve" : ""}`),
       ["research", "concept:approve", "look", "styleframes:approve", "script", "beat:approve"],
@@ -181,13 +181,13 @@ describe("importHashmap", () => {
     assert.equal(r.definition.mode, "lab");
   });
 
-  test("keeps the imported decisions in decision order, clamping a date that runs backwards", () => {
+  test("keeps the imported decisions in decision order, clamping a date that runs backwards", async () => {
     const date = (path: string, at: string) =>
       utimesSync(join(mini.lab, path), new Date(at), new Date(at));
     date("treatment.md", "2026-05-01T10:00:00Z");
     date("styleframes/sheet.png", "2026-05-02T21:49:00Z");
     date("beat-resize/renders/resize-16x9.mp4", "2026-05-02T21:47:00Z");
-    const decided = run().work.flatMap((w) => (w.decision ? [w] : []));
+    const decided = (await run()).work.flatMap((w) => (w.decision ? [w] : []));
     const ats = decided.map((w) => w.decision?.at ?? "");
     assert.deepEqual([...ats].sort(), ats);
     const last = decided.at(-1)?.decision;
@@ -199,33 +199,36 @@ describe("importHashmap", () => {
     assert.match(decided[0]?.decision?.note ?? "", /Dated by the mtime of treatment\.md/);
   });
 
-  test("copies no renders and never writes in the lab", () => {
+  test("copies no renders and never writes in the lab", async () => {
     const before = snapshot(mini.root);
-    run();
+    await run();
     assert.deepEqual(snapshot(mini.root), before);
     assert.equal(existsSync(join(out, "beats", "b1-open", "renders")), false);
   });
 
-  test("refuses a folder that is not the hash map lab", () => {
+  test("refuses a folder that is not the hash map lab", async () => {
     rmSync(join(mini.lab, "film", "edl.md"));
-    assert.throws(run, (e: unknown) => e instanceof RefusalError && e.body.error === "not_found");
+    await assert.rejects(
+      run,
+      (e: unknown) => e instanceof RefusalError && e.body.error === "not_found",
+    );
     assert.equal(existsSync(out), false);
   });
 
-  test("refuses a target inside the lab, or one that is not empty", () => {
-    assert.throws(
+  test("refuses a target inside the lab, or one that is not empty", async () => {
+    await assert.rejects(
       () => importHashmap({ from: mini.lab, to: join(mini.lab, "film-out") }),
       /outside the lab/,
     );
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, "keep.txt"), "mine");
-    assert.throws(run, /not an empty folder/);
+    await assert.rejects(run, /not an empty folder/);
     assert.deepEqual(readdirSync(out), ["keep.txt"]);
   });
 
-  test("removes what it wrote when the import fails part way", () => {
+  test("removes what it wrote when the import fails part way", async () => {
     rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
-    assert.throws(run, /no beats\/b2-turn/);
+    await assert.rejects(run, /no beats\/b2-turn/);
     assert.equal(existsSync(out), false);
   });
 });
