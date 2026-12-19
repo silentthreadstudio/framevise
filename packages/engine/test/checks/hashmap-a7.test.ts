@@ -36,12 +36,16 @@ after(tmp.cleanup);
 
 const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as FormatFiles;
 
-/** Prints the report for the owner; requires only that the check measured something. */
+/** Prints the report and its notes for the owner; requires that the check measured something. */
 function reported(r: CheckReport) {
   const failed = r.findings.filter((f) => !f.ok);
+  const notes = r.findings.filter((f) => f.note).length;
   console.log(
-    `[${r.kind}] ${r.ok ? "PASS" : `${failed.length} of ${r.findings.length} findings fail`}\n${r.findings
-      .map((f) => `  ${f.ok ? "ok  " : "FAIL"} ${f.format ?? ""} ${f.subject}: ${f.message}`)
+    `[${r.kind}] ${r.ok ? "PASS" : `${failed.length} of ${r.findings.length} findings fail`}${notes ? `, ${notes} with a note` : ""}\n${r.findings
+      .map(
+        (f) =>
+          `  ${f.ok ? "ok  " : "FAIL"} ${f.format ?? ""} ${f.subject}: ${f.message}${f.note ? ` (note: ${f.note})` : ""}`,
+      )
       .join("\n")}`,
   );
   assert.ok(r.findings.length > 0, `${r.kind} measured nothing`);
@@ -71,7 +75,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     assert.match(r.findings[0]?.message ?? "", /holds still from (0\.9|1\.0)\d* s to 2\.5\d* s/);
   });
 
-  test("onsets: every effect lands 0-3 frames after its picture cue", {
+  test("onsets: every effect lands -1 to +3 frames from its picture cue", {
     skip,
     timeout: 300_000,
   }, async () => {
@@ -83,11 +87,14 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     const pictured = list.filter((e) => e.cueFrom?.includes(" cue "));
     assert.ok(pictured.length >= 100, `${pictured.length} effects have a picture cue`);
     assert.ok(pictured.some((e) => e.cue !== e.at));
-    // None lands late; the ones that fail sit within a frame and a half before their cue.
+    // None lands late; the ones that fail sit under -1 frame, by less than half a frame more.
     for (const f of r.findings) {
       const frames = Number(/\((-?[\d.]+) frames\)/.exec(f.message)?.[1] ?? 0);
       assert.ok(frames <= ONSET_FRAMES.max + 1e-3, `${f.subject}: ${f.message}`);
-      if (!f.ok) assert.ok(frames > -1.5, `${f.subject}: ${f.message}`);
+      if (!f.ok) {
+        assert.ok(frames < ONSET_FRAMES.min, `${f.subject}: ${f.message}`);
+        assert.ok(frames > ONSET_FRAMES.min - 0.5, `${f.subject}: ${f.message}`);
+      }
     }
   });
 

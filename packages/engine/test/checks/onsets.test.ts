@@ -53,21 +53,24 @@ test("a hit 50 ms after its cue passes inside the 1-2 frame target, with no note
       {
         ok: true,
         subject: "b1 clink",
-        message: "first hit 50 ms (1.50 frames) after its cue; the window is 0-3 frames",
+        message: "first hit 50 ms (1.50 frames) after its cue; the window is -1 to +3 frames",
       },
     ],
   });
 });
 
-test("fails outside 0-3 frames, and notes a pass outside the 1-2 frame target", async () => {
+test("fails outside -1 to +3 frames, and notes a pass outside the 1-2 frame target", async () => {
   const f = burst("window.wav", 0.1);
   // The hit lands at 2.1 s; each cue puts it that many frames after.
   const at = (frames: number) => ({ subject: `${frames}`, cue: 2.1 - frames / 30, at: 2, file: f });
-  const r = await checkOnsets({ effects: [-0.5, 0, 0.5, 1.5, 2.5, 3, 3.5].map(at), fps: 30 });
+  const cases = [-1.09, -1, -0.5, 0, 0.5, 1.5, 2.5, 3, 3.5];
+  const r = await checkOnsets({ effects: cases.map(at), fps: 30 });
   assert.deepEqual(
     r.findings.map((x) => [x.subject, x.ok, x.note ?? ""]),
     [
-      ["-0.5", false, ""],
+      ["-1.09", false, ""],
+      ["-1", true, "outside the 1-2 frame target"],
+      ["-0.5", true, "outside the 1-2 frame target"],
       ["0", true, "outside the 1-2 frame target"],
       ["0.5", true, "outside the 1-2 frame target"],
       ["1.5", true, ""],

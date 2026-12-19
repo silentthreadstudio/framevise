@@ -1,7 +1,8 @@
 /**
- * The onsets check (A7): an effect's sound lands 0 to 3 frames after its picture cue, aiming for
- * 1 to 2, where motion was measured to read with its sound (34-58 ms at 30 fps). Outside 0-3 it
- * fails; outside 1-2 it passes with a note. The sound is read in the effect's own file, over the
+ * The onsets check (A7): an effect's sound lands from 1 frame before its picture cue to 3 after
+ * (the owner's call, the research's tolerance), aiming for 1 to 2 after, where motion was measured
+ * to read with its sound (34-58 ms at 30 fps). Outside -1 to +3 it fails; outside 1-2 it passes
+ * with a note. The sound is read in the effect's own file, over the
  * span the mix plays, and placed where the mix starts it. Which point of the sound is timed:
  *
  * - a sound that hits hard (a tick, a knock, a run of key ticks) by its first hit;
@@ -15,7 +16,7 @@ import { soundPoints } from "../media/measure.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
 /** The window an effect's sound must land in, frames after its cue (A7, the owner's call). */
-export const ONSET_FRAMES = { min: 0, max: 3 } as const;
+export const ONSET_FRAMES = { min: -1, max: 3 } as const;
 /** The target inside it; outside, the effect passes with a note. */
 export const ONSET_TARGET = { min: 1, max: 2 } as const;
 
@@ -52,9 +53,9 @@ export async function checkOnsets(
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
-  // A thousandth of a frame of slack, so float noise at a window's edges does not decide.
+  // No tolerance: the epsilon only absorbs float rounding of a time exactly on an edge.
   const inside = (v: number, w: { min: number; max: number }) =>
-    v >= w.min - 1e-3 && v <= w.max + 1e-3;
+    v >= w.min - 1e-9 && v <= w.max + 1e-9;
   for (const e of input.effects) {
     const points = await soundPoints(e.file, { start: e.in ?? 0, dur: e.dur ?? null }, exec);
     const anchor = e.anchor ?? (points.hard ? "transient" : "onset");
@@ -72,7 +73,7 @@ export async function checkOnsets(
     const finding: Finding = {
       ok: inside(frames, ONSET_FRAMES),
       subject: e.subject,
-      message: `${NAMES[anchor]} ${Math.round((lands - e.cue) * 1000)} ms (${frames.toFixed(2)} frames) after its cue${from}; the window is ${ONSET_FRAMES.min}-${ONSET_FRAMES.max} frames`,
+      message: `${NAMES[anchor]} ${Math.round((lands - e.cue) * 1000)} ms (${frames.toFixed(2)} frames) after its cue${from}; the window is ${ONSET_FRAMES.min} to +${ONSET_FRAMES.max} frames`,
     };
     if (finding.ok && !inside(frames, ONSET_TARGET)) {
       finding.note = `outside the ${ONSET_TARGET.min}-${ONSET_TARGET.max} frame target`;
