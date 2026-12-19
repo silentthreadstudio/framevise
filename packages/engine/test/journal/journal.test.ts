@@ -34,11 +34,13 @@ const note = (id: string, state: Note["state"]): Note => ({
  * The adapter with a switch per statement: while `fail.COMMIT` or `fail.ROLLBACK` is `true`, that
  * statement throws instead of running, as SQLite does when it really fails (a ROLLBACK that fails
  * leaves the connection inside its transaction). `"after"` runs the statement, then throws.
- * `thrown` keeps the last error the real COMMIT or ROLLBACK threw, so a test can match it.
+ * `thrown` keeps the last error the real COMMIT or ROLLBACK threw, so a test can match it. While
+ * `state.unreadable` is set, `inTransaction()` throws while the connection stays open.
  */
 function faulty(openDb: OpenDb) {
   const fail: Record<"COMMIT" | "ROLLBACK", boolean | "after"> = { COMMIT: false, ROLLBACK: false };
   const thrown: Partial<Record<"COMMIT" | "ROLLBACK", unknown>> = {};
+  const state = { unreadable: false };
   const open: OpenDb = (path) => {
     const db = openDb(path);
     return {
@@ -55,11 +57,14 @@ function faulty(openDb: OpenDb) {
         if (mode === "after") throw new Error(`${sql} failed`);
       },
       prepare: (sql) => db.prepare(sql),
-      inTransaction: () => db.inTransaction(),
+      inTransaction: () => {
+        if (state.unreadable) throw new Error("transaction state unreadable");
+        return db.inTransaction();
+      },
       close: () => db.close(),
     };
   };
-  return { open, fail, thrown };
+  return { open, fail, thrown, state };
 }
 
 /** Runs `fn` with a journal path in a fresh folder, then removes the folder. */
@@ -341,6 +346,62 @@ for (const { name, openDb } of ADAPTERS) {
       });
     });
 
+    test("marks the journal stuck when the rollback fails and the state cannot be read", () => {
+      withJournal((path) => {
+        const { open, fail, state } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        state.unreadable = true;
+        const original = new Error("refused");
+        assert.throws(
+          () =>
+            j.transaction(() => {
+              j.appendJob("hashmap", job("j1", "queued"));
+              throw original;
+            }),
+          (e) => e === original,
+        );
+        state.unreadable = false;
+        assert.throws(() => j.jobs("hashmap"), JournalStuckError);
+        fail.ROLLBACK = false;
+        assert.deepEqual(j.jobs("hashmap"), []);
+        j.close();
+        const again = openJournal(path, openDb);
+        assert.deepEqual(again.jobs("hashmap"), []);
+        again.close();
+      });
+    });
+
+    test("stays stuck when the retried rollback fails and the state cannot be read", () => {
+      withJournal((path) => {
+        const { open, fail, state } = faulty(openDb);
+        const j = openJournal(path, open);
+        fail.ROLLBACK = true;
+        assert.throws(() =>
+          j.transaction(() => {
+            j.appendJob("hashmap", job("j1", "queued"));
+            throw new Error("refused");
+          }),
+        );
+        state.unreadable = true;
+        assert.throws(
+          () => j.jobs("hashmap"),
+          (e) => {
+            assert.ok(e instanceof JournalStuckError);
+            assert.match(String((e.cause as Error).message), /ROLLBACK failed/);
+            return true;
+          },
+        );
+        state.unreadable = false;
+        assert.throws(() => j.appendJob("hashmap", job("j2", "queued")), JournalStuckError);
+        fail.ROLLBACK = false;
+        assert.deepEqual(j.jobs("hashmap"), []);
+        j.transaction(() => j.appendJob("hashmap", job("j3", "queued")));
+        assert.deepEqual(j.jobs("hashmap"), [job("j3", "queued")]);
+        j.close();
+      });
+    });
+
     test("recovers on the next transaction once the rollback succeeds", () => {
       withJournal((path) => {
         const { open, fail } = faulty(openDb);
@@ -391,6 +452,21 @@ for (const { name, openDb } of ADAPTERS) {
             }),
           (e) => e === original,
         );
+      });
+    });
+
+    test("refuses use with JournalClosedError after fn closes the journal and throws", () => {
+      withJournal((path) => {
+        const j = openJournal(path, openDb);
+        assert.throws(() =>
+          j.transaction(() => {
+            j.close();
+            throw new Error("refused");
+          }),
+        );
+        assert.throws(() => j.jobs("hashmap"), JournalClosedError);
+        assert.throws(() => j.transaction(() => 0), JournalClosedError);
+        assert.doesNotThrow(() => j.close());
       });
     });
 

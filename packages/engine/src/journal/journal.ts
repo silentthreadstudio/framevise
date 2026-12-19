@@ -41,8 +41,9 @@ export interface Journal {
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
-   * When the rollback itself fails and leaves the transaction open, every later call but `close()`
-   * retries the rollback first and throws JournalStuckError until it succeeds or the journal reopens.
+   * When the rollback itself fails and leaves the transaction open (or the state cannot be read),
+   * every later call but `close()` retries the rollback first and throws JournalStuckError until it
+   * succeeds or the journal reopens.
    */
   transaction<T>(fn: () => T): T;
   /** Releases the file and its lock. A second call does nothing; any other call then throws. */
@@ -91,8 +92,9 @@ function take(db: Db, path: string): void {
 /**
  * Runs `fn` between BEGIN and COMMIT. When `fn` or the COMMIT throws, it rolls back and rethrows
  * that error; a ROLLBACK that fails too becomes the error's `cause` instead of hiding it, and
- * `stuck` is called when that failure left the transaction open. SQLite has no nested BEGIN, so a
- * transaction started inside another throws.
+ * `stuck` is called unless the transaction reads as ended: a state it cannot read counts as open,
+ * as `unstick()` reads it. SQLite has no nested BEGIN, so a transaction started inside another
+ * throws.
  */
 function inTransaction<T>(db: Db, fn: () => T, stuck?: () => void): T {
   db.exec("BEGIN IMMEDIATE");
@@ -105,7 +107,7 @@ function inTransaction<T>(db: Db, fn: () => T, stuck?: () => void): T {
       db.exec("ROLLBACK");
     } catch (rollback) {
       keepCause(e, rollback);
-      if (transactionState(db) === true) stuck?.();
+      if (transactionState(db) !== false) stuck?.();
     }
     throw e;
   }
