@@ -1,0 +1,203 @@
+/**
+ * The HyperFrames render runner through the scheduler: chunked, pinned per film, frames named by
+ * film frame in a `.noindex` folder, 0 credits. Most cases run `children/fake-hyperframes.ts` in
+ * place of the CLI; one renders a tiny fixture with the real CLI at 0.10.52 and is skipped when
+ * bunx cannot reach it (offline).
+ */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import {
+  createScheduler,
+  DEFAULT_HYPERFRAMES_VERSION,
+  type Exit,
+  frameFile,
+  HYPERFRAMES_KIND,
+  type HyperframesInput,
+  type HyperframesOptions,
+  hyperframesRunner,
+  type Spawn,
+} from "../../src/jobs/index.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import { tempJournal } from "../journal/adapters.ts";
+import { IDLE, recording, SPAWNS } from "./helpers.ts";
+
+const FILM = "hashmap";
+const FAKE_CLI = join(import.meta.dirname, "children", "fake-hyperframes.ts");
+const TINY = join(import.meta.dirname, "fixtures", "tiny");
+const spawn = SPAWNS[0]?.spawn as Spawn;
+
+/**
+ * A scheduler with only the HyperFrames runner, and a temporary folder for frames and a copy of
+ * the fixture: the CLI writes its own state into the project it renders.
+ */
+function setup(runner: HyperframesOptions, processes: Spawn = spawn) {
+  const { path, cleanup } = tempJournal();
+  const journal = openJournal(path);
+  const dir = mkdtempSync(join(tmpdir(), "fv-render-"));
+  const project = join(dir, "tiny");
+  cpSync(TINY, project, { recursive: true });
+  const rec = recording(processes);
+  const scheduler = createScheduler({
+    journal,
+    runners: [hyperframesRunner(runner)],
+    machine: { memBudgetGb: 11 },
+    spawn: rec.spawn,
+    headroom: IDLE,
+  });
+  const render = (input: Partial<Record<keyof HyperframesInput, unknown>>) =>
+    scheduler.submit({
+      film: FILM,
+      kind: HYPERFRAMES_KIND,
+      input: {
+        project,
+        version: "0.10.49",
+        fps: 30,
+        from: 0,
+        to: 6,
+        frames: join(dir, "16x9"),
+        ...input,
+      },
+    });
+  return {
+    dir,
+    rec,
+    journal,
+    scheduler,
+    render,
+    async teardown() {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const fakeCli: HyperframesOptions = { cli: () => [process.execPath, FAKE_CLI] };
+const frameNames = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) => frameFile(from + i));
+const pngs = (folder: string) =>
+  readdirSync(folder)
+    .filter((f) => f.endsWith(".png"))
+    .sort();
+const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+
+describe("hyperframes runner", () => {
+  test("renders in chunks of at most 120 frames into a .noindex folder, named by film frame", async () => {
+    const argvs: string[][] = [];
+    const s = setup(fakeCli, (argv, options) => {
+      argvs.push([...argv]);
+      return spawn(argv, options);
+    });
+    try {
+      const result = await s.render({ fps: 25, from: 0, to: 250 }).done;
+      assert.equal(result.job.status, "done");
+      assert.equal(result.job.credits, 0);
+      const folder = join(s.dir, "16x9.noindex");
+      assert.deepEqual(result.output, { folder, frames: 250 });
+      assert.deepEqual(pngs(folder), frameNames(0, 250));
+      assert.deepEqual(
+        argvs.map((argv) => [flag(argv, "--start"), flag(argv, "--end")]),
+        [
+          ["0", "4.8"],
+          ["4.8", "9.6"],
+          ["9.6", "10"],
+        ],
+      );
+      for (const argv of argvs) {
+        assert.equal(flag(argv, "--format"), "png-sequence");
+        assert.equal(flag(argv, "--workers"), "1");
+      }
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("runs the CLI at the version the film pins, through bunx by default", async () => {
+    const argvs: string[][] = [];
+    const refuse: Spawn = (argv) => {
+      argvs.push([...argv]);
+      return {
+        pid: 0,
+        exited: Promise.resolve<Exit>({ code: 1, signal: null, stderr: "" }),
+        kill() {},
+      };
+    };
+    const s = setup({}, refuse);
+    try {
+      await s.render({ version: "0.10.50" }).done;
+      assert.deepEqual(argvs[0]?.slice(0, 3), ["bunx", "hyperframes@0.10.50", "render"]);
+      assert.equal(DEFAULT_HYPERFRAMES_VERSION, "0.10.52");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a chunk whose frames are all on disk is not rendered again", async () => {
+    const s = setup(fakeCli);
+    try {
+      const folder = join(s.dir, "16x9.noindex");
+      mkdirSync(folder, { recursive: true });
+      for (const name of frameNames(0, 4)) writeFileSync(join(folder, name), "");
+      const result = await s.render({ chunkFrames: 4 }).done;
+      assert.equal(result.job.status, "done");
+      assert.equal(s.rec.runs.length, 1);
+      assert.deepEqual(pngs(folder), frameNames(0, 6));
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a failed chunk fails the job with the CLI's own error", async () => {
+    const s = setup(fakeCli);
+    try {
+      const { job } = await s.render({ project: join(s.dir, "fail") }).done;
+      assert.equal(job.status, "failed");
+      assert.equal(job.reason, "hyperframes failed on frames [0, 6): the page never got ready");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("refuses input with no pinned version or a chunk over 120 frames", async () => {
+    const s = setup(fakeCli);
+    try {
+      assert.throws(() => s.render({ version: undefined }), /version/);
+      assert.throws(() => s.render({ version: "latest" }), /version/);
+      assert.deepEqual(s.journal.jobs(FILM), []);
+      const { job } = await s.render({ chunkFrames: 121 }).done;
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", /1 to 120 frames/);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
+const REAL_VERSION = DEFAULT_HYPERFRAMES_VERSION;
+const reachable = await new Promise<boolean>((resolve) =>
+  execFile("bunx", [`hyperframes@${REAL_VERSION}`, "--version"], { timeout: 120_000 }, (e, out) =>
+    resolve(!e && out.trim() === REAL_VERSION),
+  ),
+);
+
+describe("hyperframes runner with the real CLI", () => {
+  test(`renders a tiny composition in two chunks at ${REAL_VERSION}`, {
+    timeout: 120_000,
+    skip: reachable ? false : `bunx cannot reach hyperframes@${REAL_VERSION} (offline?)`,
+  }, async () => {
+    const s = setup({});
+    try {
+      const result = await s.render({ version: REAL_VERSION, chunkFrames: 4 }).done;
+      assert.equal(result.job.status, "done", result.job.reason);
+      assert.equal(s.rec.runs.length, 2);
+      assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));
+    } finally {
+      await s.teardown();
+    }
+  });
+});

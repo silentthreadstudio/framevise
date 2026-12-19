@@ -1,0 +1,159 @@
+/**
+ * The HyperFrames render runner (plan § 2.2, A10): renders a composition's frames to a PNG
+ * sequence through the HyperFrames CLI at the version the film pins, one chunk of at most 120
+ * frames per process. Frames land in a `.noindex` folder as `frame_000000.png`, numbered by film
+ * frame; a chunk whose frames are all there is not rendered again. Local work: 0 credits (A19).
+ */
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { Version } from "@framevise/spec";
+import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
+import { declared, PEAKS } from "./peaks.ts";
+import type { Exit } from "./proc/index.ts";
+import type { Runner } from "./runner.ts";
+
+export const HYPERFRAMES_KIND = "hyperframes";
+/** The version a new film pins (hyperframes 0.10.52, Apache-2.0); films keep their own pin. */
+export const DEFAULT_HYPERFRAMES_VERSION = "0.10.52";
+
+export interface HyperframesInput {
+  /** The HyperFrames project folder. */
+  project: string;
+  /** A composition file inside it; the project's `index.html` when absent. */
+  composition?: string;
+  /** The HyperFrames version the film pins, `MAJOR.MINOR.PATCH`. */
+  version: string;
+  fps: number;
+  /** Film frames `[from, to)` to render. */
+  from: number;
+  to: number;
+  /** Where the frames go; created with a `.noindex` name. */
+  frames: string;
+  /** Frames per chunk, at most 120 (the default). */
+  chunkFrames?: number;
+}
+
+export interface HyperframesOutput {
+  /** The frame folder as created, ending in `.noindex`. */
+  folder: string;
+  frames: number;
+}
+
+export interface HyperframesOptions {
+  /** The command that runs the CLI at a version; `bunx hyperframes@<version>` by default. */
+  cli?: (version: string) => string[];
+}
+
+/** A film frame's file name in the frame folder. */
+export function frameFile(frame: number): string {
+  return `frame_${String(frame).padStart(6, "0")}.png`;
+}
+
+export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
+  const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
+  return {
+    kind: HYPERFRAMES_KIND,
+    resources(input) {
+      parseInput(input);
+      return declared(PEAKS.hyperframes);
+    },
+    async run(raw, ctx) {
+      const input = parseInput(raw);
+      const folder = frameFolder(input.frames);
+      const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
+      for (const [i, chunk] of list.entries()) {
+        if (!rendered(folder, chunk)) {
+          const out = join(folder, `.chunk-${chunk.start}`);
+          rmSync(out, { recursive: true, force: true });
+          const stdout: string[] = [];
+          const exit = await ctx.exec([...cli(input.version), ...renderArgs(input, chunk, out)], {
+            onLine: (line) => stdout.push(line),
+          });
+          if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
+          place(out, folder, chunk);
+        }
+        ctx.progress((i + 1) / list.length);
+      }
+      const output: HyperframesOutput = { folder, frames: input.to - input.from };
+      return { credits: 0, output };
+    },
+  };
+}
+
+function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[] {
+  return [
+    "render",
+    input.project,
+    ...(input.composition ? ["--composition", input.composition] : []),
+    "--format",
+    "png-sequence",
+    "--fps",
+    String(input.fps),
+    "--start",
+    String(chunk.start / input.fps),
+    "--end",
+    String(chunk.end / input.fps),
+    // One headless browser per render, as every lab lane ran; the declared peak assumes it.
+    "--workers",
+    "1",
+    "--json",
+    "--output",
+    out,
+  ];
+}
+
+function rendered(folder: string, chunk: Chunk): boolean {
+  for (let f = chunk.start; f < chunk.end; f++) {
+    if (!existsSync(join(folder, frameFile(f)))) return false;
+  }
+  return true;
+}
+
+/** Moves a chunk's frames (numbered from 1 by the CLI) to their film frame names. */
+function place(out: string, folder: string, chunk: Chunk): void {
+  const files = readdirSync(out)
+    .filter((f) => /^frame_\d+\.png$/.test(f))
+    .sort();
+  const expected = chunk.end - chunk.start;
+  if (files.length !== expected) {
+    throw new Error(
+      `chunk [${chunk.start}, ${chunk.end}) rendered ${files.length} frames, expected ${expected}`,
+    );
+  }
+  for (const [i, file] of files.entries()) {
+    renameSync(join(out, file), join(folder, frameFile(chunk.start + i)));
+  }
+  rmSync(out, { recursive: true, force: true });
+}
+
+/** The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. */
+function failure(chunk: Chunk, exit: Exit, stdout: string[]): string {
+  const where = `hyperframes failed on frames [${chunk.start}, ${chunk.end})`;
+  if (exit.error) return `${where}: ${exit.error}`;
+  for (const line of stdout.toReversed()) {
+    try {
+      const message = (JSON.parse(line) as { error?: { message?: unknown } }).error?.message;
+      if (typeof message === "string") return `${where}: ${message}`;
+    } catch {}
+  }
+  const how = exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`;
+  return `${where} (${how}): ${exit.stderr.trim() || "no output"}`;
+}
+
+function parseInput(input: unknown): HyperframesInput {
+  const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const text = (key: string) => typeof i[key] === "string" && i[key] !== "";
+  const whole = (key: string) => Number.isInteger(i[key]) && (i[key] as number) >= 0;
+  const bad = [
+    !text("project") && "project",
+    i.composition !== undefined && !text("composition") && "composition",
+    !Version.safeParse(i.version).success && "version (MAJOR.MINOR.PATCH, pinned by the film)",
+    !(typeof i.fps === "number" && i.fps > 0) && "fps",
+    !whole("from") && "from",
+    !(whole("to") && (i.to as number) > (i.from as number)) && "to (after from)",
+    !text("frames") && "frames",
+    i.chunkFrames !== undefined && !whole("chunkFrames") && "chunkFrames",
+  ].filter(Boolean);
+  if (bad.length > 0) throw new Error(`hyperframes input: bad or missing ${bad.join(", ")}`);
+  return i as unknown as HyperframesInput;
+}

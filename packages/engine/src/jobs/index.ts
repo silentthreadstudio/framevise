@@ -7,6 +7,15 @@ export {
   pauseReason,
   readMachineLoad,
 } from "./headroom.ts";
+export {
+  DEFAULT_HYPERFRAMES_VERSION,
+  frameFile,
+  HYPERFRAMES_KIND,
+  type HyperframesInput,
+  type HyperframesOptions,
+  type HyperframesOutput,
+  hyperframesRunner,
+} from "./hyperframes.ts";
 export { declared, PEAKS, type Peak } from "./peaks.ts";
 export { type PortPool, portPool } from "./ports.ts";
 export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";
