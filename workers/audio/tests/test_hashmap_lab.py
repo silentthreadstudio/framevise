@@ -130,6 +130,18 @@ def test_the_hash_map_remix_matches_its_approved_master(tmp_path):
 
     ours = load(Path(out["mix"]))
     approved = load(LAB / "film" / "renders" / "hashmap-16x9.mp4")[: len(ours)]
-    assert lag(approved[: 20 * SR], ours[: 20 * SR]) == 0
+    assert len(ours) == len(approved)
+    # the estimator sees one sample: a copy of our mix one sample late reads lag 1
+    late = np.concatenate([[0.0], ours[:-1]])
+    assert lag(approved[: 20 * SR], late[: 20 * SR]) == 1
+    # 0 samples in every 10 s window of the film, not only at its start
+    window = 10 * SR
+    lags = {
+        s // SR: lag(approved[s : s + window], ours[s : s + window])
+        for s in range(0, len(ours) - SR, window)
+        if np.abs(approved[s : s + window]).max() > 1e-4
+    }
+    assert len(lags) == 9
+    assert lags == dict.fromkeys(lags, 0)
     # the same mix, not only the same loudness (the gap is AAC and the left-out synthesised effects)
     assert np.corrcoef(approved, ours)[0, 1] > 0.99
