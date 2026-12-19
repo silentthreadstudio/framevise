@@ -3,8 +3,10 @@
  * sequence through the HyperFrames CLI at the version the film pins, one chunk of at most 120
  * frames per process. Frames land in a `.noindex` folder as `frame_000000.png`, numbered by film
  * frame. A chunk whose frames are all there is not rendered again, but only when the folder's
- * stamp shows they came from the same pin, composition and fps; otherwise the frames are cleared
- * first, so a film is never rendered with two versions. Local work: 0 credits (A19).
+ * stamp shows they came from the same project, pin, composition and fps; otherwise the frames are
+ * cleared first, so a film is never rendered with two versions. The stamp names the composition,
+ * not its content: after editing a composition, the caller clears its frame folder. Local work:
+ * 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -109,9 +111,13 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
 /** The file in a frame folder that says how its frames were rendered. */
 export const RENDER_STAMP = ".render.json";
 
-/** Clears the folder's frames unless its stamp matches this render, then stamps it. */
+/**
+ * Clears the folder's frames unless its stamp matches this render, then stamps it. An edit to the
+ * composition's content does not change the stamp: clearing the folder after one is the caller's.
+ */
 function claim(folder: string, input: HyperframesInput): void {
   const stamp = JSON.stringify({
+    project: resolve(input.project),
     version: input.version,
     composition: input.composition ?? null,
     fps: input.fps,

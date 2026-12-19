@@ -169,7 +169,7 @@ describe("hyperframes runner", () => {
     }
   });
 
-  test("frames from another pin or composition are cleared and rendered again", async () => {
+  test("frames from another project, pin or composition are cleared and rendered again", async () => {
     const s = setup(fakeCli);
     try {
       const folder = join(s.dir, "16x9.noindex");
@@ -180,6 +180,15 @@ describe("hyperframes runner", () => {
       assert.deepEqual(pngs(folder), frameNames(0, 6));
       await s.render({ chunkFrames: 4, version: "0.10.50", composition: "index.html" }).done;
       assert.equal(s.rec.runs.length, 6);
+      const other = join(s.dir, "other");
+      cpSync(join(s.dir, "tiny"), other, { recursive: true });
+      await s.render({
+        chunkFrames: 4,
+        version: "0.10.50",
+        composition: "index.html",
+        project: other,
+      }).done;
+      assert.equal(s.rec.runs.length, 8, "frames from another project were reused");
     } finally {
       await s.teardown();
     }
