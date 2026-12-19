@@ -30,3 +30,62 @@ describe("hand-built film objects JSON.parse never makes", () => {
     ]);
   });
 });
+
+describe("picking the branch first", () => {
+  test("turns the union's root Invalid input for fps 29 into an issue at /fps", () => {
+    const film = Object.assign(beatFilm(), { fps: 29 });
+    assert.deepEqual(
+      Film.safeParse(film).error?.issues.map((i) => [i.path, i.message]),
+      [[[], "Invalid input"]],
+    );
+    assert.deepEqual(where(validateFilm({ film })), [
+      ["shape", "film.json", "/fps", "Invalid option: expected one of 24|25|30|60"],
+    ]);
+  });
+
+  test("parses a valid film to the same data as Film", () => {
+    for (const film of [beatFilm(), windowedFilm()]) {
+      const branch = "composition" in film ? WindowedFilm : BeatFilm;
+      assert.deepEqual(branch.parse(film), Film.parse(film));
+    }
+  });
+
+  const cases: [name: string, film: unknown, issues: string[][]][] = [
+    [
+      "a windowed film with beats: undefined",
+      { ...windowedFilm(), beats: undefined },
+      [["shape", "film.json", "", "a film has beats or a composition, never both"]],
+    ],
+    [
+      "a beat film with composition: undefined",
+      { ...beatFilm(), composition: undefined },
+      [["shape", "film.json", "", "a film has beats or a composition, never both"]],
+    ],
+    [
+      "a beat film whose beats are own but not enumerable",
+      (() => {
+        const { beats, ...rest } = beatFilm();
+        return Object.defineProperty(rest, "beats", { value: beats });
+      })(),
+      [],
+    ],
+    [
+      "an array",
+      [beatFilm()],
+      [["shape", "film.json", "", "Invalid input: expected object, received array"]],
+    ],
+    [
+      "a string",
+      "film",
+      [["shape", "film.json", "", "Invalid input: expected object, received string"]],
+    ],
+    ["a Proxy of a beat film", new Proxy(beatFilm(), {}), []],
+  ];
+  for (const [name, film, issues] of cases) {
+    test(`agrees with Film on ${name}`, () => {
+      const input = { ...loadFixture("valid/beat-film"), film };
+      assert.deepEqual(where(validateFilm(input)), issues);
+      assert.equal(Film.safeParse(film).success, issues.length === 0);
+    });
+  }
+});
