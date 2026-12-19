@@ -1,6 +1,7 @@
 {
   "name": "@framevise/desktop",
   "version": "0.0.0",
+  "productName": "Framevise",
   "private": true,
   "type": "module",
   "description": "The desktop app (Electron): the director's room for review, gates and direction. Starts the compiled engine; never imports it.",
@@ -12,13 +13,15 @@
   "scripts": {
     "build": "bun build src/main/index.ts --target=node --format=cjs --external=electron --outfile=dist/main/index.cjs && bun build src/preload/index.ts --target=node --format=cjs --external=electron --outfile=dist/preload/index.cjs",
     "start": "bun run build && electron .",
-    "check:native": "bun test/native/checks.ts"
+    "check:native": "bun test/native/checks.ts",
+    "package": "bun run build && electron-builder"
   },
   "dependencies": {
     "@framevise/spec": "workspace:*",
     "@framevise/engine": "workspace:*"
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   }
 }

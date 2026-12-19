@@ -1,0 +1,29 @@
+# The macOS desktop app: an unsigned DMG and zip (D21). `bun run package` builds the shell, then this.
+# No Developer ID and no notarisation: the bundle gets an ad-hoc signature only, which Apple Silicon needs
+# to run it at all and which lets Gatekeeper offer "Open Anyway" (docs/install.md).
+appId: com.silentthreadstudio.framevise
+# productName (Framevise) comes from package.json, where Electron also reads it at runtime.
+directories:
+  output: out
+# The shell is bundled into dist/ (`bun run build`), so the app needs no node_modules.
+files:
+  - dist/main/**
+  - dist/preload/**
+  - package.json
+  - "!node_modules/**"
+npmRebuild: false
+publish: null
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+    - target: zip
+      arch: arm64
+  category: public.app-category.video
+  identity: "-"
+  # Hardened runtime matters for notarisation; with an ad-hoc signature it would reject Electron's frameworks.
+  hardenedRuntime: false
+  protocols:
+    - name: framevise gate link
+      schemes:
+        - framevise
