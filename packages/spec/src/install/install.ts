@@ -49,6 +49,10 @@ export const InstalledHost = z.strictObject({
 });
 export type InstalledHost = z.infer<typeof InstalledHost>;
 
+/**
+ * The shape only, which the emitted JSON Schema mirrors. A path or merged entry recorded twice
+ * passes it: only `validateInstall` refuses duplicates.
+ */
 export const InstallRecord = z.strictObject({
   $schema: z.string().optional(),
   specVersion: z.literal(0),

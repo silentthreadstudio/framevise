@@ -56,6 +56,10 @@ export const ComfyModel = z.strictObject({
 });
 export type ComfyModel = z.infer<typeof ComfyModel>;
 
+/**
+ * The shape only, which the emitted JSON Schema mirrors. An agent or skill listed twice passes it:
+ * only `validateRelease` refuses duplicates.
+ */
 export const ReleaseManifest = z.strictObject({
   $schema: z.string().optional(),
   specVersion: z.literal(0),

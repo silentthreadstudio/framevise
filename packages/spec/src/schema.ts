@@ -1,7 +1,8 @@
 /**
  * The JSON Schema files emitted from the Zod schemas, for editors, Python workers and anything else
  * without TypeScript. `bun run schema` writes them to `packages/spec/schema/`, which is never committed.
- * JSON Schema holds the shape only: the cross-file rules live in `validateFilm`.
+ * JSON Schema holds the shape only: the rules that span files or items live in `validateFilm`,
+ * `validateInstall` and `validateRelease`.
  */
 import { z } from "zod";
 import { Asset } from "./film/asset.ts";
