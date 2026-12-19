@@ -2,8 +2,9 @@
  * `POST /v0/import` (T13): the engine imports the lab folder, registers the new film and journals
  * the lab's history, so the journal and the registry keep their one writer.
  *
- * Nothing is written while a refusal is still possible: the folders are confined, and the film id
- * must be new to the journal and to the registry. Then the folder is written, the film is
+ * Nothing is written while a refusal is still possible: the folders are confined, the target may
+ * not lie inside a registered film's folder, and the film id must be new to the journal and to the
+ * registry. Then the folder is written, the film is
  * registered, and its history is journaled in one transaction, as lab mode would have recorded it:
  * each lab stage submitted, each gate it ran past `skipped: lab`, the owner's recorded approvals
  * decided with `source: imported`, and the import's notes for the owner. If registering or
@@ -15,6 +16,8 @@
  * inside it, is refused (`out_of_order`): a failed import's undo removes its whole folder, so the
  * two may not nest.
  */
+
+import { realpathSync } from "node:fs";
 import {
   Decision,
   Gate,
@@ -23,7 +26,12 @@ import {
   Note,
   Stage,
 } from "@framevise/spec";
-import { registeredWithId, registerFilm, unregisterFilm } from "../client/registry.ts";
+import {
+  registeredDirs,
+  registeredWithId,
+  registerFilm,
+  unregisterFilm,
+} from "../client/registry.ts";
 import {
   discardImport,
   type HashmapImport,
@@ -46,6 +54,15 @@ const refuse = (message: string) => new RefusalError({ error: "validation", mess
 
 /** The film ids (keyed with their engine home) and the real target folders of running imports. */
 const running = { films: new Set<string>(), folders: new Set<string>() };
+
+/** The real path of a registered folder, or the folder as stored when it is gone. */
+function real(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
 
 /** Whether two real folders are one folder, or either holds the other. */
 const nest = (a: string, b: string) => a === b || inside(a, b) || inside(b, a);
@@ -73,12 +90,16 @@ export async function importFilm(
     );
   }
   let holder: string | undefined;
+  let dirs: string[];
   try {
     holder = registeredWithId(slug, home);
+    dirs = registeredDirs(home);
   } catch (e) {
     throw refuse(e instanceof Error ? e.message : String(e));
   }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
+  const host = dirs.map(real).find((dir) => dir === target || inside(dir, target));
+  if (host) throw refuse(`${target} lies inside the registered film folder ${host}`);
 
   running.films.add(film);
   running.folders.add(target);

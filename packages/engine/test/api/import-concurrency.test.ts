@@ -142,4 +142,17 @@ describe("POST /v0/import keeps one writer per film id and per folder", () => {
     assert.deepEqual(h.registered(), [a.body.dir]);
     assert.ok(existsSync(join(h.tmp, "new", "a", "film.json")));
   });
+
+  test("refuses a target inside a registered film's folder", async () => {
+    const api = h.engine();
+    const first = await api("import", { from: h.lab, to: h.target });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const link = join(h.tmp, "film-link");
+    symlinkSync(h.target, link);
+    const inner = await api("import", { from: slowFailingLab(), to: join(link, "inner") });
+    assert.equal(inner.status, 422, JSON.stringify(inner.body));
+    assert.match(String(inner.body.message), /lies inside the registered film folder/);
+    assert.ok(existsSync(join(h.target, "film.json")));
+    assert.equal(existsSync(join(h.target, "inner")), false);
+  });
 });

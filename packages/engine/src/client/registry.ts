@@ -88,6 +88,11 @@ export function registeredWithId(id: string, home: string = engineHome()): strin
   return readEntries(enginePaths(home).registry).find((f) => filmId(f.dir) === id)?.dir;
 }
 
+/** The registered film folders, as stored. */
+export function registeredDirs(home: string = engineHome()): string[] {
+  return readEntries(enginePaths(home).registry).map((f) => resolve(f.dir));
+}
+
 /**
  * Adds one film to the registry, keeping every entry already there. Refuses a folder registered
  * already, and a film whose `film.json` id another registered folder holds. Written whole and
