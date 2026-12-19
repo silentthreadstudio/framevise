@@ -81,7 +81,8 @@ export interface Source {
  * Opens `abs` to be read out of `root` (a real path), or says why it may not be read. Its folder's
  * real path must lie inside `root`; the file itself is opened with O_NOFOLLOW, so a symlink at its
  * name fails to open instead of being followed; and the descriptor must fstat as a regular file
- * (O_NONBLOCK keeps a FIFO from hanging the open). O_NOFOLLOW guards only the last name, so a
+ * with no other hard link, since a hard link cannot be told from the file outside the lab it may
+ * share (O_NONBLOCK keeps a FIFO from hanging the open). O_NOFOLLOW guards only the last name, so a
  * folder swapped for a symlink between the real-path check and the open would be followed:
  * after the open, the path is resolved again and must still reach, inside `root`, the very file
  * the descriptor holds (same device and inode). The caller reads from this descriptor and closes
@@ -99,7 +100,11 @@ export function openSource(root: string, abs: string): Source | { why: string } 
     return { why: `cannot be read (${String(codeOf(e))})` };
   }
   const stat = fstatSync(fd);
-  const why = stat.isFile() ? changed(root, abs, stat) : "is not a file";
+  const why = !stat.isFile()
+    ? "is not a file"
+    : stat.nlink > 1
+      ? "has other hard links, and the import copies no hard-linked file"
+      : changed(root, abs, stat);
   if (why) {
     closeSync(fd);
     return { why };

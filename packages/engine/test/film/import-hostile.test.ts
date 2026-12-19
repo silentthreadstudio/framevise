@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -96,6 +97,33 @@ describe("importHashmap refuses a lab whose folders lead outside it", () => {
       assert.deepEqual(leaks(join(tmp, "films")), []);
     });
   }
+});
+
+describe("importHashmap copies no hard-linked lab file", () => {
+  test("leaves out a stage document hard-linked to a file outside the lab, with a warning", async () => {
+    rmSync(join(lab, "notes.md"));
+    linkSync(join(outside, "secret.js"), join(lab, "notes.md"));
+    const { warnings } = await importHashmap({ from: lab, to: target });
+    assert.deepEqual(leaks(target), []);
+    assert.equal(existsSync(join(target, "research", "notes.md")), false);
+    assert.ok(
+      warnings.some(
+        (w) => w.code === "missing-document" && /notes\.md has other hard links/.test(w.message),
+      ),
+    );
+  });
+
+  test("leaves out a beat file hard-linked to a file outside the lab, with a warning", async () => {
+    linkSync(join(outside, "secret.js"), join(lab, "beats", "b1-open", "assets", "linked.js"));
+    const { warnings } = await importHashmap({ from: lab, to: target });
+    assert.deepEqual(leaks(target), []);
+    assert.equal(existsSync(join(target, "beats", "b1-open", "assets", "linked.js")), false);
+    const skipped = warnings.filter((w) => w.code === "hardlink-skipped");
+    assert.deepEqual(
+      skipped.map((w) => w.message),
+      ["beats/b1-open/assets/linked.js has other hard links; it was not copied"],
+    );
+  });
 });
 
 describe("importHashmap copies from the file it checked", () => {

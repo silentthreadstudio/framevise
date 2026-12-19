@@ -421,7 +421,10 @@ class Importer {
     await this.copyTree(src, to, (name, isDir) => (isDir ? deep && !SKIP.has(name) : keep(name)));
   }
 
-  /** Copies a tree file by file; a symlink is never followed or copied, only reported. */
+  /**
+   * Copies a tree file by file; a symlink is never followed or copied, and neither is a file with
+   * other hard links (one may be a file outside the lab): each is only reported.
+   */
   async copyTree(
     src: string,
     to: string,
@@ -432,11 +435,13 @@ class Importer {
       const abs = join(src, name);
       const path = `${to}/${name}`;
       const stat = lstatSync(abs);
+      const rel = posix(relative(this.lab, abs));
       if (stat.isSymbolicLink()) {
-        const rel = posix(relative(this.lab, abs));
         this.warn("symlink-skipped", `${rel} is a symlink; it was not copied`);
       } else if (stat.isDirectory()) {
         if (keep(name, true, depth)) await this.copyTree(abs, path, keep, depth + 1);
+      } else if (keep(name, false, depth) && stat.nlink > 1) {
+        this.warn("hardlink-skipped", `${rel} has other hard links; it was not copied`);
       } else if (keep(name, false, depth)) {
         await this.copy(abs, path);
         if (/\.(?:m?js|html)$/.test(name)) {
