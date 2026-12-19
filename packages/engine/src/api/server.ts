@@ -1,0 +1,112 @@
+/**
+ * Engine API v0 (S2) on the Unix socket: `GET /v0/info` and one `POST /v0/<route>` per request
+ * type. Every body is parsed with the spec's schema at this boundary, before process or the
+ * journal see it (T4 verify N4). A refusal answers with its `ApiError` body as is.
+ */
+import {
+  type EngineInfo,
+  GateDecideRequest,
+  GateOpenRequest,
+  type GateOpenResponse,
+  GateWaitRequest,
+  NextRequest,
+  StatusRequest,
+  type StatusResponse,
+  SubmitRequest,
+} from "@framevise/spec";
+import type { Journal } from "../journal/index.ts";
+import { parseRecord, RefusalError } from "../process/index.ts";
+import type { Film, Films } from "./films.ts";
+import { pageUrl } from "./page.ts";
+import { refusalStatus } from "./status.ts";
+import type { Handler } from "./transport/index.ts";
+
+export interface ApiOptions {
+  info: EngineInfo;
+  journal: Journal;
+  films: Films;
+  /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
+  page: { origin: string; token: string };
+  log: (message: string) => void;
+}
+
+export function createApi({ info, journal, films, page, log }: ApiOptions): Handler {
+  const routes: Record<string, (body: unknown) => unknown> = {
+    next: (body) => {
+      const { film } = parseRecord(NextRequest, body, "request");
+      return films.byDir(film).process.next();
+    },
+    submit: (body) => {
+      const { film, step } = parseRecord(SubmitRequest, body, "request");
+      return films.byDir(film).process.submit(step);
+    },
+    "gate/open": (body): GateOpenResponse => {
+      const { film, stage } = parseRecord(GateOpenRequest, body, "request");
+      const { gate_id, status } = films.byDir(film).process.openGate(stage);
+      return { gate_id, status, url: pageUrl(page.origin, gate_id, page.token) };
+    },
+    "gate/wait": (body) => {
+      const { gate_id, maxMs } = parseRecord(GateWaitRequest, body, "request");
+      return films.byGate(gate_id).process.wait(gate_id, maxMs);
+    },
+    "gate/decide": (body) => {
+      const { gate_id, verdict, note } = parseRecord(GateDecideRequest, body, "request");
+      return films.byGate(gate_id).process.decide(gate_id, verdict, note);
+    },
+    status: (body): StatusResponse => {
+      const { film } = parseRecord(StatusRequest, body, "request");
+      const f = films.byDir(film);
+      return {
+        film: f.slug,
+        mode: f.process.mode,
+        stage: currentStage(f),
+        gates: journal.gates(f.slug),
+        jobs: journal.jobs(f.slug),
+        notes: journal.notes(f.slug),
+      };
+    },
+  };
+
+  return async (request) => {
+    const path = new URL(request.url).pathname;
+    try {
+      if (request.method === "GET" && path === "/v0/info") return json(200, info);
+      const route = request.method === "POST" ? routes[path.replace(/^\/v0\//, "")] : undefined;
+      if (!path.startsWith("/v0/") || !route) {
+        return json(404, { error: "not_found", message: `no route ${request.method} ${path}` });
+      }
+      let body: unknown;
+      try {
+        body = JSON.parse(await request.text());
+      } catch {
+        return json(400, { error: "bad_request", message: "the body is not JSON" });
+      }
+      return json(200, (await route(body)) ?? null);
+    } catch (e) {
+      if (e instanceof RefusalError) return json(refusalStatus(e.body), e.body);
+      log(`${request.method} ${path} failed: ${e instanceof Error ? (e.stack ?? e.message) : e}`);
+      return json(500, { error: "internal", message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+}
+
+/**
+ * The stage the film is on, or null once every stage is done. `next` answers it, or refuses
+ * naming what the current stage waits on: its gate slug, or its id when it has no gate.
+ */
+function currentStage(film: Film): string | null {
+  try {
+    return film.process.next()?.stage ?? null;
+  } catch (e) {
+    const held = e instanceof RefusalError ? e.body.expected?.gate : undefined;
+    if (held === undefined) throw e;
+    return film.definition.stages.find((s) => (s.gate ?? s.id) === held)?.id ?? null;
+  }
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}

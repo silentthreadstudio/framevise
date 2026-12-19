@@ -1,0 +1,138 @@
+/**
+ * engine/api: the running engine (ADR 001). It takes the journal first, which admits one writer,
+ * so a second engine started on the same home stops there and touches nothing. Then it opens the
+ * gate page on 127.0.0.1 with a fresh session token, answers the API on the Unix socket, and
+ * writes the lock file last, once it answers.
+ */
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { type EngineInfo, PROTOCOL } from "@framevise/spec";
+import { type EnginePaths, enginePaths } from "../client/paths.ts";
+import { type Journal, JournalBusyError, openJournal } from "../journal/index.ts";
+import { openFilms } from "./films.ts";
+import { createPage } from "./page.ts";
+import { createApi } from "./server.ts";
+import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
+
+export { JournalBusyError };
+
+export const ENGINE_VERSION = "0.0.0";
+
+export interface ServeOptions {
+  /** The engine home; defaults to `FRAMEVISE_HOME` or the user's default. */
+  home?: string;
+  /** The transport; defaults to this runtime's. */
+  listen?: Listen;
+  /** Where the engine logs; defaults to stderr. */
+  log?: (message: string) => void;
+}
+
+export interface Engine {
+  readonly info: EngineInfo;
+  /** The gate page's TCP port on 127.0.0.1. */
+  readonly pagePort: number;
+  /** Stops both listeners, closes the journal and removes the socket and the lock file. */
+  stop(): Promise<void>;
+}
+
+const logToStderr = (message: string) => {
+  console.error(`${new Date().toISOString()} framevise engine: ${message}`);
+};
+
+/**
+ * How long a starting engine keeps asking for a busy journal. Two engines opening a new journal at
+ * the same moment can both be refused (each sees the other's lock), so a refusal means another
+ * engine holds it once a live engine's lock file is written, or once it lasts this long. Giving up
+ * as soon as that lock appears also keeps a loser from taking over when the winner stops; a lock
+ * left by a killed engine does not count.
+ */
+const TAKE_JOURNAL_MS = 1_500;
+
+async function takeJournal(paths: EnginePaths): Promise<Journal> {
+  const deadline = Date.now() + TAKE_JOURNAL_MS;
+  for (;;) {
+    try {
+      return openJournal(paths.journal);
+    } catch (e) {
+      if (!(e instanceof JournalBusyError) || liveLock(paths) || Date.now() >= deadline) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10 + Math.random() * 90));
+  }
+}
+
+/** Whether the lock file names a process that is still running. */
+function liveLock(paths: EnginePaths): boolean {
+  try {
+    const { pid } = JSON.parse(readFileSync(paths.lock, "utf8")) as { pid?: unknown };
+    if (typeof pid !== "number" || pid === process.pid) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts the engine on `home`; throws `JournalBusyError` when another engine holds it. */
+export async function serve(options: ServeOptions = {}): Promise<Engine> {
+  const paths = enginePaths(options.home);
+  const listen = options.listen ?? runtimeListen;
+  const log = options.log ?? logToStderr;
+  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  const journal = await takeJournal(paths);
+  const listeners: Listener[] = [];
+  const cleanup = async () => {
+    await Promise.all(listeners.map((l) => l.stop()));
+    journal.close();
+    rmSync(paths.socket, { force: true });
+    rmSync(paths.lock, { force: true });
+  };
+
+  try {
+    const info: EngineInfo = { protocol: PROTOCOL, version: ENGINE_VERSION, pid: process.pid };
+    // The journal is ours, so a socket left here belongs to an engine that died.
+    rmSync(paths.socket, { force: true });
+    const token = randomBytes(32).toString("base64url");
+    rmSync(paths.token, { force: true });
+    writeFileSync(paths.token, token, { mode: 0o600 });
+
+    const films = openFilms({
+      journal,
+      registry: paths.registry,
+      onProjectionError: (e) =>
+        log(
+          `the projection failed; the journal holds the change: ${e instanceof Error ? e.message : e}`,
+        ),
+      log,
+    });
+    const page = await listen(
+      { hostname: "127.0.0.1", port: 0 },
+      createPage({ journal, films, token }),
+    );
+    listeners.push(page);
+    const pagePort = page.port ?? 0;
+    const api = createApi({
+      info,
+      journal,
+      films,
+      page: { origin: `http://127.0.0.1:${pagePort}`, token },
+      log,
+    });
+    listeners.push(await listen({ unix: paths.socket }, api));
+    chmodSync(paths.socket, 0o600);
+
+    const lock = { ...info, binary: process.execPath, page: pagePort };
+    writeFileSync(paths.lock, `${JSON.stringify(lock)}\n`, { mode: 0o600 });
+    let stopped: Promise<void> | undefined;
+    return {
+      info,
+      pagePort,
+      stop: () => {
+        stopped ??= cleanup();
+        return stopped;
+      },
+    };
+  } catch (e) {
+    await cleanup().catch(() => {});
+    throw e;
+  }
+}

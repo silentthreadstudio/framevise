@@ -1,0 +1,142 @@
+/**
+ * The films the engine serves, resolved from the registry (`films.json`, see client/registry.ts).
+ * A request's `film` is an unconfined string by design (T3 verify N6): it must be an absolute path
+ * whose real path is a registered folder, or it is `not_found` before process or the journal see
+ * it. Each film gets exactly one process (and so one gates instance), because gate waits are woken
+ * in memory by that instance's writes.
+ */
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { ProcessDefinition, Slug } from "@framevise/spec";
+import { splitGateId } from "../gates/index.ts";
+import type { Journal } from "../journal/index.ts";
+import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
+
+export interface Film {
+  /** The film's slug, from its `film.json` `id`. */
+  slug: string;
+  /** The film folder's real path. */
+  dir: string;
+  definition: ProcessDefinition;
+  process: Process;
+}
+
+export interface Films {
+  /** The registered film at `path`; anything else is refused as `not_found`. */
+  byDir(path: string): Film;
+  /** The film a gate id names (`<film-slug>.<gate-slug>`), or `not_found`. */
+  byGate(gateId: string): Film;
+}
+
+export interface FilmsOptions {
+  journal: Journal;
+  /** The registry file. */
+  registry: string;
+  onProjectionError: (error: unknown) => void;
+  /** Hears of a registered film that could not load while looking for a gate's film. */
+  log: (message: string) => void;
+}
+
+export function openFilms({ journal, registry, onProjectionError, log }: FilmsOptions): Films {
+  const byDir = new Map<string, Film>();
+  const bySlug = new Map<string, Film>();
+
+  const notFound = (message: string) => new RefusalError({ error: "not_found", message });
+
+  /** Loads a registered folder once: reads its slug and opens its one process. */
+  const load = (dir: string, definition: unknown): Film => {
+    const known = byDir.get(dir);
+    if (known) return known;
+    const slug = readSlug(dir);
+    const other = bySlug.get(slug);
+    if (other) {
+      throw new RefusalError({
+        error: "validation",
+        message: `film id ${slug} is registered twice: ${other.dir} and ${dir}`,
+      });
+    }
+    const process = openProcess({ journal, film: slug, dir, definition, onProjectionError });
+    const film: Film = {
+      slug,
+      dir,
+      definition: parseRecord(ProcessDefinition, definition, "process definition"),
+      process,
+    };
+    byDir.set(dir, film);
+    bySlug.set(slug, film);
+    return film;
+  };
+
+  return {
+    byDir: (path) => {
+      if (!isAbsolute(path)) throw notFound(`film ${JSON.stringify(path)} is not an absolute path`);
+      const real = realpathOf(path);
+      if (!real) throw notFound(`no film folder at ${JSON.stringify(path)}`);
+      const known = byDir.get(real);
+      if (known) return known;
+      const entry = readRegistry(registry).find((e) => realpathOf(e.dir) === real);
+      if (!entry) throw notFound(`film ${JSON.stringify(path)} is not registered`);
+      return load(real, entry.definition);
+    },
+    byGate: (gateId) => {
+      const slug = splitGateId(gateId)?.film;
+      if (!slug) throw notFound(`gate id ${JSON.stringify(gateId)} names no film`);
+      const known = bySlug.get(slug);
+      if (known) return known;
+      for (const entry of readRegistry(registry)) {
+        const real = realpathOf(entry.dir);
+        if (!real || byDir.has(real)) continue;
+        try {
+          load(real, entry.definition);
+        } catch (e) {
+          log(`film ${real} did not load: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      const film = bySlug.get(slug);
+      if (!film) throw notFound(`no registered film has the id ${slug}`);
+      return film;
+    },
+  };
+}
+
+function realpathOf(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The registry's entries; a missing file is an empty registry. */
+function readRegistry(path: string): { dir: string; definition: unknown }[] {
+  if (!existsSync(path)) return [];
+  const bad = (why: string) =>
+    new RefusalError({ error: "validation", message: `the film registry ${path} ${why}` });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw bad("is not JSON");
+  }
+  const films = (raw as { films?: unknown } | null)?.films;
+  if (!Array.isArray(films)) throw bad("has no films list");
+  return films.map((entry: unknown, i) => {
+    const dir = (entry as { dir?: unknown } | null)?.dir;
+    if (typeof dir !== "string" || !isAbsolute(dir)) throw bad(`entry ${i} has no absolute dir`);
+    return { dir, definition: (entry as { definition?: unknown }).definition };
+  });
+}
+
+/** The film's slug: its `film.json` `id`, the one source of truth for it. */
+function readSlug(dir: string): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+  } catch (e) {
+    throw new RefusalError({
+      error: "validation",
+      message: `${join(dir, "film.json")} could not be read: ${e instanceof Error ? e.message : String(e)}`,
+    });
+  }
+  return parseRecord(Slug, (raw as { id?: unknown } | null)?.id, "film.json id");
+}
