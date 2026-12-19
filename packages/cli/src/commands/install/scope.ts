@@ -3,7 +3,7 @@
  * record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
  * (`~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in `~/.fv/`.
  */
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
 import type { Host, InstallRecord, InstallScope } from "@framevise/spec";
@@ -50,13 +50,25 @@ export function layout(
 }
 
 /**
- * A user-scope layout with each installed host's folder as recorded (`root`), so a later
- * `XDG_CONFIG_HOME` change cannot strand its files. Project scope records none.
+ * A user-scope layout with each installed host's folder as recorded (`root`), and pruning that
+ * reaches the outermost folder the install created (`created`). Project scope records neither.
  */
 export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
   if (lay.scope === "project" || record === undefined) return lay;
   const root = (host: Host) => record.hosts[host]?.root ?? lay.root(host);
-  return { ...lay, root, stop: (host) => dirname(root(host)) };
+  const stop = (host: Host) => {
+    const created = record.hosts[host]?.created;
+    return created === undefined ? dirname(root(host)) : dirname(created);
+  };
+  return { ...lay, root, stop };
+}
+
+/** The outermost missing folder on the way to `dir` (`dir` itself at most), or undefined. */
+export function firstMissing(dir: string): string | undefined {
+  if (existsSync(dir)) return undefined;
+  let missing = dir;
+  while (dirname(missing) !== missing && !existsSync(dirname(missing))) missing = dirname(missing);
+  return missing;
 }
 
 const PREFIX: Record<Host, string> = { claude: ".claude/", opencode: ".opencode/" };

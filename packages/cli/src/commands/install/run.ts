@@ -16,7 +16,7 @@ import {
   validateInstall,
 } from "@framevise/spec";
 import { type Cli, checkFloor, hostVersion, linkCli, probeCli, readRelease } from "./host.ts";
-import { guard, type Layout, layout, pin, Refusal, shown, toScope } from "./scope.ts";
+import { firstMissing, guard, type Layout, layout, pin, Refusal, shown, toScope } from "./scope.ts";
 import {
   type Ask,
   apply,
@@ -163,9 +163,19 @@ function prepareAndLink(
   return { cli, prepared: cli.name === probed ? prepared : prepareFor(cli.name) };
 }
 
-/** What a user-scope record keeps about a host's folder: where it is (`root`). */
-function folders(lay: Layout, host: Host): Pick<InstalledHost, "root"> {
-  return lay.scope === "project" ? {} : { root: lay.root(host) };
+/**
+ * What a user-scope record keeps about a host's folder: where it is (`root`), and the outermost
+ * folder the install creates on the way to it (`created`), both decided before the first write.
+ */
+function folders(
+  lay: Layout,
+  host: Host,
+  recorded: InstalledHost | undefined,
+): Pick<InstalledHost, "root" | "created"> {
+  if (lay.scope === "project") return {};
+  const root = lay.root(host);
+  const created = recorded ? recorded.created : firstMissing(root);
+  return { root, ...(created === undefined ? {} : { created }) };
 }
 
 export interface InstallOptions {
@@ -184,7 +194,7 @@ export async function install(ctx: Context, options: InstallOptions) {
   const version = hostVersion(host, ctx.env, ctx.home);
   checkFloor(host, version, release);
   const answers = answersFor(host, saved?.hosts[host], options.answers);
-  const where = folders(lay, host);
+  const where = folders(lay, host, record?.hosts[host]);
   const { cli, prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
@@ -254,11 +264,12 @@ export async function update(ctx: Context, scope: InstallScope) {
   const installed: Partial<Record<Host, InstalledHost>> = {};
   for (const one of prepared) {
     const files = await apply(one, { ask: ctx.ask, uninstalling: false }, out);
-    const root = record.hosts[one.host]?.root;
+    const { root, created } = record.hosts[one.host] ?? {};
     installed[one.host] = {
       version: versions.get(one.host) as string,
       ...files,
       ...(root === undefined ? {} : { root }),
+      ...(created === undefined ? {} : { created }),
     };
   }
   writeJson(join(lay.fv, PROFILE), { ...saved, cli: cli.name });

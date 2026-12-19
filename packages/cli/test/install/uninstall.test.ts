@@ -107,16 +107,22 @@ test("--host uninstalls one host and keeps the other", () =>
     );
   }));
 
-test("--scope user uninstalls from the temp HOME", () =>
+test("--scope user uninstalls from the temp HOME, ~/.config included when install made it", () =>
   withRig(async ({ ctx, home }) => {
     const before = snapshot(home);
     await install(ctx, { host: "claude", scope: "user", answers: answers.claude });
     await install(ctx, { host: "opencode", scope: "user", answers: answers.opencode });
     await uninstall(ctx, "user");
-    const after = snapshot(home);
-    // The config folders' parents stay (~/.config is shared); everything framevise wrote is gone.
-    delete after[".config/"];
-    assert.deepEqual(after, before);
+    assert.deepEqual(snapshot(home), before);
+  }));
+
+test("a ~/.config that was there before install stays, even empty", () =>
+  withRig(async ({ ctx, home }) => {
+    mkdirSync(join(home, ".config"));
+    const before = snapshot(home);
+    await install(ctx, { host: "opencode", scope: "user", answers: answers.opencode });
+    await uninstall(ctx, "user");
+    assert.deepEqual(snapshot(home), before);
   }));
 
 test("uninstall finds the OpenCode folder recorded at install, after XDG_CONFIG_HOME moved", () =>
@@ -134,7 +140,7 @@ test("uninstall finds the OpenCode folder recorded at install, after XDG_CONFIG_
     await update(at(later), "user");
     assert.match(read(join(first, "opencode/skills/fv-directing/SKILL.md")), /Release 2\./);
     await uninstall(at(later), "user");
-    assert.equal(existsSync(join(first, "opencode")), false, "the recorded folder is emptied");
+    assert.equal(existsSync(first), false, "the first folder, which install created, is gone");
     assert.equal(existsSync(later), false, "nothing was written to the new one");
   }));
 
