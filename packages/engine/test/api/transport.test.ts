@@ -36,6 +36,39 @@ function post(port: number, size: number, chunked: boolean, path = "/"): Promise
   });
 }
 
+/** Streams `total` bytes chunked, honouring backpressure, until done or the server closes. */
+function stream(port: number, total: number): Promise<{ status: number; written: number }> {
+  return new Promise((resolve) => {
+    let status = -1;
+    const headers = { "transfer-encoding": "chunked" };
+    const req = request({ host: "127.0.0.1", port, method: "POST", path: "/", headers }, (res) => {
+      status = res.statusCode ?? -1;
+      res.resume();
+    });
+    const chunk = Buffer.alloc(64 * 1024, 97);
+    let offered = 0;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve({ status, written: req.socket?.bytesWritten ?? offered });
+    };
+    const pump = () => {
+      while (!done && offered < total) {
+        offered += chunk.length;
+        if (!req.write(chunk)) {
+          req.once("drain", pump);
+          return;
+        }
+      }
+      req.end();
+    };
+    req.on("error", finish);
+    req.on("close", finish);
+    pump();
+  });
+}
+
 /** Sends `text` byte for byte over TCP and returns all the server answered. */
 function rawHttp(port: number, text: string): Promise<string> {
   return new Promise((resolve) => {
@@ -103,22 +136,6 @@ for (const { name, listen } of LISTENS) {
       }
     });
 
-    test("a handler that answers without reading the body never takes it in", async () => {
-      let seen = 0;
-      const refuse = async () => {
-        seen++;
-        return new Response("no", { status: 403 });
-      };
-      const listener = await listen({ hostname: "127.0.0.1", port: 0, maxBody: 1 << 30 }, refuse);
-      try {
-        const status = await post(listener.port ?? 0, 8 * 1024 * 1024, true);
-        assert.ok(status === 403 || status === -1, `status ${status}`);
-        assert.equal(seen, 1);
-      } finally {
-        await listener.stop();
-      }
-    });
-
     test("a failing handler answers 500 without echoing the request's URL", async () => {
       const fail = async (request: Request): Promise<Response> => {
         throw new Error(`failed on ${request.url}`);
@@ -138,6 +155,25 @@ for (const { name, listen } of LISTENS) {
     });
 
     if (name === "node") {
+      test("a handler that answers without reading the body leaves most of it unsent", async () => {
+        let seen = 0;
+        const refuse = async () => {
+          seen++;
+          return new Response("no", { status: 403 });
+        };
+        const listener = await listen({ hostname: "127.0.0.1", port: 0, maxBody: 1 << 30 }, refuse);
+        try {
+          const total = 256 * 1024 * 1024;
+          const { status, written } = await stream(listener.port ?? 0, total);
+          assert.ok(status === 403 || status === -1, `status ${status}`);
+          assert.equal(seen, 1);
+          // Bun.serve drains an unread body itself; the twin closes instead of reading it.
+          assert.ok(written < total / 4, `the client wrote ${written} of ${total} bytes`);
+        } finally {
+          await listener.stop();
+        }
+      });
+
       test("answers 400 to a repeated or malformed Host, never echoing the target", async () => {
         const listener = await listen({ hostname: "127.0.0.1", port: 0, maxBody: MAX }, echo);
         try {
