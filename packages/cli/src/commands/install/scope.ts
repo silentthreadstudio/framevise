@@ -3,7 +3,7 @@
  * record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
  * (`~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in `~/.fv/`.
  */
-import { lstatSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
 import type { Host, InstallScope } from "@framevise/spec";
@@ -96,5 +96,26 @@ export function guard(root: string, path: string): void {
       return;
     }
     if (link) throw new Refusal(`${at} is a symbolic link: framevise writes only plain files`);
+  }
+}
+
+/** True when `path` is strictly below `dir`, by their spelling. */
+export function below(dir: string, path: string): boolean {
+  const rel = relative(dir, path);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/** `guard` for an absolute `file` that must sit below `stop`. */
+export function guardFile(stop: string, file: string): void {
+  if (!below(stop, file)) throw new Refusal(`${file} is outside ${stop}`);
+  guard(stop, relative(stop, file).split(sep).join("/"));
+}
+
+/** A folder's real path, or its spelling when it does not exist. */
+export function real(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
   }
 }

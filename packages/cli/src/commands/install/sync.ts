@@ -4,7 +4,7 @@
  * elements, and returns what to record. install, update and uninstall all go through here;
  * `drift` is the read-only twin behind `install --check`.
  */
-import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
 import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
@@ -17,7 +17,17 @@ import {
   removeElement,
   saveConfig,
 } from "./config.ts";
-import { guard, type Layout, pendingFile, pruneStop, Refusal, shown } from "./scope.ts";
+import {
+  below,
+  guard,
+  guardFile,
+  type Layout,
+  pendingFile,
+  pruneStop,
+  Refusal,
+  real,
+  shown,
+} from "./scope.ts";
 
 /** Asks the owner a yes/no question; absent when there is no terminal to ask on. */
 export type Ask = (question: string) => Promise<boolean>;
@@ -65,11 +75,18 @@ function writeAt(file: string, text: string): boolean {
   return true;
 }
 
-/** Deletes a file, then each folder it leaves empty, up to (not including) `stop`. */
+/**
+ * Deletes a file, then each folder it leaves empty, up to (not including) `stop`. Nothing between
+ * `stop` and the file may be a link, and each folder is checked inside `stop` by its real path, so
+ * the climb never leaves the install.
+ */
 export function removeAt(file: string, stop: string): void {
+  guardFile(stop, file);
   rmSync(file, { force: true });
-  for (let dir = dirname(file); dir !== stop && dir.startsWith(stop); dir = dirname(dir)) {
+  const realStop = real(stop);
+  for (let dir = dirname(file); below(stop, dir); dir = dirname(dir)) {
     try {
+      if (!below(realStop, realpathSync(dir))) break;
       rmdirSync(dir);
     } catch {
       break;
@@ -140,6 +157,16 @@ export function prepare(
   plan: FileWrite[],
 ): Prepared {
   const actions = actionsFor(lay, host, recorded, plan);
+  // Every file action may write or clear its `.fv/pending` copy: no link may sit on that path.
+  for (const a of actions) {
+    const path =
+      "file" in a
+        ? a.file.path
+        : "recorded" in a && "path" in a.recorded
+          ? a.recorded.path
+          : undefined;
+    if (path !== undefined) guardFile(lay.base, pendingFile(lay, host, path));
+  }
   return { lay, host, recorded, actions, docs: loadConfigs(lay, host, actions) };
 }
 
