@@ -10,6 +10,7 @@ import { diff } from "node:util";
 import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
 import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
 import { pathKey } from "@framevise/spec";
+import { escaped } from "../../control/index.ts";
 import {
   addElement,
   type ConfigDoc,
@@ -66,11 +67,14 @@ function readAt(root: string, path: string): string | undefined {
   }
 }
 
+/** A line as the terminal may show it: every refused character but tab escaped. */
+const printable = (line: string) => line.split("\t").map(escaped).join("\t");
+
 /** The lines that differ between the owner's copy (`-`) and this release's version (`+`). */
 function changedLines(mine: string, release: string): string {
   return diff(mine.split("\n"), release.split("\n"))
     .filter(([op]) => op !== 0)
-    .map(([op, line]) => `${op === 1 ? "-" : "+"} ${line}`)
+    .map(([op, line]) => `${op === 1 ? "-" : "+"} ${printable(line)}`)
     .join("\n");
 }
 

@@ -125,6 +125,25 @@ test("the question shows the lines that differ: the owner's copy -, this release
     ]);
   }));
 
+test("the question escapes control characters in the diff, a tab excepted", () =>
+  withRig(async (rig) => {
+    await installed(rig);
+    appendFileSync(join(rig.project, REFERENCE), "\n\u001b[31mRED\u202e\tcol\r\n");
+    nextRelease(rig);
+    const questions: string[] = [];
+    const ctx = {
+      ...rig.ctx,
+      ask: async (q: string) => {
+        questions.push(q);
+        return false;
+      },
+    };
+    await update(ctx, "project");
+    const question = questions[0] ?? "";
+    assert.ok(question.includes("- \\u001b[31mRED\\u202e\tcol\\u000d"), question);
+    for (const raw of ["\u001b", "\r", "\u202e"]) assert.ok(!question.includes(raw), "escaped");
+  }));
+
 test("keeps a removed asset the owner edited, and says so", () =>
   withRig(async (rig) => {
     await installed(rig);
