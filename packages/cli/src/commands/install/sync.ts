@@ -6,6 +6,7 @@
  */
 import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { diff } from "node:util";
 import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
 import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
 import { pathKey } from "@framevise/spec";
@@ -63,6 +64,14 @@ function readAt(root: string, path: string): string | undefined {
     if ((e as { code?: unknown }).code === "ENOENT") return undefined;
     throw new Refusal(`${join(root, path)} cannot be read: ${(e as Error).message}`);
   }
+}
+
+/** The lines that differ between the owner's copy (`-`) and this release's version (`+`). */
+function changedLines(mine: string, release: string): string {
+  return diff(mine.split("\n"), release.split("\n"))
+    .filter(([op]) => op !== 0)
+    .map(([op, line]) => `${op === 1 ? "-" : "+"} ${line}`)
+    .join("\n");
 }
 
 /** Writes `text` unless the file already holds it; true when written. */
@@ -215,9 +224,11 @@ export async function apply(
       case "pending": {
         const waiting = pendingFile(lay, host, a.file.path);
         writeAt(waiting, a.file.content);
+        const mine = readAt(root, a.file.path) ?? "";
         const question =
           `${a.file.path} was edited by hand; this release's version is in ` +
-          `${shown(lay, waiting)}. Replace your copy with it? [y/N] `;
+          `${shown(lay, waiting)}:\n${changedLines(mine, a.file.content)}\n` +
+          "Replace your copy with it? [y/N] ";
         if (options.ask && (await options.ask(question))) {
           writeAt(join(root, a.file.path), a.file.content);
           files.push(recordOf(a.file));

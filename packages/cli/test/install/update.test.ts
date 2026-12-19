@@ -103,6 +103,28 @@ test("asks about an edited file, and replaces it when the owner says yes", () =>
     assert.equal((await update(ctx, "project")).changes.length, 0);
   }));
 
+test("the question shows the lines that differ: the owner's copy -, this release's +", () =>
+  withRig(async (rig) => {
+    await installed(rig);
+    appendFileSync(join(rig.project, REFERENCE), "\nMy note.\n");
+    nextRelease(rig);
+    const questions: string[] = [];
+    const ctx = {
+      ...rig.ctx,
+      ask: async (q: string) => {
+        questions.push(q);
+        return false;
+      },
+    };
+    await update(ctx, "project");
+    const lines = (questions[0] ?? "").split("\n");
+    assert.deepEqual(lines.slice(1), [
+      "- My note.",
+      "+ New line.",
+      "Replace your copy with it? [y/N] ",
+    ]);
+  }));
+
 test("keeps a removed asset the owner edited, and says so", () =>
   withRig(async (rig) => {
     await installed(rig);
