@@ -2,13 +2,32 @@
  * The hash map lab's own records, read as they are (plan § 3.4): the approved edit list
  * (`film/edl.md`: beat table, voice slices, triggers, the mix), each beat's cues (`beat.json`, or
  * `shot.json` where the later beats have no beat.json) and its effects (`sfx.json`, in the three
- * builders' shapes). Read-only: nothing here writes, and every path is inside the lab.
+ * builders' shapes). Read-only: nothing here writes, and every file read is a regular file whose
+ * real path is inside the lab (`readLab`); a symlink is refused, never followed.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import type { CueTime, SfxEvent } from "@framevise/spec";
 import type { SynthRecipe } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
+import { refusedSource } from "./confine.ts";
+
+/** Whether the lab has an entry at `rel`, a symlink included (which `readLab` then refuses). */
+export function labHas(lab: string, rel: string): boolean {
+  try {
+    lstatSync(join(lab, rel));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The text of the lab file at `rel`; refuses a symlink or a file resolving outside the lab. */
+export function readLab(lab: string, rel: string): string {
+  const why = refusedSource(lab, join(lab, rel));
+  if (why) throw new RefusalError({ error: "validation", message: `the lab's ${rel} ${why}` });
+  return readFileSync(join(lab, rel), "utf8");
+}
 
 export interface LabBeat {
   id: string;
@@ -116,14 +135,16 @@ export function readEditList(text: string): EditList {
 function cueFile(lab: string, beat: string): Record<string, unknown> | undefined {
   const dir = join(lab, "beats", beat);
   const path = [join(dir, "beat.json"), join(dir, "shot.json")].find((p) => existsSync(p));
-  return path ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>) : undefined;
+  return path
+    ? (JSON.parse(readLab(lab, relative(lab, path))) as Record<string, unknown>)
+    : undefined;
 }
 
 /** A beat's `shot.json` (its share of the world: rack, coats, per-format positions), if any. */
 export function shotOf(lab: string, beat: string): Record<string, unknown> | undefined {
   const path = join(lab, "beats", beat, "shot.json");
   return existsSync(path)
-    ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
+    ? (JSON.parse(readLab(lab, relative(lab, path))) as Record<string, unknown>)
     : undefined;
 }
 
@@ -194,7 +215,7 @@ function isScore(e: Record<string, unknown>): boolean {
 export function beatEffects(lab: string, beat: string): LabEffect[] {
   const path = join(lab, "beats", beat, "sfx.json");
   if (!existsSync(path)) return [];
-  const events = ((JSON.parse(readFileSync(path, "utf8")) as { events?: unknown }).events ??
+  const events = ((JSON.parse(readLab(lab, relative(lab, path))) as { events?: unknown }).events ??
     []) as Record<string, unknown>[];
   const out: LabEffect[] = [];
   for (const [i, e] of events.entries()) {

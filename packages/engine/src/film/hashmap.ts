@@ -24,11 +24,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   type Asset,
   type Beat,
@@ -47,12 +48,14 @@ import { parseWords, placeVoice, type Word } from "../cues/index.ts";
 import { appendAssets, assetIdOf, kindOf, labAsset, labFiles } from "../manifest/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
+import { inside, realTarget, refusedSource } from "./confine.ts";
 import {
   beatCues,
   beatEffects,
   type EditList,
   type LabSound,
   readEditList,
+  readLab,
   round,
   shotOf,
 } from "./lab.ts";
@@ -186,14 +189,31 @@ const FORMATS: Record<FormatId, Format> = {
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const posix = (path: string) => path.split(sep).join("/");
-const within = (root: string, path: string) => {
-  const r = relative(root, path);
-  return r !== "" && !r.startsWith(`..${sep}`) && r !== ".." && !isAbsolute(r);
-};
 
-/** Checks the two folders and returns the film's slug: the lab folder's name. */
-function checkFolders(lab: string, dir: string): string {
-  if (!isAbsolute(lab) || !isAbsolute(dir)) refuseWith("both folders must be absolute paths");
+/** The lab and target as real paths, and the film's slug (the lab folder's name). */
+interface Folders {
+  lab: string;
+  target: string;
+  slug: string;
+}
+
+/**
+ * Checks the two folders as given (absolute, no NUL), then confines them on real paths: the lab
+ * and the target (or its nearest existing ancestor) may not hold one another, so no symlinked
+ * target or parent can lead a write into the lab.
+ */
+function checkFolders(from: string, to: string): Folders {
+  for (const p of [from, to]) {
+    if (p.includes("\0")) refuseWith(`${JSON.stringify(p)} holds a NUL byte`);
+    if (!isAbsolute(p)) refuseWith(`${JSON.stringify(p)} is not an absolute path`);
+  }
+  let lab: string;
+  try {
+    lab = realpathSync(from);
+  } catch {
+    throw new RefusalError({ error: "not_found", message: `no lab folder at ${from}` });
+  }
+  const dir = realTarget(to);
   for (const file of REQUIRED) {
     if (!existsSync(join(lab, file))) {
       throw new RefusalError({
@@ -202,7 +222,7 @@ function checkFolders(lab: string, dir: string): string {
       });
     }
   }
-  if (lab === dir || within(lab, dir) || within(dir, lab)) {
+  if (lab === dir || inside(lab, dir) || inside(dir, lab)) {
     refuseWith("the new film folder must be outside the lab, and the lab outside it");
   }
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
@@ -210,7 +230,7 @@ function checkFolders(lab: string, dir: string): string {
   }
   const slug = basename(lab).toLowerCase();
   if (!Slug.safeParse(slug).success) refuseWith(`the lab folder's name ${slug} is not a slug`);
-  return slug;
+  return { lab, target: dir, slug };
 }
 
 function refuseWith(message: string): never {
@@ -219,14 +239,12 @@ function refuseWith(message: string): never {
 
 /** The slug a lab folder imports as, after the same checks the import makes. */
 export function hashmapSlug(from: string, to: string): string {
-  return checkFolders(resolve(from), resolve(to));
+  return checkFolders(from, to).slug;
 }
 
 /** Imports the lab at `from` into a new film folder at `to`; see the module comment. */
 export function importHashmap({ from, to }: { from: string; to: string }): HashmapImport {
-  const lab = resolve(from);
-  const target = resolve(to);
-  const slug = checkFolders(lab, target);
+  const { lab, target, slug } = checkFolders(from, to);
   const existed = existsSync(target);
   mkdirSync(target, { recursive: true });
   try {
@@ -256,7 +274,7 @@ class Importer {
   }
 
   run(): HashmapImport {
-    const edl = readEditList(readFileSync(join(this.lab, "film", "edl.md"), "utf8"));
+    const edl = readEditList(readLab(this.lab, "film/edl.md"));
     for (const [from, to] of DOCS) this.copyIfThere(from, to);
     this.copyFolder("checks", "research/checks", (name) => !name.endsWith(".pyc"));
     this.copyFolder("styleframes", "research/styleframes", (name) => name.endsWith(".png"), false);
@@ -283,18 +301,24 @@ class Importer {
     };
   }
 
-  /** Copies a lab file to a film path; returns its sha256. */
-  copy(abs: string, path: string): string {
+  /**
+   * Copies a file out of the lab (or the lab repo, `root`) to a film path; returns its sha256.
+   * Refuses a symlink or a file whose real path leaves `root`.
+   */
+  copy(abs: string, path: string, root = this.lab): string {
+    const why = refusedSource(root, abs);
+    if (why) throw refuse(`${posix(relative(root, abs))} ${why}`);
     const to = join(this.dir, path);
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(abs, to);
     return sha256(readFileSync(to));
   }
 
+  /** Copies a stage document when the lab has it as a plain file; otherwise warns and skips it. */
   copyIfThere(from: string, to: string): void {
-    const abs = join(this.lab, from);
-    if (existsSync(abs)) this.copy(abs, to);
-    else this.warn("missing-document", `the lab has no ${from}; ${to} was not written`);
+    const why = refusedSource(this.lab, join(this.lab, from));
+    if (why === undefined) this.copy(join(this.lab, from), to);
+    else this.warn("missing-document", `the lab's ${from} ${why}; ${to} was not written`);
   }
 
   /** Copies a lab folder's files (recursively unless `deep` is false) that `keep` accepts. */
@@ -347,7 +371,7 @@ class Importer {
 
   /** The take and its words, copied into `timeline/`; returns the words. */
   voice(): Word[] {
-    const raw = JSON.parse(readFileSync(join(this.lab, "narration", "E-words.json"), "utf8"));
+    const raw = JSON.parse(readLab(this.lab, "narration/E-words.json"));
     const words = parseWords(raw);
     this.copy(join(this.lab, "narration", "E-words.json"), "timeline/words.json");
     const take = "timeline/take.mp3";
@@ -375,7 +399,7 @@ class Importer {
   /** A JSON file in the lab, or undefined when it is absent or unreadable. */
   labLog(path: string): Record<string, unknown> | undefined {
     try {
-      return JSON.parse(readFileSync(join(this.lab, path), "utf8"));
+      return JSON.parse(readLab(this.lab, path));
     } catch {
       return undefined;
     }
@@ -384,7 +408,7 @@ class Importer {
   /** The aligner that timed the take's words, from the lab's voice log. */
   aligner(): string {
     try {
-      const lines = readFileSync(join(this.lab, "narration", "E-variants", "log.jsonl"), "utf8")
+      const lines = readLab(this.lab, "narration/E-variants/log.jsonl")
         .split("\n")
         .filter((l) => l.trim() !== "")
         .map((l) => JSON.parse(l) as { step?: unknown; aligner?: unknown });
@@ -400,7 +424,7 @@ class Importer {
 
   /** The ten lab manifest lines, their files copied in (music under `sound/`). */
   labManifest(): void {
-    const lines = readFileSync(join(this.lab, "manifest.jsonl"), "utf8").split("\n");
+    const lines = readLab(this.lab, "manifest.jsonl").split("\n");
     for (const [i, text] of lines.entries()) {
       if (text.trim() === "") continue;
       let raw: unknown;
@@ -410,14 +434,12 @@ class Importer {
         throw refuse(`the lab's manifest.jsonl line ${i + 1} is not JSON`);
       }
       const files = labFiles(raw).map((abs) => {
-        if (!within(this.lab, abs) || !existsSync(abs)) {
-          throw refuse(
-            `the lab's manifest.jsonl line ${i + 1} names ${abs}, not a file in the lab`,
-          );
-        }
-        const rel = posix(relative(this.lab, abs));
+        const why = isAbsolute(abs) ? refusedSource(this.lab, abs) : "is not an absolute path";
+        if (why) throw refuse(`the lab's manifest.jsonl line ${i + 1} names ${abs}, which ${why}`);
+        const real = realpathSync(abs);
+        const rel = posix(relative(this.lab, real));
         const path = rel.startsWith("music/") ? `sound/${rel}` : rel;
-        return { path, sha256: this.copy(abs, path) };
+        return { path, sha256: this.copy(real, path) };
       });
       if (files.length === 0) throw refuse(`the lab's manifest.jsonl line ${i + 1} names no file`);
       const asset = labAsset({ raw, line: i + 1, id: assetIdOf(files[0]?.path ?? ""), files });
@@ -447,20 +469,18 @@ class Importer {
   fileAsset(abs: string): Asset | undefined {
     const root = dirname(dirname(this.lab));
     const from = posix(relative(root, abs));
-    if (!within(root, abs) || !existsSync(abs)) {
-      this.warn(
-        "missing-sound",
-        `an effect's sound ${abs} is not in the lab; the effect was left out`,
-      );
+    const why = refusedSource(root, abs);
+    if (why) {
+      this.warn("missing-sound", `an effect's sound ${from} ${why}; the effect was left out`);
       return undefined;
     }
     const rel = posix(relative(this.lab, abs));
     let path: string;
-    if (within(this.lab, abs) && rel.startsWith("beats/") && existsSync(join(this.dir, rel))) {
+    if (inside(this.lab, abs) && rel.startsWith("beats/") && existsSync(join(this.dir, rel))) {
       path = rel;
     } else {
       path = this.freePath("sound/sfx", basename(abs));
-      this.copy(abs, path);
+      this.copy(abs, path, root);
     }
     return {
       id: this.freeId(assetIdOf(path)),
