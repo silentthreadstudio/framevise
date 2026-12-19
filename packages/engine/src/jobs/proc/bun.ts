@@ -1,5 +1,5 @@
 /** The process port on `Bun.spawn`: what the Bun-compiled engine runs. */
-import { type Exit, killGroup, lineReader, type Spawn, tail } from "./port.ts";
+import { drain, type Exit, killGroup, lineReader, reapGroup, type Spawn, tail } from "./port.ts";
 
 export const spawn: Spawn = (argv, options = {}) => {
   let sub: ReturnType<typeof Bun.spawn<"ignore", "pipe", "pipe">>;
@@ -19,19 +19,29 @@ export const spawn: Spawn = (argv, options = {}) => {
   }
 
   const lines = lineReader(options.onLine);
-  const stdout = (async () => {
-    const decoder = new TextDecoder();
-    for await (const chunk of sub.stdout) lines.push(decoder.decode(chunk, { stream: true }));
-    lines.end();
-  })();
-  const stderr = new Response(sub.stderr).text();
+  let err = "";
+  const stdout = read(sub.stdout, (text) => lines.push(text));
+  const stderr = read(sub.stderr, (text) => {
+    err = tail(err + text);
+  });
 
-  const exited = Promise.all([sub.exited, stdout, stderr]).then(
-    ([, , err]): Exit => ({
+  const exited = sub.exited.then(async (): Promise<Exit> => {
+    reapGroup(sub.pid);
+    await drain(Promise.all([stdout, stderr]));
+    lines.end();
+    return {
       code: sub.exitCode,
       signal: sub.signalCode === null ? null : String(sub.signalCode),
-      stderr: tail(err),
-    }),
-  );
+      stderr: err,
+    };
+  });
   return { pid: sub.pid, exited, kill: (signal) => killGroup(sub.pid, signal) };
 };
+
+/** Reads a pipe as text until it closes; a pipe that errors simply ends. */
+async function read(stream: ReadableStream<Uint8Array>, onText: (text: string) => void) {
+  const decoder = new TextDecoder();
+  try {
+    for await (const chunk of stream) onText(decoder.decode(chunk, { stream: true }));
+  } catch {}
+}

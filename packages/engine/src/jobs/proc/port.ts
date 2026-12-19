@@ -22,13 +22,38 @@ export interface Exit {
 
 export interface Proc {
   readonly pid: number;
-  /** Settles once the process has exited and its pipes have closed; never rejects. */
+  /**
+   * Settles once the process itself has exited; never rejects. Its group is killed at that moment,
+   * so nothing it left behind (holding its pipes or not) outlives it, and the pipes are drained
+   * for at most `DRAIN_MS` more.
+   */
   readonly exited: Promise<Exit>;
   /** Signals the whole process group; does nothing once the group is gone. */
   kill(signal: NodeJS.Signals): void;
 }
 
 export type Spawn = (argv: readonly string[], options?: SpawnOptions) => Proc;
+
+/** How long an exited process's pipes may take to close once its group is killed. */
+export const DRAIN_MS = 500;
+
+/** Waits for `pipes` to close, for at most `DRAIN_MS`. */
+export function drain(pipes: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, DRAIN_MS);
+  });
+  return Promise.race([pipes.then(() => {}), cap]).finally(() => clearTimeout(timer));
+}
+
+/** Kills what is left of an exited leader's group; a member it may not signal is left alone. */
+export function reapGroup(pid: number): void {
+  try {
+    killGroup(pid, "SIGKILL");
+  } catch {
+    // EPERM: a member that changed identity is out of reach and no longer the job's.
+  }
+}
 
 /** How much of stderr an `Exit` keeps. */
 export const STDERR_TAIL = 4096;

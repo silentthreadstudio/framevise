@@ -1,11 +1,12 @@
 /** The process port on `node:child_process`: the Node twin (AC11), which Bun can load as well. */
 import { spawn as nodeSpawn } from "node:child_process";
-import { type Exit, killGroup, lineReader, type Spawn, tail } from "./port.ts";
+import { drain, type Exit, killGroup, lineReader, reapGroup, type Spawn, tail } from "./port.ts";
 
 /** The events read here; with two @types/node versions installed, ChildProcess loses them. */
 interface ChildEvents {
   once(event: "error", listener: (error: Error) => void): void;
-  once(event: "close", listener: (code: number | null, signal: string | null) => void): void;
+  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
+  once(event: "close", listener: () => void): void;
 }
 
 export const spawn: Spawn = (argv, options = {}) => {
@@ -40,9 +41,17 @@ export const spawn: Spawn = (argv, options = {}) => {
     events.once("error", (error) => {
       if (pid === 0) resolve({ code: null, signal: null, stderr: err, error: error.message });
     });
-    events.once("close", (code, signal) => {
-      lines.end();
-      resolve({ code, signal, stderr: err });
+    let closed = () => {};
+    const pipes = new Promise<void>((done) => {
+      closed = done;
+    });
+    events.once("close", () => closed());
+    events.once("exit", (code, signal) => {
+      reapGroup(pid);
+      void drain(pipes).then(() => {
+        lines.end();
+        resolve({ code, signal, stderr: err });
+      });
     });
   });
   return { pid, exited, kill: (signal) => killGroup(pid, signal) };

@@ -49,6 +49,29 @@ for (const { name, spawn } of SPAWNS) {
       assert.ok(exit.error, "no error was reported");
     });
 
+    test("settles when the process exits, killing a leftover child that still holds its pipes", async () => {
+      const lines: string[] = [];
+      const t0 = performance.now();
+      const proc = spawn(["sh", "-c", "sleep 4 & echo $!; echo leader-done"], {
+        onLine: (line) => lines.push(line),
+      });
+      const exit = await proc.exited;
+      assert.ok(performance.now() - t0 < 2_000, "exited waited for the leftover child");
+      assert.equal(exit.code, 0);
+      assert.equal(lines[1], "leader-done");
+      assert.ok(await gone(Number(lines[0])), "the leftover child outlived its leader");
+    });
+
+    test("keeps only the last 4 KB of stderr", async () => {
+      const exit = await spawn([
+        process.execPath,
+        "-e",
+        "process.stderr.write('x'.repeat(10000) + 'END')",
+      ]).exited;
+      assert.equal(exit.stderr.length, 4096);
+      assert.ok(exit.stderr.endsWith("xEND"));
+    });
+
     test("kill reaches everything in the process group", async () => {
       const lines: string[] = [];
       let ready: () => void = () => {};

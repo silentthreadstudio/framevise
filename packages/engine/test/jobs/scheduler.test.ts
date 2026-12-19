@@ -320,6 +320,17 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("a job ends when its process exits, even with a leftover child holding its stdout", async () => {
+      const s = setup(spawn, { runners: [rawHeavy] });
+      try {
+        const job = s.scheduler.submit(raw(["sh", "-c", "sleep 4 & echo leader-done"]));
+        const end = await within(job.done, 2_500);
+        assert.notEqual(end, "timeout", "the job (and its slot) waited for the leftover child");
+      } finally {
+        await s.teardown();
+      }
+    });
+
     test("a reap that may not signal the group still gives the GPU slot back", async () => {
       const refusing: Spawn = (argv, options) => {
         const proc = spawn(argv, options);
