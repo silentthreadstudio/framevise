@@ -111,12 +111,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   };
 
   /**
-   * Why the film's cap refuses this job, or `undefined` when it fits. What is left is the cap,
+   * Why the film's cap refuses this job, or `undefined` when it fits. A job that spends credits
+   * must declare an estimate (ADR 008), cap or no cap. What is left is the cap,
    * minus the credits done jobs reported (from the journal), minus the estimates of the jobs still
    * queued or running.
    */
   const overBudget = (job: LiveJob): string | undefined => {
     const { film, provider } = job;
+    if (provider !== undefined && job.resources.credits === undefined) {
+      return `budget: ${job.kind} spends ${provider} credits but declared no estimate`;
+    }
     const cap = provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
     if (cap === undefined) return undefined;
     const sameAccount = (kind: string) => runners.get(kind)?.provider === provider;

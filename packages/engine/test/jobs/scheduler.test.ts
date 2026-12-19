@@ -521,6 +521,22 @@ describe("scheduler credit caps", () => {
     }
   });
 
+  test("refuses a credit-spending job that declares no estimate, even with credits left", async () => {
+    const vague: Runner = { ...cloud, resources: () => ({ memGb: 0, gpu: "none" }) };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [vague], creditCaps: caps });
+    try {
+      const { job } = await s.scheduler.submit(spend("a", 0, 40)).done;
+      assert.equal(job.status, "refused");
+      assert.equal(
+        job.reason,
+        "budget: fake.cloud spends comfy-cloud credits but declared no estimate",
+      );
+      assert.deepEqual(s.rec.runs, []);
+    } finally {
+      await s.teardown();
+    }
+  });
+
   test("a film with no cap for the provider, and local jobs, are never refused for credits", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, {
       runners: [cloud, FAKES.heavy],
