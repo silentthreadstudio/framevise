@@ -10,6 +10,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { DESKTOP, makeBundle, unregister } from "./bundle.ts";
 import { scorePattern } from "./pattern.ts";
 import { decodePng } from "./png.ts";
@@ -187,12 +188,14 @@ async function auto(out: string): Promise<Row[]> {
   return rows;
 }
 
-const CHECKLIST = `
+const checklist = (app: string) => `
 Checks for a person (the app is open in check mode):
-1. Notification: "Gate 7 is waiting" appears (allow Framevise Check if macOS asks). Click it: the window shows "Gate: 7".
+1. Notification: a new bundle's first launch shows macOS's permission prompt instead of the notification. Press Allow,
+   quit the app (⌘Q) and reopen it: open -a "${app}"
+   Then "Gate 7 is waiting" appears. Click it: the window shows "Gate: 7".
 2. Tray badge: the menu bar shows the title "3" (enabled here; off by default, D13).
 3. Finder drop: drag a file from Finder onto the window. "Dropped" shows its full path; compare with Finder's ⌥⌘C.
-4. Quit the app (⌘Q); this script then prints what main recorded.
+4. Press Enter here when done: the script closes the app and prints what main recorded.
 5. Report each check as pass or fail, with what you saw.
 `;
 
@@ -202,12 +205,12 @@ async function manual(out: string) {
   mkdirSync(events, { recursive: true });
   const { app } = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, FRAMEVISE_CHECK_MANUAL: "1" });
   await stopAll();
-  console.log(CHECKLIST);
   try {
     open("-a", app);
-    // `open -W` would return as soon as the first process relaunches itself for sRGB: wait on the relaunched one.
-    const shell = await waitForEvent(events, (e) => e.event === "start" && e.srgb === true, 20_000);
-    await until(() => !alive(shell.pid), 60 * 60_000);
+    // The owner may quit and reopen the app (the notification prompt needs it), so wait on Enter, not on the app.
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    await terminal.question(checklist(app));
+    terminal.close();
   } finally {
     await stopAll();
     unregister(app);
