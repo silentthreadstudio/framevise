@@ -324,6 +324,17 @@ describe("process in lab mode", () => {
         film.decide(LOOK, "approve");
         assert.equal(film.next(), null);
       }));
+
+    test("lab holds on a reopened gate that was sent back before, until it is approved", () =>
+      withFilm((rig) => {
+        const lab = reopenedByResearch(rig)("lab");
+        assertRefused(rig, () => lab.next(), {
+          expected: { gate: "concept", status: "pending" },
+          hint: `run framevise gate wait ${CONCEPT}`,
+        });
+        lab.decide(CONCEPT, "approve");
+        assert.equal(lab.next(), null);
+      }));
   });
 
   test("a redo of the last stage holds the run until its gate is approved", () =>
