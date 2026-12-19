@@ -1,0 +1,176 @@
+/**
+ * The cue table (plan § 3.3, `cues.json`, derived): every time a beat references (triggers, cues,
+ * sfx) resolved to film seconds and snapped to a frame number per format. Picture, sound and the
+ * sync check read this one table, so they cannot drift. Pure: the caller reads the film folder and
+ * the driver's files, validates them (`validateFilm`), and writes the table.
+ */
+import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
+import { placeVoice, type Word } from "./voice.ts";
+
+export type CueRule = "unknown-mark" | "unplaced-word" | "list-cue" | "mark-cycle";
+
+export interface CueIssue {
+  rule: CueRule;
+  /** The file holding the reference, relative to the film folder: `beats/<id>/beat.json`. */
+  file: string;
+  /** Where in that file, as a JSON Pointer. */
+  path: string;
+  message: string;
+}
+
+/** A film time and the frame it lands on in each format the film declares. */
+export interface Resolved {
+  /** Film seconds, before snapping. */
+  t: number;
+  frames: Partial<Record<FormatId, number>>;
+}
+
+export interface Cue extends Resolved {
+  beat: string;
+  kind: "trigger" | "cue" | "sfx";
+  /** The trigger or cue name, or the effect's id. */
+  name: string;
+  /** The position in a cue that lists several times. */
+  index?: number;
+}
+
+export interface CueTable {
+  fps: number;
+  /** Every mark the driver places on the film, such as `voice:w12.start`. */
+  marks: Record<string, Resolved>;
+  /** Every time the beats reference, in film order, then triggers, cues and sfx per beat. */
+  cues: Cue[];
+}
+
+export interface CueInput {
+  film: BeatFilm;
+  /** Each `beats/<id>/beat.json`, parsed, keyed by beat id. */
+  beats: Record<string, Beat>;
+  /** The voice driver's words (`timeline/words.json`, read with `parseWords`). */
+  words?: readonly Word[];
+}
+
+/**
+ * The frame a film time lands on: the nearest, ties going up. The product is rounded to six
+ * places first so float noise (5.1 s × 30 = 152.99999999999997) cannot tip a tie.
+ */
+export function toFrame(t: number, fps: number): number {
+  return Math.round(Number((t * fps).toFixed(6)));
+}
+
+const beatFile = (id: string) => `beats/${id}/beat.json`;
+const pointer = (path: readonly PropertyKey[]) =>
+  path.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+const BEAT_CUE = /^beat:([^.]+)\.cue:(.+)$/;
+const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
+
+/** Resolves every reference; a reference that cannot resolve is an issue and stays out of the table. */
+export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[] } {
+  const { film, beats } = input;
+  const formats = Object.keys(film.formats) as FormatId[];
+  const resolved = (t: number): Resolved => ({
+    t,
+    frames: Object.fromEntries(formats.map((f) => [f, toFrame(t, film.fps)])),
+  });
+  const voice = placeVoice(film, input.words ?? []);
+  const starts = new Map<string, number>();
+  let start = 0;
+  for (const ref of film.beats) {
+    starts.set(ref.id, start);
+    start += ref.dur;
+  }
+
+  const issues: CueIssue[] = [];
+  const issue = (rule: CueRule, file: string, path: string, message: string) => {
+    issues.push({ rule, file, path, message });
+    return null;
+  };
+  // Own keys only: a beat or cue named `constructor` must not find Object.prototype.
+  const beatOf = (id: string) => (Object.hasOwn(beats, id) ? beats[id] : undefined);
+  /** Film seconds of each `beat:<id>.cue:<name>` mark once resolved; null when it failed. */
+  const named = new Map<string, number | null>();
+
+  function timeOf(
+    beatId: string,
+    time: CueTime,
+    file: string,
+    path: string,
+    chain: readonly string[],
+  ): number | null {
+    if ("t" in time) return (starts.get(beatId) ?? 0) + time.t;
+    const { mark } = time;
+    const offset = time.offset ?? 0;
+
+    const placed = voice.marks.get(mark);
+    if (placed !== undefined) return placed + offset;
+
+    const ref = BEAT_CUE.exec(mark);
+    if (ref?.[1] !== undefined && ref[2] !== undefined) {
+      const [, id, name] = ref;
+      const cues = beatOf(id)?.cues;
+      const target = cues && Object.hasOwn(cues, name) ? cues[name] : undefined;
+      if (target === undefined || !starts.has(id)) {
+        return issue("unknown-mark", file, path, `"${mark}" names a cue no beat declares`);
+      }
+      if (Array.isArray(target)) {
+        return issue("list-cue", file, path, `"${mark}" names a cue that lists several times`);
+      }
+      if (chain.includes(mark)) {
+        return issue("mark-cycle", file, path, `"${mark}" leads back to itself`);
+      }
+      if (!named.has(mark)) {
+        named.set(
+          mark,
+          timeOf(id, target, beatFile(id), pointer(["cues", name]), [...chain, mark]),
+        );
+      }
+      const base = named.get(mark) ?? null;
+      return base === null ? null : base + offset;
+    }
+
+    const word = VOICE_WORD.exec(mark)?.[1];
+    const why = word === undefined ? undefined : voice.unplaced.get(word);
+    if (why !== undefined) return issue("unplaced-word", file, path, `"${mark}": ${why}`);
+    return issue("unknown-mark", file, path, `"${mark}" names a mark the driver does not emit`);
+  }
+
+  const cues: Cue[] = [];
+  for (const ref of film.beats) {
+    const beat = beatOf(ref.id);
+    if (!beat) continue;
+    const file = beatFile(ref.id);
+    const add = (kind: Cue["kind"], name: string, t: number | null, index?: number) => {
+      if (t !== null)
+        cues.push({
+          beat: ref.id,
+          kind,
+          name,
+          ...(index === undefined ? {} : { index }),
+          ...resolved(t),
+        });
+    };
+    for (const [name, time] of Object.entries(beat.triggers)) {
+      add("trigger", name, timeOf(ref.id, time, file, pointer(["triggers", name]), []));
+    }
+    for (const [name, time] of Object.entries(beat.cues)) {
+      if (Array.isArray(time)) {
+        time.forEach((x, i) => {
+          add("cue", name, timeOf(ref.id, x, file, pointer(["cues", name, i]), []), i);
+        });
+      } else {
+        // Through the mark, so a cue other beats reference resolves (and reports) once.
+        add(
+          "cue",
+          name,
+          timeOf(ref.id, { mark: `beat:${ref.id}.cue:${name}` }, file, pointer(["cues", name]), []),
+        );
+      }
+    }
+    beat.sfx.forEach((s, i) => {
+      add("sfx", s.id, timeOf(ref.id, s.at, file, pointer(["sfx", i, "at"]), []));
+    });
+  }
+
+  const marks = Object.fromEntries([...voice.marks].map(([m, t]) => [m, resolved(t)]));
+  return { table: { fps: film.fps, marks, cues }, issues };
+}
