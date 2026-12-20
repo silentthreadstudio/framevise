@@ -18,43 +18,54 @@ export function providerOfTool(tool: string): ProviderId {
   return slug === "" ? "unknown" : slug;
 }
 
-/** What a generated file's kind says its job did; audio is a voice when its tool speaks. */
-export function capabilityOf(kind: Asset["kind"], tool: string): AssetCapability {
+/** Words that mark a sound as an effect, and as a voice, in a row's id or tool. */
+const SFX_WORDS = new Set(["sfx", "tick", "knock", "slide", "swish", "whoosh"]);
+const VOICE_WORDS = new Set(["tts", "voice", "speech", "narration"]);
+
+/** What a file is, from its kind and the words of its id and tool (`sound-sfx-slide`, `tts`). */
+export function capabilityOf(kind: Asset["kind"], words: string): AssetCapability {
   switch (kind) {
     case "image":
     case "video":
     case "model3d":
     case "capture":
       return kind;
-    case "audio":
-      return /tts|voice|speech/i.test(tool) ? "voice" : "music";
+    case "audio": {
+      const said = words.toLowerCase().split(/[^a-z0-9]+/);
+      if (said.some((w) => SFX_WORDS.has(w))) return "sfx";
+      return said.some((w) => VOICE_WORDS.has(w)) ? "voice" : "music";
+    }
     case "data":
       return "render";
   }
 }
 
-/** The capability and provider an old `backend` maps to, given the row's tool and kind. */
+/** The row an old `backend` is mapped from: its id, tool and kind. */
+export interface OldRow {
+  id: string;
+  tool: string;
+  kind: Asset["kind"];
+}
+
+/** The capability and provider an old `backend` maps to. */
 export function fromBackend(
   backend: Backend,
-  tool: string,
-  kind: Asset["kind"],
+  { id, tool, kind }: OldRow,
 ): Pick<Asset, "capability" | "provider"> {
+  const capability = capabilityOf(kind, `${id} ${tool}`);
   switch (backend) {
     case "local":
-      return { capability: capabilityOf(kind, tool), provider: providerOfTool(tool) };
+      return { capability, provider: providerOfTool(tool) };
     case "comfy-cloud":
-      return { capability: capabilityOf(kind, tool), provider: "comfy-cloud" };
+      return { capability, provider: "comfy-cloud" };
     case "elevenlabs":
-      return {
-        capability: kind === "audio" ? "voice" : capabilityOf(kind, tool),
-        provider: "elevenlabs",
-      };
+      return { capability: capability === "music" ? "voice" : capability, provider: "elevenlabs" };
     case "synth":
       return { capability: "sfx", provider: "framevise" };
     case "capture":
       return { capability: "capture", provider: providerOfTool(tool) };
     case "import":
-      return { capability: "import", provider: "user" };
+      return { capability, provider: "user" };
   }
 }
 
@@ -71,7 +82,8 @@ export function fromOldLine(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
   const { backend, ...rest } = raw as Record<string, unknown>;
   if (!isBackend(backend) || "capability" in rest || "provider" in rest) return raw;
+  const id = typeof rest.id === "string" ? rest.id : "";
   const tool = typeof rest.tool === "string" ? rest.tool : "";
   const kind = (typeof rest.kind === "string" ? rest.kind : "data") as Asset["kind"];
-  return { ...rest, ...fromBackend(backend, tool, kind) };
+  return { ...rest, ...fromBackend(backend, { id, tool, kind }) };
 }

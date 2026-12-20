@@ -50,6 +50,8 @@ describe("an asset's capability and provider", () => {
       agree({ ...row, capability }, true, capability);
     }
     agree({ ...row, capability: "hologram" }, false, "hologram");
+    // How a file arrived is its provider (`user`), never its capability.
+    agree({ ...row, capability: "import" }, false, "import");
   });
 
   test("a row missing either field is refused", () => {

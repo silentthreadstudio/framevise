@@ -64,6 +64,22 @@ describe("labAsset", () => {
     assert.equal(a.made.at, "2026-12-18T23:00:00Z");
   });
 
+  test("a local edit's audio is an effect when its id says so, else music", () => {
+    const raw = { ...take, backend: "local edit (ffmpeg + numpy)", model: undefined };
+    const at = (id: string) => labAsset({ raw, line: 4, id, files: file(`${id}.wav`) });
+    assert.deepEqual(
+      ["sound-sfx-slide", "beats-b1-open-audio-tick", "sound-music-track"].map((id) => {
+        const a = at(id);
+        return [a.capability, a.provider];
+      }),
+      [
+        ["sfx", "local-edit"],
+        ["sfx", "local-edit"],
+        ["music", "local-edit"],
+      ],
+    );
+  });
+
   test("credits written as prose are read as their number", () => {
     const raw = { ...comfy, credits: "about 35, unverified" };
     const a = labAsset({ raw, line: 1, id: "x", files: file("x.png") });

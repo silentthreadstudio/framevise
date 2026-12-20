@@ -3,9 +3,9 @@ import { z } from "zod";
 import { AssetId, Path, Slug } from "./common.ts";
 
 /**
- * What an asset's job did. A closed list: a new kind of job is a spec change. `capture` is a
- * recorded screen or browser session; `import` a file someone brought in; `render` what the engine
- * itself made from other assets.
+ * What an asset is, never how it arrived: a file someone brought in is still an image, a track or
+ * an effect, and its provider says who made it. A closed list: a new kind is a spec change.
+ * `capture` is a recorded screen or browser session; `render` what a tool made from other assets.
  */
 export const AssetCapability = z.enum([
   "image",
@@ -16,7 +16,6 @@ export const AssetCapability = z.enum([
   "voice",
   "sfx",
   "capture",
-  "import",
   "render",
 ]);
 export type AssetCapability = z.infer<typeof AssetCapability>;

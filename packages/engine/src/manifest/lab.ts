@@ -120,7 +120,7 @@ export function labAsset({ raw, line, id, files }: LabLineInput): Asset {
       files,
       tool,
       ...(typeof x.model === "string" ? { model: x.model } : {}),
-      ...fromBackend(backend, tool, kind),
+      ...fromBackend(backend, { id, tool, kind }),
       ...(Number.isInteger(x.seed) ? { seed: x.seed } : {}),
       ...(typeof x.prompt === "string" ? { prompt: x.prompt } : {}),
       ...(Object.keys(params).length > 0 ? { params } : {}),

@@ -1,27 +1,37 @@
 /**
  * Manifest lines written before `capability` and `provider` named one of six fixed `backend`s.
- * They are mapped as they are read and never rewritten. The mapping, by backend, tool and kind:
+ * They are mapped as they are read and never rewritten. Capability says what the file is, never
+ * how it arrived; provider says who made it. The mapping, by backend, id, tool and kind:
  *
- * | backend     | tool              | kind    | capability | provider        |
- * |-------------|-------------------|---------|------------|-----------------|
- * | local       | names comfy       | image   | image      | comfyui-local   |
- * | local       | names comfy       | video   | video      | comfyui-local   |
- * | local       | tts               | audio   | voice      | tts             |
- * | local       | music-model-1.5   | audio   | music      | music-model-1-5 |
- * | local       | blender           | model3d | model3d    | blender         |
- * | local       | numpy             | data    | render     | numpy           |
- * | local       | Local Edit (sox)  | audio   | music      | local-edit-sox  |
- * | comfy-cloud | comfyui           | image   | image      | comfy-cloud     |
- * | comfy-cloud | comfyui           | video   | video      | comfy-cloud     |
- * | elevenlabs  | elevenlabs        | audio   | voice      | elevenlabs      |
- * | synth       | framevise synth   | audio   | sfx        | framevise       |
- * | capture     | playwright        | capture | capture    | playwright      |
- * | import      | framevise import  | image   | import     | user            |
+ * | backend     | id                  | tool             | kind    | capability | provider        |
+ * |-------------|---------------------|------------------|---------|------------|-----------------|
+ * | local       | art-queue           | ComfyUI          | image   | image      | comfyui-local   |
+ * | local       | clip                | comfyui-txt2vid  | video   | video      | comfyui-local   |
+ * | local       | timeline-take       | tts              | audio   | voice      | tts             |
+ * | local       | music-takes-101     | music-model-1.5  | audio   | music      | music-model-1-5 |
+ * | local       | coat                | blender          | model3d | model3d    | blender         |
+ * | local       | words               | numpy            | data    | render     | numpy           |
+ * | local       | sound-music-track   | local edit       | audio   | music      | local-edit      |
+ * | local       | sound-sfx-slide     | local edit       | audio   | sfx        | local-edit      |
+ * | comfy-cloud | art-coats           | comfyui          | image   | image      | comfy-cloud     |
+ * | comfy-cloud | b2-clip             | comfyui          | video   | video      | comfy-cloud     |
+ * | elevenlabs  | narration           | elevenlabs       | audio   | voice      | elevenlabs      |
+ * | elevenlabs  | sound-sfx-door      | elevenlabs       | audio   | sfx        | elevenlabs      |
+ * | synth       | sfx-synth-knock     | framevise synth  | audio   | sfx        | framevise       |
+ * | capture     | tape-1              | playwright       | capture | capture    | playwright      |
+ * | import      | beats-b1-audio-tick | framevise import | audio   | sfx        | user            |
+ * | import      | sound-score         | framevise import | audio   | music      | user            |
+ * | import      | sound-ticket-booth  | framevise import | audio   | music      | user            |
+ * | import      | art-sketch          | framevise import | image   | image      | user            |
  *
- * A local tool's provider is `comfyui-local` when the tool names comfy, else the tool as a slug.
- * Audio is a voice when its tool names tts, voice or speech (and always from elevenlabs), else
- * music; a data file is something a tool rendered. The engine's writers and the lab importer use
- * the same rules.
+ * Provider: `user` for a file someone brought in; `comfyui-local` when a local tool names comfy,
+ * else the tool as a slug; the named service for comfy-cloud and elevenlabs; `framevise` for the
+ * engine's synth. Capability: an image, video, 3D model or capture is what its kind says, and a
+ * data file is something a tool rendered. Audio is split by the whole words of its id and tool:
+ * sfx, tick, knock, slide, swish or whoosh make an effect (so `ticket` does not); else tts, voice,
+ * speech or narration make a voice; else it is music (from elevenlabs, a voice). A synth row is
+ * always an effect and a capture row always a capture. The engine's writers and the lab importer
+ * use the same rules.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,22 +41,27 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { appendAssets, labAsset, readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 
-const TABLE: [backend: string, tool: string, kind: string, capability: string, provider: string][] =
-  [
-    ["local", "ComfyUI", "image", "image", "comfyui-local"],
-    ["local", "comfyui-txt2vid", "video", "video", "comfyui-local"],
-    ["local", "tts", "audio", "voice", "tts"],
-    ["local", "music-model-1.5", "audio", "music", "music-model-1-5"],
-    ["local", "blender", "model3d", "model3d", "blender"],
-    ["local", "numpy", "data", "render", "numpy"],
-    ["local", "Local Edit (sox)", "audio", "music", "local-edit-sox"],
-    ["comfy-cloud", "comfyui", "image", "image", "comfy-cloud"],
-    ["comfy-cloud", "comfyui", "video", "video", "comfy-cloud"],
-    ["elevenlabs", "elevenlabs", "audio", "voice", "elevenlabs"],
-    ["synth", "framevise synth", "audio", "sfx", "framevise"],
-    ["capture", "playwright", "capture", "capture", "playwright"],
-    ["import", "framevise import", "image", "import", "user"],
-  ];
+type Row = [backend: string, id: string, tool: string, kind: string, cap: string, prov: string];
+const TABLE: Row[] = [
+  ["local", "art-queue", "ComfyUI", "image", "image", "comfyui-local"],
+  ["local", "clip", "comfyui-txt2vid", "video", "video", "comfyui-local"],
+  ["local", "timeline-take", "tts", "audio", "voice", "tts"],
+  ["local", "music-takes-101", "music-model-1.5", "audio", "music", "music-model-1-5"],
+  ["local", "coat", "blender", "model3d", "model3d", "blender"],
+  ["local", "words", "numpy", "data", "render", "numpy"],
+  ["local", "sound-music-track", "local edit", "audio", "music", "local-edit"],
+  ["local", "sound-sfx-slide", "local edit", "audio", "sfx", "local-edit"],
+  ["comfy-cloud", "art-coats", "comfyui", "image", "image", "comfy-cloud"],
+  ["comfy-cloud", "b2-clip", "comfyui", "video", "video", "comfy-cloud"],
+  ["elevenlabs", "narration", "elevenlabs", "audio", "voice", "elevenlabs"],
+  ["elevenlabs", "sound-sfx-door", "elevenlabs", "audio", "sfx", "elevenlabs"],
+  ["synth", "sfx-synth-knock", "framevise synth", "audio", "sfx", "framevise"],
+  ["capture", "tape-1", "playwright", "capture", "capture", "playwright"],
+  ["import", "beats-b1-audio-tick", "framevise import", "audio", "sfx", "user"],
+  ["import", "sound-score", "framevise import", "audio", "music", "user"],
+  ["import", "sound-ticket-booth", "framevise import", "audio", "music", "user"],
+  ["import", "art-sketch", "framevise import", "image", "image", "user"],
+];
 
 /** An old manifest line, as the engine wrote it before `capability` and `provider`. */
 const oldLine = (id: string, backend: string, tool: string, kind: string) => ({
@@ -71,12 +86,12 @@ describe("old manifest lines", () => {
     writeFileSync(join(dir, "manifest.jsonl"), rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
 
   test("read through the mapping table, the file left as it was", () => {
-    write(TABLE.map(([backend, tool, kind], i) => oldLine(`a${i}`, backend, tool, kind)));
+    write(TABLE.map(([backend, id, tool, kind]) => oldLine(id, backend, tool, kind)));
     const before = readFileSync(join(dir, "manifest.jsonl"));
     const rows = readManifest(dir);
     assert.deepEqual(
-      rows.map((r) => [r.capability, r.provider]),
-      TABLE.map(([, , , capability, provider]) => [capability, provider]),
+      rows.map((r) => [r.id, r.capability, r.provider]),
+      TABLE.map(([, id, , , capability, provider]) => [id, capability, provider]),
     );
     assert.ok(rows.every((r) => !("backend" in r)));
     assert.deepEqual(readFileSync(join(dir, "manifest.jsonl")), before);

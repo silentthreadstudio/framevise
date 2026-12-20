@@ -699,7 +699,7 @@ class Importer {
       kind: kindOf(path),
       files: [{ path, sha256: hash }],
       tool: "framevise import",
-      capability: "import",
+      capability: "sfx",
       provider: "user",
       cost: { credits: 0 },
       licence: { id: "unknown", commercial: "unknown" },
