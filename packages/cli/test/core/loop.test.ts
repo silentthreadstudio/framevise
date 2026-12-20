@@ -87,12 +87,13 @@ describe("framevise loop", () => {
       assert.equal(wait.code, 0, wait.stdout);
       const decided = wait.json as {
         status: string;
-        decision: { verdict: string; note?: string; at: string };
+        decision: { verdict: string; note?: string; at: string; options?: unknown };
         notes: unknown[];
       };
       assert.equal(decided.status, "decided");
       assert.equal(decided.decision.verdict, "approve");
       assert.equal(decided.decision.note, "keep the cold open");
+      assert.equal(decided.decision.options, undefined, "a submit without --option offers none");
       assert.deepEqual(decided.notes, []);
 
       const after = await run("next");
@@ -154,15 +155,23 @@ describe("framevise loop", () => {
       }),
   );
 
-  test("decide --pick records the option picked among those offered, and refuses another", () =>
+  test("submit --option offers options and decide --pick records one, refusing another", () =>
     withRig(async ({ home, film }) => {
       const run = (...args: string[]) => framevise([...args, "--json"], film, home);
       const options = [
         { id: "a", line: "open on the coat check" },
-        { id: "b", line: "open on the collision" },
+        { id: "b", line: "open on the collision = no music" },
       ];
-      const client = await connect({ home });
-      await client.submit({ film, step: "research", options });
+      const submit = await run(
+        "submit",
+        "research",
+        "--option",
+        "a=open on the coat check",
+        "--option",
+        "b=open on the collision = no music",
+      );
+      assert.equal(submit.code, 0, submit.stdout);
+      assert.deepEqual(submit.json, { ok: true, gate: "research" });
       assert.equal((await run("gate", "open", "research")).code, 0);
 
       const unknown = await run("gate", "decide", RESEARCH, "approve", "--pick", "c");
@@ -174,6 +183,26 @@ describe("framevise loop", () => {
       const { decision } = decide.json as { decision: { options: unknown; pick: string } };
       assert.deepEqual(decision.options, options);
       assert.equal(decision.pick, "b");
+    }));
+
+  test("submit refuses a repeated --option id or a bad one with exit 4, and offers nothing", () =>
+    withRig(async ({ home, film }) => {
+      const run = (...args: string[]) => framevise([...args, "--json"], film, home);
+      for (const given of [
+        ["a=keep the rain", "a=cut the rain"],
+        ["Bad=keep the rain"],
+        ["=keep the rain"],
+        ["a="],
+      ]) {
+        const refused = await run("submit", "research", ...given.flatMap((o) => ["--option", o]));
+        assert.equal(refused.code, 4, `${given}: ${refused.stdout}`);
+        assert.equal((refused.json as { error: string }).error, "validation");
+      }
+      assert.equal((await run("submit", "research")).code, 0);
+      assert.equal((await run("gate", "open", "research")).code, 0);
+      const decide = await run("gate", "decide", RESEARCH, "approve");
+      const { decision } = decide.json as { decision: { options?: unknown } };
+      assert.equal(decision.options, undefined, "no refused submission's options were kept");
     }));
 
   test("bad options over the API and bad picks are refused; a pick with changes is kept", () =>
@@ -262,6 +291,8 @@ describe("framevise usage", () => {
     ["no command", []],
     ["an unknown gate subcommand", ["gate", "close", "x"]],
     ["submit without a step", ["submit"]],
+    ["an --option with no =", ["submit", "research", "--option", "a"]],
+    ["an --option line with an escape", ["submit", "research", "--option", "a=x\u001b[2Jy"]],
     ["next with a positional", ["next", "research"]],
     ["status with a positional", ["status", "research"]],
     ["an unknown flag", ["next", "--fast"]],
