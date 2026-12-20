@@ -448,7 +448,7 @@ class Importer {
     keep: (name: string, isDir: boolean, depth: number) => boolean,
     depth = 0,
   ): Promise<void> {
-    for (const name of readdirSync(src).sort()) {
+    for (const name of this.list(src) ?? []) {
       const abs = join(src, name);
       const path = `${to}/${name}`;
       const rel = posix(relative(this.lab, abs));
@@ -474,6 +474,26 @@ class Importer {
           this.warnings.push(...textSelectors(path, readFileSync(join(this.dir, path), "utf8")));
         }
       }
+    }
+  }
+
+  /**
+   * A lab folder's names, sorted; undefined, with a warning, when it was removed while the lab was
+   * read. A folder that is a file, or that the engine may not list, is refused by name.
+   */
+  list(folder: string): string[] | undefined {
+    const rel = posix(relative(this.lab, folder));
+    try {
+      return readdirSync(folder).sort();
+    } catch (e) {
+      const code = codeOf(e);
+      if (code === "ENOENT") {
+        this.warn("removed-while-read", `${rel}/ was removed while the lab was read; not copied`);
+        return undefined;
+      }
+      if (code === "ENOTDIR") throw refuse(`${rel} is not a folder`);
+      if (code === "EACCES") throw refuse(`${rel} cannot be listed (EACCES)`);
+      throw e;
     }
   }
 

@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -233,6 +234,51 @@ describe("importHashmap", () => {
     await assert.rejects(run, /not an empty folder/);
     assert.deepEqual(readdirSync(out), ["keep.txt"]);
   });
+
+  const unlisted: [string, RegExp, () => () => void][] = [
+    [
+      "a beat that is a file",
+      /beats\/b2-turn is not a folder/,
+      () => {
+        rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
+        writeFileSync(join(mini.lab, "beats", "b2-turn"), "x");
+        return () => {};
+      },
+    ],
+    [
+      "a checks/ that is a file",
+      /checks is not a folder/,
+      () => {
+        rmSync(join(mini.lab, "checks"), { recursive: true });
+        writeFileSync(join(mini.lab, "checks"), "x");
+        return () => {};
+      },
+    ],
+    [
+      "a beat folder it may not list",
+      /beats\/b1-open\/assets cannot be listed \(EACCES\)/,
+      () => {
+        const assets = join(mini.lab, "beats", "b1-open", "assets");
+        chmodSync(assets, 0o000);
+        return () => chmodSync(assets, 0o700);
+      },
+    ],
+  ];
+  for (const [name, message, layout] of unlisted) {
+    test(`refuses ${name}, leaving no folder`, async () => {
+      const undo = layout();
+      try {
+        await assert.rejects(
+          run,
+          (e: unknown) =>
+            e instanceof RefusalError && e.body.error === "validation" && message.test(e.message),
+        );
+      } finally {
+        undo();
+      }
+      assert.equal(existsSync(out), false);
+    });
+  }
 
   test("removes what it wrote when the import fails part way", async () => {
     rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });

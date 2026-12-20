@@ -204,7 +204,7 @@ describe("importHashmap copies from the file it checked", () => {
     }
   });
 
-  test("skips a file removed while the lab is read, in 200 imports", {
+  test("skips a file removed while the lab is read, in 200 imports or more", {
     timeout: 120_000,
   }, async () => {
     // Makes and removes a file in a beat folder over and over, so the copy lists it and then
@@ -221,19 +221,86 @@ describe("importHashmap copies from the file it checked", () => {
     const child = spawn(process.execPath, ["-e", churn, assets], { stdio: "ignore" });
     try {
       await new Promise((ready) => setTimeout(ready, 200));
-      const raw: string[] = [];
-      for (let run = 0; run < 200; run++) {
-        const to = join(tmp, "out", String(run));
-        // A refusal is fine (the file can vanish after it was checked); a raw error is not.
-        await importHashmap({ from: lab, to }).catch((e: unknown) => {
-          if (!(e instanceof RefusalError))
-            raw.push(`${run}: ${e instanceof Error ? e.message : e}`);
-        });
-        rmSync(to, { recursive: true, force: true });
-      }
+      const { raw, removed } = await importsWhile(/assets\/churn\.js was removed/);
       assert.deepEqual(raw, []);
+      assert.ok(removed > 0, "the race never hit: no import found churn.js gone");
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
+  test("skips a folder removed while the lab is read, in 200 imports or more", {
+    timeout: 120_000,
+  }, async () => {
+    // Makes a folder with a file in a beat folder and removes it whole, over and over, so the copy
+    // finds the folder and then cannot list it.
+    const churn = `
+      const fs = require("fs"); const p = require("path");
+      const [beat] = process.argv.slice(-1);
+      const dir = p.join(beat, "churn");
+      for (;;) {
+        try { fs.mkdirSync(dir); fs.writeFileSync(p.join(dir, "a.js"), "// churn"); } catch {}
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+      }`;
+    const child = spawn(process.execPath, ["-e", churn, join(lab, "beats", "b1-open")], {
+      stdio: "ignore",
+    });
+    try {
+      await new Promise((ready) => setTimeout(ready, 200));
+      const { raw, removed } = await importsWhile(/b1-open\/churn\/ was removed/);
+      assert.deepEqual(raw, []);
+      assert.ok(removed > 0, "the race never hit: no import found churn/ gone as it listed it");
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
+  test("skips a beat subfolder renamed away while the lab is read, in 200 imports or more", {
+    timeout: 120_000,
+  }, async () => {
+    // Renames beats/b1-open/assets out of the beat and back, over and over.
+    const mover = `
+      const fs = require("fs");
+      const [assets, away] = process.argv.slice(-2);
+      for (;;) {
+        try { fs.renameSync(assets, away); } catch {}
+        try { fs.renameSync(away, assets); } catch {}
+      }`;
+    const assets = join(lab, "beats", "b1-open", "assets");
+    const away = join(lab, "beats", "assets-away");
+    const child = spawn(process.execPath, ["-e", mover, assets, away], { stdio: "ignore" });
+    try {
+      await new Promise((ready) => setTimeout(ready, 200));
+      const { raw, removed } = await importsWhile(/b1-open\/assets\/ was removed/);
+      assert.deepEqual(raw, []);
+      assert.ok(removed > 0, "the race never hit: no import found assets/ gone as it listed it");
     } finally {
       child.kill("SIGKILL");
     }
   });
 });
+
+/**
+ * Imports the lab 200 times, and on (up to 2000 times) until one import warns that a path matching
+ * `gone` was removed while the lab was read, since a narrow race may hit only a few times in 200.
+ * Returns the raw (non-refusal) errors and how many imports gave that warning.
+ */
+async function importsWhile(gone: RegExp): Promise<{ raw: string[]; removed: number }> {
+  const raw: string[] = [];
+  let removed = 0;
+  for (let run = 0; run < 200 || (removed === 0 && run < 2000); run++) {
+    const to = join(tmp, "out", String(run));
+    // A refusal is fine (a path can vanish after it was checked); a raw error is not.
+    await importHashmap({ from: lab, to }).then(
+      ({ warnings }) => {
+        if (warnings.some((w) => w.code === "removed-while-read" && gone.test(w.message)))
+          removed++;
+      },
+      (e: unknown) => {
+        if (!(e instanceof RefusalError)) raw.push(`${run}: ${e instanceof Error ? e.message : e}`);
+      },
+    );
+    rmSync(to, { recursive: true, force: true });
+  }
+  return { raw, removed };
+}
