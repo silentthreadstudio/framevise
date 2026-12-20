@@ -160,4 +160,20 @@ describe("a registry that cannot be read", () => {
     writeFileSync(enginePaths(home).registry, "{ half");
     assert.throws(() => registeredWithId("hashmap", home), /cannot be read/);
   });
+
+  const bad: [string, string][] = [
+    ["a null entry", '{"films":[null]}'],
+    ["an entry whose dir is a number", '{"films":[{"dir":5}]}'],
+    ["an entry with no valid definition", '{"films":[{"dir":"/x","definition":{"mode":"nope"}}]}'],
+  ];
+  for (const [name, text] of bad) {
+    test(`names the file and the entry for ${name}`, () => {
+      mkdirSync(home, { recursive: true });
+      writeFileSync(enginePaths(home).registry, text);
+      assert.throws(
+        () => registeredWithId("hashmap", home),
+        /film registry .*films\.json has a bad entry, films\[0\]/,
+      );
+    });
+  }
 });

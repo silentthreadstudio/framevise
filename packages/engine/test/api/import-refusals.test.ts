@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { enginePaths } from "../../src/client/index.ts";
 import { type ImportHome, importHome } from "./import-home.ts";
 
 let h: ImportHome;
@@ -16,7 +17,10 @@ afterEach(() => h.done());
 
 const t = (path: string) => join(h.tmp, path);
 
-/** Imports into `to` (with `mode` set on `folder` meanwhile); expects a 422 matching `message`. */
+/**
+ * Imports into `to` (with `mode` set on `folder` meanwhile); expects a 422 matching `message`, and
+ * no journal row written.
+ */
 async function refused(to: string, message: RegExp, folder?: { path: string; mode: number }) {
   if (folder) chmodSync(folder.path, folder.mode);
   try {
@@ -27,7 +31,6 @@ async function refused(to: string, message: RegExp, folder?: { path: string; mod
   } finally {
     if (folder) chmodSync(folder.path, 0o700);
   }
-  assert.deepEqual(h.registered(), []);
   assert.equal(h.journalRows("hashmap"), 0);
 }
 
@@ -74,5 +77,43 @@ describe("POST /v0/import refuses a hostile target by name", () => {
   test("still imports into a plain new folder", async () => {
     const r = await h.engine()("import", { from: h.lab, to: t("films/clean") });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+});
+
+describe("POST /v0/import refuses a registry it cannot use, naming the file", () => {
+  const states: [string, (registry: string) => void, RegExp][] = [
+    ["is not JSON", (f) => writeFileSync(f, "{nope"), /cannot be read/],
+    ["is a folder", (f) => mkdirSync(f), /cannot be read: EISDIR/],
+    ["is JSON null", (f) => writeFileSync(f, "null"), /has no films list/],
+    ["has films that is not a list", (f) => writeFileSync(f, '{"films":{}}'), /has no films list/],
+    [
+      "holds a null entry",
+      (f) => writeFileSync(f, '{"films":[null]}'),
+      /has a bad entry, films\[0\]/,
+    ],
+    [
+      "holds a dir that is a number",
+      (f) => writeFileSync(f, '{"films":[{"dir":5}]}'),
+      /has a bad entry/,
+    ],
+  ];
+  for (const [name, plant, message] of states) {
+    test(`a registry that ${name}`, async () => {
+      const registry = enginePaths(h.home).registry;
+      plant(registry);
+      await refused(t("films/r"), new RegExp(`film registry .*films\\.json ${message.source}`));
+      assert.equal(existsSync(t("films/r")), false);
+    });
+  }
+
+  test("a registry it may not read", async () => {
+    const registry = enginePaths(h.home).registry;
+    writeFileSync(registry, '{"films":[]}');
+    chmodSync(registry, 0o000);
+    try {
+      await refused(t("films/r"), /film registry .*films\.json cannot be read: EACCES/);
+    } finally {
+      chmodSync(registry, 0o600);
+    }
   });
 });

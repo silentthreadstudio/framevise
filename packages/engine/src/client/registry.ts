@@ -59,7 +59,7 @@ export function writeRegistry(
   }
 }
 
-/** The registry's entries as stored; none when the file is absent. */
+/** The registry's entries as stored, each checked for its shape; none when the file is absent. */
 function readEntries(file: string): { dir: string; definition: unknown }[] {
   if (!existsSync(file)) return [];
   let raw: { films?: unknown } | null;
@@ -69,6 +69,20 @@ function readEntries(file: string): { dir: string; definition: unknown }[] {
     throw new Error(`the film registry ${file} cannot be read: ${(e as Error).message}`);
   }
   if (!Array.isArray(raw?.films)) throw new Error(`the film registry ${file} has no films list`);
+  for (const [i, entry] of raw.films.entries()) {
+    const e = entry as { dir?: unknown; definition?: unknown } | null;
+    if (
+      typeof e !== "object" ||
+      e === null ||
+      typeof e.dir !== "string" ||
+      !ProcessDefinition.safeParse(e.definition).success
+    ) {
+      throw new Error(
+        `the film registry ${file} has a bad entry, films[${i}]: each needs a dir string and a ` +
+          "valid definition",
+      );
+    }
+  }
   return raw.films as { dir: string; definition: unknown }[];
 }
 
