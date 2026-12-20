@@ -245,12 +245,30 @@ export async function stopAll(events: string, graceMs = 5000) {
   if (gone === undefined) signal(survivors(targets), "SIGKILL");
 }
 
+/**
+ * Why `events` is empty, when it is: a check app that never got ready still holds the single-instance lock,
+ * and a pid log cannot name it, so every later launch quits before it logs. Names the check apps running, by
+ * the path `ps` shows. Read only: it never stops one.
+ */
+export function strayHint(events: string): string | undefined {
+  if (loggedPids(events).size > 0) return undefined;
+  const table = execFileSync("ps", ["-A", "-o", "pid=,comm="], { encoding: "utf8" });
+  const apps = table.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(.*\/Framevise Check\.app\/Contents\/MacOS\/.*)$/.exec(line);
+    return m ? [`pid ${m[1]} (${m[2]})`] : [];
+  });
+  const found = apps.length > 0 ? apps.join(", ") : "none running";
+  return `nothing was logged: a stray check app may hold the single-instance lock: ${found}; stop it by its pid`;
+}
+
 const open = (...args: string[]) => execFileSync("open", args);
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const failed = (check: string, error: unknown): Row => ({
   check,
   pass: false,
-  measured: error instanceof Error ? error.message : String(error),
+  measured: reason(error),
 });
 
 /** Stops any check app a previous run logged in `<out>/<folder>`, empties it and builds a bundle that logs there. */
@@ -281,7 +299,8 @@ async function auto(out: string): Promise<Row[]> {
         measured: `routed gate 42 in ${first.t - t0} ms (open to window); launch URL carried across the sRGB relaunch, pid ${relaunch?.pid} to ${first.pid}`,
       });
     } catch (error) {
-      fail("Deep link, cold", error);
+      const stray = strayHint(events);
+      fail("Deep link, cold", stray ? `${reason(error)}; ${stray}` : error);
       return rows;
     }
     const pid = first.pid;

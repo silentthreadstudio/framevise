@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { ask, launched, processes, stopAll, waitForEvent } from "./checks.ts";
+import { ask, launched, processes, stopAll, strayHint, waitForEvent } from "./checks.ts";
 
 describe("waitForEvent", () => {
   let root = "";
@@ -276,5 +276,23 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     await stopAll(events);
 
     expect(running(helper)).toBe(false);
+  });
+
+  test("names a running check app, without stopping it, when nothing was logged", async () => {
+    const { events, main } = setup();
+    const stray = launch("/bin/sleep", ["30"], main);
+
+    const hint = strayHint(events);
+
+    expect(hint).toContain("may hold the single-instance lock");
+    expect(hint).toContain(`pid ${stray.pid} (${main})`);
+    expect(running(stray.pid)).toBe(true);
+  });
+
+  test("gives no stray hint once the app has logged", async () => {
+    const { events, main, log } = setup();
+    log(launch("/bin/sleep", ["30"], main).pid);
+
+    expect(strayHint(events)).toBeUndefined();
   });
 });
