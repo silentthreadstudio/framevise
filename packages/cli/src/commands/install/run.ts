@@ -49,14 +49,18 @@ type HostAnswers = NonNullable<InstallProfile["hosts"][Host]>;
  */
 const CLI = "framevise";
 
-/** What install tells the owner about a host's setup. */
-const NOTES: Record<Host, string[]> = {
-  claude: [
+/**
+ * What install tells the owner about a host's setup: only that Claude Code holds a project's allow
+ * rules until the folder is trusted. With none allowed, or at user scope (whose allow rules apply
+ * in every folder), there is nothing to say; the Claude adapter leaves its loop rule out alike.
+ */
+function notesFor(host: Host, scope: InstallScope, answers: HostAnswers): string[] {
+  if (host !== "claude" || scope !== "project" || !answers.permissions) return [];
+  return [
     "Claude Code ignores this project's allow rules until you trust the folder: " +
       `every ${CLI} call asks for permission until then`,
-  ],
-  opencode: [],
-};
+  ];
+}
 
 const RECORD = "install.json";
 const PROFILE = "profile.json";
@@ -220,7 +224,15 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
-  return { ok: true, scope, host, version, cli: CLI, notes: [...NOTES[host]], ...out };
+  return {
+    ok: true,
+    scope,
+    host,
+    version,
+    cli: CLI,
+    notes: notesFor(host, scope, answers),
+    ...out,
+  };
 }
 
 export interface CheckOptions {

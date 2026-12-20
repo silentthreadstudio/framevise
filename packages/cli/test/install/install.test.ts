@@ -118,6 +118,44 @@ test("a Claude Code install says its allow rules wait on a trusted folder; OpenC
     assert.deepEqual(openRun.notes, []);
   }));
 
+test("with --no-permissions Claude Code gets no trust note and no trust rule", () =>
+  withRig(async ({ ctx, project }) => {
+    const answers = { ...claude, permissions: false };
+    const run = await install(ctx, { host: "claude", scope: "project", answers });
+    assert.deepEqual(run.notes, []);
+    const rules = read(join(project, ".claude/rules/fv-loop.md"));
+    assert.match(rules, /`framevise next --json`/);
+    assert.doesNotMatch(rules, /trust/i);
+  }));
+
+/** The allow rules in a Claude Code settings file. */
+const allowIn = (file: string) =>
+  (readJson(file) as { permissions?: { allow?: string[] } }).permissions?.allow ?? [];
+
+test("with --scope user Claude Code gets no trust note and no trust rule, only allow rules", () =>
+  withRig(async ({ ctx, home }) => {
+    const run = await install(ctx, { host: "claude", scope: "user", answers: claude });
+    assert.deepEqual(run.notes, []);
+    assert.doesNotMatch(read(join(home, ".claude/rules/fv-loop.md")), /trust/i);
+    assert.ok(allowIn(join(home, ".claude/settings.json")).includes("Bash(framevise:*)"));
+  }));
+
+test("granting permissions again brings the trust note and rule back", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: { permissions: false } });
+    const run = await install(ctx, {
+      host: "claude",
+      scope: "project",
+      answers: { permissions: true },
+    });
+    assert.equal(run.notes.length, 1);
+    assert.match(
+      read(join(project, ".claude/rules/fv-loop.md")),
+      /until the owner trusts the folder/,
+    );
+    assert.ok(allowIn(join(project, ".claude/settings.json")).includes("Bash(framevise:*)"));
+  }));
+
 test("uses framevise when another fv is on the PATH, and allows only framevise", () =>
   withRig(async (rig) => {
     const other = join(rig.root, "other");
