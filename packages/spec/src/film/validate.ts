@@ -5,7 +5,14 @@
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
 import type { CueTime, FormatId } from "./common.ts";
-import { BeatFilm, type BlackSpan, type Film, type Window, WindowedFilm } from "./film.ts";
+import {
+  BeatFilm,
+  type BlackSpan,
+  type Film,
+  type StillSpan,
+  type Window,
+  WindowedFilm,
+} from "./film.ts";
 
 export type IssueRule =
   | "shape"
@@ -16,7 +23,9 @@ export type IssueRule =
   | "unknown-mark"
   | "window-range"
   | "window-overlap"
-  | "black-range";
+  | "black-range"
+  | "still-range"
+  | "still-order";
 
 export interface Issue {
   rule: IssueRule;
@@ -80,14 +89,17 @@ export function validateFilm(input: FilmInput): Issue[] {
   const declared = Object.keys(film.data.formats) as FormatId[];
   const black = blackIssues(film.data.intendedBlack ?? []);
   if ("composition" in film.data) {
+    const end = Math.max(...film.data.composition.windows.map((w) => w.to));
     return [
       ...missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared),
       ...windowIssues(film.data.composition.windows),
       ...black,
+      ...stillIssues(film.data.intendedStill ?? [], end),
     ];
   }
 
-  const issues: Issue[] = [...black];
+  const end = film.data.beats.reduce((t, b) => t + b.dur, 0);
+  const issues: Issue[] = [...black, ...stillIssues(film.data.intendedStill ?? [], end)];
   const declaredBeats = new Set<string>();
   const beats = new Map<string, Beat>();
   film.data.beats.forEach((ref, i) => {
@@ -242,6 +254,30 @@ function blackIssues(spans: readonly BlackSpan[]): Issue[] {
           },
         ],
   );
+}
+
+/**
+ * An intended-still span ends after it starts and no later than the film (`end`, seconds), and
+ * starts no earlier than the one before it ends: the spans are in film order and do not overlap.
+ */
+function stillIssues(spans: readonly StillSpan[], end: number): Issue[] {
+  const issues: Issue[] = [];
+  spans.forEach((s, i) => {
+    const path = `/intendedStill/${i}`;
+    if (s.to <= s.from) {
+      const message = `intended still ends at ${s.to}, not after its start at ${s.from}`;
+      issues.push({ rule: "still-range", file: FILM, path, message });
+    } else if (s.to > end) {
+      const message = `intended still ends at ${s.to}, after the film ends at ${end}`;
+      issues.push({ rule: "still-range", file: FILM, path, message });
+    }
+    const before = spans[i - 1];
+    if (before && s.from < before.to) {
+      const message = `intended still starts at ${s.from}, before the one before it ends at ${before.to}`;
+      issues.push({ rule: "still-order", file: FILM, path, message });
+    }
+  });
+  return issues;
 }
 
 function dup(file: string, path: string, what: string, id: string): Issue {

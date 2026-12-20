@@ -229,6 +229,18 @@ export const BlackSpan = z.strictObject({
 });
 export type BlackSpan = z.infer<typeof BlackSpan>;
 
+/**
+ * A span of film seconds `[from, to)` where the picture is meant to hold nearly still (an opening
+ * title hold, a long fade), with why. The motion check reports a nearly still stretch inside one
+ * as passing; outside every span, one over a second fails.
+ */
+export const StillSpan = z.strictObject({
+  from: z.number().nonnegative(),
+  to: z.number().positive(),
+  reason: z.string().regex(/\S/),
+});
+export type StillSpan = z.infer<typeof StillSpan>;
+
 const FilmBase = z.strictObject({
   $schema: z.string(),
   specVersion: z.literal(0),
@@ -259,6 +271,8 @@ const FilmBase = z.strictObject({
   capabilities: FilmCapabilities.optional(),
   /** Where a black picture is intended; absent, no black frame is. */
   intendedBlack: z.array(BlackSpan).optional(),
+  /** Where the picture is meant to hold nearly still, in film order; absent, nowhere is. */
+  intendedStill: z.array(StillSpan).optional(),
 });
 
 /** A film cut from beats: the order of `beats` is the film order. */
