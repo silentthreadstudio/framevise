@@ -9,7 +9,8 @@
  *   bun packages/engine/test/e2e/hashmap/harness.ts check
  *   bun packages/engine/test/e2e/hashmap/harness.ts gate
  *
- * `import` runs `framevise import` into `<run>/film`, on an engine home of its own (`<run>/home`).
+ * `import` runs `framevise import` into `<run>/film`, on an engine home of its own (`<run>/home`,
+ * or `FV_P3_HOME`).
  * `render masters` re-renders the approved masters in software raster from copies of the lab's
  * beats, at the lab's pinned HyperFrames version (decision 44); `render film` renders the imported
  * film at its own pin, `readFilm(...).film.runners`. Each job is one chunk of one beat in one
@@ -66,7 +67,11 @@ function env(name: string): string {
 const run = () => env("FV_P3_RUN");
 const lab = () => env("FV_HASHMAP_LAB");
 const filmDir = () => join(run(), "film");
-const home = () => join(run(), "home");
+/**
+ * The engine home: `<run>/home`, or `FV_P3_HOME` when the run folder is too deep for the engine's
+ * socket path (macOS allows 103 bytes); a short symlink to `<run>/home` keeps the journal there.
+ */
+const home = () => (process.env.FV_P3_HOME ? resolve(process.env.FV_P3_HOME) : join(run(), "home"));
 
 /** The imported film, which must be cut from beats. */
 function imported(): FilmFolder & { film: BeatFilm } {
