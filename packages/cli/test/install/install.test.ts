@@ -86,14 +86,26 @@ for (const [host, answers] of [
     }));
 }
 
-test("links fv when it is free and records the name in profile.json", () =>
+test("links fv when it is free, yet records and returns framevise, the name the text calls", () =>
   withRig(async ({ ctx, project, bin }) => {
     const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
-    assert.equal(result.cli, "fv");
+    assert.equal(result.cli, "framevise");
     assert.equal(readlinkSync(join(bin, "fv")), "framevise");
     const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
-    assert.equal(profile.cli, "fv");
+    assert.equal(profile.cli, "framevise");
     assert.deepEqual(profile.hosts, { claude });
+    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
+      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
+    });
+    for (const path of [
+      ".claude/rules/fv-loop.md",
+      ".claude/agents/fv-director.md",
+      ".claude/skills/fv-directing/SKILL.md",
+    ]) {
+      const text = read(join(project, path));
+      assert.match(text, /\bframevise (?:next|submit|gate|status)\b/, path);
+      assert.doesNotMatch(text, /`fv (?:next|submit|gate|status)\b/, path);
+    }
   }));
 
 test("uses framevise when another fv is on the PATH, and allows only framevise", () =>

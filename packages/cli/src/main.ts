@@ -6,7 +6,7 @@
  * its exit code come from `output/`.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
- * when no `fv` is on the PATH (D15); the installer calls it and records the name it returns.
+ * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
  */
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { escaped, hasControl, quoted } from "./control/index.ts";

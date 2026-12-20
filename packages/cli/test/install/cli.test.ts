@@ -9,7 +9,7 @@ test("install, --check (0, then 4 naming the path), update and uninstall end to 
   withRig(async (rig) => {
     const installed = await framevise(rig, ["install", "--host", "claude", "--json"]);
     assert.equal(installed.code, 0, installed.stdout);
-    assert.equal((installed.json as { cli: string }).cli, "fv");
+    assert.equal((installed.json as { cli: string }).cli, "framevise");
     assert.equal((await framevise(rig, ["install", "--check", "--json"])).code, 0);
 
     appendFileSync(join(rig.project, ".claude/agents/fv-director.md"), "Mine.\n");

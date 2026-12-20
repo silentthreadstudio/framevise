@@ -105,16 +105,22 @@ function writeRecord(lay: Layout, record: InstallRecord): void {
   writeJson(join(lay.fv, RECORD), record);
 }
 
-/** One host's plan for these answers, mapped onto the scope. */
+/**
+ * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
+ * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
+ */
+const CLI = "framevise";
+
+/** One host's plan for these answers, mapped onto the scope; `alias` is the name the PATH answers. */
 function planFor(
   ctx: Context,
   lay: Layout,
   host: Host,
-  cli: InstallProfile["cli"],
+  alias: Cli["name"],
   answers: HostAnswers,
 ): FileWrite[] {
   const profile: Profile = {
-    cli: { name: "framevise", fvLinked: cli === "fv" },
+    cli: { name: CLI, fvLinked: alias === "fv" },
     stopHook: "stopHook" in answers ? answers.stopHook : false,
     ...(answers.model === undefined ? {} : { model: answers.model }),
   };
@@ -145,8 +151,9 @@ function answersFor(host: Host, saved: HostAnswers | undefined, given: Given): H
 }
 
 /**
- * Plans each host for `cli` and prepares it (every refusal); then links the alias. Should the link
- * answer differently (an `fv` appeared meanwhile), the hosts are planned and prepared again for it.
+ * Plans each host for the alias the PATH answers and prepares it (every refusal); then links the
+ * alias. Should the link answer differently (an `fv` appeared meanwhile), the hosts are planned
+ * and prepared again for it.
  */
 function prepareAndLink(
   ctx: Context,
@@ -196,12 +203,12 @@ export async function install(ctx: Context, options: InstallOptions) {
   checkFloor(host, version, release);
   const answers = answersFor(host, saved?.hosts[host], options.answers);
   const where = folders(lay, host, record?.hosts[host]);
-  const { cli, prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
+  const { prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
     specVersion: 0,
-    cli: cli.name,
+    cli: CLI,
     hosts: { ...saved?.hosts, [host]: answers },
   };
   writeJson(join(lay.fv, PROFILE), profile);
@@ -211,7 +218,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
-  return { ok: true, scope, host, version, cli: cli.name, ...out };
+  return { ok: true, scope, host, version, cli: CLI, ...out };
 }
 
 export interface CheckOptions {
@@ -222,7 +229,10 @@ export interface CheckOptions {
   answers: Given;
 }
 
-/** `install --check`: what differs from a fresh plan, by path; writes nothing. */
+/**
+ * `install --check`: what differs from a fresh plan, by path; writes nothing. Whether `fv` is
+ * allowed follows the PATH, as a fresh install would decide it.
+ */
 export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift: Drift[] } {
   const unpinned = layout(options.scope, ctx.project, ctx.home, ctx.env);
   readRelease(ctx.source);
@@ -232,7 +242,7 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   const hosts = options.host ? [options.host] : (Object.keys(record?.hosts ?? {}) as Host[]);
   const found = hosts.flatMap((host) => {
     const answers = answersFor(host, saved?.hosts[host], options.answers);
-    const plan = planFor(ctx, lay, host, saved?.cli ?? "framevise", answers);
+    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers);
     return drift(lay, host, record?.hosts[host], plan);
   });
   return { ok: found.length === 0, drift: found };
@@ -273,12 +283,12 @@ export async function update(ctx: Context, scope: InstallScope) {
       ...(created === undefined ? {} : { created }),
     };
   }
-  writeJson(join(lay.fv, PROFILE), { ...saved, cli: cli.name });
+  writeJson(join(lay.fv, PROFILE), { ...saved, cli: CLI });
   writeRecord(lay, { ...record, framevise: ctx.version, hosts: installed });
   const notes = cli.removed
     ? [`removed ${cli.removed}: another fv is on the PATH, so framevise is called by its full name`]
     : [];
-  return { ok: true, scope, cli: cli.name, notes, ...out };
+  return { ok: true, scope, cli: CLI, notes, ...out };
 }
 
 /** Removes exactly what is recorded, for one host or all; an edited file only after asking. */
