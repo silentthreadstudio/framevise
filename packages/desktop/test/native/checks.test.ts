@@ -186,6 +186,22 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     }
   };
 
+  const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Whether `pid` is gone within `ms`: kill(pid, 0) can still succeed for a few ms after it left ps. */
+  async function goneWithin(pid: number, ms = 1000): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (running(pid)) {
+      if (Date.now() >= end) return false;
+      await delay(20);
+    }
+    return true;
+  }
+
+  /** Whether a child started here still runs after `ms`, time for a stray signal to land. */
+  const stillRunningAfter = (child: { exited: Promise<unknown> }, ms = 300) =>
+    Promise.race([child.exited.then(() => false), delay(ms).then(() => true)]);
+
   /** The pid of `parent`'s first child, once it has one. */
   async function childOf(parent: number): Promise<number> {
     for (let i = 0; i < 100; i++) {
@@ -212,8 +228,8 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     await stopAll(events);
 
     expect(await check.exited).toBe("SIGTERM");
-    expect(running(helper)).toBe(false);
-    expect(running(unrelated.pid)).toBe(true);
+    expect(await goneWithin(helper)).toBe(true);
+    expect(await stillRunningAfter(unrelated)).toBe(true);
   });
 
   test("leaves a logged pid alone when its process started after the log (a reused pid)", async () => {
@@ -223,7 +239,7 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
 
     await stopAll(events);
 
-    expect(running(reused.pid)).toBe(true);
+    expect(await stillRunningAfter(reused)).toBe(true);
   });
 
   test("escalates to SIGKILL by pid when the process and its helper ignore SIGTERM", async () => {
@@ -235,7 +251,7 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     await stopAll(events, 300);
 
     expect(await check.exited).toBe("SIGKILL");
-    expect(running(helper)).toBe(false);
+    expect(await goneWithin(helper)).toBe(true);
   });
 
   // Targets only, no signal: a regression here must not get to SIGTERM every process on the Mac.
@@ -275,7 +291,7 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
 
     await stopAll(events);
 
-    expect(running(helper)).toBe(false);
+    expect(await goneWithin(helper)).toBe(true);
   });
 
   test("names a running check app, without stopping it, when nothing was logged", async () => {
@@ -286,7 +302,7 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
 
     expect(hint).toContain("may hold the single-instance lock");
     expect(hint).toContain(`pid ${stray.pid} (${main})`);
-    expect(running(stray.pid)).toBe(true);
+    expect(await stillRunningAfter(stray)).toBe(true);
   });
 
   test("gives no stray hint once the app has logged", async () => {
