@@ -163,6 +163,12 @@ describe("the Claude agents", () => {
       assert.equal(claudeAgent(`${FRONT}\nBody.\n`), `${FRONT}\n\n${LINE}\nBody.\n`);
     });
 
+    test("an indented first body line keeps its indent; only blank lines before it go", () => {
+      const code = `${FRONT}\n\n  \n    indented code\n\nText.\n`;
+      assert.equal(claudeAgent(code), `${FRONT}\n\n${LINE}\n    indented code\n\nText.\n`);
+      assert.equal(claudeAgent(`${FRONT}\n\tTabbed.\n`), `${FRONT}\n\n${LINE}\n\tTabbed.\n`);
+    });
+
     test("a model still lands in the frontmatter of a body-less agent", () => {
       const text = claudeAgent(FRONT, "sonnet");
       assert.equal(frontOf(text).model, "sonnet");

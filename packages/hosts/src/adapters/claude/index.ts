@@ -19,7 +19,8 @@ function withPreload(id: string, text: string, skills: string[]): string {
   if (skills.length === 0) return text;
   const { yaml, body } = splitMarkdown(text, `agents/${id}.md`);
   const names = skills.map((s) => `\`${s}\``).join(", ");
-  const rest = body.trimStart();
+  // Only blank lines go: the first body line keeps its indent (an indented code block, a tab).
+  const rest = body.trim() === "" ? "" : body.replace(/^(?:[ \t]*\n)+/, "");
   const line = `Before you start, load ${names} with the Skill tool.\n`;
   return `---\n${yaml}\n---\n\n${line}${rest === "" ? "" : `\n${rest}`}`;
 }
