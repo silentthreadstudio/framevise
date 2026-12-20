@@ -1,4 +1,4 @@
-{{! version: 0.1.0 }}
+{{! version: 0.1.1 }}
 {{! The loop rules every session loads (D26), rendered at install with the profile. }}
 # framevise loop
 
@@ -6,7 +6,9 @@ This project makes films with framevise. The film folder and the engine's journa
 any session can pick up where the last one stopped. For film work, follow this loop:
 
 1. Run `{{profile.cli.name}} next --json`. It returns the step: `step`, `stage`, `agent`, `skill`, `refs`,
-   `inputs` and `expects`.
+   `inputs` and `expects`. If it returns `null`, every stage is done: run
+   `{{profile.cli.name}} status --json`, report the film's state to the owner and stop. Never look for more
+   work.
 2. Load the skill the step names (`fv-…`) before you work. If it names an agent, delegate the step to
    that agent.
 3. Do the step. Write only what `expects` lists.
