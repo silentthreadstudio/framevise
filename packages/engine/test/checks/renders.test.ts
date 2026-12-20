@@ -286,7 +286,7 @@ describe("checkMotion", () => {
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
   const LIMITS =
-    "quiet when no area changes by 20 of 255, or under 1 % of the frame by over 4, per 1/30 s at a 72 px short side; at most 1 s";
+    "quiet when no area changes by 20 of 255, or under 0.3 % of the frame by over 4, per 1/30 s at a 72 px short side; at most 1 s";
   /** Each finding as `[ok, message]`. */
   const told = async (file: string, film?: Pick<Film, "intendedStill">) =>
     (await checkMotion({ files: { "16x9": file }, ...(film ? { film } : {}) })).findings.map(
@@ -347,8 +347,10 @@ describe("checkMotion", () => {
     ]);
   });
 
-  // Owner, board draft 88: a still slide where only a tiny part moves is nearly still.
-  test("fails a still slide where only a cursor blinks or a dot crosses", async () => {
+  // Owner, board draft 88: a still slide where only a tiny part moves is nearly still. At the
+  // 0.3 % share set so that typing counts as motion, a blinking cursor and a small dot still fail:
+  // each changes under 0.1 % of the frame.
+  test("fails a still slide where only a cursor blinks or a small dot crosses", async () => {
     const SLIDE = { w: 320, h: 180, seconds: 4 };
     const blink = await heldStill(at("blink.mp4"), {
       ...SLIDE,
@@ -363,6 +365,31 @@ describe("checkMotion", () => {
         [false, `nearly still from 0.000 s to 4.000 s (4.00 s; ${LIMITS})`],
       ]);
     }
+  });
+
+  // Owner, board draft 88 amended: typing counts as motion. Twenty blocks appear one every 0.2 s
+  // on a still slide: 32 px ones (96 px at 1080p) change 0.5 % of the frame and pass; 16 px ones
+  // change 0.17 %, under the 0.3 % share, and fail.
+  test("passes blocks that each change over 0.3 % of the frame, and fails smaller ones", async () => {
+    const typed = (size: number) =>
+      heldStill(at(`typed-${size}.mp4`), {
+        w: 640,
+        h: 360,
+        seconds: 4,
+        after: Array.from(
+          { length: 20 },
+          (_, k) =>
+            `,drawbox=x=${10 + k * (size + 2)}:y=60:w=${size}:h=${size}:color=white:t=fill:enable='gte(t\\,${(0.2 * k).toFixed(1)})'`,
+        ).join(""),
+      });
+    const r = await checkMotion({ files: { "16x9": await typed(32), "9x16": await typed(16) } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.format, f.ok]),
+      [
+        ["16x9", true],
+        ["9x16", false],
+      ],
+    );
   });
 
   // Verifier round 2, N4: what motion catches beyond freeze.

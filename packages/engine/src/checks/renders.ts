@@ -217,20 +217,23 @@ export async function checkFreeze(
  *   fractal or a frame of the hash map alike; panned 2 px a frame it changes by 31. A still under
  *   grain or heavy compression changes by 1-11;
  * - the share of the frame changing by over `MOTION_CHANGE`, under `MOTION_SHARE`: only a small
- *   part moves on a still field, such as a cursor blinking or a dot crossing a slide (they change
- *   by 29 and 76, on under 0.1 % of the frame). The masters still pass with the share at 2 %
- *   (longest quiet stretch 0.43 s).
+ *   part moves on a still field. The owner set 0.3 % so that typing counts as motion (board
+ *   draft 88, amended); a change on over 0.3 % of the frame, such as a glyph block of 96 px at
+ *   1080p appearing, is motion. A cursor blinking or a small dot crossing a slide changes under
+ *   0.1 % (by 29 and 76), so a slide where only that moves still fails. The masters pass at any
+ *   share up to 2 % (longest quiet stretch 0.43 s).
  * A frame is quiet when either holds; a quiet stretch over `MAX_NEAR_STILL_SECONDS` fails, as
  * freeze does, unless the film declares it in `intendedStill`. Calibrated on the hash map's
  * approved masters: their longest quiet stretch is 0.27 s (16:9; 0.23 s in 1:1, 0.17 s in 9:16;
  * 0.17 s and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the three OpenMontage films'
- * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 20.3 of
- * 24.2 s, 38.3 of 38.8 s and 5.3 of 5.3 s. It also fails the lab's debounce screencast where only
- * typing moves on a still editor (2.0 s opening, then 1.1-1.6 s stretches): declare such holds.
+ * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 11.6 of
+ * 24.2 s, 30.8 of 38.8 s and 5.3 of 5.3 s. In the lab's debounce screencast it fails the 1.9 s
+ * opening hold, and two stretches (1.1 and 1.6 s) where only a caption's word highlight moves on
+ * a still editor, on 0.14-0.27 % of the frame: declare such holds.
  */
 export const MOTION_FLOOR = 20;
 export const MOTION_CHANGE = 4;
-export const MOTION_SHARE = 0.01;
+export const MOTION_SHARE = 0.003;
 export const MAX_NEAR_STILL_SECONDS = 1;
 
 /** The parts of `s` that no declared span covers. */
@@ -262,7 +265,7 @@ export async function checkMotion(
   const declared = input.film?.intendedStill ?? [];
   const over = (s: Still) => s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3;
   const span = (s: Still) => `${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s`;
-  const limits = `quiet when no area changes by ${MOTION_FLOOR} of 255, or under ${MOTION_SHARE * 100} % of the frame by over ${MOTION_CHANGE}, per 1/${MOTION_RATE} s at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
+  const limits = `quiet when no area changes by ${MOTION_FLOOR} of 255, or under ${Number((MOTION_SHARE * 100).toFixed(2))} % of the frame by over ${MOTION_CHANGE}, per 1/${MOTION_RATE} s at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
     const m = await motion(file, { over: MOTION_CHANGE }, exec);
