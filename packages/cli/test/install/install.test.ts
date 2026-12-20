@@ -376,11 +376,11 @@ test("an empty CLAUDE_CONFIG_DIR leaves Claude Code in ~/.claude", () =>
 test("refuses a relative CLAUDE_CONFIG_DIR for Claude Code, and writes nothing", () =>
   withRig(async (rig) => {
     const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: "~/.claude-work" } };
-    const home = snapshot(rig.home);
+    const before = snapshot(rig.root);
     await refuses(rig, /CLAUDE_CONFIG_DIR is "~\/\.claude-work": set it to an absolute path/, () =>
       install(ctx, { host: "claude", scope: "user", answers: claude }),
     );
-    assert.deepEqual(snapshot(rig.home), home);
+    assert.deepEqual(snapshot(rig.root), before, "HOME, the project and bin are unchanged");
     await install(ctx, { host: "opencode", scope: "user", answers: opencode });
     assert.ok(existsSync(join(rig.home, ".config/opencode/fv-loop.md")), "OpenCode is not held");
   }));
