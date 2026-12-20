@@ -191,14 +191,25 @@ describe("importHashmap copies from the file it checked", () => {
     try {
       await new Promise((ready) => setTimeout(ready, 200));
       const leaked: string[] = [];
+      const raw: string[] = [];
+      let ok = 0;
+      let refused = 0;
       for (let run = 0; run < 400; run++) {
         const to = join(tmp, "out", String(run));
         // A refusal is fine here (the folder is briefly gone or a symlink); a leak is not.
-        await importHashmap({ from: lab, to }).catch(() => undefined);
+        await importHashmap({ from: lab, to }).then(
+          () => ok++,
+          (e: unknown) => {
+            if (e instanceof RefusalError) refused++;
+            else raw.push(`${run}: ${e instanceof Error ? e.message : e}`);
+          },
+        );
         leaked.push(...leaks(to).map((p) => `${run}/${p}`));
         rmSync(to, { recursive: true, force: true });
       }
       assert.deepEqual(leaked, []);
+      assert.deepEqual(raw, []);
+      assert.ok(ok > 0 && refused > 0, `the race never flipped: ${ok} ok, ${refused} refused`);
     } finally {
       child.kill("SIGKILL");
     }
