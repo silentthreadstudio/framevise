@@ -108,6 +108,16 @@ test("links fv when it is free, yet records and returns framevise, the name the 
     }
   }));
 
+test("a Claude Code install says its allow rules wait on a trusted folder; OpenCode's not", () =>
+  withRig(async ({ ctx }) => {
+    const claudeRun = await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.equal(claudeRun.notes.length, 1);
+    assert.match(claudeRun.notes[0] ?? "", /allow rules until you trust the folder/);
+    assert.match(claudeRun.notes[0] ?? "", /every framevise call asks for permission/);
+    const openRun = await install(ctx, { host: "opencode", scope: "project", answers: opencode });
+    assert.deepEqual(openRun.notes, []);
+  }));
+
 test("uses framevise when another fv is on the PATH, and allows only framevise", () =>
   withRig(async (rig) => {
     const other = join(rig.root, "other");

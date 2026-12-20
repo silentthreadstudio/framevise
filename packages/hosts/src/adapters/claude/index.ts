@@ -20,6 +20,14 @@ function withPreload(text: string, skills: string[]): string {
   return `${text.slice(0, body)}\nBefore you start, load ${names} with the Skill tool.\n${text.slice(body)}`;
 }
 
+/** The loop rule only Claude Code needs: its allow rules wait on the folder being trusted. */
+function trustRule(cli: string): string {
+  return (
+    "- Claude Code ignores this project's allow rules until the owner trusts the folder, so every\n" +
+    `  \`${cli}\` call asks for permission until then. If the owner asks why, say so.\n`
+  );
+}
+
 /** Adds `model: <m>` as the last frontmatter key of a source agent file. */
 function withModel(text: string, model: string): string {
   const end = text.indexOf("\n---", 4);
@@ -52,7 +60,7 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   out.push({
     kind: "file",
     path: ".claude/rules/fv-loop.md",
-    content: canon.loop.text,
+    content: `${canon.loop.text}${trustRule(profile.cli.name)}`,
     asset: "fv-loop",
     version: canon.loop.version,
   });

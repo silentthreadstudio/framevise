@@ -49,6 +49,21 @@ const PERMISSIONS: Record<Host, string> = {
   opencode: "/permissions",
 };
 
+/**
+ * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
+ * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
+ */
+const CLI = "framevise";
+
+/** What install tells the owner about a host's setup. */
+const NOTES: Record<Host, string[]> = {
+  claude: [
+    "Claude Code ignores this project's allow rules until you trust the folder: " +
+      `every ${CLI} call asks for permission until then`,
+  ],
+  opencode: [],
+};
+
 const RECORD = "install.json";
 const PROFILE = "profile.json";
 
@@ -104,12 +119,6 @@ function writeRecord(lay: Layout, record: InstallRecord): void {
   }
   writeJson(join(lay.fv, RECORD), record);
 }
-
-/**
- * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
- * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
- */
-const CLI = "framevise";
 
 /** One host's plan for these answers, mapped onto the scope; `alias` is the name the PATH answers. */
 function planFor(
@@ -218,7 +227,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
-  return { ok: true, scope, host, version, cli: CLI, ...out };
+  return { ok: true, scope, host, version, cli: CLI, notes: [...NOTES[host]], ...out };
 }
 
 export interface CheckOptions {

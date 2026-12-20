@@ -150,6 +150,16 @@ describe("the Claude agents", () => {
   });
 });
 
+describe("the loop rules", () => {
+  test("Claude's say its allow rules wait on a trusted folder; OpenCode's do not", () => {
+    const claude = fileAt(generate("claude", profiles.plain), ".claude/rules/fv-loop.md").content;
+    assert.match(claude, /ignores this project's allow rules until the owner trusts the folder/);
+    assert.match(claude, /`framevise` call asks for permission until then/);
+    const opencode = fileAt(generate("opencode", profiles.plain), ".opencode/fv-loop.md").content;
+    assert.doesNotMatch(opencode, /trust/i);
+  });
+});
+
 describe("capabilities map as a deny list", () => {
   const ALL_TOOLS = Object.keys(DENIABLE_TOOLS);
 
