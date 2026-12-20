@@ -7,7 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, test } from "node:test";
@@ -300,6 +308,50 @@ describe("hyperframes runner", () => {
       );
       assert.equal(renders(s), 2, "rendered once more, not again");
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), []);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  // A 0-byte first frame fails ffmpeg's read outright instead of ending it short; a white frame
+  // behind it was once kept, and a resubmit took the chunk as rendered.
+  for (const name of ["broken-first", "broken-first-white"]) {
+    test(`a chunk whose first frame cannot be read is cleared, and a resubmit renders it afresh (${name})`, async () => {
+      let cli = BROKEN_CLI;
+      const s = setup({ cli: () => [process.execPath, cli] });
+      try {
+        const folder = join(s.dir, "16x9.noindex");
+        const input = { project: join(s.dir, name), to: 4, chunkFrames: 4 };
+        const failed = (await s.render(input).done).job;
+        assert.equal(failed.status, "failed");
+        assert.match(
+          failed.reason ?? "",
+          /^frames \[0, 4\) came out blank twice: its frames could not be read: ffmpeg failed/,
+        );
+        assert.equal(renders(s), 2, "rendered once more, not again");
+        assert.deepEqual(pngs(folder), []);
+        cli = FAKE_CLI;
+        const again = (await s.render(input).done).job;
+        assert.equal(again.status, "done", again.reason);
+        assert.equal(renders(s), 3, "the resubmit rendered the chunk");
+        assert.deepEqual(pngs(folder), frameNames(0, 4));
+        assert.ok(pngs(folder).every((f) => statSync(join(folder, f)).size > 0));
+      } finally {
+        await s.teardown();
+      }
+    });
+  }
+
+  test("a chunk that cannot all be read once is rendered again, and the retry's frames are kept", async () => {
+    const s = setup({ cli: () => [process.execPath, BROKEN_CLI] });
+    try {
+      const folder = join(s.dir, "16x9.noindex");
+      const { job } = await s.render({ project: join(s.dir, "broken-once"), to: 4, chunkFrames: 4 })
+        .done;
+      assert.equal(job.status, "done", job.reason);
+      assert.equal(renders(s), 2, "the short first render and its retry");
+      assert.deepEqual(pngs(folder), frameNames(0, 4));
+      assert.ok(pngs(folder).every((f) => statSync(join(folder, f)).size > 0));
     } finally {
       await s.teardown();
     }

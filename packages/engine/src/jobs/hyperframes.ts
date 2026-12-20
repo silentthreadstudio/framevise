@@ -164,8 +164,8 @@ function rendered(folder: string, chunk: Chunk): boolean {
 }
 
 /**
- * Where a placed chunk came out blank, or undefined when it did not. A blank chunk's frames are
- * removed, so a later run never takes them as rendered.
+ * Where a placed chunk came out blank or could not be read, or undefined when it did neither.
+ * Such a chunk's frames are removed, so a later run never takes them as rendered.
  */
 async function blank(
   folder: string,
@@ -182,10 +182,12 @@ async function blank(
       (argv, options) => ctx.exec(argv, options),
     );
   } catch (e) {
-    // A frame ffmpeg could not decode (a write that died) hides the frames after it: as blank.
-    if (!(e instanceof ShortReadError)) throw e;
+    // A frame ffmpeg could not decode (a write that died) hides the frames after it, or, as the
+    // first frame, fails the read outright: as blank either way.
     clear(folder, chunk);
-    return `only ${e.read} of ${e.expected} frames could be read`;
+    if (e instanceof ShortReadError) return `only ${e.read} of ${e.expected} frames could be read`;
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    return `its frames could not be read: ${why}`;
   }
   const film = (k: number) => chunk.start + k;
   const white = found.white.map(film);
