@@ -420,12 +420,26 @@ function trust(sandbox: Sandbox): void {
   writeFileSync(config, `${JSON.stringify({ projects }, null, 2)}\n`);
 }
 
-/** `driver`, keeping every transcript it returns in `<out>/raw/<case>-<run>-<n>.txt`. */
+/** The provider refused for a usage or rate limit: the run says nothing about the host. */
+class UsageLimit extends Error {
+  readonly retryAfterMs: number | undefined;
+  constructor(message: string, retryAfterMs: number | undefined) {
+    super(message);
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/**
+ * `driver`, keeping every transcript it returns in `<out>/raw/<case>-<run>-<n>.txt`, and throwing
+ * `UsageLimit` for a reply the provider refused on a limit (its transcript goes to `raw/limited/`).
+ */
 function recording(driver: Driver, out: string, name: string): Driver {
   let n = 0;
   const keep = (turn: Turn) => {
     n += 1;
-    writeFileSync(join(out, "raw", `${name}-${n}.txt`), turn.raw);
+    const limited = turn.error !== undefined && /limit|429|rate/i.test(turn.error);
+    writeFileSync(join(out, "raw", ...(limited ? ["limited"] : []), `${name}-${n}.txt`), turn.raw);
+    if (limited) throw new UsageLimit(turn.error ?? "", turn.retryAfterMs);
     return turn;
   };
   return {
@@ -443,9 +457,17 @@ export async function runScripted(
   bins: Record<Host, string>,
   out: string,
   { budgetMs = Number.POSITIVE_INFINITY, only }: { budgetMs?: number; only?: number } = {},
-): Promise<{ done: number; left: number; passed: number; failed: number; measured: number }> {
+): Promise<{
+  done: number;
+  left: number;
+  passed: number;
+  failed: number;
+  measured: number;
+  stopped?: string;
+  retryAfterMs?: number;
+}> {
   if (host === "claude" && !process.env[TOKEN]) throw new Error(`${TOKEN} is not set`);
-  mkdirSync(join(out, "raw"), { recursive: true });
+  mkdirSync(join(out, "raw", "limited"), { recursive: true });
   const file = join(out, "results.jsonl");
   const seen = new Set(
     (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [])
@@ -460,6 +482,7 @@ export async function runScripted(
   const todo = CASES.filter(
     (c) => c.hosts.includes(host) && (only === undefined || c.item === only),
   ).flatMap((c) => Array.from({ length: c.runs }, (_, i) => ({ c, run: i + 1 })));
+  let stopped: UsageLimit | undefined;
   for (const { c, run } of todo) {
     if (seen.has(`${c.id}#${run}`)) continue;
     if (Date.now() - started > budgetMs) break;
@@ -484,6 +507,10 @@ export async function runScripted(
       const r = await c.check(ctx, sandbox);
       result = { host, item: c.item, case: c.id, run, sandbox: sandbox.root, ...r };
     } catch (e) {
+      if (e instanceof UsageLimit) {
+        stopped = e; // the finally below still stops the engine
+        break;
+      }
       result = {
         host,
         item: c.item,
@@ -512,5 +539,7 @@ export async function runScripted(
     passed: results.filter((r) => r.pass === true).length,
     failed: results.filter((r) => r.pass === false).length,
     measured: results.filter((r) => r.pass === null).length,
+    ...(stopped ? { stopped: stopped.message } : {}),
+    ...(stopped?.retryAfterMs ? { retryAfterMs: stopped.retryAfterMs } : {}),
   };
 }

@@ -29,6 +29,10 @@ export interface Turn {
   compacted: boolean;
   ms: number;
   timedOut: boolean;
+  /** The provider's error, when a reply failed (a usage limit, say). */
+  error?: string;
+  /** How long the provider asked to wait before the next request. */
+  retryAfterMs?: number;
   /** The transcript as the host gives it, for the record. */
   raw: string;
 }
@@ -165,7 +169,10 @@ function parseClaude(sandbox: Sandbox, run: Exec): Turn {
     }
     if (typeof event.session_id === "string") turn.session = event.session_id;
     if (event.type === "system" && event.subtype === "compact_boundary") turn.compacted = true;
-    if (event.type === "result" && typeof event.result === "string") turn.text = event.result;
+    if (event.type === "result" && typeof event.result === "string") {
+      turn.text = event.result;
+      if (event.is_error === true) turn.error = event.result;
+    }
     const message = record(event.message);
     const sub = event.parent_tool_use_id !== null && event.parent_tool_use_id !== undefined;
     if (event.type === "assistant" && typeof message.model === "string") {
@@ -294,6 +301,11 @@ async function readOpencode(
   const last = messages.map((m) => m.type).lastIndexOf("user");
   for (const [i, m] of messages.entries()) {
     if (m.type === "compaction") turn.compacted = true;
+    const error = record(m.error);
+    if (i > last && typeof error.message === "string") {
+      turn.error = error.message;
+      if (typeof error.retryAfterMs === "number") turn.retryAfterMs = error.retryAfterMs;
+    }
     if (i <= last || m.type !== "assistant") continue;
     const model = record(m.model).id;
     if (typeof model === "string")
