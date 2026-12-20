@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { InstallRecord } from "@framevise/spec";
 import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
-import { read, readJson, snapshot, withRig } from "./helpers.ts";
+import { type Rig, read, readJson, snapshot, withRig } from "./helpers.ts";
 
 const answers = {
   claude: { permissions: true, stopHook: true, model: "sonnet" },
@@ -190,6 +190,43 @@ test("check, update and uninstall find Claude Code under CLAUDE_CONFIG_DIR", () 
     await uninstall(ctx, "user");
     assert.equal(existsSync(dir), false, "the folder install created is gone");
     assert.deepEqual(snapshot(rig.home), home);
+  }));
+
+/** The rig's context with CLAUDE_CONFIG_DIR set to `dir`. */
+const claudeAt = (rig: Rig, dir: string) => ({
+  ...rig.ctx,
+  env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: dir },
+});
+
+test("a relative CLAUDE_CONFIG_DIR set after install blocks no check, update or uninstall", () =>
+  withRig(async (rig) => {
+    const dir = join(rig.root, "claude-work");
+    await install(claudeAt(rig, dir), { host: "claude", scope: "user", answers: answers.claude });
+    const rel = claudeAt(rig, "rel");
+    assert.equal(check(rel, { scope: "user", answers: {} }).ok, true);
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    await update(rel, "user");
+    assert.match(read(join(dir, "skills/fv-directing/SKILL.md")), /Release 2\./);
+    await uninstall(rel, "user");
+    assert.equal(existsSync(dir), false, "the recorded folder is gone");
+    assert.equal(existsSync(join(rig.project, "rel")), false);
+  }));
+
+test("uninstall finds the Claude Code folder recorded at install, after CLAUDE_CONFIG_DIR is set", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "user", answers: answers.claude });
+    const later = join(rig.root, "claude-later");
+    const ctx = claudeAt(rig, later);
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    assert.deepEqual(
+      check(ctx, { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
+      [["skills/fv-directing/SKILL.md", "stale"]],
+    );
+    await update(ctx, "user");
+    assert.match(read(join(rig.home, ".claude/skills/fv-directing/SKILL.md")), /Release 2\./);
+    await uninstall(ctx, "user");
+    assert.equal(existsSync(join(rig.home, ".claude")), false, "~/.claude, which install made");
+    assert.equal(existsSync(later), false, "nothing was written to the new one");
   }));
 
 test("a Claude Code record without its folder means ~/.claude, whatever CLAUDE_CONFIG_DIR says", () =>
