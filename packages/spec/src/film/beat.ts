@@ -1,15 +1,6 @@
 /** beats/<id>/beat.json: one per beat, owned by the builder of that beat (plan § 3.2). */
 import { z } from "zod";
-import {
-  AssetId,
-  CueTime,
-  FormatId,
-  FormatRoots,
-  MarkRef,
-  ownKeys,
-  RecordKey,
-  Slug,
-} from "./common.ts";
+import { AssetId, CueTime, FormatId, FormatRoots, ownKeys, RecordKey, Slug } from "./common.ts";
 
 /** One sound effect, placed on a cue. */
 export const SfxEvent = z.strictObject({
@@ -36,8 +27,8 @@ const FormatTimes = ownKeys(z.partialRecord(FormatId, CueTime));
  * at 1.12 s in 9:16 and 1:1. A format `formats` leaves out keeps the single time.
  */
 export const FormatCueTime = z.union([
-  z.strictObject({ mark: MarkRef, offset: z.number().optional(), formats: FormatTimes.optional() }),
-  z.strictObject({ t: z.number().nonnegative(), formats: FormatTimes.optional() }),
+  CueTime.options[0].extend({ formats: FormatTimes.optional() }),
+  CueTime.options[1].extend({ formats: FormatTimes.optional() }),
 ]);
 export type FormatCueTime = z.infer<typeof FormatCueTime>;
 
