@@ -4,7 +4,15 @@
  * film's slug comes from its own `film.json` `id`. For v0 the stage graph lives here; it moves
  * into the film folder once the engine's film loader exists.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { ProcessDefinition } from "@framevise/spec";
 import { engineHome, enginePaths } from "./paths.ts";
@@ -61,10 +69,16 @@ export function writeRegistry(
 
 /**
  * The registry's entries as stored, each checked for its shape (an absolute dir, as the engine's
- * loader requires, and a valid definition); none when the file is absent.
+ * loader requires, and a valid definition); none when the file is absent. A symlink that leads
+ * nowhere is refused, since the registry it named may only have moved.
  */
 function readEntries(file: string): { dir: string; definition: unknown }[] {
-  if (!existsSync(file)) return [];
+  if (!existsSync(file)) {
+    if (isSymlink(file)) {
+      throw new Error(`the film registry ${file} is a symlink that leads nowhere`);
+    }
+    return [];
+  }
   let raw: { films?: unknown } | null;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -88,6 +102,15 @@ function readEntries(file: string): { dir: string; definition: unknown }[] {
     }
   }
   return raw.films as { dir: string; definition: unknown }[];
+}
+
+/** Whether `path` is a symlink; false when nothing (or nothing readable) is there. */
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 /** The `id` in a folder's `film.json`, or undefined when it has none to read. */

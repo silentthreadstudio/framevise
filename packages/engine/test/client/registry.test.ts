@@ -177,4 +177,16 @@ describe("a registry that cannot be read", () => {
       );
     });
   }
+
+  test("refuses a registry that is a symlink to nothing, leaving the link as it is", () => {
+    mkdirSync(home, { recursive: true });
+    const nowhere = join(tmp, "moved", "films.json");
+    symlinkSync(nowhere, enginePaths(home).registry);
+    assert.throws(
+      () => registerFilm({ dir: film("a", "alpha"), definition }, home),
+      /film registry .*films\.json is a symlink that leads nowhere/,
+    );
+    assert.equal(lstatSync(enginePaths(home).registry).isSymbolicLink(), true);
+    assert.equal(existsSync(nowhere), false);
+  });
 });
