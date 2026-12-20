@@ -182,6 +182,33 @@ describe("mixJob", () => {
     assert.equal(placed?.cue, 0.7);
   });
 
+  test("lands a peak+1f effect on a per-format cue one frame after that format's time", async () => {
+    const p = await plan();
+    const size = p.film.formats["16x9"];
+    assert.ok(size);
+    const film = { ...p.film, formats: { "16x9": size, "9x16": size, "1x1": size } };
+    const beats = {
+      ...p.beats,
+      a: beat("a", {
+        cues: { slide: { t: 0.5, formats: { "9x16": { t: 0.7 }, "1x1": { t: 0.9 } } } },
+        // The offset is ignored for peak+1f: the peak lands one frame after the cue itself.
+        sfx: [sfx("tap", { mark: "beat:a.cue:slide", offset: 0.1 }, { align: "peak+1f" })],
+      }),
+    };
+    const { table, issues } = buildCues({ film, beats, words: WORDS });
+    assert.deepEqual(issues, []);
+    for (const [format, slide] of [
+      ["16x9", 0.5],
+      ["9x16", 0.7],
+      ["1x1", 0.9],
+    ] as const) {
+      const [tap] = await placeEffects({ ...p, film, beats, table, format });
+      // The click peaks 0.25 s in, so it starts that much before the slide + 1 frame.
+      assert.ok(Math.abs((tap?.at ?? 0) - (slide + 1 / 30 - 0.25)) < 1e-3, `${format} ${tap?.at}`);
+      assert.ok(near(tap?.cue ?? 0, slide), `${format} cue ${tap?.cue}`);
+    }
+  });
+
   test("refuses a film with no voice driver, and an asset with no file", async () => {
     const p = await plan();
     await assert.rejects(
