@@ -3,12 +3,14 @@
  *
  *   bun packages/cli/test/e2e/round-trip/rt.ts setup <claude|opencode> [--memory claude-md|claude-local-md]
  *   bun packages/cli/test/e2e/round-trip/rt.ts checks <claude|opencode>
+ *   bun packages/cli/test/e2e/round-trip/rt.ts scripted <claude|opencode> <out> [--budget <s>]
  *   bun packages/cli/test/e2e/round-trip/rt.ts kill <root>
  *   bun packages/cli/test/e2e/round-trip/rt.ts collect <root> <out>
  *   bun packages/cli/test/e2e/round-trip/rt.ts clean <root>
  *
  * `setup` builds a sandbox (see sandbox.ts) and prints the commands for the session. `checks` runs
- * the research's "Verify live in P2" checks that need no model in a throwaway sandbox. `kill` is
+ * the research's "Verify live in P2" checks that need no model in a throwaway sandbox; `scripted`
+ * runs those that need one (scripted.ts), resuming a batch in `<out>`. `kill` is
  * the kill test's blow. `collect` copies the journal rows, the engine log and the host's
  * transcripts out of a sandbox; `clean` removes the sandbox, its host login included.
  */
@@ -37,6 +39,7 @@ import {
   type Sandbox,
   stopEngine,
 } from "./sandbox.ts";
+import { runScripted } from "./scripted.ts";
 
 /** proof 2 runs on this OpenCode only, at the path D28 names. */
 const OPENCODE = { version: "2.6.4", bin: join(homedir(), ".opencode", "bin", "opencode") };
@@ -155,13 +158,23 @@ async function collect(sandbox: Sandbox, out: string): Promise<unknown> {
 }
 
 const USAGE =
-  "usage: rt.ts setup|checks <claude|opencode> | kill|clean <root> | collect <root> <out>";
+  "usage: rt.ts setup|checks <claude|opencode> | scripted <claude|opencode> <out> [--budget <s>] | kill|clean <root> | collect <root> <out>";
 
 async function main([command, arg, ...rest]: string[]): Promise<unknown> {
-  if (command === "setup" || command === "checks") {
+  if (command === "setup" || command === "checks" || command === "scripted") {
     const host = HOSTS.find((h) => h === arg);
     if (host === undefined) throw new Error(USAGE);
     if (command === "checks") return checks(host);
+    if (command === "scripted") {
+      const [out, flag, seconds] = rest;
+      const budget = flag === "--budget" ? Number(seconds) * 1000 : undefined;
+      if (out === undefined || (flag !== undefined && !(budget && budget > 0))) {
+        throw new Error(USAGE);
+      }
+      const bins = { claude: realHost("claude"), opencode: realHost("opencode") };
+      hostVersion("opencode", bins.opencode);
+      return runScripted(host, bins, resolve(out), budget);
+    }
     const [flag, memory] = rest;
     if (
       flag !== undefined &&
