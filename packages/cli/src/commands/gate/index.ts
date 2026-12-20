@@ -2,7 +2,7 @@
  * `framevise gate open|wait|decide`. `open` returns at once with the gate page's url (it carries
  * the page's session token: it is for the owner); `wait` holds at most `--max` seconds (45 by
  * default, the engine's cap) and answers `pending` or the decision with its notes; `decide` is the
- * owner's terminal path.
+ * owner's terminal path, and `--pick` names the option chosen among those the stage offered.
  */
 import { Verdict } from "@framevise/spec";
 import { findFilm, linkEngine } from "../../engine-link/index.ts";
@@ -44,21 +44,25 @@ const wait: Command = {
 };
 
 const decide: Command = {
-  usage: "<gate_id> <approve|changes> [--note <text>] [--json]",
-  options: { note: { type: "string" } },
+  usage: "<gate_id> <approve|changes> [--note <text>] [--pick <option>] [--json]",
+  options: { note: { type: "string" }, pick: { type: "string" } },
   run: async ({ positionals, values }) => {
     const [gateId, verdict, ...extra] = positionals;
     const parsed = Verdict.safeParse(verdict);
     if (gateId === undefined || !parsed.success || extra.length > 0) {
-      throw new UsageError("framevise gate decide <gate_id> <approve|changes> [--note <text>]");
+      throw new UsageError(
+        "framevise gate decide <gate_id> <approve|changes> [--note <text>] [--pick <option>]",
+      );
     }
     const note = values.note as string | undefined;
+    const pick = values.pick as string | undefined;
     const engine = await linkEngine();
     return {
       body: await engine.gateDecide({
         gate_id: gateId,
         verdict: parsed.data,
         ...(note === undefined ? {} : { note }),
+        ...(pick === undefined ? {} : { pick }),
       }),
     };
   },

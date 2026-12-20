@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { enginePaths } from "@framevise/engine/client";
+import { connect, enginePaths } from "@framevise/engine/client";
 import type { Note } from "@framevise/spec";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
@@ -153,6 +153,28 @@ describe("framevise loop", () => {
         assert.deepEqual(decided.notes, [note]);
       }),
   );
+
+  test("decide --pick records the option picked among those offered, and refuses another", () =>
+    withRig(async ({ home, film }) => {
+      const run = (...args: string[]) => framevise([...args, "--json"], film, home);
+      const options = [
+        { id: "a", line: "open on the coat check" },
+        { id: "b", line: "open on the collision" },
+      ];
+      const client = await connect({ home });
+      await client.submit({ film, step: "research", options });
+      assert.equal((await run("gate", "open", "research")).code, 0);
+
+      const unknown = await run("gate", "decide", RESEARCH, "approve", "--pick", "c");
+      assert.equal(unknown.code, 4, unknown.stdout);
+      assert.equal((unknown.json as { error: string }).error, "validation");
+
+      const decide = await run("gate", "decide", RESEARCH, "approve", "--pick", "b");
+      assert.equal(decide.code, 0, decide.stdout);
+      const { decision } = decide.json as { decision: { options: unknown; pick: string } };
+      assert.deepEqual(decision.options, options);
+      assert.equal(decision.pick, "b");
+    }));
 
   test("a pending gate waits up to --max and answers pending", () =>
     withRig(async ({ root, home, film }) => {
