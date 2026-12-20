@@ -43,12 +43,6 @@ export interface Context {
 
 type HostAnswers = NonNullable<InstallProfile["hosts"][Host]>;
 
-/** The CLI permission rules a host plan always carries; dropped when the owner declines. */
-const PERMISSIONS: Record<Host, string> = {
-  claude: "/permissions/allow",
-  opencode: "/permissions",
-};
-
 /**
  * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
  * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
@@ -130,13 +124,12 @@ function planFor(
 ): FileWrite[] {
   const profile: Profile = {
     cli: { name: CLI, fvLinked: alias === "fv" },
+    permissions: answers.permissions,
+    scope: lay.scope,
     stopHook: "stopHook" in answers ? answers.stopHook : false,
     ...(answers.model === undefined ? {} : { model: answers.model }),
   };
-  const plan = generate(host, profile, ctx.source).filter(
-    (w) => answers.permissions || w.kind !== "merge" || w.pointer !== PERMISSIONS[host],
-  );
-  return toScope(lay, host, plan);
+  return toScope(lay, host, generate(host, profile, ctx.source));
 }
 
 /** The answers given as flags; a flag not given keeps the saved answer. */

@@ -94,6 +94,16 @@ describe("permissions for the linked binary", () => {
     ]);
   });
 
+  test("declined permissions leave every allow rule out, on both hosts", () => {
+    for (const host of HOSTS) {
+      const pointers = merges(generate(host, { ...profiles.linkedHook, permissions: false })).map(
+        (m) => m.pointer,
+      );
+      assert.ok(pointers.length > 0, host);
+      assert.ok(!pointers.some((p) => p.startsWith("/permissions")), `${host}: ${pointers}`);
+    }
+  });
+
   test("OpenCode lists the framevise-owned loop file in instructions", () => {
     const instructions = merges(generate("opencode", profiles.plain)).filter(
       (m) => m.pointer === "/instructions",
@@ -191,6 +201,28 @@ describe("the loop rules", () => {
     assert.match(claude, /`framevise` call asks for permission until then/);
     const opencode = fileAt(generate("opencode", profiles.plain), ".opencode/fv-loop.md").content;
     assert.doesNotMatch(opencode, /trust/i);
+  });
+
+  const claudeRules = (profile: Profile) =>
+    fileAt(generate("claude", profile), ".claude/rules/fv-loop.md").content;
+
+  test("Claude's leave the trust caveat out when permissions are declined", () => {
+    const declined = claudeRules({ ...profiles.plain, permissions: false });
+    assert.doesNotMatch(declined, /trust/i);
+    // Only the caveat goes: the loop rules before it are the same bytes.
+    assert.ok(claudeRules(profiles.plain).startsWith(declined));
+  });
+
+  test("Claude's leave the trust caveat out at user scope, whose rules apply everywhere", () => {
+    const user = { ...profiles.plain, scope: "user" } as const;
+    assert.doesNotMatch(claudeRules(user), /trust/i);
+    const allow = merges(generate("claude", user)).filter(
+      (m) => m.pointer === "/permissions/allow",
+    );
+    assert.deepEqual(
+      allow.map((m) => m.value),
+      ["Bash(framevise:*)"],
+    );
   });
 });
 

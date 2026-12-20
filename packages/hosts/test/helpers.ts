@@ -11,11 +11,14 @@ import type {
 
 const LOOP_TEMPLATE = readFileSync(new URL("../templates/fv-loop.md.hbs", import.meta.url), "utf8");
 
+/** What every profile below shares: a project install with the CLI allowed. */
+const granted = { permissions: true, scope: "project" } as const;
+
 export const profiles = {
   /** `fv` not linked, no Stop hook. */
-  plain: { cli: { name: "framevise", fvLinked: false }, stopHook: false },
+  plain: { cli: { name: "framevise", fvLinked: false }, ...granted, stopHook: false },
   /** `fv` linked and the Stop hook opted in. */
-  linkedHook: { cli: { name: "framevise", fvLinked: true }, stopHook: true },
+  linkedHook: { cli: { name: "framevise", fvLinked: true }, ...granted, stopHook: true },
 } satisfies Record<string, Profile>;
 
 /** Every `fvLinked` and `stopHook` combination, plus one with a model, by name. */
@@ -23,7 +26,7 @@ export const everyProfile: Record<string, Profile> = Object.fromEntries([
   ...[false, true].flatMap((fvLinked) =>
     [false, true].map((stopHook): [string, Profile] => [
       `fvLinked=${fvLinked} stopHook=${stopHook}`,
-      { cli: { name: "framevise", fvLinked }, stopHook },
+      { cli: { name: "framevise", fvLinked }, ...granted, stopHook },
     ]),
   ),
   ["model=sonnet", { ...profiles.plain, model: "sonnet" }],

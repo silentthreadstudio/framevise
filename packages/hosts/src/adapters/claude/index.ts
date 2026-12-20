@@ -1,7 +1,8 @@
 /**
  * Claude Code (plan § 5.2): the source rendered with the profile under `.claude/`, each agent told to
  * load its skills first; the loop rules as a framevise-owned rule file (D26); the CLI allowed in
- * `.claude/settings.json`; and the Stop hook only when the profile opts in (D6).
+ * `.claude/settings.json` unless the owner declined; and the Stop hook only when the profile opts
+ * in (D6).
  */
 import type { Canon } from "../../canon/parse.ts";
 import type { FileWrite } from "../../files.ts";
@@ -25,11 +26,16 @@ function withPreload(id: string, text: string, skills: string[]): string {
   return `---\n${yaml}\n---\n\n${line}${rest === "" ? "" : `\n${rest}`}`;
 }
 
-/** The loop rule only Claude Code needs: its allow rules wait on the folder being trusted. */
-function trustRule(cli: string): string {
+/**
+ * The loop rule only Claude Code needs: a project's allow rules wait on the folder being trusted.
+ * Left out with no allow rules (every call asks anyway) and at user scope, whose allow rules
+ * Claude Code applies in every folder.
+ */
+function trustRule(profile: Profile): string {
+  if (!profile.permissions || profile.scope === "user") return "";
   return (
     "- Claude Code ignores this project's allow rules until the owner trusts the folder, so every\n" +
-    `  \`${cli}\` call asks for permission until then. If the owner asks why, say so.\n`
+    `  \`${profile.cli.name}\` call asks for permission until then. If the owner asks why, say so.\n`
   );
 }
 
@@ -65,12 +71,12 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   out.push({
     kind: "file",
     path: ".claude/rules/fv-loop.md",
-    content: `${canon.loop.text}${trustRule(profile.cli.name)}`,
+    content: `${canon.loop.text}${trustRule(profile)}`,
     asset: "fv-loop",
     version: canon.loop.version,
   });
   const allowed = profile.cli.fvLinked ? [profile.cli.name, "fv"] : [profile.cli.name];
-  for (const bin of allowed) {
+  for (const bin of profile.permissions ? allowed : []) {
     out.push({
       kind: "merge",
       file: SETTINGS,

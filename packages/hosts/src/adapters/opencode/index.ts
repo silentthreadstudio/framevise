@@ -2,7 +2,8 @@
  * OpenCode V2 (plan § 5.2, § 5.4), built on Agentry's `build-opencode` converter: agents converted to
  * V2 frontmatter (`description`, `mode`, `permissions`, hex `color`; never `name`, `tools` or
  * `permission`), skills copied with portable frontmatter only, the loop rules listed in the project
- * `opencode.jsonc` `instructions` (D26), and the CLI allowed by `shell` rules. No Stop hook (D6).
+ * `opencode.jsonc` `instructions` (D26), and the CLI allowed by `shell` rules unless the owner
+ * declined. No Stop hook (D6).
  */
 import { z } from "zod";
 import { COLORS, DENIABLE_TOOLS } from "../../canon/capabilities.ts";
@@ -124,7 +125,7 @@ export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
   });
   out.push({ kind: "merge", file: CONFIG, pointer: "/instructions", value: LOOP });
   const allowed = profile.cli.fvLinked ? [profile.cli.name, "fv"] : [profile.cli.name];
-  for (const bin of allowed) {
+  for (const bin of profile.permissions ? allowed : []) {
     const rule: JsonValue = { action: "shell", resource: `${bin} *`, effect: "allow" };
     out.push({ kind: "merge", file: CONFIG, pointer: "/permissions", value: rule });
   }

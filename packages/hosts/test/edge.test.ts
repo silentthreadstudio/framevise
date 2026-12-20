@@ -66,11 +66,17 @@ test("a ${CLAUDE_ variable in the profile model fails", () => {
   );
 });
 
-test("an unknown profile key, a missing stopHook or another CLI name is refused", () => {
+test("an unknown profile key, a missing answer or another CLI name is refused", () => {
+  const { permissions: _p, ...noPermissions } = profiles.plain;
+  const { scope: _s, ...noScope } = profiles.plain;
+  const { stopHook: _h, ...noStopHook } = profiles.plain;
   const bad = [
     { ...profiles.plain, extra: 1 },
-    { cli: { name: "framevise", fvLinked: false } },
-    { cli: { name: "fv", fvLinked: true }, stopHook: false },
+    noStopHook,
+    { ...profiles.plain, cli: { name: "fv", fvLinked: true } },
+    noPermissions,
+    noScope,
+    { ...profiles.plain, scope: "global" },
   ];
   for (const profile of bad) {
     both((h) => assert.throws(() => plan(h, profile as never, readSource())));
@@ -124,7 +130,11 @@ test("an agent body holding a --- line is not mistaken for the end of the frontm
 test("the Stop hook follows stopHook and the fv alias follows fvLinked, independently", () => {
   for (const fvLinked of [false, true]) {
     for (const stopHook of [false, true]) {
-      const profile = { cli: { name: "framevise" as const, fvLinked }, stopHook };
+      const profile = {
+        ...profiles.plain,
+        cli: { name: "framevise" as const, fvLinked },
+        stopHook,
+      };
       const claude = JSON.stringify(plan("claude", profile, readSource()));
       const opencode = JSON.stringify(plan("opencode", profile, readSource()));
       const hasStop = (text: string) => text.includes("hook stop") || text.includes("/hooks");
