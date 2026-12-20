@@ -202,6 +202,35 @@ describe("engine security", () => {
       assert.equal(await gateStatus(client, film), "decided");
     }));
 
+  test("a decision posted from the page in a browser is accepted, not from another site", () =>
+    withOpenGate(async ({ client, film, url, port }) => {
+      const page = await fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`);
+      assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+      // The headers headless Chromium sends on a form POST from a no-referrer page.
+      const post = (site: string) =>
+        raw({
+          port,
+          method: "POST",
+          path: `${url.pathname}/decide${url.search}`,
+          headers: {
+            ...FORM,
+            origin: "null",
+            "sec-fetch-site": site,
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+          },
+          body: "verdict=approve",
+        });
+
+      for (const site of ["cross-site", "same-site", "none"]) {
+        assert.equal((await post(site)).status, 403, site);
+      }
+      assert.equal(await gateStatus(client, film), "pending");
+
+      assert.equal((await post("same-origin")).status, 200);
+      assert.equal(await gateStatus(client, film), "decided");
+    }));
+
   test("an oversized body is refused without being taken in, with or without the token", () =>
     withOpenGate(async ({ home, client, film, url, port }) => {
       const decide = `${url.pathname}/decide`;

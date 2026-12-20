@@ -38,11 +38,17 @@ export function createPage({ journal, films, token, port }: PageOptions): Handle
     return a.length === b.length && timingSafeEqual(a, b);
   };
   const hosts = () => [`127.0.0.1:${port()}`, `localhost:${port()}`];
-  /** A decision posted from a page of another origin; absent headers (curl, old browsers) pass. */
+  /**
+   * A decision posted from a page of another origin; absent headers (curl, old browsers) pass.
+   * The page's no-referrer policy makes a browser send `Origin: null` on the page's own form, so
+   * null passes only when the browser's Sec-Fetch-Site vouches for the same origin.
+   */
   const crossOrigin = (request: Request) => {
     const origin = request.headers.get("origin");
+    const site = request.headers.get("sec-fetch-site");
+    if (origin === "null") return site !== "same-origin";
     if (origin !== null && !hosts().some((h) => origin === `http://${h}`)) return true;
-    return request.headers.get("sec-fetch-site") === "cross-site";
+    return site === "cross-site";
   };
   const refused = () =>
     html(403, "Not allowed", "<p>This page needs the link the engine gave out.</p>");
