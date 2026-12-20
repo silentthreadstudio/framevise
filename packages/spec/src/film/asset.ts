@@ -43,8 +43,11 @@ export const Asset = z.strictObject({
   /** Always a number, reported by the runner. */
   cost: z.strictObject({
     credits: z.number().nonnegative(),
-    /** The account that billed the credits: a key of the film's `budget.credits`. */
-    provider: z.string().optional(),
+    /**
+     * The account that billed the credits: a key of the film's `budget.credits`. A provider id,
+     * and not always the row's `provider`: who made a file and who billed for it may differ.
+     */
+    provider: ProviderId.optional(),
     usd: z.number().nonnegative().optional(),
   }),
   licence: z.strictObject({

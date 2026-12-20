@@ -61,6 +61,20 @@ describe("an asset's capability and provider", () => {
     agree(noProvider, false, "no provider");
   });
 
+  test("the billing provider is an optional provider id, free to differ from the maker", () => {
+    const billed = (cost: object) => ({ ...row, cost });
+    agree(billed({ credits: 0 }), true, "none");
+    agree(billed({ credits: 3, provider: "comfy-cloud" }), true, "the same as the maker");
+    agree(
+      { ...billed({ credits: 3, provider: "comfy-cloud" }), provider: "user" },
+      true,
+      "another",
+    );
+    for (const provider of ["", "Comfy Cloud", "comfy_cloud", "a--b"]) {
+      agree(billed({ credits: 3, provider }), false, `billed by ${JSON.stringify(provider)}`);
+    }
+  });
+
   test("an old row's backend is not the current shape: the engine maps it as it reads", () => {
     const { capability: _c, provider: _p, ...rest } = row;
     agree({ ...rest, backend: "comfy-cloud" }, false, "backend instead");
