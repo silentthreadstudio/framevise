@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { connect, enginePaths } from "@framevise/engine/client";
+import { connect, EngineError, enginePaths } from "@framevise/engine/client";
 import type { Note } from "@framevise/spec";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
@@ -174,6 +174,59 @@ describe("framevise loop", () => {
       const { decision } = decide.json as { decision: { options: unknown; pick: string } };
       assert.deepEqual(decision.options, options);
       assert.equal(decision.pick, "b");
+    }));
+
+  test("bad options over the API and bad picks are refused; a pick with changes is kept", () =>
+    withRig(async ({ home, film }) => {
+      const run = (...args: string[]) => framevise([...args, "--json"], film, home);
+      const client = await connect({ home });
+      for (const options of [
+        [{ id: "a", line: "two\nlines" }],
+        [{ id: "a", line: "one\u2028two" }],
+        [{ id: "Bad", line: "x" }],
+        [],
+        [
+          { id: "a", line: "x" },
+          { id: "a", line: "y" },
+        ],
+      ]) {
+        await assert.rejects(
+          client.submit({ film, step: "research", options }),
+          (e) => e instanceof EngineError && e.body.error === "validation",
+          JSON.stringify(options),
+        );
+      }
+      const options = [
+        { id: "a", line: "keep the rain" },
+        { id: "b", line: "cut the rain" },
+      ];
+      await client.submit({ film, step: "research", options });
+      assert.equal((await run("gate", "open", "research")).code, 0);
+
+      const control = await run("gate", "decide", RESEARCH, "approve", "--pick", "a\u202e");
+      assert.equal(control.code, 2, control.stdout);
+      assert.ok(!control.stdout.includes("\u202e"), "never prints the control");
+      for (const pick of ["B b", ""]) {
+        const refused = await run("gate", "decide", RESEARCH, "approve", "--pick", pick);
+        assert.equal(refused.code, 4, refused.stdout);
+      }
+
+      const changes = await run(
+        "gate",
+        "decide",
+        RESEARCH,
+        "changes",
+        "--pick",
+        "b",
+        "--note",
+        "closer",
+      );
+      assert.equal(changes.code, 0, changes.stdout);
+      const file = JSON.parse(readFileSync(join(film, "decisions", "research.json"), "utf8"));
+      assert.equal(file.decisions.length, 1);
+      assert.deepEqual(file.decisions[0].options, options);
+      assert.equal(file.decisions[0].pick, "b");
+      assert.equal((await run("status")).code, 0);
     }));
 
   test("a pending gate waits up to --max and answers pending", () =>
