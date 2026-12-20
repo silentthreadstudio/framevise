@@ -3,7 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { InstallProfile, InstallRecord, jsonSchemas, validateInstall } from "../../src/index.ts";
+import {
+  InstallProfile,
+  InstallRecord,
+  jsonSchemas,
+  MusicProvider,
+  VoiceProvider,
+  validateInstall,
+} from "../../src/index.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const fixture = (name: string): unknown =>
@@ -253,5 +260,40 @@ describe("install profile", () => {
       accepts({ ...extra, hosts: { opencode: { permissions: true, stopHook: true } } }),
       false,
     );
+  });
+
+  test("a profile without voice or music still passes", () => {
+    const profile = withModels("opus", "a/b");
+    assert.equal(Object.hasOwn(profile, "voice") || Object.hasOwn(profile, "music"), false);
+    assert.equal(accepts(profile), true);
+  });
+
+  test("every voice and music provider passes and reaches the parsed profile", () => {
+    for (const voice of VoiceProvider.options) {
+      assert.equal(accepts({ ...withModels("opus", "a/b"), voice }), true, `voice ${voice}`);
+    }
+    for (const music of MusicProvider.options) {
+      assert.equal(accepts({ ...withModels("opus", "a/b"), music }), true, `music ${music}`);
+    }
+    const parsed = InstallProfile.parse({
+      ...withModels("opus", "a/b"),
+      voice: "kokoro",
+      music: "none",
+    });
+    assert.deepEqual([parsed.voice, parsed.music], ["kokoro", "none"]);
+  });
+
+  test("user, local and an unknown provider are refused for voice and music", () => {
+    for (const provider of ["user", "local", "comfy-cloud", "gemini", "Kokoro", "", null]) {
+      for (const choice of [{ voice: provider }, { music: provider }]) {
+        assert.equal(
+          accepts({ ...withModels("opus", "a/b"), ...choice }),
+          false,
+          JSON.stringify(choice),
+        );
+      }
+    }
+    // Kokoro voices; it is not a music choice.
+    assert.equal(accepts({ ...withModels("opus", "a/b"), music: "kokoro" }), false);
   });
 });

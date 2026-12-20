@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { FilePath, ownKeys } from "../film/common.ts";
+import { MusicProvider, VoiceProvider } from "../film/film.ts";
 import { duplicateIssues, type ManifestIssue, shapeIssues } from "../release/issues.ts";
 import { ReleaseAssetId, Sha256, Version } from "../release/release.ts";
 
@@ -152,5 +153,11 @@ export const InstallProfile = z.strictObject({
     claude: ClaudeProfile.optional(),
     opencode: OpenCodeProfile.optional(),
   }),
+  /**
+   * The voice and music default for every film; a film's `capabilities` overrides it. A profile
+   * written before the installer asked has neither and still reads.
+   */
+  voice: VoiceProvider.optional(),
+  music: MusicProvider.optional(),
 });
 export type InstallProfile = z.infer<typeof InstallProfile>;
