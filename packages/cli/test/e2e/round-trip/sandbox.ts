@@ -42,6 +42,12 @@ const JOURNAL = join(
   ...["..", "..", "..", "..", "engine", "src", "journal", "index.ts"],
 );
 
+/**
+ * The owner's Claude login, passed from the owner's shell into each Claude run by name only: the
+ * harness never writes, logs or prints its value.
+ */
+export const TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
+
 /** An instruction file put in the film folder before install (research "Verify live" item 5). */
 export type Memory = "claude-md" | "claude-local-md";
 const MEMORY_FILE: Record<Memory, string> = {
@@ -107,6 +113,8 @@ export interface SandboxOptions {
   memory?: Memory;
   /** OpenCode's model for the session, `provider/model`, written to the sandbox's global config. */
   model?: string;
+  /** Another host installed into the same film too (research "Verify live" item 4). */
+  also?: { host: Host; bin: string };
   /** The runtime `framevise` runs on, and so the engine it autostarts; this one by default. */
   runtime?: string;
 }
@@ -139,8 +147,8 @@ export function createSandbox(options: SandboxOptions): Sandbox {
       XDG_DATA_HOME: join(home, ".local", "share"),
       XDG_STATE_HOME: join(home, ".local", "state"),
       XDG_CACHE_HOME: join(home, ".cache"),
-      // Set, so the login is a file in this folder and a Keychain entry keyed to it, never the
-      // owner's own; HOME alone would leave the default, unkeyed entry in reach.
+      // Set, so nothing reaches the owner's default login. A temp HOME has no login Keychain and
+      // `/login` fails there: the session takes CLAUDE_CODE_OAUTH_TOKEN from the owner's shell.
       CLAUDE_CONFIG_DIR: join(home, ".claude"),
       DISABLE_AUTOUPDATER: "1",
       SHELL: "/bin/zsh",
@@ -181,17 +189,28 @@ export function createSandbox(options: SandboxOptions): Sandbox {
   }
   writeRegistry([{ dir: sandbox.film, definition: roundTripFilm(host) }], sandbox.engineHome);
   install(sandbox, host);
+  if (options.also) {
+    symlinkSync(options.also.bin, join(sandbox.bin, options.also.host));
+    install(sandbox, options.also.host);
+  }
 
   const vars = Object.entries(sandbox.env).map(([k, v]) => `${k}=${sh(v)}`);
-  const passed = ["TERM", "COLORTERM", "TERM_PROGRAM"].map((k) => `${k}="$${k}"`);
+  const passed = ["TERM", "COLORTERM", "TERM_PROGRAM", ...(host === "claude" ? [TOKEN] : [])];
   // OpenCode would otherwise join the owner's background service, with the owner's config.
   const flags = host === "opencode" ? " --standalone" : "";
   writeScript(
     sandbox.session,
     [
+      ...(host === "claude"
+        ? [
+            `if [ -z "$${TOKEN}" ]; then`,
+            `  echo "export ${TOKEN} first (make one with: claude setup-token)" >&2; exit 1`,
+            "fi",
+          ]
+        : []),
       `cd ${sh(sandbox.film)} || exit 1`,
       `echo $$ > ${sh(sandbox.hostPid)}`,
-      `exec env -i ${[...vars, ...passed].join(" ")} ${sh(join(sandbox.bin, host))}${flags} "$@"`,
+      `exec env -i ${[...vars, ...passed.map((k) => `${k}="$${k}"`)].join(" ")} ${sh(join(sandbox.bin, host))}${flags} "$@"`,
     ].join("\n"),
   );
   writeFileSync(join(root, "sandbox.json"), `${JSON.stringify(sandbox, null, 2)}\n`);

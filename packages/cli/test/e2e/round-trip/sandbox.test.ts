@@ -89,7 +89,13 @@ test(
   },
   () =>
     withSandbox("claude", async (sandbox) => {
-      const owner = { ...process.env, FV_CANARY: "owner", HOME: "/Users/owner", TERM: "xterm" };
+      const owner = {
+        ...process.env,
+        FV_CANARY: "owner",
+        HOME: "/Users/owner",
+        TERM: "xterm",
+        CLAUDE_CODE_OAUTH_TOKEN: "fake-token",
+      };
       const session = await run(sandbox.session, ["--continue"], tmpdir(), owner);
       assert.equal(session.code, 0, session.stdout);
       const env = envOf(session.stdout);
@@ -97,10 +103,25 @@ test(
       assert.ok(session.stdout.includes(`PWD ${realpathSync(sandbox.film)}`), session.stdout);
       assert.equal(env.get("FV_CANARY"), undefined, "nothing from the owner's shell leaks in");
       assert.equal(env.get("TERM"), "xterm", "the terminal type is passed through");
+      assert.equal(env.get("CLAUDE_CODE_OAUTH_TOKEN"), "fake-token", "the login is passed through");
       for (const key of ["HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "FRAMEVISE_HOME"]) {
         assert.ok(env.get(key)?.startsWith(`${sandbox.root}/`), `${key}=${env.get(key)}`);
       }
       assert.equal(readFileSync(sandbox.hostPid, "utf8").trim(), String(session.pid));
+    }),
+);
+
+test(
+  "a claude session.sh refuses to start without the owner's login token",
+  { timeout: 60_000 },
+  () =>
+    withSandbox("claude", async (sandbox) => {
+      const owner = { ...process.env };
+      delete owner.CLAUDE_CODE_OAUTH_TOKEN;
+      const session = await run(sandbox.session, [], tmpdir(), owner);
+      assert.equal(session.code, 1);
+      assert.doesNotMatch(session.stdout, /^ARGS/m, "the host never starts");
+      assert.equal(existsSync(sandbox.hostPid), false);
     }),
 );
 

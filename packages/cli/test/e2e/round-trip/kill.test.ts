@@ -57,7 +57,11 @@ test("a decision made while the engine and the host are dead comes back once", {
   const sandbox = createSandbox({ host: "claude", hostBin: fake });
   try {
     // The host runs as a terminal job does: in a process group of its own.
-    const host = spawn(sandbox.session, [], { detached: true, stdio: "ignore" });
+    const host = spawn(sandbox.session, [], {
+      detached: true,
+      stdio: "ignore",
+      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: "fake-token" },
+    });
     // With two @types/node versions installed, ChildProcess loses its events (see autostart).
     const events = host as unknown as {
       once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
