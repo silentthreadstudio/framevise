@@ -218,6 +218,12 @@ describe("mixJob", () => {
     const { click: _, ...assets } = p.assets;
     await assert.rejects(mixJob("j", { ...p, assets }), /effect "tap": asset "click" has no file/);
   });
+
+  test("refuses a format the film does not declare", async () => {
+    const p = await plan();
+    await assert.rejects(placeEffects({ ...p, format: "9x16" }), /declares no 9x16 format to mix/);
+    await assert.rejects(mixJob("j", { ...p, format: "1x1" }), /declares no 1x1 format to mix/);
+  });
 });
 
 describe("runMix through the audio worker", () => {

@@ -91,9 +91,13 @@ function assetPath(plan: MixPlan, id: AssetId, what: string): string {
 /**
  * Every effect of every beat, in film order, at its resolved time in the plan's format (its cue's
  * time there, else its single time). An effect aligned `peak+1f` moves so its attack peak lands
- * one frame after its cue, which means decoding its file.
+ * one frame after its cue, which means decoding its file. Refuses a format the film does not
+ * declare.
  */
 export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promise<PlacedEffect[]> {
+  if (!Object.hasOwn(plan.film.formats, plan.format)) {
+    throw new Error(`the film declares no ${plan.format} format to mix`);
+  }
   const out: PlacedEffect[] = [];
   for (const ref of plan.film.beats) {
     const beat = Object.hasOwn(plan.beats, ref.id) ? plan.beats[ref.id] : undefined;
