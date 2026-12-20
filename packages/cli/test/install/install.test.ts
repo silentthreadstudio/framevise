@@ -385,6 +385,16 @@ test("refuses a relative CLAUDE_CONFIG_DIR for Claude Code, and writes nothing",
     assert.ok(existsSync(join(rig.home, ".config/opencode/fv-loop.md")), "OpenCode is not held");
   }));
 
+test("refuses a CLAUDE_CONFIG_DIR holding a control character, and writes nothing", () =>
+  withRig(async (rig) => {
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: join(rig.root, "a\tb") } };
+    const before = snapshot(rig.root);
+    await refuses(rig, /CLAUDE_CONFIG_DIR is ".*a\\tb": it may not hold a control character/, () =>
+      install(ctx, { host: "claude", scope: "user", answers: claude }),
+    );
+    assert.deepEqual(snapshot(rig.root), before);
+  }));
+
 test("re-running install without a flag keeps the saved answer; a flag given overrides it", () =>
   withRig(async ({ ctx, project }) => {
     const first = { permissions: false, stopHook: true, model: "opus" };

@@ -7,7 +7,13 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
-import type { Host, InstalledHost, InstallRecord, InstallScope } from "@framevise/spec";
+import {
+  AbsoluteDir,
+  type Host,
+  type InstalledHost,
+  type InstallRecord,
+  type InstallScope,
+} from "@framevise/spec";
 
 export class Refusal extends Error {
   override name = "Refusal";
@@ -56,17 +62,17 @@ export function layout(
 /**
  * Claude Code's user folder: `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`
  * (code.claude.com/docs/en/env-vars). A relative value is refused, not guessed at: it names a
- * different folder from each working folder. Asked only for Claude, so it never blocks OpenCode.
+ * different folder from each working folder. The folder must pass the record's own rule, so a
+ * control character is refused before any write. Asked only for Claude, so it never blocks OpenCode.
  */
 function claudeDir(home: string, env: NodeJS.ProcessEnv): string {
   const dir = env.CLAUDE_CONFIG_DIR;
   if (!dir) return join(home, ".claude");
-  if (!isAbsolute(dir)) {
-    throw new Refusal(
-      `CLAUDE_CONFIG_DIR is ${JSON.stringify(dir)}: set it to an absolute path or unset it`,
-    );
-  }
-  return resolve(dir);
+  const named = `CLAUDE_CONFIG_DIR is ${JSON.stringify(dir)}`;
+  if (!isAbsolute(dir)) throw new Refusal(`${named}: set it to an absolute path or unset it`);
+  const folder = AbsoluteDir.safeParse(resolve(dir));
+  if (!folder.success) throw new Refusal(`${named}: it ${folder.error.issues[0]?.message}`);
+  return folder.data;
 }
 
 /**
