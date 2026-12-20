@@ -164,6 +164,79 @@ describe("cue times per format", () => {
     );
   });
 
+  test("a cue inheriting times per format adds its own for another format", () => {
+    const { table, issues } = build([
+      beat("b2", { cues: { src: { t: 0.5, formats: { "9x16": { t: 1 } } } } }),
+      beat("b3", {
+        cues: { dst: { mark: "beat:b2.cue:src", offset: 0.5, formats: { "1x1": { t: 0 } } } },
+      }),
+    ]);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(
+      table.cues.map((c) => [c.name, c.frames]),
+      [
+        ["src", { "16x9": 165, "9x16": 180, "1x1": 165 }], // 5.5, 6 s
+        ["dst", { "16x9": 180, "9x16": 195, "1x1": 210 }], // 6, 6.5 (inherited), 7 s (its own)
+      ],
+    );
+  });
+
+  test("a format's time that references a per-format cue reads it in that format", () => {
+    const src = { mark: "beat:b2.cue:src" };
+    const { table, issues } = build([
+      beat("b2", { cues: { src: { t: 0.5, formats: { "9x16": { t: 1 } } } } }),
+      beat("b3", { cues: { dst: { t: 3, formats: { "9x16": src, "1x1": src } } } }),
+    ]);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(table.cues[1]?.frames, { "16x9": 300, "9x16": 180, "1x1": 165 });
+  });
+
+  test("a format's time that leads back to its own cue is one cycle, there", () => {
+    const { table, issues } = build([
+      beat("b1", { cues: { c: { t: 1, formats: { "9x16": { mark: "beat:b1.cue:c" } } } } }),
+    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["mark-cycle", "beats/b1/beat.json", "/cues/c/formats/9x16"]],
+    );
+    assert.deepEqual(table.cues, []);
+  });
+
+  test("a cycle across beats through a format's time is caught", () => {
+    const { table, issues } = build([
+      beat("b1", { cues: { a: { t: 1, formats: { "1x1": { mark: "beat:b3.cue:z" } } } } }),
+      beat("b3", { cues: { z: { mark: "beat:b1.cue:a", offset: 0.1 } } }),
+    ]);
+    assert.ok(issues.length > 0);
+    assert.deepEqual(new Set(issues.map((i) => i.rule)), new Set(["mark-cycle"]));
+    assert.deepEqual(table.cues, []);
+  });
+
+  test("a format's time that names a list cue is a list-cue issue there", () => {
+    const { issues } = build([
+      beat("b1", {
+        cues: {
+          l: [{ t: 1 }, { t: 2 }],
+          c: { t: 1, formats: { "9x16": { mark: "beat:b1.cue:l" } } },
+        },
+      }),
+    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["list-cue", "beats/b1/beat.json", "/cues/c/formats/9x16"]],
+    );
+  });
+
+  test("escapes the cue name in a format's time's pointer", () => {
+    const { issues } = build([
+      beat("b1", { cues: { "a/b~c": { t: 1, formats: { "9x16": { mark: "voice:w99.start" } } } } }),
+    ]);
+    assert.deepEqual(
+      issues.map((i) => i.path),
+      ["/cues/a~1b~0c/formats/9x16"],
+    );
+  });
+
   test("a format's time that cannot resolve is reported there, and the cue stays out", () => {
     const { table, issues } = build([
       beat("b1", { cues: { c: { t: 1, formats: { "9x16": { mark: "voice:w99.start" } } } } }),
