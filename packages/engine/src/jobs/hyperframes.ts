@@ -1,10 +1,11 @@
 /**
  * The HyperFrames render runner (plan § 2.2, A10): renders a composition's frames to a PNG
  * sequence through the HyperFrames CLI at the version the film pins, one chunk of at most 120
- * frames per process. Frames land in a `.noindex` folder as `frame_000000.png`, numbered by film
- * frame. A chunk whose frames are all there is not rendered again, but only when the folder's
- * stamp shows they came from the same project, pin, composition and fps; otherwise the frames are
- * cleared first, so a film is never rendered with two versions. The stamp names the composition,
+ * frames per process, in software raster so a frame renders the same every time. Frames land in a
+ * `.noindex` folder as `frame_000000.png`, numbered by film frame. A chunk whose frames are all
+ * there is not rendered again, but only when the folder's stamp shows they came from the same
+ * project, pin, composition, fps and raster; otherwise the frames are cleared first, so a film is
+ * never rendered with two versions or two rasters. The stamp names the composition,
  * not its content: after editing a composition, the caller clears its frame folder. Local work:
  * 0 credits (A19).
  */
@@ -107,6 +108,10 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     // One headless browser per render, as every lab lane ran; the declared peak assumes it.
     "--workers",
     "1",
+    // Software raster (SwiftShader), the owner's call (Q4): on a Mac's GPU, Chrome draws an SVG
+    // filter such as the hash map's boil one of two ways from launch to launch (DEBT-10), so a
+    // frame would not render the same twice.
+    "--no-browser-gpu",
     "--json",
     "--output",
     out,
@@ -126,6 +131,8 @@ function claim(folder: string, input: HyperframesInput): void {
     version: input.runners.hyperframes,
     composition: input.composition ?? null,
     fps: input.fps,
+    // Frames from before the software raster (no `raster` here) came from the GPU: render again.
+    raster: "software",
   });
   const path = join(folder, RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;

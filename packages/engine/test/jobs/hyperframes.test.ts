@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, test } from "node:test";
@@ -19,6 +19,7 @@ import {
   type HyperframesInput,
   type HyperframesOptions,
   hyperframesRunner,
+  RENDER_STAMP,
   type SchedulerOptions,
   type Spawn,
 } from "../../src/jobs/index.ts";
@@ -117,6 +118,7 @@ describe("hyperframes runner", () => {
       for (const argv of argvs) {
         assert.equal(flag(argv, "--format"), "png-sequence");
         assert.equal(flag(argv, "--workers"), "1");
+        assert.ok(argv.includes("--no-browser-gpu"), "rendered in software raster");
       }
     } finally {
       await s.teardown();
@@ -203,6 +205,23 @@ describe("hyperframes runner", () => {
         project: other,
       }).done;
       assert.equal(s.rec.runs.length, 8, "frames from another project were reused");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("frames rendered before the software raster are cleared and rendered again", async () => {
+    const s = setup(fakeCli);
+    try {
+      const folder = join(s.dir, "16x9.noindex");
+      await s.render({}).done;
+      // The stamp as it was written before renders were in software raster.
+      const stamp = join(folder, RENDER_STAMP);
+      const { raster: _, ...gpu } = JSON.parse(readFileSync(stamp, "utf8"));
+      writeFileSync(stamp, JSON.stringify(gpu));
+      await s.render({}).done;
+      assert.equal(s.rec.runs.length, 2, "frames rendered on the GPU were reused");
+      assert.deepEqual(pngs(folder), frameNames(0, 6));
     } finally {
       await s.teardown();
     }

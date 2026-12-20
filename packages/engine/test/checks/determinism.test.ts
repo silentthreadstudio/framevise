@@ -89,7 +89,7 @@ describe("checkDeterminism", () => {
   });
 
   test("passes frames that differ within the tolerance, and says how much", async () => {
-    // A cold start draws two frames' edges a few levels apart, as warm and cold text does.
+    // A cold start draws two frames' edges a few levels apart, as text did on the GPU raster.
     const edgy = fake((f, _run, from) =>
       from === 34 && f < 36 ? { fill: GREY, nudged: { pixels: 4, delta: 6 } } : { fill: GREY },
     );
