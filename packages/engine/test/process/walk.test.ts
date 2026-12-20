@@ -274,7 +274,10 @@ function drive(w: Walk, mode: Mode) {
 
 for (const [name, stages] of Object.entries(GRAPHS)) {
   describe(`seam walks on ${name}`, () => {
-    test(`${WALKS_PER_GRAPH} seeded walks between lab and film hold B1-B7`, async () => {
+    // 100 walks take 2-3 s alone and 7-10 s under full-gate load: bun's 5 s default is too tight.
+    test(`${WALKS_PER_GRAPH} seeded walks between lab and film hold B1-B7`, {
+      timeout: 60_000,
+    }, async () => {
       const seen: Record<string, number> = {};
       for (let seed = 1; seed <= WALKS_PER_GRAPH; seed++) {
         await withFilm((rig) => {
