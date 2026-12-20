@@ -294,7 +294,11 @@ export async function importHashmap({
   try {
     return { ...(await new Importer(lab, target, slug).run()), made };
   } catch (e) {
-    discardImport({ dir: target, made });
+    try {
+      discardImport({ dir: target, made });
+    } catch {
+      // The import's own error is the answer; a folder left behind is the lesser fault.
+    }
     throw e;
   }
 }

@@ -286,4 +286,30 @@ describe("importHashmap", () => {
     assert.equal(existsSync(out), false);
     assert.equal(existsSync(join(tmp, "films")), false);
   });
+
+  test("keeps the import's own error when removing what it wrote fails too", async () => {
+    rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
+    // A large beat file keeps the copy busy while research/ is made read-only, so the import goes
+    // on to refuse beat b2-turn and then cannot remove research/'s folders.
+    writeFileSync(
+      join(mini.lab, "beats", "b1-open", "assets", "zz-big.bin"),
+      Buffer.alloc(32 << 20),
+    );
+    const research = join(out, "research");
+    let settled = false;
+    const importing = run().finally(() => {
+      settled = true;
+    });
+    try {
+      while (!settled && !existsSync(join(out, "beats", "b1-open", "assets"))) {
+        await new Promise((tick) => setTimeout(tick, 1));
+      }
+      assert.equal(settled, false, "the import ended before research/ could be made read-only");
+      chmodSync(research, 0o500);
+      await assert.rejects(importing, /no beats\/b2-turn/);
+      assert.equal(existsSync(research), true, "the removal did not fail");
+    } finally {
+      if (existsSync(research)) chmodSync(research, 0o700);
+    }
+  });
 });
