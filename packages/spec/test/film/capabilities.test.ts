@@ -1,7 +1,8 @@
 /**
- * A film may override the profile default per configured capability (voice, music), bring-your-own
- * included. The field is optional and closed: an unknown capability or provider is refused, and Zod
- * and the emitted JSON Schema agree on every case.
+ * A film may override the profile default per configured capability (voice, music). The field is
+ * optional and closed: an unknown capability or provider is refused, and Zod and the emitted JSON
+ * Schema agree on every case. The user's own files are never a setting: they come in through
+ * `asset add`, so `user` is not a provider here.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -34,28 +35,34 @@ describe("film.capabilities", () => {
       assert.deepEqual(validateFilm(loadFixture(name)), []);
     });
 
-    test(`${name}: every voice and music provider passes, bring-your-own included`, () => {
+    test(`${name}: every voice and music provider passes`, () => {
       for (const voice of VoiceProvider.options) {
         agree(withCapabilities(name, { voice }), true, `voice ${voice}`);
       }
       for (const music of MusicProvider.options) {
         agree(withCapabilities(name, { music }), true, `music ${music}`);
       }
-      agree(withCapabilities(name, { voice: "user", music: "user" }), true, "both user");
+      agree(withCapabilities(name, { voice: "kokoro", music: "elevenlabs" }), true, "both");
       agree(withCapabilities(name, {}), true, "empty: every key uses the profile");
     });
 
     test(`${name}: an override reaches the parsed film`, () => {
-      const film = withCapabilities(name, { voice: "local", music: "none" });
+      const film = withCapabilities(name, { voice: "kokoro", music: "none" });
       const issues = validateFilm({ ...loadFixture(name), film });
       assert.deepEqual(issues, []);
-      assert.deepEqual(Film.parse(film).capabilities, { voice: "local", music: "none" });
+      assert.deepEqual(Film.parse(film).capabilities, { voice: "kokoro", music: "none" });
     });
   }
 
+  test("voice and music offer exactly the configured providers", () => {
+    assert.deepEqual(VoiceProvider.options, ["elevenlabs", "kokoro", "none"]);
+    assert.deepEqual(MusicProvider.options, ["elevenlabs", "none"]);
+  });
+
   test("an unknown capability is refused at /capabilities", () => {
     for (const key of ["stock", "captions", "sound", "image"]) {
-      const film = withCapabilities("valid/beat-film", { [key]: "user" });
+      // A value both lists hold, so only the key can be what is refused.
+      const film = withCapabilities("valid/beat-film", { [key]: "elevenlabs" });
       agree(film, false, key);
       const issues = validateFilm({ ...loadFixture("valid/beat-film"), film });
       assert.deepEqual(
@@ -66,14 +73,25 @@ describe("film.capabilities", () => {
     }
   });
 
+  test("user, local and comfy-cloud are refused for both voice and music", () => {
+    for (const provider of ["user", "local", "comfy-cloud"]) {
+      for (const capabilities of [{ voice: provider }, { music: provider }]) {
+        agree(
+          withCapabilities("valid/beat-film", capabilities),
+          false,
+          JSON.stringify(capabilities),
+        );
+      }
+    }
+  });
+
   test("a provider off a capability's list is refused", () => {
     const cases = [
       { voice: "gemini" },
       { voice: "" },
-      { voice: "User" },
-      // Local music is not a configured choice.
-      { music: "local" },
-      { music: "comfy-cloud" },
+      { voice: "Kokoro" },
+      // Kokoro voices; it is not a music choice.
+      { music: "kokoro" },
       { voice: null },
     ];
     for (const capabilities of cases) {

@@ -195,12 +195,18 @@ export type CaptionStyle = z.infer<typeof CaptionStyle>;
 export const Runners = z.strictObject({ hyperframes: Version });
 export type Runners = z.infer<typeof Runners>;
 
-/** Who voices the film: `user` brings their own recording, `none` means the film has no voice. */
-export const VoiceProvider = z.enum(["elevenlabs", "local", "user", "none"]);
+/**
+ * Who voices the film; `none` means the film has no voice. The user's own recording is never a
+ * setting: it comes in through `asset add`.
+ */
+export const VoiceProvider = z.enum(["elevenlabs", "kokoro", "none"]);
 export type VoiceProvider = z.infer<typeof VoiceProvider>;
 
-/** Who makes the film's music: `user` brings their own track, `none` means the film has no music. */
-export const MusicProvider = z.enum(["elevenlabs", "user", "none"]);
+/**
+ * Who makes the film's music; `none` means the film has no music. The user's own track is never a
+ * setting: it comes in through `asset add`.
+ */
+export const MusicProvider = z.enum(["elevenlabs", "none"]);
 export type MusicProvider = z.infer<typeof MusicProvider>;
 
 /**
