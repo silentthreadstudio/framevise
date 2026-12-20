@@ -243,6 +243,25 @@ describe("importHashmap", () => {
     assert.deepEqual(gap?.at, { t: 0.75 });
   });
 
+  test("does not warn of an effect on a guest's per-format cue, which the mix never moved", async () => {
+    const beatFile = join(mini.lab, "beats", "b1-open", "beat.json");
+    const lab = JSON.parse(readFileSync(beatFile, "utf8"));
+    lab.cues.guests = [{ key: "g1", at: 0.5 }];
+    lab.cues.guest = { pop: { "16x9": 0.2, "9x16": 0.3 } };
+    writeFileSync(beatFile, JSON.stringify(lab));
+    const sfxFile = join(mini.lab, "beats", "b1-open", "sfx.json");
+    const sfx = JSON.parse(readFileSync(sfxFile, "utf8"));
+    sfx.events.push({ t: 0.7, synth: "tick", gain_db: -20, what: "guest pop" });
+    writeFileSync(sfxFile, JSON.stringify(sfx));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format"),
+      [],
+    );
+    const pop = readFilm(out).beats["b1-open"]?.sfx.find((e) => e.what === "guest pop");
+    assert.deepEqual(pop?.at, { t: 0.7 });
+  });
+
   test("gives every effect an asset row and leaves the score placeholders out", async () => {
     await run();
     const { beats } = readFilm(out);

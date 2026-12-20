@@ -267,7 +267,8 @@ function isScore(e: Record<string, unknown>): boolean {
  * score placeholders are left out, as the approved mix muted them; `id` is the lab's index (`s3`).
  * An effect at the 16:9 time of one of the beat's `cues` that is timed per format plays on that
  * cue, so it moves with it in each format (`film/build.py`, `events`: b6's typing). A cue whose
- * name a mark cannot hold (one with a space) cannot carry it, so `warn` hears of such an effect.
+ * name a mark cannot hold (one with a space) cannot carry it, so `warn` hears of such an effect;
+ * not of one on b5's guest cues, which build.py never moves an effect with either.
  */
 export function beatEffects(
   lab: string,
@@ -280,13 +281,15 @@ export function beatEffects(
   const events = ((JSON.parse(readLab(lab, relative(lab, path))) as { events?: unknown }).events ??
     []) as Record<string, unknown>[];
   // The per-format cues by their 16:9 time, to 4 places as build.py matches them; a later cue at
-  // the same time wins, as there. A name a mark cannot hold (one with a space) is kept apart.
+  // the same time wins, as there. A name a mark cannot hold (one with a space) is kept apart,
+  // when it is one of the cue file's own cues: build.py reads those, never the guests' cues.
+  const own = new Set(Object.keys((cueFile(lab, beat)?.json.cues ?? {}) as object));
   const perFormat = new Map<number, string>();
   const unmarkable = new Map<number, string>();
   for (const [name, cue] of Object.entries(cues)) {
-    if (!Array.isArray(cue) && "t" in cue && cue.formats) {
-      (/\s/.test(name) ? unmarkable : perFormat).set(round4(cue.t), name);
-    }
+    if (Array.isArray(cue) || !("t" in cue) || !cue.formats) continue;
+    if (!/\s/.test(name)) perFormat.set(round4(cue.t), name);
+    else if (own.has(name)) unmarkable.set(round4(cue.t), name);
   }
   const out: LabEffect[] = [];
   for (const [i, e] of events.entries()) {
