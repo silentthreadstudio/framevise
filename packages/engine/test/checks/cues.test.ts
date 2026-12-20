@@ -60,6 +60,22 @@ describe("checkSync", () => {
     const { table } = buildCues({ film: FILM, beats, words });
     assert.ok(checkSync({ film: FILM, table, words }).ok);
   });
+
+  test("takes the matching word nearest the trigger's time in each format", () => {
+    // "hook" is said at 0.9 s and again at 2.3 s; the trigger's cue moves to 2.3 s in 9:16 only.
+    const words: Word[] = [...WORDS, { id: "w4", text: "hook", start: 1.8, end: 1.95 }];
+    const beats = {
+      b1: beat("b1", {
+        triggers: { hook: { mark: "beat:b1.cue:hang" } },
+        cues: { hang: { t: 0.9, formats: { "9x16": { t: 2.3 } } } },
+      }),
+    };
+    const { table, issues } = buildCues({ film: FILM, beats, words });
+    assert.deepEqual(issues, []);
+    const r = checkSync({ film: FILM, table, words });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.match(r.findings[0]?.message ?? "", /16x9 0, 9x16 0, 1x1 0 frames/);
+  });
 });
 
 describe("checkCueRange", () => {
@@ -91,6 +107,15 @@ describe("checkCueRange", () => {
         ['b1 cue "early"', "resolves to -0.3 s, outside the film's 0-3 s"],
         ['b1 cue "late"[1]', "resolves to 3.2 s, outside the film's 0-3 s"],
       ],
+    );
+  });
+
+  test("flags a cue whose time in one format falls outside the film", () => {
+    const r = range({ type: { t: 2, formats: { "16x9": { t: 2.5 }, "9x16": { t: 3.2 } } } });
+    assert.equal(r.ok, false);
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.message]),
+      [['b1 cue "type"', "resolves to 3.2 s in 9x16, outside the film's 0-3 s"]],
     );
   });
 });
