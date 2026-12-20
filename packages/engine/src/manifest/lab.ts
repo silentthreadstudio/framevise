@@ -6,6 +6,7 @@
  */
 import { Asset, AssetId } from "@framevise/spec";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import { fromBackend } from "./legacy.ts";
 
 /** One lab line and what the importer made of its files. */
 export interface LabLineInput {
@@ -89,9 +90,11 @@ export function labAsset({ raw, line, id, files }: LabLineInput): Asset {
   const x = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const notes = [`imported from the lab's manifest.jsonl, line ${line}`];
   const backendText = typeof x.backend === "string" ? x.backend : "";
-  const backend: Asset["backend"] =
+  const backend =
     backendText === "comfy-cloud" || backendText === "elevenlabs" ? backendText : "local";
-  const tool = backend === "comfy-cloud" ? "comfyui" : backendText.replace(/\s*\(.*$/, "");
+  const tool =
+    (backend === "comfy-cloud" ? "comfyui" : backendText.replace(/\s*\(.*$/, "")) || "unknown";
+  const kind = kindOf(files[0]?.path ?? "");
 
   const lineCost = x.cost as { credits?: unknown } | undefined;
   const cost = credits(x.credits ?? lineCost?.credits);
@@ -113,11 +116,11 @@ export function labAsset({ raw, line, id, files }: LabLineInput): Asset {
     Asset,
     {
       id,
-      kind: kindOf(files[0]?.path ?? ""),
+      kind,
       files,
-      tool: tool || "unknown",
+      tool,
       ...(typeof x.model === "string" ? { model: x.model } : {}),
-      backend,
+      ...fromBackend(backend, tool, kind),
       ...(Number.isInteger(x.seed) ? { seed: x.seed } : {}),
       ...(typeof x.prompt === "string" ? { prompt: x.prompt } : {}),
       ...(Object.keys(params).length > 0 ? { params } : {}),

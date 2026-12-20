@@ -1,8 +1,10 @@
 /**
  * Synth assets: effects made from a recipe instead of a recording, rendered by the engine before
- * the mix. A manifest row with `backend: "synth"` names its recipe in `params` and its seed in
- * `seed`; its first file is where the sound is written. The recipes are the hash map's ticks,
- * knocks and swishes (builder C, `film/build.py`), so the same row always renders the same bytes.
+ * the mix. A manifest row with capability `sfx` and provider `framevise` (the engine's own
+ * recipes; an old row's `backend: "synth"` reads as the same) names its recipe in `params` and its
+ * seed in `seed`; its first file is where the sound is written. The recipes are the hash map's
+ * ticks, knocks and swishes (builder C, `film/build.py`), so the same row always renders the same
+ * bytes.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -112,7 +114,7 @@ export interface RenderedSynth {
 }
 
 /**
- * Renders every `synth` asset into the film folder at its first file's path, so the mix can read
+ * Renders every synth asset into the film folder at its first file's path, so the mix can read
  * it like any other sound. Other assets are left alone. The whole list is checked first: a path
  * that would land outside the film folder (a `..` segment climbing out, an absolute path) or
  * params that are not a recipe refuse it before any file is written.
@@ -120,7 +122,7 @@ export interface RenderedSynth {
 export function renderSynthAssets(assets: readonly Asset[], filmDir: string): RenderedSynth[] {
   const root = resolve(filmDir);
   const planned = assets
-    .filter((a) => a.backend === "synth")
+    .filter((a) => a.capability === "sfx" && a.provider === "framevise")
     .map((a) => {
       const file = a.files[0];
       if (!file) throw new Error(`synth asset ${a.id} names no file`);

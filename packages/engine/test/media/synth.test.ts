@@ -60,12 +60,14 @@ test("wav writes 24-bit mono PCM that ffprobe reads back", async () => {
 });
 
 describe("renderSynthAssets", () => {
-  const row = (id: string, backend: Asset["backend"], params?: unknown): Asset => ({
+  type Made = Pick<Asset, "capability" | "provider">;
+  const SYNTH: Made = { capability: "sfx", provider: "framevise" };
+  const row = (id: string, made: Made, params?: unknown): Asset => ({
     id,
     kind: "audio",
     files: [{ path: `assets/sfx/${id}.wav`, sha256: "0".repeat(64) }],
     tool: "framevise-synth",
-    backend,
+    ...made,
     seed: 3,
     ...(params === undefined ? {} : { params }),
     cost: { credits: 0 },
@@ -75,7 +77,11 @@ describe("renderSynthAssets", () => {
 
   test("writes each synth asset at its path in the film folder; other assets are left alone", async () => {
     const out = renderSynthAssets(
-      [row("knock-a4", "synth", { recipe: "knock", f0: 440 }), row("take", "local")],
+      [
+        row("knock-a4", SYNTH, { recipe: "knock", f0: 440 }),
+        row("take", { capability: "voice", provider: "tts" }),
+        row("whoosh", { capability: "sfx", provider: "elevenlabs" }),
+      ],
       tmp.dir,
     );
     assert.deepEqual(
@@ -90,7 +96,7 @@ describe("renderSynthAssets", () => {
   });
 
   test("renders the same bytes every time, so the manifest's hash holds", () => {
-    const asset = row("swish", "synth", { recipe: "swish", dur: 0.3 });
+    const asset = row("swish", SYNTH, { recipe: "swish", dur: 0.3 });
     const first = renderSynthAssets([asset], tmp.dir)[0];
     const bytes = readFileSync(join(tmp.dir, "assets/sfx/swish.wav"));
     const second = renderSynthAssets([asset], tmp.dir)[0];
@@ -102,7 +108,7 @@ describe("renderSynthAssets", () => {
     const film = join(tmp.dir, "film");
     for (const path of ["../escape.wav", "/tmp/fv-escape.wav", "assets/../../escape.wav", "."]) {
       const asset = {
-        ...row("out", "synth", { recipe: "tick" }),
+        ...row("out", SYNTH, { recipe: "tick" }),
         files: [{ path, sha256: "0".repeat(64) }],
       };
       assert.throws(() => renderSynthAssets([asset], film), /out: .* is outside the film folder/);
@@ -113,18 +119,18 @@ describe("renderSynthAssets", () => {
   test("checks the whole list before writing: one bad asset, nothing written", () => {
     const film = join(tmp.dir, "film-list");
     const bad = {
-      ...row("out", "synth", { recipe: "tick" }),
+      ...row("out", SYNTH, { recipe: "tick" }),
       files: [{ path: "../x.wav", sha256: "0".repeat(64) }],
     };
     assert.throws(
-      () => renderSynthAssets([row("first", "synth", { recipe: "tick" }), bad], film),
+      () => renderSynthAssets([row("first", SYNTH, { recipe: "tick" }), bad], film),
       /out: \.\.\/x\.wav is outside the film folder/,
     );
     assert.equal(existsSync(join(film, "assets/sfx/first.wav")), false);
     assert.throws(
       () =>
         renderSynthAssets(
-          [row("ok", "synth", { recipe: "tick" }), row("odd", "synth", { recipe: "bell" })],
+          [row("ok", SYNTH, { recipe: "tick" }), row("odd", SYNTH, { recipe: "bell" })],
           film,
         ),
       /odd/,
@@ -135,7 +141,7 @@ describe("renderSynthAssets", () => {
   test("allows a file name that starts with two dots", () => {
     const film = join(tmp.dir, "film-dots");
     const asset = {
-      ...row("dots", "synth", { recipe: "tick" }),
+      ...row("dots", SYNTH, { recipe: "tick" }),
       files: [{ path: "audio/..tick.wav", sha256: "0".repeat(64) }],
     };
     const [out] = renderSynthAssets([asset], film);
@@ -144,9 +150,6 @@ describe("renderSynthAssets", () => {
   });
 
   test("names the asset whose params are not a recipe", () => {
-    assert.throws(
-      () => renderSynthAssets([row("odd", "synth", { recipe: "bell" })], tmp.dir),
-      /odd/,
-    );
+    assert.throws(() => renderSynthAssets([row("odd", SYNTH, { recipe: "bell" })], tmp.dir), /odd/);
   });
 });

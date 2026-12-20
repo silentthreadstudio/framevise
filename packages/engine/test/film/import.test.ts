@@ -348,7 +348,7 @@ describe("importHashmap", () => {
       ["tick", "hook retracts", "the sum types", "coat handed over"],
     );
     for (const e of sfx) assert.ok(ids.has(e.asset), `${e.asset} has a manifest row`);
-    const synth = readManifest(out).find((a) => a.backend === "synth");
+    const synth = readManifest(out).find((a) => a.provider === "framevise");
     assert.deepEqual(synth?.params, { recipe: "knock", f0: 330 });
     assert.ok(existsSync(join(out, synth?.files[0]?.path ?? "missing")));
   });

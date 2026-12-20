@@ -8,10 +8,14 @@ import { join } from "node:path";
 import { Asset } from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import { fromOldLine } from "./legacy.ts";
 
 export const MANIFEST = "manifest.jsonl";
 
-/** Every row of the film's manifest, each checked with the spec's schema; none when it is absent. */
+/**
+ * Every row of the film's manifest, each checked with the spec's schema; none when it is absent.
+ * A line from before `capability` and `provider` is read through its old `backend`.
+ */
 export function readManifest(dir: string): Asset[] {
   if (!existsSync(join(dir, MANIFEST))) return [];
   return readFilmFile(dir, MANIFEST)
@@ -28,7 +32,7 @@ export function readManifest(dir: string): Asset[] {
           message: `${MANIFEST} line ${i + 1} is not JSON`,
         });
       }
-      return [parseRecord(Asset, raw, `${MANIFEST} line ${i + 1}`)];
+      return [parseRecord(Asset, fromOldLine(raw), `${MANIFEST} line ${i + 1}`)];
     });
 }
 

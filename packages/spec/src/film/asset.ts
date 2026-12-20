@@ -1,6 +1,32 @@
 /** One line of manifest.jsonl: append-only, written only by the engine (plan § 3.2). */
 import { z } from "zod";
-import { AssetId, Path } from "./common.ts";
+import { AssetId, Path, Slug } from "./common.ts";
+
+/**
+ * What an asset's job did. A closed list: a new kind of job is a spec change. `capture` is a
+ * recorded screen or browser session; `import` a file someone brought in; `render` what the engine
+ * itself made from other assets.
+ */
+export const AssetCapability = z.enum([
+  "image",
+  "image-edit",
+  "video",
+  "model3d",
+  "music",
+  "voice",
+  "sfx",
+  "capture",
+  "import",
+  "render",
+]);
+export type AssetCapability = z.infer<typeof AssetCapability>;
+
+/**
+ * Who ran the job, as an open slug id (`comfyui-local`, `comfy-cloud`, `elevenlabs`, `user`): any
+ * provider fits without a spec change, so it is checked by pattern, never against a list.
+ */
+export const ProviderId = Slug;
+export type ProviderId = z.infer<typeof ProviderId>;
 
 export const Asset = z.strictObject({
   id: AssetId,
@@ -9,7 +35,8 @@ export const Asset = z.strictObject({
   tool: z.string().min(1),
   model: z.string().optional(),
   workflow: Path.optional(),
-  backend: z.enum(["local", "comfy-cloud", "elevenlabs", "synth", "capture", "import"]),
+  capability: AssetCapability,
+  provider: ProviderId,
   seed: z.int().optional(),
   prompt: z.string().optional(),
   refs: z.array(AssetId).optional(),
@@ -17,6 +44,7 @@ export const Asset = z.strictObject({
   /** Always a number, reported by the runner. */
   cost: z.strictObject({
     credits: z.number().nonnegative(),
+    /** The account that billed the credits: a key of the film's `budget.credits`. */
     provider: z.string().optional(),
     usd: z.number().nonnegative().optional(),
   }),

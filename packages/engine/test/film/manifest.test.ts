@@ -43,7 +43,8 @@ describe("labAsset", () => {
     const a = labAsset({ raw: comfy, line: 2, id: "art-coats", files: file("art/coats.png") });
     assert.ok(Asset.safeParse(a).success);
     assert.equal(a.kind, "image");
-    assert.equal(a.backend, "comfy-cloud");
+    assert.equal(a.capability, "image");
+    assert.equal(a.provider, "comfy-cloud");
     assert.equal(a.tool, "comfyui");
     assert.deepEqual(a.cost, { credits: 0, provider: "comfy-cloud" });
     assert.match(a.source?.note ?? "", /line 2.*manifest\.jsonl records no credits.*imported as 0/);
@@ -54,7 +55,8 @@ describe("labAsset", () => {
   test("a local take keeps its model, seed, dollar cost and licence", () => {
     const a = labAsset({ raw: take, line: 3, id: "music-take", files: file("sound/take.wav") });
     assert.equal(a.kind, "audio");
-    assert.equal(a.backend, "local");
+    assert.equal(a.capability, "music");
+    assert.equal(a.provider, "music-model-1-5");
     assert.equal(a.tool, "music-model-1.5");
     assert.equal(a.seed, 101);
     assert.deepEqual(a.cost, { credits: 0, usd: 0 });

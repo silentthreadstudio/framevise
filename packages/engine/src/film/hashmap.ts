@@ -53,7 +53,14 @@ import {
   Slug,
 } from "@framevise/spec";
 import { parseWords, placeVoice, type Word } from "../cues/index.ts";
-import { appendAssets, assetIdOf, kindOf, labAsset, labFiles } from "../manifest/index.ts";
+import {
+  appendAssets,
+  assetIdOf,
+  kindOf,
+  labAsset,
+  labFiles,
+  providerOfTool,
+} from "../manifest/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { codeOf, inside, openSource, realTarget, type Source } from "./confine.ts";
@@ -578,7 +585,8 @@ class Importer {
       files: [{ path: take, sha256 }],
       tool: "tts",
       ...(typeof model === "string" ? { model } : {}),
-      backend: "local",
+      capability: "voice",
+      provider: providerOfTool("tts"),
       cost: { credits: 0 },
       licence: { id: "unknown", commercial: "unknown" },
       source: {
@@ -642,7 +650,7 @@ class Importer {
       }
       if (files.length === 0) throw refuse(`the lab's manifest.jsonl line ${i + 1} names no file`);
       const asset = labAsset({ raw, line: i + 1, id: assetIdOf(files[0]?.path ?? ""), files });
-      if (asset.cost.credits === 0 && asset.backend === "comfy-cloud") {
+      if (asset.cost.credits === 0 && asset.provider === "comfy-cloud") {
         this.warn(
           "credits-unrecorded",
           `lab manifest line ${i + 1} (${asset.id}) ran on comfy-cloud, and manifest.jsonl ` +
@@ -691,7 +699,8 @@ class Importer {
       kind: kindOf(path),
       files: [{ path, sha256: hash }],
       tool: "framevise import",
-      backend: "import",
+      capability: "import",
+      provider: "user",
       cost: { credits: 0 },
       licence: { id: "unknown", commercial: "unknown" },
       source: {
@@ -721,7 +730,8 @@ class Importer {
       kind: "audio",
       files: [{ path, sha256: sha256(bytes) }],
       tool: "framevise synth",
-      backend: "synth",
+      capability: "sfx",
+      provider: "framevise",
       seed: SYNTH_SEED,
       params: recipe,
       cost: { credits: 0 },
