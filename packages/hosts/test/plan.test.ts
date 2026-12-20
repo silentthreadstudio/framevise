@@ -132,6 +132,24 @@ describe("the Stop hook (D6)", () => {
   });
 });
 
+describe("the Claude agents", () => {
+  test("fv-director loads fv-directing first, since it runs as the main session", () => {
+    const text = fileAt(
+      generate("claude", profiles.plain),
+      ".claude/agents/fv-director.md",
+    ).content;
+    assert.match(text, /\n---\n\nBefore you start, load `fv-directing` with the Skill tool\.\n\n/);
+    assert.equal(frontOf(text).skills?.[0], "fv-directing", "the frontmatter is unchanged");
+  });
+
+  test("an agent with no skills gets no load line, and a model still lands in the frontmatter", () => {
+    const out = plan("claude", { ...profiles.plain, model: "sonnet" }, agentSource([]));
+    const text = fileAt(out, ".claude/agents/fv-a.md").content;
+    assert.doesNotMatch(text, /Before you start/);
+    assert.equal(frontOf(text).model, "sonnet");
+  });
+});
+
 describe("capabilities map as a deny list", () => {
   const ALL_TOOLS = Object.keys(DENIABLE_TOOLS);
 

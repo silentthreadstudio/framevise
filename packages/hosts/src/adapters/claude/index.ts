@@ -1,13 +1,24 @@
 /**
- * Claude Code (plan § 5.2): the source as is, rendered with the profile, under `.claude/`; the loop
- * rules as a framevise-owned rule file (D26); the CLI allowed in `.claude/settings.json`; and the
- * Stop hook only when the profile opts in (D6).
+ * Claude Code (plan § 5.2): the source rendered with the profile under `.claude/`, each agent told to
+ * load its skills first; the loop rules as a framevise-owned rule file (D26); the CLI allowed in
+ * `.claude/settings.json`; and the Stop hook only when the profile opts in (D6).
  */
 import type { Canon } from "../../canon/parse.ts";
 import type { FileWrite } from "../../files.ts";
 import type { Profile } from "../../profile.ts";
 
 const SETTINGS = ".claude/settings.json";
+
+/**
+ * Puts a line telling the agent to load `skills` first at the top of its body. Claude preloads an
+ * agent's `skills:` only when it runs as a subagent, not as the main session (fv-director).
+ */
+function withPreload(text: string, skills: string[]): string {
+  if (skills.length === 0) return text;
+  const body = text.indexOf("\n---\n", 4) + "\n---\n".length;
+  const names = skills.map((s) => `\`${s}\``).join(", ");
+  return `${text.slice(0, body)}\nBefore you start, load ${names} with the Skill tool.\n${text.slice(body)}`;
+}
 
 /** Adds `model: <m>` as the last frontmatter key of a source agent file. */
 function withModel(text: string, model: string): string {
@@ -18,10 +29,11 @@ function withModel(text: string, model: string): string {
 export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   const out: FileWrite[] = [];
   for (const agent of canon.agents) {
+    const text = withPreload(agent.text, agent.skills);
     out.push({
       kind: "file",
       path: `.claude/agents/${agent.id}.md`,
-      content: profile.model ? withModel(agent.text, profile.model) : agent.text,
+      content: profile.model ? withModel(text, profile.model) : text,
       asset: agent.id,
       version: agent.version,
     });
