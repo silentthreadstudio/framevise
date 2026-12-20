@@ -136,9 +136,9 @@ export const OpenCodeProfile = z.strictObject({
 });
 
 /**
- * .fv/profile.json (plan § 5.3): the installer's answers and the CLI name it linked, so `framevise
- * update` re-renders after an upgrade without asking again. One model per host, each checked in
- * that host's form.
+ * .fv/profile.json (plan § 5.3): the installer's answers and the CLI name it recorded, so
+ * `framevise update` re-renders after an upgrade without asking again. One model per host, each
+ * checked in that host's form.
  */
 export const InstallProfile = z.strictObject({
   $schema: z.string().optional(),
