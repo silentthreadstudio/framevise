@@ -29,7 +29,7 @@ export type Command =
   | { subcommands: Record<string, Command> };
 
 /** The commands this build has, by name, in the order usage lists them. */
-const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
+export const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   gate: () => import("./commands/gate/index.ts"),
   import: () => import("./commands/import/index.ts"),
   install: () => import("./commands/install/index.ts"),

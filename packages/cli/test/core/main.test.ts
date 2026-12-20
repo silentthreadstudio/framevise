@@ -4,18 +4,37 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { COMMANDS } from "../../src/main.ts";
 import { framevise, withRig } from "./helpers.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
-const COMMANDS = "gate|import|install|next|status|submit|uninstall|update";
+const LISTED = "gate|import|install|next|status|submit|uninstall|update";
 
 /** The child events used here (the ChildProcess typings miss them under this setup). */
 interface ChildEvents {
   once(event: "close", listener: (code: number | null) => void): void;
 }
+
+test("the command table names every commands folder holding an index.ts, and no other", () => {
+  const folders = readdirSync(join(SRC, "commands"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => existsSync(join(SRC, "commands", name, "index.ts")));
+  const table = Object.keys(COMMANDS);
+  assert.deepEqual(
+    folders.filter((name) => !table.includes(name)),
+    [],
+    "command folders missing from COMMANDS",
+  );
+  assert.deepEqual(
+    table.filter((name) => !folders.includes(name)),
+    [],
+    "COMMANDS entries with no command folder",
+  );
+});
 
 test("a commands folder with no index.ts never shows in usage", () =>
   withRig(async ({ home, film }) => {
@@ -24,7 +43,7 @@ test("a commands folder with no index.ts never shows in usage", () =>
       const run = await framevise([], film, home);
       assert.equal(run.code, 2, run.stdout);
       const { message } = run.json as { message: string };
-      assert.equal(message, `no command: framevise <${COMMANDS}> …`);
+      assert.equal(message, `no command: framevise <${LISTED}> …`);
     } finally {
       rmSync(stray, { recursive: true, force: true });
     }
