@@ -5,7 +5,7 @@
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
 import type { CueTime, FormatId } from "./common.ts";
-import { BeatFilm, type Film, type Window, WindowedFilm } from "./film.ts";
+import { BeatFilm, type BlackSpan, type Film, type Window, WindowedFilm } from "./film.ts";
 
 export type IssueRule =
   | "shape"
@@ -15,7 +15,8 @@ export type IssueRule =
   | "undeclared-format"
   | "unknown-mark"
   | "window-range"
-  | "window-overlap";
+  | "window-overlap"
+  | "black-range";
 
 export interface Issue {
   rule: IssueRule;
@@ -77,14 +78,16 @@ export function validateFilm(input: FilmInput): Issue[] {
   if (film.issues) return film.issues;
 
   const declared = Object.keys(film.data.formats) as FormatId[];
+  const black = blackIssues(film.data.intendedBlack ?? []);
   if ("composition" in film.data) {
     return [
       ...missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared),
       ...windowIssues(film.data.composition.windows),
+      ...black,
     ];
   }
 
-  const issues: Issue[] = [];
+  const issues: Issue[] = [...black];
   const declaredBeats = new Set<string>();
   const beats = new Map<string, Beat>();
   film.data.beats.forEach((ref, i) => {
@@ -223,6 +226,22 @@ function windowIssues(windows: readonly Window[]): Issue[] {
     if (!reach || w.to > reach.to) reach = w;
   }
   return issues;
+}
+
+/** An intended-black span covers frames only when it ends after it starts. */
+function blackIssues(spans: readonly BlackSpan[]): Issue[] {
+  return spans.flatMap((s, i) =>
+    s.to > s.from
+      ? []
+      : [
+          {
+            rule: "black-range" as const,
+            file: FILM,
+            path: `/intendedBlack/${i}`,
+            message: `intended black ends at ${s.to}, not after its start at ${s.from}`,
+          },
+        ],
+  );
 }
 
 function dup(file: string, path: string, what: string, id: string): Issue {

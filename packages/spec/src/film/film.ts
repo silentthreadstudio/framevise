@@ -219,6 +219,16 @@ export const FilmCapabilities = z.strictObject({
 });
 export type FilmCapabilities = z.infer<typeof FilmCapabilities>;
 
+/**
+ * A span of film seconds `[from, to)` where the picture is meant to be black: a fade through
+ * black, a hold on black. A pure-black frame outside every span fails the render check.
+ */
+export const BlackSpan = z.strictObject({
+  from: z.number().nonnegative(),
+  to: z.number().positive(),
+});
+export type BlackSpan = z.infer<typeof BlackSpan>;
+
 const FilmBase = z.strictObject({
   $schema: z.string(),
   specVersion: z.literal(0),
@@ -247,6 +257,8 @@ const FilmBase = z.strictObject({
     .optional(),
   /** Absent: every capability uses the profile default. */
   capabilities: FilmCapabilities.optional(),
+  /** Where a black picture is intended; absent, no black frame is. */
+  intendedBlack: z.array(BlackSpan).optional(),
 });
 
 /** A film cut from beats: the order of `beats` is the film order. */
