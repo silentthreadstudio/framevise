@@ -6,7 +6,7 @@
  * (offline).
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -262,6 +262,26 @@ describe("hyperframes runner", () => {
       assert.equal(job.reason, "frames [0, 4) came out blank twice: white at frames 0");
       assert.equal(renders(s), 2, "rendered once more, not again");
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), []);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a clean chunk is judged on its own frames, not a blank one just after it", async () => {
+    const s = setup(fakeCli);
+    try {
+      assert.equal((await s.render({ from: 4, to: 8, chunkFrames: 4 }).done).job.status, "done");
+      // A blank frame already on disk just past the next chunk, as a render from before the
+      // blank check could have left it.
+      const folder = join(s.dir, "16x9.noindex");
+      execFileSync("ffmpeg", [
+        ...["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=16x16"],
+        ...["-frames:v", "1", join(folder, frameFile(4))],
+      ]);
+      const { job } = await s.render({ from: 0, to: 4, chunkFrames: 4 }).done;
+      assert.equal(job.status, "done", job.reason);
+      assert.equal(renders(s), 2, "the clean chunk was rendered again");
+      assert.deepEqual(pngs(folder), frameNames(0, 8));
     } finally {
       await s.teardown();
     }

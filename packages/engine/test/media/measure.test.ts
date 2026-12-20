@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
+  blanks,
   changedPct,
   frames,
   joins,
@@ -13,7 +14,7 @@ import {
   stills,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
-import { colourCuts, scratch, tone, video, withStill } from "./fixtures.ts";
+import { colourCuts, ffmpeg, scratch, tone, video, withStill } from "./fixtures.ts";
 
 const tmp = scratch();
 after(tmp.cleanup);
@@ -63,6 +64,43 @@ describe("stills", () => {
 
   test("moving picture has none", async () => {
     assert.deepEqual(await stills(await video(at("m.mp4"), { ...SMALL, frames: 90 })), []);
+  });
+});
+
+describe("blanks", () => {
+  /** A numbered sequence from 100: frames 100-102 a pattern, 103 white, 104 black. */
+  async function sequence(name: string): Promise<string> {
+    const folder = at(name);
+    mkdirSync(folder, { recursive: true });
+    const write = (source: string, frames: number, start: number) =>
+      ffmpeg([
+        ...["-f", "lavfi", "-i", `${source}:s=16x16:r=30`, "-frames:v", String(frames)],
+        ...["-start_number", String(start), join(folder, "frame_%06d.png")],
+      ]);
+    await write("testsrc2=r=30", 3, 100);
+    await write("color=c=white:r=30", 1, 103);
+    await write("color=c=black:r=30", 1, 104);
+    return join(folder, "frame_%06d.png");
+  }
+
+  test("judges exactly the frames asked for, never the one after them", async () => {
+    const seq = await sequence("seq-bound");
+    assert.deepEqual(await blanks(seq, { start: 103, frames: 1 }), {
+      white: [0],
+      black: [],
+      frames: 1,
+    });
+    assert.deepEqual(await blanks(seq, { start: 100, frames: 3 }), {
+      white: [],
+      black: [],
+      frames: 3,
+    });
+    assert.deepEqual(await blanks(seq, { start: 100 }), { white: [3], black: [4], frames: 5 });
+  });
+
+  test("fails when the first frame of a sequence is missing, instead of starting later", async () => {
+    const seq = await sequence("seq-missing");
+    await assert.rejects(blanks(seq, { start: 99, frames: 3 }), /ffmpeg failed/);
   });
 });
 

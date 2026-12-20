@@ -154,9 +154,9 @@ export interface Blanks {
 
 /**
  * Finds the white and black frames of a video, or of an image sequence (`frame_%06d.png` with
- * `start`, its first number, and `frames`, how many to read). Each frame's channels are laid side
- * by side as one grey picture, so ffmpeg's `signalstats` gives the lowest and highest value of
- * any channel of any pixel.
+ * `start`, its first number, which must exist). `frames` bounds how many are judged. Each frame's
+ * channels are laid side by side as one grey picture, so ffmpeg's `signalstats` gives the lowest
+ * and highest value of any channel of any pixel.
  */
 export async function blanks(
   file: string,
@@ -166,20 +166,24 @@ export async function blanks(
   const dir = mkdtempSync(join(tmpdir(), "fv-blanks-"));
   try {
     const log = join(dir, "stats.txt");
+    // Bounded in the graph: `-frames:v` limits only the output, and the filters see a frame more.
+    const trim = opts.frames === undefined ? "" : `trim=end_frame=${opts.frames},`;
     const graph = [
-      "[0:v:0]format=gbrp,extractplanes=g+b+r[g][b][r]",
+      `[0:v:0]${trim}format=gbrp,extractplanes=g+b+r[g][b][r]`,
       `[g][b][r]hstack=inputs=3,signalstats,metadata=mode=print:file=${filterPath(log)}`,
     ].join(";");
     await run(exec, [
       "ffmpeg",
       "-v",
       "error",
-      ...(opts.start === undefined ? [] : ["-start_number", String(opts.start)]),
+      // A range of 1: a missing first file fails, where image2 would quietly start a few later.
+      ...(opts.start === undefined
+        ? []
+        : ["-start_number", String(opts.start), "-start_number_range", "1"]),
       "-i",
       file,
       "-filter_complex",
       graph,
-      ...(opts.frames === undefined ? [] : ["-frames:v", String(opts.frames)]),
       "-f",
       "null",
       "-",
