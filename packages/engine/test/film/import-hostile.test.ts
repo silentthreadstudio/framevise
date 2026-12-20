@@ -5,7 +5,7 @@
  * folder behind.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -21,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { importHashmap } from "../../src/film/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { writeMiniLab } from "./mini-lab.ts";
@@ -327,6 +329,55 @@ describe("importHashmap copies from the file it checked", () => {
     } finally {
       child.kill("SIGKILL");
     }
+  });
+});
+
+const sandboxed =
+  process.platform === "darwin" &&
+  spawnSync("sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
+
+describe("importHashmap refuses a lab folder the system will not let it read", () => {
+  test("refuses a folder whose contents the sandbox denies (EPERM), leaving no folder", {
+    skip: sandboxed ? false : "needs macOS sandbox-exec",
+    timeout: 60_000,
+  }, () => {
+    // Denies reading beats/b1-open/assets' contents but not its metadata, as macOS does for a
+    // privacy-protected folder, and imports in a child process under that sandbox.
+    const real = realpathSync(lab);
+    const assets = join(real, "beats", "b1-open", "assets");
+    const to = join(realpathSync(tmp), "films", "eperm");
+    const url = (path: string) => pathToFileURL(join(import.meta.dirname, path)).href;
+    const child = `
+      const [film, proc, lab, to] = process.argv.slice(-4);
+      Promise.all([import(film), import(proc)]).then(async ([{ importHashmap }, { RefusalError }]) => {
+        const end = await importHashmap({ from: lab, to }).then(
+          () => ({ ok: true }),
+          (e) => ({ refusal: e instanceof RefusalError, message: String(e && e.message) }),
+        );
+        console.log(JSON.stringify(end));
+      });`;
+    const profile = `(version 1)(allow default)(deny file-read-data (subpath "${assets}"))`;
+    const r = spawnSync(
+      "sandbox-exec",
+      [
+        "-p",
+        profile,
+        process.execPath,
+        "-e",
+        child,
+        url("../../src/film/index.ts"),
+        url("../../src/process/index.ts"),
+        real,
+        to,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "null"), {
+      refusal: true,
+      message: "beats/b1-open/assets cannot be listed (EPERM)",
+    });
+    assert.equal(existsSync(to), false);
   });
 });
 
