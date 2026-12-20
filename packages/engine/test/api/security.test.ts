@@ -216,6 +216,17 @@ describe("engine security", () => {
       assert.equal(await gateStatus(client, film), "decided");
     }));
 
+  // What headless Chromium (chrome-headless-shell 1260) sends on a POST to the decide URL, observed
+  // over CDP against a real engine; the tests below replay these headers:
+  //   page's own form, referrer-policy same-origin  Origin: the page's own  same-origin
+  //                                                 Referer: the page URL (same origin only)
+  //   page's own form, referrer-policy no-referrer  Origin: null            same-origin
+  //   form from another 127.0.0.1 port              Origin: that port's     same-site
+  //     with no-referrer, or after its 307/308      Origin: null            same-site
+  //   form from localhost:<other port>              Origin: real or null    cross-site
+  //   sandboxed iframe or data: frame (any route)   Origin: null            cross-site
+  //   fetch no-cors or sendBeacon from another port Origin: that port's     same-site
+  // No route from another origin produced same-origin, so null passes only with same-origin.
   test("the page's own decision, sent with its real origin, is accepted", () =>
     withOpenGate(async ({ client, film, url, port }) => {
       const page = await fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`);
