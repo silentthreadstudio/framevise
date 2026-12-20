@@ -55,7 +55,7 @@ import { parseWords, placeVoice, type Word } from "../cues/index.ts";
 import { appendAssets, assetIdOf, kindOf, labAsset, labFiles } from "../manifest/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
-import { inside, openSource, realTarget, type Source } from "./confine.ts";
+import { codeOf, inside, openSource, realTarget, type Source } from "./confine.ts";
 import {
   beatCues,
   beatEffects,
@@ -279,15 +279,31 @@ export async function importHashmap({
   to: string;
 }): Promise<HashmapImport> {
   const { lab, target, slug } = checkFolders(from, to);
-  if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0)) {
+  if (existsSync(target) && (!statSync(target).isDirectory() || listed(target).length > 0)) {
     refuseWith(`${target} already exists and is not an empty folder`);
   }
-  const made = mkdirSync(target, { recursive: true });
+  let made: string | undefined;
+  try {
+    made = mkdirSync(target, { recursive: true });
+  } catch (e) {
+    let folder = dirname(target);
+    while (!existsSync(folder) && dirname(folder) !== folder) folder = dirname(folder);
+    refuseWith(`${folder} cannot be written (${String(codeOf(e))}), so ${target} was not made`);
+  }
   try {
     return { ...(await new Importer(lab, target, slug).run()), made };
   } catch (e) {
     discardImport({ dir: target, made });
     throw e;
+  }
+}
+
+/** The names in the target folder; a folder the engine cannot list is refused by name. */
+function listed(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch (e) {
+    return refuseWith(`${folder} cannot be listed (${String(codeOf(e))})`);
   }
 }
 

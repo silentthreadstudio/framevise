@@ -25,7 +25,7 @@ import { RefusalError } from "../process/index.ts";
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 /** The error code of a failed file call. */
-const codeOf = (e: unknown) => (e as { code?: unknown }).code;
+export const codeOf = (e: unknown) => (e as { code?: unknown }).code;
 
 /** Whether an `lstat` failed because nothing is at the path (or an ancestor is not a folder). */
 const absent = (e: unknown) => codeOf(e) === "ENOENT" || codeOf(e) === "ENOTDIR";
