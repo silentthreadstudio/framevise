@@ -2,7 +2,7 @@
  * The install profile a plan renders with: the answers `framevise install` saved in
  * `.fv/profile.json` that change what a host gets (plan § 5.3).
  */
-import { InstallScope } from "@framevise/spec";
+import { InstallScope, MusicProvider, VoiceProvider } from "@framevise/spec";
 import { z } from "zod";
 
 export const Profile = z.strictObject({
@@ -23,5 +23,8 @@ export const Profile = z.strictObject({
   stopHook: z.boolean(),
   /** A model for every agent on this host: a Claude alias, or OpenCode `provider/model#variant`. */
   model: z.string().min(1).optional(),
+  /** The saved voice and music defaults, for skills and rules to render; absent until chosen. */
+  voice: VoiceProvider.optional(),
+  music: MusicProvider.optional(),
 });
 export type Profile = z.infer<typeof Profile>;

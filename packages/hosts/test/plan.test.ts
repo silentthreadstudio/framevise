@@ -494,3 +494,22 @@ describe("host tokens fail loudly", () => {
     );
   });
 });
+
+describe("voice and music", () => {
+  test("a profile's voice and music render into an agent", () => {
+    const profile: Profile = { ...profiles.plain, voice: "elevenlabs", music: "none" };
+    const src = agentSource([], undefined, "Voice {{profile.voice}}, music {{profile.music}}.\n");
+    for (const host of HOSTS) {
+      const agent = fileAt(plan(host, profile, src), `.${host}/agents/fv-a.md`);
+      assert.match(agent.content, /Voice elevenlabs, music none\./, host);
+    }
+  });
+
+  test("a voice or music outside the v1 providers is refused", () => {
+    for (const extra of [{ voice: "openai" }, { music: "kokoro" }]) {
+      const profile = { ...profiles.plain, ...extra } as never;
+      for (const host of HOSTS)
+        assert.throws(() => plan(host, profile, agentSource([])), Error, host);
+    }
+  });
+});
