@@ -266,13 +266,54 @@ async function sessionTitled(sandbox: Sandbox, title: string): Promise<string | 
 }
 
 async function exported(sandbox: Sandbox, session: string): Promise<Json[]> {
-  const out = await oc(sandbox, ["session", "export", session]);
+  return messagesOf((await oc(sandbox, ["session", "export", session])).stdout);
+}
+
+function messagesOf(exportJson: string): Json[] {
   try {
-    const messages = record(JSON.parse(out.stdout)).messages;
+    const messages = record(JSON.parse(exportJson)).messages;
     return Array.isArray(messages) ? messages.map(record) : [];
   } catch {
     return [];
   }
+}
+
+/** The sessions a session's `subagent` calls ran in. */
+function childSessions(messages: Json[]): string[] {
+  return messages.flatMap((m) =>
+    (Array.isArray(m.content) ? m.content.map(record) : []).flatMap((part) => {
+      const child = record(record(part.state).metadata).sessionID;
+      return part.type === "tool" && part.name === "subagent" && typeof child === "string"
+        ? [child]
+        : [];
+    }),
+  );
+}
+
+/**
+ * Every OpenCode session in the sandbox, exported: `session list` names only the root sessions,
+ * so each subagent's session is found through the `subagent` call that started it. Returns each
+ * session's id and its export, roots first.
+ */
+export async function exportOpencodeSessions(
+  sandbox: Sandbox,
+): Promise<{ id: string; json: string }[]> {
+  const list = await oc(sandbox, ["session", "list", "--format", "json"]);
+  let roots: string[] = [];
+  try {
+    roots = (JSON.parse(list.stdout) as { id: string }[]).map((s) => s.id);
+  } catch {}
+  const out: { id: string; json: string }[] = [];
+  const seen = new Set<string>();
+  const queue = [...roots];
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const json = (await oc(sandbox, ["session", "export", id])).stdout;
+    out.push({ id, json });
+    queue.push(...childSessions(messagesOf(json)));
+  }
+  return out;
 }
 
 async function readOpencode(

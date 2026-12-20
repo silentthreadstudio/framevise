@@ -1,11 +1,14 @@
-/** The Claude driver against a fake `claude` that prints stream-json, and the process-group kill. */
+/**
+ * The drivers against fake hosts: Claude's stream-json, every OpenCode session exported, and the
+ * process-group kill.
+ */
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { claude, exec, loadedSkill } from "./drivers.ts";
-import { createSandbox, type Sandbox, stopEngine, TOKEN } from "./sandbox.ts";
+import { claude, exec, exportOpencodeSessions, loadedSkill } from "./drivers.ts";
+import { createSandbox, type Host, type Sandbox, stopEngine, TOKEN } from "./sandbox.ts";
 
 const EVENTS = [
   { type: "system", subtype: "init", session_id: "s1" },
@@ -30,15 +33,20 @@ const EVENTS = [
   },
 ];
 
-async function withFake(body: string, fn: (sandbox: Sandbox) => Promise<void>): Promise<void> {
+async function withFake(
+  body: string,
+  fn: (sandbox: Sandbox) => Promise<void>,
+  host: Host = "claude",
+): Promise<void> {
   const fakes = mkdtempSync(join(tmpdir(), "fv-rt-fake-"));
-  const fake = join(fakes, "claude");
+  const fake = join(fakes, host);
+  const version = host === "claude" ? "2.1.353 (Claude Code)" : "v2.6.4";
   writeFileSync(
     fake,
-    `#!/bin/sh\n[ "$1" = --version ] && { echo "2.1.353 (Claude Code)"; exit 0; }\n${body}\n`,
+    `#!/bin/sh\n[ "$1" = --version ] && { echo "${version}"; exit 0; }\n${body}\n`,
   );
   chmodSync(fake, 0o755);
-  const sandbox = createSandbox({ host: "claude", hostBin: fake });
+  const sandbox = createSandbox({ host, hostBin: fake });
   const saved = process.env[TOKEN];
   try {
     await fn(sandbox);
@@ -72,6 +80,48 @@ test("a claude run refuses to start without the owner's token", { timeout: 60_00
     delete process.env[TOKEN];
     await assert.rejects(claude.run(sandbox, "go", { timeoutMs: 30_000 }), /not set/);
   }),
+);
+
+/** An OpenCode export whose one call started a subagent in `child`, if given. */
+const opencodeExport = (child?: string) =>
+  JSON.stringify({
+    messages: child
+      ? [
+          {
+            type: "assistant",
+            content: [
+              { type: "tool", name: "subagent", state: { metadata: { sessionID: child } } },
+            ],
+          },
+        ]
+      : [],
+  });
+
+test(
+  "every opencode session is exported, the subagent sessions list leaves out included",
+  {
+    timeout: 60_000,
+  },
+  () =>
+    withFake(
+      [
+        'case "$1 $2 $3" in',
+        `  "session list --format") echo '[{"id":"ses_root"}]' ;;`,
+        `  "session export ses_root") echo '${opencodeExport("ses_child")}' ;;`,
+        `  "session export ses_child") echo '${opencodeExport("ses_grandchild")}' ;;`,
+        `  "session export ses_grandchild") echo '${opencodeExport()}' ;;`,
+        "esac",
+      ].join("\n"),
+      async (sandbox) => {
+        const sessions = await exportOpencodeSessions(sandbox);
+        assert.deepEqual(
+          sessions.map((s) => s.id),
+          ["ses_root", "ses_child", "ses_grandchild"],
+        );
+        assert.equal(sessions[1]?.json.trim(), opencodeExport("ses_grandchild"));
+      },
+      "opencode",
+    ),
 );
 
 test("a run past its timeout is killed with its whole process group", {

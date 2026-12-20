@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { which } from "../../../src/commands/install/host.ts";
+import { exportOpencodeSessions } from "./drivers.ts";
 import {
   createSandbox,
   HOSTS,
@@ -144,11 +145,9 @@ async function collect(sandbox: Sandbox, out: string): Promise<unknown> {
     if (existsSync(projects)) cpSync(projects, join(out, "claude-projects"), { recursive: true });
     files.push("claude-projects/");
   } else {
-    const bin = join(sandbox.bin, "opencode");
-    const list = inFilm(sandbox, bin, ["session", "list", "--format", "json", "--standalone"]);
-    for (const { id } of JSON.parse(list.stdout || "[]") as { id: string }[]) {
-      const exported = inFilm(sandbox, bin, ["session", "export", id, "--standalone"]);
-      writeFileSync(join(out, `opencode-${id}.json`), exported.stdout);
+    // Subagent sessions too: they show whether a subagent ever gated (D27).
+    for (const { id, json } of await exportOpencodeSessions(sandbox)) {
+      writeFileSync(join(out, `opencode-${id}.json`), json);
       files.push(`opencode-${id}.json`);
     }
   }
