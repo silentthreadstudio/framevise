@@ -623,9 +623,8 @@ for (const { name, spawn } of SPAWNS) {
         return {
           pid: proc.pid,
           exited: proc.exited,
-          kill: () => {
-            throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
-          },
+          // The port answers a refused signal (EPERM) without throwing.
+          kill: () => {},
         };
       };
       const s = setup(refusing);

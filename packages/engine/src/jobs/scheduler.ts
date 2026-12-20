@@ -334,13 +334,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   };
 
   /** The engine reaps what it starts: whatever the process left in its group goes with it. */
-  const reap = (proc: Proc) => {
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      // A group member we may not signal (EPERM) is no longer the job's to hold a slot for.
-    }
-  };
+  const reap = (proc: Proc) => proc.kill("SIGKILL");
 
   const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {
     const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: write(job, next) });

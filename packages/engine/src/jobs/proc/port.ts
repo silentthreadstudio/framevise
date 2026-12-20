@@ -50,11 +50,7 @@ export function drain(pipes: Promise<unknown>): Promise<void> {
 
 /** Kills what is left of an exited leader's group; a member it may not signal is left alone. */
 export function reapGroup(pid: number): void {
-  try {
-    killGroup(pid, "SIGKILL");
-  } catch {
-    // EPERM: a member that changed identity is out of reach and no longer the job's.
-  }
+  killGroup(pid, "SIGKILL");
 }
 
 /** How much of stderr an `Exit` keeps. */
