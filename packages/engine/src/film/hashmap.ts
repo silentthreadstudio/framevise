@@ -815,8 +815,9 @@ class Importer {
       }
       triggers[trig.name] = { t: round(trig.picture - start) };
     }
+    const cues = beatCues(this.lab, id, beat?.dur ?? 0);
     const sfx: SfxEvent[] = [];
-    for (const { event, sound } of beatEffects(this.lab, id)) {
+    for (const { event, sound } of beatEffects(this.lab, id, cues)) {
       const asset = await this.soundAsset(sound);
       if (asset) sfx.push({ ...event, asset });
     }
@@ -827,7 +828,7 @@ class Importer {
         this.warn("missing-root", `${id} has no ${file} for ${fmt}`, path);
       roots[fmt] = path;
     }
-    return { id, triggers, cues: beatCues(this.lab, id, beat?.dur ?? 0), sfx, roots };
+    return { id, triggers, cues, sfx, roots };
   }
 
   writeJson(path: string, value: unknown): void {

@@ -233,12 +233,26 @@ function isScore(e: Record<string, unknown>): boolean {
  * A beat's effects from its `sfx.json`, in the three builders' shapes: `file` from the hash map
  * folder, `src` from the beat folder, `sound` from the lab repo's root, or a `synth` recipe. The
  * score placeholders are left out, as the approved mix muted them; `id` is the lab's index (`s3`).
+ * An effect at the 16:9 time of one of the beat's `cues` that is timed per format plays on that
+ * cue, so it moves with it in each format (`film/build.py`, `events`: b6's typing).
  */
-export function beatEffects(lab: string, beat: string): LabEffect[] {
+export function beatEffects(
+  lab: string,
+  beat: string,
+  cues: Readonly<Record<string, FormatCueTime | CueTime[]>> = {},
+): LabEffect[] {
   const path = join(lab, "beats", beat, "sfx.json");
   if (!existsSync(path)) return [];
   const events = ((JSON.parse(readLab(lab, relative(lab, path))) as { events?: unknown }).events ??
     []) as Record<string, unknown>[];
+  // The per-format cues by their 16:9 time, to 4 places as build.py matches them; a later cue at
+  // the same time wins, as there. A name a mark cannot hold (one with a space) is left out.
+  const perFormat = new Map<number, string>();
+  for (const [name, cue] of Object.entries(cues)) {
+    if (!Array.isArray(cue) && "t" in cue && cue.formats && !/\s/.test(name)) {
+      perFormat.set(round4(cue.t), name);
+    }
+  }
   const out: LabEffect[] = [];
   for (const [i, e] of events.entries()) {
     if (isScore(e)) continue;
@@ -253,10 +267,12 @@ export function beatEffects(lab: string, beat: string): LabEffect[] {
     const inS = num(e.in);
     const dur = num(e.dur);
     const pan = num(e.pan);
+    const t = round(Math.max(0, Number(e.t)));
+    const cue = perFormat.get(round4(t));
     out.push({
       event: {
         id: `s${i}`,
-        at: { t: round(Math.max(0, Number(e.t))) },
+        at: cue === undefined ? { t } : { mark: `beat:${beat}.cue:${cue}` },
         ...(inS !== undefined && inS >= 0 ? { in: inS } : {}),
         ...(dur !== undefined && dur > 0 ? { dur } : {}),
         gainDb: Number(e.gain_db ?? 0),
@@ -269,6 +285,8 @@ export function beatEffects(lab: string, beat: string): LabEffect[] {
   }
   return out;
 }
+
+const round4 = (t: number) => Math.round(t * 1e4) / 1e4;
 
 /** Seconds rounded to the microsecond, so float noise never reaches a written file. */
 export function round(t: number): number {

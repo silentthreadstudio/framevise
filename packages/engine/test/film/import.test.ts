@@ -131,6 +131,27 @@ describe("importHashmap", () => {
     });
   });
 
+  test("plays an effect at a per-format cue's 16:9 time on that cue, in each format", async () => {
+    await run();
+    const f = readFilm(out);
+    const sfx = f.beats["b1-open"]?.sfx ?? [];
+    assert.deepEqual(
+      sfx.map((e) => [e.what, e.at]),
+      [
+        ["tick", { t: 0.4 }],
+        ["hook retracts", { t: 0.5 }],
+        ["the sum types", { mark: "beat:b1-open.cue:typeSum" }],
+      ],
+    );
+    assert.ok("beats" in f.film);
+    const { table, issues } = buildCues({ film: f.film, beats: f.beats, words: f.words });
+    assert.deepEqual(issues, []);
+    const types = table.cues.find(
+      (c) => c.kind === "sfx" && c.beat === "b1-open" && c.name === "s2",
+    );
+    assert.deepEqual([types?.t, types?.formats], [0.3, { "16x9": 0.3, "9x16": 0.4, "1x1": 0.4 }]);
+  });
+
   test("gives every effect an asset row and leaves the score placeholders out", async () => {
     await run();
     const { beats } = readFilm(out);
@@ -138,7 +159,7 @@ describe("importHashmap", () => {
     const sfx = Object.values(beats).flatMap((b) => b.sfx);
     assert.deepEqual(
       sfx.map((e) => e.what),
-      ["tick", "hook retracts", "coat handed over"],
+      ["tick", "hook retracts", "the sum types", "coat handed over"],
     );
     for (const e of sfx) assert.ok(ids.has(e.asset), `${e.asset} has a manifest row`);
     const synth = readManifest(out).find((a) => a.backend === "synth");

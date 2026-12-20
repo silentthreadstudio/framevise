@@ -143,6 +143,14 @@ export function writeMiniLab(root: string): MiniLab {
         kind: "action",
       },
       { t: 0.5, synth: "knock", f0: 330, gain_db: -17, pan: 0.1, action: "hook retracts" },
+      // At typeSum's 16:9 time, so it plays on that cue in each format.
+      {
+        t: 0.3,
+        file: "beats/b1-open/audio/tick.wav",
+        gain_db: -13,
+        pan: -0.5,
+        what: "the sum types",
+      },
       {
         t: 0.6,
         src: "audio/pluck-6.wav",
