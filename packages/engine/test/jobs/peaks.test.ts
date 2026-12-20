@@ -13,7 +13,7 @@ describe("measured peaks", () => {
   });
 
   test("the HyperFrames render takes a GPU slot; ACE-Step runs alone", () => {
-    assert.deepEqual(declared(PEAKS.hyperframes), { memGb: 0.8, gpu: "heavy" });
+    assert.deepEqual(declared(PEAKS.hyperframes), { memGb: 1, gpu: "heavy" });
     assert.equal(declared(PEAKS["ace-step-1.5"]).exclusive, true);
   });
 });
