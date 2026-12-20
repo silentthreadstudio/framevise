@@ -5,7 +5,7 @@
  * it. Each film gets exactly one process (and so one gates instance), because gate waits are woken
  * in memory by that instance's writes.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { splitGateId } from "../gates/index.ts";
@@ -107,11 +107,18 @@ function realpathOf(path: string): string | undefined {
   }
 }
 
-/** The registry's entries; a missing file is an empty registry. */
+/**
+ * The registry's entries; a missing file is an empty registry. A symlink that leads nowhere is
+ * refused, as the import's reader refuses it (client/registry.ts), since the registry it named
+ * may only have moved.
+ */
 function readRegistry(path: string): { dir: string; definition: unknown }[] {
-  if (!existsSync(path)) return [];
   const bad = (why: string) =>
     new RefusalError({ error: "validation", message: `the film registry ${path} ${why}` });
+  if (!existsSync(path)) {
+    if (isSymlink(path)) throw bad("is a symlink that leads nowhere");
+    return [];
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
@@ -125,6 +132,15 @@ function readRegistry(path: string): { dir: string; definition: unknown }[] {
     if (typeof dir !== "string" || !isAbsolute(dir)) throw bad(`entry ${i} has no absolute dir`);
     return { dir, definition: (entry as { definition?: unknown }).definition };
   });
+}
+
+/** Whether `path` is a symlink; false when nothing (or nothing readable) is there. */
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 /** The film's slug: its `film.json` `id`, the one source of truth for it. */
