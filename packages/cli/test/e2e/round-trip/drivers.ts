@@ -38,6 +38,8 @@ export interface RunOptions {
   model?: string;
   /** Continue this session. */
   session?: string;
+  /** OpenCode only: approve every permission not denied (`--auto`). */
+  auto?: boolean;
   timeoutMs: number;
 }
 
@@ -216,6 +218,7 @@ export const opencode: Driver = {
     if (options.agent) args.push("--agent", options.agent);
     if (options.model) args.push("-m", options.model);
     if (options.session) args.push("--session", options.session);
+    if (options.auto) args.push("--auto");
     const run = await exec(join(sandbox.bin, "opencode"), [...args, prompt], {
       cwd: sandbox.film,
       env: sandbox.env,

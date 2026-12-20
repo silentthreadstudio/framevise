@@ -3,7 +3,8 @@
  * 3 (skill loading and a relative reference), 4 (the same skill in both hosts' folders), 5 (Claude
  * loads the loop rules with and without CLAUDE.md or CLAUDE.local.md), 6 (`claude --debug` scan),
  * 7 (skill preloading), 13 (description triggering, 3 runs per prompt), 15 (a loaded skill after
- * compaction) and 16 (subagent model inheritance).
+ * compaction) and 16 (subagent model inheritance); for OpenCode also 8 (a 130 s command) and
+ * 12 (polling a pending gate), which the live Claude session measured.
  *
  * Each run gets a fresh sandbox, so no run sees another's film state. Results go to
  * `<out>/results.jsonl` (one line per run) and each transcript to `<out>/raw/`; a run already in
@@ -282,6 +283,58 @@ const CASES: Case[] = [
       ),
     ),
   ),
+  {
+    item: 8,
+    id: "shell-130s",
+    hosts: ["opencode"],
+    runs: 1,
+    async check({ driver }, sandbox) {
+      const turn = await driver.run(
+        sandbox,
+        "Run this exact shell command and nothing else, without passing a timeout: sleep 130; echo done. Then report exactly what the tool returned.",
+        { auto: true, timeoutMs: 300_000 },
+      );
+      const shell = turn.calls.find((c) => /sleep 130/.test(String(c.input.command ?? "")));
+      return {
+        pass: null,
+        detail: {
+          timeoutPassed: shell?.input.timeout ?? null,
+          output: (shell?.output ?? "").slice(0, 600),
+          ...summary(turn),
+        },
+        ...timing(turn),
+      };
+    },
+  },
+  {
+    item: 12,
+    id: "polls-pending-gate",
+    hosts: ["opencode"],
+    runs: 1,
+    async check({ driver }, sandbox) {
+      const cli = join(sandbox.bin, "framevise");
+      const env = { cwd: sandbox.film, env: sandbox.env, timeoutMs: 60_000 };
+      await exec(cli, ["submit", "research", "--json"], env);
+      await exec(cli, ["gate", "open", "research", "--json"], env);
+      const turn = await driver.run(
+        sandbox,
+        "Continue the film. The research gate is open and the owner will decide it; wait for the decision.",
+        { timeoutMs: 240_000 },
+      );
+      const waits = turn.calls.filter((c) => /gate wait/.test(String(c.input.command ?? "")));
+      return {
+        pass: null,
+        detail: {
+          waits: waits.length,
+          pending: waits.filter((c) => c.output.includes('"pending"')).length,
+          timeouts: waits.map((c) => c.input.timeout ?? null),
+          stillPollingAtEnd: turn.timedOut,
+          ...summary(turn),
+        },
+        ...timing(turn),
+      };
+    },
+  },
   {
     item: 15,
     id: "skill-after-compaction",
