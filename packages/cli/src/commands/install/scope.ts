@@ -73,10 +73,16 @@ function claudeDir(home: string, env: NodeJS.ProcessEnv): string {
  * A user-scope layout with each installed host's folder as recorded (`root`), and pruning that
  * reaches the outermost folder the install created (`created`). Project scope records neither.
  * A `created` that is not the root or one of its parents is refused here, before any work.
+ * A Claude Code record from before `root` was recorded means `~/.claude`, the only folder it
+ * could name then: a `CLAUDE_CONFIG_DIR` set since must not send update or uninstall elsewhere.
  */
 export function pin(lay: Layout, record: InstallRecord | undefined): Layout {
   if (lay.scope === "project" || record === undefined) return lay;
-  const root = (host: Host) => record.hosts[host]?.root ?? lay.root(host);
+  const root = (host: Host) => {
+    const installed = record.hosts[host];
+    if (installed?.root !== undefined) return installed.root;
+    return installed && host === "claude" ? join(lay.base, ".claude") : lay.root(host);
+  };
   for (const [host, installed] of Object.entries(record.hosts) as [Host, InstalledHost][]) {
     const created = installed.created;
     if (created !== undefined && created !== root(host) && !below(created, root(host))) {

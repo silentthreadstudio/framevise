@@ -192,6 +192,23 @@ test("check, update and uninstall find Claude Code under CLAUDE_CONFIG_DIR", () 
     assert.deepEqual(snapshot(rig.home), home);
   }));
 
+test("a Claude Code record without its folder means ~/.claude, whatever CLAUDE_CONFIG_DIR says", () =>
+  withRig(async (rig) => {
+    await install(rig.ctx, { host: "claude", scope: "user", answers: answers.claude });
+    const file = join(rig.home, ".fv/install.json");
+    const record = InstallRecord.parse(readJson(file));
+    const { root: _root, created: _created, ...claude } = record.hosts.claude ?? assert.fail();
+    writeFileSync(file, JSON.stringify({ ...record, hosts: { claude } }));
+    const later = join(rig.root, "claude-later");
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: later } };
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    await update(ctx, "user");
+    assert.match(read(join(rig.home, ".claude/skills/fv-directing/SKILL.md")), /Release 2\./);
+    await uninstall(ctx, "user");
+    assert.equal(existsSync(join(rig.home, ".claude/rules/fv-loop.md")), false);
+    assert.equal(existsSync(later), false, "no second copy was written");
+  }));
+
 test("uninstall with nothing installed changes nothing", () =>
   withRig(async ({ ctx, project }) => {
     const result = await uninstall(ctx, "project");
