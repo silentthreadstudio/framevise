@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
   checkDeterminism,
+  DETERMINISM_TOLERANCE,
   hyperframesFrames,
   type RenderFrames,
 } from "../../src/checks/determinism.ts";
@@ -167,7 +168,9 @@ const reachable = await new Promise<boolean>((resolve) =>
 /**
  * A HyperFrames project drawn once at load from the page's wall clock: 32 cells, one per bit of
  * the millisecond the page loaded. Two loads a millisecond or more apart differ in at least one
- * whole cell by 180 levels, so two renders always differ beyond the tolerance. A single colour
+ * whole cell by 180 levels, and loads are always that far apart here because checkDeterminism
+ * renders one after another, each in its own browser; so two renders always differ beyond the
+ * tolerance. A single colour
  * cannot promise that: 255 values collide within 8 levels about 17 times in 255.
  */
 function wallClock(project: string) {
@@ -245,6 +248,9 @@ describe("through the scheduler with the real HyperFrames CLI", {
     wallClock(project);
     const r = await check("clock", project);
     assert.equal(r.ok, false, r.findings[0]?.message);
-    assert.match(r.findings[0]?.message ?? "", /max delta 180\/255.*beyond the tolerance/);
+    const message = r.findings[0]?.message ?? "";
+    assert.match(message, /beyond the tolerance/);
+    const delta = Number(/max delta (\d+)\/255/.exec(message)?.[1]);
+    assert.ok(delta > DETERMINISM_TOLERANCE.maxDelta, message);
   });
 });
