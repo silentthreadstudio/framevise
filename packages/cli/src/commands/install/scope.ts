@@ -1,10 +1,11 @@
 /**
  * Where an install lives (D7). Project scope: every host path is relative to the project, and the
  * record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
- * (`~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in `~/.fv/`.
+ * (`$CLAUDE_CONFIG_DIR` or `~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in
+ * `~/.fv/`.
  */
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileWrite } from "@framevise/hosts";
 import type { Host, InstalledHost, InstallRecord, InstallScope } from "@framevise/spec";
 
@@ -39,17 +40,33 @@ export function layout(
   }
   const xdg = env.XDG_CONFIG_HOME;
   const config = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
-  const roots: Record<Host, string> = {
-    claude: join(home, ".claude"),
-    opencode: join(config, "opencode"),
+  const roots: Record<Host, () => string> = {
+    claude: () => claudeDir(home, env),
+    opencode: () => join(config, "opencode"),
   };
   return {
     scope,
     base: home,
     fv: join(home, ".fv"),
-    root: (host) => roots[host],
-    stop: (host) => roots[host],
+    root: (host) => roots[host](),
+    stop: (host) => roots[host](),
   };
+}
+
+/**
+ * Claude Code's user folder: `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`
+ * (code.claude.com/docs/en/env-vars). A relative value is refused, not guessed at: it names a
+ * different folder from each working folder. Asked only for Claude, so it never blocks OpenCode.
+ */
+function claudeDir(home: string, env: NodeJS.ProcessEnv): string {
+  const dir = env.CLAUDE_CONFIG_DIR;
+  if (!dir) return join(home, ".claude");
+  if (!isAbsolute(dir)) {
+    throw new Refusal(
+      `CLAUDE_CONFIG_DIR is ${JSON.stringify(dir)}: set it to an absolute path or unset it`,
+    );
+  }
+  return resolve(dir);
 }
 
 /**

@@ -172,6 +172,26 @@ test("uninstall finds the OpenCode folder recorded at install, after XDG_CONFIG_
     assert.equal(existsSync(later), false, "nothing was written to the new one");
   }));
 
+test("check, update and uninstall find Claude Code under CLAUDE_CONFIG_DIR", () =>
+  withRig(async (rig) => {
+    const dir = join(rig.root, "claude-work");
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: dir } };
+    const home = snapshot(rig.home);
+    await install(ctx, { host: "claude", scope: "user", answers: answers.claude });
+    assert.equal(check(ctx, { scope: "user", answers: {} }).ok, true);
+    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    assert.deepEqual(
+      check(ctx, { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
+      [["skills/fv-directing/SKILL.md", "stale"]],
+    );
+    await update(ctx, "user");
+    assert.match(read(join(dir, "skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.equal(existsSync(join(rig.home, ".claude")), false, "nothing went to ~/.claude");
+    await uninstall(ctx, "user");
+    assert.equal(existsSync(dir), false, "the folder install created is gone");
+    assert.deepEqual(snapshot(rig.home), home);
+  }));
+
 test("uninstall with nothing installed changes nothing", () =>
   withRig(async ({ ctx, project }) => {
     const result = await uninstall(ctx, "project");

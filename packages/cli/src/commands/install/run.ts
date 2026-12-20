@@ -32,7 +32,7 @@ export interface Context {
   /** The project folder (project scope). */
   project: string;
   home: string;
-  /** PATH (for the host, `framevise` and `fv`) and XDG_CONFIG_HOME. */
+  /** PATH (for the host, `framevise` and `fv`), XDG_CONFIG_HOME and CLAUDE_CONFIG_DIR. */
   env: NodeJS.ProcessEnv;
   /** Holds `agents/`, `skills/` and, once the release script ships one, `release.json`. */
   source: string;

@@ -346,6 +346,45 @@ test("--scope user follows XDG_CONFIG_HOME for OpenCode", () =>
     assert.equal(existsSync(join(rig.home, ".config")), false);
   }));
 
+test("--scope user follows CLAUDE_CONFIG_DIR for Claude Code, still as user settings", () =>
+  withRig(async (rig) => {
+    const dir = join(rig.root, "claude-work");
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: dir } };
+    const run = await install(ctx, { host: "claude", scope: "user", answers: claude });
+    for (const file of [
+      "agents/fv-director.md",
+      "skills/fv-directing/SKILL.md",
+      "rules/fv-loop.md",
+      "settings.json",
+    ]) {
+      assert.ok(existsSync(join(dir, file)), file);
+    }
+    assert.ok(allowIn(join(dir, "settings.json")).includes("Bash(framevise:*)"));
+    assert.deepEqual(run.notes, [], "user settings: the allow rules wait on no trust");
+    assert.doesNotMatch(read(join(dir, "rules/fv-loop.md")), /trust/i);
+    assert.equal(existsSync(join(rig.home, ".claude")), false);
+    assert.equal(assertRecorded(rig.home, () => dir).hosts.claude?.root, dir);
+  }));
+
+test("an empty CLAUDE_CONFIG_DIR leaves Claude Code in ~/.claude", () =>
+  withRig(async (rig) => {
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: "" } };
+    await install(ctx, { host: "claude", scope: "user", answers: claude });
+    assert.ok(existsSync(join(rig.home, ".claude/rules/fv-loop.md")));
+  }));
+
+test("refuses a relative CLAUDE_CONFIG_DIR for Claude Code, and writes nothing", () =>
+  withRig(async (rig) => {
+    const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: "~/.claude-work" } };
+    const home = snapshot(rig.home);
+    await refuses(rig, /CLAUDE_CONFIG_DIR is "~\/\.claude-work": set it to an absolute path/, () =>
+      install(ctx, { host: "claude", scope: "user", answers: claude }),
+    );
+    assert.deepEqual(snapshot(rig.home), home);
+    await install(ctx, { host: "opencode", scope: "user", answers: opencode });
+    assert.ok(existsSync(join(rig.home, ".config/opencode/fv-loop.md")), "OpenCode is not held");
+  }));
+
 test("re-running install without a flag keeps the saved answer; a flag given overrides it", () =>
   withRig(async ({ ctx, project }) => {
     const first = { permissions: false, stopHook: true, model: "opus" };
