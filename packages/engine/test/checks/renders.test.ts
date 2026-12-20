@@ -281,6 +281,56 @@ describe("checkFreeze", () => {
     const r = await checkFreeze({ files: { "16x9": short } });
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
+
+  /** Each finding as `[ok, message]`, the film declaring `spans` (from, to) as intended still. */
+  const frozen = async (file: string, ...spans: [number, number][]) =>
+    (
+      await checkFreeze({
+        files: { "16x9": file },
+        film: { intendedStill: spans.map(([from, to]) => ({ from, to, reason: "held" })) },
+      })
+    ).findings.map((f) => [f.ok, f.message]);
+
+  // Owner, board draft 88 amended again: a declared span exempts freeze as it does motion.
+  test("passes a still the film declares, and fails it undeclared", async () => {
+    const hold = await openingHold(at("f-hold.mp4"), {
+      w: 160,
+      h: 90,
+      fps: 30,
+      holdSeconds: 2,
+      seconds: 2,
+    });
+    assert.deepEqual(await frozen(hold), [
+      [false, "holds still from 0.000 s to 2.000 s (2.00 s; at most 1 s)"],
+    ]);
+    assert.deepEqual(await frozen(hold, [0, 2]), [
+      [
+        true,
+        "holds still from 0.000 s to 2.000 s, inside the intended still from 0 s to 2 s: held",
+      ],
+      [true, "no still over 1 s"],
+    ]);
+  });
+
+  // Verifier recheck round 4, B2, as for motion: a still the declared spans cover only in part,
+  // beyond a frame of rounding, is judged whole.
+  test("fails whole a still that declared spans cover only in part", async () => {
+    const still = await heldStill(at("f-still-4.mp4"), { w: 320, h: 180, seconds: 4 });
+    const whole = "holds still from 0.000 s to 4.000 s (4.00 s; at most 1 s)";
+    assert.deepEqual(await frozen(still, [1, 3]), [
+      [false, `${whole}; the intended still from 1 s to 3 s covers only part of it`],
+    ]);
+    assert.deepEqual(await frozen(still, [0, 3.9]), [
+      [false, `${whole}; the intended still from 0 s to 3.9 s covers only part of it`],
+    ]);
+    assert.deepEqual(await frozen(still, [0, 3.967]), [
+      [
+        true,
+        "holds still from 0.000 s to 4.000 s, inside the intended still from 0 s to 3.967 s: held",
+      ],
+      [true, "no still over 1 s"],
+    ]);
+  });
 });
 
 describe("checkMotion", () => {
@@ -454,6 +504,49 @@ describe("checkMotion", () => {
       r.findings[0]?.message ?? "",
       /inside the intended still from 0 s to 2 s: fade to black$/,
     );
+  });
+
+  // Verifier recheck round 4, B2: a declaration covers a stretch, all but a frame of rounding, or
+  // the stretch is judged whole; it buys no allowance beside it or between two spans.
+  test("passes a stretch only when declared spans cover all of it, else fails it whole", async () => {
+    const still = await heldStill(at("m-still-4.mp4"), { w: 320, h: 180, seconds: 4 });
+    const whole = `nearly still from 0.000 s to 4.000 s (4.00 s; ${LIMITS})`;
+    const r = (...spans: [number, number][]) =>
+      told(still, { intendedStill: spans.map(([from, to]) => ({ from, to, reason: "held" })) });
+    assert.deepEqual(await r([1, 3]), [
+      [false, `${whole}; the intended still from 1 s to 3 s covers only part of it`],
+    ]);
+    assert.deepEqual(await r([0.9, 1.9], [2.9, 3.9]), [
+      [
+        false,
+        `${whole}; the intended stills from 0.9 s to 1.9 s and from 2.9 s to 3.9 s cover only part of it`,
+      ],
+    ]);
+    assert.deepEqual(await r([0, 3.1]), [
+      [false, `${whole}; the intended still from 0 s to 3.1 s covers only part of it`],
+    ]);
+    assert.deepEqual(await r([0, 3.9]), [
+      [false, `${whole}; the intended still from 0 s to 3.9 s covers only part of it`],
+    ]);
+    // A frame left over (1/30 s) is rounding.
+    assert.deepEqual(await r([0, 3.967]), [
+      [
+        true,
+        "nearly still from 0.000 s to 4.000 s, inside the intended still from 0 s to 3.967 s: held",
+      ],
+      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+    ]);
+    assert.deepEqual(await r([0, 2], [2, 4]), [
+      [
+        true,
+        "nearly still from 0.000 s to 4.000 s, inside the intended still from 0 s to 2 s: held",
+      ],
+      [
+        true,
+        "nearly still from 0.000 s to 4.000 s, inside the intended still from 2 s to 4 s: held",
+      ],
+      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+    ]);
   });
 
   // Verifier round 2, N5: spans in stream time, as freeze reports them. One second of pattern at

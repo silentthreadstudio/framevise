@@ -176,24 +176,75 @@ export const MAX_STILL_SECONDS = 1;
 export const FREEZE_NOISE = 0.0008;
 
 /**
- * No still over a second in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1). freezedetect
- * reports a still of exactly a second too; "over" means longer, so that one passes.
+ * The declared spans a stretch overlaps, and whether they cover all of it but a frame of rounding
+ * (board draft 88). A stretch they cover passes; any other is judged whole, so a declaration buys
+ * no allowance beside it or between two spans.
+ */
+function declaredOver(
+  s: Still,
+  declared: readonly StillSpan[],
+  frame: number,
+): { spans: StillSpan[]; covered: boolean } {
+  const spans = declared
+    .filter((d) => d.from < s.end && d.to > s.start)
+    .sort((a, b) => a.from - b.from);
+  let at = s.start;
+  let open = 0;
+  for (const d of spans) {
+    open += Math.max(0, d.from - at);
+    at = Math.max(at, d.to);
+  }
+  open += Math.max(0, s.end - at);
+  return { spans, covered: spans.length > 0 && open <= frame + 1e-6 };
+}
+
+const stretch = (s: Still) => `${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s`;
+const inside = (d: StillSpan) =>
+  `inside the intended still from ${d.from} s to ${d.to} s: ${d.reason}`;
+/** What a failing stretch adds when declared spans cover only part of it. */
+const partly = (spans: readonly StillSpan[]) =>
+  spans.length === 0
+    ? ""
+    : `; the intended still${spans.length > 1 ? "s" : ""} ${spans.map((d) => `from ${d.from} s to ${d.to} s`).join(" and ")} cover${spans.length > 1 ? "" : "s"} only part of it`;
+
+/**
+ * No still over a second in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1), outside the
+ * spans the film declares as intended still. freezedetect reports a still of exactly a second
+ * too; "over" means longer, so that one passes. A still the declared spans cover passes with
+ * their reasons; any other over a second fails whole.
  */
 export async function checkFreeze(
-  input: { files: FormatFiles },
+  input: { files: FormatFiles; film?: Pick<Film, "intendedStill"> },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
+  const declared = input.film?.intendedStill ?? [];
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
-    const found = (
+    const over = (
       await stills(file, { noise: FREEZE_NOISE, minSeconds: MAX_STILL_SECONDS }, exec)
     ).filter((s) => s.end - s.start > MAX_STILL_SECONDS + 1e-3);
+    // A frame of rounding, read only when a declared span is in play.
+    const fps = over.some((s) => declaredOver(s, declared, 0).spans.length > 0)
+      ? (await probe(file, exec)).video?.fps
+      : undefined;
+    const judged = over.map((s) => ({ s, ...declaredOver(s, declared, fps ? 1 / fps : 0) }));
+    for (const { s, spans } of judged.filter((j) => j.covered)) {
+      findings.push(
+        ...spans.map((d) => ({
+          ok: true,
+          subject: file,
+          format,
+          message: `holds still from ${stretch(s)}, ${inside(d)}`,
+        })),
+      );
+    }
+    const found = judged.filter((j) => !j.covered);
     findings.push(
-      ...found.map((s) => ({
+      ...found.map(({ s, spans }) => ({
         ok: false,
         subject: file,
         format,
-        message: `holds still from ${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s (${fixed(s.end - s.start)} s; at most ${MAX_STILL_SECONDS} s)`,
+        message: `holds still from ${stretch(s)} (${fixed(s.end - s.start)} s; at most ${MAX_STILL_SECONDS} s)${partly(spans)}`,
       })),
     );
     if (found.length === 0) {
@@ -236,64 +287,49 @@ export const MOTION_CHANGE = 2;
 export const MOTION_SHARE = 0.003;
 export const MAX_NEAR_STILL_SECONDS = 1;
 
-/** The parts of `s` that no declared span covers. */
-function undeclared(s: Still, declared: readonly StillSpan[]): Still[] {
-  let parts = [s];
-  for (const d of declared) {
-    parts = parts.flatMap((p) =>
-      d.to <= p.start || d.from >= p.end
-        ? [p]
-        : [
-            ...(d.from > p.start ? [{ start: p.start, end: d.from }] : []),
-            ...(d.to < p.end ? [{ start: d.to, end: p.end }] : []),
-          ],
-    );
-  }
-  return parts;
-}
-
 /**
  * No nearly still stretch over a second in any format, outside the spans the film declares as
- * intended still. Each one over is a failing finding; each part of one inside a declared span is
- * a passing finding with its reason; a format with no failure passes, naming its longest
- * undeclared stretch.
+ * intended still. A stretch over a second that the declared spans cover, all but a frame, passes
+ * with each span's reason; any other fails whole, naming spans that cover only part of it; a
+ * format with no failure passes, naming its longest stretch not covered.
  */
 export async function checkMotion(
   input: { files: FormatFiles; film?: Pick<Film, "intendedStill"> },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const declared = input.film?.intendedStill ?? [];
-  const over = (s: Still) => s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3;
-  const span = (s: Still) => `${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s`;
   const limits = `quiet when no area changes by ${MOTION_FLOOR} of 255, or under ${Number((MOTION_SHARE * 100).toFixed(2))} % of the frame by over ${MOTION_CHANGE}, per 1/${MOTION_RATE} s at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
     const m = await motion(file, { over: MOTION_CHANGE }, exec);
-    const quiet = nearStills(m, { floor: MOTION_FLOOR, share: MOTION_SHARE });
-    for (const s of quiet.filter(over)) {
-      for (const d of declared.filter((d) => d.from < s.end && d.to > s.start)) {
-        const inside = { start: Math.max(s.start, d.from), end: Math.min(s.end, d.to) };
-        findings.push({
+    const judged = nearStills(m, { floor: MOTION_FLOOR, share: MOTION_SHARE }).map((s) => ({
+      s,
+      over: s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3,
+      ...declaredOver(s, declared, 1 / m.fps),
+    }));
+    for (const { s, spans } of judged.filter((j) => j.over && j.covered)) {
+      findings.push(
+        ...spans.map((d) => ({
           ok: true,
           subject: file,
           format,
-          message: `nearly still from ${span(inside)}, inside the intended still from ${d.from} s to ${d.to} s: ${d.reason}`,
-        });
-      }
+          message: `nearly still from ${stretch(s)}, ${inside(d)}`,
+        })),
+      );
     }
-    const loose = quiet.flatMap((s) => undeclared(s, declared));
-    const found = loose.filter(over);
+    const loose = judged.filter((j) => !j.covered);
+    const found = loose.filter((j) => j.over);
     findings.push(
-      ...found.map((s) => ({
+      ...found.map(({ s, spans }) => ({
         ok: false,
         subject: file,
         format,
-        message: `nearly still from ${span(s)} (${fixed(s.end - s.start)} s; ${limits})`,
+        message: `nearly still from ${stretch(s)} (${fixed(s.end - s.start)} s; ${limits})${partly(spans)}`,
       })),
     );
     if (found.length === 0) {
       const longest = loose.reduce<Still | undefined>(
-        (a, b) => (a && a.end - a.start >= b.end - b.start ? a : b),
+        (a, { s: b }) => (a && a.end - a.start >= b.end - b.start ? a : b),
         undefined,
       );
       findings.push({
