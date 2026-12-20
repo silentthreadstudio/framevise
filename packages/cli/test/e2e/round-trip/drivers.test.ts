@@ -137,6 +137,19 @@ test("a run past its timeout is killed with its whole process group", {
     });
     assert.equal(run.timedOut, true);
     const child = Number(readFileSync(pidFile, "utf8"));
+    // The killed orphan answers signal 0 until launchd reaps it, which lags under load.
+    const alive = () => {
+      try {
+        process.kill(child, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const deadline = Date.now() + 5_000;
+    while (alive() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     assert.throws(() => process.kill(child, 0), "the background child is gone too");
   } finally {
     rmSync(dir, { recursive: true, force: true });
