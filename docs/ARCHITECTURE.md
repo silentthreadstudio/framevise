@@ -22,6 +22,12 @@ with the next stage, or a refusal when a gate is still open. Work happens in job
 GPU-heavy job at a time on small machines. Outputs wait at a gate until the director decides in the room or
 with `framevise gate decide`. Every decision is written to the journal.
 
+A submission can offer the director options at its stage's gate (`framevise submit <step> --option
+<id>=<line>`, repeated once per option): each an id and one line. The engine refuses options on a stage with
+no gate and a repeated id. The decision records the options offered and, when the director picks one
+(`framevise gate decide <gate_id> <verdict> --pick <id>`), the id picked; a pick the stage never offered is
+refused.
+
 ## Dependency rules
 
 `bun run deps` checks these on every gate run (`scripts/check-deps.ts`):

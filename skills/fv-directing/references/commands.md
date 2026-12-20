@@ -20,12 +20,16 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `{step, stage, agent, skill, refs[], inputs, expects, allowedJobs[], parallel?}`.
 - `{{profile.cli.name}} submit <step> --json`: checks the step's outputs. Returns `ok`, a list of misses, or the
   gate to open next.
+- `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
+  stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
+  is one line of text. A stage with no gate, or a repeated id, exits 4.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns
   `{status: "pending", polled_at}` or `{status: "decided", decision, notes[]}`.
-- `{{profile.cli.name}} gate decide <gate_id> …`: the owner's command for deciding in the terminal. Never run it
-  for the owner.
+- `{{profile.cli.name}} gate decide <gate_id> <approve|changes> [--note <text>] [--pick <id>]`: the owner's command
+  for deciding in the terminal; `--pick` names the option they chose. Never run it for the owner. The decision
+  `gate wait` returns carries the `options` offered and the owner's `pick`, when there was one.
 - `{{profile.cli.name}} status --json`: the stage, open gates, jobs, notes, and what is waiting on the owner.
 
 ## A refusal
