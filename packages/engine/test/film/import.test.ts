@@ -12,6 +12,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { checkSync } from "../../src/checks/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
+import { unlistable } from "../../src/film/hashmap.ts";
 import { importHashmap, readFilm } from "../../src/film/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -279,6 +281,34 @@ describe("importHashmap", () => {
       assert.equal(existsSync(out), false);
     });
   }
+
+  test("skips a symlink loop inside a beat folder, with a warning", async () => {
+    const loop = join(mini.lab, "beats", "b1-open", "assets", "loop");
+    symlinkSync(loop, loop);
+    const { warnings } = await run();
+    assert.ok(
+      warnings.some(
+        (w) => w.code === "symlink-skipped" && /b1-open\/assets\/loop is a symlink/.test(w.message),
+      ),
+    );
+  });
+
+  test("refuses a lab folder it cannot list by its error, or leaves the error alone", () => {
+    // EPERM (a macOS privacy-protected folder) and ELOOP cannot be made in a temp folder, since
+    // the walk lstats a folder before it lists it, so the mapping is checked on its own.
+    assert.deepEqual(
+      ["ENOTDIR", "EACCES", "EPERM", "ELOOP", "ENOENT", "EIO", undefined].map(unlistable),
+      [
+        "is not a folder",
+        "cannot be listed (EACCES)",
+        "cannot be listed (EPERM)",
+        "cannot be listed (ELOOP)",
+        undefined,
+        undefined,
+        undefined,
+      ],
+    );
+  });
 
   test("removes what it wrote when the import fails part way", async () => {
     rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });

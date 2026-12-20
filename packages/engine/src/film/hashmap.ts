@@ -337,6 +337,19 @@ export function discardImport({ dir, made }: Pick<HashmapImport, "dir" | "made">
   }
 }
 
+/**
+ * Why a lab folder whose listing failed with `code` is refused: it is a file, or the engine may
+ * not list it (EPERM is a macOS privacy-protected folder), or it leads round a symlink loop.
+ * Undefined for any other code.
+ */
+export function unlistable(code: unknown): string | undefined {
+  if (code === "ENOTDIR") return "is not a folder";
+  if (code === "EACCES" || code === "EPERM" || code === "ELOOP") {
+    return `cannot be listed (${code})`;
+  }
+  return undefined;
+}
+
 class Importer {
   readonly warnings: ImportWarning[] = [];
   readonly assets: Asset[] = [];
@@ -488,7 +501,7 @@ class Importer {
 
   /**
    * A lab folder's names, sorted; undefined, with a warning, when it was removed while the lab was
-   * read. A folder that is a file, or that the engine may not list, is refused by name.
+   * read. A folder `unlistable` names a reason for is refused by name.
    */
   list(folder: string): string[] | undefined {
     const rel = posix(relative(this.lab, folder));
@@ -500,8 +513,8 @@ class Importer {
         this.warn("removed-while-read", `${rel}/ was removed while the lab was read; not copied`);
         return undefined;
       }
-      if (code === "ENOTDIR") throw refuse(`${rel} is not a folder`);
-      if (code === "EACCES") throw refuse(`${rel} cannot be listed (EACCES)`);
+      const why = unlistable(code);
+      if (why) throw refuse(`${rel} ${why}`);
       throw e;
     }
   }
