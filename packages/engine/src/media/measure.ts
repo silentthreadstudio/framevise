@@ -170,8 +170,9 @@ export class ShortReadError extends Error {
 
 /**
  * Finds the white and black frames of a video, or of an image sequence (`frame_%06d.png` with
- * `start`, its first number, which must exist). `frames` bounds how many are judged, and fewer
- * read rejects with a `ShortReadError`. Each frame's
+ * `start`, its first number, which must exist). `frames` bounds how many are judged (for a
+ * sequence, the files numbered `start` to `start + frames - 1`), and fewer read rejects with a
+ * `ShortReadError`. Each frame's
  * channels are laid side by side as one grey picture, so ffmpeg's `signalstats` gives the lowest
  * and highest value of any channel of any pixel.
  */
@@ -184,7 +185,10 @@ export async function blanks(
   try {
     const log = join(dir, "stats.txt");
     // Bounded in the graph: `-frames:v` limits only the output, and the filters see a frame more.
-    const trim = opts.frames === undefined ? "" : `trim=end_frame=${opts.frames},`;
+    // A sequence is bounded by file, not by frames decoded: image2 stamps each file's pts with its
+    // place in the sequence, so a frame ffmpeg skips cannot pull in a file past the last asked for.
+    const bound = opts.start === undefined ? "end_frame" : "end_pts";
+    const trim = opts.frames === undefined ? "" : `trim=${bound}=${opts.frames},`;
     const graph = [
       `[0:v:0]${trim}format=gbrp,extractplanes=g+b+r[g][b][r]`,
       `[g][b][r]hstack=inputs=3,signalstats,metadata=mode=print:file=${filterPath(log)}`,

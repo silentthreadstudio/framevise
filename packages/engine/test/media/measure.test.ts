@@ -122,6 +122,27 @@ describe("blanks", () => {
     await assert.rejects(blanks(seq, { start: 100, frames: 5 }), { read: 4, expected: 5 });
   });
 
+  // A chunk re-rendered while the next chunk's frames are on disk: the skip once let the read run
+  // on into the next file, so the count matched and a frame outside the chunk was judged as its.
+  for (const next of ["testsrc2=r=30", "color=c=white:r=30"]) {
+    test(`rejects a truncated frame even with a file after the frames asked for (${next})`, async () => {
+      const folder = at(`seq-next-${next.replace(/\W+/g, "-")}`);
+      mkdirSync(folder, { recursive: true });
+      const seq = join(folder, "frame_%06d.png");
+      const write = (source: string, frames: number, start: number) =>
+        ffmpeg([
+          ...["-f", "lavfi", "-i", `${source}:s=16x16`, "-frames:v", String(frames)],
+          ...["-start_number", String(start), seq],
+        ]);
+      await write("testsrc2=r=30", 5, 100);
+      await write(next, 1, 105);
+      const file = seq.replace("%06d", "000102");
+      const bytes = readFileSync(file);
+      writeFileSync(file, bytes.subarray(0, bytes.length / 2));
+      await assert.rejects(blanks(seq, { start: 100, frames: 5 }), { read: 4, expected: 5 });
+    });
+  }
+
   test("rejects asking for more frames than the sequence holds", async () => {
     const seq = await sequence("seq-short");
     await assert.rejects(blanks(seq, { start: 100, frames: 6 }), { read: 5, expected: 6 });
