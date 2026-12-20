@@ -1,14 +1,13 @@
 #!/usr/bin/env bun
 /**
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
- * a `Command`; the folder name is the command's name, so adding a command never edits this file.
- * Every command takes `--json` and `--film <dir>`; what it prints and its exit code come from
- * `output/`.
+ * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
+ * never a command by itself. Every command takes `--json` and `--film <dir>`; what it prints and
+ * its exit code come from `output/`.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and records the name it returns.
  */
-import { readdirSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { escaped, hasControl, quoted } from "./control/index.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
@@ -29,6 +28,18 @@ export type Command =
     }
   | { subcommands: Record<string, Command> };
 
+/** The commands this build has, by name, in the order usage lists them. */
+const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
+  gate: () => import("./commands/gate/index.ts"),
+  import: () => import("./commands/import/index.ts"),
+  install: () => import("./commands/install/index.ts"),
+  next: () => import("./commands/next/index.ts"),
+  status: () => import("./commands/status/index.ts"),
+  submit: () => import("./commands/submit/index.ts"),
+  uninstall: () => import("./commands/uninstall/index.ts"),
+  update: () => import("./commands/update/index.ts"),
+};
+
 const COMMON: ParseArgsOptionsConfig = { json: { type: "boolean" }, film: { type: "string" } };
 
 /** Runs one command line and prints its outcome; returns the exit code. */
@@ -44,14 +55,13 @@ export async function main(argv: readonly string[]): Promise<number> {
 }
 
 async function dispatch(argv: string[]): Promise<Outcome> {
-  const names = commandNames();
   const [name, ...rest] = argv;
-  if (name === undefined || !names.includes(name)) {
+  const load = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (name === undefined || load === undefined) {
     const given = name === undefined ? "no command" : `unknown command ${quoted(name)}`;
-    throw new UsageError(`${given}: framevise <${names.join("|")}> …`);
+    throw new UsageError(`${given}: framevise <${Object.keys(COMMANDS).join("|")}> …`);
   }
-  const loaded: { default: Command } = await import(`./commands/${name}/index.ts`);
-  let command = loaded.default;
+  let command = (await load()).default;
   let args = rest;
   const path = [name];
   while ("subcommands" in command) {
@@ -82,14 +92,6 @@ async function dispatch(argv: string[]): Promise<Outcome> {
     }
   }
   return command.run(input);
-}
-
-/** The commands this build has: one folder each under `commands/`. */
-function commandNames(): string[] {
-  return readdirSync(new URL("./commands/", import.meta.url), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
 }
 
 export { linkAlias } from "./alias/index.ts";
