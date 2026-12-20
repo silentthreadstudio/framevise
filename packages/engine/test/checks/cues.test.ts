@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Beat, BeatFilm, CueTime } from "@framevise/spec";
+import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
 import { buildCues, type Word } from "../../src/cues/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
@@ -131,5 +131,50 @@ describe("checkCueRange", () => {
       r.findings.map((f) => [f.subject, f.message]),
       [['b1 cue "type"', "resolves to 3.5 s, outside the film's 0-3 s"]],
     );
+  });
+
+  describe("against the formats the film declares", () => {
+    /** The cue range of one cue `x` in a film that declares only `formats`. */
+    function rangeIn(formats: FormatId[], x: Beat["cues"][string]) {
+      const f = film([beatRef("b1", 3, { slice: [0, 2], at: 0.5 })], { formats });
+      const { table, issues } = buildCues({
+        film: f,
+        beats: { b1: beat("b1", { cues: { x } }) },
+        words: WORDS,
+      });
+      assert.deepEqual(issues, []);
+      return checkCueRange({ film: f, table });
+    }
+
+    test("passes a 16x9-only film whose cue overrides 16x9", () => {
+      assert.ok(rangeIn(["16x9"], { t: 3.5, formats: { "16x9": { t: 1 } } }).ok);
+    });
+
+    test("flags a 16x9-only film whose cue overrides only an undeclared format", () => {
+      const r = rangeIn(["16x9"], { t: 3.5, formats: { "9x16": { t: 1 } } });
+      assert.deepEqual(
+        r.findings.map((f) => f.message),
+        ["resolves to 3.5 s, outside the film's 0-3 s"],
+      );
+    });
+
+    test("passes when both declared formats override it and 1x1 is undeclared", () => {
+      const r = rangeIn(["16x9", "9x16"], {
+        t: -1,
+        formats: { "16x9": { t: 1 }, "9x16": { t: 1 } },
+      });
+      assert.ok(r.ok, JSON.stringify(r.findings));
+    });
+
+    test("still flags an override outside the film, in its format", () => {
+      const r = rangeIn(["16x9", "9x16"], {
+        t: 3.5,
+        formats: { "16x9": { t: 1 }, "9x16": { t: 3.2 } },
+      });
+      assert.deepEqual(
+        r.findings.map((f) => f.message),
+        ["resolves to 3.2 s in 9x16, outside the film's 0-3 s"],
+      );
+    });
   });
 });

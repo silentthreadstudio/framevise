@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -25,6 +26,7 @@ import { checkSync } from "../../src/checks/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { labPath, leftBehind, unlistable } from "../../src/film/hashmap.ts";
 import { importHashmap, readFilm } from "../../src/film/index.ts";
+import { beatCues } from "../../src/film/lab.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { type MiniLab, SELECTOR, writeMiniLab } from "./mini-lab.ts";
@@ -230,6 +232,46 @@ describe("importHashmap", () => {
     const cues = readFilm(out).beats["b1-open"]?.cues ?? {};
     assert.deepEqual(cues.textTall, { t: 0.2, formats: { "16x9": { t: 0.2 } } });
     assert.equal(cues.textWide, undefined);
+  });
+
+  test("tells a value that is not a time from a time outside the beat, whatever its type", () => {
+    const file = join(mini.lab, "beats", "b1-open", "beat.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues = {
+      nul: { "16x9": 0.2, "9x16": null },
+      boo: { "16x9": 0.2, "1x1": true },
+      obj: { "16x9": 0.2, "9x16": { t: 0.4 } },
+      arr: { "16x9": [0.2], "9x16": 0.4 },
+      neg: { "16x9": 0.2, "9x16": -0.1 },
+    };
+    writeFileSync(file, JSON.stringify(lab));
+    const warned: [string, string][] = [];
+    const cues = beatCues(realpathSync(mini.lab), "b1-open", 1, (message, at) =>
+      warned.push([message, at]),
+    );
+    assert.deepEqual(warned, [
+      [
+        'b1-open cue "nul": its 9x16 value is not a time; 9x16 keeps 16x9\'s',
+        "beats/b1-open/beat.json",
+      ],
+      [
+        'b1-open cue "boo": its 1x1 value is not a time; 1x1 keeps 16x9\'s',
+        "beats/b1-open/beat.json",
+      ],
+      [
+        'b1-open cue "obj": its 9x16 value is not a time; 9x16 keeps 16x9\'s',
+        "beats/b1-open/beat.json",
+      ],
+      [
+        'b1-open cue "arr": its 16x9 value is not a time, so it was not imported',
+        "beats/b1-open/beat.json",
+      ],
+      [
+        'b1-open cue "neg": its 9x16 time is outside the beat; 9x16 keeps 16x9\'s',
+        "beats/b1-open/beat.json",
+      ],
+    ]);
+    assert.equal(cues.arr, undefined);
   });
 
   test("plays an effect at a per-format cue's 16:9 time on that cue, in each format", async () => {
