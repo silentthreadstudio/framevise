@@ -419,7 +419,7 @@ describe("checkMotion", () => {
   });
 
   // Owner, board draft 88 amended again: typing alone on a still screen is nearly still, like a
-  // lone cursor. The verifier's clip (recheck round 4): Menlo 28 px at 1080p, 12 characters a
+  // lone cursor. The verifier's clip (recheck round 4): 28 px code at 1080p, 12 characters a
   // second, changes at most 0.09 % of the frame per 1/30 s, under the 0.29 % share.
   test("fails code typed on a still editor, which freeze fails too", async () => {
     const typed = await typing(at("typing.mp4"));

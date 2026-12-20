@@ -1,6 +1,6 @@
 /**
  * Small media made at test time with ffmpeg's generators, in a temporary folder: no recorded
- * picture or sound lives in the repository. The one drawn picture is `typed-menlo-28.png`, a
+ * picture or sound lives in the repository. The one drawn picture is `typed-fira-28.png`, a
  * frame of code that `typing` reveals, since ffmpeg here has no filter to draw text.
  */
 import { execFile } from "node:child_process";
@@ -204,14 +204,15 @@ export async function captionHighlight(path: string): Promise<string> {
 
 /**
  * Code typed on a still editor, as the verifier's recheck round 4 drew it: 4 s of 1080p at 30 fps,
- * Menlo 28 px light grey on dark grey, 12 characters a second, a 3 px cursor blinking each half
- * second. `typed-menlo-28.png` is its last line fully typed, drawn with PIL as the verifier's
- * probe draws it (the line `  const res = await fetch(...)` at x 120, y 284, under two lines of
- * code at y 200 and 242); a box of the background hides what is not typed yet, uncovering one
- * 17 px character at a time.
+ * 28 px monospace light grey on dark grey, 12 characters a second, a 3 px cursor blinking each
+ * half second. `typed-fira-28.png` is its last line fully typed (`  const res = await fetch(...)`
+ * at x 120, y 284, under two lines of code at y 200 and 242), drawn with PIL as the verifier's
+ * probe draws it, in Fira Code Nerd Font Mono Regular (SIL Open Font License 1.1): 17 px a
+ * character at 28 px, as Menlo is, and the same share of the frame changing. A box of the
+ * background hides what is not typed yet, uncovering one character at a time.
  */
 export async function typing(path: string): Promise<string> {
-  const frame = fileURLToPath(new URL("typed-menlo-28.png", import.meta.url));
+  const frame = fileURLToPath(new URL("typed-fira-28.png", import.meta.url));
   // After the line's two spaces and n * 12 / 30 of its 65 characters.
   const x = "120+17*(2+min(65\\,floor(n*2/5)))";
   await ffmpeg([
