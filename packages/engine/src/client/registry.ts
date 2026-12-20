@@ -5,7 +5,7 @@
  * into the film folder once the engine's film loader exists.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { ProcessDefinition } from "@framevise/spec";
 import { engineHome, enginePaths } from "./paths.ts";
 
@@ -59,7 +59,10 @@ export function writeRegistry(
   }
 }
 
-/** The registry's entries as stored, each checked for its shape; none when the file is absent. */
+/**
+ * The registry's entries as stored, each checked for its shape (an absolute dir, as the engine's
+ * loader requires, and a valid definition); none when the file is absent.
+ */
 function readEntries(file: string): { dir: string; definition: unknown }[] {
   if (!existsSync(file)) return [];
   let raw: { films?: unknown } | null;
@@ -75,10 +78,11 @@ function readEntries(file: string): { dir: string; definition: unknown }[] {
       typeof e !== "object" ||
       e === null ||
       typeof e.dir !== "string" ||
+      !isAbsolute(e.dir) ||
       !ProcessDefinition.safeParse(e.definition).success
     ) {
       throw new Error(
-        `the film registry ${file} has a bad entry, films[${i}]: each needs a dir string and a ` +
+        `the film registry ${file} has a bad entry, films[${i}]: each needs an absolute dir and a ` +
           "valid definition",
       );
     }

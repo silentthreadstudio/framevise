@@ -165,6 +165,7 @@ describe("a registry that cannot be read", () => {
     ["a null entry", '{"films":[null]}'],
     ["an entry whose dir is a number", '{"films":[{"dir":5}]}'],
     ["an entry with no valid definition", '{"films":[{"dir":"/x","definition":{"mode":"nope"}}]}'],
+    ["an entry whose dir is relative", JSON.stringify({ films: [{ dir: "films/a", definition }] })],
   ];
   for (const [name, text] of bad) {
     test(`names the file and the entry for ${name}`, () => {
