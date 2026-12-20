@@ -39,6 +39,7 @@ import { IDLE, recording, SPAWNS } from "./helpers.ts";
 const FILM = "hashmap";
 const FAKE_CLI = join(import.meta.dirname, "fixtures", "painted-hyperframes.ts");
 const BROKEN_CLI = join(import.meta.dirname, "fixtures", "broken-hyperframes.ts");
+const SHIFTED_CLI = join(import.meta.dirname, "fixtures", "shifted-hyperframes.ts");
 const TINY = join(import.meta.dirname, "fixtures", "tiny");
 const spawn = SPAWNS[0]?.spawn as Spawn;
 
@@ -356,6 +357,33 @@ describe("hyperframes runner", () => {
       await s.teardown();
     }
   });
+
+  // A truncated frame is skipped by ffmpeg: read in the frame folder, the check once ran on into
+  // the next chunk's first frame, so the count matched, the unreadable frame was kept and a black
+  // frame outside the intended black passed under the wrong frame number.
+  for (const after of [true, false]) {
+    test(`a chunk with a truncated frame fails the job${after ? ", with the next chunk on disk" : ""}`, async () => {
+      const s = setup({ cli: () => [process.execPath, SHIFTED_CLI] });
+      try {
+        const folder = join(s.dir, "16x9.noindex");
+        const chunk = { chunkFrames: 4, intendedBlack: [{ from: 0, to: 3 }] };
+        if (after) {
+          const next = (await s.render({ ...chunk, from: 4, to: 8 }).done).job;
+          assert.equal(next.status, "done", next.reason);
+        }
+        const { job } = await s.render({ ...chunk, from: 0, to: 4 }).done;
+        assert.equal(job.status, "failed");
+        assert.equal(
+          job.reason,
+          "frames [0, 4) came out blank twice: only 3 of 4 frames could be read",
+        );
+        assert.equal(renders(s), after ? 3 : 2, "rendered once more, not again");
+        assert.deepEqual(pngs(folder), after ? frameNames(4, 8) : []);
+      } finally {
+        await s.teardown();
+      }
+    });
+  }
 
   test("black frames pass inside the intended black and fail outside it", async () => {
     const s = setup(fakeCli);

@@ -6,10 +6,12 @@
  * there is not rendered again, but only when the folder's stamp shows they came from the same
  * project, pin, composition, fps and raster; otherwise the frames are cleared first, so a film is
  * never rendered with two versions or two rasters. The stamp names the composition,
- * not its content: after editing a composition, the caller clears its frame folder. A chunk whose
- * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
- * white frames while the render reported success), or cannot all be read, is rendered once more,
- * and a blank or unreadable retry fails the job (board draft 72). Local work: 0 credits (A19).
+ * not its content: after editing a composition, the caller clears its frame folder. A chunk's
+ * frames are judged in the chunk's own output folder, before any of them joins the frame folder,
+ * so the check never reads another chunk's frames. A chunk whose frames come out blank (white, or
+ * black outside the intended black; a GPU timeout once wrote white frames while the render
+ * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
+ * unreadable retry fails the job (board draft 72). Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -85,8 +87,11 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           onLine: (line) => stdout.push(line),
         });
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
-        place(out, folder, chunk);
-        return blank(folder, chunk, input, ctx);
+        const files = written(out, chunk);
+        const why = await blank(out, files, input, chunk, ctx);
+        if (why === undefined) place(out, files, folder, chunk);
+        else rmSync(out, { recursive: true, force: true });
+        return why;
       };
       for (const [i, chunk] of list.entries()) {
         if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
@@ -164,27 +169,26 @@ function rendered(folder: string, chunk: Chunk): boolean {
 }
 
 /**
- * Where a placed chunk came out blank or could not be read, or undefined when it did neither.
- * Such a chunk's frames are removed, so a later run never takes them as rendered.
+ * Where a chunk, judged in its own output folder `out` before it is placed, came out blank or
+ * could not be read, or undefined when it did neither.
  */
 async function blank(
-  folder: string,
-  chunk: Chunk,
+  out: string,
+  files: string[],
   input: HyperframesInput,
+  chunk: Chunk,
   ctx: RunContext,
 ): Promise<string | undefined> {
-  const expected = chunk.end - chunk.start;
   let found: Blanks;
   try {
     found = await blanks(
-      join(folder, "frame_%06d.png"),
-      { start: chunk.start, frames: expected },
+      join(out, "frame_%06d.png"),
+      { start: Number(/\d+/.exec(files[0] ?? "")?.[0]), frames: files.length },
       (argv, options) => ctx.exec(argv, options),
     );
   } catch (e) {
-    // A frame ffmpeg could not decode (a write that died) hides the frames after it, or, as the
-    // first frame, fails the read outright: as blank either way.
-    clear(folder, chunk);
+    // A frame ffmpeg could not decode (a write that died) is skipped or ends the read, or, as the
+    // first frame, fails it outright: as blank either way.
     if (e instanceof ShortReadError) return `only ${e.read} of ${e.expected} frames could be read`;
     const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
     return `its frames could not be read: ${why}`;
@@ -195,7 +199,6 @@ async function blank(
     .map(film)
     .filter((f) => !(input.intendedBlack ?? []).some((s) => s.from <= f && f < s.to));
   if (white.length === 0 && black.length === 0) return undefined;
-  clear(folder, chunk);
   return [
     white.length > 0 && `white at frames ${white.join(", ")}`,
     black.length > 0 && `black at frames ${black.join(", ")}`,
@@ -204,12 +207,8 @@ async function blank(
     .join("; ");
 }
 
-function clear(folder: string, chunk: Chunk): void {
-  for (let f = chunk.start; f < chunk.end; f++) rmSync(join(folder, frameFile(f)), { force: true });
-}
-
-/** Moves a chunk's frames (numbered from 1 by the CLI) to their film frame names. */
-function place(out: string, folder: string, chunk: Chunk): void {
+/** A chunk's frames in its output folder, as the CLI numbered them (from 1), in order. */
+function written(out: string, chunk: Chunk): string[] {
   const files = readdirSync(out)
     .filter((f) => /^frame_\d+\.png$/.test(f))
     .sort();
@@ -219,6 +218,11 @@ function place(out: string, folder: string, chunk: Chunk): void {
       `chunk [${chunk.start}, ${chunk.end}) rendered ${files.length} frames, expected ${expected}`,
     );
   }
+  return files;
+}
+
+/** Moves a chunk's judged frames to their film frame names in the frame folder. */
+function place(out: string, files: string[], folder: string, chunk: Chunk): void {
   for (const [i, file] of files.entries()) {
     renameSync(join(out, file), join(folder, frameFile(chunk.start + i)));
   }
