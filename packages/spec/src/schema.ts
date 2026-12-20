@@ -5,6 +5,7 @@
  * `validateInstall` and `validateRelease`.
  */
 import { z } from "zod";
+import { GateDecisions } from "./api/api.ts";
 import { Asset } from "./film/asset.ts";
 import { Beat } from "./film/beat.ts";
 import { Film } from "./film/film.ts";
@@ -18,6 +19,7 @@ export const JSON_SCHEMAS = {
   "beat.v0.json": Beat,
   "asset.v0.json": Asset,
   "process.v0.json": ProcessDefinition,
+  "decisions.v0.json": GateDecisions,
   "worker-job.v0.json": WorkerJob,
   "worker-result.v0.json": WorkerResult,
   "worker-progress.v0.json": WorkerProgress,

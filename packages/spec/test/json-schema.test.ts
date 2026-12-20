@@ -3,7 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { Beat, Film, JSON_SCHEMAS, jsonSchemas, type SchemaFile } from "../src/index.ts";
+import {
+  Beat,
+  Film,
+  GateDecisions,
+  JSON_SCHEMAS,
+  jsonSchemas,
+  type SchemaFile,
+} from "../src/index.ts";
 import { FIXTURES, fixtureNames } from "./load-fixture.ts";
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
@@ -123,6 +130,57 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
   test("JSON Schema rejects a film with both beats and a composition", () => {
     assert.equal(film(readJson(join(FIXTURES, "invalid/beats-and-composition/film.json"))), false);
   });
+});
+
+describe("JSON Schema and Zod agree on a gate's decisions file", () => {
+  const decisions = compile("decisions.v0.json");
+  const at = "2026-12-20T10:00:00Z";
+  const options = [
+    { id: "a", line: "the census figure, cited" },
+    { id: "b", line: "the survey figure" },
+  ];
+  const file = (...list: unknown[]) => ({
+    gate_id: "toy.research",
+    stage: "research",
+    status: "decided",
+    decisions: list,
+  });
+  const cases: [string, unknown, boolean][] = [
+    ["a decision with no options, as written before them", file({ verdict: "approve", at }), true],
+    ["options shown and one picked", file({ verdict: "approve", at, options, pick: "b" }), true],
+    ["options shown and none picked", file({ verdict: "changes", at, options }), true],
+    [
+      "a skipped gate with no decisions",
+      {
+        gate_id: "toy.research",
+        stage: "research",
+        status: "skipped",
+        reason: "lab",
+        decisions: [],
+      },
+      true,
+    ],
+    ["an empty options list", file({ verdict: "approve", at, options: [] }), false],
+    [
+      "an option over two lines",
+      file({ verdict: "approve", at, options: [{ id: "a", line: "one\ntwo" }] }),
+      false,
+    ],
+    ["an option with no line", file({ verdict: "approve", at, options: [{ id: "a" }] }), false],
+    [
+      "an option id that is not a slug",
+      file({ verdict: "approve", at, options: [{ id: "A", line: "x" }] }),
+      false,
+    ],
+    ["a pick that is not a slug", file({ verdict: "approve", at, options, pick: "B b" }), false],
+    ["an unknown key on a decision", file({ verdict: "approve", at, chose: "a" }), false],
+  ];
+  for (const [label, candidate, ok] of cases) {
+    test(label, () => {
+      assert.equal(decisions(candidate), ok, "JSON Schema");
+      assert.equal(GateDecisions.safeParse(candidate).success, ok, "Zod");
+    });
+  }
 });
 
 function beatIds(dir: string): string[] {

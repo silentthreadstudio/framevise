@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   ApiError,
+  Decision,
   Gate,
+  GateDecideRequest,
   GateWaitResponse,
   ImportRequest,
   ImportResponse,
   MATERIAL_FIRST_STAGES,
   ProcessDefinition,
+  Submission,
+  SubmitRequest,
   SubmitResponse,
   WorkerResult,
 } from "../src/index.ts";
@@ -84,6 +88,48 @@ describe("engine API v0", () => {
   test("submit returns ok with the next gate, or at least one miss", () => {
     assert.ok(ok(SubmitResponse, { ok: true, gate: "styleframes" }));
     assert.equal(ok(SubmitResponse, { ok: false, misses: [] }), false);
+  });
+
+  test("a submission may offer options, each an id and one line", () => {
+    const options = [
+      { id: "a", line: "the census figure" },
+      { id: "b", line: "the survey figure" },
+    ];
+    const submit = (extra: object) =>
+      ok(SubmitRequest, { film: "/films/toy", step: "research", ...extra });
+    assert.ok(submit({}));
+    assert.ok(submit({ options }));
+    assert.equal(submit({ options: [] }), false, "no options is no field, not an empty list");
+    assert.equal(submit({ options: [{ id: "a", line: "two\nlines" }] }), false);
+    assert.equal(submit({ options: [{ id: "a", line: "" }] }), false);
+    assert.equal(submit({ options: [{ id: "A b", line: "not a slug" }] }), false);
+    assert.equal(submit({ options: [{ id: "a" }] }), false);
+    assert.equal(submit({ options: [{ id: "a", line: "x", label: "y" }] }), false);
+  });
+
+  test("a stage row journaled before options still reads as a submission", () => {
+    const stage = {
+      id: "research",
+      agent: "researcher",
+      skill: "research",
+      refs: [],
+      expects: ["research/subject.md"],
+      allowedJobs: [],
+      gate: "research",
+    };
+    assert.ok(ok(Submission, stage));
+    assert.ok(ok(Submission, { ...stage, options: [{ id: "a", line: "the census figure" }] }));
+  });
+
+  test("a decision keeps the options shown and the pick; one without either still reads", () => {
+    const at = "2026-12-20T10:00:00Z";
+    const options = [{ id: "a", line: "the census figure" }];
+    assert.ok(ok(Decision, { verdict: "approve", at }));
+    assert.ok(ok(Decision, { verdict: "approve", at, options }));
+    assert.ok(ok(Decision, { verdict: "approve", at, options, pick: "a" }));
+    assert.equal(ok(Decision, { verdict: "approve", at, options, pick: "" }), false);
+    assert.ok(ok(GateDecideRequest, { gate_id: "toy.research", verdict: "approve", pick: "a" }));
+    assert.ok(ok(GateDecideRequest, { gate_id: "toy.research", verdict: "changes" }));
   });
 });
 

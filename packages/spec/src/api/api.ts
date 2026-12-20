@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { Box, FormatId, Path, Slug } from "../film/common.ts";
 import { Job } from "../jobs/jobs.ts";
-import { ProcessMode } from "../process/process.ts";
+import { ProcessMode, Stage } from "../process/process.ts";
 
 export const PROTOCOL = 0;
 
@@ -37,8 +37,25 @@ export const Step = z.strictObject({
 });
 export type Step = z.infer<typeof Step>;
 
-export const SubmitRequest = FilmScoped.extend({ step: z.string().min(1) });
+/** One option a stage offers the owner at its gate: an id the decision can pick, and one line. */
+export const GateOption = z.strictObject({
+  id: Slug,
+  line: z.string().regex(/^[^\r\n]+$/, "must be one non-empty line"),
+});
+export type GateOption = z.infer<typeof GateOption>;
+
+/** The options a submission offers; ids are unique, which the engine checks. */
+const GateOptions = z.array(GateOption).min(1);
+
+export const SubmitRequest = FilmScoped.extend({
+  step: z.string().min(1),
+  options: GateOptions.optional(),
+});
 export type SubmitRequest = z.infer<typeof SubmitRequest>;
+
+/** A stage row as the journal keeps it: the stage submitted, with the options it offered. */
+export const Submission = Stage.extend({ options: GateOptions.optional() });
+export type Submission = z.infer<typeof Submission>;
 
 /** One way the submitted outputs fall short. */
 export const Miss = z.strictObject({ path: Path.optional(), message: z.string().min(1) });
@@ -60,12 +77,16 @@ export type Verdict = z.infer<typeof Verdict>;
 /**
  * The owner's decision on a gate. `source: "imported"` marks one recorded from work made before
  * framevise (`framevise import`), not decided in the room; its note names where it was recorded.
+ * `options` are the ones the stage's submission offered, when it offered any, and `pick` the id of
+ * the one the owner picked, when they picked one.
  */
 export const Decision = z.strictObject({
   verdict: Verdict,
   note: z.string().optional(),
   at: z.iso.datetime({ offset: true }),
   source: z.literal("imported").optional(),
+  options: GateOptions.optional(),
+  pick: Slug.optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 
@@ -107,6 +128,19 @@ export const Gate = z.discriminatedUnion("status", [
 ]);
 export type Gate = z.infer<typeof Gate>;
 
+/**
+ * `decisions/<gate-slug>.json`, projected into the film folder from the journal: the gate's latest
+ * state and every decision on it, oldest first.
+ */
+export const GateDecisions = z.strictObject({
+  gate_id: GateId,
+  stage: Slug,
+  status: z.enum(["pending", "decided", "skipped"]),
+  reason: z.literal("lab").optional(),
+  decisions: z.array(Decision),
+});
+export type GateDecisions = z.infer<typeof GateDecisions>;
+
 export const GateOpenRequest = FilmScoped.extend({ stage: Slug });
 export type GateOpenRequest = z.infer<typeof GateOpenRequest>;
 
@@ -135,6 +169,8 @@ export const GateDecideRequest = z.strictObject({
   gate_id: GateId,
   verdict: Verdict,
   note: z.string().optional(),
+  /** The id of the option picked, one the stage's latest submission offered. */
+  pick: Slug.optional(),
 });
 export type GateDecideRequest = z.infer<typeof GateDecideRequest>;
 
