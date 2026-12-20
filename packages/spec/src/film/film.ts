@@ -195,6 +195,24 @@ export type CaptionStyle = z.infer<typeof CaptionStyle>;
 export const Runners = z.strictObject({ hyperframes: Version });
 export type Runners = z.infer<typeof Runners>;
 
+/** Who voices the film: `user` brings their own recording, `none` means the film has no voice. */
+export const VoiceProvider = z.enum(["elevenlabs", "local", "user", "none"]);
+export type VoiceProvider = z.infer<typeof VoiceProvider>;
+
+/** Who makes the film's music: `user` brings their own track, `none` means the film has no music. */
+export const MusicProvider = z.enum(["elevenlabs", "user", "none"]);
+export type MusicProvider = z.infer<typeof MusicProvider>;
+
+/**
+ * This film's choice per configured capability, over the profile default. A key left out uses the
+ * profile. A closed list: a capability joins it once it can be configured.
+ */
+export const FilmCapabilities = z.strictObject({
+  voice: VoiceProvider.optional(),
+  music: MusicProvider.optional(),
+});
+export type FilmCapabilities = z.infer<typeof FilmCapabilities>;
+
 const FilmBase = z.strictObject({
   $schema: z.string(),
   specVersion: z.literal(0),
@@ -221,6 +239,8 @@ const FilmBase = z.strictObject({
       note: z.string().optional(),
     })
     .optional(),
+  /** Absent: every capability uses the profile default. */
+  capabilities: FilmCapabilities.optional(),
 });
 
 /** A film cut from beats: the order of `beats` is the film order. */
