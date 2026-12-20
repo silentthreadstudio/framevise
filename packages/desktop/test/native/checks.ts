@@ -352,7 +352,12 @@ async function focus(out: string): Promise<Row[]> {
   try {
     open("-g", "-a", app);
     // Only the process that survives the sRGB relaunch captures.
-    const { pid } = await waitForEvent(events, (e) => e.event === "capture", 20_000);
+    const { pid } = await waitForEvent(events, (e) => e.event === "capture", 20_000).catch(
+      (error: unknown) => {
+        const stray = strayHint(events);
+        throw stray ? new Error(`${reason(error)}; ${stray}`) : error;
+      },
+    );
     open("-a", "Finder");
     if ((await until(() => frontmost() === "com.apple.finder", 5000)) === undefined) {
       throw new Error(`could not put Finder in front first (front: ${frontmost()})`);
