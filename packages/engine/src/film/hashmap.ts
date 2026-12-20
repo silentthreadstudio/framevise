@@ -815,7 +815,9 @@ class Importer {
       }
       triggers[trig.name] = { t: round(trig.picture - start) };
     }
-    const cues = beatCues(this.lab, id, beat?.dur ?? 0);
+    const cues = beatCues(this.lab, id, beat?.dur ?? 0, (message) =>
+      this.warn("cue-format", message, `beats/${id}/beat.json`),
+    );
     const sfx: SfxEvent[] = [];
     for (const { event, sound } of beatEffects(this.lab, id, cues)) {
       const asset = await this.soundAsset(sound);

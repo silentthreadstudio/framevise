@@ -163,12 +163,13 @@ const NOT_A_CUE = /^_|^triggers$|^end$|Frames|Step|Seed|^__proto__$/;
  * timed rows (`[t, hooks]` knocks, `[name, hook, t]` stays, `[label, t]` sweeps), b5's cues
  * per guest (`<guest> <cue>`, from the guest's own start) and a time per format (b6's `typeSum`),
  * whose single time is 16:9's. The composition keeps reading its own files; these are the times
- * the spec and the checks see.
+ * the spec and the checks see. A format time outside the beat is dropped, and `warn` hears of it.
  */
 export function beatCues(
   lab: string,
   beat: string,
   dur: number,
+  warn: (message: string) => void = () => {},
 ): Record<string, FormatCueTime | CueTime[]> {
   const cues = (cueFile(lab, beat)?.cues ?? {}) as Record<string, unknown>;
   const out: Record<string, FormatCueTime | CueTime[]> = {};
@@ -178,12 +179,18 @@ export function beatCues(
       typeof t === "number" && base + t >= 0 && base + t <= dur;
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
       const own = value as Record<string, unknown>;
+      const named = FormatId.options.filter((f) => own[f] !== undefined);
+      if (named.length === 0) return; // Not a time per format, such as b5's guest block.
       const single = own["16x9"];
-      if (!inBeat(single)) return;
+      if (!inBeat(single)) {
+        warn(`${beat} cue "${name}" has no 16x9 time inside the beat, so it was not imported`);
+        return;
+      }
       const formats: Partial<Record<FormatId, CueTime>> = {};
-      for (const f of FormatId.options) {
+      for (const f of named) {
         const t = own[f];
         if (inBeat(t)) formats[f] = { t: round(base + t) };
+        else warn(`${beat} cue "${name}": its ${f} time is outside the beat; ${f} keeps 16x9's`);
       }
       out[name] = { t: round(base + single), formats };
       return;

@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -129,6 +130,31 @@ describe("importHashmap", () => {
       travel: [{ t: 0.3 }, { t: 0.5 }],
       typeSum: { t: 0.3, formats: { "16x9": { t: 0.3 }, "9x16": { t: 0.4 }, "1x1": { t: 0.4 } } },
     });
+  });
+
+  test("warns when a format's time lies outside the beat, and drops it", async () => {
+    const file = join(mini.lab, "beats", "b1-open", "beat.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues.outOne = { "16x9": 0.3, "9x16": 5 };
+    lab.cues.noWide = { "9x16": 0.2 };
+    writeFileSync(file, JSON.stringify(lab));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => [w.message, w.file]),
+      [
+        [
+          'b1-open cue "outOne": its 9x16 time is outside the beat; 9x16 keeps 16x9\'s',
+          "beats/b1-open/beat.json",
+        ],
+        [
+          'b1-open cue "noWide" has no 16x9 time inside the beat, so it was not imported',
+          "beats/b1-open/beat.json",
+        ],
+      ],
+    );
+    const cues = readFilm(out).beats["b1-open"]?.cues ?? {};
+    assert.deepEqual(cues.outOne, { t: 0.3, formats: { "16x9": { t: 0.3 } } });
+    assert.equal(cues.noWide, undefined);
   });
 
   test("plays an effect at a per-format cue's 16:9 time on that cue, in each format", async () => {
