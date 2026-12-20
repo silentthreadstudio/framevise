@@ -166,9 +166,17 @@ export interface Motion {
 }
 
 /**
+ * One level of 255 in the 16-bit full-range gray motion is measured in (65535 = 255). The frames
+ * are averaged down and differenced at 16 bits, so a change is compared before it is rounded to a
+ * whole level: `over` scaled to a frame rate (2.5 at 24 fps, 1 at 60) is exact at every rate.
+ */
+const LEVEL = 65535 / 255;
+
+/**
  * A picture's motion energy over time: each frame's difference from the one before (ffmpeg
  * `tblend`), scaled to `MOTION_RATE`; its brightest pixel read by `signalstats` (YMAX), then the
- * share of its pixels over `over` (a `lut` to white or black, then YAVG).
+ * share of its pixels over `over` (a `lut` to white or black, then YAVG). Both are read at 16 bits
+ * (`LEVEL`) and given in levels of 255.
  */
 export async function motion(
   file: string,
@@ -182,13 +190,13 @@ export async function motion(
   try {
     const [most, share] = [join(dir, "most.txt"), join(dir, "share.txt")];
     const filter = [
-      `scale=w=${MOTION_SIDE}:h=${MOTION_SIDE}:force_original_aspect_ratio=increase:flags=area`,
-      "format=gray",
+      `scale=w=${MOTION_SIDE}:h=${MOTION_SIDE}:force_original_aspect_ratio=increase:flags=area:out_range=full`,
+      "format=gray16le",
       // From the second frame on, each frame's absolute difference from the one before.
       "tblend=all_mode=difference",
       "signalstats",
       `metadata=mode=print:file=${filterPath(most)}`,
-      `lut=y=gt(val\\,${opts.over / rate})*255`,
+      `lut=y=gt(val\\,${(opts.over / rate) * LEVEL})*65535`,
       "signalstats",
       `metadata=mode=print:file=${filterPath(share)}`,
     ].join(",");
@@ -208,9 +216,11 @@ export async function motion(
     ]);
     const text = readText(most);
     const at = [...text.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
-    const changes = [...text.matchAll(/signalstats\.YMAX=(\d+)/g)].map((m) => Number(m[1]) * rate);
+    const changes = [...text.matchAll(/signalstats\.YMAX=(\d+)/g)].map(
+      (m) => (Number(m[1]) / LEVEL) * rate,
+    );
     const shares = [...readText(share).matchAll(/signalstats\.YAVG=([\d.]+)/g)].map(
-      (m) => Number(m[1]) / 255,
+      (m) => Number(m[1]) / 65535,
     );
     if (at.length !== changes.length || shares.length !== changes.length) {
       throw new Error(`${file}: motion read ${changes.length} changes, ${shares.length} shares`);

@@ -126,6 +126,41 @@ describe("motion", () => {
     for (const m of [m24, m60]) assert.ok(Math.abs(m / m30 - 1) < 0.15, `${m24}, ${m30}, ${m60}`);
   });
 
+  // Verifier recheck round 4, N1: a change is compared with `over` before it is rounded to a
+  // whole level. Each 10 px block of a 720 px gray frame flips one column by `step` and back, so
+  // its 72 px average changes by step / 10 a frame. 2.2 per 1/30 s is over 2 at 30, 60 and 24 fps;
+  // rounded to whole levels a frame it read 2 and 1 at 30 and 60 fps, which were not over.
+  test("compares a change with `over` before rounding it, at 30, 60 and 24 fps", async () => {
+    const flips = async (fps: number, step: number) => {
+      const file = at(`flips-${fps}-${step}.mkv`);
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", `color=c=black:s=720x720:r=${fps}:d=0.5`],
+        ...["-vf", `format=gray,geq=lum='100+${step}*mod(N\\,2)*not(mod(X\\,10))'`],
+        ...["-c:v", "ffv1", "-pix_fmt", "gray", file],
+      ]);
+      return motion(file, { over: 2 });
+    };
+    for (const [fps, step, per30, share] of [
+      [30, 22, 2.2, 1],
+      [60, 11, 2.2, 1],
+      [24, 28, 2.24, 1],
+      [30, 18, 1.8, 0],
+      [60, 9, 1.8, 0],
+      [24, 22, 1.76, 0],
+    ] as const) {
+      const m = await flips(fps, step);
+      const seen = `${fps} fps, ${step}: ${m.changes} / ${m.shares}`;
+      assert.ok(
+        m.changes.every((c) => Math.abs(c - per30) < 0.03),
+        seen,
+      );
+      assert.ok(
+        m.shares.every((s) => s === share),
+        seen,
+      );
+    }
+  });
+
   test("nearStills: a frame is quiet under the floor or under the share; a run spans one frame more", () => {
     const m = {
       fps: 10,
