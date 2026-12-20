@@ -6,16 +6,19 @@
  * there is not rendered again, but only when the folder's stamp shows they came from the same
  * project, pin, composition, fps and raster; otherwise the frames are cleared first, so a film is
  * never rendered with two versions or two rasters. The stamp names the composition,
- * not its content: after editing a composition, the caller clears its frame folder. Local work:
- * 0 credits (A19).
+ * not its content: after editing a composition, the caller clears its frame folder. A chunk whose
+ * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
+ * white frames while the render reported success) is rendered once more, and a blank retry fails
+ * the job (board draft 72). Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
+import { blanks } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
-import type { Runner } from "./runner.ts";
+import type { RunContext, Runner } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
 /** The version a new film pins, from the spec (one source); films keep their own pin. */
@@ -39,6 +42,8 @@ export interface HyperframesInput {
   frames: string;
   /** Frames per chunk, at most 120 (the default). */
   chunkFrames?: number;
+  /** Film frames `[from, to)` where a black picture is intended (the film's `intendedBlack`). */
+  intendedBlack?: { from: number; to: number }[];
 }
 
 export interface HyperframesOutput {
@@ -71,17 +76,24 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const folder = frameFolder(resolve(input.frames));
       claim(folder, input);
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
+      const render = async (chunk: Chunk) => {
+        const out = join(folder, `.chunk-${chunk.start}`);
+        rmSync(out, { recursive: true, force: true });
+        const stdout: string[] = [];
+        const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
+          env: { ...process.env, ...NO_TELEMETRY },
+          onLine: (line) => stdout.push(line),
+        });
+        if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
+        place(out, folder, chunk);
+        return blank(folder, chunk, input, ctx);
+      };
       for (const [i, chunk] of list.entries()) {
-        if (!rendered(folder, chunk)) {
-          const out = join(folder, `.chunk-${chunk.start}`);
-          rmSync(out, { recursive: true, force: true });
-          const stdout: string[] = [];
-          const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-            env: { ...process.env, ...NO_TELEMETRY },
-            onLine: (line) => stdout.push(line),
-          });
-          if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
-          place(out, folder, chunk);
+        if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
+          const again = await render(chunk);
+          if (again !== undefined) {
+            throw new Error(`frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`);
+          }
         }
         ctx.progress((i + 1) / list.length);
       }
@@ -151,6 +163,36 @@ function rendered(folder: string, chunk: Chunk): boolean {
   return true;
 }
 
+/**
+ * Where a placed chunk came out blank, or undefined when it did not. A blank chunk's frames are
+ * removed, so a later run never takes them as rendered.
+ */
+async function blank(
+  folder: string,
+  chunk: Chunk,
+  input: HyperframesInput,
+  ctx: RunContext,
+): Promise<string | undefined> {
+  const found = await blanks(
+    join(folder, "frame_%06d.png"),
+    { start: chunk.start, frames: chunk.end - chunk.start },
+    (argv, options) => ctx.exec(argv, options),
+  );
+  const film = (k: number) => chunk.start + k;
+  const white = found.white.map(film);
+  const black = found.black
+    .map(film)
+    .filter((f) => !(input.intendedBlack ?? []).some((s) => s.from <= f && f < s.to));
+  if (white.length === 0 && black.length === 0) return undefined;
+  for (let f = chunk.start; f < chunk.end; f++) rmSync(join(folder, frameFile(f)), { force: true });
+  return [
+    white.length > 0 && `white at frames ${white.join(", ")}`,
+    black.length > 0 && `black at frames ${black.join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
 /** Moves a chunk's frames (numbered from 1 by the CLI) to their film frame names. */
 function place(out: string, folder: string, chunk: Chunk): void {
   const files = readdirSync(out)
@@ -195,7 +237,26 @@ const INPUT_KEYS: Record<keyof HyperframesInput, true> = {
   to: true,
   frames: true,
   chunkFrames: true,
+  intendedBlack: true,
 };
+
+/** A list of frame spans `{ from, to }`, each of whole frames ending after it starts. */
+function spans(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((s) => {
+      const keys = typeof s === "object" && s !== null ? Object.keys(s) : [];
+      const { from, to } = (s ?? {}) as Record<string, unknown>;
+      return (
+        keys.length === 2 &&
+        Number.isInteger(from) &&
+        (from as number) >= 0 &&
+        Number.isInteger(to) &&
+        (to as number) > (from as number)
+      );
+    })
+  );
+}
 
 function parseInput(input: unknown): HyperframesInput {
   const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
@@ -220,6 +281,7 @@ function parseInput(input: unknown): HyperframesInput {
     !(whole("to") && (i.to as number) > (i.from as number)) && "to (after from)",
     !path("frames") && "frames",
     i.chunkFrames !== undefined && !whole("chunkFrames") && "chunkFrames",
+    i.intendedBlack !== undefined && !spans(i.intendedBlack) && "intendedBlack",
   ].filter(Boolean);
   if (bad.length > 0) throw new Error(`hyperframes input: bad or missing ${bad.join(", ")}`);
   return i as unknown as HyperframesInput;

@@ -1,8 +1,9 @@
 /**
  * The HyperFrames render runner through the scheduler: chunked, pinned per film, frames named by
- * film frame in a `.noindex` folder, 0 credits. Most cases run `children/fake-hyperframes.ts` in
- * place of the CLI; one renders a tiny fixture with the real CLI at 0.10.52 and is skipped when
- * bunx cannot reach it (offline).
+ * film frame in a `.noindex` folder, a blank chunk rendered once more, 0 credits. Most cases run
+ * `fixtures/painted-hyperframes.ts` (the fake CLI, with real pixels) in place of the CLI; one
+ * renders a tiny fixture with the real CLI at 0.10.52 and is skipped when bunx cannot reach it
+ * (offline).
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -28,7 +29,7 @@ import { tempJournal } from "../journal/adapters.ts";
 import { IDLE, recording, SPAWNS } from "./helpers.ts";
 
 const FILM = "hashmap";
-const FAKE_CLI = join(import.meta.dirname, "children", "fake-hyperframes.ts");
+const FAKE_CLI = join(import.meta.dirname, "fixtures", "painted-hyperframes.ts");
 const TINY = join(import.meta.dirname, "fixtures", "tiny");
 const spawn = SPAWNS[0]?.spawn as Spawn;
 
@@ -92,12 +93,15 @@ const pngs = (folder: string) =>
     .filter((f) => f.endsWith(".png"))
     .sort();
 const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+/** How many times the CLI ran: each blank check runs ffmpeg through the scheduler too. */
+const renders = (s: { rec: { runs: { label: string }[] } }) =>
+  s.rec.runs.filter((r) => r.label.includes(".chunk-")).length;
 
 describe("hyperframes runner", () => {
   test("renders in chunks of at most 120 frames into a .noindex folder, named by film frame", async () => {
     const argvs: string[][] = [];
     const s = setup(fakeCli, (argv, options) => {
-      argvs.push([...argv]);
+      if (argv.includes("render")) argvs.push([...argv]);
       return spawn(argv, options);
     });
     try {
@@ -174,7 +178,7 @@ describe("hyperframes runner", () => {
       assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
       rmSync(join(folder, frameFile(5)));
       assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
-      assert.equal(s.rec.runs.length, 3);
+      assert.equal(renders(s), 3);
       assert.deepEqual(pngs(folder), frameNames(0, 6));
     } finally {
       await s.teardown();
@@ -188,14 +192,14 @@ describe("hyperframes runner", () => {
       await s.render({ chunkFrames: 4 }).done;
       writeFileSync(join(folder, frameFile(99)), "");
       await s.render({ chunkFrames: 4, runners: { hyperframes: "0.10.50" } }).done;
-      assert.equal(s.rec.runs.length, 4);
+      assert.equal(renders(s), 4);
       assert.deepEqual(pngs(folder), frameNames(0, 6));
       await s.render({
         chunkFrames: 4,
         runners: { hyperframes: "0.10.50" },
         composition: "index.html",
       }).done;
-      assert.equal(s.rec.runs.length, 6);
+      assert.equal(renders(s), 6);
       const other = join(s.dir, "other");
       cpSync(join(s.dir, "tiny"), other, { recursive: true });
       await s.render({
@@ -204,7 +208,7 @@ describe("hyperframes runner", () => {
         composition: "index.html",
         project: other,
       }).done;
-      assert.equal(s.rec.runs.length, 8, "frames from another project were reused");
+      assert.equal(renders(s), 8, "frames from another project were reused");
     } finally {
       await s.teardown();
     }
@@ -220,7 +224,7 @@ describe("hyperframes runner", () => {
       const { raster: _, ...gpu } = JSON.parse(readFileSync(stamp, "utf8"));
       writeFileSync(stamp, JSON.stringify(gpu));
       await s.render({}).done;
-      assert.equal(s.rec.runs.length, 2, "frames rendered on the GPU were reused");
+      assert.equal(renders(s), 2, "frames rendered on the GPU were reused");
       assert.deepEqual(pngs(folder), frameNames(0, 6));
     } finally {
       await s.teardown();
@@ -233,6 +237,67 @@ describe("hyperframes runner", () => {
       const { job } = await s.render({ project: join(s.dir, "fail") }).done;
       assert.equal(job.status, "failed");
       assert.equal(job.reason, "hyperframes failed on frames [0, 6): the page never got ready");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a chunk that comes out blank once is rendered again, and the retry's frames are kept", async () => {
+    const s = setup(fakeCli);
+    try {
+      const { job } = await s.render({ project: join(s.dir, "white-once"), chunkFrames: 4 }).done;
+      assert.equal(job.status, "done", job.reason);
+      assert.equal(renders(s), 3, "the blank first chunk, its retry and the second chunk");
+      assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a chunk blank on its retry too fails the job and leaves none of its frames", async () => {
+    const s = setup(fakeCli);
+    try {
+      const { job } = await s.render({ project: join(s.dir, "white"), chunkFrames: 4 }).done;
+      assert.equal(job.status, "failed");
+      assert.equal(job.reason, "frames [0, 4) came out blank twice: white at frames 0");
+      assert.equal(renders(s), 2, "rendered once more, not again");
+      assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), []);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("black frames pass inside the intended black and fail outside it", async () => {
+    const s = setup(fakeCli);
+    try {
+      const black = join(s.dir, "black");
+      const inside = await s.render({ project: black, intendedBlack: [{ from: 0, to: 6 }] }).done;
+      assert.equal(inside.job.status, "done", inside.job.reason);
+      assert.equal(renders(s), 1);
+      const partly = await s.render({
+        project: black,
+        frames: join(s.dir, "partly"),
+        intendedBlack: [{ from: 0, to: 4 }],
+      }).done;
+      assert.equal(partly.job.status, "failed");
+      assert.equal(partly.job.reason, "frames [0, 6) came out blank twice: black at frames 4, 5");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("refuses intended black that is not a list of whole frame spans", async () => {
+    const s = setup(fakeCli);
+    try {
+      for (const intendedBlack of [
+        { from: 0, to: 1 },
+        [{ from: 0 }],
+        [{ from: 2, to: 2 }],
+        [{ from: 0.5, to: 2 }],
+        [{ from: 0, to: 2, at: 1 }],
+      ]) {
+        assert.throws(() => s.render({ intendedBlack }), /intendedBlack/);
+      }
     } finally {
       await s.teardown();
     }
@@ -306,7 +371,7 @@ describe("hyperframes runner with the real CLI", () => {
       const result = await s.render({ runners: { hyperframes: REAL_VERSION }, chunkFrames: 4 })
         .done;
       assert.equal(result.job.status, "done", result.job.reason);
-      assert.equal(s.rec.runs.length, 2);
+      assert.equal(renders(s), 2);
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));
     } finally {
       await s.teardown();
