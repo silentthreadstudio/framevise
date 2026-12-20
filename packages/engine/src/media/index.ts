@@ -25,6 +25,7 @@ export {
   peakOffset,
   probe,
   SAMPLE_RATE,
+  ShortReadError,
   type SoundPoints,
   type Still,
   soundPoints,

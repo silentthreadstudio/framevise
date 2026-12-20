@@ -8,13 +8,13 @@
  * never rendered with two versions or two rasters. The stamp names the composition,
  * not its content: after editing a composition, the caller clears its frame folder. A chunk whose
  * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
- * white frames while the render reported success) is rendered once more, and a blank retry fails
- * the job (board draft 72). Local work: 0 credits (A19).
+ * white frames while the render reported success), or cannot all be read, is rendered once more,
+ * and a blank or unreadable retry fails the job (board draft 72). Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
-import { blanks } from "../media/measure.ts";
+import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
@@ -173,24 +173,37 @@ async function blank(
   input: HyperframesInput,
   ctx: RunContext,
 ): Promise<string | undefined> {
-  const found = await blanks(
-    join(folder, "frame_%06d.png"),
-    { start: chunk.start, frames: chunk.end - chunk.start },
-    (argv, options) => ctx.exec(argv, options),
-  );
+  const expected = chunk.end - chunk.start;
+  let found: Blanks;
+  try {
+    found = await blanks(
+      join(folder, "frame_%06d.png"),
+      { start: chunk.start, frames: expected },
+      (argv, options) => ctx.exec(argv, options),
+    );
+  } catch (e) {
+    // A frame ffmpeg could not decode (a write that died) hides the frames after it: as blank.
+    if (!(e instanceof ShortReadError)) throw e;
+    clear(folder, chunk);
+    return `only ${e.read} of ${e.expected} frames could be read`;
+  }
   const film = (k: number) => chunk.start + k;
   const white = found.white.map(film);
   const black = found.black
     .map(film)
     .filter((f) => !(input.intendedBlack ?? []).some((s) => s.from <= f && f < s.to));
   if (white.length === 0 && black.length === 0) return undefined;
-  for (let f = chunk.start; f < chunk.end; f++) rmSync(join(folder, frameFile(f)), { force: true });
+  clear(folder, chunk);
   return [
     white.length > 0 && `white at frames ${white.join(", ")}`,
     black.length > 0 && `black at frames ${black.join(", ")}`,
   ]
     .filter(Boolean)
     .join("; ");
+}
+
+function clear(folder: string, chunk: Chunk): void {
+  for (let f = chunk.start; f < chunk.end; f++) rmSync(join(folder, frameFile(f)), { force: true });
 }
 
 /** Moves a chunk's frames (numbered from 1 by the CLI) to their film frame names. */

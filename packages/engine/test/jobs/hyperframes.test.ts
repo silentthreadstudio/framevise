@@ -30,6 +30,7 @@ import { IDLE, recording, SPAWNS } from "./helpers.ts";
 
 const FILM = "hashmap";
 const FAKE_CLI = join(import.meta.dirname, "fixtures", "painted-hyperframes.ts");
+const BROKEN_CLI = join(import.meta.dirname, "fixtures", "broken-hyperframes.ts");
 const TINY = join(import.meta.dirname, "fixtures", "tiny");
 const spawn = SPAWNS[0]?.spawn as Spawn;
 
@@ -282,6 +283,23 @@ describe("hyperframes runner", () => {
       assert.equal(job.status, "done", job.reason);
       assert.equal(renders(s), 2, "the clean chunk was rendered again");
       assert.deepEqual(pngs(folder), frameNames(0, 8));
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a chunk with a frame that cannot be read is rendered again, and fails the job if the retry is short too", async () => {
+    // Frame 1 at 0 bytes hides the white frame 3 after it from a check that stops reading there.
+    const s = setup({ cli: () => [process.execPath, BROKEN_CLI] });
+    try {
+      const { job } = await s.render({ to: 4, chunkFrames: 4 }).done;
+      assert.equal(job.status, "failed");
+      assert.equal(
+        job.reason,
+        "frames [0, 4) came out blank twice: only 1 of 4 frames could be read",
+      );
+      assert.equal(renders(s), 2, "rendered once more, not again");
+      assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), []);
     } finally {
       await s.teardown();
     }

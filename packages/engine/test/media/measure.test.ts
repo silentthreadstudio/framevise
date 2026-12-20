@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
@@ -10,6 +10,7 @@ import {
   loudness,
   peakOffset,
   probe,
+  ShortReadError,
   ssim,
   stills,
 } from "../../src/media/measure.ts";
@@ -101,6 +102,29 @@ describe("blanks", () => {
   test("fails when the first frame of a sequence is missing, instead of starting later", async () => {
     const seq = await sequence("seq-missing");
     await assert.rejects(blanks(seq, { start: 99, frames: 3 }), /ffmpeg failed/);
+  });
+
+  // A render that died mid-write: ffmpeg exits 0 on a PNG it cannot decode, and a 0-byte one ends
+  // the read there, so the white frame 103 after it was once reported clean.
+  test("rejects a sequence that ends early at a 0-byte frame, before a white one", async () => {
+    const seq = await sequence("seq-empty");
+    writeFileSync(seq.replace("%06d", "000101"), "");
+    const read = blanks(seq, { start: 100, frames: 5 });
+    await assert.rejects(read, { name: "ShortReadError", read: 1, expected: 5 });
+    await assert.rejects(read, (e) => e instanceof ShortReadError);
+  });
+
+  test("rejects a sequence with a truncated frame, which ffmpeg skips", async () => {
+    const seq = await sequence("seq-truncated");
+    const file = seq.replace("%06d", "000101");
+    const bytes = readFileSync(file);
+    writeFileSync(file, bytes.subarray(0, bytes.length / 2));
+    await assert.rejects(blanks(seq, { start: 100, frames: 5 }), { read: 4, expected: 5 });
+  });
+
+  test("rejects asking for more frames than the sequence holds", async () => {
+    const seq = await sequence("seq-short");
+    await assert.rejects(blanks(seq, { start: 100, frames: 6 }), { read: 5, expected: 6 });
   });
 });
 

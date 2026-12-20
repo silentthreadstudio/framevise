@@ -153,8 +153,25 @@ export interface Blanks {
 }
 
 /**
+ * A picture that held fewer frames than a blank check asked for: one it could not decode ends or
+ * skips the read (ffmpeg exits 0 on it), so the frames after it were never judged.
+ */
+export class ShortReadError extends Error {
+  override name = "ShortReadError";
+  /** The frames read, from the first. */
+  readonly read: number;
+  readonly expected: number;
+  constructor(file: string, read: number, expected: number) {
+    super(`${file}: read ${read} of ${expected} frames`);
+    this.read = read;
+    this.expected = expected;
+  }
+}
+
+/**
  * Finds the white and black frames of a video, or of an image sequence (`frame_%06d.png` with
- * `start`, its first number, which must exist). `frames` bounds how many are judged. Each frame's
+ * `start`, its first number, which must exist). `frames` bounds how many are judged, and fewer
+ * read rejects with a `ShortReadError`. Each frame's
  * channels are laid side by side as one grey picture, so ffmpeg's `signalstats` gives the lowest
  * and highest value of any channel of any pixel.
  */
@@ -200,6 +217,9 @@ export async function blanks(
         if (min >= 255 - BLANK_TOLERANCE) out.white.push(frame);
         if (Number(m[3]) <= BLANK_TOLERANCE) out.black.push(frame);
       }
+    }
+    if (opts.frames !== undefined && out.frames < opts.frames) {
+      throw new ShortReadError(file, out.frames, opts.frames);
     }
     return out;
   } finally {
