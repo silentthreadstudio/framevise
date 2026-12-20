@@ -3,13 +3,41 @@
  * runtime running the suite: JSON on stdout and the stable exit codes.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
+import type { Note } from "@framevise/spec";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
 const RESEARCH = `${SLUG}.research`;
+
+/** The engine's journal, reached by its path in a child process: never imported. */
+const JOURNAL = join(import.meta.dirname, "..", "..", "..", "engine", "src", "journal", "index.ts");
+
+/** Journals `note` for the toy film; only before an engine holds the journal. */
+function journalNote(home: string, note: Note): void {
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const j = (await import(process.env.JOURNAL)).openJournal(process.env.JOURNAL_FILE);
+       j.appendNote(process.env.FILM, JSON.parse(process.env.NOTE));
+       j.close();`,
+    ],
+    {
+      env: {
+        ...process.env,
+        JOURNAL,
+        JOURNAL_FILE: enginePaths(home).journal,
+        FILM: SLUG,
+        NOTE: JSON.stringify(note),
+      },
+    },
+  );
+}
 
 describe("framevise loop", () => {
   test("next, submit, gate open, decide and wait return JSON through a real engine", () =>
@@ -80,6 +108,51 @@ describe("framevise loop", () => {
         ["decided"],
       );
     }));
+
+  test(
+    "a wait holding on a pending gate is woken by decide and returns the notes",
+    {
+      timeout: 60_000,
+    },
+    () =>
+      withRig(async ({ home, film }) => {
+        const note: Note = {
+          id: "n1",
+          kind: "frame",
+          where: { time: 1.5 },
+          text: "tighten the hook",
+          state: "open",
+        };
+        journalNote(home, note);
+        const run = (...args: string[]) => framevise([...args, "--json"], film, home);
+        assert.equal((await run("submit", "research")).code, 0);
+        assert.equal((await run("gate", "open", "research")).code, 0);
+
+        const started = Date.now();
+        let answered = false;
+        const waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
+          answered = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        assert.equal(answered, false, "the wait holds while the gate is pending");
+
+        const decide = await run("gate", "decide", RESEARCH, "changes", "--note", "redo the hook");
+        assert.equal(decide.code, 0, decide.stdout);
+        const wait = await waiting;
+        assert.ok(Date.now() - started < 15_000, "woken by the decision, not by --max");
+        assert.equal(wait.code, 0, wait.stdout);
+        assert.equal(wait.stdout.trim().split("\n").length, 1, "one JSON line");
+        const decided = wait.json as {
+          status: string;
+          decision: { verdict: string; note?: string };
+          notes: Note[];
+        };
+        assert.equal(decided.status, "decided");
+        assert.equal(decided.decision.verdict, "changes");
+        assert.equal(decided.decision.note, "redo the hook");
+        assert.deepEqual(decided.notes, [note]);
+      }),
+  );
 
   test("a pending gate waits up to --max and answers pending", () =>
     withRig(async ({ root, home, film }) => {
