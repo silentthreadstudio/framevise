@@ -24,6 +24,7 @@ import {
   jobHistory,
   overlap,
   recording,
+  SLEEPER,
   SPAWNS,
 } from "./helpers.ts";
 
@@ -136,18 +137,98 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
-    test("a short job queued behind a stream of render chunks starts within one chunk", async () => {
+    test("a short job queued behind a stream of render chunks waits until the render finishes", async () => {
       const s = setup(spawn);
       try {
         const render = s.scheduler.submit(
-          req("fake.heavy", { label: "render", ms: 150, chunks: 5 }),
+          req("fake.heavy", { label: "render", ms: 60, chunks: 4 }),
         );
         await s.rec.started("render#1");
         const short = s.scheduler.submit(req("fake.heavy", { label: "short", ms: 20 }));
         await Promise.all([render.done, short.done]);
         assert.deepEqual(
-          s.rec.runs.slice(0, 3).map((r) => r.label),
-          ["render#1", "short#1", "render#2"],
+          s.rec.runs.map((r) => r.label),
+          ["render#1", "render#2", "render#3", "render#4", "short#1"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("two chunked renders on one GPU slot finish in submit order, the first before the second starts", async () => {
+      const s = setup(spawn);
+      try {
+        const first = s.scheduler.submit(req("fake.heavy", { label: "a", ms: 40, chunks: 3 }));
+        const second = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 40, chunks: 3 }));
+        await Promise.all([first.done, second.done]);
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["a#1", "a#2", "a#3", "b#1", "b#2", "b#3"],
+        );
+        const lastOfA = s.rec.runs[2];
+        const firstOfB = s.rec.runs[3];
+        assert.ok(
+          lastOfA?.exit !== undefined && firstOfB && firstOfB.start >= lastOfA.exit,
+          "b started before a's last chunk exited",
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a job between two processes keeps its place, and cancelling it there lets the queue move on", async () => {
+      let resume: () => void = () => {};
+      const between = new Promise<void>((r) => {
+        resume = r;
+      });
+      const pausing: Runner = {
+        kind: "fake.pausing",
+        resources: () => ({ memGb: 1, gpu: "heavy" }),
+        async run(_, ctx) {
+          await ctx.exec([process.execPath, SLEEPER, "10", "p#1"]);
+          await between;
+          const exit = await ctx.exec([process.execPath, SLEEPER, "10", "p#2"]);
+          if (exit.code !== 0) throw new Error(exit.error ?? "p#2 failed");
+          return { credits: 0 };
+        },
+      };
+      const s = setup(spawn, { runners: [pausing, FAKES.heavy] });
+      try {
+        const paused = s.scheduler.submit({ film: FILM, kind: "fake.pausing", input: {} });
+        const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+        const p1 = await s.rec.started("p#1");
+        await sleep(150);
+        assert.ok(p1.exit !== undefined, "p#1 is still running");
+        assert.equal(s.latest(next.id)?.status, "queued", "next started in the gap");
+        paused.cancel();
+        resume();
+        assert.equal((await paused.done).job.status, "cancelled");
+        assert.equal((await next.done).job.status, "done");
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["p#1", "next#1"],
+        );
+      } finally {
+        resume();
+        await s.teardown();
+      }
+    });
+
+    test("cancelling a chunked render during a chunk stops it there, and the job behind runs", async () => {
+      const s = setup(spawn);
+      try {
+        const render = s.scheduler.submit(
+          req("fake.heavy", { label: "render", ms: 10_000, chunks: 3 }),
+        );
+        const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+        const chunk = await s.rec.ready("render#1");
+        render.cancel();
+        assert.equal((await render.done).job.status, "cancelled");
+        assert.ok(await gone(chunk.pid), "the chunk outlived the cancel");
+        assert.equal((await next.done).job.status, "done");
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["render#1", "next#1"],
         );
       } finally {
         await s.teardown();
@@ -458,6 +539,31 @@ describe("scheduler admission", () => {
     } finally {
       journal.close();
       cleanup();
+    }
+  });
+
+  test("fails a job that starts a second process while one runs, and frees its place", async () => {
+    const twice: Runner = {
+      kind: "fake.twice",
+      resources: () => ({ memGb: 1, gpu: "heavy" }),
+      async run(_, ctx) {
+        const argv = [process.execPath, SLEEPER, "50", "t#1"];
+        await Promise.all([ctx.exec(argv), ctx.exec(argv)]);
+        return { credits: 0 };
+      },
+    };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [twice, FAKES.heavy] });
+    try {
+      const { job } = await s.scheduler.submit({ film: FILM, kind: "fake.twice", input: {} }).done;
+      assert.equal(job.status, "failed");
+      assert.equal(
+        job.reason,
+        "fake.twice started a process while another ran: a job runs one at a time",
+      );
+      const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+    } finally {
+      await s.teardown();
     }
   });
 

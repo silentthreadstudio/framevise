@@ -4,8 +4,10 @@
  * provider; opening a budget gate instead comes with the process engine. A ticket
  * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
- * A ticket is one process, so the slot it takes is held by that process and freed only when the
- * engine sees it exit, never because a client went away. Each job's status lands in the journal.
+ * A job takes its ticket with its first process and keeps it until it ends: every later process
+ * waits under that ticket, so a job keeps its place between processes and the jobs behind it wait.
+ * The slot a process takes is held by that process and freed only when the engine sees it exit,
+ * never because a client went away. Each job's status lands in the journal.
  */
 import { randomUUID } from "node:crypto";
 import type { Job, JobId, JobRequest, Resources } from "@framevise/spec";
@@ -77,10 +79,18 @@ interface LiveJob {
   record: Job;
 }
 
+/** A job's place in the queue, taken by its first process and given back when the job ends. */
 interface Ticket {
   readonly job: LiveJob;
-  /** Resolves `true` when admitted, `false` when the job was cancelled first. */
-  readonly admit: (admitted: boolean) => void;
+  /**
+   * Set while the job waits to start a process: resolves `true` when admitted, `false` when the
+   * job was cancelled first. Unset while a process runs or the job is between two processes.
+   */
+  admit: ((admitted: boolean) => void) | undefined;
+  /** A process of the job holds the job's resources. */
+  running: boolean;
+  /** The job was cancelled or ended: the ticket goes as soon as no process of the job runs. */
+  leaving: boolean;
 }
 
 const BEHIND_PAUSED = "waiting behind a paused GPU job";
@@ -101,8 +111,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const ports = portPool();
 
   const live = new Map<JobId, { job: LiveJob; done: Promise<JobResult> }>();
+  /** Every job's ticket in the order it was taken, running or not, until the job ends. */
   let queue: Ticket[] = [];
-  const running: Ticket[] = [];
   let closed = false;
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
@@ -143,6 +153,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /** Why `t` cannot be admitted beside the running tickets, or `undefined` when it fits. */
   const blockedBy = ({ job: { resources: r } }: Ticket): string | undefined => {
+    const running = queue.filter((t) => t.running);
     if (running.some((t) => t.job.resources.exclusive)) return "waiting: an exclusive job runs";
     if (r.exclusive && running.length > 0) return "waiting to run alone (exclusive)";
     const heavy = running.filter((t) => t.job.resources.gpu === "heavy").length;
@@ -174,16 +185,20 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
 
+  /** The first ticket whose job runs no process: the head of the queue. */
+  const front = () => queue.find((t) => !t.running);
+
   /** Admits tickets from the head of the queue, in order, until one does not fit. */
   const drain = async () => {
     for (;;) {
-      const head = queue[0];
-      if (!head) return;
+      const head = front();
+      // A job between two processes keeps its place: nothing behind it starts until it asks again.
+      if (!head?.admit) return;
       let why = blockedBy(head);
       let pausedHead = false;
       if (!why && head.job.resources.gpu === "heavy") {
         why = await paused();
-        if (queue[0] !== head) continue;
+        if (front() !== head || !head.admit) continue;
         pausedHead = why !== undefined;
         if (pausedHead) scheduleRecheck();
         else why = blockedBy(head);
@@ -192,16 +207,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         note(head.job, why);
         // The queue is strict FIFO: say why the jobs behind a paused head wait too, and take that
         // reason back once the head waits for something else.
-        for (const t of queue.slice(1)) {
+        for (const t of queue.slice(queue.indexOf(head) + 1)) {
           if (pausedHead) note(t.job, BEHIND_PAUSED);
           else if (t.job.record.reason === BEHIND_PAUSED)
             note(t.job, "waiting behind earlier jobs");
         }
         return;
       }
-      queue.shift();
-      running.push(head);
-      head.admit(true);
+      const { admit } = head;
+      head.admit = undefined;
+      head.running = true;
+      admit(true);
     }
   };
 
@@ -238,24 +254,39 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     void proc.exited.then(() => clearTimeout(timer));
   };
 
+  /**
+   * Gives a cancelled or ended job's ticket back, or, while one of its processes still runs, marks
+   * it to go once that process exits, so its slot is never freed early.
+   */
+  const leave = (job: LiveJob) => {
+    const ticket = queue.find((t) => t.job === job);
+    if (!ticket) return;
+    ticket.leaving = true;
+    if (ticket.running) return;
+    queue = queue.filter((t) => t !== ticket);
+    ticket.admit?.(false);
+    void pump();
+  };
+
   const cancel = (job: LiveJob) => {
     if (job.abort.signal.aborted) return;
     job.abort.abort();
-    const mine = queue.filter((t) => t.job === job);
-    queue = queue.filter((t) => t.job !== job);
-    for (const t of mine) t.admit(false);
+    leave(job);
     for (const proc of job.procs) stop(proc);
     void pump();
   };
 
   const exec = async (job: LiveJob, argv: readonly string[], spawnOptions = {}) => {
     if (job.abort.signal.aborted) return CANCELLED;
-    let admit: Ticket["admit"] = () => {};
+    const taken = queue.find((t) => t.job === job);
+    if (taken?.running || taken?.admit) {
+      throw new Error(`${job.kind} started a process while another ran: a job runs one at a time`);
+    }
+    const ticket: Ticket = taken ?? { job, admit: undefined, running: false, leaving: false };
+    if (!taken) queue.push(ticket);
     const admitted = new Promise<boolean>((resolve) => {
-      admit = resolve;
+      ticket.admit = resolve;
     });
-    const ticket: Ticket = { job, admit };
-    queue.push(ticket);
     void pump();
     if (!(await admitted)) return CANCELLED;
 
@@ -273,7 +304,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         job.procs.delete(proc);
         reap(proc);
       }
-      running.splice(running.indexOf(ticket), 1);
+      ticket.running = false;
+      if (ticket.leaving) leave(job);
       void pump();
     }
   };
@@ -313,6 +345,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (job.abort.signal.aborted) return end({ status: "cancelled" });
       return end({ status: "failed", reason: e instanceof Error ? e.message : String(e) });
     } finally {
+      leave(job);
       for (const port of job.ports) ports.release(port);
     }
   };

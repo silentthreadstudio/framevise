@@ -13,9 +13,11 @@ export interface RunContext {
   readonly signal: AbortSignal;
   /**
    * Runs one process under the job's declared resources: waits for its turn in the FIFO queue,
-   * holds the resources while the process lives, and gives the turn back when it exits. A chunked
-   * render calls this once per chunk, so a job queued behind it starts within one chunk. A job
-   * runs one process at a time.
+   * holds the resources while the process lives, and frees them when it exits. The job's first
+   * process takes its ticket and every later one waits under that same ticket, so the job keeps
+   * its place until it ends: a chunked render calls this once per chunk, and a job queued behind
+   * it starts nothing until the render has finished. A job runs one process at a time; calling
+   * this while another of its processes runs or waits rejects.
    */
   exec(argv: readonly string[], options?: SpawnOptions): Promise<Exit>;
   /** A local TCP port no other job holds, released when the job ends. */
