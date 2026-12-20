@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import type { Film } from "@framevise/spec";
 import {
   checkBlank,
   checkFreeze,
@@ -15,8 +16,10 @@ import {
   beatFilm,
   colourCuts,
   ffmpeg,
+  heldStill,
+  openingHold,
+  pan,
   scratch,
-  slowPan,
   smallFormat,
   tone,
   video,
@@ -282,22 +285,20 @@ describe("checkFreeze", () => {
 describe("checkMotion", () => {
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
+  const LIMITS =
+    "quiet when no area changes by 20 of 255, or under 1 % of the frame by over 4, per 1/30 s at a 72 px short side; at most 1 s";
+  /** Each finding as `[ok, message]`. */
+  const told = async (file: string, film?: Pick<Film, "intendedStill">) =>
+    (await checkMotion({ files: { "16x9": file }, ...(film ? { film } : {}) })).findings.map(
+      (f) => [f.ok, f.message],
+    );
 
   test("fails a slow pan that freeze passes, naming the span and its limits", async () => {
-    const pan = await slowPan(at("pan.mp4"), { w: 160, h: 90, seconds: 3 });
-    assert.ok((await checkFreeze({ files: { "16x9": pan } })).ok);
-    const r = await checkMotion({ files: { "16x9": pan } });
-    assert.equal(r.ok, false);
-    assert.deepEqual(
-      r.findings.map((f) => [f.format, f.ok, f.message]),
-      [
-        [
-          "16x9",
-          false,
-          "nearly still from 0.000 s to 3.000 s (3.00 s; every area changing under 20 of 255 a frame at a 72 px short side; at most 1 s)",
-        ],
-      ],
-    );
+    const slow = await pan(at("pan.mp4"), { ...MOVING, window: 1920, seconds: 3 });
+    assert.ok((await checkFreeze({ files: { "16x9": slow } })).ok);
+    assert.deepEqual(await told(slow), [
+      [false, `nearly still from 0.000 s to 3.000 s (3.00 s; ${LIMITS})`],
+    ]);
   });
 
   test("passes a still of exactly a second and fails one a frame longer", async () => {
@@ -327,5 +328,116 @@ describe("checkMotion", () => {
     const moving = await video(at("m-moving.mp4"), { ...MOVING, frames: 90 });
     const r = await checkMotion({ files: { "16x9": moving } });
     assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+
+  // Verifier round 2, F1: at 60 fps a frame changes half as much. A pan of 1 px a frame across a
+  // 1400 px window at 60 fps is 2 px a frame at 30 fps, which passes; per frame it changes by
+  // under 20 throughout, so a per-frame floor failed it.
+  test("passes at 60 fps the pan it passes at 30 fps", async () => {
+    const at60 = await pan(at("pan-60.mp4"), { ...MOVING, fps: 60, window: 1400, seconds: 3 });
+    const at30 = await pan(at("pan-30.mp4"), { ...MOVING, window: 1400, seconds: 3, step: 2 });
+    const r = await checkMotion({ files: { "16x9": at60, "9x16": at30 } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+
+  test("fails at 24 fps a pan of 1.25 % of the width a second", async () => {
+    const slow = await pan(at("pan-24.mp4"), { ...MOVING, fps: 24, window: 1920, seconds: 3 });
+    assert.deepEqual(await told(slow), [
+      [false, `nearly still from 0.000 s to 3.000 s (3.00 s; ${LIMITS})`],
+    ]);
+  });
+
+  // Owner, board draft 88: a still slide where only a tiny part moves is nearly still.
+  test("fails a still slide where only a cursor blinks or a dot crosses", async () => {
+    const SLIDE = { w: 320, h: 180, seconds: 4 };
+    const blink = await heldStill(at("blink.mp4"), {
+      ...SLIDE,
+      after: ",drawbox=x=150:y=80:w=3:h=8:color=white:t=fill:enable='lt(mod(t\\,1)\\,0.5)'",
+    });
+    const dot = await heldStill(at("dot.mp4"), {
+      ...SLIDE,
+      after: "[s];color=c=red:s=4x4:r=30[d];[s][d]overlay=x='20+20*t':y=40:shortest=1",
+    });
+    for (const file of [blink, dot]) {
+      assert.deepEqual(await told(file), [
+        [false, `nearly still from 0.000 s to 4.000 s (4.00 s; ${LIMITS})`],
+      ]);
+    }
+  });
+
+  // Verifier round 2, N4: what motion catches beyond freeze.
+  test("fails a still under grain and a heavily compressed still, which freeze passes", async () => {
+    const grain = await heldStill(at("grain.mp4"), {
+      w: 640,
+      h: 360,
+      seconds: 3,
+      after: ",noise=alls=12:allf=t",
+    });
+    const squeezed = await heldStill(at("crf35.mp4"), {
+      w: 1280,
+      h: 720,
+      seconds: 3,
+      encode: ["-c:v", "libx264", "-crf", "35", "-g", "15", "-pix_fmt", "yuv420p"],
+    });
+    for (const file of [grain, squeezed]) {
+      assert.ok((await checkFreeze({ files: { "16x9": file } })).ok, file);
+      assert.deepEqual(await told(file), [
+        [false, `nearly still from 0.000 s to 3.000 s (3.00 s; ${LIMITS})`],
+      ]);
+    }
+  });
+
+  // Owner, board draft 88: stillness is exempt only where the film declares it.
+  test("passes an opening hold the film declares, and fails it undeclared", async () => {
+    const hold = await openingHold(at("hold.mp4"), { ...MOVING, holdSeconds: 2, seconds: 2 });
+    const declared = [{ from: 0, to: 2, reason: "title hold" }];
+    assert.deepEqual(await told(hold), [
+      [false, `nearly still from 0.000 s to 2.000 s (2.00 s; ${LIMITS})`],
+    ]);
+    assert.deepEqual(await told(hold, { intendedStill: declared }), [
+      [
+        true,
+        "nearly still from 0.000 s to 2.000 s, inside the intended still from 0 s to 2 s: title hold",
+      ],
+      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+    ]);
+  });
+
+  test("passes a 2 s fade the film declares, and fails it undeclared", async () => {
+    const fade = await heldStill(at("fade.mp4"), {
+      w: 320,
+      h: 180,
+      seconds: 2,
+      after: ",fade=t=out:st=0:d=2",
+    });
+    const declared = [{ from: 0, to: 2, reason: "fade to black" }];
+    assert.equal((await checkMotion({ files: { "16x9": fade } })).ok, false);
+    const r = await checkMotion({ files: { "16x9": fade }, film: { intendedStill: declared } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /inside the intended still from 0 s to 2 s: fade to black$/,
+    );
+  });
+
+  // Verifier round 2, N5: spans in stream time, as freeze reports them. One second of pattern at
+  // 10 fps, then 2 s still at 30 fps: counted by frame at 30 fps, the still would start at 0.333 s.
+  test("times a span by the stream's clock, as freeze does, at a varying frame rate", async () => {
+    const varying = at("varying.mp4");
+    await ffmpeg([
+      "-filter_complex",
+      [
+        "testsrc2=s=160x90:r=10:d=1,settb=1/30[a]",
+        "color=c=gray:s=160x90:r=30:d=2,settb=1/30[b]",
+        "testsrc2=s=160x90:r=30:d=1,settb=1/30[c]",
+        "[a][b][c]concat=n=3",
+      ].join(";"),
+      ...["-fps_mode", "passthrough", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      varying,
+    ]);
+    const [still] = await told(varying);
+    const [frozen] = (await checkFreeze({ files: { "16x9": varying } })).findings;
+    assert.match(String(still?.[1]), /^nearly still from 1\.000 s to 3\.000 s/);
+    assert.match(frozen?.message ?? "", /^holds still from 1\.000 s to 3\.000 s/);
   });
 });

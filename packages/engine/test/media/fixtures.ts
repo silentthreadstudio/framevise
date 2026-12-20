@@ -118,23 +118,61 @@ export async function colourCuts(
 }
 
 /**
- * A still pattern panned slowly, `seconds` long at 30 fps and w x h: a 1920x1080 window slides
- * 1 px a frame across a still twice its size (1.6 % of its width a second), averaged down.
+ * A still pattern panned: a `window`-wide 16:9 window slides `step` px a frame (1 by default)
+ * across a still twice its size, averaged down to w x h. A 1920 window at 1 px a frame and 30 fps
+ * pans 1.6 % of the width a second.
  */
-export async function slowPan(
+export async function pan(
   path: string,
-  opts: { w: number; h: number; seconds: number },
+  opts: { w: number; h: number; fps: number; window: number; seconds: number; step?: number },
 ): Promise<string> {
-  const frames = Math.round(opts.seconds * 30);
+  const [ww, wh] = [opts.window, Math.round((opts.window * 9) / 32) * 2];
   await ffmpeg([
     "-filter_complex",
     [
-      "testsrc2=s=3840x2160:r=30,trim=end_frame=1",
-      `loop=loop=${frames - 1}:size=1`,
+      `testsrc2=s=${2 * ww}x${2 * wh}:r=${opts.fps},trim=end_frame=1`,
+      `loop=loop=${Math.round(opts.seconds * opts.fps) - 1}:size=1`,
       // Planar RGB, so the window moves a pixel at a time (4:2:0 would round it to two).
-      "format=gbrp,crop=1920:1080:x=n:y=540",
+      `format=gbrp,crop=${ww}:${wh}:x=n*${opts.step ?? 1}:y=${wh / 2}`,
       `scale=${opts.w}:${opts.h}:flags=area`,
     ].join(","),
+    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+    path,
+  ]);
+  return path;
+}
+
+/**
+ * One frame of the test pattern held for `seconds` at 30 fps, w x h. `after` continues the graph
+ * from the held frame (`,noise=…` filters it; `[s];…` labels it for an overlay); `encode` replaces
+ * the lossless encode.
+ */
+export async function heldStill(
+  path: string,
+  opts: { w: number; h: number; seconds: number; after?: string; encode?: string[] },
+): Promise<string> {
+  await ffmpeg([
+    "-filter_complex",
+    `testsrc2=s=${opts.w}x${opts.h}:r=30,trim=end_frame=1,loop=loop=${opts.seconds * 30 - 1}:size=1${opts.after ?? ""}`,
+    ...(opts.encode ?? ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"]),
+    path,
+  ]);
+  return path;
+}
+
+/** `holdSeconds` of one flat colour, then `seconds` of moving pattern: a hold that opens a film. */
+export async function openingHold(
+  path: string,
+  opts: { w: number; h: number; fps: number; holdSeconds: number; seconds: number },
+): Promise<string> {
+  const s = `s=${opts.w}x${opts.h}:r=${opts.fps}`;
+  await ffmpeg([
+    "-filter_complex",
+    [
+      `color=c=gray:${s}:d=${opts.holdSeconds}[a]`,
+      `testsrc2=${s}:d=${opts.seconds}[b]`,
+      "[a][b]concat=n=2",
+    ].join(";"),
     ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
     path,
   ]);

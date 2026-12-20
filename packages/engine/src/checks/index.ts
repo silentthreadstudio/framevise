@@ -22,7 +22,9 @@ export {
   type LoudnessLimits,
   MAX_NEAR_STILL_SECONDS,
   MAX_STILL_SECONDS,
+  MOTION_CHANGE,
   MOTION_FLOOR,
+  MOTION_SHARE,
   type PublishedJoin,
   SSIM_FLOOR,
 } from "./renders.ts";

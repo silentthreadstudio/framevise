@@ -5,7 +5,7 @@
  * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels) and
  * blank (no pure-white frame, and no pure-black one outside the film's intended black).
  */
-import type { BeatFilm, Film, FormatId } from "@framevise/spec";
+import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import {
@@ -13,6 +13,7 @@ import {
   blanks,
   joins,
   loudness,
+  MOTION_RATE,
   MOTION_SIDE,
   motion,
   nearStills,
@@ -208,41 +209,87 @@ export async function checkFreeze(
 }
 
 /**
- * Motion on the rendered pixels, beside freeze (board draft 74, lab round 6 § 1): a stretch is
- * nearly still while, from each frame to the next, no area changes by `MOTION_FLOOR` or more
- * (luma, 0-255, on frames averaged down to a `MOTION_SIDE` px short side), and fails past
- * `MAX_NEAR_STILL_SECONDS`, as freeze does. Calibrated on the hash map's approved masters: their
- * frames change by 22-26 at the median, and their longest stretch under the floor is 0.27 s
- * (16:9; 0.23 s in 1:1, 0.17 s in 9:16). A still panned 1 px a frame at 1080p (1.6 % of its width
- * a second) changes by at most 16, a test pattern, a fractal or a frame of the master alike, so
- * it fails; panned 2 px a frame it changes by 31 and passes. A still under grain changes by 3.
+ * Motion on the rendered pixels, beside freeze (board drafts 74 and 88, lab round 6 § 1). Each
+ * change is measured per 1/30 s (`MOTION_RATE`: at 60 fps a frame's change is doubled, at 24 fps
+ * cut by a fifth) on frames averaged down to a `MOTION_SIDE` px short side, by two measures:
+ * - the largest change of any area, under `MOTION_FLOOR`: a slow pan or push. A still panned
+ *   1 px a frame at 1080p (1.6 % of its width a second) changes by at most 16, a test pattern, a
+ *   fractal or a frame of the hash map alike; panned 2 px a frame it changes by 31. A still under
+ *   grain or heavy compression changes by 1-11;
+ * - the share of the frame changing by over `MOTION_CHANGE`, under `MOTION_SHARE`: only a small
+ *   part moves on a still field, such as a cursor blinking or a dot crossing a slide (they change
+ *   by 29 and 76, on under 0.1 % of the frame). The masters still pass with the share at 2 %
+ *   (longest quiet stretch 0.43 s).
+ * A frame is quiet when either holds; a quiet stretch over `MAX_NEAR_STILL_SECONDS` fails, as
+ * freeze does, unless the film declares it in `intendedStill`. Calibrated on the hash map's
+ * approved masters: their longest quiet stretch is 0.27 s (16:9; 0.23 s in 1:1, 0.17 s in 9:16;
+ * 0.17 s and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the three OpenMontage films'
+ * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 20.3 of
+ * 24.2 s, 38.3 of 38.8 s and 5.3 of 5.3 s. It also fails the lab's debounce screencast where only
+ * typing moves on a still editor (2.0 s opening, then 1.1-1.6 s stretches): declare such holds.
  */
 export const MOTION_FLOOR = 20;
+export const MOTION_CHANGE = 4;
+export const MOTION_SHARE = 0.01;
 export const MAX_NEAR_STILL_SECONDS = 1;
 
+/** The parts of `s` that no declared span covers. */
+function undeclared(s: Still, declared: readonly StillSpan[]): Still[] {
+  let parts = [s];
+  for (const d of declared) {
+    parts = parts.flatMap((p) =>
+      d.to <= p.start || d.from >= p.end
+        ? [p]
+        : [
+            ...(d.from > p.start ? [{ start: p.start, end: d.from }] : []),
+            ...(d.to < p.end ? [{ start: d.to, end: p.end }] : []),
+          ],
+    );
+  }
+  return parts;
+}
+
 /**
- * No nearly still stretch over a second in any format: each one over is a failing finding; a
- * format with none passes, naming its longest stretch under the floor.
+ * No nearly still stretch over a second in any format, outside the spans the film declares as
+ * intended still. Each one over is a failing finding; each part of one inside a declared span is
+ * a passing finding with its reason; a format with no failure passes, naming its longest
+ * undeclared stretch.
  */
 export async function checkMotion(
-  input: { files: FormatFiles },
+  input: { files: FormatFiles; film?: Pick<Film, "intendedStill"> },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
-  const limits = `every area changing under ${MOTION_FLOOR} of 255 a frame at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
+  const declared = input.film?.intendedStill ?? [];
+  const over = (s: Still) => s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3;
+  const span = (s: Still) => `${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s`;
+  const limits = `quiet when no area changes by ${MOTION_FLOOR} of 255, or under ${MOTION_SHARE * 100} % of the frame by over ${MOTION_CHANGE}, per 1/${MOTION_RATE} s at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
-    const quiet = nearStills(await motion(file, exec), MOTION_FLOOR);
-    const found = quiet.filter((s) => s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3);
+    const m = await motion(file, { over: MOTION_CHANGE }, exec);
+    const quiet = nearStills(m, { floor: MOTION_FLOOR, share: MOTION_SHARE });
+    for (const s of quiet.filter(over)) {
+      for (const d of declared.filter((d) => d.from < s.end && d.to > s.start)) {
+        const inside = { start: Math.max(s.start, d.from), end: Math.min(s.end, d.to) };
+        findings.push({
+          ok: true,
+          subject: file,
+          format,
+          message: `nearly still from ${span(inside)}, inside the intended still from ${d.from} s to ${d.to} s: ${d.reason}`,
+        });
+      }
+    }
+    const loose = quiet.flatMap((s) => undeclared(s, declared));
+    const found = loose.filter(over);
     findings.push(
       ...found.map((s) => ({
         ok: false,
         subject: file,
         format,
-        message: `nearly still from ${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s (${fixed(s.end - s.start)} s; ${limits})`,
+        message: `nearly still from ${span(s)} (${fixed(s.end - s.start)} s; ${limits})`,
       })),
     );
     if (found.length === 0) {
-      const longest = quiet.reduce<Still | undefined>(
+      const longest = loose.reduce<Still | undefined>(
         (a, b) => (a && a.end - a.start >= b.end - b.start ? a : b),
         undefined,
       );

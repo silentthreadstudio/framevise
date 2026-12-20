@@ -145,33 +145,52 @@ export async function stills(
  */
 export const MOTION_SIDE = 72;
 
-/** How much a picture changes from frame to frame. */
+/**
+ * The frame rate motion is stated at: each change is scaled to what it is over 1/30 s, so a
+ * threshold means the same motion at 24, 25, 30 or 60 fps (at 60 fps a frame changes half as much).
+ */
+export const MOTION_RATE = 30;
+
+/** How much a picture changes from frame to frame, per 1/`MOTION_RATE` s. */
 export interface Motion {
   fps: number;
+  /** For each change, the stream time of its later frame, seconds. */
+  at: number[];
   /**
-   * From each frame to the next, the largest change of luma (0-255) of any pixel of the frames
+   * From each frame to the next, the largest change of luma (of 255) of any pixel of the frames
    * averaged down to `MOTION_SIDE`: `changes[i]` is from frame i to frame i + 1.
    */
   changes: number[];
+  /** The share (0-1) of those pixels whose change is over the `over` asked for. */
+  shares: number[];
 }
 
 /**
  * A picture's motion energy over time: each frame's difference from the one before (ffmpeg
- * `tblend`), its brightest pixel read by `signalstats` (YMAX).
+ * `tblend`), scaled to `MOTION_RATE`; its brightest pixel read by `signalstats` (YMAX), then the
+ * share of its pixels over `over` (a `lut` to white or black, then YAVG).
  */
-export async function motion(file: string, exec: Exec = localExec): Promise<Motion> {
+export async function motion(
+  file: string,
+  opts: { over: number },
+  exec: Exec = localExec,
+): Promise<Motion> {
   const v = (await probe(file, exec)).video;
   if (!v) throw new Error(`${file} has no video stream`);
+  const rate = v.fps / MOTION_RATE;
   const dir = mkdtempSync(join(tmpdir(), "fv-motion-"));
   try {
-    const log = join(dir, "motion.txt");
+    const [most, share] = [join(dir, "most.txt"), join(dir, "share.txt")];
     const filter = [
       `scale=w=${MOTION_SIDE}:h=${MOTION_SIDE}:force_original_aspect_ratio=increase:flags=area`,
       "format=gray",
       // From the second frame on, each frame's absolute difference from the one before.
       "tblend=all_mode=difference",
       "signalstats",
-      `metadata=mode=print:file=${filterPath(log)}`,
+      `metadata=mode=print:file=${filterPath(most)}`,
+      `lut=y=gt(val\\,${opts.over / rate})*255`,
+      "signalstats",
+      `metadata=mode=print:file=${filterPath(share)}`,
     ].join(",");
     await run(exec, [
       "ffmpeg",
@@ -187,27 +206,43 @@ export async function motion(file: string, exec: Exec = localExec): Promise<Moti
       "null",
       "-",
     ]);
-    const changes = [...readText(log).matchAll(/signalstats\.YMAX=(\d+)/g)].map((m) =>
-      Number(m[1]),
+    const text = readText(most);
+    const at = [...text.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
+    const changes = [...text.matchAll(/signalstats\.YMAX=(\d+)/g)].map((m) => Number(m[1]) * rate);
+    const shares = [...readText(share).matchAll(/signalstats\.YAVG=([\d.]+)/g)].map(
+      (m) => Number(m[1]) / 255,
     );
-    return { fps: v.fps, changes };
+    if (at.length !== changes.length || shares.length !== changes.length) {
+      throw new Error(`${file}: motion read ${changes.length} changes, ${shares.length} shares`);
+    }
+    return { fps: v.fps, at, changes, shares };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+/** Seconds to the microsecond, so a span read from ffmpeg's times prints as it is. */
+const us = (t: number) => Math.round(t * 1e6) / 1e6 || 0;
+
 /**
- * The stretches in which every frame changes from the one before by less than `floor`, in time
- * order: a run of such changes from frame i holds frames i to i + run, so it spans run + 1 frames.
+ * The stretches in which every frame is quiet, in time order: its largest change is under
+ * `floor`, or the share of the frame changing is under `share` (only a small part moves). A run
+ * of quiet changes from frame i holds frames i to i + run, so it spans run + 1 frames.
  */
-export function nearStills(m: Motion, floor: number): Still[] {
+export function nearStills(m: Motion, limits: { floor: number; share: number }): Still[] {
   const out: Still[] = [];
+  const frame = 1 / m.fps;
   let from = -1;
   for (let i = 0; i <= m.changes.length; i++) {
-    const quiet = i < m.changes.length && (m.changes[i] as number) < floor;
+    const quiet =
+      i < m.changes.length &&
+      ((m.changes[i] as number) < limits.floor || (m.shares[i] as number) < limits.share);
     if (quiet && from < 0) from = i;
     else if (!quiet && from >= 0) {
-      out.push({ start: from / m.fps, end: (i + 1) / m.fps });
+      out.push({
+        start: us((m.at[from] as number) - frame),
+        end: us((m.at[i - 1] as number) + frame),
+      });
       from = -1;
     }
   }

@@ -17,7 +17,7 @@ import {
   stills,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
-import { colourCuts, ffmpeg, scratch, tone, video, withStill } from "./fixtures.ts";
+import { colourCuts, ffmpeg, pan, scratch, tone, video, withStill } from "./fixtures.ts";
 
 const tmp = scratch();
 after(tmp.cleanup);
@@ -73,22 +73,67 @@ describe("stills", () => {
 describe("motion", () => {
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
+  const median = (xs: number[]) => [...xs].sort((p, q) => p - q)[xs.length >> 1] ?? 0;
 
-  test("gives one change per frame after the first: none on a flat colour", async () => {
-    const m = await motion(await video(at("flat-m.mp4"), { ...MOVING, frames: 30, color: "red" }));
+  test("gives one change per frame after the first, timed: none on a flat colour", async () => {
+    const flat = await video(at("flat-m.mp4"), { ...MOVING, frames: 30, color: "red" });
+    const m = await motion(flat, { over: 4 });
     assert.equal(m.fps, 30);
     assert.deepEqual(m.changes, Array(29).fill(0));
+    assert.deepEqual(m.shares, Array(29).fill(0));
+    assert.deepEqual(
+      m.at.map((t) => Math.round(t * 30)),
+      Array.from({ length: 29 }, (_, i) => i + 1),
+    );
   });
 
-  test("every frame of moving pattern changes by over 100 somewhere", async () => {
-    const m = await motion(await video(at("moving-m.mp4"), { ...MOVING, frames: 30 }));
+  test("every frame of moving pattern changes by over 100 somewhere, on over 4 % of the frame", async () => {
+    const m = await motion(await video(at("moving-m.mp4"), { ...MOVING, frames: 30 }), { over: 4 });
     assert.equal(m.changes.length, 29);
     assert.ok(Math.min(...m.changes) > 100, JSON.stringify(m.changes));
+    assert.ok(Math.min(...m.shares) > 0.04, JSON.stringify(m.shares));
   });
 
-  test("nearStills: a run of quiet changes spans one frame more, to the last frame", () => {
-    const spans = nearStills({ fps: 10, changes: [5, 0, 0.2, 5, 5, 0] }, 0.5);
-    assert.deepEqual(spans, [
+  // Verifier round 2, F1: a change per frame halves at 60 fps. Stated per 1/30 s, the same pan
+  // (120 px a second across a 1920 px window) measures the same at 24, 30 and 60 fps.
+  test("states change per 1/30 s: one pan measures the same at 24, 30 and 60 fps", async () => {
+    const at24 = await pan(at("pan-24.mp4"), {
+      ...MOVING,
+      fps: 24,
+      window: 1920,
+      seconds: 2,
+      step: 5,
+    });
+    const at30 = await pan(at("pan-30.mp4"), {
+      ...MOVING,
+      fps: 30,
+      window: 1920,
+      seconds: 2,
+      step: 4,
+    });
+    const at60 = await pan(at("pan-60.mp4"), {
+      ...MOVING,
+      fps: 60,
+      window: 1920,
+      seconds: 2,
+      step: 2,
+    });
+    const [m24, m30, m60] = [
+      median((await motion(at24, { over: 4 })).changes),
+      median((await motion(at30, { over: 4 })).changes),
+      median((await motion(at60, { over: 4 })).changes),
+    ];
+    for (const m of [m24, m60]) assert.ok(Math.abs(m / m30 - 1) < 0.15, `${m24}, ${m30}, ${m60}`);
+  });
+
+  test("nearStills: a frame is quiet under the floor or under the share; a run spans one frame more", () => {
+    const m = {
+      fps: 10,
+      at: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+      changes: [50, 5, 50, 50, 50, 0],
+      shares: [0.5, 0.5, 0.001, 0.5, 0.5, 0.5],
+    };
+    assert.deepEqual(nearStills(m, { floor: 20, share: 0.01 }), [
       { start: 0.1, end: 0.4 },
       { start: 0.5, end: 0.7 },
     ]);

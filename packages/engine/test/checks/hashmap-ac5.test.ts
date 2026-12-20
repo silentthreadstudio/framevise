@@ -1,11 +1,14 @@
 /**
  * Local-only: the positive control. AC5's checks, the blank-frame check (board draft 72) and the
- * motion check (board draft 74) must pass on the hash map film's approved masters; motion must
- * still fail a slow pan over one of their frames. The picture check holds the masters against the
+ * motion check (board drafts 74 and 88) must pass on the hash map film's approved masters, also
+ * resampled to 60 and 24 fps; motion must still fail a slow pan over one of their frames, and the
+ * OpenMontage films' near-static stretches (the lab's `openmontage/films`, beside the hash map
+ * folder; those tests skip without it). The picture check holds the masters against the
  * film assembled again by the engine from the approved beat renders (the proof-3 fallback), so it
  * proves assembly too. Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
@@ -20,13 +23,31 @@ import {
 } from "../../src/checks/renders.ts";
 import type { CheckReport } from "../../src/checks/report.ts";
 import { assemble } from "../../src/media/assemble.ts";
+import { type Still, stills } from "../../src/media/measure.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { beatRender, FORMATS, hashmap, master, present, skip } from "./lab.ts";
+import { beatRender, FORMATS, hashmap, LAB, master, present, skip } from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-ac5-");
 after(tmp.cleanup);
 
 const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as FormatFiles;
+
+/** The three films the lab made with OpenMontage, read-only beside the hash map project. */
+const OPENMONTAGE = join(LAB, "..", "lab", "openmontage", "films");
+const omSkip =
+  present && existsSync(OPENMONTAGE)
+    ? false
+    : "set FV_HASHMAP_LAB, with the lab's openmontage/films beside it, to run the OpenMontage calibration";
+
+/** Seconds of `a` that `b` covers. */
+function covered(a: readonly Still[], b: readonly Still[]): number {
+  return a.reduce(
+    (t, s) =>
+      t +
+      b.reduce((u, c) => u + Math.max(0, Math.min(s.end, c.end) - Math.max(s.start, c.start)), 0),
+    0,
+  );
+}
 
 /** Prints the report, then requires it to pass. */
 function passes(r: CheckReport) {
@@ -113,6 +134,42 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     const r = await checkMotion({ files: { "16x9": pan } });
     assert.equal(r.ok, false);
     assert.match(r.findings[0]?.message ?? "", /^nearly still from 0\.000 s to 3\.000 s/);
+  });
+
+  // Verifier round 2, F1: at 60 fps the same animation changes half as much a frame.
+  test("motion: 10 s of the 16:9 master resampled to 60 and 24 fps still passes", {
+    skip,
+    timeout: 300_000,
+  }, async () => {
+    const at60 = join(tmp.dir, "master-60fps.mp4");
+    const at24 = join(tmp.dir, "master-24fps.mp4");
+    const part = ["-ss", "20", "-t", "10", "-i", master("16x9"), "-an"];
+    await ffmpeg([...part, "-vf", "minterpolate=fps=60:mi_mode=blend", "-crf", "15", at60]);
+    await ffmpeg([...part, "-vf", "fps=24", "-crf", "15", at24]);
+    passes(await checkMotion({ files: { "16x9": at60, "9x16": at24 } }));
+  });
+
+  // Owner, board draft 88: the films that sat nearly still are caught where the lab measured it.
+  test("motion: fails each OpenMontage film, over 80 % of its lab-measured near-static time", {
+    skip: omSkip,
+    timeout: 600_000,
+  }, async () => {
+    for (const name of ["a-cdn", "b-debounce", "c-anc"]) {
+      const file = join(OPENMONTAGE, `${name}.mp4`);
+      const r = await checkMotion({ files: { "16x9": file } });
+      const found = r.findings
+        .filter((f) => f.ok === false)
+        .map((f) => /from ([\d.]+) s to ([\d.]+) s/.exec(f.message))
+        .map((m) => ({ start: Number(m?.[1]), end: Number(m?.[2]) }));
+      // The lab's own near-static measure (lab round 6, OpenMontage notes): under 0.3 % for 1 s.
+      const lab = await stills(file, { noise: 0.003, minSeconds: 1 });
+      const total = lab.reduce((t, s) => t + s.end - s.start, 0);
+      console.log(
+        `[motion] ${name}: ${found.length} spans; covers ${covered(lab, found).toFixed(1)} of ${total.toFixed(1)} s`,
+      );
+      assert.equal(r.ok, false, name);
+      assert.ok(covered(lab, found) > 0.8 * total, `${name}: ${covered(lab, found)} of ${total} s`);
+    }
   });
 
   test("picture: the engine's assembly from the beat renders matches the masters (SSIM >= 0.99)", {
