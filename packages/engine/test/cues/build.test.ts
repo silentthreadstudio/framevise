@@ -111,6 +111,71 @@ describe("the cue table", () => {
   });
 });
 
+describe("cue times per format", () => {
+  /** The hash map's b6 sum: 0.92 s in 16:9, 1.12 s in 9:16 and 1:1. Here in b2, from 5 s. */
+  const typeSum = { t: 0.92, formats: { "9x16": { t: 1.12 }, "1x1": { t: 1.12 } } };
+
+  test("each format lands on the frame of its own time", () => {
+    const { table, issues } = build([beat("b2", { cues: { typeSum } })]);
+    assert.deepEqual(issues, []);
+    const cue = table.cues[0];
+    assert.equal(cue?.t, 5.92, "the single time");
+    assert.deepEqual(cue?.formats, { "9x16": 5 + 1.12, "1x1": 5 + 1.12 });
+    assert.deepEqual(cue?.frames, { "16x9": 178, "9x16": 184, "1x1": 184 }); // 177.6, 183.6
+  });
+
+  test("a format the map leaves out keeps the single time; an undeclared one is ignored", () => {
+    const f = film(threeBeats().beats, { formats: ["16x9", "9x16"] });
+    const { table } = build(
+      [beat("b2", { cues: { c: { t: 1, formats: { "1x1": { t: 2 } } } } })],
+      f,
+    );
+    assert.deepEqual(table.cues[0], {
+      beat: "b2",
+      kind: "cue",
+      name: "c",
+      t: 6,
+      frames: { "16x9": 180, "9x16": 180 },
+    });
+  });
+
+  test("a format's time may be a mark", () => {
+    const cue = { mark: "voice:w0.start", formats: { "1x1": { mark: "voice:w0.end" } } };
+    const { table } = build([beat("b1", { cues: { cue } })]);
+    assert.deepEqual(table.cues[0]?.frames, { "16x9": 22, "9x16": 22, "1x1": 34 }); // 0.72, 1.12 s
+  });
+
+  test("a time that references the cue moves with it in each format", () => {
+    const { table, issues } = build([
+      beat("b2", { cues: { typeSum } }),
+      beat("b3", {
+        cues: { echo: { mark: "beat:b2.cue:typeSum", offset: 0.5 } },
+        sfx: [sfx("keys", { mark: "beat:b2.cue:typeSum" })],
+      }),
+    ]);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(
+      table.cues.map((c) => [c.beat, c.name, c.frames]),
+      [
+        ["b2", "typeSum", { "16x9": 178, "9x16": 184, "1x1": 184 }],
+        ["b3", "echo", { "16x9": 193, "9x16": 199, "1x1": 199 }], // 6.42, 6.62 s
+        ["b3", "keys", { "16x9": 178, "9x16": 184, "1x1": 184 }],
+      ],
+    );
+  });
+
+  test("a format's time that cannot resolve is reported there, and the cue stays out", () => {
+    const { table, issues } = build([
+      beat("b1", { cues: { c: { t: 1, formats: { "9x16": { mark: "voice:w99.start" } } } } }),
+    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["unknown-mark", "beats/b1/beat.json", "/cues/c/formats/9x16"]],
+    );
+    assert.deepEqual(table.cues, []);
+  });
+});
+
 describe("snapping a time to a frame", () => {
   test("goes to the nearest frame", () => {
     assert.equal(toFrame(11.13, 30), 334); // 333.9

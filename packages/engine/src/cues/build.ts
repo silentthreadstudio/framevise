@@ -1,10 +1,11 @@
 /**
  * The cue table (plan § 3.3, `cues.json`, derived): every time a beat references (triggers, cues,
- * sfx) resolved to film seconds and snapped to a frame number per format. Picture, sound and the
- * sync check read this one table, so they cannot drift. Pure: the caller reads the film folder and
- * the driver's files, validates them (`validateFilm`), and writes the table.
+ * sfx) resolved to film seconds and snapped to a frame number per format; a cue that names its own
+ * time for a format snaps that time in that format. Picture, sound and the sync check read this one
+ * table, so they cannot drift. Pure: the caller reads the film folder and the driver's files,
+ * validates them (`validateFilm`), and writes the table.
  */
-import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
+import type { Beat, BeatFilm, CueTime, FormatCueTime, FormatId } from "@framevise/spec";
 import { placeVoice, type Word } from "./voice.ts";
 
 export type CueRule = "unknown-beat" | "unknown-mark" | "unplaced-word" | "list-cue" | "mark-cycle";
@@ -22,6 +23,11 @@ export interface CueIssue {
 export interface Resolved {
   /** Film seconds, before snapping. */
   t: number;
+  /**
+   * Film seconds in each declared format whose cue names its own time there, through a `formats`
+   * map on the cue or on a cue it references. Every other format is at `t`.
+   */
+  formats?: Partial<Record<FormatId, number>>;
   frames: Partial<Record<FormatId, number>>;
 }
 
@@ -67,13 +73,26 @@ const pointer = (path: readonly PropertyKey[]) =>
 const BEAT_CUE = /^beat:([^.]+)\.cue:(.+)$/;
 const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
 
+/** Film seconds, and the formats where a per-format cue time moves them. */
+interface Times {
+  t: number;
+  formats: Partial<Record<FormatId, number>>;
+}
+
+const at = (t: number): Times => ({ t, formats: {} });
+const shift = (x: Times, by: number): Times => ({
+  t: x.t + by,
+  formats: Object.fromEntries(Object.entries(x.formats).map(([f, t]) => [f, t + by])),
+});
+
 /** Resolves every reference; a reference that cannot resolve is an issue and stays out of the table. */
 export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[] } {
   const { film, beats } = input;
   const formats = Object.keys(film.formats) as FormatId[];
-  const resolved = (t: number): Resolved => ({
+  const resolved = ({ t, formats: own }: Times): Resolved => ({
     t,
-    frames: Object.fromEntries(formats.map((f) => [f, toFrame(t, film.fps)])),
+    ...(Object.keys(own).length > 0 ? { formats: own } : {}),
+    frames: Object.fromEntries(formats.map((f) => [f, toFrame(own[f] ?? t, film.fps)])),
   });
   const voice = placeVoice(film, input.words ?? []);
   const starts = new Map<string, number>();
@@ -91,7 +110,33 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
   // Own keys only: a beat or cue named `constructor` must not find Object.prototype.
   const beatOf = (id: string) => (Object.hasOwn(beats, id) ? beats[id] : undefined);
   /** Film seconds of each `beat:<id>.cue:<name>` mark once resolved; null when it failed. */
-  const named = new Map<string, number | null>();
+  const named = new Map<string, Times | null>();
+
+  /**
+   * A cue's time with the times it names per format: each declared format the `formats` map
+   * names takes its own time, the rest the single time. Null when any of them fails.
+   */
+  function timesOf(
+    beatId: string,
+    time: FormatCueTime,
+    file: string,
+    path: string,
+    chain: readonly string[],
+  ): Times | null {
+    const single = timeOf(beatId, time, file, path, chain);
+    const own = time.formats;
+    if (own === undefined) return single;
+    let failed = single === null;
+    const out: Times = { t: single?.t ?? 0, formats: { ...single?.formats } };
+    for (const f of formats) {
+      const x = own[f];
+      if (x === undefined) continue;
+      const moved = timeOf(beatId, x, file, `${path}/formats/${f}`, chain);
+      if (moved === null) failed = true;
+      else out.formats[f] = moved.formats[f] ?? moved.t;
+    }
+    return failed ? null : out;
+  }
 
   function timeOf(
     beatId: string,
@@ -99,13 +144,13 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
     file: string,
     path: string,
     chain: readonly string[],
-  ): number | null {
-    if ("t" in time) return (starts.get(beatId) ?? 0) + time.t;
+  ): Times | null {
+    if ("t" in time) return at((starts.get(beatId) ?? 0) + time.t);
     const { mark } = time;
     const offset = time.offset ?? 0;
 
     const placed = voice.marks.get(mark);
-    if (placed !== undefined) return placed + offset;
+    if (placed !== undefined) return at(placed + offset);
 
     const ref = BEAT_CUE.exec(mark);
     if (ref?.[1] !== undefined && ref[2] !== undefined) {
@@ -124,11 +169,11 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
       if (!named.has(mark)) {
         named.set(
           mark,
-          timeOf(id, target, beatFile(id), pointer(["cues", name]), [...chain, mark]),
+          timesOf(id, target, beatFile(id), pointer(["cues", name]), [...chain, mark]),
         );
       }
       const base = named.get(mark) ?? null;
-      return base === null ? null : base + offset;
+      return base === null ? null : shift(base, offset);
     }
 
     const word = VOICE_WORD.exec(mark)?.[1];
@@ -145,7 +190,7 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
       issue("unknown-beat", file, "", `beat "${ref.id}" is in film.json but was not read`);
       continue;
     }
-    const add = (kind: Cue["kind"], name: string, t: number | null, index?: number) => {
+    const add = (kind: Cue["kind"], name: string, t: Times | null, index?: number) => {
       if (t !== null)
         cues.push({
           beat: ref.id,
@@ -177,6 +222,6 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
     });
   }
 
-  const marks = Object.fromEntries([...voice.marks].map(([m, t]) => [m, resolved(t)]));
+  const marks = Object.fromEntries([...voice.marks].map(([m, t]) => [m, resolved(at(t))]));
   return { table: { fps: film.fps, marks, cues }, issues };
 }
