@@ -30,7 +30,7 @@ export interface Proc {
    * `DRAIN_MS`, so it never holds a slot.
    */
   readonly exited: Promise<Exit>;
-  /** Signals the whole process group; does nothing once the group is gone. */
+  /** Signals the whole process group; does nothing once the group is gone or out of reach. */
   kill(signal: NodeJS.Signals): void;
 }
 
@@ -60,13 +60,18 @@ export function reapGroup(pid: number): void {
 /** How much of stderr an `Exit` keeps. */
 export const STDERR_TAIL = 4096;
 
-/** Signals the group led by `pid`; a group that is already gone is not an error. */
+/**
+ * Signals the group led by `pid`. A group that is already gone is not an error (ESRCH), nor is
+ * one we may not signal (EPERM): macOS answers that for a group that holds only zombies, and a
+ * member that changed identity is no longer the job's.
+ */
 export function killGroup(pid: number, signal: NodeJS.Signals): void {
   if (pid <= 0) return;
   try {
     process.kill(-pid, signal);
   } catch (e) {
-    if ((e as { code?: unknown }).code !== "ESRCH") throw e;
+    const { code } = e as { code?: unknown };
+    if (code !== "ESRCH" && code !== "EPERM") throw e;
   }
 }
 

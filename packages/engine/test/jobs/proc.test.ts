@@ -72,6 +72,24 @@ for (const { name, spawn } of SPAWNS) {
       assert.ok(exit.stderr.endsWith("xEND"));
     });
 
+    test("kill does nothing when the group answers EPERM, as a group of only zombies does", async () => {
+      const realKill = process.kill;
+      const proc = spawn([process.execPath, SLEEPER, "10000"]);
+      try {
+        process.kill = ((target: number, signal?: string | number) => {
+          if (target === -proc.pid) {
+            throw Object.assign(new Error("kill EPERM"), { code: "EPERM", syscall: "kill" });
+          }
+          return realKill.call(process, target, signal);
+        }) as typeof process.kill;
+        assert.doesNotThrow(() => proc.kill("SIGTERM"));
+      } finally {
+        process.kill = realKill;
+        proc.kill("SIGKILL");
+        await proc.exited;
+      }
+    });
+
     test("kill reaches everything in the process group", async () => {
       const lines: string[] = [];
       let ready: () => void = () => {};

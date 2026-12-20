@@ -368,6 +368,30 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("cancel never throws when signalling the job's group answers EPERM (only zombies left)", async () => {
+      const realKill = process.kill;
+      const s = setup(spawn, { killGraceMs: 20 });
+      try {
+        const job = s.scheduler.submit(req("fake.heavy", { label: "zombie", ms: 300 }));
+        const { pid } = await s.rec.ready("zombie#1");
+        // macOS answers EPERM to kill(-pgid) for a group that holds only zombies.
+        process.kill = ((target: number, signal?: string | number) => {
+          if (target === -pid) {
+            throw Object.assign(new Error("kill EPERM"), { code: "EPERM", syscall: "kill" });
+          }
+          return realKill.call(process, target, signal);
+        }) as typeof process.kill;
+        assert.doesNotThrow(() => job.cancel());
+        // Past the kill grace, so the SIGKILL that follows meets EPERM as well.
+        await sleep(80);
+        process.kill = realKill;
+        assert.equal((await job.done).job.status, "cancelled");
+      } finally {
+        process.kill = realKill;
+        await s.teardown();
+      }
+    });
+
     test("killing the client that submitted a job does not free its slot while the job process lives", async () => {
       const s = setup(spawn, { killGraceMs: 800 });
       try {
