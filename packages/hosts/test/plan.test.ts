@@ -3,7 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { parse } from "yaml";
-import { DENIABLE_TOOLS, type FileWrite, generate, type Profile, plan } from "../src/index.ts";
+import {
+  allowRulesWaitOnTrust,
+  DENIABLE_TOOLS,
+  type FileWrite,
+  generate,
+  type Profile,
+  plan,
+} from "../src/index.ts";
 import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, source } from "./helpers.ts";
 
 const GOLDEN = join(import.meta.dirname, "golden");
@@ -205,6 +212,17 @@ describe("the loop rules", () => {
 
   const claudeRules = (profile: Profile) =>
     fileAt(generate("claude", profile), ".claude/rules/fv-loop.md").content;
+
+  test("Claude's carry the trust caveat exactly when allowRulesWaitOnTrust says so", () => {
+    for (const permissions of [false, true]) {
+      for (const scope of ["project", "user"] as const) {
+        const profile = { ...profiles.plain, permissions, scope };
+        const label = `permissions=${permissions} scope=${scope}`;
+        assert.equal(/trust/i.test(claudeRules(profile)), allowRulesWaitOnTrust(profile), label);
+      }
+    }
+    assert.equal(allowRulesWaitOnTrust(profiles.plain), true);
+  });
 
   test("Claude's leave the trust caveat out when permissions are declined", () => {
     const declined = claudeRules({ ...profiles.plain, permissions: false });

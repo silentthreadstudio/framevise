@@ -2,6 +2,7 @@
  * @framevise/hosts: compiles canonical agents and skills into each host's format
  * (Claude Code, OpenCode). Imports @framevise/spec only.
  */
+export { allowRulesWaitOnTrust } from "./adapters/claude/index.ts";
 export { COLORS, DENIABLE_TOOLS } from "./canon/capabilities.ts";
 export { REPO_ROOT, readSource, type Source, type SourceFile } from "./canon/source.ts";
 export {

@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type FileWrite, generate, type Profile } from "@framevise/hosts";
+import { allowRulesWaitOnTrust, type FileWrite, generate, type Profile } from "@framevise/hosts";
 import {
   type Host,
   type InstalledHost,
@@ -50,12 +50,13 @@ type HostAnswers = NonNullable<InstallProfile["hosts"][Host]>;
 const CLI = "framevise";
 
 /**
- * What install tells the owner about a host's setup: only that Claude Code holds a project's allow
- * rules until the folder is trusted. With none allowed, or at user scope (whose allow rules apply
- * in every folder), there is nothing to say; the Claude adapter leaves its loop rule out alike.
+ * What install tells the owner about a host's setup: only that Claude Code holds the allow rules
+ * until the folder is trusted, when it does (the same test as the Claude loop rule).
  */
 function notesFor(host: Host, scope: InstallScope, answers: HostAnswers): string[] {
-  if (host !== "claude" || scope !== "project" || !answers.permissions) return [];
+  if (host !== "claude" || !allowRulesWaitOnTrust({ permissions: answers.permissions, scope })) {
+    return [];
+  }
   return [
     "Claude Code ignores this project's allow rules until you trust the folder: " +
       `every ${CLI} call asks for permission until then`,

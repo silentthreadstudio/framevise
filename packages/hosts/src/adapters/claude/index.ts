@@ -27,12 +27,17 @@ function withPreload(id: string, text: string, skills: string[]): string {
 }
 
 /**
- * The loop rule only Claude Code needs: a project's allow rules wait on the folder being trusted.
- * Left out with no allow rules (every call asks anyway) and at user scope, whose allow rules
- * Claude Code applies in every folder.
+ * Whether Claude Code holds this install's allow rules until the owner trusts the folder: only a
+ * project's are held. With none allowed every call asks anyway, and user settings apply in every
+ * folder. The installer's note and the loop rule below both follow it.
  */
+export function allowRulesWaitOnTrust(profile: Pick<Profile, "permissions" | "scope">): boolean {
+  return profile.permissions && profile.scope === "project";
+}
+
+/** The loop rule only Claude Code needs, when its allow rules wait on the folder being trusted. */
 function trustRule(profile: Profile): string {
-  if (!profile.permissions || profile.scope === "user") return "";
+  if (!allowRulesWaitOnTrust(profile)) return "";
   return (
     "- Claude Code ignores this project's allow rules until the owner trusts the folder, so every\n" +
     `  \`${profile.cli.name}\` call asks for permission until then. If the owner asks why, say so.\n`
