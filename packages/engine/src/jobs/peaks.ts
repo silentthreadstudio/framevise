@@ -2,7 +2,8 @@
  * Measured peaks (ADR 008, A18): what each job kind declares to the scheduler, with where the
  * figure came from. A runner declares from this table; a runner with no row here is refused in
  * review. Memory is the peak footprint on a 16 GB M1 Pro (A2), GPU-heavy means WebGL on ANGLE
- * Metal or an MPS model. demucs and beat_this run on the CPU (demucs fails on MPS) and have no
+ * Metal or an MPS model; a HyperFrames render is in software raster but still takes the GPU slot,
+ * since the owner runs one render at a time and it loads the CPU heavily. demucs and beat_this run on the CPU (demucs fails on MPS) and have no
  * measured memory peak yet, so they have no row.
  */
 import type { Resources } from "@framevise/spec";
@@ -14,11 +15,12 @@ export interface Peak extends Resources {
 
 export const PEAKS = {
   hyperframes: {
-    memGb: 1,
+    memGb: 0.8,
     gpu: "heavy",
     source:
-      "0.31-0.32 GB summed footprint of the process tree for a 120-frame 1080p png-sequence chunk, " +
-      "HyperFrames 0.10.52 with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
+      "0.74 GB summed footprint of the process tree (scheduler included) for one 120-frame chunk " +
+      "of the hash map's b8-resize 9:16 (1080x1920, SVG filters) in software raster " +
+      "(--no-browser-gpu), HyperFrames 0.10.52 with --workers 1 (2026-12-19)",
   },
   "qwen3-tts": { memGb: 9.6, gpu: "heavy", source: "lab local-audio measurements" },
   "forced-aligner": { memGb: 3.3, gpu: "heavy", source: "lab local-audio measurements" },
