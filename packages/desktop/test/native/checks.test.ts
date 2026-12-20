@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { ask, stopAll, waitForEvent } from "./checks.ts";
+import { ask, launched, processes, stopAll, waitForEvent } from "./checks.ts";
 
 describe("waitForEvent", () => {
   let root = "";
@@ -234,5 +234,14 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
 
     expect(await check.exited).toBe("SIGKILL");
     expect(running(helper)).toBe(false);
+  });
+
+  // Targets only, no signal: a regression here must not get to SIGTERM every process on the Mac.
+  test("never targets pid 1, the runner or its ancestors, even when the log names them", () => {
+    const table = processes();
+    const later = Date.now() + 60_000;
+    const logged = new Map([1, process.pid, process.ppid].map((pid) => [pid, later]));
+
+    expect(launched(logged, table)).toEqual([]);
   });
 });

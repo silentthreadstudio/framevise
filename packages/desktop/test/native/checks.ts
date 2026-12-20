@@ -116,7 +116,7 @@ function alive(pid: number): boolean {
   }
 }
 
-interface Proc {
+export interface Proc {
   pid: number;
   ppid: number;
   pgid: number;
@@ -128,7 +128,7 @@ interface Proc {
  * Every process, from one `ps` read whole. Start times print and parse in UTC: `bun test` runs in UTC while `ps`
  * would print local time.
  */
-function processes(): Proc[] {
+export function processes(): Proc[] {
   const table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,lstart="], {
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
@@ -166,19 +166,33 @@ function loggedPids(dir: string): Map<number, number> {
   return logged;
 }
 
+/** The runner and its ancestors, with pids 0 and 1: no log may name them, nor their process groups. */
+function shielded(table: Proc[]): Set<number> {
+  const parent = new Map(table.map((p) => [p.pid, p.ppid]));
+  const pids = new Set([0, 1]);
+  for (let pid = process.pid; !pids.has(pid); pid = parent.get(pid) ?? 0) pids.add(pid);
+  return pids;
+}
+
 /**
  * The processes this harness launched: each logged pid whose process started before it logged (a process that
  * reused the pid later is left out), plus its descendants and the rest of its process group (the helpers).
+ * The runner and its ancestors never count, so a corrupt log naming pid 1 stops nothing.
  */
-function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
+export function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
+  const shield = shielded(table);
+  const shieldGroups = new Set(table.filter((p) => shield.has(p.pid)).map((p) => p.pgid));
   const roots = new Set(
-    table.filter((p) => p.start <= (logged.get(p.pid) ?? Number.NaN)).map((p) => p.pid),
+    table
+      .filter((p) => !shield.has(p.pid) && p.start <= (logged.get(p.pid) ?? Number.NaN))
+      .map((p) => p.pid),
   );
   const found = new Set(roots);
   for (let grew = true; grew; ) {
     grew = false;
     for (const p of table) {
-      if (!found.has(p.pid) && (found.has(p.ppid) || roots.has(p.pgid))) {
+      const inGroup = roots.has(p.pgid) && !shieldGroups.has(p.pgid);
+      if (!found.has(p.pid) && !shield.has(p.pid) && (found.has(p.ppid) || inGroup)) {
         found.add(p.pid);
         grew = true;
       }
