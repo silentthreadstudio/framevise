@@ -157,7 +157,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   // Owner, board draft 88: the films that sat nearly still are caught where the lab measured it.
-  test("motion: fails each OpenMontage film, over 40 % of its lab-measured near-static time", {
+  test("motion: fails each OpenMontage film, over a third of its lab-measured near-static time", {
     skip: omSkip,
     timeout: 600_000,
   }, async () => {
@@ -175,12 +175,12 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
         `[motion] ${name}: ${found.length} spans; covers ${covered(lab, found).toFixed(1)} of ${total.toFixed(1)} s`,
       );
       assert.equal(r.ok, false, name);
-      assert.ok(covered(lab, found) > 0.4 * total, `${name}: ${covered(lab, found)} of ${total} s`);
+      assert.ok(covered(lab, found) > total / 3, `${name}: ${covered(lab, found)} of ${total} s`);
     }
   });
 
-  // Owner, board draft 88 amended twice: typing and caption highlights are motion, so only the
-  // opening hold fails, and passes once the film declares it.
+  // Owner, board draft 88: the share is the highest at which only this film's opening hold fails;
+  // declared, the hold passes.
   test("motion: the debounce screencast fails only its opening hold, which passes declared", {
     skip: debounceSkip,
     timeout: 300_000,

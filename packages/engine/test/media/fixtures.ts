@@ -1,11 +1,13 @@
 /**
  * Small media made at test time with ffmpeg's generators, in a temporary folder: no recorded
- * picture or sound lives in the repository.
+ * picture or sound lives in the repository. The one drawn picture is `typed-menlo-28.png`, a
+ * frame of code that `typing` reveals, since ffmpeg here has no filter to draw text.
  */
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { BeatFilm, Format, FormatId } from "@framevise/spec";
 import { film as cueFilm } from "../cues/film.ts";
 
@@ -195,6 +197,33 @@ export async function captionHighlight(path: string): Promise<string> {
     ...["-f", "lavfi", "-i", "color=c=0x1e1e1e:s=640x360:r=30:d=3"],
     ...["-vf", `format=yuv444p${strokes},gblur=sigma=4`],
     ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+    path,
+  ]);
+  return path;
+}
+
+/**
+ * Code typed on a still editor, as the verifier's recheck round 4 drew it: 4 s of 1080p at 30 fps,
+ * Menlo 28 px light grey on dark grey, 12 characters a second, a 3 px cursor blinking each half
+ * second. `typed-menlo-28.png` is its last line fully typed, drawn with PIL as the verifier's
+ * probe draws it (the line `  const res = await fetch(...)` at x 120, y 284, under two lines of
+ * code at y 200 and 242); a box of the background hides what is not typed yet, uncovering one
+ * 17 px character at a time.
+ */
+export async function typing(path: string): Promise<string> {
+  const frame = fileURLToPath(new URL("typed-menlo-28.png", import.meta.url));
+  // After the line's two spaces and n * 12 / 30 of its 65 characters.
+  const x = "120+17*(2+min(65\\,floor(n*2/5)))";
+  await ffmpeg([
+    ...["-loop", "1", "-framerate", "30", "-t", "4", "-i", frame],
+    "-filter_complex",
+    [
+      "color=c=0x1e1e1e:s=1800x44:r=30[cover]",
+      "color=c=white:s=3x29:r=30[cursor]",
+      `[0][cover]overlay=x='${x}':y=280:shortest=1[typed]`,
+      `[typed][cursor]overlay=x='${x}':y=284:shortest=1:enable='lt(mod(n\\,30)\\,15)'`,
+    ].join(";"),
+    ...["-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"],
     path,
   ]);
   return path;
