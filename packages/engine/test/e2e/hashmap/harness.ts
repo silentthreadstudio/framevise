@@ -56,6 +56,9 @@ const SKIP = new Set(["renders", "preview", "node_modules", "__pycache__", ".DS_
 /** AC5's loudness on the deliverable: -16.0 ± 0.5 LUFS, at most -2.0 dBTP. */
 const LOUDNESS = { target: -16, maxDbtp: -2 };
 
+/** How long a render waits after letting go of the GPU lock, so a lab job can take its turn. */
+const LAB_TURN_MS = 1500;
+
 type Target = "masters" | "film";
 
 function env(name: string): string {
@@ -189,6 +192,8 @@ async function render(target: Target, budgetS: number): Promise<number> {
         release();
       }
       console.log(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      // The lab's lock polls once a second: give a waiting lab job the slots before taking them back.
+      await new Promise((resolve) => setTimeout(resolve, LAB_TURN_MS));
     }
     return 0;
   } finally {
