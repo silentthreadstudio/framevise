@@ -143,7 +143,10 @@ export const OpenCodeProfile = z.strictObject({
 export const InstallProfile = z.strictObject({
   $schema: z.string().optional(),
   specVersion: z.literal(0),
-  /** The name every generated rule and permission calls: `fv` only when the installer linked it (D15). */
+  /**
+   * The name every generated rule, permission and hook calls. The installer records `framevise`,
+   * even when it linked `fv`; `fv` stays in the schema so an older profile still reads (D15).
+   */
   cli: z.enum(["fv", "framevise"]),
   hosts: z.strictObject({
     claude: ClaudeProfile.optional(),
