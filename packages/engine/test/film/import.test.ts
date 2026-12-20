@@ -287,7 +287,7 @@ describe("importHashmap", () => {
     assert.equal(existsSync(join(tmp, "films")), false);
   });
 
-  test("keeps the import's own error when removing what it wrote fails too", async () => {
+  test("keeps the import's own error when removing what it wrote fails, naming what was left", async () => {
     rmSync(join(mini.lab, "beats", "b2-turn"), { recursive: true });
     // A large beat file keeps the copy busy while research/ is made read-only, so the import goes
     // on to refuse beat b2-turn and then cannot remove research/'s folders.
@@ -306,7 +306,13 @@ describe("importHashmap", () => {
       }
       assert.equal(settled, false, "the import ended before research/ could be made read-only");
       chmodSync(research, 0o500);
-      await assert.rejects(importing, /no beats\/b2-turn/);
+      await assert.rejects(importing, (e: unknown) => {
+        assert.ok(e instanceof RefusalError);
+        assert.match(e.message, /no beats\/b2-turn/);
+        assert.ok(e.cause instanceof Error, "the failed removal is not the refusal's cause");
+        assert.match(e.cause.message, /^the failed import left \S+\/films\/hashmap behind: /);
+        return true;
+      });
       assert.equal(existsSync(research), true, "the removal did not fail");
     } finally {
       if (existsSync(research)) chmodSync(research, 0o700);

@@ -296,8 +296,13 @@ export async function importHashmap({
   } catch (e) {
     try {
       discardImport({ dir: target, made });
-    } catch {
-      // The import's own error is the answer; a folder left behind is the lesser fault.
+    } catch (cleanup) {
+      // The import's own error stays the answer; what it left behind becomes its cause.
+      if (e instanceof Error && e.cause === undefined) {
+        e.cause = new Error(`the failed import left ${target} behind: ${String(cleanup)}`, {
+          cause: cleanup,
+        });
+      }
     }
     throw e;
   }
