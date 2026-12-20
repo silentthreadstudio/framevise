@@ -1,15 +1,16 @@
 /**
  * The checks run on rendered files: length (AC5: every format holds the film's frames at its
  * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
- * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render) and
- * freeze (A7: no still over 1 s).
+ * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
+ * freeze (A7: no still over 1 s) and blank (no pure-white frame, and no pure-black one outside the
+ * film's intended black).
  */
-import type { BeatFilm, FormatId } from "@framevise/spec";
+import type { BeatFilm, Film, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
-import { joins, loudness, probe, ssim, stills } from "../media/measure.ts";
+import { BLANK_TOLERANCE, blanks, joins, loudness, probe, ssim, stills } from "../media/measure.ts";
 import { filmSeconds } from "../media/mix.ts";
-import { type CheckReport, entries, type Finding, report } from "./report.ts";
+import { type CheckReport, entries, type Finding, report, span } from "./report.ts";
 
 /** One file per format. */
 export type FormatFiles = Partial<Record<FormatId, string>>;
@@ -192,4 +193,33 @@ export async function checkFreeze(
     }
   }
   return report("freeze", findings);
+}
+
+/**
+ * Every format's frames, counted white and black (within `BLANK_TOLERANCE` of 255 or 0 on every
+ * channel of every pixel): any white frame fails, and so does a black one outside the spans the
+ * film marks as intended black.
+ */
+export async function checkBlank(
+  input: { film: Pick<Film, "fps" | "intendedBlack">; files: FormatFiles },
+  exec: Exec = localExec,
+): Promise<CheckReport> {
+  const { fps, intendedBlack = [] } = input.film;
+  const intended = (frame: number) =>
+    intendedBlack.some((s) => toFrame(s.from, fps) <= frame && frame < toFrame(s.to, fps));
+  const findings: Finding[] = [];
+  for (const [format, file] of entries(input.files)) {
+    const found = await blanks(file, {}, exec);
+    const stray = found.black.filter((f) => !intended(f));
+    findings.push({
+      ok: found.white.length === 0 && stray.length === 0,
+      subject: file,
+      format,
+      message:
+        `${found.frames} frames: ${found.white.length} white, ${found.black.length} black (${found.black.length - stray.length} inside intended black; within ${BLANK_TOLERANCE} of 255 or 0)` +
+        (found.white.length ? `; white at ${span(found.white)}` : "") +
+        (stray.length ? `; black outside intended black at ${span(stray)}` : ""),
+    });
+  }
+  return report("blank", findings);
 }

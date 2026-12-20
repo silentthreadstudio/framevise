@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
+  checkBlank,
   checkFreeze,
   checkJoins,
   checkLength,
@@ -44,6 +45,105 @@ describe("checkLength", () => {
       ],
     );
     assert.equal(r.ok, false);
+  });
+});
+
+describe("checkBlank", () => {
+  const film = { fps: 30 as const };
+
+  test("passes picture with no white or black frame", async () => {
+    const file = await video(at("pattern.mp4"), { ...SMALL, frames: 30 });
+    const r = await checkBlank({ film, files: { "16x9": file } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[true, "30 frames: 0 white, 0 black (0 inside intended black; within 4 of 255 or 0)"]],
+    );
+  });
+
+  test("fails a single white frame, even inside intended black", async () => {
+    const file = await colourCuts(
+      at("white.mp4"),
+      [
+        ["red", 5],
+        ["white", 1],
+        ["red", 4],
+      ],
+      SMALL,
+    );
+    const r = await checkBlank({
+      film: { ...film, intendedBlack: [{ from: 0, to: 1 }] },
+      files: { "16x9": file },
+    });
+    assert.equal(r.kind, "blank");
+    assert.equal(r.ok, false);
+    assert.match(r.findings[0]?.message ?? "", /^10 frames: 1 white, 0 black .*; white at 5$/);
+  });
+
+  test("fails black frames outside the film's intended black, and passes them inside it", async () => {
+    const file = await colourCuts(
+      at("black.mp4"),
+      [
+        ["black", 3],
+        ["red", 4],
+        ["black", 3],
+      ],
+      SMALL,
+    );
+    const files = { "16x9": file };
+    const open = await checkBlank({
+      film: { ...film, intendedBlack: [{ from: 0, to: 0.1 }] },
+      files,
+    });
+    assert.equal(open.ok, false);
+    assert.match(
+      open.findings[0]?.message ?? "",
+      /: 0 white, 6 black \(3 inside intended black;.*\); black outside intended black at 7-9$/,
+    );
+    const unmarked = await checkBlank({ film, files });
+    assert.match(unmarked.findings[0]?.message ?? "", /black outside intended black at 0-2, 7-9$/);
+    const both = await checkBlank({
+      film: {
+        ...film,
+        intendedBlack: [
+          { from: 0, to: 0.1 },
+          { from: 7 / 30, to: 1 },
+        ],
+      },
+      files,
+    });
+    assert.ok(both.ok, both.findings[0]?.message);
+  });
+
+  test("counts a frame within a few levels of white or black as blank, and no further", async () => {
+    const file = await colourCuts(
+      at("near.mp4"),
+      [
+        ["0xFCFCFC", 2],
+        ["0xF6F6F6", 2],
+        ["0x020202", 2],
+        ["0x0A0A0A", 2],
+      ],
+      SMALL,
+    );
+    const r = await checkBlank({ film, files: { "16x9": file } });
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^8 frames: .*; white at 0-1; black outside .* at 4-5$/,
+    );
+  });
+
+  test("judges each format on its own", async () => {
+    const clean = await video(at("clean.mp4"), { ...SMALL, frames: 5 });
+    const white = await video(at("all-white.mp4"), { ...SMALL, frames: 5, color: "white" });
+    const r = await checkBlank({ film, files: { "16x9": clean, "9x16": white } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.format, f.ok]),
+      [
+        ["16x9", true],
+        ["9x16", false],
+      ],
+    );
+    assert.match(r.findings[1]?.message ?? "", /white at 0-4$/);
   });
 });
 

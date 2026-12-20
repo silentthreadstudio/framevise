@@ -1,6 +1,6 @@
 /**
- * Local-only: the positive control. AC5's checks must pass on the hash map film's approved masters.
- * The picture check holds the masters against the film assembled again by the engine from the
+ * Local-only: the positive control. AC5's checks, and the blank-frame check (board draft 72), must
+ * pass on the hash map film's approved masters. The picture check holds the masters against the film assembled again by the engine from the
  * approved beat renders (the proof-3 fallback), so it proves assembly too. Skips unless
  * FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
 import {
+  checkBlank,
   checkJoins,
   checkLength,
   checkLoudness,
@@ -72,6 +73,16 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     if (!h) return;
     const r = await checkJoins({ files: masters, published: h.joins });
     assert.equal(r.findings.length, 27);
+    passes(r);
+  });
+
+  test("blank: no white frame, and no black one outside intended black, in any master", {
+    skip,
+    timeout: 900_000,
+  }, async () => {
+    if (!h) return;
+    const r = await checkBlank({ film: h.film, files: masters });
+    assert.equal(r.findings.length, 3);
     passes(r);
   });
 

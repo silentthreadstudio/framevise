@@ -13,7 +13,9 @@ export type CheckKind =
   | (typeof AC5_CHECKS)[number]
   | (typeof A7_CHECKS)[number]
   /** A cue that resolves before the film starts or after it ends. */
-  | "cue-range";
+  | "cue-range"
+  /** Pure-white frames, and pure-black ones outside the film's intended black (board draft 72). */
+  | "blank";
 
 export interface Finding {
   /** Passed, failed, or null: not judged (nothing on file to judge it against). */
@@ -41,4 +43,18 @@ export function report(kind: CheckKind, findings: Finding[]): CheckReport {
 /** A per-format map as `[format, value]` pairs. */
 export function entries<T>(byFormat: Partial<Record<FormatId, T>>): [FormatId, T][] {
   return Object.entries(byFormat) as [FormatId, T][];
+}
+
+/** Frame numbers, ascending, as runs: `3-5, 9`. */
+export function span(frames: readonly number[]): string {
+  const runs: string[] = [];
+  let start = frames[0];
+  for (let i = 1; i <= frames.length; i++) {
+    const prev = frames[i - 1] as number;
+    if (frames[i] !== prev + 1) {
+      runs.push(start === prev ? String(prev) : `${start}-${prev}`);
+      start = frames[i];
+    }
+  }
+  return runs.join(", ");
 }

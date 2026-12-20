@@ -1,8 +1,8 @@
 /**
  * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
- * that change across a join, SSIM against a reference, stills, frames as RGB and where a sound
- * peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary `.noindex`
- * folder, removed afterwards.
+ * that change across a join, SSIM against a reference, stills, blank frames, frames as RGB and
+ * where a sound peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary
+ * `.noindex` folder, removed afterwards.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +131,71 @@ export async function stills(
     if (open !== undefined) {
       const v = (await probe(file, exec)).video;
       out.push({ start: open, end: v ? v.frames / v.fps : open });
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * How far, of 255, a channel may sit from 255 or 0 in a blank frame: an encode's rounding, never
+ * a picture. A frame is white when every channel of every pixel is at least 255 minus this, and
+ * black when every one is at most this.
+ */
+export const BLANK_TOLERANCE = 4;
+
+/** The blank frames of a picture, 0-based in the order decoded, and how many frames it holds. */
+export interface Blanks {
+  white: number[];
+  black: number[];
+  frames: number;
+}
+
+/**
+ * Finds the white and black frames of a video, or of an image sequence (`frame_%06d.png` with
+ * `start`, its first number, and `frames`, how many to read). Each frame's channels are laid side
+ * by side as one grey picture, so ffmpeg's `signalstats` gives the lowest and highest value of
+ * any channel of any pixel.
+ */
+export async function blanks(
+  file: string,
+  opts: { start?: number; frames?: number } = {},
+  exec: Exec = localExec,
+): Promise<Blanks> {
+  const dir = mkdtempSync(join(tmpdir(), "fv-blanks-"));
+  try {
+    const log = join(dir, "stats.txt");
+    const graph = [
+      "[0:v:0]format=gbrp,extractplanes=g+b+r[g][b][r]",
+      `[g][b][r]hstack=inputs=3,signalstats,metadata=mode=print:file=${filterPath(log)}`,
+    ].join(";");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      ...(opts.start === undefined ? [] : ["-start_number", String(opts.start)]),
+      "-i",
+      file,
+      "-filter_complex",
+      graph,
+      ...(opts.frames === undefined ? [] : ["-frames:v", String(opts.frames)]),
+      "-f",
+      "null",
+      "-",
+    ]);
+    const out: Blanks = { white: [], black: [], frames: 0 };
+    let frame = -1;
+    let min = 0;
+    for (const m of readText(log).matchAll(/^frame:(\d+)|signalstats\.Y(MIN|MAX)=(\d+)/gm)) {
+      if (m[1] !== undefined) {
+        frame = Number(m[1]);
+        out.frames = frame + 1;
+      } else if (m[2] === "MIN") min = Number(m[3]);
+      else {
+        if (min >= 255 - BLANK_TOLERANCE) out.white.push(frame);
+        if (Number(m[3]) <= BLANK_TOLERANCE) out.black.push(frame);
+      }
     }
     return out;
   } finally {

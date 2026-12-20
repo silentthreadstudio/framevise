@@ -24,7 +24,7 @@ import {
 import type { Scheduler } from "../jobs/scheduler.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type ImageDiff, imageDiff } from "../media/measure.ts";
-import { type CheckReport, type Finding, report } from "./report.ts";
+import { type CheckReport, type Finding, report, span } from "./report.ts";
 
 /** How long the rendered span is, seconds (A7). */
 export const DETERMINISM_SECONDS = 2;
@@ -157,18 +157,4 @@ export function hyperframesFrames(
 
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-/** Frame numbers as runs: `3-5, 9`. */
-function span(frames: readonly number[]): string {
-  const runs: string[] = [];
-  let start = frames[0];
-  for (let i = 1; i <= frames.length; i++) {
-    const prev = frames[i - 1] as number;
-    if (frames[i] !== prev + 1) {
-      runs.push(start === prev ? String(prev) : `${start}-${prev}`);
-      start = frames[i];
-    }
-  }
-  return runs.join(", ");
 }

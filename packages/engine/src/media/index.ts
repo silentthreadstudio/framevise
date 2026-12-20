@@ -7,6 +7,9 @@ export {
 } from "./assemble.ts";
 export { type Exec, localExec } from "./exec.ts";
 export {
+  BLANK_TOLERANCE,
+  type Blanks,
+  blanks,
   CHANGE_THRESHOLD,
   changedPct,
   type Frames,

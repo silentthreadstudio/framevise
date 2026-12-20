@@ -10,6 +10,7 @@ export {
 export { checkFloors, lowestFloor, type TextLine, textLines } from "./floors.ts";
 export { checkOnsets, ONSET_FRAMES, type OnsetEffect } from "./onsets.ts";
 export {
+  checkBlank,
   checkFreeze,
   checkJoins,
   checkLength,
