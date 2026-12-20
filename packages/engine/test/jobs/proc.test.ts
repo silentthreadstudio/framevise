@@ -90,6 +90,26 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("kill answers false, without throwing, for a real group of only zombies", {
+      skip: process.platform === "darwin" ? false : "only macOS refuses a zombie-only group",
+    }, async () => {
+      const proc = spawn(["/bin/sh", "-c", "exit 0"]);
+      // Block the event loop so the runtime cannot reap the exited leader: its group then holds
+      // only a zombie, and macOS answers EPERM. Capped, so a slow machine fails instead of hanging.
+      const until = Date.now() + 5_000;
+      let answer = "alive";
+      while (answer === "alive" && Date.now() < until) {
+        try {
+          process.kill(-proc.pid, 0);
+        } catch (e) {
+          answer = String((e as { code?: unknown }).code);
+        }
+      }
+      assert.equal(answer, "EPERM", "the group never held only a zombie");
+      assert.equal(proc.kill("SIGTERM"), false);
+      assert.equal((await proc.exited).code, 0);
+    });
+
     test("kill reaches everything in the process group", async () => {
       const lines: string[] = [];
       let ready: () => void = () => {};
