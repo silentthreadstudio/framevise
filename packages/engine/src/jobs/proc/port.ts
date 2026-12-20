@@ -35,7 +35,7 @@ export interface Proc {
    * throws, when the OS refuses the signal (EPERM): a group that may still be alive. A port that
    * cannot tell may answer nothing.
    */
-  kill(signal: NodeJS.Signals): boolean | void;
+  kill(signal: NodeJS.Signals): boolean | undefined;
 }
 
 export type Spawn = (argv: readonly string[], options?: SpawnOptions) => Proc;
