@@ -12,6 +12,14 @@
     "echo": {
       "mark": "beat:b1-open.cue:stamp",
       "offset": -0.2
+    },
+    "typeSum": {
+      "t": 0.92,
+      "formats": {
+        "9x16": {
+          "t": 1.12
+        }
+      }
     }
   },
   "sfx": [

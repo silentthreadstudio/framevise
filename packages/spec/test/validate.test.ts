@@ -35,6 +35,18 @@ describe("invalid films (AC8)", () => {
     );
   });
 
+  test("rejects a cue time for one format that names an unknown mark", () => {
+    const input = loadFixture("valid/beat-film");
+    const beats = structuredClone(input.beats) as Record<string, Beat>;
+    const b2 = Beat.parse(beats["b2-turn"]);
+    b2.cues.typeSum = { t: 0.92, formats: { "9x16": { mark: "voice:w99.start" } } };
+    const issues = validateFilm({ ...input, beats: { ...beats, "b2-turn": b2 } });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["unknown-mark", "beats/b2-turn/beat.json", "/cues/typeSum/formats/9x16"]],
+    );
+  });
+
   test("rejects overlapping beat windows", () => {
     const issues = validateFilm(loadFixture("invalid/overlapping-windows"));
     assert.deepEqual(

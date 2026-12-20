@@ -53,6 +53,41 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
     }
   });
 
+  test("JSON Schema and Zod agree on cue times per format", () => {
+    const base = readJson(join(FIXTURES, "valid/beat-film/beats/b2-turn/beat.json")) as {
+      cues: object;
+      triggers: object;
+      sfx: { at: unknown }[];
+    };
+    const typeSum = { t: 0.92, formats: { "9x16": { t: 1.12 }, "1x1": { t: 1.12 } } };
+    const withCue = (cue: unknown) => ({ ...base, cues: { ...base.cues, x: cue } });
+    const cases: [string, unknown, boolean][] = [
+      ["a t with times per format", withCue(typeSum), true],
+      [
+        "a mark with times per format",
+        withCue({ mark: "voice:w16.start", formats: { "1x1": { mark: "voice:w16.end" } } }),
+        true,
+      ],
+      ["an empty map", withCue({ t: 1, formats: {} }), true],
+      ["a format no film can declare", withCue({ t: 1, formats: { "4x3": { t: 2 } } }), false],
+      ["a map with no single time", withCue({ formats: { "9x16": { t: 1 } } }), false],
+      ["a bare number per format", withCue({ t: 1, formats: { "9x16": 1.12 } }), false],
+      ["a map inside a format's time", withCue({ t: 1, formats: { "9x16": typeSum } }), false],
+      ["a map on a listed time", withCue([{ t: 1 }, typeSum]), false],
+      [
+        "a __proto__ format",
+        withCue({ t: 1, formats: JSON.parse('{"__proto__": {"t": 2}}') }),
+        false,
+      ],
+      ["a map on a trigger", { ...base, triggers: { x: typeSum } }, false],
+      ["a map on an effect", { ...base, sfx: [{ ...base.sfx[0], at: typeSum }] }, false],
+    ];
+    for (const [label, candidate, ok] of cases) {
+      assert.equal(beat(candidate), ok, `JSON Schema, ${label}`);
+      assert.equal(Beat.safeParse(candidate).success, ok, `Zod, ${label}`);
+    }
+  });
+
   for (const name of ["valid/beat-film", "valid/windowed-film"]) {
     test(`${name}: JSON Schema and Zod agree on the pinned HyperFrames version`, () => {
       const base = readJson(join(FIXTURES, name, "film.json")) as Record<string, unknown>;

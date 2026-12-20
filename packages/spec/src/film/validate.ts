@@ -151,13 +151,22 @@ function missingRoots(
     }));
 }
 
-/** Every cue time a beat references, with its JSON Pointer: triggers, cues and sfx. */
+/**
+ * Every cue time a beat references, with its JSON Pointer: triggers, cues with the times they take
+ * per format, and sfx.
+ */
 function cueTimes(beat: Beat): [string, CueTime][] {
   const out: [string, CueTime][] = [];
   for (const [name, t] of Object.entries(beat.triggers)) out.push([pointer(["triggers", name]), t]);
   for (const [name, t] of Object.entries(beat.cues)) {
-    if (!Array.isArray(t)) out.push([pointer(["cues", name]), t]);
-    else for (const [i, x] of t.entries()) out.push([pointer(["cues", name, i]), x]);
+    if (Array.isArray(t)) {
+      for (const [i, x] of t.entries()) out.push([pointer(["cues", name, i]), x]);
+      continue;
+    }
+    out.push([pointer(["cues", name]), t]);
+    for (const [f, x] of Object.entries(t.formats ?? {})) {
+      out.push([pointer(["cues", name, "formats", f]), x]);
+    }
   }
   for (const [i, s] of beat.sfx.entries()) out.push([pointer(["sfx", i, "at"]), s.at]);
   return out;

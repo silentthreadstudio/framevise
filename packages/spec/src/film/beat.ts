@@ -1,6 +1,15 @@
 /** beats/<id>/beat.json: one per beat, owned by the builder of that beat (plan § 3.2). */
 import { z } from "zod";
-import { AssetId, CueTime, FormatRoots, ownKeys, RecordKey, Slug } from "./common.ts";
+import {
+  AssetId,
+  CueTime,
+  FormatId,
+  FormatRoots,
+  MarkRef,
+  ownKeys,
+  RecordKey,
+  Slug,
+} from "./common.ts";
 
 /** One sound effect, placed on a cue. */
 export const SfxEvent = z.strictObject({
@@ -19,12 +28,25 @@ export const SfxEvent = z.strictObject({
 });
 export type SfxEvent = z.infer<typeof SfxEvent>;
 
+/** The times a cue takes in the formats where it moves from its single time. */
+const FormatTimes = ownKeys(z.partialRecord(FormatId, CueTime));
+
+/**
+ * A beat cue's time, which a format may move: the hash map's b6 sum types at 0.92 s in 16:9 and
+ * at 1.12 s in 9:16 and 1:1. A format `formats` leaves out keeps the single time.
+ */
+export const FormatCueTime = z.union([
+  z.strictObject({ mark: MarkRef, offset: z.number().optional(), formats: FormatTimes.optional() }),
+  z.strictObject({ t: z.number().nonnegative(), formats: FormatTimes.optional() }),
+]);
+export type FormatCueTime = z.infer<typeof FormatCueTime>;
+
 export const Beat = z.strictObject({
   id: Slug,
   /** Picture cues the critics check against their words. */
   triggers: ownKeys(z.record(RecordKey, CueTime)),
   /** Beat-local animation cues the composition reads; others reference them as `beat:<id>.cue:<name>`. */
-  cues: ownKeys(z.record(RecordKey, z.union([CueTime, z.array(CueTime)]))),
+  cues: ownKeys(z.record(RecordKey, z.union([FormatCueTime, z.array(CueTime)]))),
   sfx: z.array(SfxEvent),
   /** One HyperFrames root per format. */
   roots: FormatRoots,
