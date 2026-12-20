@@ -17,6 +17,11 @@
  * | comfy-cloud | b2-clip             | comfyui          | video   | video      | comfy-cloud     |
  * | elevenlabs  | narration           | elevenlabs       | audio   | voice      | elevenlabs      |
  * | elevenlabs  | sound-sfx-door      | elevenlabs       | audio   | sfx        | elevenlabs      |
+ * | elevenlabs  | b2-music            | elevenlabs       | audio   | music      | elevenlabs      |
+ * | elevenlabs  | sound-score-bed     | elevenlabs       | audio   | music      | elevenlabs      |
+ * | elevenlabs  | intro               | elevenlabs song  | audio   | music      | elevenlabs      |
+ * | elevenlabs  | sound-theme-sfx     | elevenlabs       | audio   | sfx        | elevenlabs      |
+ * | elevenlabs  | sound-tracker       | elevenlabs       | audio   | voice      | elevenlabs      |
  * | synth       | sfx-synth-knock     | framevise synth  | audio   | sfx        | framevise       |
  * | capture     | tape-1              | playwright       | capture | capture    | playwright      |
  * | import      | beats-b1-audio-tick | framevise import | audio   | sfx        | user            |
@@ -29,9 +34,10 @@
  * engine's synth. Capability: an image, video, 3D model or capture is what its kind says, and a
  * data file is something a tool rendered. Audio is split by the whole words of its id and tool:
  * sfx, tick, knock, slide, swish or whoosh make an effect (so `ticket` does not); else tts, voice,
- * speech or narration make a voice; else it is music (from elevenlabs, a voice). A synth row is
- * always an effect and a capture row always a capture. The engine's writers and the lab importer
- * use the same rules.
+ * speech or narration make a voice; else it is music. From elevenlabs, an effect word still wins
+ * first, then music, track, score, theme or song make music (so `tracker` does not), and any
+ * other sound is a voice. A synth row is always an effect and a capture row always a capture.
+ * The engine's writers and the lab importer use the same rules.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -55,6 +61,11 @@ const TABLE: Row[] = [
   ["comfy-cloud", "b2-clip", "comfyui", "video", "video", "comfy-cloud"],
   ["elevenlabs", "narration", "elevenlabs", "audio", "voice", "elevenlabs"],
   ["elevenlabs", "sound-sfx-door", "elevenlabs", "audio", "sfx", "elevenlabs"],
+  ["elevenlabs", "b2-music", "elevenlabs", "audio", "music", "elevenlabs"],
+  ["elevenlabs", "sound-score-bed", "elevenlabs", "audio", "music", "elevenlabs"],
+  ["elevenlabs", "intro", "elevenlabs song", "audio", "music", "elevenlabs"],
+  ["elevenlabs", "sound-theme-sfx", "elevenlabs", "audio", "sfx", "elevenlabs"],
+  ["elevenlabs", "sound-tracker", "elevenlabs", "audio", "voice", "elevenlabs"],
   ["synth", "sfx-synth-knock", "framevise synth", "audio", "sfx", "framevise"],
   ["capture", "tape-1", "playwright", "capture", "capture", "playwright"],
   ["import", "beats-b1-audio-tick", "framevise import", "audio", "sfx", "user"],

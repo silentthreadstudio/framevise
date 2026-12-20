@@ -21,6 +21,13 @@ export function providerOfTool(tool: string): ProviderId {
 /** Words that mark a sound as an effect, and as a voice, in a row's id or tool. */
 const SFX_WORDS = new Set(["sfx", "tick", "knock", "slide", "swish", "whoosh"]);
 const VOICE_WORDS = new Set(["tts", "voice", "speech", "narration"]);
+/** Words that mark an old elevenlabs sound as music, which is otherwise a voice. */
+const MUSIC_WORDS = new Set(["music", "track", "score", "theme", "song"]);
+
+/** The whole words of a row's id and tool: `sound-sfx-slide` says sound, sfx and slide. */
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/);
+}
 
 /** What a file is, from its kind and the words of its id and tool (`sound-sfx-slide`, `tts`). */
 export function capabilityOf(kind: Asset["kind"], words: string): AssetCapability {
@@ -31,7 +38,7 @@ export function capabilityOf(kind: Asset["kind"], words: string): AssetCapabilit
     case "capture":
       return kind;
     case "audio": {
-      const said = words.toLowerCase().split(/[^a-z0-9]+/);
+      const said = wordsOf(words);
       if (said.some((w) => SFX_WORDS.has(w))) return "sfx";
       return said.some((w) => VOICE_WORDS.has(w)) ? "voice" : "music";
     }
@@ -58,8 +65,14 @@ export function fromBackend(
       return { capability, provider: providerOfTool(tool) };
     case "comfy-cloud":
       return { capability, provider: "comfy-cloud" };
-    case "elevenlabs":
-      return { capability: capability === "music" ? "voice" : capability, provider: "elevenlabs" };
+    case "elevenlabs": {
+      // An effect stays an effect; any other sound is a voice unless a music word names it.
+      if (capability !== "music" && capability !== "voice") {
+        return { capability, provider: "elevenlabs" };
+      }
+      const music = wordsOf(`${id} ${tool}`).some((w) => MUSIC_WORDS.has(w));
+      return { capability: music ? "music" : "voice", provider: "elevenlabs" };
+    }
     case "synth":
       return { capability: "sfx", provider: "framevise" };
     case "capture":
