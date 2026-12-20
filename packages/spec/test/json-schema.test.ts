@@ -174,9 +174,46 @@ describe("JSON Schema and Zod agree on a gate's decisions file", () => {
     ],
     ["a pick that is not a slug", file({ verdict: "approve", at, options, pick: "B b" }), false],
     ["an unknown key on a decision", file({ verdict: "approve", at, chose: "a" }), false],
+    [
+      "an unknown key on an option",
+      file({ verdict: "approve", at, options: [{ id: "a", line: "x", z: 1 }] }),
+      false,
+    ],
+    ["an empty pick", file({ verdict: "approve", at, options, pick: "" }), false],
+    // Rules across items are the engine's, not the shape's: both schemas let these through.
+    [
+      "a repeated option id",
+      file({ verdict: "approve", at, options: [...options, { id: "a", line: "y" }] }),
+      true,
+    ],
+    ["a pick not among the options", file({ verdict: "approve", at, options, pick: "z" }), true],
   ];
   for (const [label, candidate, ok] of cases) {
     test(label, () => {
+      assert.equal(decisions(candidate), ok, "JSON Schema");
+      assert.equal(GateDecisions.safeParse(candidate).success, ok, "Zod");
+    });
+  }
+
+  /** An option line: anything but the characters the CLI refuses. */
+  const lines: [string, string, boolean][] = [
+    ["an astral character", "\u{1F600} the grin", true],
+    ["a CR alone", "one\rtwo", false],
+    ["a trailing LF", "one\n", false],
+    ["a tab", "one\ttwo", false],
+    ["an escape sequence", "\u001b[31mred", false],
+    ["DEL", "one\u007f", false],
+    ["NEL", "one\u0085two", false],
+    ["a zero width space", "one\u200btwo", false],
+    ["a line separator", "one\u2028two", false],
+    ["a paragraph separator", "one\u2029two", false],
+    ["a right-to-left override", "\u202eevil", false],
+    ["a left-to-right isolate", "\u2066evil", false],
+    ["a pop directional isolate", "evil\u2069", false],
+  ];
+  for (const [label, line, ok] of lines) {
+    test(`an option line with ${label}`, () => {
+      const candidate = file({ verdict: "approve", at, options: [{ id: "a", line }] });
       assert.equal(decisions(candidate), ok, "JSON Schema");
       assert.equal(GateDecisions.safeParse(candidate).success, ok, "Zod");
     });

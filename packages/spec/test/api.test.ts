@@ -101,6 +101,8 @@ describe("engine API v0", () => {
     assert.ok(submit({ options }));
     assert.equal(submit({ options: [] }), false, "no options is no field, not an empty list");
     assert.equal(submit({ options: [{ id: "a", line: "two\nlines" }] }), false);
+    assert.equal(submit({ options: [{ id: "a", line: "two\u2028lines" }] }), false);
+    assert.equal(submit({ options: [{ id: "a", line: "\u202eevil" }] }), false);
     assert.equal(submit({ options: [{ id: "a", line: "" }] }), false);
     assert.equal(submit({ options: [{ id: "A b", line: "not a slug" }] }), false);
     assert.equal(submit({ options: [{ id: "a" }] }), false);

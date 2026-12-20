@@ -37,10 +37,17 @@ export const Step = z.strictObject({
 });
 export type Step = z.infer<typeof Step>;
 
+/**
+ * One line with none of the characters the CLI refuses: a C0 or C1 control, DEL, the zero width
+ * space, a line or paragraph separator, or a bidi embedding, override or isolate.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
+const ONE_LINE = /^[^\x00-\x1f\x7f-\x9f\u200b\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/;
+
 /** One option a stage offers the owner at its gate: an id the decision can pick, and one line. */
 export const GateOption = z.strictObject({
   id: Slug,
-  line: z.string().regex(/^[^\r\n]+$/, "must be one non-empty line"),
+  line: z.string().regex(ONE_LINE, "must be one non-empty line with no control character"),
 });
 export type GateOption = z.infer<typeof GateOption>;
 
