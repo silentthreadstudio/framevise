@@ -17,9 +17,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stopEngine } from "../../core/helpers.ts";
 import {
   claude,
@@ -404,6 +405,21 @@ function readDir(dir: string): string {
     .join("\n");
 }
 
+/**
+ * Marks the film folder trusted in the sandbox's Claude config, as the owner does at the trust
+ * dialog in a live session: Claude applies a project's allow rules (`Bash(framevise:*)`) only in
+ * a trusted folder, and `claude -p` cannot show the dialog.
+ */
+function trust(sandbox: Sandbox): void {
+  const projects: Record<string, { hasTrustDialogAccepted: boolean }> = {};
+  for (const dir of new Set([sandbox.film, realpathSync(sandbox.film)])) {
+    projects[dir] = { hasTrustDialogAccepted: true };
+  }
+  const config = join(sandbox.env.CLAUDE_CONFIG_DIR as string, ".claude.json");
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, `${JSON.stringify({ projects }, null, 2)}\n`);
+}
+
 /** `driver`, keeping every transcript it returns in `<out>/raw/<case>-<run>-<n>.txt`. */
 function recording(driver: Driver, out: string, name: string): Driver {
   let n = 0;
@@ -420,13 +436,13 @@ function recording(driver: Driver, out: string, name: string): Driver {
 
 /**
  * Runs every case for `host` not yet in `<out>/results.jsonl`, in order; stops starting new runs
- * once `budgetMs` has passed. Returns the counts so far.
+ * once `budgetMs` has passed; `only` keeps one item's cases. Returns the counts so far.
  */
 export async function runScripted(
   host: Host,
   bins: Record<Host, string>,
   out: string,
-  budgetMs = Number.POSITIVE_INFINITY,
+  { budgetMs = Number.POSITIVE_INFINITY, only }: { budgetMs?: number; only?: number } = {},
 ): Promise<{ done: number; left: number; passed: number; failed: number; measured: number }> {
   if (host === "claude" && !process.env[TOKEN]) throw new Error(`${TOKEN} is not set`);
   mkdirSync(join(out, "raw"), { recursive: true });
@@ -441,9 +457,9 @@ export async function runScripted(
   );
   const driver = host === "claude" ? claude : opencode;
   const started = Date.now();
-  const todo = CASES.filter((c) => c.hosts.includes(host)).flatMap((c) =>
-    Array.from({ length: c.runs }, (_, i) => ({ c, run: i + 1 })),
-  );
+  const todo = CASES.filter(
+    (c) => c.hosts.includes(host) && (only === undefined || c.item === only),
+  ).flatMap((c) => Array.from({ length: c.runs }, (_, i) => ({ c, run: i + 1 })));
   for (const { c, run } of todo) {
     if (seen.has(`${c.id}#${run}`)) continue;
     if (Date.now() - started > budgetMs) break;
@@ -461,6 +477,7 @@ export async function runScripted(
           }
         : {}),
     });
+    if (host === "claude") trust(sandbox);
     let result: Result;
     try {
       const ctx = { host, bins, out, driver: recording(driver, out, `${c.id}-${run}`) };

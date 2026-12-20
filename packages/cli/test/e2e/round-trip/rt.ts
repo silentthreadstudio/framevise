@@ -3,7 +3,7 @@
  *
  *   bun packages/cli/test/e2e/round-trip/rt.ts setup <claude|opencode> [--memory claude-md|claude-local-md]
  *   bun packages/cli/test/e2e/round-trip/rt.ts checks <claude|opencode>
- *   bun packages/cli/test/e2e/round-trip/rt.ts scripted <claude|opencode> <out> [--budget <s>]
+ *   bun packages/cli/test/e2e/round-trip/rt.ts scripted <claude|opencode> <out> [--budget <s>] [--only <item>]
  *   bun packages/cli/test/e2e/round-trip/rt.ts kill <root>
  *   bun packages/cli/test/e2e/round-trip/rt.ts collect <root> <out>
  *   bun packages/cli/test/e2e/round-trip/rt.ts clean <root>
@@ -158,7 +158,7 @@ async function collect(sandbox: Sandbox, out: string): Promise<unknown> {
 }
 
 const USAGE =
-  "usage: rt.ts setup|checks <claude|opencode> | scripted <claude|opencode> <out> [--budget <s>] | kill|clean <root> | collect <root> <out>";
+  "usage: rt.ts setup|checks <claude|opencode> | scripted <claude|opencode> <out> [--budget <s>] [--only <item>] | kill|clean <root> | collect <root> <out>";
 
 async function main([command, arg, ...rest]: string[]): Promise<unknown> {
   if (command === "setup" || command === "checks" || command === "scripted") {
@@ -166,14 +166,19 @@ async function main([command, arg, ...rest]: string[]): Promise<unknown> {
     if (host === undefined) throw new Error(USAGE);
     if (command === "checks") return checks(host);
     if (command === "scripted") {
-      const [out, flag, seconds] = rest;
-      const budget = flag === "--budget" ? Number(seconds) * 1000 : undefined;
-      if (out === undefined || (flag !== undefined && !(budget && budget > 0))) {
-        throw new Error(USAGE);
+      const [out, ...flags] = rest;
+      const options: { budgetMs?: number; only?: number } = {};
+      for (let i = 0; i < flags.length; i += 2) {
+        const value = Number(flags[i + 1]);
+        if (!(value > 0)) throw new Error(USAGE);
+        if (flags[i] === "--budget") options.budgetMs = value * 1000;
+        else if (flags[i] === "--only") options.only = value;
+        else throw new Error(USAGE);
       }
+      if (out === undefined) throw new Error(USAGE);
       const bins = { claude: realHost("claude"), opencode: realHost("opencode") };
       hostVersion("opencode", bins.opencode);
-      return runScripted(host, bins, resolve(out), budget);
+      return runScripted(host, bins, resolve(out), options);
     }
     const [flag, memory] = rest;
     if (
