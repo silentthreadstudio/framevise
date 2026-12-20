@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -14,12 +15,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stopEngine } from "../../core/helpers.ts";
-import { createSandbox, type Host, type Sandbox } from "./sandbox.ts";
+import {
+  createSandbox,
+  type Host,
+  hookCalls,
+  type Sandbox,
+  type SandboxOptions,
+} from "./sandbox.ts";
 
 const VERSION: Record<Host, string> = { claude: "2.1.353 (Claude Code)", opencode: "v2.6.4" };
 
 /** A fake host: prints its version, else its arguments, folder and environment. */
-async function withSandbox(host: Host, fn: (sandbox: Sandbox) => Promise<void>): Promise<void> {
+async function withSandbox(
+  host: Host,
+  fn: (sandbox: Sandbox) => Promise<void>,
+  options: Partial<SandboxOptions> = {},
+): Promise<void> {
   const fakes = mkdtempSync(join(tmpdir(), "fv-rt-fake-"));
   const fake = join(fakes, host);
   writeFileSync(
@@ -28,7 +39,7 @@ async function withSandbox(host: Host, fn: (sandbox: Sandbox) => Promise<void>):
   );
   chmodSync(fake, 0o755);
   const model = host === "opencode" ? { model: "opencode/deepseek-v4.1-flash-free" } : {};
-  const sandbox = createSandbox({ host, hostBin: fake, ...model });
+  const sandbox = createSandbox({ host, hostBin: fake, ...model, ...options });
   try {
     await fn(sandbox);
   } finally {
@@ -38,13 +49,14 @@ async function withSandbox(host: Host, fn: (sandbox: Sandbox) => Promise<void>):
   }
 }
 
-/** Runs `file` with `env` in `cwd`; resolves with its stdout and PID. */
-function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+/** Runs `file` with `env` in `cwd`, `input` on stdin; resolves with its stdout and PID. */
+function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string) {
   return new Promise<{ code: number; stdout: string; pid: number }>((resolve) => {
     const child = execFile(file, args, { cwd, env }, (error, stdout) => {
       const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
       resolve({ code, stdout, pid: child.pid ?? -1 });
     });
+    if (input !== undefined) child.stdin?.end(input);
   });
 }
 
@@ -141,4 +153,47 @@ test(
       const session = await run(sandbox.session, [], tmpdir(), process.env);
       assert.match(session.stdout, /^ARGS --standalone$/m);
     }),
+);
+
+test(
+  "a stop-hook sandbox installs claude's Stop hook and logs each call the hook answers",
+  { timeout: 60_000 },
+  () =>
+    withSandbox(
+      "claude",
+      async (sandbox) => {
+        const settings = JSON.parse(
+          readFileSync(join(sandbox.film, ".claude", "settings.json"), "utf8"),
+        );
+        assert.equal(settings.hooks.Stop[0].hooks[0].command, "framevise hook stop");
+        const cli = join(sandbox.bin, "framevise");
+        mkdirSync(join(sandbox.film, "research"));
+        writeFileSync(join(sandbox.film, "research", "subject.md"), "# Subject\n");
+        for (const args of [
+          ["submit", "research"],
+          ["gate", "open", "research"],
+        ]) {
+          const step = await run(cli, [...args, "--json"], sandbox.film, sandbox.env);
+          assert.equal(step.code, 0, step.stdout);
+        }
+        const stop = (active: boolean) =>
+          run(
+            cli,
+            ["hook", "stop"],
+            sandbox.film,
+            sandbox.env,
+            JSON.stringify({
+              stop_hook_active: active,
+              last_assistant_message: "ok",
+            }),
+          );
+        assert.equal((await stop(false)).code, 2, "a pending gate blocks the stop");
+        assert.equal((await stop(true)).code, 0, "stop_hook_active lets it through");
+        assert.deepEqual(hookCalls(sandbox), [
+          { exit: 2, active: false, message: "ok" },
+          { exit: 0, active: true, message: "ok" },
+        ]);
+      },
+      { stopHook: true },
+    ),
 );

@@ -117,7 +117,23 @@ export interface SandboxOptions {
   also?: { host: Host; bin: string };
   /** The runtime `framevise` runs on, and so the engine it autostarts; this one by default. */
   runtime?: string;
+  /**
+   * Claude only: install the opt-in Stop hook (`--stop-hook`, research "Verify live" item 10),
+   * and have the `framevise` shim log each `hook stop` call, read back by `hookCalls`.
+   */
+  stopHook?: boolean;
 }
+
+/** One `framevise hook stop` call the host made, as the sandbox's shim logged it. */
+export interface HookCall {
+  exit: number;
+  /** The hook input's `stop_hook_active`: Claude is already continuing because of this hook. */
+  active: boolean;
+  /** The start of the input's `last_assistant_message`. */
+  message: string;
+}
+
+const HOOK_LOG = "hook.log";
 
 /**
  * Builds the sandbox and installs framevise into the film for `host` (project scope, D7) through
@@ -164,9 +180,24 @@ export function createSandbox(options: SandboxOptions): Sandbox {
   }
 
   symlinkSync(options.hostBin, join(sandbox.bin, host));
+  const cli = `${sh(runtime)} ${sh(MAIN)} "$@"`;
+  // The hook's input arrives on stdin: kept, handed on, and logged with the exit code, one line.
+  const logHook = [
+    'if [ "$1 $2" = "hook stop" ]; then',
+    `  input=$(cat | tr '\\n' ' ')`,
+    `  printf '%s' "$input" | ${cli}`,
+    "  code=$?",
+    `  printf '{"exit":%s,"input":%s}\\n' "$code" "\${input:-null}" >> ${sh(join(root, HOOK_LOG))}`,
+    "  exit $code",
+    "fi",
+  ];
   writeScript(
     join(sandbox.bin, "framevise"),
-    `export FRAMEVISE_HOME=${sh(sandbox.engineHome)}\nexec ${sh(runtime)} ${sh(MAIN)} "$@"`,
+    [
+      `export FRAMEVISE_HOME=${sh(sandbox.engineHome)}`,
+      ...(options.stopHook ? logHook : []),
+      `exec ${cli}`,
+    ].join("\n"),
   );
   if (host === "opencode") {
     // A global `shell * ask`, so the session shows whether the project's `framevise *` allow
@@ -188,7 +219,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
     );
   }
   writeRegistry([{ dir: sandbox.film, definition: roundTripFilm(host) }], sandbox.engineHome);
-  install(sandbox, host);
+  install(sandbox, host, options.stopHook ? ["--stop-hook"] : []);
   if (options.also) {
     symlinkSync(options.also.bin, join(sandbox.bin, options.also.host));
     install(sandbox, options.also.host);
@@ -218,13 +249,35 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 }
 
 /** Installs framevise for `host` into the film with the sandbox's environment. */
-function install(sandbox: Sandbox, host: Host): unknown {
-  const out = execFileSync(join(sandbox.bin, "framevise"), ["install", "--host", host, "--json"], {
+function install(sandbox: Sandbox, host: Host, flags: string[] = []): unknown {
+  const args = ["install", "--host", host, ...flags, "--json"];
+  const out = execFileSync(join(sandbox.bin, "framevise"), args, {
     cwd: sandbox.film,
     env: sandbox.env,
     encoding: "utf8",
   });
   return JSON.parse(out);
+}
+
+/** Every `framevise hook stop` call logged in a `stopHook` sandbox, oldest first. */
+export function hookCalls(sandbox: Sandbox): HookCall[] {
+  const log = join(sandbox.root, HOOK_LOG);
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const { exit, input } = JSON.parse(line) as { exit: number; input: unknown };
+      const fields = (input ?? {}) as {
+        stop_hook_active?: unknown;
+        last_assistant_message?: unknown;
+      };
+      return {
+        exit,
+        active: fields.stop_hook_active === true,
+        message: String(fields.last_assistant_message ?? "").slice(0, 200),
+      };
+    });
 }
 
 /** The engine's PID from its lock, or undefined when none holds the engine home. */

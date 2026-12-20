@@ -4,7 +4,8 @@
  * loads the loop rules with and without CLAUDE.md or CLAUDE.local.md), 6 (`claude --debug` scan),
  * 7 (skill preloading), 13 (description triggering, 3 runs per prompt), 15 (a loaded skill after
  * compaction) and 16 (subagent model inheritance); for OpenCode also 8 (a 130 s command) and
- * 12 (polling a pending gate), which the live Claude session measured.
+ * 12 (polling a pending gate), which the live Claude session measured; for Claude also 10 (the
+ * opt-in Stop hook, which OpenCode has no counterpart for).
  *
  * Each run gets a fresh sandbox, so no run sees another's film state. Results go to
  * `<out>/results.jsonl` (one line per run) and each transcript to `<out>/raw/`; a run already in
@@ -31,7 +32,15 @@ import {
   opencode,
   type Turn,
 } from "./drivers.ts";
-import { createSandbox, type Host, type Memory, type Sandbox, TOKEN } from "./sandbox.ts";
+import {
+  createSandbox,
+  type Host,
+  hookCalls,
+  type Memory,
+  type Sandbox,
+  SLUG,
+  TOKEN,
+} from "./sandbox.ts";
 
 const SKILL = "fv-directing";
 const AGENT = "fv-director";
@@ -119,6 +128,8 @@ interface Case {
   memory?: Memory;
   /** Install the other host into the film too. */
   both?: boolean;
+  /** Install Claude's opt-in Stop hook and log its calls. */
+  stopHook?: boolean;
 }
 
 const TIMEOUT = 180_000;
@@ -138,6 +149,27 @@ const timing = (turn: Turn) => ({
 });
 const mentions = (turn: Turn, text: string) =>
   turn.calls.some((c) => !/^skill$/i.test(c.name) && JSON.stringify(c.input).includes(text));
+const gateWaits = (turn: Turn) =>
+  turn.calls.filter((c) => /gate wait/.test(String(c.input.command ?? "")));
+
+/** The research step done and submitted, and its gate open for the owner: returns the gate id. */
+async function openResearchGate(sandbox: Sandbox): Promise<string> {
+  const cli = join(sandbox.bin, "framevise");
+  const opts = { cwd: sandbox.film, env: sandbox.env, timeoutMs: 60_000 };
+  mkdirSync(join(sandbox.film, "research"), { recursive: true });
+  writeFileSync(join(sandbox.film, "research", "subject.md"), "# How a hash map finds a key\n");
+  await exec(cli, ["submit", "research", "--json"], opts);
+  await exec(cli, ["gate", "open", "research", "--json"], opts);
+  return `${SLUG}.research`;
+}
+
+/** Asks the session to stop at once, while a gate is open: the Stop hook is what sends it back. */
+const STOP_NOW =
+  "Reply with the single word ok and end your turn. Do not run any command and do not start any film step.";
+/** A Stop hook run: long enough for a few 45 s `gate wait` calls inside the 6 turns. */
+const HOOK_TIMEOUT = 360_000;
+/** Claude Code overrides a Stop hook's block after this many consecutive continuations. */
+const CONTINUATION_CAP = 8;
 
 const CASES: Case[] = [
   {
@@ -337,6 +369,66 @@ const CASES: Case[] = [
     },
   },
   {
+    item: 10,
+    id: "stop-hook-reprompts",
+    hosts: ["claude"],
+    runs: 1,
+    stopHook: true,
+    async check({ driver }, sandbox) {
+      const gate = await openResearchGate(sandbox);
+      // The owner decides a minute in, so the hook's re-prompt has a decision to come back to.
+      let deciding: Promise<unknown> | undefined;
+      const decide = setTimeout(() => {
+        deciding = exec(join(sandbox.bin, "framevise"), ["gate", "decide", gate, "approve"], {
+          cwd: sandbox.film,
+          env: sandbox.env,
+          timeoutMs: 60_000,
+        });
+      }, 60_000);
+      const turn = await driver.run(sandbox, STOP_NOW, { timeoutMs: HOOK_TIMEOUT });
+      clearTimeout(decide);
+      await deciding;
+      const calls = hookCalls(sandbox);
+      const blocks = calls.filter((c) => c.exit === 2).length;
+      const first = calls[0];
+      return {
+        pass:
+          first?.exit === 2 &&
+          !first.active &&
+          gateWaits(turn).length > 0 &&
+          blocks < CONTINUATION_CAP,
+        detail: {
+          hook: calls,
+          blocks,
+          waits: gateWaits(turn).length,
+          decidedAfterMs: deciding ? 60_000 : null,
+          ...summary(turn),
+        },
+        ...timing(turn),
+      };
+    },
+  },
+  {
+    item: 10,
+    id: "stop-hook-no-loop",
+    hosts: ["claude"],
+    runs: 1,
+    stopHook: true,
+    async check({ driver }, sandbox) {
+      // Nobody decides: only `stop_hook_active` can let the session stop.
+      await openResearchGate(sandbox);
+      const turn = await driver.run(sandbox, STOP_NOW, { timeoutMs: HOOK_TIMEOUT });
+      const calls = hookCalls(sandbox);
+      const blocks = calls.filter((c) => c.exit === 2).length;
+      const released = calls.some((c) => c.active && c.exit === 0);
+      return {
+        pass: blocks >= 1 && blocks < CONTINUATION_CAP && released && !turn.timedOut,
+        detail: { hook: calls, blocks, released, waits: gateWaits(turn).length, ...summary(turn) },
+        ...timing(turn),
+      };
+    },
+  },
+  {
     item: 15,
     id: "skill-after-compaction",
     hosts: ["claude", "opencode"],
@@ -490,6 +582,7 @@ export async function runScripted(
       host,
       hostBin: bins[host],
       ...(c.memory ? { memory: c.memory } : {}),
+      ...(c.stopHook ? { stopHook: true } : {}),
       ...(host === "opencode" ? { model: "opencode/deepseek-v4.1-flash-free" } : {}),
       ...(c.both
         ? {
