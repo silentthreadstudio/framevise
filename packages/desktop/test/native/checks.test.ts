@@ -149,7 +149,8 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     const events = join(root, "events");
     mkdirSync(events);
     const main = join(root, "Framevise Check.app/Contents/MacOS/Electron");
-    const log = (pid: number, t = Date.now()) =>
+    // By default the app logs a second after launch: a log in its start second does not count.
+    const log = (pid: number, t = Date.now() + 1000) =>
       appendFileSync(
         join(events, "events.jsonl"),
         `${JSON.stringify({ t, pid, event: "start" })}\n`,
@@ -243,5 +244,22 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     const logged = new Map([1, process.pid, process.ppid].map((pid) => [pid, later]));
 
     expect(launched(logged, table)).toEqual([]);
+  });
+
+  test("targets a logged process only when it started in a second before the log", async () => {
+    const { main } = setup();
+    const check = launch("/bin/sleep", ["30"], main);
+    const row = processes().find((p) => p.pid === check.pid);
+    if (!row) throw new Error("the process is not in the table");
+    const targeted = (t: number) =>
+      launched(new Map([[check.pid, t]]), processes()).some((p) => p.pid === check.pid);
+
+    expect({
+      sameSecond: targeted(row.start + 999),
+      nextSecond: targeted(row.start + 1000),
+    }).toEqual({
+      sameSecond: false,
+      nextSecond: true,
+    });
   });
 });

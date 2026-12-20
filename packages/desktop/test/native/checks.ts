@@ -175,6 +175,13 @@ function shielded(table: Proc[]): Set<number> {
 }
 
 /**
+ * Whether a process that started at `start` (whole seconds) ran before `logged` (ms). A pid reused in the same
+ * second as the log cannot be told apart from the one that logged, so that second does not count.
+ */
+const startedBefore = (start: number, logged: number | undefined) =>
+  logged !== undefined && start < Math.floor(logged / 1000) * 1000;
+
+/**
  * The processes this harness launched: each logged pid whose process started before it logged (a process that
  * reused the pid later is left out), plus its descendants and the rest of its process group (the helpers).
  * The runner and its ancestors never count, so a corrupt log naming pid 1 stops nothing.
@@ -184,7 +191,7 @@ export function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
   const shieldGroups = new Set(table.filter((p) => shield.has(p.pid)).map((p) => p.pgid));
   const roots = new Set(
     table
-      .filter((p) => !shield.has(p.pid) && p.start <= (logged.get(p.pid) ?? Number.NaN))
+      .filter((p) => !shield.has(p.pid) && startedBefore(p.start, logged.get(p.pid)))
       .map((p) => p.pid),
   );
   const found = new Set(roots);
