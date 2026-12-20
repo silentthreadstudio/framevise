@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { checkSync } from "../../src/checks/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
-import { leftBehind, unlistable } from "../../src/film/hashmap.ts";
+import { labPath, leftBehind, unlistable } from "../../src/film/hashmap.ts";
 import { importHashmap, readFilm } from "../../src/film/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -431,6 +431,15 @@ describe("importHashmap", () => {
         undefined,
         undefined,
       ],
+    );
+  });
+
+  test("names a lab folder it refuses by its path in the lab, and the lab root by the lab", () => {
+    // The import never lists the lab root itself, so the naming is checked on its own.
+    const lab = join(tmp, "repo", "lab");
+    assert.deepEqual(
+      [lab, join(lab, "beats", "b1-open")].map((folder) => labPath(lab, folder)),
+      [`the lab ${lab}`, "beats/b1-open"],
     );
   });
 

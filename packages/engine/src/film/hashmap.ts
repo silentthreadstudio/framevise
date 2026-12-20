@@ -362,6 +362,12 @@ export function unlistable(code: unknown): string | undefined {
   return undefined;
 }
 
+/** A lab folder as a refusal names it: its path in the lab, or the lab itself by its path. */
+export function labPath(lab: string, abs: string): string {
+  const rel = posix(relative(lab, abs));
+  return rel === "" ? `the lab ${lab}` : rel;
+}
+
 class Importer {
   readonly warnings: ImportWarning[] = [];
   readonly assets: Asset[] = [];
@@ -497,7 +503,7 @@ class Importer {
         }
         // The folder it was listed in failed the lookup, so that folder is refused by name.
         const why = unlistable(code);
-        if (why) throw refuse(`${posix(relative(this.lab, src))} ${why}`);
+        if (why) throw refuse(`${labPath(this.lab, src)} ${why}`);
         throw e;
       }
       if (stat.isSymbolicLink()) {
@@ -532,7 +538,7 @@ class Importer {
         return undefined;
       }
       const why = unlistable(code);
-      if (why) throw refuse(`${rel} ${why}`);
+      if (why) throw refuse(`${labPath(this.lab, folder)} ${why}`);
       throw e;
     }
   }
