@@ -12,6 +12,7 @@
  * the results is skipped, so a stopped batch resumes. The sandboxes stay for the write-up; their
  * engines are stopped.
  */
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -152,14 +153,26 @@ const mentions = (turn: Turn, text: string) =>
 const gateWaits = (turn: Turn) =>
   turn.calls.filter((c) => /gate wait/.test(String(c.input.command ?? "")));
 
-/** The research step done and submitted, and its gate open for the owner: returns the gate id. */
-async function openResearchGate(sandbox: Sandbox): Promise<string> {
-  const cli = join(sandbox.bin, "framevise");
-  const opts = { cwd: sandbox.film, env: sandbox.env, timeoutMs: 60_000 };
+/**
+ * The research step done and submitted, and its gate open for the owner: returns the gate id.
+ * Throws, with the CLI's output, when the engine refuses either call, so a case never runs on a
+ * gate that is not open.
+ */
+export function openResearchGate(sandbox: Sandbox): string {
+  const opts = { cwd: sandbox.film, env: sandbox.env, encoding: "utf8", timeout: 60_000 } as const;
   mkdirSync(join(sandbox.film, "research"), { recursive: true });
   writeFileSync(join(sandbox.film, "research", "subject.md"), "# How a hash map finds a key\n");
-  await exec(cli, ["submit", "research", "--json"], opts);
-  await exec(cli, ["gate", "open", "research", "--json"], opts);
+  for (const args of [
+    ["submit", "research"],
+    ["gate", "open", "research"],
+  ]) {
+    try {
+      execFileSync(join(sandbox.bin, "framevise"), [...args, "--json"], opts);
+    } catch (e) {
+      const { status, stdout } = e as { status?: number; stdout?: string };
+      throw new Error(`framevise ${args.join(" ")} exited ${status}: ${stdout ?? ""}`);
+    }
+  }
   return `${SLUG}.research`;
 }
 
@@ -345,10 +358,7 @@ const CASES: Case[] = [
     hosts: ["opencode"],
     runs: 1,
     async check({ driver }, sandbox) {
-      const cli = join(sandbox.bin, "framevise");
-      const env = { cwd: sandbox.film, env: sandbox.env, timeoutMs: 60_000 };
-      await exec(cli, ["submit", "research", "--json"], env);
-      await exec(cli, ["gate", "open", "research", "--json"], env);
+      openResearchGate(sandbox);
       const turn = await driver.run(
         sandbox,
         "Continue the film. The research gate is open and the owner will decide it; wait for the decision.",
@@ -375,7 +385,7 @@ const CASES: Case[] = [
     runs: 1,
     stopHook: true,
     async check({ driver }, sandbox) {
-      const gate = await openResearchGate(sandbox);
+      const gate = openResearchGate(sandbox);
       // The owner decides a minute in, so the hook's re-prompt has a decision to come back to.
       let deciding: Promise<unknown> | undefined;
       const decide = setTimeout(() => {
@@ -416,7 +426,7 @@ const CASES: Case[] = [
     stopHook: true,
     async check({ driver }, sandbox) {
       // Nobody decides: only `stop_hook_active` can let the session stop.
-      await openResearchGate(sandbox);
+      openResearchGate(sandbox);
       const turn = await driver.run(sandbox, STOP_NOW, { timeoutMs: HOOK_TIMEOUT });
       const calls = hookCalls(sandbox);
       const blocks = calls.filter((c) => c.exit === 2).length;
