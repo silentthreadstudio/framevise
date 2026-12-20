@@ -157,6 +157,25 @@ describe("importHashmap", () => {
     assert.equal(cues.noWide, undefined);
   });
 
+  test("warns that a format value which is not a number is not a time, and drops it", async () => {
+    const file = join(mini.lab, "beats", "b1-open", "beat.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues.textTall = { "16x9": 0.2, "9x16": "0.4" };
+    lab.cues.textWide = { "16x9": "0.2", "9x16": 0.4 };
+    writeFileSync(file, JSON.stringify(lab));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => w.message),
+      [
+        'b1-open cue "textTall": its 9x16 value is not a time; 9x16 keeps 16x9\'s',
+        'b1-open cue "textWide": its 16x9 value is not a time, so it was not imported',
+      ],
+    );
+    const cues = readFilm(out).beats["b1-open"]?.cues ?? {};
+    assert.deepEqual(cues.textTall, { t: 0.2, formats: { "16x9": { t: 0.2 } } });
+    assert.equal(cues.textWide, undefined);
+  });
+
   test("plays an effect at a per-format cue's 16:9 time on that cue, in each format", async () => {
     await run();
     const f = readFilm(out);
