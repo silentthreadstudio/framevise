@@ -30,8 +30,12 @@ export interface Proc {
    * `DRAIN_MS`, so it never holds a slot.
    */
   readonly exited: Promise<Exit>;
-  /** Signals the whole process group; does nothing once the group is gone or out of reach. */
-  kill(signal: NodeJS.Signals): void;
+  /**
+   * Signals the whole process group; does nothing once the group is gone. Answers `false`, never
+   * throws, when the OS refuses the signal (EPERM): a group that may still be alive. A port that
+   * cannot tell may answer nothing.
+   */
+  kill(signal: NodeJS.Signals): boolean | void;
 }
 
 export type Spawn = (argv: readonly string[], options?: SpawnOptions) => Proc;
@@ -57,18 +61,20 @@ export function reapGroup(pid: number): void {
 export const STDERR_TAIL = 4096;
 
 /**
- * Signals the group led by `pid`. A group that is already gone is not an error (ESRCH), nor is
- * one we may not signal (EPERM): macOS answers that for a group that holds only zombies, and a
- * member that changed identity is no longer the job's.
+ * Signals the group led by `pid`; a group that is already gone is not an error (ESRCH). Answers
+ * `false` when the OS refuses the signal (EPERM): macOS does for a group that holds only zombies,
+ * and a member that changed identity is out of reach while it lives.
  */
-export function killGroup(pid: number, signal: NodeJS.Signals): void {
-  if (pid <= 0) return;
+export function killGroup(pid: number, signal: NodeJS.Signals): boolean {
+  if (pid <= 0) return true;
   try {
     process.kill(-pid, signal);
   } catch (e) {
     const { code } = e as { code?: unknown };
-    if (code !== "ESRCH" && code !== "EPERM") throw e;
+    if (code === "EPERM") return false;
+    if (code !== "ESRCH") throw e;
   }
+  return true;
 }
 
 /** Splits a text stream into lines for `onLine`, keeping a stderr tail. */

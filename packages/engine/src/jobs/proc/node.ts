@@ -23,7 +23,7 @@ export const spawn: Spawn = (argv, options = {}) => {
     // Bad arguments (a NUL byte, say) throw here instead of emitting `error`: settle the same way.
     const error = e instanceof Error ? e.message : String(e);
     const exited = Promise.resolve<Exit>({ code: null, signal: null, stderr: "", error });
-    return { pid: 0, exited, kill: () => {} };
+    return { pid: 0, exited, kill: () => true };
   }
   const pid = child.pid ?? 0;
 

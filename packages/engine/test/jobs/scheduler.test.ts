@@ -13,6 +13,7 @@ import {
   type SchedulerOptions,
   type Spawn,
 } from "../../src/jobs/index.ts";
+import { killGroup } from "../../src/jobs/proc/port.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import {
@@ -368,13 +369,23 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
-    test("cancel never throws when signalling the job's group answers EPERM (only zombies left)", async () => {
+    test("a cancel the job's live group refuses never throws, and the held slot is logged and journaled", async () => {
       const realKill = process.kill;
-      const s = setup(spawn, { killGraceMs: 20 });
+      const logged: string[] = [];
+      let onLog: () => void = () => {};
+      const firstLog = new Promise<void>((resolve) => {
+        onLog = resolve;
+      });
+      const log = (message: string) => {
+        logged.push(message);
+        onLog();
+      };
+      const s = setup(spawn, { killGraceMs: 20, log });
+      let pid = 0;
       try {
-        const job = s.scheduler.submit(req("fake.heavy", { label: "zombie", ms: 300 }));
-        const { pid } = await s.rec.ready("zombie#1");
-        // macOS answers EPERM to kill(-pgid) for a group that holds only zombies.
+        const job = s.scheduler.submit(req("fake.heavy", { label: "held", ms: 10_000 }));
+        ({ pid } = await s.rec.ready("held#1"));
+        // A live group that refuses every signal (EPERM), as a member that changed identity would.
         process.kill = ((target: number, signal?: string | number) => {
           if (target === -pid) {
             throw Object.assign(new Error("kill EPERM"), { code: "EPERM", syscall: "kill" });
@@ -382,12 +393,26 @@ for (const { name, spawn } of SPAWNS) {
           return realKill.call(process, target, signal);
         }) as typeof process.kill;
         assert.doesNotThrow(() => job.cancel());
-        // Past the kill grace, so the SIGKILL that follows meets EPERM as well.
-        await sleep(80);
+        // The SIGKILL after the grace is refused too: that is what gets said.
+        assert.notEqual(
+          await within(firstLog, 2_000),
+          "timeout",
+          "the refused SIGKILL was not logged",
+        );
+        const reason = `stopped, but process ${pid} refused SIGKILL; its slot stays held until it exits`;
+        assert.deepEqual(logged, [`job ${job.id} (fake.heavy): ${reason}`]);
+        assert.deepEqual(s.latest(job.id), {
+          id: job.id,
+          kind: "fake.heavy",
+          status: "running",
+          reason,
+        });
         process.kill = realKill;
+        process.kill(-pid, "SIGKILL");
         assert.equal((await job.done).job.status, "cancelled");
       } finally {
         process.kill = realKill;
+        if (pid > 0) killGroup(pid, "SIGKILL");
         await s.teardown();
       }
     });
@@ -623,8 +648,7 @@ for (const { name, spawn } of SPAWNS) {
         return {
           pid: proc.pid,
           exited: proc.exited,
-          // The port answers a refused signal (EPERM) without throwing.
-          kill: () => {},
+          kill: () => false,
         };
       };
       const s = setup(refusing);

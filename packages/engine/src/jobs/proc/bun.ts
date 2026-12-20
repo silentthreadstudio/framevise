@@ -15,7 +15,7 @@ export const spawn: Spawn = (argv, options = {}) => {
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     const exited = Promise.resolve<Exit>({ code: null, signal: null, stderr: "", error });
-    return { pid: 0, exited, kill: () => {} };
+    return { pid: 0, exited, kill: () => true };
   }
 
   const lines = lineReader(options.onLine);

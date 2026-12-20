@@ -31,7 +31,7 @@ for (const { name, spawn } of SPAWNS) {
         },
       });
       await started;
-      proc.kill("SIGTERM");
+      assert.equal(proc.kill("SIGTERM"), true);
       const exit = await proc.exited;
       assert.equal(exit.code, null);
       assert.equal(exit.signal, "SIGTERM");
@@ -72,7 +72,7 @@ for (const { name, spawn } of SPAWNS) {
       assert.ok(exit.stderr.endsWith("xEND"));
     });
 
-    test("kill does nothing when the group answers EPERM, as a group of only zombies does", async () => {
+    test("kill answers false, without throwing, when the OS refuses the signal (EPERM)", async () => {
       const realKill = process.kill;
       const proc = spawn([process.execPath, SLEEPER, "10000"]);
       try {
@@ -82,7 +82,7 @@ for (const { name, spawn } of SPAWNS) {
           }
           return realKill.call(process, target, signal);
         }) as typeof process.kill;
-        assert.doesNotThrow(() => proc.kill("SIGTERM"));
+        assert.equal(proc.kill("SIGTERM"), false);
       } finally {
         process.kill = realKill;
         proc.kill("SIGKILL");

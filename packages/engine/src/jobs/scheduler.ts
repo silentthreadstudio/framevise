@@ -260,11 +260,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }, headroom.recheckMs);
   };
 
-  /** SIGTERM to the process group, then SIGKILL once the grace runs out. */
-  const stop = (proc: Proc) => {
+  /**
+   * SIGTERM to the process group, then SIGKILL once the grace runs out. A SIGKILL the OS refuses
+   * leaves a live process the engine cannot stop, and its slot held until it exits: say so.
+   */
+  const stop = (job: LiveJob, proc: Proc) => {
     proc.kill("SIGTERM");
-    const timer = setTimeout(() => proc.kill("SIGKILL"), killGraceMs);
+    const timer = setTimeout(() => {
+      if (proc.kill("SIGKILL") === false) unreachable(job, proc);
+    }, killGraceMs);
     void proc.exited.then(() => clearTimeout(timer));
+  };
+
+  const unreachable = (job: LiveJob, proc: Proc) => {
+    const reason = `stopped, but process ${proc.pid} refused SIGKILL; its slot stays held until it exits`;
+    log(`job ${job.id} (${job.kind}): ${reason}`);
+    if (job.record.status === "running") write(job, { status: "running", reason });
   };
 
   /**
@@ -285,7 +296,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (job.abort.signal.aborted) return;
     job.abort.abort();
     leave(job);
-    for (const proc of job.procs) stop(proc);
+    for (const proc of job.procs) stop(job, proc);
     void pump();
   };
 
@@ -318,7 +329,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (job.record.status === "queued") write(job, { status: "running" });
       proc = spawn(argv, spawnOptions);
       job.procs.add(proc);
-      if (job.abort.signal.aborted) stop(proc);
+      if (job.abort.signal.aborted) stop(job, proc);
       return await proc.exited;
     } finally {
       // Whatever threw, the slot goes back, but never while the process still lives.
