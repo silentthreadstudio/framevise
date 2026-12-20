@@ -4,6 +4,7 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -261,5 +262,19 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
       sameSecond: false,
       nextSecond: true,
     });
+  });
+
+  test("stops the helpers a logged process left in its group after it exited", async () => {
+    const { events, main, log } = setup();
+    const helperFile = join(root, "helper.pid");
+    const leader = launch("/bin/bash", ["-c", `/bin/sleep 30 & echo $! > "${helperFile}"`], main);
+    await leader.exited;
+    const helper = Number(readFileSync(helperFile, "utf8"));
+    pids.push(helper);
+    log(leader.pid);
+
+    await stopAll(events);
+
+    expect(running(helper)).toBe(false);
   });
 });

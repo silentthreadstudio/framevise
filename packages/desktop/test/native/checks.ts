@@ -183,8 +183,8 @@ const startedBefore = (start: number, logged: number | undefined) =>
 
 /**
  * The processes this harness launched: each logged pid whose process started before it logged (a process that
- * reused the pid later is left out), plus its descendants and the rest of its process group (the helpers).
- * The runner and its ancestors never count, so a corrupt log naming pid 1 stops nothing.
+ * reused the pid later is left out), plus its descendants and the rest of its process group (the helpers),
+ * which outlives it when it has exited. The runner and its ancestors never count, so a corrupt log naming pid 1 stops nothing.
  */
 export function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
   const shield = shielded(table);
@@ -195,6 +195,14 @@ export function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
       .map((p) => p.pid),
   );
   const found = new Set(roots);
+  // A logged pid that has exited may leave helpers in its process group (their parent is now launchd). A
+  // group id is not reused while the group has members; a member that started after the log is not ours.
+  const alive = new Set(table.map((p) => p.pid));
+  for (const p of table) {
+    const orphan = logged.has(p.pgid) && !alive.has(p.pgid) && !shieldGroups.has(p.pgid);
+    if (orphan && !shield.has(p.pid) && startedBefore(p.start, logged.get(p.pgid)))
+      found.add(p.pid);
+  }
   for (let grew = true; grew; ) {
     grew = false;
     for (const p of table) {
