@@ -36,6 +36,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Resolves `"timeout"` when `p` has not settled within `ms`, so a stuck queue fails, not hangs. */
 const within = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, sleep(ms).then(() => "timeout" as const)]);
+/** Waits until `ok()` holds, up to `ms`; resolves whether it did, so load only slows it. */
+const until = async (ok: () => boolean, ms = 5_000) => {
+  const end = performance.now() + ms;
+  while (!ok()) {
+    if (performance.now() > end) return false;
+    await sleep(10);
+  }
+  return true;
+};
 
 /** A heavy job that runs the argv its input carries, and fails unless it exits 0. */
 const rawHeavy: Runner = {
@@ -231,8 +240,7 @@ for (const { name, spawn } of SPAWNS) {
         const paused = s.scheduler.submit({ film: FILM, kind: "fake.pausing", input: {} });
         const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
         const p1 = await s.rec.started("p#1");
-        await sleep(150);
-        assert.ok(p1.exit !== undefined, "p#1 is still running");
+        assert.ok(await until(() => p1.exit !== undefined), "p#1 is still running");
         assert.deepEqual(s.latest(next.id), {
           id: next.id,
           kind: "fake.heavy",
