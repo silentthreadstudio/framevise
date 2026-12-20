@@ -48,21 +48,30 @@ export async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
   }
 }
 
-/** Runs `framevise <args>` on this runtime in `cwd` with `FRAMEVISE_HOME=home`. */
-export function framevise(args: string[], cwd: string, home: string): Promise<Run> {
+/**
+ * Runs `framevise <args>` on this runtime in `cwd` with `FRAMEVISE_HOME=home`, with `input` on its
+ * stdin, which is then closed (closed at once when there is no input).
+ */
+export function framevise(args: string[], cwd: string, home: string, input = ""): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
   delete env.FRAMEVISE_ENGINE;
   return new Promise((resolve) => {
-    execFile(process.execPath, [MAIN, ...args], { cwd, env }, (error, stdout, stderr) => {
-      const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
-      let json: unknown;
-      try {
-        json = JSON.parse(stdout);
-      } catch {
-        json = undefined;
-      }
-      resolve({ code, stdout, stderr, json });
-    });
+    const child = execFile(
+      process.execPath,
+      [MAIN, ...args],
+      { cwd, env },
+      (error, stdout, stderr) => {
+        const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
+        let json: unknown;
+        try {
+          json = JSON.parse(stdout);
+        } catch {
+          json = undefined;
+        }
+        resolve({ code, stdout, stderr, json });
+      },
+    );
+    child.stdin?.end(input);
   });
 }
 
