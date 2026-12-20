@@ -33,6 +33,12 @@ const sfx = (id: string, t: SfxEvent["at"], extra: Partial<SfxEvent> = {}): SfxE
   ...extra,
 });
 
+const WORDS = [
+  { id: "w1", text: "one", start: 0.3, end: 0.6 },
+  { id: "w2", text: "two", start: 0.8, end: 1.2 },
+  { id: "w3", text: "three", start: 1.6, end: 1.9 },
+];
+
 /** Two 2 s beats, each playing a slice of the take, three effects and a hold at the end. */
 async function plan(): Promise<MixPlan> {
   const film = beatFilm({ a: 2, b: 2 });
@@ -51,11 +57,6 @@ async function plan(): Promise<MixPlan> {
     },
     holds: [{ from: 3.8, to: 4 }],
   };
-  const words = [
-    { id: "w1", text: "one", start: 0.3, end: 0.6 },
-    { id: "w2", text: "two", start: 0.8, end: 1.2 },
-    { id: "w3", text: "three", start: 1.6, end: 1.9 },
-  ];
   const beats: Record<string, Beat> = {
     a: beat("a", { sfx: [sfx("tap", { t: 0.5 }, { pan: 0.2 })] }),
     b: beat("b", {
@@ -65,7 +66,7 @@ async function plan(): Promise<MixPlan> {
       ],
     }),
   };
-  const { table, issues } = buildCues({ film, beats, words });
+  const { table, issues } = buildCues({ film, beats, words: WORDS });
   assert.deepEqual(issues, []);
   return {
     film,
@@ -77,6 +78,7 @@ async function plan(): Promise<MixPlan> {
       click: click(at("click.wav")),
     },
     deliverable: "film",
+    format: "16x9",
     outDir: at("mix/16x9"),
   };
 }
@@ -151,6 +153,33 @@ describe("mixJob", () => {
     );
     assert.ok(near(placed[1]?.cue ?? 0, 2.2) && near(placed[1]?.at ?? 0, 2.15));
     assert.equal(placed[2]?.cue, 3);
+  });
+
+  test("plays an effect on a per-format cue at that format's time, in each format's mix", async () => {
+    const p = await plan();
+    const size = p.film.formats["16x9"];
+    assert.ok(size);
+    const film = { ...p.film, formats: { "16x9": size, "9x16": size, "1x1": size } };
+    // The slide moves to 0.7 s in 9:16 only; 1:1 keeps its single time.
+    const beats = {
+      ...p.beats,
+      a: beat("a", {
+        cues: { slide: { t: 0.5, formats: { "9x16": { t: 0.7 } } } },
+        sfx: [sfx("tap", { mark: "beat:a.cue:slide" })],
+      }),
+    };
+    const { table, issues } = buildCues({ film, beats, words: WORDS });
+    assert.deepEqual(issues, []);
+    const tapAt = async (format: MixPlan["format"]) => {
+      const job = await mixJob("j", { ...p, film, beats, table, format });
+      return (job.input as { effects: { at: number }[] }).effects[0]?.at;
+    };
+    assert.deepEqual(
+      [await tapAt("16x9"), await tapAt("9x16"), await tapAt("1x1")],
+      [0.5, 0.7, 0.5],
+    );
+    const [placed] = await placeEffects({ ...p, film, beats, table, format: "9x16" });
+    assert.equal(placed?.cue, 0.7);
   });
 
   test("refuses a film with no voice driver, and an asset with no file", async () => {

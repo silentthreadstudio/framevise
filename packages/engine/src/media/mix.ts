@@ -7,7 +7,13 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AssetId, type Beat, type BeatFilm, WorkerResult } from "@framevise/spec";
+import {
+  type AssetId,
+  type Beat,
+  type BeatFilm,
+  type FormatId,
+  WorkerResult,
+} from "@framevise/spec";
 import type { CueTable } from "../cues/index.ts";
 import { type Exec, localExec } from "./exec.ts";
 import { peakOffset, probe } from "./measure.ts";
@@ -23,6 +29,8 @@ export interface MixPlan {
   /** Each asset id the film uses, as an absolute file path. */
   assets: Readonly<Record<AssetId, string>>;
   deliverable: Deliverable;
+  /** The format this mix plays under: an effect on a cue that moves per format plays there. */
+  format: FormatId;
   /** Where the worker writes `mix.wav` and the stems. */
   outDir: string;
 }
@@ -81,8 +89,9 @@ function assetPath(plan: MixPlan, id: AssetId, what: string): string {
 }
 
 /**
- * Every effect of every beat, in film order, at its resolved time. An effect aligned `peak+1f`
- * moves so its attack peak lands one frame after its cue, which means decoding its file.
+ * Every effect of every beat, in film order, at its resolved time in the plan's format (its cue's
+ * time there, else its single time). An effect aligned `peak+1f` moves so its attack peak lands
+ * one frame after its cue, which means decoding its file.
  */
 export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promise<PlacedEffect[]> {
   const out: PlacedEffect[] = [];
@@ -94,18 +103,19 @@ export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promi
         (c) => c.kind === "sfx" && c.beat === ref.id && c.name === sfx.id,
       );
       if (!cue) throw new Error(`${what} has no resolved time in the cue table`);
+      const t = cue.formats?.[plan.format] ?? cue.t;
       const offset = "mark" in sfx.at ? (sfx.at.offset ?? 0) : 0;
       const file = assetPath(plan, sfx.asset, what);
       const start = sfx.in ?? 0;
       const dur = sfx.dur ?? null;
-      let at = cue.t;
+      let at = t;
       if (sfx.align === "peak+1f") {
-        at = cue.t - offset + 1 / plan.film.fps - (await peakOffset(file, { start, dur }, exec));
+        at = t - offset + 1 / plan.film.fps - (await peakOffset(file, { start, dur }, exec));
       }
       out.push({
         beat: ref.id,
         id: sfx.id,
-        cue: cue.t - offset,
+        cue: t - offset,
         at,
         file,
         in: start,
