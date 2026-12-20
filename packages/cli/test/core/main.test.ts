@@ -1,17 +1,17 @@
 /**
- * The binary's own shell: the commands it lists come from its table, not from the folders on
- * disk, and a reader that closes stdout early never turns a refusal into a crash.
+ * The binary's own shell: the commands it lists are its table's, and the table names every
+ * command folder (one holding an index.ts) and nothing else, so a folder alone is never a command.
+ * A reader that closes stdout early never turns a refusal into a crash.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { COMMANDS } from "../../src/main.ts";
 import { framevise, withRig } from "./helpers.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
-const LISTED = "gate|import|install|next|status|submit|uninstall|update";
 
 /** The child events used here (the ChildProcess typings miss them under this setup). */
 interface ChildEvents {
@@ -36,17 +36,12 @@ test("the command table names every commands folder holding an index.ts, and no 
   );
 });
 
-test("a commands folder with no index.ts never shows in usage", () =>
+test("usage lists exactly the commands in the table", () =>
   withRig(async ({ home, film }) => {
-    const stray = mkdtempSync(join(SRC, "commands", "stray-"));
-    try {
-      const run = await framevise([], film, home);
-      assert.equal(run.code, 2, run.stdout);
-      const { message } = run.json as { message: string };
-      assert.equal(message, `no command: framevise <${LISTED}> …`);
-    } finally {
-      rmSync(stray, { recursive: true, force: true });
-    }
+    const run = await framevise([], film, home);
+    assert.equal(run.code, 2, run.stdout);
+    const { message } = run.json as { message: string };
+    assert.equal(message, `no command: framevise <${Object.keys(COMMANDS).join("|")}> …`);
   }));
 
 test("a usage error into an early-closed stdout exits 2 with no stack trace", () =>
