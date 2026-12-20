@@ -127,6 +127,7 @@ describe("importHashmap", () => {
     assert.deepEqual(beats["b1-open"]?.cues, {
       card: { t: 0.2 },
       travel: [{ t: 0.3 }, { t: 0.5 }],
+      typeSum: { t: 0.3, formats: { "16x9": { t: 0.3 }, "9x16": { t: 0.4 }, "1x1": { t: 0.4 } } },
     });
   });
 

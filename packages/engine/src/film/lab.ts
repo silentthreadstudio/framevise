@@ -8,7 +8,7 @@
  */
 import { closeSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import type { CueTime, SfxEvent } from "@framevise/spec";
+import { type CueTime, type FormatCueTime, FormatId, type SfxEvent } from "@framevise/spec";
 import type { SynthRecipe } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { openSource } from "./confine.ts";
@@ -160,22 +160,37 @@ const NOT_A_CUE = /^_|^triggers$|^end$|Frames|Step|Seed|^__proto__$/;
 
 /**
  * A beat's animation cues as beat-local `{t}` times, inside the beat: flat times, lists of times,
- * timed rows (`[t, hooks]` knocks, `[name, hook, t]` stays, `[label, t]` sweeps) and b5's cues
- * per guest (`<guest> <cue>`, from the guest's own start). The composition keeps reading its own
- * files; these are the times the spec and the checks see.
+ * timed rows (`[t, hooks]` knocks, `[name, hook, t]` stays, `[label, t]` sweeps), b5's cues
+ * per guest (`<guest> <cue>`, from the guest's own start) and a time per format (b6's `typeSum`),
+ * whose single time is 16:9's. The composition keeps reading its own files; these are the times
+ * the spec and the checks see.
  */
 export function beatCues(
   lab: string,
   beat: string,
   dur: number,
-): Record<string, CueTime | CueTime[]> {
+): Record<string, FormatCueTime | CueTime[]> {
   const cues = (cueFile(lab, beat)?.cues ?? {}) as Record<string, unknown>;
-  const out: Record<string, CueTime | CueTime[]> = {};
+  const out: Record<string, FormatCueTime | CueTime[]> = {};
   const add = (name: string, value: unknown, base = 0) => {
     if (NOT_A_CUE.test(name)) return;
+    const inBeat = (t: unknown): t is number =>
+      typeof t === "number" && base + t >= 0 && base + t <= dur;
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      const own = value as Record<string, unknown>;
+      const single = own["16x9"];
+      if (!inBeat(single)) return;
+      const formats: Partial<Record<FormatId, CueTime>> = {};
+      for (const f of FormatId.options) {
+        const t = own[f];
+        if (inBeat(t)) formats[f] = { t: round(base + t) };
+      }
+      out[name] = { t: round(base + single), formats };
+      return;
+    }
     const times: number[] = [];
     const push = (t: unknown) => {
-      if (typeof t === "number" && base + t >= 0 && base + t <= dur) times.push(base + t);
+      if (inBeat(t)) times.push(base + t);
     };
     if (typeof value === "number") push(value);
     else if (Array.isArray(value)) {

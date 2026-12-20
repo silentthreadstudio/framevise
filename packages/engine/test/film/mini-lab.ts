@@ -118,7 +118,14 @@ export function writeMiniLab(root: string): MiniLab {
     put(`beats/${id}/renders/${id}-16x9.mp4`, "a render the import leaves behind");
   }
   // b1 has the lab's beat.json (its cues win over shot.json); b2, like the later beats, has none.
-  const cues = { card: 0.2, travel: [0.3, 0.5], _film: 1, late: 1.5 };
+  // typeSum times each format, as the lab's b6 does.
+  const cues = {
+    card: 0.2,
+    travel: [0.3, 0.5],
+    typeSum: { "16x9": 0.3, "9x16": 0.4, "1x1": 0.4 },
+    _film: 1,
+    late: 1.5,
+  };
   put("beats/b1-open/beat.json", { beat: "b1", cues });
   put("beats/b1-open/shot.json", { seed: 23, cues: {} });
   put("beats/b2-turn/shot.json", { seed: 23, cues: { coatIn: 0.5 } });

@@ -49,6 +49,13 @@ describe("framevise import on the hash map (local-only)", () => {
     assert.equal(folder.film.deliverables, undefined, "no burned-in captions");
   });
 
+  test("b6's typeSum keeps its time per format, with 16:9's as its single time", { skip }, () => {
+    assert.deepEqual(folder.beats["b6-collision"]?.cues.typeSum, {
+      t: 0.92,
+      formats: { "16x9": { t: 0.92 }, "9x16": { t: 1.12 }, "1x1": { t: 1.12 } },
+    });
+  });
+
   test("the three recorded approvals are decided gates with source imported, in order", {
     skip,
   }, () => {
