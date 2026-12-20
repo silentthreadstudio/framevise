@@ -203,4 +203,37 @@ describe("importHashmap copies from the file it checked", () => {
       child.kill("SIGKILL");
     }
   });
+
+  test("skips a file removed while the lab is read, in 200 imports", {
+    timeout: 120_000,
+  }, async () => {
+    // Makes and removes a file in a beat folder over and over, so the copy lists it and then
+    // finds it gone.
+    const churn = `
+      const fs = require("fs"); const p = require("path");
+      const [folder] = process.argv.slice(-1);
+      const file = p.join(folder, "churn.js");
+      for (;;) {
+        try { fs.writeFileSync(file, "// churn"); } catch {}
+        try { fs.unlinkSync(file); } catch {}
+      }`;
+    const assets = join(lab, "beats", "b1-open", "assets");
+    const child = spawn(process.execPath, ["-e", churn, assets], { stdio: "ignore" });
+    try {
+      await new Promise((ready) => setTimeout(ready, 200));
+      const raw: string[] = [];
+      for (let run = 0; run < 200; run++) {
+        const to = join(tmp, "out", String(run));
+        // A refusal is fine (the file can vanish after it was checked); a raw error is not.
+        await importHashmap({ from: lab, to }).catch((e: unknown) => {
+          if (!(e instanceof RefusalError))
+            raw.push(`${run}: ${e instanceof Error ? e.message : e}`);
+        });
+        rmSync(to, { recursive: true, force: true });
+      }
+      assert.deepEqual(raw, []);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
 });

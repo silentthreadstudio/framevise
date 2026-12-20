@@ -31,6 +31,7 @@ import {
   realpathSync,
   rmdirSync,
   rmSync,
+  type Stats,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -450,8 +451,15 @@ class Importer {
     for (const name of readdirSync(src).sort()) {
       const abs = join(src, name);
       const path = `${to}/${name}`;
-      const stat = lstatSync(abs);
       const rel = posix(relative(this.lab, abs));
+      let stat: Stats;
+      try {
+        stat = lstatSync(abs);
+      } catch (e) {
+        if (codeOf(e) !== "ENOENT") throw e;
+        this.warn("removed-while-read", `${rel} was removed while the lab was read; not copied`);
+        continue;
+      }
       if (stat.isSymbolicLink()) {
         this.warn("symlink-skipped", `${rel} is a symlink; it was not copied`);
       } else if (stat.isDirectory()) {
