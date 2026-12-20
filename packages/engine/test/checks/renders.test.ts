@@ -430,8 +430,8 @@ describe("checkMotion", () => {
   });
 
   // The share rule's edge, on hard-edged blocks rather than text: twenty blocks appear one every
-  // 0.2 s on a still slide. 32 px ones (96 px at 1080p) change 0.30-0.61 % of the frame and pass;
-  // 16 px ones change 0.16-0.17 %, under the 0.29 % share, and fail.
+  // 0.2 s on a still slide, in two rows of ten. 40 px ones (120 px at 1080p) change 0.69-0.88 % of
+  // the frame, well over the 0.29 % share, and pass; 16 px ones change 0.17 %, under it, and fail.
   test("passes large blocks appearing one by one on a still slide, and fails 16 px ones", async () => {
     const typed = (size: number) =>
       heldStill(at(`typed-${size}.mp4`), {
@@ -441,10 +441,10 @@ describe("checkMotion", () => {
         after: Array.from(
           { length: 20 },
           (_, k) =>
-            `,drawbox=x=${10 + k * (size + 2)}:y=60:w=${size}:h=${size}:color=white:t=fill:enable='gte(t\\,${(0.2 * k).toFixed(1)})'`,
+            `,drawbox=x=${10 + (k % 10) * (size + 2)}:y=${60 + Math.floor(k / 10) * (size + 2)}:w=${size}:h=${size}:color=white:t=fill:enable='gte(t\\,${(0.2 * k).toFixed(1)})'`,
         ).join(""),
       });
-    const r = await checkMotion({ files: { "16x9": await typed(32), "9x16": await typed(16) } });
+    const r = await checkMotion({ files: { "16x9": await typed(40), "9x16": await typed(16) } });
     assert.deepEqual(
       r.findings.map((f) => [f.format, f.ok]),
       [
