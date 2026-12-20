@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import {
@@ -12,6 +13,7 @@ import {
 import {
   beatFilm,
   colourCuts,
+  ffmpeg,
   scratch,
   smallFormat,
   tone,
@@ -45,6 +47,29 @@ describe("checkLength", () => {
       ],
     );
     assert.equal(r.ok, false);
+  });
+
+  // Lab round 6 § 4.3: an encode that stopped short of the film (ffmpeg reading a numbered
+  // sequence ends at its first gap) must fail on its frame count, not pass as a shorter film.
+  test("fails an encode that stopped at a gap in its frame sequence, short of the film", async () => {
+    const film = beatFilm({ a: 1, b: 1 });
+    const folder = at("gapped.noindex");
+    mkdirSync(folder, { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "testsrc2=s=64x36:r=30", "-frames:v", "60"],
+      ...["-start_number", "0", join(folder, "frame_%06d.png")],
+    ]);
+    rmSync(join(folder, "frame_000040.png"));
+    const short = at("stopped.mp4");
+    await ffmpeg([
+      ...["-framerate", "30", "-start_number", "0", "-i", join(folder, "frame_%06d.png")],
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", short],
+    ]);
+    const r = await checkLength({ film, files: { "16x9": short } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[false, "40 frames at 64x36; the film is 60 frames at 64x36"]],
+    );
   });
 });
 

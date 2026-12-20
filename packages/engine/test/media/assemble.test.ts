@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { buildCues } from "../../src/cues/index.ts";
 import { assemble } from "../../src/media/assemble.ts";
+import { localExec } from "../../src/media/exec.ts";
 import { joins, probe } from "../../src/media/measure.ts";
 import { beat } from "../cues/film.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat, tone, video } from "./fixtures.ts";
@@ -110,6 +111,42 @@ describe("assemble", () => {
       assemble({ film, renders: renders(open), cues: table, out: at("bad3") }),
       /beat turn: frame 7 is missing/,
     );
+  });
+
+  // Lab round 6 § 4.2: ffmpeg reads a numbered sequence only up to its first gap, so a frame
+  // folder with one missing would encode short. Assembly refuses it before any encode starts.
+  test("refuses a numbered frame sequence with a gap before encoding anything", async () => {
+    const folder = at("lab-gap.noindex");
+    mkdirSync(folder, { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "testsrc2=s=64x36:r=30", "-frames:v", "30"],
+      ...["-start_number", "100", join(folder, "frame_%06d.png")],
+    ]);
+    rmSync(join(folder, "frame_000120.png"));
+    const out = at("lab-gap-out");
+    const calls: string[] = [];
+    await assert.rejects(
+      assemble(
+        {
+          film,
+          renders: {
+            "16x9": {
+              open: { frames: folder, start: 100 },
+              turn: { video: await video(at("t5.mp4"), { ...SMALL, frames: 15 }) },
+            },
+          },
+          cues: table,
+          out,
+        },
+        async (argv, options) => {
+          calls.push(argv[0] ?? "");
+          return localExec(argv, options);
+        },
+      ),
+      /16x9: beat open: frame 120 is missing from /,
+    );
+    assert.equal(calls.includes("ffmpeg"), false, "an encode started");
+    assert.equal(existsSync(join(out, "cue-test-16x9.mp4")), false);
   });
 
   test("refuses a missing render, an undeclared format and a transition device", async () => {
