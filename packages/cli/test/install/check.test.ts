@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { check, install } from "../../src/commands/install/run.ts";
-import { snapshot, withRig } from "./helpers.ts";
+import { check, install, update } from "../../src/commands/install/run.ts";
+import { read, snapshot, withRig } from "./helpers.ts";
 
 const claude = { permissions: true, stopHook: false };
 const opencode = { permissions: true };
@@ -55,4 +55,40 @@ test("a host not installed yet is all missing", () =>
     assert.equal(result.ok, false);
     assert.ok(result.drift.every((d) => d.state === "missing"));
     assert.ok(result.drift.some((d) => d.path === ".claude/agents/fv-director.md"));
+  }));
+
+/** The drift entries for a Claude project install whose answers flipped permissions. */
+const flipped = (allow: "missing" | "stale") => [
+  { host: "claude", path: ".claude/rules/fv-loop.md", state: "stale" },
+  { host: "claude", path: ".claude/settings.json", pointer: "/permissions/allow", state: allow },
+  { host: "claude", path: ".claude/settings.json", pointer: "/permissions/allow", state: allow },
+];
+
+test("granting permissions to a --no-permissions install names fv-loop.md stale", () =>
+  withRig(async ({ ctx }) => {
+    const declined = { ...claude, permissions: false };
+    await install(ctx, { host: "claude", scope: "project", answers: declined });
+    assert.deepEqual(check(ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
+    const granted = check(ctx, { scope: "project", answers: { permissions: true } });
+    assert.deepEqual(granted, { ok: false, drift: flipped("missing") });
+  }));
+
+test("declining then granting permissions again keeps the loop rule in step", () =>
+  withRig(async ({ ctx, project }) => {
+    const rules = () => read(join(project, ".claude/rules/fv-loop.md"));
+    await install(ctx, { host: "claude", scope: "project", answers: claude });
+    const declined = check(ctx, { scope: "project", answers: { permissions: false } });
+    assert.deepEqual(declined, { ok: false, drift: flipped("stale") });
+    await install(ctx, { host: "claude", scope: "project", answers: { permissions: false } });
+    assert.doesNotMatch(rules(), /trust/i);
+    assert.deepEqual(check(ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
+    assert.deepEqual((await update(ctx, "project")).changes, []);
+    const again = await install(ctx, {
+      host: "claude",
+      scope: "project",
+      answers: { permissions: true },
+    });
+    assert.equal(again.notes.length, 1);
+    assert.match(rules(), /until the owner trusts the folder/);
+    assert.deepEqual(check(ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
   }));

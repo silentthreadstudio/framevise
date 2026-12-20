@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { sha256 } from "@framevise/hosts";
 import { InstallProfile, InstallRecord } from "@framevise/spec";
-import { install, update } from "../../src/commands/install/run.ts";
+import { check, install, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
 
@@ -237,4 +238,45 @@ test("refuses when nothing is installed", () =>
   withRig(async (rig) => {
     await assert.rejects(update(rig.ctx, "project"), Refusal);
     assert.deepEqual(snapshot(rig.project), {});
+  }));
+
+/** The caveat earlier releases put in every Claude loop rule, whatever the answers. */
+const OLD_CAVEAT =
+  "- Claude Code ignores this project's allow rules until the owner trusts the folder, so every\n" +
+  "  `framevise` call asks for permission until then. If the owner asks why, say so.\n";
+
+/** Gives an installed loop rule the old caveat, recorded as installed, as an earlier release left it. */
+function withOldCaveat(base: string, file: string, path: string): void {
+  appendFileSync(file, OLD_CAVEAT);
+  const at = join(base, ".fv/install.json");
+  const record = InstallRecord.parse(readJson(at));
+  const entry = record.hosts.claude?.files.find((f) => f.path === path);
+  assert.ok(entry, path);
+  entry.sha256 = sha256(read(file));
+  writeFileSync(at, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+test("update drops the old trust caveat where the allow rules do not wait on trust", () =>
+  withRig(async ({ ctx, project, home }) => {
+    const cases = [
+      { scope: "project", permissions: false, base: project, path: ".claude/rules/fv-loop.md" },
+      { scope: "user", permissions: true, base: home, path: "rules/fv-loop.md" },
+    ] as const;
+    for (const { scope, permissions, base, path } of cases) {
+      const file = join(base, scope === "user" ? ".claude" : "", path);
+      await install(ctx, { host: "claude", scope, answers: { ...claude, permissions } });
+      withOldCaveat(base, file, path);
+      const stale = { host: "claude", path, state: "stale" };
+      assert.deepEqual(check(ctx, { scope, answers: {} }), { ok: false, drift: [stale] }, scope);
+      const result = await update(ctx, scope);
+      assert.deepEqual(result.changes, [{ host: "claude", path, action: "replace" }], scope);
+      assert.deepEqual(result.notes, [], scope);
+      assert.doesNotMatch(read(file), /trust/i, scope);
+      assert.deepEqual(check(ctx, { scope, answers: {} }), { ok: true, drift: [] }, scope);
+    }
+    assert.equal(existsSync(join(project, ".claude/settings.json")), false);
+    const user = readJson(join(home, ".claude/settings.json")) as {
+      permissions: { allow: string[] };
+    };
+    assert.ok(user.permissions.allow.includes("Bash(framevise:*)"));
   }));
