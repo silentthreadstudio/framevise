@@ -118,4 +118,18 @@ describe("checkCueRange", () => {
       [['b1 cue "type"', "resolves to 3.2 s in 9x16, outside the film's 0-3 s"]],
     );
   });
+
+  test("passes a single time outside the film when every format names its own time", () => {
+    const at1 = { t: 1 };
+    const r = range({ type: { t: 3.5, formats: { "16x9": at1, "9x16": at1, "1x1": at1 } } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+
+  test("flags a single time outside the film that a format without its own time plays", () => {
+    const r = range({ type: { t: 3.5, formats: { "16x9": { t: 1 }, "9x16": { t: 1 } } } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.message]),
+      [['b1 cue "type"', "resolves to 3.5 s, outside the film's 0-3 s"]],
+    );
+  });
 });

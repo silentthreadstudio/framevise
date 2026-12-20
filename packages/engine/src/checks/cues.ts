@@ -75,16 +75,18 @@ export function checkSync(input: {
 }
 
 /**
- * Every cue lands inside the film, at its single time and at each time it names per format: not
- * before 0 s, not after its end.
+ * Every cue lands inside the film, at each time it names per format and at its single time unless
+ * every format the film declares names its own: not before 0 s, not after its end.
  */
 export function checkCueRange(input: { film: BeatFilm; table: CueTable }): CheckReport {
   const end = filmSeconds(input.film);
+  const declared = Object.keys(input.film.formats);
   const findings: Finding[] = [];
   for (const c of input.table.cues) {
     const subject = `${c.beat} ${c.kind} "${c.name}"${c.index === undefined ? "" : `[${c.index}]`}`;
     const own = Object.entries(c.formats ?? {}).map(([f, t]): [string, number] => [` in ${f}`, t]);
-    for (const [where, t] of [["", c.t], ...own] as const) {
+    const played = declared.some((f) => c.formats?.[f as FormatId] === undefined);
+    for (const [where, t] of [...(played ? [["", c.t] as const] : []), ...own]) {
       if (t >= 0 && t <= end) continue;
       findings.push({
         ok: false,
