@@ -546,4 +546,11 @@ describe("importHashmap", () => {
         "the import's error was caused by: the disk is full",
     );
   });
+
+  test("leaves an error that refuses a cause as it is, without throwing over it", () => {
+    const inner = new Error("inner");
+    const frozen = Object.freeze(new Error("frozen", { cause: inner }));
+    assert.doesNotThrow(() => leftBehind(frozen, "/films/hashmap", new Error("EBUSY")));
+    assert.equal(frozen.cause, inner);
+  });
 });
