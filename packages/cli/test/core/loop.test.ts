@@ -114,6 +114,8 @@ describe("framevise usage", () => {
     ["no command", []],
     ["an unknown gate subcommand", ["gate", "close", "x"]],
     ["submit without a step", ["submit"]],
+    ["next with a positional", ["next", "research"]],
+    ["status with a positional", ["status", "research"]],
     ["an unknown flag", ["next", "--fast"]],
     ["a verdict that is not approve or changes", ["gate", "decide", RESEARCH, "maybe"]],
     ["a --max that is not whole seconds", ["gate", "wait", RESEARCH, "--max", "0.5"]],
