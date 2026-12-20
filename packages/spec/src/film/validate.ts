@@ -12,6 +12,7 @@ export type IssueRule =
   | "missing-beat"
   | "duplicate-id"
   | "format-root"
+  | "undeclared-format"
   | "unknown-mark"
   | "window-range"
   | "window-overlap";
@@ -121,7 +122,8 @@ export function validateFilm(input: FilmInput): Issue[] {
 
   for (const [id, beat] of beats) {
     issues.push(...missingRoots(beatFile(id), "/roots", beat.roots, declared));
-    for (const [path, time] of cueTimes(beat)) {
+    issues.push(...undeclaredFormats(beatFile(id), beat, declared));
+    for (const [path, time] of cueTimes(beat, declared)) {
       if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
         issues.push({
           rule: "unknown-mark",
@@ -151,11 +153,29 @@ function missingRoots(
     }));
 }
 
+/** A cue's time for a format the film does not declare would never be used. */
+function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId[]): Issue[] {
+  const issues: Issue[] = [];
+  for (const [name, t] of Object.entries(beat.cues)) {
+    if (Array.isArray(t)) continue;
+    for (const f of Object.keys(t.formats ?? {})) {
+      if (declared.includes(f as FormatId)) continue;
+      issues.push({
+        rule: "undeclared-format",
+        file,
+        path: pointer(["cues", name, "formats", f]),
+        message: `cue "${name}" has a time for format ${f}, which the film does not declare`,
+      });
+    }
+  }
+  return issues;
+}
+
 /**
- * Every cue time a beat references, with its JSON Pointer: triggers, cues with the times they take
- * per format, and sfx.
+ * Every cue time a beat references, with its JSON Pointer: triggers, cues with their times in the
+ * declared formats, and sfx.
  */
-function cueTimes(beat: Beat): [string, CueTime][] {
+function cueTimes(beat: Beat, declared: readonly FormatId[]): [string, CueTime][] {
   const out: [string, CueTime][] = [];
   for (const [name, t] of Object.entries(beat.triggers)) out.push([pointer(["triggers", name]), t]);
   for (const [name, t] of Object.entries(beat.cues)) {
@@ -165,7 +185,7 @@ function cueTimes(beat: Beat): [string, CueTime][] {
     }
     out.push([pointer(["cues", name]), t]);
     for (const [f, x] of Object.entries(t.formats ?? {})) {
-      out.push([pointer(["cues", name, "formats", f]), x]);
+      if (declared.includes(f as FormatId)) out.push([pointer(["cues", name, "formats", f]), x]);
     }
   }
   for (const [i, s] of beat.sfx.entries()) out.push([pointer(["sfx", i, "at"]), s.at]);

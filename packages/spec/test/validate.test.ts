@@ -47,6 +47,33 @@ describe("invalid films (AC8)", () => {
     );
   });
 
+  test("rejects a cue time for a format the film does not declare, once", () => {
+    const input = loadFixture("valid/beat-film");
+    const beats = structuredClone(input.beats) as Record<string, Beat>;
+    const b2 = Beat.parse(beats["b2-turn"]);
+    b2.cues.typeSum = {
+      t: 0.92,
+      formats: { "9x16": { t: 1.12 }, "1x1": { mark: "voice:w99.end" } },
+    };
+    const issues = validateFilm({ ...input, beats: { ...beats, "b2-turn": b2 } });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.file, i.path]),
+      [["undeclared-format", "beats/b2-turn/beat.json", "/cues/typeSum/formats/1x1"]],
+    );
+  });
+
+  test("escapes the cue name in a per-format time's pointer", () => {
+    const input = loadFixture("valid/beat-film");
+    const beats = structuredClone(input.beats) as Record<string, Beat>;
+    const b2 = Beat.parse(beats["b2-turn"]);
+    b2.cues["a/b~c"] = { t: 1, formats: { "9x16": { mark: "voice:w99.start" } } };
+    const issues = validateFilm({ ...input, beats: { ...beats, "b2-turn": b2 } });
+    assert.deepEqual(
+      issues.map((i) => [i.rule, i.path]),
+      [["unknown-mark", "/cues/a~1b~0c/formats/9x16"]],
+    );
+  });
+
   test("rejects overlapping beat windows", () => {
     const issues = validateFilm(loadFixture("invalid/overlapping-windows"));
     assert.deepEqual(
