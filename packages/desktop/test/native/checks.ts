@@ -116,15 +116,104 @@ function alive(pid: number): boolean {
   }
 }
 
+interface Proc {
+  pid: number;
+  ppid: number;
+  pgid: number;
+  /** Start time in ms, to the second: with the pid, it tells a process apart from a later one that reused it. */
+  start: number;
+}
+
 /**
- * Ends every check bundle's processes, wherever it lives (helpers go with the main process): they all share one
- * user-data folder, so a stray one would hold the single-instance lock.
+ * Every process, from one `ps` read whole. Start times print and parse in UTC: `bun test` runs in UTC while `ps`
+ * would print local time.
  */
-async function stopAll() {
-  const main = "Framevise Check.app/Contents/MacOS/";
-  spawnSync("pkill", ["-f", main]);
-  const gone = await until(() => spawnSync("pgrep", ["-f", main]).status !== 0, 5000);
-  if (gone === undefined) spawnSync("pkill", ["-9", "-f", main]);
+function processes(): Proc[] {
+  const table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,lstart="], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+  });
+  return table.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
+    if (!m) return [];
+    return [
+      {
+        pid: Number(m[1]),
+        ppid: Number(m[2]),
+        pgid: Number(m[3]),
+        start: Date.parse(`${m[4]} UTC`),
+      },
+    ];
+  });
+}
+
+/**
+ * Each pid the check app logged in `dir` (every main process stamps its pid on its events), with the time of
+ * its last event. A line that does not parse is skipped: this runs in cleanup and must not throw.
+ */
+function loggedPids(dir: string): Map<number, number> {
+  const file = join(dir, "events.jsonl");
+  const logged = new Map<number, number>();
+  if (!existsSync(file)) return logged;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    try {
+      const { pid, t } = JSON.parse(line) as Partial<Event>;
+      if (typeof pid === "number" && typeof t === "number") {
+        logged.set(pid, Math.max(t, logged.get(pid) ?? t));
+      }
+    } catch {}
+  }
+  return logged;
+}
+
+/**
+ * The processes this harness launched: each logged pid whose process started before it logged (a process that
+ * reused the pid later is left out), plus its descendants and the rest of its process group (the helpers).
+ */
+function launched(logged: Map<number, number>, table: Proc[]): Proc[] {
+  const roots = new Set(
+    table.filter((p) => p.start <= (logged.get(p.pid) ?? Number.NaN)).map((p) => p.pid),
+  );
+  const found = new Set(roots);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const p of table) {
+      if (!found.has(p.pid) && (found.has(p.ppid) || roots.has(p.pgid))) {
+        found.add(p.pid);
+        grew = true;
+      }
+    }
+  }
+  return table.filter((p) => found.has(p.pid));
+}
+
+/** The targets still running: same pid, same start time. */
+function survivors(targets: Proc[]): Proc[] {
+  const now = processes();
+  return targets.filter((t) => now.some((p) => p.pid === t.pid && p.start === t.start));
+}
+
+function signal(targets: Proc[], name: NodeJS.Signals) {
+  for (const { pid } of targets) {
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/**
+ * Stops, by pid only, the check app processes logged in `events` and their helpers: SIGTERM, then SIGKILL to
+ * whatever is left after `graceMs`. It never matches a command line: a pattern once killed another lane's
+ * render. Check bundles share one user-data folder, so a stray one would hold the single-instance lock.
+ */
+export async function stopAll(events: string, graceMs = 5000) {
+  const targets = launched(loggedPids(events), processes());
+  if (targets.length === 0) return;
+  signal(targets, "SIGTERM");
+  const gone = await until(() => survivors(targets).length === 0, graceMs);
+  if (gone === undefined) signal(survivors(targets), "SIGKILL");
 }
 
 const open = (...args: string[]) => execFileSync("open", args);
@@ -135,13 +224,13 @@ const failed = (check: string, error: unknown): Row => ({
   measured: error instanceof Error ? error.message : String(error),
 });
 
-/** Empties `<out>/<folder>`, builds a bundle that logs there and stops any check app still running. */
+/** Stops any check app a previous run logged in `<out>/<folder>`, empties it and builds a bundle that logs there. */
 async function prepare(out: string, folder: string, env: Record<string, string> = {}) {
   const events = join(out, folder);
+  await stopAll(events);
   rmSync(events, { recursive: true, force: true });
   mkdirSync(events, { recursive: true });
   const bundle = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, ...env });
-  await stopAll();
   return { events, ...bundle };
 }
 
@@ -202,7 +291,7 @@ async function auto(out: string): Promise<Row[]> {
       fail("sRGB capture", error);
     }
   } finally {
-    await stopAll();
+    await stopAll(events);
     unregister(app);
   }
   return rows;
@@ -233,7 +322,7 @@ async function focus(out: string): Promise<Row[]> {
   } catch (error) {
     rows.push(failed("Second launch focuses the first", error));
   } finally {
-    await stopAll();
+    await stopAll(events);
     unregister(app);
   }
   return rows;
@@ -280,7 +369,7 @@ async function manual(out: string) {
     // The owner may quit and reopen the app (the notification prompt needs it), so wait on Enter, not on the app.
     await ask(checklist(app));
   } finally {
-    await stopAll();
+    await stopAll(events);
     unregister(app);
   }
   for (const e of readEvents(events)) console.log(JSON.stringify(e));

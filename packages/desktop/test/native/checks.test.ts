@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { ask, waitForEvent } from "./checks.ts";
+import { ask, stopAll, waitForEvent } from "./checks.ts";
 
 describe("waitForEvent", () => {
   let root = "";
@@ -128,5 +128,111 @@ describe("ask", () => {
     const asked = ask("Press Enter", input, output);
     input.end();
     await expect(asked).resolves.toBeUndefined();
+  });
+});
+
+describe.skipIf(process.platform !== "darwin")("stopAll", () => {
+  let root = "";
+  const pids: number[] = [];
+  afterEach(() => {
+    for (const pid of pids.splice(0)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** An events folder and the check app's main path, which every process here takes as its argv[0]. */
+  function setup() {
+    root = mkdtempSync(join(tmpdir(), "framevise-stop-"));
+    const events = join(root, "events");
+    mkdirSync(events);
+    const main = join(root, "Framevise Check.app/Contents/MacOS/Electron");
+    const log = (pid: number, t = Date.now()) =>
+      appendFileSync(
+        join(events, "events.jsonl"),
+        `${JSON.stringify({ t, pid, event: "start" })}\n`,
+      );
+    return { events, main, log };
+  }
+
+  /** Starts `cmd` in its own process group, as LaunchServices starts an app, named `argv0`. */
+  function launch(cmd: string, args: string[], argv0: string) {
+    const child = spawn(cmd, args, { argv0, detached: true, stdio: "ignore" });
+    if (child.pid === undefined) throw new Error(`could not start ${cmd}`);
+    pids.push(child.pid);
+    // With two @types/node versions installed, ChildProcess loses its EventEmitter methods at type level.
+    const emitter = child as unknown as {
+      once(
+        event: "exit",
+        listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+      ): void;
+    };
+    const exited = new Promise<NodeJS.Signals | null>((resolve) =>
+      emitter.once("exit", (_code, signal) => resolve(signal)),
+    );
+    return { pid: child.pid, exited };
+  }
+
+  const running = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** The pid of `parent`'s first child, once it has one. */
+  async function childOf(parent: number): Promise<number> {
+    for (let i = 0; i < 100; i++) {
+      const table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+      for (const line of table.split("\n")) {
+        const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+        if (ppid === parent && pid !== undefined) {
+          pids.push(pid);
+          return pid;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`process ${parent} started no child`);
+  }
+
+  test("stops the logged process and its helper; an unrelated one with its command line survives", async () => {
+    const { events, main, log } = setup();
+    const check = launch("/bin/bash", ["-c", "/bin/sleep 30 & wait"], main);
+    const helper = await childOf(check.pid);
+    const unrelated = launch("/bin/sleep", ["30"], main);
+    log(check.pid);
+
+    await stopAll(events);
+
+    expect(await check.exited).toBe("SIGTERM");
+    expect(running(helper)).toBe(false);
+    expect(running(unrelated.pid)).toBe(true);
+  });
+
+  test("leaves a logged pid alone when its process started after the log (a reused pid)", async () => {
+    const { events, main, log } = setup();
+    const reused = launch("/bin/sleep", ["30"], main);
+    log(reused.pid, Date.now() - 5000);
+
+    await stopAll(events);
+
+    expect(running(reused.pid)).toBe(true);
+  });
+
+  test("escalates to SIGKILL by pid when the process and its helper ignore SIGTERM", async () => {
+    const { events, main, log } = setup();
+    const check = launch("/bin/bash", ["-c", "trap '' TERM; /bin/sleep 30 & wait"], main);
+    const helper = await childOf(check.pid);
+    log(check.pid);
+
+    await stopAll(events, 300);
+
+    expect(await check.exited).toBe("SIGKILL");
+    expect(running(helper)).toBe(false);
   });
 });
