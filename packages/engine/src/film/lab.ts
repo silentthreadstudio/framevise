@@ -138,12 +138,19 @@ export function readEditList(text: string): EditList {
   };
 }
 
-/** A beat's lab cue file: `beat.json`, else `shot.json`; undefined when it has neither. */
-function cueFile(lab: string, beat: string): Record<string, unknown> | undefined {
-  const dir = join(lab, "beats", beat);
-  const path = [join(dir, "beat.json"), join(dir, "shot.json")].find((p) => existsSync(p));
-  return path
-    ? (JSON.parse(readLab(lab, relative(lab, path))) as Record<string, unknown>)
+/**
+ * A beat's lab cue file, with its path in the lab: `beat.json`, else `shot.json`; undefined when
+ * it has neither.
+ */
+function cueFile(
+  lab: string,
+  beat: string,
+): { file: string; json: Record<string, unknown> } | undefined {
+  const file = ["beat.json", "shot.json"]
+    .map((name) => `beats/${beat}/${name}`)
+    .find((rel) => existsSync(join(lab, rel)));
+  return file
+    ? { file, json: JSON.parse(readLab(lab, file)) as Record<string, unknown> }
     : undefined;
 }
 
@@ -164,15 +171,20 @@ const NOT_A_CUE = /^_|^triggers$|^end$|Frames|Step|Seed|^__proto__$/;
  * per guest (`<guest> <cue>`, from the guest's own start) and a time per format (b6's `typeSum`),
  * whose single time is 16:9's. The composition keeps reading its own files; these are the times
  * the spec and the checks see. A format time outside the beat, or a format value that is not a
- * time, is dropped, and `warn` hears of it.
+ * time, is dropped, and `warn` hears of it with the lab file the cues came from. So does a cue
+ * timed per format in `shot.json`: the approved mix (`film/build.py`, `events`) reads per-format
+ * cues from `beat.json` only, so an effect on such a cue moves with it here but did not there.
  */
 export function beatCues(
   lab: string,
   beat: string,
   dur: number,
-  warn: (message: string) => void = () => {},
+  warn: (message: string, file: string) => void = () => {},
 ): Record<string, FormatCueTime | CueTime[]> {
-  const cues = (cueFile(lab, beat)?.cues ?? {}) as Record<string, unknown>;
+  const source = cueFile(lab, beat);
+  const cues = (source?.json.cues ?? {}) as Record<string, unknown>;
+  const file = source?.file ?? `beats/${beat}/beat.json`;
+  const say = (message: string) => warn(message, file);
   const out: Record<string, FormatCueTime | CueTime[]> = {};
   const add = (name: string, value: unknown, base = 0) => {
     if (NOT_A_CUE.test(name)) return;
@@ -185,7 +197,7 @@ export function beatCues(
       const notTime = (f: FormatId) => `${beat} cue "${name}": its ${f} value is not a time`;
       const single = own["16x9"];
       if (!inBeat(single)) {
-        warn(
+        say(
           single === undefined || typeof single === "number"
             ? `${beat} cue "${name}" has no 16x9 time inside the beat, so it was not imported`
             : `${notTime("16x9")}, so it was not imported`,
@@ -196,10 +208,16 @@ export function beatCues(
       for (const f of named) {
         const t = own[f];
         if (inBeat(t)) formats[f] = { t: round(base + t) };
-        else if (typeof t !== "number") warn(`${notTime(f)}; ${f} keeps 16x9's`);
-        else warn(`${beat} cue "${name}": its ${f} time is outside the beat; ${f} keeps 16x9's`);
+        else if (typeof t !== "number") say(`${notTime(f)}; ${f} keeps 16x9's`);
+        else say(`${beat} cue "${name}": its ${f} time is outside the beat; ${f} keeps 16x9's`);
       }
       out[name] = { t: round(base + single), formats };
+      if (file.endsWith("/shot.json")) {
+        say(
+          `${beat} cue "${name}" is timed per format in shot.json; the approved mix moved effects ` +
+            "only on beat.json's cues, so an effect on this one moves here but did not there",
+        );
+      }
       return;
     }
     const times: number[] = [];

@@ -157,6 +157,28 @@ describe("importHashmap", () => {
     assert.equal(cues.noWide, undefined);
   });
 
+  test("names shot.json in the warnings for cues it times per format", async () => {
+    const file = join(mini.lab, "beats", "b2-turn", "shot.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues.slide = { "16x9": 0.55, "9x16": 5 };
+    writeFileSync(file, JSON.stringify(lab));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => [w.message, w.file]),
+      [
+        [
+          'b2-turn cue "slide": its 9x16 time is outside the beat; 9x16 keeps 16x9\'s',
+          "beats/b2-turn/shot.json",
+        ],
+        [
+          'b2-turn cue "slide" is timed per format in shot.json; the approved mix moved effects ' +
+            "only on beat.json's cues, so an effect on this one moves here but did not there",
+          "beats/b2-turn/shot.json",
+        ],
+      ],
+    );
+  });
+
   test("warns that a format value which is not a number is not a time, and drops it", async () => {
     const file = join(mini.lab, "beats", "b1-open", "beat.json");
     const lab = JSON.parse(readFileSync(file, "utf8"));
