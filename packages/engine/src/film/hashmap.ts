@@ -464,9 +464,11 @@ class Importer {
         this.warn("symlink-skipped", `${rel} is a symlink; it was not copied`);
       } else if (stat.isDirectory()) {
         if (keep(name, true, depth)) await this.copyTree(abs, path, keep, depth + 1);
-      } else if (keep(name, false, depth) && stat.nlink > 1) {
-        this.warn("hardlink-skipped", `${rel} has other hard links; it was not copied`);
       } else if (keep(name, false, depth)) {
+        if (stat.nlink > 1) {
+          this.warn("hardlink-skipped", `${rel} has other hard links; it was not copied`);
+          continue;
+        }
         await this.copy(abs, path);
         if (/\.(?:m?js|html)$/.test(name)) {
           this.warnings.push(...textSelectors(path, readFileSync(join(this.dir, path), "utf8")));
