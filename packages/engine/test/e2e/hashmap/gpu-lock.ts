@@ -1,9 +1,8 @@
 /**
  * The owner's lab GPU lock, as `projects/overnight/gpu-lock.sh` takes it: slot `i` is the folder
  * `<base>.<i>` holding a `pid` file, made with an exclusive mkdir; a slot whose pid is dead is
- * stale and removed. A lab job takes any one slot; a proof 3 render takes every slot, so it never
- * runs beside a lab GPU job. Slots are kept as they come until all are held, so a busy lab cannot
- * starve the render, and a live holder is never touched.
+ * stale and removed. A proof 3 render takes one slot, like any lab job, so at most as many GPU
+ * jobs run machine-wide as there are slots. A live holder is never touched.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +14,7 @@ export interface GpuLockOptions {
   base?: string;
   /** How many slots the machine has (the lab's GPU_SLOTS, 2 by default). */
   slots?: number;
-  /** How long to wait for every slot before giving up and letting go of those held. */
+  /** How long to wait for a free slot before giving up. */
   waitMs: number;
   pollMs?: number;
 }
@@ -55,26 +54,22 @@ function take(slot: string): boolean {
   return true;
 }
 
-/** Removes the slots this process holds; a slot another process holds is left alone. */
-function letGo(slots: readonly string[]): void {
-  for (const slot of slots) {
-    if (holder(slot) === process.pid) rmSync(slot, { recursive: true, force: true });
-  }
+/** Removes the slot when this process holds it; a slot another process holds is left alone. */
+function letGo(slot: string): void {
+  if (holder(slot) === process.pid) rmSync(slot, { recursive: true, force: true });
 }
 
-/** Holds every GPU slot; resolves with the release. Throws, holding none, when `waitMs` runs out. */
+/** Holds one GPU slot; resolves with its release. Throws, holding none, when `waitMs` runs out. */
 export async function holdGpu(options: GpuLockOptions): Promise<() => void> {
   const base = options.base ?? LAB_LOCK;
   const count = options.slots ?? Number(process.env.GPU_SLOTS ?? 2);
   const all = Array.from({ length: count }, (_, i) => `${base}.${i + 1}`);
-  const held = new Set<string>();
   const deadline = Date.now() + options.waitMs;
   for (;;) {
-    for (const slot of all) if (!held.has(slot) && take(slot)) held.add(slot);
-    if (held.size === all.length) return () => letGo(all);
+    const slot = all.find(take);
+    if (slot) return () => letGo(slot);
     if (Date.now() >= deadline) {
-      letGo([...held]);
-      const busy = all.filter((s) => !held.has(s)).map((s) => `${s} (pid ${holder(s) ?? "?"})`);
+      const busy = all.map((s) => `${s} (pid ${holder(s) ?? "?"})`);
       throw new Error(`the GPU lock stayed busy for ${options.waitMs} ms: ${busy.join(", ")}`);
     }
     await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 1000));

@@ -14,7 +14,7 @@
  * `render masters` re-renders the approved masters in software raster from copies of the lab's
  * beats, at the lab's pinned HyperFrames version (decision 44); `render film` renders the imported
  * film at its own pin, `readFilm(...).film.runners`. Each job is one chunk of one beat in one
- * format, run alone through the scheduler while the harness holds every slot of the lab's GPU lock.
+ * format, run one at a time through the scheduler, each holding one slot of the lab's GPU lock.
  * Renders resume: a chunk already on disk is not rendered again. A render stops starting jobs when
  * its budget is spent and exits 3, so each call stays short; run it again until it exits 0.
  * `assemble masters` joins the software masters' picture; `assemble film` mixes each format through
@@ -192,7 +192,7 @@ async function render(target: Target, budgetS: number): Promise<number> {
         release();
       }
       console.log(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
-      // The lab's lock polls once a second: give a waiting lab job the slots before taking them back.
+      // The lab's lock polls once a second: give a waiting lab job the slot before taking it back.
       await new Promise((resolve) => setTimeout(resolve, LAB_TURN_MS));
     }
     return 0;
