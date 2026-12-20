@@ -164,7 +164,12 @@ const reachable = await new Promise<boolean>((resolve) =>
   ),
 );
 
-/** A HyperFrames project whose background is set once at load from the page's wall clock. */
+/**
+ * A HyperFrames project drawn once at load from the page's wall clock: 32 cells, one per bit of
+ * the millisecond the page loaded. Two loads a millisecond or more apart differ in at least one
+ * whole cell by 180 levels, so two renders always differ beyond the tolerance. A single colour
+ * cannot promise that: 255 values collide within 8 levels about 17 times in 255.
+ */
 function wallClock(project: string) {
   mkdirSync(project, { recursive: true });
   writeFileSync(
@@ -173,11 +178,17 @@ function wallClock(project: string) {
 <html lang="en">
   <body style="margin: 0">
     <div id="root" data-composition-id="main" data-start="0" data-duration="0.2" data-width="64"
-      data-height="36" style="position: absolute; inset: 0; background: #123456"></div>
+      data-height="36" style="position: absolute; inset: 0; display: grid;
+      grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(4, 1fr)"></div>
     <script>
       // HyperFrames seeds Math.random and crypto.getRandomValues; the page's clock origin is not.
-      const v = Math.floor(performance.timeOrigin) % 255;
-      document.getElementById("root").style.background = "rgb(" + v + "," + (255 - v) + ",40)";
+      const ms = Math.floor(performance.timeOrigin);
+      const root = document.getElementById("root");
+      for (let bit = 0; bit < 32; bit++) {
+        const cell = document.createElement("div");
+        cell.style.background = (ms >>> bit) & 1 ? "rgb(220,60,40)" : "rgb(40,60,220)";
+        root.append(cell);
+      }
     </script>
   </body>
 </html>
@@ -234,6 +245,6 @@ describe("through the scheduler with the real HyperFrames CLI", {
     wallClock(project);
     const r = await check("clock", project);
     assert.equal(r.ok, false, r.findings[0]?.message);
-    assert.match(r.findings[0]?.message ?? "", /beyond the tolerance/);
+    assert.match(r.findings[0]?.message ?? "", /max delta 180\/255.*beyond the tolerance/);
   });
 });
