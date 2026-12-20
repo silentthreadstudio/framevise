@@ -5,19 +5,23 @@
  */
 import type { Canon } from "../../canon/parse.ts";
 import type { FileWrite } from "../../files.ts";
+import { splitMarkdown } from "../../frontmatter.ts";
 import type { Profile } from "../../profile.ts";
 
 const SETTINGS = ".claude/settings.json";
 
 /**
- * Puts a line telling the agent to load `skills` first at the top of its body. Claude preloads an
- * agent's `skills:` only when it runs as a subagent, not as the main session (fv-director).
+ * Puts a line telling the agent to load `skills` first at the top of its body, as its own paragraph.
+ * Claude preloads an agent's `skills:` only when it runs as a subagent, not as the main session
+ * (fv-director). The frontmatter keeps its bytes; the body may be empty or start on the fence line.
  */
-function withPreload(text: string, skills: string[]): string {
+function withPreload(id: string, text: string, skills: string[]): string {
   if (skills.length === 0) return text;
-  const body = text.indexOf("\n---\n", 4) + "\n---\n".length;
+  const { yaml, body } = splitMarkdown(text, `agents/${id}.md`);
   const names = skills.map((s) => `\`${s}\``).join(", ");
-  return `${text.slice(0, body)}\nBefore you start, load ${names} with the Skill tool.\n${text.slice(body)}`;
+  const rest = body.trimStart();
+  const line = `Before you start, load ${names} with the Skill tool.\n`;
+  return `---\n${yaml}\n---\n\n${line}${rest === "" ? "" : `\n${rest}`}`;
 }
 
 /** The loop rule only Claude Code needs: its allow rules wait on the folder being trusted. */
@@ -37,7 +41,7 @@ function withModel(text: string, model: string): string {
 export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   const out: FileWrite[] = [];
   for (const agent of canon.agents) {
-    const text = withPreload(agent.text, agent.skills);
+    const text = withPreload(agent.id, agent.text, agent.skills);
     out.push({
       kind: "file",
       path: `.claude/agents/${agent.id}.md`,

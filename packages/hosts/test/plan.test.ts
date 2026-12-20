@@ -142,6 +142,34 @@ describe("the Claude agents", () => {
     assert.equal(frontOf(text).skills?.[0], "fv-directing", "the frontmatter is unchanged");
   });
 
+  describe("the load line lands below the fence, as its own paragraph", () => {
+    const FRONT = "---\nname: fv-a\ndescription: A test agent.\nskills: [fv-test]\n---";
+    const LINE = "Before you start, load `fv-test` with the Skill tool.\n";
+    const claudeAgent = (text: string, model?: string) => {
+      const files = { "agents/fv-a.md": text, "agents/fv-a.fv.yaml": "version: 1.0.0\n" };
+      const profile = model ? { ...profiles.plain, model } : profiles.plain;
+      return fileAt(plan("claude", profile, source(files)), ".claude/agents/fv-a.md").content;
+    };
+
+    test("an agent with no body and no newline after its closing fence", () => {
+      assert.equal(claudeAgent(FRONT), `${FRONT}\n\n${LINE}`);
+    });
+
+    test("an agent with no body after a closing fence and its newline", () => {
+      assert.equal(claudeAgent(`${FRONT}\n`), `${FRONT}\n\n${LINE}`);
+    });
+
+    test("a body that starts on the line after the fence gets a blank line before it", () => {
+      assert.equal(claudeAgent(`${FRONT}\nBody.\n`), `${FRONT}\n\n${LINE}\nBody.\n`);
+    });
+
+    test("a model still lands in the frontmatter of a body-less agent", () => {
+      const text = claudeAgent(FRONT, "sonnet");
+      assert.equal(frontOf(text).model, "sonnet");
+      assert.ok(text.endsWith(`---\n\n${LINE}`), text);
+    });
+  });
+
   test("an agent with no skills gets no load line, and a model still lands in the frontmatter", () => {
     const out = plan("claude", { ...profiles.plain, model: "sonnet" }, agentSource([]));
     const text = fileAt(out, ".claude/agents/fv-a.md").content;
