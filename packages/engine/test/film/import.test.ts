@@ -348,7 +348,9 @@ describe("importHashmap", () => {
       ["tick", "hook retracts", "the sum types", "coat handed over"],
     );
     for (const e of sfx) assert.ok(ids.has(e.asset), `${e.asset} has a manifest row`);
-    const synth = readManifest(out).find((a) => a.provider === "framevise");
+    const synth = readManifest(out).find(
+      (a) => a.provider === "framevise" && a.capability === "sfx",
+    );
     assert.deepEqual(synth?.params, { recipe: "knock", f0: 330 });
     assert.ok(existsSync(join(out, synth?.files[0]?.path ?? "missing")));
   });
@@ -366,6 +368,28 @@ describe("importHashmap", () => {
     const { film } = readFilm(out);
     assert.equal(film.sound.music?.asset, "sound-music-track");
     assert.ok(rows.some((a) => a.id === "sound-music-track"));
+  });
+
+  test("writes every row with what it is and who made it, and no backend", async () => {
+    await run();
+    // The file as written, not read back: reading maps an old backend and would hide one.
+    const rows = readFileSync(join(out, "manifest.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      rows
+        .map((r) => [r.id, r.capability, r.provider, r.cost.provider ?? null, "backend" in r])
+        .sort(),
+      [
+        ["art-queue", "image", "comfy-cloud", "comfy-cloud", false],
+        ["beats-b1-open-audio-tick", "sfx", "user", null, false],
+        ["sound-music-track", "music", "local-edit", null, false],
+        ["sound-sfx-slide", "sfx", "user", null, false],
+        ["sound-sfx-synth-knock-330", "sfx", "framevise", null, false],
+        ["timeline-take", "voice", "tts", null, false],
+      ],
+    );
   });
 
   test("warns on the line that selects by visible text, naming the file and line", async () => {
