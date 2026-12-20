@@ -179,6 +179,40 @@ describe("importHashmap", () => {
     );
   });
 
+  test("warns once of an effect on a spaced per-format cue in shot.json", async () => {
+    const file = join(mini.lab, "beats", "b2-turn", "shot.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues["coat gap"] = { "16x9": 0.55, "9x16": 0.7 };
+    writeFileSync(file, JSON.stringify(lab));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => [w.message, w.file]),
+      [
+        [
+          'b2-turn effect s0 is at cue "coat gap"\'s 16x9 time, but a mark cannot name a cue ' +
+            "with a space, so the effect keeps 16x9's time in every format",
+          "beats/b2-turn/beat.json",
+        ],
+      ],
+    );
+    const slide = readFilm(out).beats["b2-turn"]?.sfx.find((e) => e.id === "s0");
+    assert.deepEqual(slide?.at, { t: 0.55 });
+  });
+
+  test("marks an effect on a markable per-format cue in shot.json, with one warning", async () => {
+    const file = join(mini.lab, "beats", "b2-turn", "shot.json");
+    const lab = JSON.parse(readFileSync(file, "utf8"));
+    lab.cues.coatSlide = { "16x9": 0.55, "9x16": 0.7 };
+    writeFileSync(file, JSON.stringify(lab));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => w.file),
+      ["beats/b2-turn/shot.json"],
+    );
+    const slide = readFilm(out).beats["b2-turn"]?.sfx.find((e) => e.id === "s0");
+    assert.deepEqual(slide?.at, { mark: "beat:b2-turn.cue:coatSlide" });
+  });
+
   test("warns that a format value which is not a number is not a time, and drops it", async () => {
     const file = join(mini.lab, "beats", "b1-open", "beat.json");
     const lab = JSON.parse(readFileSync(file, "utf8"));

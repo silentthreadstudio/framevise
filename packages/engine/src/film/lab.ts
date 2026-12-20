@@ -172,8 +172,9 @@ const NOT_A_CUE = /^_|^triggers$|^end$|Frames|Step|Seed|^__proto__$/;
  * whose single time is 16:9's. The composition keeps reading its own files; these are the times
  * the spec and the checks see. A format time outside the beat, or a format value that is not a
  * time, is dropped, and `warn` hears of it with the lab file the cues came from. So does a cue
- * timed per format in `shot.json`: the approved mix (`film/build.py`, `events`) reads per-format
- * cues from `beat.json` only, so an effect on such a cue moves with it here but did not there.
+ * timed per format in `shot.json` whose name a mark can hold: the approved mix (`film/build.py`,
+ * `events`) reads per-format cues from `beat.json` only, so an effect on such a cue moves with it
+ * here but did not there.
  */
 export function beatCues(
   lab: string,
@@ -212,7 +213,8 @@ export function beatCues(
         else say(`${beat} cue "${name}": its ${f} time is outside the beat; ${f} keeps 16x9's`);
       }
       out[name] = { t: round(base + single), formats };
-      if (file.endsWith("/shot.json")) {
+      // A name a mark cannot hold carries no effect here either; beatEffects warns of that.
+      if (file.endsWith("/shot.json") && !/\s/.test(name)) {
         say(
           `${beat} cue "${name}" is timed per format in shot.json; the approved mix moved effects ` +
             "only on beat.json's cues, so an effect on this one moves here but did not there",
