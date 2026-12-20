@@ -40,8 +40,9 @@ export function createPage({ journal, films, token, port }: PageOptions): Handle
   const hosts = () => [`127.0.0.1:${port()}`, `localhost:${port()}`];
   /**
    * A decision posted from a page of another origin; absent headers (curl, old browsers) pass.
-   * The page's no-referrer policy makes a browser send `Origin: null` on the page's own form, so
-   * null passes only when the browser's Sec-Fetch-Site vouches for the same origin.
+   * The page's same-origin referrer policy lets a browser send the page's real Origin on its own
+   * form. A browser that still sends `Origin: null` (one that strips referrers) passes only when
+   * its Sec-Fetch-Site vouches for the same origin.
    */
   const crossOrigin = (request: Request) => {
     const origin = request.headers.get("origin");
@@ -129,7 +130,8 @@ ${body}
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
+      // The token rides in the URL: a Referer may carry it to this origin only, never another.
+      "referrer-policy": "same-origin",
       "content-security-policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
     },

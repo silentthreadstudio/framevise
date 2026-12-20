@@ -90,6 +90,20 @@ async function gateStatus(client: EngineClient, film: string) {
   return (await client.status({ film })).gates[0]?.status;
 }
 
+/** The Fetch Metadata a browser adds to a form POST that navigates the page. */
+const NAVIGATE = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+
+/** Posts the page's Approve with exactly these headers on top of the form's. */
+function approve(url: URL, port: number, headers: Record<string, string>) {
+  return raw({
+    port,
+    method: "POST",
+    path: `${url.pathname}/decide${url.search}`,
+    headers: { ...FORM, ...headers },
+    body: "verdict=approve",
+  });
+}
+
 describe("engine security", () => {
   test("keeps its files private, the token out of the lock and the log, and removes them on stop", () =>
     withOpenGate(async ({ home, client, url }) => {
@@ -202,25 +216,25 @@ describe("engine security", () => {
       assert.equal(await gateStatus(client, film), "decided");
     }));
 
-  test("a decision posted from the page in a browser is accepted, not from another site", () =>
+  test("the page's own decision, sent with its real origin, is accepted", () =>
     withOpenGate(async ({ client, film, url, port }) => {
       const page = await fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`);
-      assert.equal(page.headers.get("referrer-policy"), "no-referrer");
-      // The headers headless Chromium sends on a form POST from a no-referrer page.
+      assert.equal(page.headers.get("referrer-policy"), "same-origin");
+      const own = `http://127.0.0.1:${port}`;
+      const r = await approve(url, port, {
+        origin: own,
+        referer: `${own}${url.pathname}${url.search}`,
+        "sec-fetch-site": "same-origin",
+        ...NAVIGATE,
+      });
+      assert.equal(r.status, 200);
+      assert.equal(await gateStatus(client, film), "decided");
+    }));
+
+  test("a null origin is accepted only when Sec-Fetch-Site says same-origin", () =>
+    withOpenGate(async ({ client, film, url, port }) => {
       const post = (site: string) =>
-        raw({
-          port,
-          method: "POST",
-          path: `${url.pathname}/decide${url.search}`,
-          headers: {
-            ...FORM,
-            origin: "null",
-            "sec-fetch-site": site,
-            "sec-fetch-mode": "navigate",
-            "sec-fetch-dest": "document",
-          },
-          body: "verdict=approve",
-        });
+        approve(url, port, { origin: "null", "sec-fetch-site": site, ...NAVIGATE });
 
       for (const site of ["cross-site", "same-site", "none"]) {
         assert.equal((await post(site)).status, 403, site);
@@ -228,6 +242,13 @@ describe("engine security", () => {
       assert.equal(await gateStatus(client, film), "pending");
 
       assert.equal((await post("same-origin")).status, 200);
+      assert.equal(await gateStatus(client, film), "decided");
+    }));
+
+  test("a real loopback origin without Sec-Fetch-Site is accepted", () =>
+    withOpenGate(async ({ client, film, url, port }) => {
+      const r = await approve(url, port, { origin: `http://127.0.0.1:${port}` });
+      assert.equal(r.status, 200);
       assert.equal(await gateStatus(client, film), "decided");
     }));
 
