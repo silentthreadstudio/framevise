@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { checkSync } from "../../src/checks/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
-import { unlistable } from "../../src/film/hashmap.ts";
+import { leftBehind, unlistable } from "../../src/film/hashmap.ts";
 import { importHashmap, readFilm } from "../../src/film/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -471,5 +471,17 @@ describe("importHashmap", () => {
     } finally {
       if (existsSync(research)) chmodSync(research, 0o700);
     }
+  });
+
+  test("names what a failed undo left behind when the import's error has a cause already", () => {
+    // Nothing the import throws carries a cause today, so the rule is checked on its own.
+    const e = new Error("refused", { cause: new Error("the disk is full") });
+    leftBehind(e, "/films/hashmap", new Error("EACCES: permission denied"));
+    assert.ok(e.cause instanceof Error);
+    assert.equal(
+      e.cause.message,
+      "the failed import left /films/hashmap behind: Error: EACCES: permission denied; " +
+        "the import's error was caused by: the disk is full",
+    );
   });
 });

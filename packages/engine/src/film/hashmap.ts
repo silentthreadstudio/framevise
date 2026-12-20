@@ -298,14 +298,25 @@ export async function importHashmap({
       discardImport({ dir: target, made });
     } catch (cleanup) {
       // The import's own error stays the answer; what it left behind becomes its cause.
-      if (e instanceof Error && e.cause === undefined) {
-        e.cause = new Error(`the failed import left ${target} behind: ${String(cleanup)}`, {
-          cause: cleanup,
-        });
-      }
+      leftBehind(e, target, cleanup);
     }
     throw e;
   }
+}
+
+/**
+ * Makes what a failed undo left behind the cause of the import's error `e`, the cause the engine
+ * logs (api/import.ts). A cause `e` had already is named in it, so neither goes unlogged.
+ */
+export function leftBehind(e: unknown, target: string, cleanup: unknown): void {
+  if (!(e instanceof Error)) return;
+  const had =
+    e.cause === undefined
+      ? ""
+      : `; the import's error was caused by: ${e.cause instanceof Error ? e.cause.message : String(e.cause)}`;
+  e.cause = new Error(`the failed import left ${target} behind: ${String(cleanup)}${had}`, {
+    cause: cleanup,
+  });
 }
 
 /** The names in the target folder; a folder the engine cannot list is refused by name. */
