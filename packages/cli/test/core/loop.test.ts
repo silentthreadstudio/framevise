@@ -282,6 +282,14 @@ describe("framevise usage", () => {
       assert.equal((run.json as { step: string }).step, "research");
     }));
 
+  test("a --film folder with no film.json exits 2 and starts no engine", () =>
+    withRig(async ({ root, home }) => {
+      const run = await framevise(["status", "--film", root, "--json"], root, home);
+      assert.equal(run.code, 2, run.stdout);
+      assert.match((run.json as { message: string }).message, /no film\.json/);
+      assert.equal(existsSync(enginePaths(home).lock), false);
+    }));
+
   test("a folder with no film.json above it exits 2", () =>
     withRig(async ({ root, home }) => {
       const run = await framevise(["next", "--json"], root, home);

@@ -68,6 +68,14 @@ describe("framevise hook stop", () => {
       assert.equal(existsSync(enginePaths(home).lock), false);
     }));
 
+  test("lets the stop through for a --film folder with no film.json, starting no engine", () =>
+    withRig(async ({ root, home }) => {
+      const nope = join(root, "nope");
+      const run = await framevise(["hook", "stop", "--film", nope], root, home, stopInput(false));
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(existsSync(enginePaths(home).lock), false);
+    }));
+
   test("lets the stop through when the engine cannot be reached", () =>
     withRig(async ({ root, film }) => {
       const tooLong = join(root, "h".repeat(120));
