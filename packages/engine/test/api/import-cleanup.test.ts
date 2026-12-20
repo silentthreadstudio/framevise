@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -136,6 +137,40 @@ describe("POST /v0/import cleans up after a failure once the folder is written",
     await assert.rejects(() => importWith(failing("appendStage")));
     const r = await h.engine()("import", { from: h.lab, to: h.target });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+});
+
+describe("POST /v0/import logs what a failed import could not remove", () => {
+  test("names the folder a failed undo left behind in the engine log", async () => {
+    rmSync(join(h.lab, "beats", "b2-turn"), { recursive: true });
+    // A large beat file keeps the copy busy while research/ is made read-only, so the import goes
+    // on to refuse beat b2-turn and then cannot remove research/'s folders.
+    writeFileSync(join(h.lab, "beats", "b1-open", "assets", "zz-big.bin"), Buffer.alloc(32 << 20));
+    const logged: string[] = [];
+    const research = join(h.target, "research");
+    let settled = false;
+    const importing = importFilm(
+      { from: h.lab, to: h.target },
+      { journal: h.journal, home: h.home, log: (m) => logged.push(m) },
+    ).finally(() => {
+      settled = true;
+    });
+    try {
+      while (!settled && !existsSync(join(h.target, "beats", "b1-open", "assets"))) {
+        await new Promise((tick) => setTimeout(tick, 1));
+      }
+      assert.equal(settled, false, "the import ended before research/ could be made read-only");
+      chmodSync(research, 0o500);
+      await assert.rejects(importing, /no beats\/b2-turn/);
+      assert.equal(existsSync(research), true, "the removal did not fail");
+      assert.equal(logged.length, 1, JSON.stringify(logged));
+      assert.match(
+        logged[0] ?? "",
+        /^the import of hashmap failed: the failed import left \S+\/films\/hashmap behind: /,
+      );
+    } finally {
+      if (existsSync(research)) chmodSync(research, 0o700);
+    }
   });
 });
 

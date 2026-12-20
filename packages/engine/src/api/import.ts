@@ -117,7 +117,16 @@ async function writeImport(
   slug: string,
   { journal, home, log }: ImportOptions,
 ): Promise<ImportResponse> {
-  const imported = await importHashmap({ from, to });
+  let imported: HashmapImport;
+  try {
+    imported = await importHashmap({ from, to });
+  } catch (e) {
+    // The refusal answers the request; its cause (what a failed undo left behind) goes to the log.
+    if (e instanceof Error && e.cause !== undefined) {
+      log(`the import of ${slug} failed: ${e.cause instanceof Error ? e.cause.message : e.cause}`);
+    }
+    throw e;
+  }
   let registered = false;
   try {
     try {
