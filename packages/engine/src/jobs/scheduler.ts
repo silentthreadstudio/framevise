@@ -4,8 +4,8 @@
  * provider; opening a budget gate instead comes with the process engine. A ticket
  * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
- * A job takes its ticket with its first process and keeps it until it ends: every later process
- * waits under that ticket, so a job keeps its place between processes and the jobs behind it wait.
+ * A job takes its ticket at submit and keeps it until it ends: every process it starts waits under
+ * that ticket, so a job keeps its place before and between processes and the jobs behind it wait.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -79,12 +79,12 @@ interface LiveJob {
   record: Job;
 }
 
-/** A job's place in the queue, taken by its first process and given back when the job ends. */
+/** A job's place in the queue, taken at submit and given back when the job ends. */
 interface Ticket {
   readonly job: LiveJob;
   /**
    * Set while the job waits to start a process: resolves `true` when admitted, `false` when the
-   * job was cancelled first. Unset while a process runs or the job is between two processes.
+   * job was cancelled first. Unset while a process runs or the job is before or between processes.
    */
   admit: ((admitted: boolean) => void) | undefined;
   /** A process of the job holds the job's resources. */
@@ -111,7 +111,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const ports = portPool();
 
   const live = new Map<JobId, { job: LiveJob; done: Promise<JobResult> }>();
-  /** Every job's ticket in the order it was taken, running or not, until the job ends. */
+  /** Every job's ticket in submit order, running or not, until the job ends. */
   let queue: Ticket[] = [];
   let closed = false;
   let recheck: ReturnType<typeof setTimeout> | undefined;
@@ -192,8 +192,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const drain = async () => {
     for (;;) {
       const head = front();
-      // A job between two processes keeps its place: nothing behind it starts until it asks again.
-      if (!head?.admit) return;
+      if (!head) return;
+      // A job before or between its processes keeps its place: nothing behind it starts until it
+      // asks for its next process or ends.
+      if (!head.admit) {
+        const behind = `waiting behind an earlier ${head.job.kind} job`;
+        for (const t of queue.slice(queue.indexOf(head) + 1)) note(t.job, behind);
+        return;
+      }
       let why = blockedBy(head);
       let pausedHead = false;
       if (!why && head.job.resources.gpu === "heavy") {
@@ -278,12 +284,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const exec = async (job: LiveJob, argv: readonly string[], spawnOptions = {}) => {
     if (job.abort.signal.aborted) return CANCELLED;
-    const taken = queue.find((t) => t.job === job);
-    if (taken?.running || taken?.admit) {
+    // The ticket was taken at submit and goes when the job ends, so a late process finds none.
+    const ticket = queue.find((t) => t.job === job);
+    if (!ticket || ticket.leaving) {
+      throw new Error(`${job.kind} started a process after the job ended`);
+    }
+    if (ticket.running || ticket.admit) {
       throw new Error(`${job.kind} started a process while another ran: a job runs one at a time`);
     }
-    const ticket: Ticket = taken ?? { job, admit: undefined, running: false, leaving: false };
-    if (!taken) queue.push(ticket);
     const admitted = new Promise<boolean>((resolve) => {
       ticket.admit = resolve;
     });
@@ -372,6 +380,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         return { id: job.id, done, cancel: () => {} };
       }
       write(job, { status: "queued" });
+      // The job's place is its submit order, whatever its runner awaits before its first process.
+      queue.push({ job, admit: undefined, running: false, leaving: false });
 
       const { signal } = submitOptions;
       const onAbort = () => cancel(job);

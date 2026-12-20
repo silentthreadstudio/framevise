@@ -47,6 +47,33 @@ const rawHeavy: Runner = {
 };
 const raw = (argv: string[]): JobRequest => ({ film: FILM, kind: "fake.raw", input: argv });
 
+const sleeper = (ms: number, label: string) => [process.execPath, SLEEPER, String(ms), label];
+
+/** A heavy render that takes a port, so it awaits, before its first chunk. */
+const portFirst: Runner = {
+  kind: "fake.portfirst",
+  resources: () => ({ memGb: 1, gpu: "heavy" }),
+  async run(input, ctx) {
+    const { label, ms, chunks } = input as Required<FakeInput>;
+    await ctx.port();
+    for (let i = 1; i <= chunks; i++) await ctx.exec(sleeper(ms, `${label}#${i}`));
+    return { credits: 0 };
+  },
+};
+
+/** A buggy heavy job: a timer it leaves behind starts a process after the job has ended. */
+const stray = (late: { exit?: Promise<unknown> }): Runner => ({
+  kind: "fake.stray",
+  resources: () => ({ memGb: 1, gpu: "heavy" }),
+  async run(_, ctx) {
+    await ctx.exec(sleeper(10, "stray#1"));
+    setTimeout(() => {
+      late.exit = ctx.exec(sleeper(10, "stray#late")).catch((e: Error) => e);
+    }, 0);
+    return { credits: 0 };
+  },
+});
+
 /** A scheduler over a fresh journal with 1 GPU slot and an 11 GB budget unless overridden. */
 function setup(spawn: Spawn, options: Partial<SchedulerOptions> = {}) {
   const { path, cleanup } = tempJournal();
@@ -199,7 +226,12 @@ for (const { name, spawn } of SPAWNS) {
         const p1 = await s.rec.started("p#1");
         await sleep(150);
         assert.ok(p1.exit !== undefined, "p#1 is still running");
-        assert.equal(s.latest(next.id)?.status, "queued", "next started in the gap");
+        assert.deepEqual(s.latest(next.id), {
+          id: next.id,
+          kind: "fake.heavy",
+          status: "queued",
+          reason: "waiting behind an earlier fake.pausing job",
+        });
         paused.cancel();
         resume();
         assert.equal((await paused.done).job.status, "cancelled");
@@ -229,6 +261,46 @@ for (const { name, spawn } of SPAWNS) {
         assert.deepEqual(
           s.rec.runs.map((r) => r.label),
           ["render#1", "next#1"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a render that awaits before its first chunk keeps its place ahead of a later render", async () => {
+      const s = setup(spawn, { runners: [portFirst, FAKES.heavy] });
+      try {
+        const first = s.scheduler.submit({
+          film: FILM,
+          kind: "fake.portfirst",
+          input: { label: "a", ms: 40, chunks: 2 },
+        });
+        const second = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 40, chunks: 2 }));
+        await Promise.all([first.done, second.done]);
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["a#1", "a#2", "b#1", "b#2"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a process started after its job ended is refused and the queue moves on", async () => {
+      const late: { exit?: Promise<unknown> } = {};
+      const s = setup(spawn, { runners: [stray(late), FAKES.heavy] });
+      try {
+        const job = s.scheduler.submit({ film: FILM, kind: "fake.stray", input: {} });
+        assert.equal((await job.done).job.status, "done");
+        await sleep(20);
+        const refused = await late.exit;
+        assert.ok(refused instanceof Error, "the late process was not refused");
+        assert.equal(refused.message, "fake.stray started a process after the job ended");
+        const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+        assert.notEqual(await within(next.done, 3_000), "timeout", "the queue is wedged");
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["stray#1", "next#1"],
         );
       } finally {
         await s.teardown();
@@ -578,6 +650,110 @@ describe("scheduler admission", () => {
       const result = await s.scheduler.submit({ film: FILM, kind: "fake.port", input: {} }).done;
       assert.equal(result.job.status, "done");
       assert.ok(Number.isInteger(result.output) && (result.output as number) > 0);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
+/** A heavy job that runs `body` and then, unless `body` threw or said stop, one process. */
+const before = (body: () => Promise<"stop" | undefined>): Runner => ({
+  kind: "fake.before",
+  resources: () => ({ memGb: 1, gpu: "heavy" }),
+  async run(_, ctx) {
+    if ((await body()) !== "stop") await ctx.exec(sleeper(10, "before#1"));
+    return { credits: 0 };
+  },
+});
+const BEFORE: JobRequest = { film: FILM, kind: "fake.before", input: {} };
+
+describe("scheduler places", () => {
+  const spawn = SPAWNS[0]?.spawn as Spawn;
+
+  test("a job cancelled before its first process never starts one, and gives its place back", async () => {
+    let open: () => void = () => {};
+    const gate = new Promise<undefined>((r) => {
+      open = () => r(undefined);
+    });
+    const s = setup(spawn, { runners: [before(() => gate), FAKES.heavy] });
+    try {
+      const job = s.scheduler.submit(BEFORE);
+      const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+      await sleep(50);
+      assert.deepEqual(s.latest(next.id), {
+        id: next.id,
+        kind: "fake.heavy",
+        status: "queued",
+        reason: "waiting behind an earlier fake.before job",
+      });
+      job.cancel();
+      open();
+      assert.equal((await job.done).job.status, "cancelled");
+      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      assert.deepEqual(
+        s.rec.runs.map((r) => r.label),
+        ["next#1"],
+      );
+    } finally {
+      open();
+      await s.teardown();
+    }
+  });
+
+  test("a job that fails before its first process gives its place back", async () => {
+    const failing = before(async () => {
+      await sleep(5);
+      throw new Error("no input");
+    });
+    const s = setup(spawn, { runners: [failing, FAKES.heavy] });
+    try {
+      const job = s.scheduler.submit(BEFORE);
+      const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+      assert.equal((await job.done).job.status, "failed");
+      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a job that ends without starting a process gives its place back", async () => {
+    const idle = before(async () => {
+      await sleep(5);
+      return "stop";
+    });
+    const s = setup(spawn, { runners: [idle, FAKES.heavy] });
+    try {
+      const job = s.scheduler.submit(BEFORE);
+      const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+      assert.equal((await job.done).job.status, "done");
+      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a job that returns while its process still waits never starts it, and frees its place", async () => {
+    const dangling: Runner = {
+      kind: "fake.dangling",
+      resources: () => ({ memGb: 1, gpu: "heavy" }),
+      async run(_, ctx) {
+        void ctx.exec(sleeper(10, "dangling#1"));
+        return { credits: 0 };
+      },
+    };
+    const s = setup(spawn, { runners: [dangling, FAKES.heavy] });
+    try {
+      const busy = s.scheduler.submit(req("fake.heavy", { label: "busy", ms: 150 }));
+      await s.rec.started("busy#1");
+      const job = s.scheduler.submit({ film: FILM, kind: "fake.dangling", input: {} });
+      const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
+      assert.equal((await job.done).job.status, "done");
+      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      await busy.done;
+      assert.deepEqual(
+        s.rec.runs.map((r) => r.label),
+        ["busy#1", "next#1"],
+      );
     } finally {
       await s.teardown();
     }
