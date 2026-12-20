@@ -14,6 +14,7 @@ import {
 } from "../../src/checks/renders.ts";
 import {
   beatFilm,
+  captionHighlight,
   colourCuts,
   ffmpeg,
   heldStill,
@@ -286,7 +287,7 @@ describe("checkMotion", () => {
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
   const LIMITS =
-    "quiet when no area changes by 20 of 255, or under 0.3 % of the frame by over 4, per 1/30 s at a 72 px short side; at most 1 s";
+    "quiet when no area changes by 20 of 255, or under 0.3 % of the frame by over 2, per 1/30 s at a 72 px short side; at most 1 s";
   /** Each finding as `[ok, message]`. */
   const told = async (file: string, film?: Pick<Film, "intendedStill">) =>
     (await checkMotion({ files: { "16x9": file }, ...(film ? { film } : {}) })).findings.map(
@@ -347,9 +348,8 @@ describe("checkMotion", () => {
     ]);
   });
 
-  // Owner, board draft 88: a still slide where only a tiny part moves is nearly still. At the
-  // 0.3 % share set so that typing counts as motion, a blinking cursor and a small dot still fail:
-  // each changes under 0.1 % of the frame.
+  // Owner, board draft 88 (amended): a still slide where only a cursor blinks or a small dot
+  // crosses stays nearly still: each changes under 0.1 % of the frame, under the 0.3 % share.
   test("fails a still slide where only a cursor blinks or a small dot crosses", async () => {
     const SLIDE = { w: 320, h: 180, seconds: 4 };
     const blink = await heldStill(at("blink.mp4"), {
@@ -368,8 +368,8 @@ describe("checkMotion", () => {
   });
 
   // Owner, board draft 88 amended: typing counts as motion. Twenty blocks appear one every 0.2 s
-  // on a still slide: 32 px ones (96 px at 1080p) change 0.5 % of the frame and pass; 16 px ones
-  // change 0.17 %, under the 0.3 % share, and fail.
+  // on a still slide: 32 px ones (96 px at 1080p) change 0.5 % of the frame and pass; 16 px ones,
+  // hard-edged, change 0.17 % (by over 2 or over 4 alike), under the 0.3 % share, and fail.
   test("passes blocks that each change over 0.3 % of the frame, and fails smaller ones", async () => {
     const typed = (size: number) =>
       heldStill(at(`typed-${size}.mp4`), {
@@ -390,6 +390,15 @@ describe("checkMotion", () => {
         ["9x16", false],
       ],
     );
+  });
+
+  // Owner, board draft 88 amended twice: a caption's word highlight on a still frame is motion.
+  // Each highlight changes 0.37 % of the frame by over 2, and 0.26 % by over 4, which failed it.
+  test("passes a still frame where only a caption's words light up in turn", async () => {
+    const caption = await captionHighlight(at("caption.mp4"));
+    const [ok, message] = (await told(caption))[0] ?? [];
+    assert.equal(ok, true, String(message));
+    assert.match(String(message), /^no nearly still stretch over 1 s/);
   });
 
   // Verifier round 2, N4: what motion catches beyond freeze.

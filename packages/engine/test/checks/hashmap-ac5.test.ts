@@ -39,6 +39,13 @@ const omSkip =
     ? false
     : "set FV_HASHMAP_LAB, with the lab's openmontage/films beside it, to run the OpenMontage calibration";
 
+/** The lab's debounce screencast (round 3), whose opening holds on a title and the editor. */
+const DEBOUNCE = join(LAB, "..", "lab", "round3", "screencast", "film", "renders");
+const debounceSkip =
+  present && existsSync(DEBOUNCE)
+    ? false
+    : "set FV_HASHMAP_LAB, with the lab's round3/screencast beside it, to run the debounce check";
+
 /** Seconds of `a` that `b` covers. */
 function covered(a: readonly Still[], b: readonly Still[]): number {
   return a.reduce(
@@ -170,6 +177,30 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
       assert.equal(r.ok, false, name);
       assert.ok(covered(lab, found) > 0.4 * total, `${name}: ${covered(lab, found)} of ${total} s`);
     }
+  });
+
+  // Owner, board draft 88 amended twice: typing and caption highlights are motion, so only the
+  // opening hold fails, and passes once the film declares it.
+  test("motion: the debounce screencast fails only its opening hold, which passes declared", {
+    skip: debounceSkip,
+    timeout: 300_000,
+  }, async () => {
+    const files = {
+      "16x9": join(DEBOUNCE, "debounce-16x9.mp4"),
+      "9x16": join(DEBOUNCE, "debounce-9x16.mp4"),
+    };
+    const undeclared = await checkMotion({ files });
+    const failed = undeclared.findings.filter((f) => f.ok === false);
+    for (const f of failed) console.log(`[motion] debounce ${f.format}: ${f.message}`);
+    assert.deepEqual(
+      failed.map((f) => [f.format, /^nearly still from 0\.000 s to 1\.9\d\d s/.test(f.message)]),
+      [
+        ["16x9", true],
+        ["9x16", true],
+      ],
+    );
+    const film = { intendedStill: [{ from: 0, to: 2, reason: "title and editor hold" }] };
+    passes(await checkMotion({ files, film }));
   });
 
   test("picture: the engine's assembly from the beat renders matches the masters (SSIM >= 0.99)", {

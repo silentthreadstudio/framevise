@@ -178,3 +178,24 @@ export async function openingHold(
   ]);
   return path;
 }
+
+/**
+ * A caption read out word by word on a dark 640x360 still, 3 s at 30 fps: 12 words of five
+ * thin grey strokes, word k turning white at 0.25 k s and staying lit, blurred (sigma 4) as
+ * antialiased type is, so each highlight's edges change by only a few levels.
+ */
+export async function captionHighlight(path: string): Promise<string> {
+  const strokes = Array.from({ length: 12 }, (_, k) =>
+    Array.from({ length: 5 }, (_, j) => {
+      const box = `x=${42 + k * 35 + j * 5}:y=300:w=2:h=10:t=fill`;
+      return `,drawbox=${box}:color=0x606060,drawbox=${box}:color=white:enable='gte(t\\,${0.25 * k})'`;
+    }).join(""),
+  ).join("");
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", "color=c=0x1e1e1e:s=640x360:r=30:d=3"],
+    ...["-vf", `format=yuv444p${strokes},gblur=sigma=4`],
+    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+    path,
+  ]);
+  return path;
+}

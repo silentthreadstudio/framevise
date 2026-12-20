@@ -217,22 +217,22 @@ export async function checkFreeze(
  *   fractal or a frame of the hash map alike; panned 2 px a frame it changes by 31. A still under
  *   grain or heavy compression changes by 1-11;
  * - the share of the frame changing by over `MOTION_CHANGE`, under `MOTION_SHARE`: only a small
- *   part moves on a still field. The owner set 0.3 % so that typing counts as motion (board
- *   draft 88, amended); a change on over 0.3 % of the frame, such as a glyph block of 96 px at
- *   1080p appearing, is motion. A cursor blinking or a small dot crossing a slide changes under
- *   0.1 % (by 29 and 76), so a slide where only that moves still fails. The masters pass at any
- *   share up to 2 % (longest quiet stretch 0.43 s).
+ *   part moves on a still field. The owner set 0.3 % and a change of over 2 so that typing and a
+ *   caption's word highlight count as motion (board draft 88, amended twice): a highlight's soft
+ *   edges change by 3-4, which a change of over 4 left out (0.26 % of the frame; 0.37 % counted
+ *   over 2). A cursor blinking or a small dot crossing a slide changes under 0.1 % (by 29 and
+ *   76), so a slide where only that moves stays nearly still: declare it if it is meant. The
+ *   masters pass at any share up to 2 %.
  * A frame is quiet when either holds; a quiet stretch over `MAX_NEAR_STILL_SECONDS` fails, as
  * freeze does, unless the film declares it in `intendedStill`. Calibrated on the hash map's
  * approved masters: their longest quiet stretch is 0.27 s (16:9; 0.23 s in 1:1, 0.17 s in 9:16;
  * 0.17 s and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the three OpenMontage films'
- * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 11.6 of
- * 24.2 s, 30.8 of 38.8 s and 5.3 of 5.3 s. In the lab's debounce screencast it fails the 1.9 s
- * opening hold, and two stretches (1.1 and 1.6 s) where only a caption's word highlight moves on
- * a still editor, on 0.14-0.27 % of the frame: declare such holds.
+ * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 11.5 of
+ * 24.2 s, 30.6 of 38.8 s and 5.3 of 5.3 s. In the lab's debounce screencast it fails only the
+ * 1.9 s opening hold (declare such holds); its longest other quiet stretch is 0.97 s.
  */
 export const MOTION_FLOOR = 20;
-export const MOTION_CHANGE = 4;
+export const MOTION_CHANGE = 2;
 export const MOTION_SHARE = 0.003;
 export const MAX_NEAR_STILL_SECONDS = 1;
 
