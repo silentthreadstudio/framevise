@@ -4,6 +4,8 @@
  * and the round-trip film, with framevise installed into the film folder for that host. The host
  * and every `framevise` call see only this folder: never the real HOME, ~/.claude, ~/.opencode,
  * ~/.config/opencode or the real engine home.
+ * OpenCode's file tools (read, glob, grep, edit) are denied any path outside it. That is not a
+ * jail: a shell command the owner approves can still reach the whole disk.
  *
  * `session.sh` starts the host there with a clean environment (`env -i`), so nothing in the
  * owner's shell (keys, XDG paths, rc files) reaches the session, and records the host's PID for
@@ -16,6 +18,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -200,12 +203,18 @@ export function createSandbox(options: SandboxOptions): Sandbox {
     ].join("\n"),
   );
   if (host === "opencode") {
-    // A global `shell * ask`, so the session shows whether the project's `framevise *` allow
-    // holds under it (item 9).
     const config = join(home, ".config", "opencode");
     const global = {
       ...(options.model ? { model: options.model } : {}),
-      permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+      permissions: [
+        // A global `shell * ask`, so the session shows whether the project's `framevise *`
+        // allow holds under it (item 9).
+        { action: "shell", resource: "*", effect: "ask" },
+        // OpenCode lets read, glob, grep and edit reach any path by default, and a free model's
+        // provider then sees what they return: keep those tools inside the sandbox.
+        { action: "external_directory", resource: "*", effect: "deny" },
+        { action: "external_directory", resource: `${realpathSync(root)}/*`, effect: "allow" },
+      ],
     };
     mkdirSync(config, { recursive: true });
     writeFileSync(join(config, "opencode.jsonc"), `${JSON.stringify(global, null, 2)}\n`);

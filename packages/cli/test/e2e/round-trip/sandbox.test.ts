@@ -138,7 +138,7 @@ test(
 );
 
 test(
-  "an opencode sandbox starts it standalone under a global shell ask",
+  "an opencode sandbox starts it standalone under a global shell ask, its tools kept inside it",
   {
     timeout: 60_000,
   },
@@ -148,7 +148,15 @@ test(
       const global = JSON.parse(
         readFileSync(join(sandbox.home, ".config", "opencode", "opencode.jsonc"), "utf8"),
       );
-      assert.deepEqual(global.permissions, [{ action: "shell", resource: "*", effect: "ask" }]);
+      assert.deepEqual(global.permissions, [
+        { action: "shell", resource: "*", effect: "ask" },
+        { action: "external_directory", resource: "*", effect: "deny" },
+        {
+          action: "external_directory",
+          resource: `${realpathSync(sandbox.root)}/*`,
+          effect: "allow",
+        },
+      ]);
       assert.equal(global.model, "opencode/deepseek-v4.1-flash-free");
       const session = await run(sandbox.session, [], tmpdir(), process.env);
       assert.match(session.stdout, /^ARGS --standalone$/m);
