@@ -52,6 +52,21 @@ export function failure(error: unknown): Outcome {
   return { body: { error: "internal", message }, exit: EXIT.internal };
 }
 
+/**
+ * Prints `body` on stdout. A reader that closed it early (`framevise … | head -c0`) is not an error
+ * of the command: the exit code stays the outcome's. Bun throws EPIPE from the write; Node emits it.
+ */
 export function write(body: unknown, json: boolean): void {
-  process.stdout.write(`${JSON.stringify(body ?? null, null, json ? undefined : 2)}\n`);
+  if (!process.stdout.listeners("error").includes(ignoreClosedReader)) {
+    process.stdout.on("error", ignoreClosedReader);
+  }
+  try {
+    process.stdout.write(`${JSON.stringify(body ?? null, null, json ? undefined : 2)}\n`);
+  } catch (e) {
+    ignoreClosedReader(e);
+  }
+}
+
+function ignoreClosedReader(error: unknown): void {
+  if ((error as NodeJS.ErrnoException | null)?.code !== "EPIPE") throw error;
 }
