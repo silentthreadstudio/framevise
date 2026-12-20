@@ -20,13 +20,15 @@ import {
   type ApiError,
   type Gate,
   type GateDecideResponse,
+  type GateOption,
   type GateWaitResponse,
   type Note,
   ProcessDefinition,
   type ProcessMode,
   Slug,
-  Stage,
+  type Stage,
   type Step,
+  Submission,
   type SubmitResponse,
   type Verdict,
 } from "@framevise/spec";
@@ -53,15 +55,19 @@ export interface Process {
   readonly mode: ProcessMode;
   /** The step to do now, or null once every stage is done; refused while a gate holds the film. */
   next(): Step | null;
-  /** Records the step's submission; returns the gate to open next, when its stage has one. */
-  submit(step: string): SubmitResponse;
+  /**
+   * Records the step's submission, with the options it offers the owner at its gate (ids unique);
+   * returns the gate to open next, when its stage has one.
+   */
+  submit(step: string, options?: GateOption[]): SubmitResponse;
   /** Opens the gate of a stage submitted this round; opening a pending gate again returns it. */
   openGate(stage: string): { gate_id: string; status: "pending" };
   /**
    * In film mode only the current stage's gate may be decided. Approving a redone stage's gate
-   * reopens every later approved gate (D32); approving opens the next skipped one.
+   * reopens every later approved gate (D32); approving opens the next skipped one. `pick` names
+   * one of the options the stage's latest submission offered.
    */
-  decide(gateId: string, verdict: Verdict, note?: string): GateDecideResponse;
+  decide(gateId: string, verdict: Verdict, note?: string, pick?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
   putNote(note: unknown): Note;
   /** Refuses a job kind the current step does not allow, or any job once the step is submitted. */
@@ -240,14 +246,22 @@ export function openProcess({
       if (!cur) return null;
       return cur.submitted ? refuse(cur) : step(cur);
     },
-    submit: (id) => {
+    submit: (id, options) => {
       const v = find(id);
       const all = views();
       const cur = current(all);
       const state = cur?.gate?.state;
       const resubmittable = !cur?.submitted || state === "unopened" || state === "changes";
       if (v.index !== cur?.index || !resubmittable) return refuse(cur);
-      const record = parseRecord(Stage, v.stage, "stage");
+      checkUnique(
+        (options ?? []).map((o) => o.id),
+        "option id",
+      );
+      const record = parseRecord(
+        Submission,
+        { ...v.stage, ...(options === undefined ? {} : { options }) },
+        "stage",
+      );
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       journal.transaction(() => {
         journal.appendStage(film, record);
@@ -272,9 +286,10 @@ export function openProcess({
       gates.changed([v.gate.id]);
       return { gate_id: v.gate.id, status: "pending" };
     },
-    decide: (id, verdict, note) => {
+    decide: (id, verdict, note, pick) => {
       if (!lab) checkCurrentGate(id);
-      return gates.decide(id, verdict, note, verdict === "approve" ? afterApproval(id) : undefined);
+      const follow = verdict === "approve" ? afterApproval(id) : undefined;
+      return gates.decide(id, { verdict, note, pick }, follow);
     },
     wait: (id, maxMs) => gates.wait(id, maxMs),
     putNote: (note) => gates.putNote(note),

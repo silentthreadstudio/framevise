@@ -52,16 +52,25 @@ export function splitGateId(id: string): { film: string; gate: string } | undefi
   return Slug.safeParse(film).success && Slug.safeParse(gate).success ? { film, gate } : undefined;
 }
 
+/** What the owner decides on a gate: the verdict, a note, and the id of the option picked. */
+export interface Choice {
+  verdict: Verdict;
+  note?: string | undefined;
+  pick?: string | undefined;
+}
+
 export interface Gates {
   /** The gate's latest state, or undefined when it never opened. */
   get(id: string): Gate | undefined;
   /** Parses and appends a gate row; the caller holds the transaction and calls `changed` after. */
   append(gate: Gate): void;
   /**
-   * Decides a pending gate once; a gate already decided or skipped is refused. `follow` runs in the
-   * decision's transaction, after it is appended, and returns gate rows to append with it.
+   * Decides a pending gate once; a gate already decided or skipped is refused. The decision keeps
+   * the options the stage's latest submission offered, and the pick, which must be one of them.
+   * `follow` runs in the decision's transaction, after it is appended, and returns gate rows to
+   * append with it.
    */
-  decide(id: string, verdict: Verdict, note?: string, follow?: () => Gate[]): GateDecideResponse;
+  decide(id: string, choice: Choice, follow?: () => Gate[]): GateDecideResponse;
   /**
    * Answers at once when the gate is decided; otherwise holds until it is, or until `maxMs`
    * (capped at `MAX_WAIT_MS`) and answers `pending`. Asking again returns the same decision. A
@@ -98,6 +107,9 @@ export function openGates(
     return gate;
   };
   const slugOf = (id: string) => id.slice(film.length + 1);
+  /** The options the stage's latest submission offered, if it offered any. */
+  const offered = (stage: string) =>
+    journal.submissions(film).findLast((s) => s.stage.id === stage)?.stage.options;
   const answer = (id: string): GateWaitResponse | undefined => {
     const gate = found(id);
     if (gate.status === "skipped") {
@@ -131,7 +143,7 @@ export function openGates(
     append: (gate) => {
       journal.appendGate(film, parseRecord(Gate, gate, "gate"));
     },
-    decide: (id, verdict, note, follow) => {
+    decide: (id, { verdict, note, pick }, follow) => {
       const gate = found(id);
       if (gate.status !== "pending") {
         throw new RefusalError({
@@ -141,9 +153,24 @@ export function openGates(
           ...(gate.status === "skipped" ? { hint: SKIPPED_HINT } : {}),
         });
       }
+      const options = offered(gate.stage);
+      if (pick !== undefined && !options?.some((o) => o.id === pick)) {
+        throw new RefusalError({
+          error: "validation",
+          message: options
+            ? `gate ${id} offers no option ${pick}; it offers ${options.map((o) => o.id).join(", ")}`
+            : `gate ${id} offers no options to pick from`,
+        });
+      }
       const decision = parseRecord(
         Decision,
-        { verdict, ...(note === undefined ? {} : { note }), at: new Date().toISOString() },
+        {
+          verdict,
+          ...(note === undefined ? {} : { note }),
+          at: new Date().toISOString(),
+          ...(options === undefined ? {} : { options }),
+          ...(pick === undefined ? {} : { pick }),
+        },
         "decision",
       );
       const decided = parseRecord(

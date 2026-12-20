@@ -42,8 +42,8 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
       return films.byDir(film).process.next();
     },
     submit: (body) => {
-      const { film, step } = parseRecord(SubmitRequest, body, "request");
-      return films.byDir(film).process.submit(step);
+      const { film, step, options } = parseRecord(SubmitRequest, body, "request");
+      return films.byDir(film).process.submit(step, options);
     },
     "gate/open": (body): GateOpenResponse => {
       const { film, stage } = parseRecord(GateOpenRequest, body, "request");
@@ -55,8 +55,8 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
       return films.byGate(gate_id).process.wait(gate_id, maxMs);
     },
     "gate/decide": (body) => {
-      const { gate_id, verdict, note } = parseRecord(GateDecideRequest, body, "request");
-      return films.byGate(gate_id).process.decide(gate_id, verdict, note);
+      const { gate_id, verdict, note, pick } = parseRecord(GateDecideRequest, body, "request");
+      return films.byGate(gate_id).process.decide(gate_id, verdict, note, pick);
     },
     import: (body): Promise<ImportResponse> =>
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),

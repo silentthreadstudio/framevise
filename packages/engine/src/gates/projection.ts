@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Slug } from "@framevise/spec";
+import { type GateDecisions, Slug } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 
@@ -24,7 +24,7 @@ export function assertNoteId(id: string): void {
 /** Rewrites the film's `decisions/` and `notes/` folders under `dir` from the journal. */
 export function project(journal: Journal, film: string, dir: string): void {
   const history = journal.decisions(film);
-  const decisions = new Map<string, unknown>();
+  const decisions = new Map<string, GateDecisions>();
   for (const gate of journal.gates(film)) {
     decisions.set(`${gate.gate_id.slice(film.length + 1)}.json`, {
       gate_id: gate.gate_id,

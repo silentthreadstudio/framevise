@@ -6,7 +6,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Decision, Gate, GateId, Job, Note, Stage } from "@framevise/spec";
+import type { Decision, Gate, GateId, Job, Note, Submission } from "@framevise/spec";
 import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
 import { migrate } from "./migrations.ts";
@@ -21,13 +21,14 @@ export interface DecisionEntry {
 export interface Journal {
   readonly path: string;
   /** Each append returns the record's `seq` in the log, the order of every change in the journal. */
-  appendStage(film: string, stage: Stage): number;
+  /** A stage row is a submission: the stage, with the options it offered when it offered any. */
+  appendStage(film: string, stage: Submission): number;
   appendGate(film: string, gate: Gate): number;
   appendDecision(film: string, gateId: GateId, decision: Decision): number;
   appendNote(film: string, note: Note): number;
   appendJob(film: string, job: Job): number;
   /** Each record's latest state, in the order the records first appeared. */
-  stages(film: string): Stage[];
+  stages(film: string): Submission[];
   gates(film: string): Gate[];
   notes(film: string): Note[];
   jobs(film: string): Job[];
@@ -37,7 +38,7 @@ export interface Journal {
    * Every stage row, oldest first, with its `seq`: the history behind `stages()`, so a reader can
    * order a submission against the decisions around it.
    */
-  submissions(film: string): { seq: number; stage: Stage }[];
+  submissions(film: string): { seq: number; stage: Submission }[];
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
@@ -193,7 +194,7 @@ function journalOn(db: Db, path: string): Journal {
     appendDecision: (film, gateId, decision) => append(film, "decision", gateId, decision),
     appendNote: (film, note) => append(film, "note", note.id, note),
     appendJob: (film, job) => append(film, "job", job.id, job),
-    stages: (film) => current<Stage>(latest, film, "stage"),
+    stages: (film) => current<Submission>(latest, film, "stage"),
     gates: (film) => current<Gate>(latest, film, "gate"),
     notes: (film) => current<Note>(latest, film, "note"),
     jobs: (film) => current<Job>(latest, film, "job"),
@@ -209,7 +210,7 @@ function journalOn(db: Db, path: string): Journal {
       live();
       return history.all(film, "stage").map((row) => ({
         seq: Number(row.seq),
-        stage: JSON.parse(String(row.body)) as Stage,
+        stage: JSON.parse(String(row.body)) as Submission,
       }));
     },
     transaction: (fn) => {
