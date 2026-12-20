@@ -2,13 +2,25 @@
  * The checks run on rendered files: length (AC5: every format holds the film's frames at its
  * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
  * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
- * freeze (A7: no still over 1 s) and blank (no pure-white frame, and no pure-black one outside the
- * film's intended black).
+ * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels) and
+ * blank (no pure-white frame, and no pure-black one outside the film's intended black).
  */
 import type { BeatFilm, Film, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
-import { BLANK_TOLERANCE, blanks, joins, loudness, probe, ssim, stills } from "../media/measure.ts";
+import {
+  BLANK_TOLERANCE,
+  blanks,
+  joins,
+  loudness,
+  MOTION_SIDE,
+  motion,
+  nearStills,
+  probe,
+  type Still,
+  ssim,
+  stills,
+} from "../media/measure.ts";
 import { filmSeconds } from "../media/mix.ts";
 import { type CheckReport, entries, type Finding, report, span } from "./report.ts";
 
@@ -193,6 +205,60 @@ export async function checkFreeze(
     }
   }
   return report("freeze", findings);
+}
+
+/**
+ * Motion on the rendered pixels, beside freeze (board draft 74, lab round 6 § 1): a stretch is
+ * nearly still while, from each frame to the next, no area changes by `MOTION_FLOOR` or more
+ * (luma, 0-255, on frames averaged down to a `MOTION_SIDE` px short side), and fails past
+ * `MAX_NEAR_STILL_SECONDS`, as freeze does. Calibrated on the hash map's approved masters: their
+ * frames change by 22-26 at the median, and their longest stretch under the floor is 0.27 s
+ * (16:9; 0.23 s in 1:1, 0.17 s in 9:16). A still panned 1 px a frame at 1080p (1.6 % of its width
+ * a second) changes by at most 16, a test pattern, a fractal or a frame of the master alike, so
+ * it fails; panned 2 px a frame it changes by 31 and passes. A still under grain changes by 3.
+ */
+export const MOTION_FLOOR = 20;
+export const MAX_NEAR_STILL_SECONDS = 1;
+
+/**
+ * No nearly still stretch over a second in any format: each one over is a failing finding; a
+ * format with none passes, naming its longest stretch under the floor.
+ */
+export async function checkMotion(
+  input: { files: FormatFiles },
+  exec: Exec = localExec,
+): Promise<CheckReport> {
+  const limits = `every area changing under ${MOTION_FLOOR} of 255 a frame at a ${MOTION_SIDE} px short side; at most ${MAX_NEAR_STILL_SECONDS} s`;
+  const findings: Finding[] = [];
+  for (const [format, file] of entries(input.files)) {
+    const quiet = nearStills(await motion(file, exec), MOTION_FLOOR);
+    const found = quiet.filter((s) => s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3);
+    findings.push(
+      ...found.map((s) => ({
+        ok: false,
+        subject: file,
+        format,
+        message: `nearly still from ${fixed(s.start, 3)} s to ${fixed(s.end, 3)} s (${fixed(s.end - s.start)} s; ${limits})`,
+      })),
+    );
+    if (found.length === 0) {
+      const longest = quiet.reduce<Still | undefined>(
+        (a, b) => (a && a.end - a.start >= b.end - b.start ? a : b),
+        undefined,
+      );
+      findings.push({
+        ok: true,
+        subject: file,
+        format,
+        message:
+          `no nearly still stretch over ${MAX_NEAR_STILL_SECONDS} s (${limits})` +
+          (longest
+            ? `; the longest is ${fixed(longest.end - longest.start)} s from ${fixed(longest.start, 3)} s`
+            : ""),
+      });
+    }
+  }
+  return report("motion", findings);
 }
 
 /**

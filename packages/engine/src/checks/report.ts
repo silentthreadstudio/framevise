@@ -15,7 +15,9 @@ export type CheckKind =
   /** A cue that resolves before the film starts or after it ends. */
   | "cue-range"
   /** Pure-white frames, and pure-black ones outside the film's intended black (board draft 72). */
-  | "blank";
+  | "blank"
+  /** A nearly still stretch on the rendered pixels, beside freeze (board draft 74). */
+  | "motion";
 
 export interface Finding {
   /** Passed, failed, or null: not judged (nothing on file to judge it against). */

@@ -116,3 +116,27 @@ export async function colourCuts(
   ]);
   return path;
 }
+
+/**
+ * A still pattern panned slowly, `seconds` long at 30 fps and w x h: a 1920x1080 window slides
+ * 1 px a frame across a still twice its size (1.6 % of its width a second), averaged down.
+ */
+export async function slowPan(
+  path: string,
+  opts: { w: number; h: number; seconds: number },
+): Promise<string> {
+  const frames = Math.round(opts.seconds * 30);
+  await ffmpeg([
+    "-filter_complex",
+    [
+      "testsrc2=s=3840x2160:r=30,trim=end_frame=1",
+      `loop=loop=${frames - 1}:size=1`,
+      // Planar RGB, so the window moves a pixel at a time (4:2:0 would round it to two).
+      "format=gbrp,crop=1920:1080:x=n:y=540",
+      `scale=${opts.w}:${opts.h}:flags=area`,
+    ].join(","),
+    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+    path,
+  ]);
+  return path;
+}

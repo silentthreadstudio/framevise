@@ -1,10 +1,12 @@
 /**
- * Local-only: the positive control. AC5's checks, and the blank-frame check (board draft 72), must
- * pass on the hash map film's approved masters. The picture check holds the masters against the film assembled again by the engine from the
- * approved beat renders (the proof-3 fallback), so it proves assembly too. Skips unless
- * FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
+ * Local-only: the positive control. AC5's checks, the blank-frame check (board draft 72) and the
+ * motion check (board draft 74) must pass on the hash map film's approved masters; motion must
+ * still fail a slow pan over one of their frames. The picture check holds the masters against the
+ * film assembled again by the engine from the approved beat renders (the proof-3 fallback), so it
+ * proves assembly too. Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
 import {
@@ -12,12 +14,13 @@ import {
   checkJoins,
   checkLength,
   checkLoudness,
+  checkMotion,
   checkPicture,
   type FormatFiles,
 } from "../../src/checks/renders.ts";
 import type { CheckReport } from "../../src/checks/report.ts";
 import { assemble } from "../../src/media/assemble.ts";
-import { scratch } from "../media/fixtures.ts";
+import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { beatRender, FORMATS, hashmap, master, present, skip } from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-ac5-");
@@ -84,6 +87,32 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     const r = await checkBlank({ film: h.film, files: masters });
     assert.equal(r.findings.length, 3);
     passes(r);
+  });
+
+  test("motion: no nearly still stretch over 1 s in any master", {
+    skip,
+    timeout: 300_000,
+  }, async () => {
+    const r = await checkMotion({ files: masters });
+    assert.equal(r.findings.length, 3);
+    passes(r);
+  });
+
+  test("motion: fails a master frame panned 1 px a frame for 3 s", {
+    skip,
+    timeout: 120_000,
+  }, async () => {
+    // Frame 300 of the 16:9 master at twice its size, a 1920x1080 window sliding across it.
+    const pan = join(tmp.dir, "pan-16x9.mp4");
+    await ffmpeg([
+      ...["-ss", "10", "-i", master("16x9"), "-an"],
+      "-vf",
+      "trim=end_frame=1,scale=3840:2160,loop=loop=89:size=1,format=gbrp,crop=1920:1080:x=n:y=540",
+      ...["-frames:v", "90", "-c:v", "libx264", "-crf", "15", pan],
+    ]);
+    const r = await checkMotion({ files: { "16x9": pan } });
+    assert.equal(r.ok, false);
+    assert.match(r.findings[0]?.message ?? "", /^nearly still from 0\.000 s to 3\.000 s/);
   });
 
   test("picture: the engine's assembly from the beat renders matches the masters (SSIM >= 0.99)", {

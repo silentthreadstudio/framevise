@@ -8,6 +8,8 @@ import {
   frames,
   joins,
   loudness,
+  motion,
+  nearStills,
   peakOffset,
   probe,
   ShortReadError,
@@ -65,6 +67,31 @@ describe("stills", () => {
 
   test("moving picture has none", async () => {
     assert.deepEqual(await stills(await video(at("m.mp4"), { ...SMALL, frames: 90 })), []);
+  });
+});
+
+describe("motion", () => {
+  // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
+  const MOVING = { w: 160, h: 90, fps: 30 };
+
+  test("gives one change per frame after the first: none on a flat colour", async () => {
+    const m = await motion(await video(at("flat-m.mp4"), { ...MOVING, frames: 30, color: "red" }));
+    assert.equal(m.fps, 30);
+    assert.deepEqual(m.changes, Array(29).fill(0));
+  });
+
+  test("every frame of moving pattern changes by over 100 somewhere", async () => {
+    const m = await motion(await video(at("moving-m.mp4"), { ...MOVING, frames: 30 }));
+    assert.equal(m.changes.length, 29);
+    assert.ok(Math.min(...m.changes) > 100, JSON.stringify(m.changes));
+  });
+
+  test("nearStills: a run of quiet changes spans one frame more, to the last frame", () => {
+    const spans = nearStills({ fps: 10, changes: [5, 0, 0.2, 5, 5, 0] }, 0.5);
+    assert.deepEqual(spans, [
+      { start: 0.1, end: 0.4 },
+      { start: 0.5, end: 0.7 },
+    ]);
   });
 });
 

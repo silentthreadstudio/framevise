@@ -8,6 +8,7 @@ import {
   checkJoins,
   checkLength,
   checkLoudness,
+  checkMotion,
   checkPicture,
 } from "../../src/checks/renders.ts";
 import {
@@ -15,6 +16,7 @@ import {
   colourCuts,
   ffmpeg,
   scratch,
+  slowPan,
   smallFormat,
   tone,
   video,
@@ -273,6 +275,57 @@ describe("checkFreeze", () => {
   test("passes picture that never holds a second", async () => {
     const short = await withStill(at("brief.mp4"), { ...SMALL, seconds: 1, stillSeconds: 0.5 });
     const r = await checkFreeze({ files: { "16x9": short } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+});
+
+describe("checkMotion", () => {
+  // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
+  const MOVING = { w: 160, h: 90, fps: 30 };
+
+  test("fails a slow pan that freeze passes, naming the span and its limits", async () => {
+    const pan = await slowPan(at("pan.mp4"), { w: 160, h: 90, seconds: 3 });
+    assert.ok((await checkFreeze({ files: { "16x9": pan } })).ok);
+    const r = await checkMotion({ files: { "16x9": pan } });
+    assert.equal(r.ok, false);
+    assert.deepEqual(
+      r.findings.map((f) => [f.format, f.ok, f.message]),
+      [
+        [
+          "16x9",
+          false,
+          "nearly still from 0.000 s to 3.000 s (3.00 s; every area changing under 20 of 255 a frame at a 72 px short side; at most 1 s)",
+        ],
+      ],
+    );
+  });
+
+  test("passes a still of exactly a second and fails one a frame longer", async () => {
+    const fps = MOVING.fps;
+    const exact = await withStill(at("m-one.mp4"), { ...MOVING, seconds: 1, stillSeconds: 1 });
+    const longer = await withStill(at("m-one-more.mp4"), {
+      ...MOVING,
+      seconds: 1,
+      stillSeconds: (fps + 1) / fps,
+    });
+    const r = await checkMotion({ files: { "16x9": exact, "9x16": longer } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.format, f.ok]),
+      [
+        ["16x9", true],
+        ["9x16", false],
+      ],
+    );
+    assert.match(r.findings[0]?.message ?? "", /the longest is 1\.00 s from 1\.000 s$/);
+    assert.match(
+      r.findings[1]?.message ?? "",
+      /^nearly still from 1\.000 s to 2\.033 s \(1\.03 s;/,
+    );
+  });
+
+  test("passes moving picture", async () => {
+    const moving = await video(at("m-moving.mp4"), { ...MOVING, frames: 90 });
+    const r = await checkMotion({ files: { "16x9": moving } });
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
 });

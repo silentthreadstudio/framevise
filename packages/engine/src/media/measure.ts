@@ -1,7 +1,7 @@
 /**
  * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
- * that change across a join, SSIM against a reference, stills, blank frames, frames as RGB and
- * where a sound peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary
+ * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB
+ * and where a sound peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary
  * `.noindex` folder, removed afterwards.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -136,6 +136,82 @@ export async function stills(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The short side, px, a frame is averaged down to before its motion is measured: 15x for 1080p,
+ * so a pan of 1 px a frame moves 1/15 px and no area can change by more than about 255/15 = 17,
+ * whatever the picture, while what appears, changes or crosses the frame changes far more.
+ */
+export const MOTION_SIDE = 72;
+
+/** How much a picture changes from frame to frame. */
+export interface Motion {
+  fps: number;
+  /**
+   * From each frame to the next, the largest change of luma (0-255) of any pixel of the frames
+   * averaged down to `MOTION_SIDE`: `changes[i]` is from frame i to frame i + 1.
+   */
+  changes: number[];
+}
+
+/**
+ * A picture's motion energy over time: each frame's difference from the one before (ffmpeg
+ * `tblend`), its brightest pixel read by `signalstats` (YMAX).
+ */
+export async function motion(file: string, exec: Exec = localExec): Promise<Motion> {
+  const v = (await probe(file, exec)).video;
+  if (!v) throw new Error(`${file} has no video stream`);
+  const dir = mkdtempSync(join(tmpdir(), "fv-motion-"));
+  try {
+    const log = join(dir, "motion.txt");
+    const filter = [
+      `scale=w=${MOTION_SIDE}:h=${MOTION_SIDE}:force_original_aspect_ratio=increase:flags=area`,
+      "format=gray",
+      // From the second frame on, each frame's absolute difference from the one before.
+      "tblend=all_mode=difference",
+      "signalstats",
+      `metadata=mode=print:file=${filterPath(log)}`,
+    ].join(",");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      filter,
+      "-f",
+      "null",
+      "-",
+    ]);
+    const changes = [...readText(log).matchAll(/signalstats\.YMAX=(\d+)/g)].map((m) =>
+      Number(m[1]),
+    );
+    return { fps: v.fps, changes };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The stretches in which every frame changes from the one before by less than `floor`, in time
+ * order: a run of such changes from frame i holds frames i to i + run, so it spans run + 1 frames.
+ */
+export function nearStills(m: Motion, floor: number): Still[] {
+  const out: Still[] = [];
+  let from = -1;
+  for (let i = 0; i <= m.changes.length; i++) {
+    const quiet = i < m.changes.length && (m.changes[i] as number) < floor;
+    if (quiet && from < 0) from = i;
+    else if (!quiet && from >= 0) {
+      out.push({ start: from / m.fps, end: (i + 1) / m.fps });
+      from = -1;
+    }
+  }
+  return out;
 }
 
 /**
