@@ -201,6 +201,30 @@ test("each host keeps its own model", () =>
     assert.equal(profile.hosts.opencode?.model, "anthropic/claude-sonnet-4-5");
   }));
 
+test("adding a second host keeps the saved voice and music and renders skills with them", () =>
+  withRig(async ({ ctx, project, source }) => {
+    await install(ctx, { host: "claude", scope: "project", answers: claude });
+    const file = join(project, ".fv/profile.json");
+    const saved = InstallProfile.parse(readJson(file));
+    writeFileSync(file, JSON.stringify({ ...saved, voice: "kokoro", music: "none" }));
+    const reference = "skills/fv-directing/references/defaults.md";
+    writeFileSync(join(source, reference), "Voice {{profile.voice}}, music {{profile.music}}.\n");
+
+    await install(ctx, { host: "opencode", scope: "project", answers: opencode });
+
+    assert.deepEqual(InstallProfile.parse(readJson(file)), {
+      specVersion: 0,
+      cli: "framevise",
+      hosts: { claude, opencode },
+      voice: "kokoro",
+      music: "none",
+    });
+    assert.equal(
+      read(join(project, ".opencode/skills/fv-directing/references/defaults.md")),
+      "Voice kokoro, music none.\n",
+    );
+  }));
+
 /**
  * Runs `fn`, expects a refusal whose message matches, and checks that neither the project nor the
  * bin folder changed: a refused install links no `fv` either.

@@ -43,6 +43,9 @@ export interface Context {
 
 type HostAnswers = NonNullable<InstallProfile["hosts"][Host]>;
 
+/** The saved settings every host renders with, beside its own answers. */
+type Shared = Pick<InstallProfile, "voice" | "music">;
+
 /**
  * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
  * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
@@ -126,6 +129,7 @@ function planFor(
   host: Host,
   alias: Cli["name"],
   answers: HostAnswers,
+  shared: Shared | undefined,
 ): FileWrite[] {
   const profile: Profile = {
     cli: { name: CLI, fvLinked: alias === "fv" },
@@ -133,6 +137,8 @@ function planFor(
     scope: lay.scope,
     stopHook: "stopHook" in answers ? answers.stopHook : false,
     ...(answers.model === undefined ? {} : { model: answers.model }),
+    ...(shared?.voice === undefined ? {} : { voice: shared.voice }),
+    ...(shared?.music === undefined ? {} : { music: shared.music }),
   };
   return toScope(lay, host, generate(host, profile, ctx.source));
 }
@@ -166,11 +172,12 @@ function prepareAndLink(
   ctx: Context,
   lay: Layout,
   hosts: [Host, InstalledHost | undefined, HostAnswers][],
+  shared: Shared | undefined,
   unshadow: boolean,
 ): { cli: Cli; prepared: Prepared[] } {
   const prepareFor = (name: Cli["name"]) =>
     hosts.map(([host, recorded, answers]) =>
-      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers)),
+      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers, shared)),
     );
   const probed = probeCli(ctx.env);
   const prepared = prepareFor(probed);
@@ -210,10 +217,14 @@ export async function install(ctx: Context, options: InstallOptions) {
   checkFloor(host, version, release);
   const answers = answersFor(host, saved?.hosts[host], options.answers);
   const where = folders(lay, host, record?.hosts[host]);
-  const { prepared } = prepareAndLink(ctx, lay, [[host, record?.hosts[host], answers]], false);
+  const hosts: [Host, InstalledHost | undefined, HostAnswers][] = [
+    [host, record?.hosts[host], answers],
+  ];
+  const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
+    ...saved,
     specVersion: 0,
     cli: CLI,
     hosts: { ...saved?.hosts, [host]: answers },
@@ -257,7 +268,7 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   const hosts = options.host ? [options.host] : (Object.keys(record?.hosts ?? {}) as Host[]);
   const found = hosts.flatMap((host) => {
     const answers = answersFor(host, saved?.hosts[host], options.answers);
-    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers);
+    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers, saved);
     return drift(lay, host, record?.hosts[host], plan);
   });
   return { ok: found.length === 0, drift: found };
@@ -285,7 +296,7 @@ export async function update(ctx: Context, scope: InstallScope) {
     versions.set(host, version);
     hosts.push([host, record.hosts[host], answers]);
   }
-  const { cli, prepared } = prepareAndLink(ctx, lay, hosts, true);
+  const { cli, prepared } = prepareAndLink(ctx, lay, hosts, saved, true);
   const out: Outcome = { changes: [], kept: [] };
   const installed: Partial<Record<Host, InstalledHost>> = {};
   for (const one of prepared) {
