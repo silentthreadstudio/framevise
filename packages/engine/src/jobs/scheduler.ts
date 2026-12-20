@@ -81,6 +81,8 @@ interface LiveJob {
   record: Job;
   /** A process started after the job ended has been logged. */
   lateLogged: boolean;
+  /** Why the scheduler failed the job (a runner's bug); the job was stopped as if cancelled. */
+  failure: string | undefined;
 }
 
 /** A job's place in the queue, taken at submit and given back when the job ends. */
@@ -299,8 +301,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       return { ...CANCELLED, error: `${job.kind} started a process after the job ended` };
     }
+    // The same bug while the job's own process runs or waits: fail the job, never reject.
     if (ticket.running || ticket.admit) {
-      throw new Error(`${job.kind} started a process while another ran: a job runs one at a time`);
+      job.failure = `${job.kind} started a process while another ran: a job runs one at a time`;
+      cancel(job);
+      return { ...CANCELLED, error: job.failure };
     }
     const admitted = new Promise<boolean>((resolve) => {
       ticket.admit = resolve;
@@ -339,6 +344,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {
     const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: write(job, next) });
+    const stopped = () =>
+      end(job.failure ? { status: "failed", reason: job.failure } : { status: "cancelled" });
     const ctx: RunContext = {
       job: job.id,
       film: job.film,
@@ -356,11 +363,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     };
     try {
       const result = await runner.run(input, ctx);
-      if (job.abort.signal.aborted) return end({ status: "cancelled" });
+      if (job.abort.signal.aborted) return stopped();
       const done = end({ status: "done", progress: 1, credits: result.credits });
       return result.output === undefined ? done : { ...done, output: result.output };
     } catch (e) {
-      if (job.abort.signal.aborted) return end({ status: "cancelled" });
+      if (job.abort.signal.aborted) return stopped();
       return end({ status: "failed", reason: e instanceof Error ? e.message : String(e) });
     } finally {
       leave(job);
@@ -384,6 +391,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ports: new Set(),
         record: { id: "", kind: request.kind, status: "queued" },
         lateLogged: false,
+        failure: undefined,
       };
       const refused = overBudget(job);
       if (refused) {

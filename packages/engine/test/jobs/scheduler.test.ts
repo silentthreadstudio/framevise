@@ -329,6 +329,45 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("a process started while the job's own runs fails the job, rejects nothing, and stops it", async () => {
+      const exits: Exit[] = [];
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+      let ownReady: Promise<unknown> = Promise.resolve();
+      // A runner's leftover callback starts a second process, with no catch, once its own runs.
+      const overlapping: Runner = {
+        kind: "fake.overlap",
+        resources: () => ({ memGb: 1, gpu: "heavy" }),
+        async run(_, ctx) {
+          void ownReady.then(() =>
+            ctx.exec(sleeper(10, "overlap#2")).then((exit) => exits.push(exit)),
+          );
+          await ctx.exec(sleeper(10_000, "overlap#1"));
+          return { credits: 0 };
+        },
+      };
+      const s = setup(spawn, { runners: [overlapping] });
+      try {
+        ownReady = s.rec.ready("overlap#1");
+        const job = s.scheduler.submit({ film: FILM, kind: "fake.overlap", input: {} });
+        const ended = await within(job.done, 3_000);
+        assert.notEqual(ended, "timeout", "the job's own process was not stopped");
+        const reason = "fake.overlap started a process while another ran: a job runs one at a time";
+        assert.equal((await job.done).job.status, "failed");
+        assert.equal((await job.done).job.reason, reason);
+        assert.deepEqual(exits, [{ code: null, signal: null, stderr: "", error: reason }]);
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["overlap#1"],
+        );
+        assert.deepEqual(unhandled, []);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+        await s.teardown();
+      }
+    });
+
     test("killing the client that submitted a job does not free its slot while the job process lives", async () => {
       const s = setup(spawn, { killGraceMs: 800 });
       try {
