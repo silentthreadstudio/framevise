@@ -24,6 +24,7 @@ import {
   unregisterFilm,
   writeRegistry,
 } from "../../src/client/index.ts";
+import { isSymlink } from "../../src/client/registry.ts";
 
 let tmp: string;
 let home: string;
@@ -188,5 +189,18 @@ describe("a registry that cannot be read", () => {
     );
     assert.equal(lstatSync(enginePaths(home).registry).isSymbolicLink(), true);
     assert.equal(existsSync(nowhere), false);
+  });
+});
+
+describe("isSymlink", () => {
+  test("is true for a symlink, one to nothing included, and false for a file or nothing", () => {
+    const file = join(tmp, "file");
+    writeFileSync(file, "x");
+    symlinkSync(file, join(tmp, "to-file"));
+    symlinkSync(join(tmp, "moved"), join(tmp, "to-nothing"));
+    assert.deepEqual(
+      ["to-file", "to-nothing", "file", "absent"].map((name) => isSymlink(join(tmp, name))),
+      [true, true, false, false],
+    );
   });
 });

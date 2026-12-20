@@ -104,8 +104,11 @@ function readEntries(file: string): { dir: string; definition: unknown }[] {
   return raw.films as { dir: string; definition: unknown }[];
 }
 
-/** Whether `path` is a symlink; false when nothing (or nothing readable) is there. */
-function isSymlink(path: string): boolean {
+/**
+ * Whether `path` is a symlink; false when nothing (or nothing readable) is there. The engine's
+ * registry reader (api/films.ts) uses it too, so both refuse a dangling registry alike.
+ */
+export function isSymlink(path: string): boolean {
   try {
     return lstatSync(path).isSymbolicLink();
   } catch {

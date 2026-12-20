@@ -5,9 +5,10 @@
  * it. Each film gets exactly one process (and so one gates instance), because gate waits are woken
  * in memory by that instance's writes.
  */
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
+import { isSymlink } from "../client/registry.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
@@ -132,15 +133,6 @@ function readRegistry(path: string): { dir: string; definition: unknown }[] {
     if (typeof dir !== "string" || !isAbsolute(dir)) throw bad(`entry ${i} has no absolute dir`);
     return { dir, definition: (entry as { definition?: unknown }).definition };
   });
-}
-
-/** Whether `path` is a symlink; false when nothing (or nothing readable) is there. */
-function isSymlink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** The film's slug: its `film.json` `id`, the one source of truth for it. */
