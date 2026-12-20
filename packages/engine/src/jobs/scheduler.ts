@@ -37,6 +37,8 @@ export interface SchedulerOptions {
   killGraceMs?: number;
   /** The film's credit caps by provider (its `budget.credits`); no cap, no limit. */
   creditCaps?: (film: string) => Readonly<Record<string, number>> | undefined;
+  /** Where a runner's bug is reported, such as a process started after its job ended; stderr by default. */
+  log?: (message: string) => void;
 }
 
 export interface SubmitOptions {
@@ -77,6 +79,8 @@ interface LiveJob {
   readonly procs: Set<Proc>;
   readonly ports: Set<number>;
   record: Job;
+  /** A process started after the job ended has been logged. */
+  lateLogged: boolean;
 }
 
 /** A job's place in the queue, taken at submit and given back when the job ends. */
@@ -107,6 +111,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const spawn = options.spawn ?? runtimeSpawn;
   const headroom: Headroom = { ...DEFAULT_HEADROOM, ...options.headroom };
   const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+  const log = options.log ?? ((message) => console.error(`framevise engine: ${message}`));
   const runners = new Map(options.runners.map((r) => [r.kind, r]));
   const ports = portPool();
 
@@ -284,10 +289,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const exec = async (job: LiveJob, argv: readonly string[], spawnOptions = {}) => {
     if (job.abort.signal.aborted) return CANCELLED;
-    // The ticket was taken at submit and goes when the job ends, so a late process finds none.
+    // The ticket was taken at submit and goes when the job ends, so a late process finds none. A
+    // runner's leftover timer may call this with no catch: answer with an exit, never a rejection.
     const ticket = queue.find((t) => t.job === job);
     if (!ticket || ticket.leaving) {
-      throw new Error(`${job.kind} started a process after the job ended`);
+      if (!job.lateLogged) {
+        job.lateLogged = true;
+        log(`job ${job.id} (${job.kind}) started a process after it ended; it was not run`);
+      }
+      return { ...CANCELLED, error: `${job.kind} started a process after the job ended` };
     }
     if (ticket.running || ticket.admit) {
       throw new Error(`${job.kind} started a process while another ran: a job runs one at a time`);
@@ -373,6 +383,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         procs: new Set(),
         ports: new Set(),
         record: { id: "", kind: request.kind, status: "queued" },
+        lateLogged: false,
       };
       const refused = overBudget(job);
       if (refused) {

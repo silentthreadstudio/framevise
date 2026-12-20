@@ -17,8 +17,8 @@ export interface RunContext {
    * ticket at submit and every process it starts waits under that same ticket, so the job keeps
    * its place until it ends, even while it awaits other work first: a chunked render calls this
    * once per chunk, and a job queued behind it starts nothing until the render has finished. A job
-   * runs one process at a time; calling this while another of its processes runs or waits, or
-   * after the job has ended, rejects.
+   * runs one process at a time: calling this while another of its processes runs or waits rejects.
+   * Called after the job has ended, it runs nothing and resolves with an exit whose `error` says so.
    */
   exec(argv: readonly string[], options?: SpawnOptions): Promise<Exit>;
   /** A local TCP port no other job holds, released when the job ends. */

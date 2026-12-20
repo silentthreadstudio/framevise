@@ -8,6 +8,7 @@ import { describe, test } from "node:test";
 import type { JobRequest } from "@framevise/spec";
 import {
   createScheduler,
+  type Exit,
   type Runner,
   type SchedulerOptions,
   type Spawn,
@@ -61,14 +62,19 @@ const portFirst: Runner = {
   },
 };
 
-/** A buggy heavy job: a timer it leaves behind starts a process after the job has ended. */
-const stray = (late: { exit?: Promise<unknown> }): Runner => ({
+/**
+ * A buggy heavy job: a timer it leaves behind starts two processes after the job has ended, and
+ * never handles a rejection. Each late exit lands in `exits`.
+ */
+const stray = (exits: Exit[]): Runner => ({
   kind: "fake.stray",
   resources: () => ({ memGb: 1, gpu: "heavy" }),
   async run(_, ctx) {
     await ctx.exec(sleeper(10, "stray#1"));
     setTimeout(() => {
-      late.exit = ctx.exec(sleeper(10, "stray#late")).catch((e: Error) => e);
+      for (const n of [1, 2]) {
+        void ctx.exec(sleeper(10, `stray#late${n}`)).then((exit) => exits.push(exit));
+      }
     }, 0);
     return { credits: 0 };
   },
@@ -286,23 +292,39 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
-    test("a process started after its job ended is refused and the queue moves on", async () => {
-      const late: { exit?: Promise<unknown> } = {};
-      const s = setup(spawn, { runners: [stray(late), FAKES.heavy] });
+    test("a process started after its job ended never runs, rejects nothing, and is logged once", async () => {
+      const exits: Exit[] = [];
+      const logged: string[] = [];
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+      const s = setup(spawn, {
+        runners: [stray(exits), FAKES.heavy],
+        log: (message) => logged.push(message),
+      });
       try {
         const job = s.scheduler.submit({ film: FILM, kind: "fake.stray", input: {} });
         assert.equal((await job.done).job.status, "done");
-        await sleep(20);
-        const refused = await late.exit;
-        assert.ok(refused instanceof Error, "the late process was not refused");
-        assert.equal(refused.message, "fake.stray started a process after the job ended");
+        await sleep(50);
+        const late = {
+          code: null,
+          signal: null,
+          stderr: "",
+          error: "fake.stray started a process after the job ended",
+        };
+        assert.deepEqual(exits, [late, late]);
+        assert.deepEqual(logged, [
+          `job ${job.id} (fake.stray) started a process after it ended; it was not run`,
+        ]);
         const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
-        assert.notEqual(await within(next.done, 3_000), "timeout", "the queue is wedged");
+        assert.equal((await next.done).job.status, "done");
         assert.deepEqual(
           s.rec.runs.map((r) => r.label),
           ["stray#1", "next#1"],
         );
+        assert.deepEqual(unhandled, []);
       } finally {
+        process.off("unhandledRejection", onUnhandled);
         await s.teardown();
       }
     });
