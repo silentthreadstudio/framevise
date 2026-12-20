@@ -266,23 +266,26 @@ function isScore(e: Record<string, unknown>): boolean {
  * folder, `src` from the beat folder, `sound` from the lab repo's root, or a `synth` recipe. The
  * score placeholders are left out, as the approved mix muted them; `id` is the lab's index (`s3`).
  * An effect at the 16:9 time of one of the beat's `cues` that is timed per format plays on that
- * cue, so it moves with it in each format (`film/build.py`, `events`: b6's typing).
+ * cue, so it moves with it in each format (`film/build.py`, `events`: b6's typing). A cue whose
+ * name a mark cannot hold (one with a space) cannot carry it, so `warn` hears of such an effect.
  */
 export function beatEffects(
   lab: string,
   beat: string,
   cues: Readonly<Record<string, FormatCueTime | CueTime[]>> = {},
+  warn: (message: string) => void = () => {},
 ): LabEffect[] {
   const path = join(lab, "beats", beat, "sfx.json");
   if (!existsSync(path)) return [];
   const events = ((JSON.parse(readLab(lab, relative(lab, path))) as { events?: unknown }).events ??
     []) as Record<string, unknown>[];
   // The per-format cues by their 16:9 time, to 4 places as build.py matches them; a later cue at
-  // the same time wins, as there. A name a mark cannot hold (one with a space) is left out.
+  // the same time wins, as there. A name a mark cannot hold (one with a space) is kept apart.
   const perFormat = new Map<number, string>();
+  const unmarkable = new Map<number, string>();
   for (const [name, cue] of Object.entries(cues)) {
-    if (!Array.isArray(cue) && "t" in cue && cue.formats && !/\s/.test(name)) {
-      perFormat.set(round4(cue.t), name);
+    if (!Array.isArray(cue) && "t" in cue && cue.formats) {
+      (/\s/.test(name) ? unmarkable : perFormat).set(round4(cue.t), name);
     }
   }
   const out: LabEffect[] = [];
@@ -301,6 +304,13 @@ export function beatEffects(
     const pan = num(e.pan);
     const t = round(Math.max(0, Number(e.t)));
     const cue = perFormat.get(round4(t));
+    const spaced = cue === undefined ? unmarkable.get(round4(t)) : undefined;
+    if (spaced !== undefined) {
+      warn(
+        `${beat} effect s${i} is at cue "${spaced}"'s 16x9 time, but a mark cannot name a cue ` +
+          "with a space, so the effect keeps 16x9's time in every format",
+      );
+    }
     out.push({
       event: {
         id: `s${i}`,

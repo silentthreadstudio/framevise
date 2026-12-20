@@ -219,6 +219,30 @@ describe("importHashmap", () => {
     assert.deepEqual([types?.t, types?.formats], [0.3, { "16x9": 0.3, "9x16": 0.4, "1x1": 0.4 }]);
   });
 
+  test("warns when an effect sits on a per-format cue whose name cannot be a mark", async () => {
+    const beatFile = join(mini.lab, "beats", "b1-open", "beat.json");
+    const lab = JSON.parse(readFileSync(beatFile, "utf8"));
+    lab.cues["type gap"] = { "16x9": 0.75, "9x16": 0.8 };
+    writeFileSync(beatFile, JSON.stringify(lab));
+    const sfxFile = join(mini.lab, "beats", "b1-open", "sfx.json");
+    const sfx = JSON.parse(readFileSync(sfxFile, "utf8"));
+    sfx.events.push({ t: 0.75, synth: "tick", gain_db: -20, what: "the gap" });
+    writeFileSync(sfxFile, JSON.stringify(sfx));
+    const { warnings } = await run();
+    assert.deepEqual(
+      warnings.filter((w) => w.code === "cue-format").map((w) => [w.message, w.file]),
+      [
+        [
+          'b1-open effect s4 is at cue "type gap"\'s 16x9 time, but a mark cannot name a cue ' +
+            "with a space, so the effect keeps 16x9's time in every format",
+          "beats/b1-open/beat.json",
+        ],
+      ],
+    );
+    const gap = readFilm(out).beats["b1-open"]?.sfx.find((e) => e.what === "the gap");
+    assert.deepEqual(gap?.at, { t: 0.75 });
+  });
+
   test("gives every effect an asset row and leaves the score placeholders out", async () => {
     await run();
     const { beats } = readFilm(out);

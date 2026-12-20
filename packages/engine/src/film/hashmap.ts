@@ -819,7 +819,10 @@ class Importer {
       this.warn("cue-format", message, file),
     );
     const sfx: SfxEvent[] = [];
-    for (const { event, sound } of beatEffects(this.lab, id, cues)) {
+    const effects = beatEffects(this.lab, id, cues, (message) =>
+      this.warn("cue-format", message, `beats/${id}/beat.json`),
+    );
+    for (const { event, sound } of effects) {
       const asset = await this.soundAsset(sound);
       if (asset) sfx.push({ ...event, asset });
     }
