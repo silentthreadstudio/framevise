@@ -338,13 +338,14 @@ export function discardImport({ dir, made }: Pick<HashmapImport, "dir" | "made">
 }
 
 /**
- * Why a lab folder whose listing failed with `code` is refused: it is a file, or the engine may
- * not list it (EPERM is a macOS privacy-protected folder), or it leads round a symlink loop.
+ * Why a lab folder whose listing, or the lookup of a name in it, failed with `code` is refused:
+ * it is a file, or the engine may not read it (EPERM is a macOS privacy-protected folder), or it
+ * leads round a symlink loop (ELOOP, or EINVAL as macOS may give for a folder flipped to one).
  * Undefined for any other code.
  */
 export function unlistable(code: unknown): string | undefined {
   if (code === "ENOTDIR") return "is not a folder";
-  if (code === "EACCES" || code === "EPERM" || code === "ELOOP") {
+  if (code === "EACCES" || code === "EPERM" || code === "ELOOP" || code === "EINVAL") {
     return `cannot be listed (${code})`;
   }
   return undefined;
@@ -478,9 +479,15 @@ class Importer {
       try {
         stat = lstatSync(abs);
       } catch (e) {
-        if (codeOf(e) !== "ENOENT") throw e;
-        this.warn("removed-while-read", `${rel} was removed while the lab was read; not copied`);
-        continue;
+        const code = codeOf(e);
+        if (code === "ENOENT") {
+          this.warn("removed-while-read", `${rel} was removed while the lab was read; not copied`);
+          continue;
+        }
+        // The folder it was listed in failed the lookup, so that folder is refused by name.
+        const why = unlistable(code);
+        if (why) throw refuse(`${posix(relative(this.lab, src))} ${why}`);
+        throw e;
       }
       if (stat.isSymbolicLink()) {
         this.warn("symlink-skipped", `${rel} is a symlink; it was not copied`);

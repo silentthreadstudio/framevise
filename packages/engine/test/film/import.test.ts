@@ -266,6 +266,16 @@ describe("importHashmap", () => {
         return () => chmodSync(assets, 0o700);
       },
     ],
+    [
+      // Listed, but no name in it can be looked up: the walk's lstat of each entry fails.
+      "a beat folder it may list but not search",
+      /beats\/b1-open\/assets cannot be listed \(EACCES\)/,
+      () => {
+        const assets = join(mini.lab, "beats", "b1-open", "assets");
+        chmodSync(assets, 0o600);
+        return () => chmodSync(assets, 0o700);
+      },
+    ],
   ];
   for (const [name, message, layout] of unlisted) {
     test(`refuses ${name}, leaving no folder`, async () => {
@@ -295,15 +305,16 @@ describe("importHashmap", () => {
   });
 
   test("refuses a lab folder it cannot list by its error, or leaves the error alone", () => {
-    // EPERM (a macOS privacy-protected folder) and ELOOP cannot be made in a temp folder, since
-    // the walk lstats a folder before it lists it, so the mapping is checked on its own.
+    // ELOOP and EINVAL come only from a race (import-hostile.test.ts), so the mapping is also
+    // checked on its own.
     assert.deepEqual(
-      ["ENOTDIR", "EACCES", "EPERM", "ELOOP", "ENOENT", "EIO", undefined].map(unlistable),
+      ["ENOTDIR", "EACCES", "EPERM", "ELOOP", "EINVAL", "ENOENT", "EIO", undefined].map(unlistable),
       [
         "is not a folder",
         "cannot be listed (EACCES)",
         "cannot be listed (EPERM)",
         "cannot be listed (ELOOP)",
+        "cannot be listed (EINVAL)",
         undefined,
         undefined,
         undefined,

@@ -215,6 +215,45 @@ describe("importHashmap copies from the file it checked", () => {
     }
   });
 
+  test("refuses, never fails raw, while a process flips a lab folder to a symlink loop", {
+    timeout: 120_000,
+  }, async () => {
+    // Flips beats/b1-open/assets between the real folder and a symlink to itself, so the lstat of
+    // a name listed in it can meet the loop (ELOOP, or EINVAL on macOS): about 1 in 1000 imports.
+    const assets = join(lab, "beats", "b1-open", "assets");
+    const flipper = `
+      const fs = require("fs");
+      const [assets] = process.argv.slice(-1);
+      const ra = assets + ".ra";
+      for (;;) {
+        try { fs.renameSync(assets, ra); fs.symlinkSync(assets, assets); } catch {}
+        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}
+      }`;
+    const child = spawn(process.execPath, ["-e", flipper, assets], { stdio: "ignore" });
+    try {
+      await new Promise((ready) => setTimeout(ready, 200));
+      const raw: string[] = [];
+      let looped = 0;
+      for (let run = 0; run < 400; run++) {
+        const to = join(tmp, "out", String(run));
+        await importHashmap({ from: lab, to }).then(
+          ({ warnings }) => {
+            if (warnings.some((w) => /b1-open\/assets is a symlink/.test(w.message))) looped++;
+          },
+          (e: unknown) => {
+            if (e instanceof RefusalError) looped++;
+            else raw.push(`${run}: ${e instanceof Error ? e.message : e}`);
+          },
+        );
+        rmSync(to, { recursive: true, force: true });
+      }
+      assert.deepEqual(raw, []);
+      assert.ok(looped > 0, "the race never flipped: no import met the loop or a missing folder");
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
   test("skips a file removed while the lab is read, in 200 imports or more", {
     timeout: 120_000,
   }, async () => {
