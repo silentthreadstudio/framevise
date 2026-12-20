@@ -56,8 +56,8 @@ export interface Process {
   /** The step to do now, or null once every stage is done; refused while a gate holds the film. */
   next(): Step | null;
   /**
-   * Records the step's submission, with the options it offers the owner at its gate (ids unique);
-   * returns the gate to open next, when its stage has one.
+   * Records the step's submission, with the options it offers the owner at its gate (ids unique,
+   * and only on a stage that has a gate); returns the gate to open next, when its stage has one.
    */
   submit(step: string, options?: GateOption[]): SubmitResponse;
   /** Opens the gate of a stage submitted this round; opening a pending gate again returns it. */
@@ -253,6 +253,12 @@ export function openProcess({
       const state = cur?.gate?.state;
       const resubmittable = !cur?.submitted || state === "unopened" || state === "changes";
       if (v.index !== cur?.index || !resubmittable) return refuse(cur);
+      if (options !== undefined && !v.stage.gate) {
+        throw new RefusalError({
+          error: "validation",
+          message: `stage ${id} has no gate to offer options at`,
+        });
+      }
       checkUnique(
         (options ?? []).map((o) => o.id),
         "option id",
