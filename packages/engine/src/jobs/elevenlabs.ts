@@ -24,10 +24,7 @@ import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
 export const ELEVENLABS_KIND = "voice-elevenlabs";
 export const ELEVENLABS_PROVIDER = "elevenlabs";
 export { ELEVENLABS_KEY, ELEVENLABS_VOICE };
-/**
- * How long one request may take: 4 minutes, under the 5 at which the runtimes give up by
- * themselves, so the job's reason says what happened.
- */
+/** How long one request may take: 4 minutes, far more than a short script needs to be spoken. */
 export const REQUEST_TIMEOUT_MS = 240_000;
 
 const API = "https://api.elevenlabs.io";
