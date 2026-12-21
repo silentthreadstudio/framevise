@@ -11,6 +11,8 @@ import {
   GateWaitRequest,
   ImportRequest,
   type ImportResponse,
+  NewFilmRequest,
+  type NewFilmResponse,
   NextRequest,
   StatusRequest,
   type StatusResponse,
@@ -20,6 +22,7 @@ import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
+import { newFilm } from "./new.ts";
 import { pageUrl } from "./page.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
@@ -28,7 +31,7 @@ export interface ApiOptions {
   info: EngineInfo;
   journal: Journal;
   films: Films;
-  /** The engine home: an imported film joins its registry. */
+  /** The engine home: a new or imported film joins its registry. */
   home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
   page: { origin: string; token: string };
@@ -60,6 +63,8 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
     },
     import: (body): Promise<ImportResponse> =>
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
+    "films/new": (body): NewFilmResponse =>
+      newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, home, log }),
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
       const f = films.byDir(film);

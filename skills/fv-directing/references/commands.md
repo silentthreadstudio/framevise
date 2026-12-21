@@ -16,6 +16,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
 
 ## Commands
 
+- `{{profile.cli.name}} new <slug> [--idea <file>] [--driver authored|voice] [--dir <path>] --json`: makes the film
+  folder `<dir>/<slug>` (`--dir` defaults to the working directory) with `film.json` and `idea.md`, and registers
+  it. Returns `{film, dir, driver, notes[]}`; read every note. `--idea` is a file holding the user's own words,
+  copied into `idea.md`; without it `idea.md` is empty and must hold those words before research starts. The
+  driver picks the stages: `authored` (the default) or `voice`, which adds a voice gate. Either way `film.json`
+  keeps an authored driver until the script stage locks the real take. `new` takes `--dir`, never `--film`.
 - `{{profile.cli.name}} next --json`: the next step, as
   `{step, stage, agent, skill, refs[], inputs, expects, allowedJobs[], parallel?}`.
 - `{{profile.cli.name}} submit <step> --json`: checks the step's outputs. Returns `ok`, a list of misses, or the

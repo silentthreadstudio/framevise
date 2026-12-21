@@ -19,6 +19,8 @@ import {
   GateWaitResponse,
   type ImportRequest,
   ImportResponse,
+  type NewFilmRequest,
+  NewFilmResponse,
   type NextRequest,
   PROTOCOL,
   type StatusRequest,
@@ -78,6 +80,8 @@ export interface EngineClient {
   status(request: StatusRequest): Promise<StatusResponse>;
   /** Imports a lab folder into a new film folder, registered and journaled by the engine. */
   import(request: ImportRequest): Promise<ImportResponse>;
+  /** Makes a film folder with its skeleton, registered in film mode. */
+  newFilm(request: NewFilmRequest): Promise<NewFilmResponse>;
 }
 
 const POLL_MS = 50;
@@ -166,6 +170,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     gateOpen: async (request) => GateOpenResponse.parse(await post("gate/open", request)),
     gateWait: async (request) => GateWaitResponse.parse(await post("gate/wait", request)),
     import: async (request) => ImportResponse.parse(await post("import", request)),
+    newFilm: async (request) => NewFilmResponse.parse(await post("films/new", request)),
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
     status: async (request) => StatusResponse.parse(await post("status", request)),
   };

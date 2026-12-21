@@ -1,0 +1,60 @@
+/** `framevise new`, run as the binary against a temp engine home: its film, notes and refusals. */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { enginePaths } from "@framevise/engine/client";
+import { NO_IDEA, VOICE_DRIVER } from "../../src/commands/new/index.ts";
+import { framevise, withRig } from "../core/helpers.ts";
+
+test("new then next gives the first stage, and a second new is refused", () =>
+  withRig(async ({ root, home }) => {
+    const words = "A film about hash maps.\nDry, nocturnal.\n";
+    writeFileSync(join(root, "words.txt"), words);
+    const args = ["new", "demo", "--idea", "words.txt", "--dir", join(root, "out"), "--json"];
+    const made = await framevise(args, root, home);
+    assert.equal(made.code, 0, made.stdout);
+    const dir = join(realpathSync(root), "out", "demo");
+    assert.deepEqual(made.json, { film: "demo", dir, driver: "authored", notes: [] });
+    assert.equal(readFileSync(join(dir, "idea.md"), "utf8"), words);
+    const next = await framevise(["next", "--json"], dir, home);
+    assert.equal(next.code, 0, next.stdout);
+    assert.equal((next.json as { stage: string }).stage, "research");
+
+    const again = await framevise(args, root, home);
+    assert.equal(again.code, 4, again.stdout);
+    assert.match((again.json as { message: string }).message, /demo/);
+  }));
+
+test("new defaults to the current folder and notes what the film still needs", () =>
+  withRig(async ({ root, home }) => {
+    const made = await framevise(["new", "spoken", "--driver", "voice", "--json"], root, home);
+    assert.equal(made.code, 0, made.stdout);
+    assert.deepEqual((made.json as { notes: string[] }).notes, [NO_IDEA, VOICE_DRIVER]);
+    assert.equal(readFileSync(join(root, "spoken", "idea.md"), "utf8"), "");
+  }));
+
+test("new refuses bad arguments with exit 2 before any engine starts", () =>
+  withRig(async ({ root, home }) => {
+    writeFileSync(join(root, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
+    const controlled = join(root, "a\u202eb");
+    mkdirSync(controlled);
+    const cases: [string[], string?][] = [
+      [["new"]],
+      [["new", "../up"]],
+      [["new", "a\u0007b"]],
+      [["new", "demo", "--driver", "music"]],
+      [["new", "demo", "--dir", ""]],
+      [["new", "demo", "--film", root]],
+      [["new", "demo", "--idea", "missing.txt"]],
+      [["new", "demo", "--idea", root]],
+      [["new", "demo", "--idea", "latin1.txt"]],
+      [["new", "demo"], controlled],
+    ];
+    for (const [args, cwd] of cases) {
+      const run = await framevise([...args, "--json"], cwd ?? root, home);
+      assert.equal(run.code, 2, `${JSON.stringify(args)}: ${run.stdout}`);
+    }
+    assert.equal(existsSync(join(root, "demo")), false);
+    assert.equal(existsSync(enginePaths(home).lock), false);
+  }));
