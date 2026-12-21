@@ -1,10 +1,11 @@
 /** The parts of the worker that need no browser. */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { badStep } from "../src/capture.ts";
+import { copyApp, overlaps } from "../src/folders.ts";
 import { tree } from "../src/measure.ts";
 import { along, keyGap, seeded } from "../src/rhythm.ts";
 import { fileIn } from "../src/site.ts";
@@ -62,4 +63,26 @@ test("a path never leaves its folder", (t) => {
   assert.equal(fileIn(app, "/%2e%2e%2fsecret"), undefined);
   assert.equal(fileIn(app, "/link"), undefined);
   assert.equal(fileIn(app, "/nothing"), undefined);
+});
+
+test("folders overlap when one holds the other, through links too", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "capture-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "app"));
+  symlinkSync(join(dir, "app"), join(dir, "alias"));
+  assert.ok(overlaps(join(dir, "app"), join(dir, "alias", "new")));
+  assert.ok(overlaps(join(dir, "app"), dir));
+  assert.ok(!overlaps(join(dir, "app"), join(dir, "app-out")));
+});
+
+test("a copy's links point inside the copy, however the original spelled them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "capture-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [app, copy] = [join(dir, "app"), join(dir, "copy")];
+  mkdirSync(join(app, "lib"), { recursive: true });
+  mkdirSync(copy);
+  writeFileSync(join(app, "real.js"), "x");
+  symlinkSync(join(app, "real.js"), join(app, "lib", "absolute.js"));
+  copyApp(app, copy);
+  assert.equal(readlinkSync(join(copy, "lib", "absolute.js")), join("..", "real.js"));
 });

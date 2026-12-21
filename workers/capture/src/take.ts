@@ -133,6 +133,9 @@ export class Take {
       // Without it nothing says when the page is quiet, and this would wait for ever.
       if (busy === undefined) throw new Error("the recorder's script did not run in the page");
       if (busy === 0 && this.site.pending() === 0) return;
+      // A blocked request may never be reported finished.
+      const blocked = this.site.blocked();
+      if (blocked) throw new Error(`blocked a request to ${blocked}`);
       await new Promise((done) => setTimeout(done, 2));
     }
   }

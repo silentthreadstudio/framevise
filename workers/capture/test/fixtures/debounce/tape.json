@@ -2,8 +2,8 @@
   "fps": 30,
   "seed": 20261221,
   "viewport": {
-    "width": 540,
-    "height": 960
+    "width": 500,
+    "height": 920
   },
   "scale": 2.4,
   "editor": {
@@ -17,7 +17,7 @@
       "target": {
         "editor": {
           "line": 1,
-          "toLine": 9
+          "toLine": 11
         }
       }
     },
@@ -68,7 +68,7 @@
       "do": "move",
       "to": {
         "editor": {
-          "line": 6,
+          "line": 10,
           "column": 1
         }
       },
@@ -87,15 +87,15 @@
     },
     {
       "do": "type",
-      "text": "\nfunction debounce(f, ms) {\n  let t;\n  return (v) => {\n    clearTimeout(t);\n    t = setTimeout(f, ms, v);\n  };\n}\n"
+      "text": "\nfunction debounce(f, ms) {\n  let t;\n  return () => {\n    clearTimeout(t);\n    t = setTimeout(f, ms);\n  };\n}\n"
     },
     {
       "do": "mark",
       "name": "debounce_fn",
       "target": {
         "editor": {
-          "line": 7,
-          "toLine": 13
+          "line": 11,
+          "toLine": 17
         }
       }
     },
@@ -105,7 +105,7 @@
     },
     {
       "do": "scroll",
-      "line": 7
+      "line": 9
     },
     {
       "do": "hold",
@@ -115,8 +115,8 @@
       "do": "move",
       "to": {
         "editor": {
-          "line": 15,
-          "column": 15
+          "line": 19,
+          "column": 8
         }
       },
       "ms": 500
@@ -132,8 +132,8 @@
       "do": "move",
       "to": {
         "editor": {
-          "line": 17,
-          "column": 2
+          "line": 19,
+          "column": 20
         }
       },
       "ms": 450
@@ -150,8 +150,7 @@
       "name": "listener_after",
       "target": {
         "editor": {
-          "line": 15,
-          "toLine": 17
+          "line": 19
         }
       }
     },

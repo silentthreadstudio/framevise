@@ -1,9 +1,11 @@
 async function search(q) {
-  const url = `/find?q=${q}`;
-  const r = await fetch(url);
+  const u = `/find?q=${q}`;
+  const r = await fetch(u);
   show(await r.json());
 }
 
-box.oninput = () => {
+const run = () => {
   search(box.value);
 };
+
+onType(run);

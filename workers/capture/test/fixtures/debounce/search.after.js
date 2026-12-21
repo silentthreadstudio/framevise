@@ -1,17 +1,19 @@
 async function search(q) {
-  const url = `/find?q=${q}`;
-  const r = await fetch(url);
+  const u = `/find?q=${q}`;
+  const r = await fetch(u);
   show(await r.json());
 }
 
+const run = () => {
+  search(box.value);
+};
+
 function debounce(f, ms) {
   let t;
-  return (v) => {
+  return () => {
     clearTimeout(t);
-    t = setTimeout(f, ms, v);
+    t = setTimeout(f, ms);
   };
 }
 
-box.oninput = debounce(() => {
-  search(box.value);
-}, 300);
+onType(debounce(run, 300));

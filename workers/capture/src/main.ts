@@ -3,7 +3,7 @@
  * Progress goes to stdout as JSON lines. Exit 0 with a result, 1 with a failed result, 2 when the
  * job file cannot be read at all.
  */
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CaptureJob, type CaptureResult } from "../../../packages/spec/src/workers/workers.ts";
@@ -11,10 +11,12 @@ import { badStep, capture } from "./capture.ts";
 
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: { in: { type: "string" }, out: { type: "string" } } });
-  if (!values.in || !values.out) {
+  if (!values.in || !values.out || resolve(values.in) === resolve(values.out)) {
     process.stderr.write("usage: main.ts --in job.json --out result.json\n");
     return 2;
   }
+  // A result left by an earlier run would read as this one's if this one were killed.
+  rmSync(values.out, { force: true });
   let raw: { id?: unknown; input?: { tape?: { steps?: unknown } } };
   try {
     raw = JSON.parse(readFileSync(values.in, "utf8"));

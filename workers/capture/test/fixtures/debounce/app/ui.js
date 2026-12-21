@@ -1,10 +1,14 @@
 // The page's helpers: the search box, the results, and a log of every request the page sends.
-// biome-ignore lint/correctness/noUnusedVariables: search.js, the next script, uses it
 const box = document.querySelector("#q");
 const results = document.querySelector("#results");
 const rows = document.querySelector("#rows");
 const count = document.querySelector("#count");
 let sent = 0;
+
+// biome-ignore lint/correctness/noUnusedVariables: search.js, the next script, uses it
+function onType(run) {
+  box.addEventListener("input", run);
+}
 
 // biome-ignore lint/correctness/noUnusedVariables: search.js, the next script, uses it
 function show(names) {

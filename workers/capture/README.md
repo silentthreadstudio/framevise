@@ -39,15 +39,28 @@ Nothing waits and nothing is guessed: a missing element, a line out of view or a
 ## The page
 
 `app/` holds static files, `index.html` among them, and an optional `server.mjs` that exports
-`fetch(request)` and returns a `Response`. The worker takes a copy, so a save never touches your files.
-The page reaches the worker and nothing else: any other address is blocked and fails the job by name.
-`server.mjs` is your own code and runs in the worker's process; it is not sandboxed.
+`fetch(request)` and returns a `Response`. The worker takes a copy, so a save never touches your files: a
+link inside `app/` stays inside the copy, a link leading out of it is refused, and so is an `outDir` that
+holds `app/` or lies inside it.
+
+The page reaches the worker and nothing else. Any other address is refused and fails the job by name,
+redirects and web workers included (a socket or an HTTPS request from a worker is named by host and port).
+
+`server.mjs` is your own code and is **not sandboxed**: it can read your files and use the network. It runs
+on a thread of its own, so a call that never returns still meets the step limit.
 
 ## Repeatable takes
 
-The page's clock stands still except between frames, it loads at the same date every time, and
+The page's clock stands still except between frames, it loads at the same date every time, and the page's
 `Math.random` is seeded by the tape. CSS animations and transitions are not on that clock, so each
 screenshot finishes them: animate from a timer or `requestAnimationFrame` if it must be seen.
+
+Not repeatable, and not detected:
+
+- `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
+- A web worker in the page runs on the real clock, with its own unseeded `Math.random`.
+- Takes have been compared on one machine only. Another operating system, processor or browser build may
+  draw text differently.
 
 ## Output
 

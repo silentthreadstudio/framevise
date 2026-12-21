@@ -4,7 +4,17 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,7 +23,10 @@ import { chromium } from "playwright-core";
 import type { Tape } from "../../../packages/spec/src/workers/capture.ts";
 import type { CaptureResult } from "../../../packages/spec/src/workers/workers.ts";
 import { INSTALL_HINT } from "../src/capture.ts";
+import { openGate } from "../src/gate.ts";
 import { tree } from "../src/measure.ts";
+import { ORIGIN, serve } from "../src/site.ts";
+import type { Rig } from "../src/take.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 const DEBOUNCE = join(import.meta.dirname, "fixtures", "debounce");
@@ -64,22 +77,37 @@ interface Run {
   children: number[];
 }
 
+interface Options {
+  /** Called at each progress line, with its message. */
+  onStep?: (message: string, worker: ChildProcess) => void;
+  outDir?: string;
+  /** A result.json left over from an earlier run. */
+  stale?: string;
+}
+
 let runs = 0;
-async function work(app: string, take: unknown, onFirstStep?: (w: ChildProcess) => void) {
+async function work(app: string, take: unknown, options: Options = {}) {
   const dir = join(scratch, `run-${++runs}`);
   mkdirSync(dir);
-  const job = { id: `job-${runs}`, task: "capture", input: { tape: take, app, outDir: "out" } };
-  writeFileSync(join(dir, "job.json"), JSON.stringify(job));
+  const input = { tape: take, app, outDir: options.outDir ?? "out" };
+  writeFileSync(
+    join(dir, "job.json"),
+    JSON.stringify({ id: `job-${runs}`, task: "capture", input }),
+  );
   const out = join(dir, "result.json");
+  if (options.stale) writeFileSync(out, options.stale);
   const worker = spawn(process.execPath, [MAIN, "--in", join(dir, "job.json"), "--out", out], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   let children: number[] = [];
-  createInterface({ input: worker.stdout }).once("line", () => {
-    children = started(worker);
-    onFirstStep?.(worker);
+  createInterface({ input: worker.stdout }).on("line", (line) => {
+    if (children.length === 0) children = started(worker);
+    options.onStep?.((JSON.parse(line) as { message: string }).message, worker);
   });
+  // A worker that outlives every limit is a failure of its own, not a hung test run.
+  const hung = setTimeout(() => worker.kill("SIGKILL"), 90_000);
   const code = await new Promise<number | null>((done) => worker.on("close", done));
+  clearTimeout(hung);
   let result: CaptureResult | undefined;
   try {
     result = json(out);
@@ -88,6 +116,31 @@ async function work(app: string, take: unknown, onFirstStep?: (w: ChildProcess) 
   }
   return { code, result, children, dir } satisfies Run & { dir: string };
 }
+
+/** A listener on this machine that counts what reaches it: nothing from a take may. */
+async function listener() {
+  const hits: string[] = [];
+  const server = createServer((request, reply) => {
+    hits.push(request.url ?? "");
+    reply.end("leak");
+  });
+  server.on("upgrade", (request, socket) => {
+    hits.push(request.url ?? "");
+    socket.destroy();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as { port: number };
+  return {
+    hits,
+    host: `127.0.0.1:${port}`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+const click = [{ do: "move", to: { page: "#q" } }, { do: "click" }, { do: "hold", ms: 300 }];
 
 /** A page of its own, with a tape of the given steps over it. */
 function page(name: string, script: string, steps: unknown[], more: object = {}) {
@@ -137,12 +190,20 @@ describe("the debounce tape", { skip }, () => {
       readFileSync(join(DEBOUNCE, "search.after.js")),
     );
     // The film's own folder is never written to.
-    assert.match(readFileSync(join(DEBOUNCE, "app", "search.js"), "utf8"), /box\.oninput = \(\)/);
+    assert.match(readFileSync(join(DEBOUNCE, "app", "search.js"), "utf8"), /onType\(run\);/);
 
     const [a, b] = [json(output.meta), json(second.result.output.meta)];
     assert.deepEqual(b.hashes, a.hashes);
     assert.equal(json(output.framesLog).length, output.frameCount);
     assert.ok(a.capHeightPx >= 40, `capitals are ${a.capHeightPx} px`);
+    // The clip leaves a margin: the take is drawn 1000 px wide in a frame 1080 wide.
+    assert.ok((a.capHeightPx * 1000) / 1080 >= 40, `capitals are too small inside margins`);
+    const frames = json(output.framesLog) as { scroll: { editor: number } }[];
+    const line = Math.round(tape.editor.fontSize * 1.4);
+    const cut = frames.filter(
+      (f, i) => f.scroll.editor === frames[i - 1]?.scroll.editor && f.scroll.editor % line !== 0,
+    );
+    assert.deepEqual(cut, [], "a held frame cuts a line at the top of the editor");
     assert.deepEqual(a.pageErrors, []);
     for (const key of ["plateBytes", "msPerFrame", "peakRssMb"])
       assert.ok(a.measured[key] > 0, key);
@@ -214,11 +275,222 @@ describe("a take that cannot go on", { skip }, () => {
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
     test(`${signal} leaves no browser running`, async () => {
       const { app, small } = page(signal, "", [{ do: "hold", ms: 60_000 }]);
-      const run = await work(app, small, (worker) => process.kill(worker.pid ?? 0, signal));
+      let sent = false;
+      const run = await work(app, small, {
+        stale: `{"id":"an earlier job"}`,
+        onStep: (_, worker) => {
+          if (!sent) process.kill(worker.pid ?? 0, signal);
+          sent = true;
+        },
+      });
       assert.ok(run.children.length > 0, "the browser ran");
       assert.deepEqual(await survivors(run.children), []);
       if (signal === "SIGTERM") assert.match(failure(run), /the take was stopped/);
       else assert.equal(run.result, undefined);
     });
   }
+});
+
+describe("requests the routes never see", { skip }, () => {
+  const blockedAt = async (name: string, files: Record<string, string>, more: object = {}) => {
+    const { app, small } = page(name, files["main.js"] ?? "", click, more);
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(app, file), text);
+    return failure(await work(app, small));
+  };
+  const redirect = (to: string) =>
+    `export const fetch = () => new Response(null, { status: 302, headers: { location: "${to}" } });`;
+
+  test("a redirect to an outside address is named", async () => {
+    const error = await blockedAt("redirect-out", {
+      "main.js": `q.onclick = () => fetch("/go").catch(() => {});`,
+      "server.mjs": redirect("https://example.com/redirected"),
+    });
+    assert.match(error, /blocked a request to https:\/\/example\.com\/redirected$/);
+  });
+
+  test("an image redirected to this machine is named and gets nowhere", async (t) => {
+    const local = await listener();
+    t.after(local.close);
+    const error = await blockedAt("redirect-image", {
+      "main.js": `q.onclick = () => { new Image().src = "/go"; };`,
+      "server.mjs": redirect(`http://${local.host}/img`),
+    });
+    assert.ok(error.endsWith(`blocked a request to http://${local.host}/img`), error);
+    assert.deepEqual(local.hits, []);
+  });
+
+  for (const [name, start, script, address] of [
+    ["a web worker's socket", "Worker", `new WebSocket("ws://HOST/wsock")`, "HOST"],
+    [
+      "a shared worker's request",
+      "SharedWorker",
+      `fetch("http://HOST/shared").catch(() => {})`,
+      "http://HOST/shared",
+    ],
+  ] as const) {
+    test(`${name} fails the take, named`, async (t) => {
+      const local = await listener();
+      t.after(local.close);
+      const error = await blockedAt(
+        start,
+        {
+          "main.js": `q.onclick = () => new ${start}("w.js");`,
+          "w.js": script.replace("HOST", local.host),
+        },
+        { limitMs: 20_000 },
+      );
+      assert.match(error, /: blocked a request to /);
+      assert.ok(error.includes(address.replace("HOST", local.host)), error);
+      assert.deepEqual(local.hits, []);
+    });
+  }
+
+  test("a redirect inside the worker's own address still arrives", async () => {
+    const script = `q.onclick = () => fetch("/go").then((r) => r.text()).then((text) => {
+      if (text === "there") document.body.insertAdjacentHTML("beforeend", "<b id=ok>ok</b>");
+    });`;
+    const { app, small } = page("redirect-own", script, [
+      ...click,
+      { do: "mark", name: "arrived", target: { page: "#ok" } },
+    ]);
+    writeFileSync(
+      join(app, "server.mjs"),
+      `export const fetch = (request) => new URL(request.url).pathname === "/go"
+        ? new Response(null, { status: 302, headers: { location: "/there" } })
+        : new Response("there");`,
+    );
+    const run = await work(app, small);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+  });
+});
+
+/** Types `zz` at the end of the first line and saves. */
+const edit = [
+  { do: "move", to: { editor: { line: 1 } } },
+  { do: "click" },
+  { do: "type", text: "zz" },
+  { do: "press", key: "ControlOrMeta+s" },
+];
+
+describe("the film's own files", { skip }, () => {
+  test("a save through a link inside app/ changes the copy only", async () => {
+    const { app, small } = page("link-in", "", edit);
+    writeFileSync(join(app, "real.js"), "// original\n");
+    symlinkSync("real.js", join(app, "link.js"));
+    const run = await work(app, { ...small, editor: { ...tape.editor, file: "link.js" } });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(readFileSync(join(app, "real.js"), "utf8"), "// original\n");
+    assert.equal(readFileSync(join(run.dir, "out/saved/link.js"), "utf8"), "// originalzz\n");
+  });
+
+  test("a link leading out of app/ is refused by name", async () => {
+    const { app, small } = page("link-out", "", edit);
+    const secret = join(scratch, "secret.js");
+    writeFileSync(secret, "// mine\n");
+    symlinkSync(secret, join(app, "out.js"));
+    const run = await work(app, small);
+    assert.equal(failure(run), "app/out.js is a link that leads outside app/");
+    assert.equal(readFileSync(secret, "utf8"), "// mine\n");
+  });
+
+  for (const [name, outDir] of [
+    ["is app/", (app: string) => app],
+    ["holds app/", () => scratch],
+    ["is inside app/", (app: string) => join(app, "out")],
+  ] as const) {
+    test(`an outDir that ${name} is refused with nothing touched`, async () => {
+      const { app, small } = page(`overlap-${runs}`, "", []);
+      writeFileSync(join(app, "events.json"), "user data");
+      writeFileSync(join(app, "meta.json"), "user data");
+      const before = readdirSync(app);
+      const run = await work(app, small, { outDir: outDir(app) });
+      assert.match(failure(run), /^outDir: it overlaps the app folder/);
+      assert.deepEqual(readdirSync(app), before);
+      assert.equal(readFileSync(join(app, "meta.json"), "utf8"), "user data");
+      assert.ok(!existsSync(join(app, "out")));
+    });
+  }
+
+  test("an editor file with # in its name is shown, not an empty editor", async () => {
+    const { app, small } = page("hash", "", [
+      { do: "mark", name: "second", target: { editor: { line: 2 } } },
+    ]);
+    writeFileSync(join(app, "a#b.js"), "one();\ntwo();\n");
+    const run = await work(app, { ...small, editor: { ...tape.editor, file: "a#b.js" } });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+  });
+});
+
+describe("a server that never returns", { skip }, () => {
+  const stuck = (name: string, limitMs: number) => {
+    const made = page(name, `q.onclick = () => fetch("/x");`, click, { limitMs });
+    writeFileSync(join(made.app, "server.mjs"), "export const fetch = () => { for (;;); };");
+    return made;
+  };
+
+  test("runs into the step limit and leaves nothing running", async () => {
+    const { app, small } = stuck("spin", 8000);
+    const run = await work(app, small);
+    assert.match(failure(run), /^step \d \(\w+\): ran past its limit of 8000 ms$/);
+    assert.deepEqual(await survivors(run.children), []);
+  });
+
+  test("still stops on SIGTERM", async () => {
+    const { app, small } = stuck("spin-stop", 80_000);
+    let timer: NodeJS.Timeout | undefined;
+    const run = await work(app, small, {
+      onStep: (message, worker) => {
+        // The click that follows the move is the one the server never answers.
+        if (message.startsWith("step 2 ")) {
+          timer = setTimeout(() => worker.kill("SIGTERM"), 2000);
+        }
+      },
+    });
+    clearTimeout(timer);
+    assert.match(failure(run), /the take was stopped$/);
+    assert.deepEqual(await survivors(run.children), []);
+  });
+});
+
+test("brackets are not coloured, matched or not", { skip }, async (t) => {
+  const app = join(scratch, "brackets");
+  mkdirSync(app);
+  writeFileSync(join(app, "main.js"), "f(a[0]));\n");
+  const browser = await chromium.launch();
+  const gate = await openGate();
+  t.after(async () => {
+    await browser.close();
+    gate.close();
+  });
+  const context = await browser.newContext();
+  await serve(context, app, "main.js", gate, { onCall: () => undefined, onSave: () => {} });
+  const tab = await context.newPage();
+  await tab.goto(`${ORIGIN}/_rig/screen.html`);
+  await tab.evaluate(() => (window as unknown as { rig: Rig }).rig.open("main.js", 29));
+  await tab.waitForSelector(".view-line span");
+  const coloured = await tab
+    .locator('.view-line [class*="bracket-highlighting"], .view-line [class*="unexpected"]')
+    .count();
+  assert.equal(coloured, 0);
+});
+
+test("the gate's port saves nothing for another program", { skip }, async (t) => {
+  const app = join(scratch, "gate-save");
+  mkdirSync(app);
+  writeFileSync(join(app, "main.js"), "original");
+  const browser = await chromium.launch();
+  const gate = await openGate();
+  t.after(async () => {
+    await browser.close();
+    gate.close();
+  });
+  const hooks = { onCall: () => undefined, onSave: () => {} };
+  await serve(await browser.newContext(), app, "main.js", gate, hooks);
+  const status = await new Promise((done) => {
+    const { port } = new URL(gate.url);
+    const path = `${ORIGIN}/_rig/save`;
+    request({ port, path, method: "POST" }, (reply) => done(reply.statusCode)).end("other");
+  });
+  assert.equal(status, 404);
+  assert.equal(readFileSync(join(app, "main.js"), "utf8"), "original");
 });

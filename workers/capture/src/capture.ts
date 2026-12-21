@@ -1,13 +1,5 @@
 /** One take: a headless browser on a paused clock runs a tape over a copy of the film's `app/`. */
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { type Browser, chromium } from "playwright-core";
 import {
@@ -15,6 +7,8 @@ import {
   type CaptureOutput,
   TapeStep,
 } from "../../../packages/spec/src/workers/capture.ts";
+import { copyApp, overlaps } from "./folders.ts";
+import { type Gate, openGate } from "./gate.ts";
 import { prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
 import { seeded } from "./rhythm.ts";
@@ -41,15 +35,15 @@ export interface CaptureOptions {
   onProgress?: (fraction: number, message: string) => void;
 }
 
-/** Launches the headless shell. Its only road out is a proxy that nothing listens on. */
-async function launch(): Promise<Browser> {
+/** Launches the headless shell. Its only road out is the worker's gate. */
+async function launch(proxy: string): Promise<Browser> {
   try {
     return await chromium.launch({
       headless: true,
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
-      proxy: { server: "http://127.0.0.1:9" },
+      proxy: { server: proxy },
       args: [
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         // Repaint whole tiles. Redrawing only what changed leaves a rounded corner a few shades
@@ -89,7 +83,7 @@ async function guarded<T>(
   name: string,
   limitMs: number,
   signal: AbortSignal | undefined,
-  site: () => Site | undefined,
+  blockedAddress: () => string | undefined,
   work: () => Promise<T>,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -106,11 +100,11 @@ async function guarded<T>(
     // It goes on failing after a limit, once the browser closes; only the first error is told.
     running.catch(() => {});
     const result = await Promise.race([running, cut]);
-    const blocked = site()?.blocked();
+    const blocked = blockedAddress();
     if (blocked) throw new Error(`blocked a request to ${blocked}`);
     return result;
   } catch (error) {
-    const blocked = site()?.blocked();
+    const blocked = blockedAddress();
     const message = error instanceof Error ? error.message : String(error);
     throw fail(blocked ? `blocked a request to ${blocked}` : message);
   } finally {
@@ -127,10 +121,15 @@ export async function capture(
   const { tape } = input;
   const appSource = resolve(input.app);
   const out = resolve(input.outDir);
-  if (!fileIn(appSource, tape.editor.file)) {
+  const editorPath = tape.editor.file.split("/").map(encodeURIComponent).join("/");
+  if (!fileIn(appSource, editorPath)) {
     throw new Error(`editor.file: app/ has no file ${tape.editor.file}`);
   }
   if (!fileIn(appSource, "index.html")) throw new Error("app: there is no index.html");
+  // Before anything is written or removed: the output must be nowhere near the film's files.
+  if (overlaps(appSource, out)) {
+    throw new Error("outDir: it overlaps the app folder; give the take a folder of its own");
+  }
 
   mkdirSync(out, { recursive: true });
   const paths = {
@@ -148,17 +147,20 @@ export async function capture(
   }
   mkdirSync(paths.frames);
   const app = mkdtempSync(join(out, ".app-"));
-  cpSync(appSource, app, { recursive: true });
 
   const peakMemory = watchMemory();
   const limit = tape.limitMs ?? STEP_LIMIT_MS;
   let site: Site | undefined;
   let browser: Browser | undefined;
+  let gate: Gate | undefined;
   const run = <T>(name: string, work: () => Promise<T>) =>
-    guarded(name, limit, options.signal, () => site, work);
+    guarded(name, limit, options.signal, () => gate?.blocked(), work);
 
   try {
-    const launching = launch();
+    copyApp(appSource, app);
+    const road = await openGate();
+    gate = road;
+    const launching = launch(road.url);
     // A stop during the launch still closes what the launch brings.
     launching.then((b) => (browser = b)).catch(() => {});
     const chrome = await run("launch", () => launching);
@@ -172,7 +174,7 @@ export async function capture(
         deviceScaleFactor: tape.scale,
         serviceWorkers: "block",
       });
-      site = await serve(context, app, tape.editor.file, {
+      site = await serve(context, app, tape.editor.file, road, {
         onCall: (call) => take?.event("request", call),
         onSave(text) {
           saved = join(savedDir, tape.editor.file);
@@ -216,6 +218,9 @@ export async function capture(
       await run(name, () => runStep(context, step));
       options.onProgress?.((i + 1) / tape.steps.length, name);
     }
+
+    // A web worker sends in real time: whatever it has on the way is given a moment to arrive.
+    await run("end", () => new Promise((done) => setTimeout(done, 500)));
 
     const events = [...t.events].sort((a, b) => a.t - b.t);
     writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
@@ -267,6 +272,8 @@ export async function capture(
   } finally {
     peakMemory();
     await browser?.close().catch(() => {});
+    await site?.close().catch(() => {});
+    gate?.close();
     rmSync(app, { recursive: true, force: true });
   }
 }

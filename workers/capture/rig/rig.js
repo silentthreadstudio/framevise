@@ -3,7 +3,9 @@
 /* global monaco, require */
 (() => {
   const tab = document.getElementById("tab");
-  const host = document.getElementById("editor");
+  const pane = document.getElementById("editor");
+  // As tall as a whole number of lines, so none is ever cut at the top or the bottom.
+  const host = document.getElementById("code");
   const page = document.getElementById("page");
   let editor;
 
@@ -67,14 +69,20 @@
     cursorWidth: 3,
     smoothScrolling: false,
     scrollBeyondLastLine: false,
-    scrollbar: { vertical: "hidden", horizontal: "hidden", handleMouseWheel: false },
+    scrollbar: {
+      vertical: "hidden",
+      horizontal: "hidden",
+      handleMouseWheel: false,
+      ignoreHorizontalScrollbarInContentHeight: true,
+      // A shadow under the tab would read as a line cut in half.
+      useShadows: false,
+    },
     overviewRulerLanes: 0,
     hideCursorInOverviewRuler: true,
     folding: false,
     glyphMargin: false,
     lineNumbers: "off",
     lineDecorationsWidth: 9,
-    padding: { top: 16, bottom: 16 },
     fixedOverflowWidgets: true,
     automaticLayout: false,
   };
@@ -100,15 +108,26 @@
       };
       await document.fonts.load(`${fontSize}px "Geist Mono"`);
       await document.fonts.load(`500 17px "Geist Mono"`);
-      const source = await (await fetch(`/${file}`)).text();
+      const url = `/${file.split("/").map(encodeURIComponent).join("/")}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`the editor's file ${file} answered ${response.status}`);
+      const source = await response.text();
       monaco.editor.defineTheme("rig", theme);
       const model = monaco.editor.createModel(source, undefined, monaco.Uri.file(file));
-      model.updateOptions({ tabSize: 2, insertSpaces: true, trimAutoWhitespace: false });
+      model.updateOptions({
+        tabSize: 2,
+        insertSpaces: true,
+        trimAutoWhitespace: false,
+        // The editor's own option does not reach a model that already exists.
+        bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
+      });
+      const lineHeight = Math.round(fontSize * 1.4);
+      host.style.height = `${Math.floor((pane.clientHeight - 24) / lineHeight) * lineHeight}px`;
       editor = monaco.editor.create(host, {
         ...options,
         model,
         fontSize,
-        lineHeight: Math.round(fontSize * 1.5),
+        lineHeight,
       });
       monaco.editor.remeasureFonts();
       document.getElementById("name").textContent = file.split("/").pop();
@@ -152,7 +171,7 @@
       Math.max(
         0,
         Math.min(
-          editor.getTopForLineNumber(line) - options.padding.top,
+          editor.getTopForLineNumber(line),
           editor.getScrollHeight() - editor.getLayoutInfo().height,
         ),
       ),
