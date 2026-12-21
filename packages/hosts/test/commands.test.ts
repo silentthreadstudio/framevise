@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { type FileWrite, generate, plan } from "../src/index.ts";
+import { HOSTS, profiles, source } from "./helpers.ts";
+
+const CLI = join(import.meta.dirname, "../../cli/src/main.ts");
+
+/**
+ * The names the CLI offers after `path`, read from its own usage error, so this is its command
+ * table with no import across packages. The unknown flag keeps a plain command from running, and
+ * such a command offers no names.
+ */
+function offered(...path: string[]): string[] {
+  const run = spawnSync(process.execPath, [CLI, ...path, "--fv-probe", "--json"], {
+    encoding: "utf8",
+    cwd: tmpdir(),
+  });
+  const list = /framevise (?:[a-z-]+ )?<([a-z|-]+)> …/.exec(run.stdout)?.[1];
+  return list?.split("|") ?? [];
+}
+
+const COMMANDS = offered();
+const SUBCOMMANDS = new Map<string, string[]>();
+const subcommandsOf = (name: string) => {
+  const known = SUBCOMMANDS.get(name) ?? offered(name);
+  SUBCOMMANDS.set(name, known);
+  return known;
+};
+
+/** Fenced blocks and inline code spans: where a text names a command rather than the product. */
+function code(text: string): string[] {
+  const fence = /^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/gm;
+  const fenced = [...text.matchAll(fence)].map((m) => m[1] ?? "");
+  const spans = [...text.replace(fence, "").matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
+  return [...fenced, ...spans];
+}
+
+/** The `framevise <command>` names in the planned files that the CLI does not have. */
+function unknownCommands(writes: FileWrite[]): string[] {
+  const unknown = new Set<string>();
+  for (const w of writes) {
+    if (w.kind !== "file") continue;
+    for (const piece of code(w.content)) {
+      for (const m of piece.matchAll(/\bframevise[ \t]+([a-z][\w-]*)(?:[ \t]+([a-z][\w-]*))?/g)) {
+        const [, name = "", sub] = m;
+        if (!COMMANDS.includes(name)) unknown.add(`${w.path}: framevise ${name}`);
+        else if (sub && subcommandsOf(name).length > 0 && !subcommandsOf(name).includes(sub)) {
+          unknown.add(`${w.path}: framevise ${name} ${sub}`);
+        }
+      }
+    }
+  }
+  return [...unknown];
+}
+
+describe("the commands the generated files name", () => {
+  test("the CLI table is read", () => {
+    assert.ok(COMMANDS.includes("next") && COMMANDS.includes("submit"), `${COMMANDS}`);
+    assert.ok(subcommandsOf("gate").includes("open"), `${subcommandsOf("gate")}`);
+    assert.deepEqual(subcommandsOf("next"), []);
+  });
+
+  for (const host of HOSTS) {
+    test(`every command named for ${host} is in the CLI table`, () => {
+      assert.deepEqual(unknownCommands(generate(host, profiles.plain)), []);
+    });
+  }
+
+  test("a skill naming a missing command or subcommand is caught, inline or fenced", () => {
+    const skill = `---
+name: fv-test
+description: A test skill.
+metadata:
+  version: 1.0.0
+---
+
+A framevise film is not a command. Run \`{{profile.cli.name}} render all\`, then:
+
+\`\`\`
+{{profile.cli.name}} gate shut g1
+{{profile.cli.name}} gate open look
+\`\`\`
+`;
+    const writes = plan("claude", profiles.plain, source({ "skills/fv-test/SKILL.md": skill }));
+    const path = ".claude/skills/fv-test/SKILL.md";
+    assert.deepEqual(unknownCommands(writes).sort(), [
+      `${path}: framevise gate shut`,
+      `${path}: framevise render`,
+    ]);
+  });
+});
