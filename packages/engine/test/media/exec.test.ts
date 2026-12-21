@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
@@ -192,6 +192,29 @@ describe("withSignal", () => {
     assert.ok(await gone(pid, 1_000), `ffmpeg ${pid} outlived its file`);
   });
 
+  test("ends the whole tree of a program it stops, as `uv run` starts a python", async () => {
+    const stop = new AbortController();
+    const pids: number[] = [];
+    // An outer shell, an inner one and a sleep below it: three levels, none of them the leader.
+    const tree = ["sh", "-c", "sh -c 'sleep 31 & echo $!; wait'; true"];
+    const running = withSignal(stop.signal, () =>
+      localExec(tree, { onLine: (line) => pids.push(Number(line)) }),
+    );
+    const until = performance.now() + 10_000;
+    while (pids.length === 0 && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const [sleeper = 0] = pids;
+    assert.ok(sleeper > 0, "the program's child never started");
+    try {
+      stop.abort(new Error("cut short"));
+      assert.equal((await running).error, "stopped, cut short");
+      assert.ok(await gone(sleeper, 2_000), `the child ${sleeper} outlived its program`);
+    } finally {
+      if (!(await gone(sleeper, 0))) process.kill(sleeper, "SIGKILL");
+    }
+  });
+
   test("leaves a program started outside it alone", async () => {
     const stop = new AbortController();
     stop.abort();
@@ -208,58 +231,66 @@ describe("test from the deadline helper", () => {
     assert.equal(signal.aborted, false);
   });
 
-  test("ends the work its tests share when its file ends, not when a test times out", {
-    timeout: 60_000,
-  }, async () => {
-    // A test that times out awaiting a cached build (r5 orphan probe), then the next file.
-    const pidFile = join(tmp.dir, "cached.pid");
-    const seenFile = join(tmp.dir, "seen-by-next");
-    const first = join(tmp.dir, "1-times-out.test.mts");
-    const next = join(tmp.dir, "2-next.test.mts");
-    const helper = JSON.stringify(join(import.meta.dirname, "../helpers/deadline.ts"));
-    const exec = JSON.stringify(join(import.meta.dirname, "../../src/media/exec.ts"));
-    writeFileSync(
-      first,
-      `import { writeFileSync } from "node:fs";\n` +
-        `import { localExec, withoutSignal } from ${exec};\n` +
-        `import { test } from ${helper};\n` +
-        `const onLine = (line) => writeFileSync(${JSON.stringify(pidFile)}, line);\n` +
-        `test("awaits a cached build and runs out of time", { timeout: 2_000 }, async () => {\n` +
-        `  await withoutSignal(() => localExec(${JSON.stringify(LONG)}, { onLine }));\n` +
-        `});\n`,
-    );
-    writeFileSync(
-      next,
-      `import { readFileSync, writeFileSync } from "node:fs";\n` +
-        `import { test } from ${helper};\n` +
-        `test("looks for the build's ffmpeg", async () => {\n` +
-        `  const pid = Number(readFileSync(${JSON.stringify(pidFile)}, "utf8"));\n` +
-        `  const until = Date.now() + 2_000;\n` +
-        `  let alive = true;\n` +
-        `  // The kill is sent as the first file ends; the process needs a moment to be reaped.\n` +
-        `  while (alive && Date.now() < until) {\n` +
-        `    try { process.kill(pid, 0); await new Promise((r) => setTimeout(r, 20)); } catch { alive = false; }\n` +
-        `  }\n` +
-        `  writeFileSync(${JSON.stringify(seenFile)}, String(alive));\n` +
-        `});\n`,
-    );
-    // Bun runs the files one after the other in one process, node in a process each.
-    const runs = process.versions.bun ? [["test", first, next]] : [[first], [next]];
-    const t0 = performance.now();
-    for (const args of runs) {
-      await runtimeSpawn([process.execPath, ...args], { cwd: tmp.dir }).exited;
-    }
-    const pid = Number(readFileSync(pidFile, "utf8"));
-    assert.ok(pid > 0, "the cached build never started");
-    try {
-      assert.equal(readFileSync(seenFile, "utf8"), "false", "the next file found the ffmpeg alive");
-      // Node waits for a running ffmpeg before it exits: a file that ends it exits long before it.
-      assert.ok(performance.now() - t0 < 15_000, "a file waited for the cached build's ffmpeg");
-      assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its file`);
-    } finally {
-      if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
-    }
-  });
+  for (const nextFile of ["a plain node:test file", "a file that uses the helper"]) {
+    test(`ends the work its tests share when its file ends, before ${nextFile}`, {
+      timeout: 60_000,
+    }, async () => {
+      // The r5 orphan probe: a test that times out awaiting a cached build, in the second of three
+      // files (bun runs them in one process, so the first is not the one that times out).
+      const dir = mkdtempSync(join(tmp.dir, "orphan-"));
+      const pidFile = join(dir, "cached.pid");
+      const seenFile = join(dir, "seen-by-next");
+      const files = ["0-first", "1-times-out", "2-next"].map((n) => join(dir, `${n}.test.mts`));
+      const helper = JSON.stringify(join(import.meta.dirname, "../helpers/deadline.ts"));
+      const exec = JSON.stringify(join(import.meta.dirname, "../../src/media/exec.ts"));
+      const plain = nextFile.startsWith("a plain");
+      writeFileSync(
+        files[0] as string,
+        `import { test } from ${helper};\ntest("runs a program", async () => {});\n`,
+      );
+      writeFileSync(
+        files[1] as string,
+        `import { writeFileSync } from "node:fs";\n` +
+          `import { localExec, withoutSignal } from ${exec};\n` +
+          `import { test } from ${helper};\n` +
+          `const onLine = (line) => writeFileSync(${JSON.stringify(pidFile)}, line);\n` +
+          `test("awaits a cached build and runs out of time", { timeout: 2_000 }, async () => {\n` +
+          `  await withoutSignal(() => localExec(${JSON.stringify(LONG)}, { onLine }));\n` +
+          `});\n`,
+      );
+      writeFileSync(
+        files[2] as string,
+        `import { readFileSync, writeFileSync } from "node:fs";\n` +
+          (plain ? `import { test } from "node:test";\n` : `import { test } from ${helper};\n`) +
+          `test("looks for the build's ffmpeg", async () => {\n` +
+          `  const pid = Number(readFileSync(${JSON.stringify(pidFile)}, "utf8"));\n` +
+          `  const until = Date.now() + 2_000;\n` +
+          `  let alive = true;\n` +
+          `  // The kill is sent as the file ends; the process needs a moment to be reaped.\n` +
+          `  while (alive && Date.now() < until) {\n` +
+          `    try { process.kill(pid, 0); await new Promise((r) => setTimeout(r, 20)); } catch { alive = false; }\n` +
+          `  }\n` +
+          `  writeFileSync(${JSON.stringify(seenFile)}, String(alive));\n` +
+          `});\n`,
+      );
+      // Bun runs the files one after the other in one process, node in a process each.
+      const runs = process.versions.bun ? [["test", ...files]] : files.map((f) => [f]);
+      const t0 = performance.now();
+      for (const args of runs) {
+        await runtimeSpawn([process.execPath, ...args], { cwd: dir }).exited;
+      }
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      assert.ok(pid > 0, "the cached build never started");
+      try {
+        assert.equal(readFileSync(seenFile, "utf8"), "false", "the next file found ffmpeg alive");
+        // Node waits for a running ffmpeg before it exits: a file that ends it exits long before.
+        assert.ok(performance.now() - t0 < 15_000, "a file waited for the cached build's ffmpeg");
+        assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its file`);
+      } finally {
+        if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+      }
+    });
+  }
 });
 
 describe("abortable", () => {

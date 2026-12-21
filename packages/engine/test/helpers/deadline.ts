@@ -22,23 +22,27 @@ import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
 /** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
 export const MARGIN_MS = 1_000;
 
-let file = { path: "", ended: new AbortController() };
 const END = new Error("the test file ended");
 
-/**
- * What work shared between the tests of the file at `path` ends with: aborted once its tests have
- * run (the next file's first test, the runner's own hook, or the process's exit). Node runs each
- * file in a process of its own; bun runs them one after the other in one.
- */
-function fileSignal(path: string): AbortSignal {
-  if (path !== file.path) {
-    file.ended.abort(END);
-    file = { path, ended: new AbortController() };
-  }
-  return file.ended.signal;
+/** One test file's shared work: its signal, and how many of its tests have yet to finish. */
+const files = new Map<string, { ended: AbortController; pending: number; started: boolean }>();
+
+function fileOf(path: string) {
+  const known = files.get(path);
+  if (known) return known;
+  const fresh = { ended: new AbortController(), pending: 0, started: false };
+  files.set(path, fresh);
+  return fresh;
 }
-after(() => file.ended.abort(END));
-process.once("exit", () => file.ended.abort(END));
+
+// The runner's own end of a file: node runs each file in a process of its own, bun runs them one
+// after the other in one, where this hook is the first importer's and ends only that file's work.
+after(() => {
+  for (const f of files.values()) if (f.started) f.ended.abort(END);
+});
+process.once("exit", () => {
+  for (const f of files.values()) f.ended.abort(END);
+});
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -89,8 +93,24 @@ export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): v
   const [options, fn] = args.length === 1 ? [{}, args[0]] : args;
   const timeout = options.timeout ?? MEDIA_TIMEOUT;
   const path = callerFile();
-  nodeTest(name, { ...options, timeout }, (t) => {
+  // A file's shared work ends with its last test: bun runs a hook of its own only for the first
+  // file that imports this. A test is finished when it settles or its deadline falls.
+  if (!options.skip) fileOf(path).pending++;
+  nodeTest(name, { ...options, timeout }, async (t) => {
+    const f = fileOf(path);
+    f.started = true;
     const { signal } = deadline(t, timeout);
-    return withSignal(signal, () => fn(t, signal), fileSignal(path));
+    let finished = !!options.skip;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (--f.pending === 0) f.ended.abort(END);
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    try {
+      return await withSignal(signal, () => fn(t, signal), f.ended.signal);
+    } finally {
+      finish();
+    }
   });
 }

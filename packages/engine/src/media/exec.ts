@@ -5,7 +5,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawn as nodeSpawn } from "node:child_process";
+import { execFileSync, spawn as nodeSpawn } from "node:child_process";
 import { type Exit, runtimeSpawn, type SpawnOptions } from "../jobs/proc/index.ts";
 import { drain, lineReader, type Proc, tail } from "../jobs/proc/port.ts";
 
@@ -72,8 +72,8 @@ interface ChildEvents {
 
 /**
  * `runtimeSpawn` without its own process group: the program stays in the caller's, so a runner
- * killed with its group (a limit, Ctrl-C, a CI cancel) takes it along. `kill` signals the program
- * alone, which is all a probe or a measure starts.
+ * killed with its group (a limit, Ctrl-C, a CI cancel) takes it along. With no group of its own to
+ * signal, `kill` ends the program and everything it started (`uv run` starts a python), by pid.
  */
 function attached(
   argv: readonly string[],
@@ -119,7 +119,40 @@ function attached(
       });
     });
   });
-  return { exited, kill: (signal) => child.kill(signal) };
+  return {
+    exited,
+    kill: (signal) => {
+      const { pid } = child;
+      if (!pid || child.exitCode !== null || child.signalCode !== null) return false;
+      for (const p of [...descendants(pid), pid]) {
+        try {
+          process.kill(p, signal);
+        } catch {}
+      }
+      return true;
+    },
+  };
+}
+
+/** The pids below `pid` in the process tree, deepest first; none when `ps` cannot say. */
+function descendants(pid: number): number[] {
+  let table: string;
+  try {
+    table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  } catch {
+    return [];
+  }
+  const children = new Map<number, number[]>();
+  for (const line of table.split("\n")) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (child === undefined || parent === undefined || Number.isNaN(child + parent)) continue;
+    children.set(parent, [...(children.get(parent) ?? []), child]);
+  }
+  const found: number[] = [];
+  for (let at: number | undefined = pid, i = 0; at !== undefined; at = found[i++]) {
+    found.push(...(children.get(at) ?? []));
+  }
+  return found.reverse();
 }
 
 function stopped(signal: AbortSignal): string {
