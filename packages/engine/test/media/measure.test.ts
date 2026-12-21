@@ -543,4 +543,17 @@ describe("levelAround and quietest", () => {
     assert.deepEqual(await levelAround(file, { at: 0.4, channels: 1 }, exec), probed);
     assert.equal(probes.count, 1);
   });
+
+  test("quietest never returns a point past the end of the sound", {
+    timeout: 60_000,
+  }, async () => {
+    // 2 s whose last word runs to the end: past it, blocks would read as silence.
+    const file = await speech(at("tail.wav"), { seconds: 2, words: [[1.5, 2.0]] });
+    const near = await quietest(file, { at: 1.9, within: 0.3 });
+    assert.ok(near.at >= 1.6 && near.at <= 2, `snapped to ${near.at}`);
+    assert.ok(near.dbfs > -30, `${near.dbfs} dBFS`);
+    // A search wholly past the end lands on the end, with or without a span to search.
+    assert.equal((await quietest(file, { at: 5, within: 0.1 })).at, 2);
+    assert.equal((await quietest(file, { at: 2.0005, within: 0 })).at, 2);
+  });
 });

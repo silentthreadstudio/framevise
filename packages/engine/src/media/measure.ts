@@ -829,10 +829,11 @@ export async function levelAround(
 }
 
 /**
- * Where to snap a cut: of the whole milliseconds within ± `within` seconds of `at` (and not before
- * the start), the one whose level (`levelAround`, ± `window`) is lowest, with that level; `at`
- * itself when no whole millisecond is in reach. On a tie the one nearest `at` wins, so a cut
- * moves no further than it must; the earlier, at equal distance.
+ * Where to snap a cut: of the whole milliseconds within ± `within` seconds of `at`, the one whose
+ * level (`levelAround`, ± `window`) is lowest, with that level; `at` itself when no whole
+ * millisecond is in reach. On a tie the one nearest `at` wins, so a cut moves no further than it
+ * must; the earlier, at equal distance. The search is held between the start and the end of the
+ * file: a point is never past either, and one wholly past the end lands on it.
  */
 export async function quietest(
   file: string,
@@ -841,16 +842,17 @@ export async function quietest(
 ): Promise<Level> {
   finite(opts);
   const w = opts.window ?? CUT_WINDOW;
-  const [first, last] = windowMs(opts.at, opts.within).map((k) => Math.max(0, k)) as [
-    number,
-    number,
-  ];
+  const p = await probe(file, exec);
+  const channels = channelsOf(file, p);
+  const end = Math.floor(p.duration * 1000 + 1e-6);
+  const [first, last] = windowMs(opts.at, opts.within).map((k) =>
+    Math.min(end, Math.max(0, k)),
+  ) as [number, number];
   const points = Array.from(
     { length: Math.max(0, last - first + 1) },
     (_, i) => (first + i) / 1000,
   );
-  if (points.length === 0) points.push(opts.at);
-  const channels = channelsOf(file, await probe(file, exec));
+  if (points.length === 0) points.push(Math.min(opts.at, p.duration));
   const [from, to] = [(points[0] as number) - w, (points.at(-1) as number) + w];
   const l = await blockLevels(file, from, to, channels, exec);
   let best: Level | undefined;
