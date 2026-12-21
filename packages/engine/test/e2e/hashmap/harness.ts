@@ -452,8 +452,9 @@ async function check(): Promise<number> {
   const byFormat = (path: (f: FormatId) => string) =>
     Object.fromEntries(FORMATS.map((f) => [f, path(f)])) as FormatFiles;
   const files = byFormat((f) => join(run(), "out", `hashmap-${f}.mp4`));
-  // The software masters are the picture's reference (decision 49). The lab's GPU masters were
-  // replaced with 720p files on Dec 20, outside T16, so nothing is compared with them.
+  // The software masters are the picture's reference (the owner's software-raster call, board
+  // draft 49). The lab's GPU masters were replaced with 720p files on Dec 20, outside T16, so
+  // nothing is compared with them.
   const pairs = Object.fromEntries(
     FORMATS.map((f) => [
       f,
