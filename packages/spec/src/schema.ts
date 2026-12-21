@@ -12,7 +12,15 @@ import { Film } from "./film/film.ts";
 import { InstallProfile, InstallRecord } from "./install/install.ts";
 import { ProcessDefinition } from "./process/process.ts";
 import { ReleaseManifest } from "./release/release.ts";
-import { MixJob, MixResult, WorkerJob, WorkerProgress, WorkerResult } from "./workers/workers.ts";
+import {
+  CaptureJob,
+  CaptureResult,
+  MixJob,
+  MixResult,
+  WorkerJob,
+  WorkerProgress,
+  WorkerResult,
+} from "./workers/workers.ts";
 
 export const JSON_SCHEMAS = {
   "film.v0.json": Film,
@@ -25,6 +33,8 @@ export const JSON_SCHEMAS = {
   "worker-progress.v0.json": WorkerProgress,
   "worker-mix-job.v0.json": MixJob,
   "worker-mix-result.v0.json": MixResult,
+  "worker-capture-job.v0.json": CaptureJob,
+  "worker-capture-result.v0.json": CaptureResult,
   "install.v0.json": InstallRecord,
   "profile.v0.json": InstallProfile,
   "release.v0.json": ReleaseManifest,

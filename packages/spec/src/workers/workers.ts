@@ -1,11 +1,15 @@
 /**
- * The worker contract (S5): `uv run --project workers/<w> <task> --in job.json --out result.json`,
- * with progress as JSON lines on stdout. Python reads these through the emitted JSON Schema.
+ * The worker contract (S5): a worker task run as its own program with `--in job.json --out
+ * result.json` (`uv run --project workers/<w> <task>` in Python, `node workers/<w>/src/main.ts` in
+ * TypeScript), with progress as JSON lines on stdout. Python reads these through the emitted JSON
+ * Schema.
  */
 import { z } from "zod";
 import { JobId } from "../jobs/jobs.ts";
+import { CaptureInput, CaptureOutput } from "./capture.ts";
 import { MixInput, MixOutput } from "./mix.ts";
 
+export * from "./capture.ts";
 export * from "./mix.ts";
 
 /** job.json: what the engine asks one worker task to do. `input` belongs to the task. */
@@ -43,6 +47,16 @@ export const MixResult = z.discriminatedUnion("ok", [
   WorkerFailed,
 ]);
 export type MixResult = z.infer<typeof MixResult>;
+
+/** The capture worker's job.json and result.json. */
+export const CaptureJob = WorkerJob.extend({ task: z.literal("capture"), input: CaptureInput });
+export type CaptureJob = z.infer<typeof CaptureJob>;
+
+export const CaptureResult = z.discriminatedUnion("ok", [
+  WorkerDone.extend({ output: CaptureOutput }),
+  WorkerFailed,
+]);
+export type CaptureResult = z.infer<typeof CaptureResult>;
 
 /** One line of stdout while the task runs. */
 export const WorkerProgress = z.strictObject({
