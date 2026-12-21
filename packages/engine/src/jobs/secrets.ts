@@ -9,6 +9,12 @@ import { engineHome } from "../client/paths.ts";
 
 export const SECRETS_FILE = "secrets.env";
 
+export const ELEVENLABS_KEY = "ELEVENLABS_API_KEY";
+export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
+
+/** Every secret a runner reads: no process the engine starts for a job is given one (`childEnv`). */
+export const SECRET_NAMES: readonly string[] = [ELEVENLABS_KEY, ELEVENLABS_VOICE];
+
 export function secretsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(engineHome(env), SECRETS_FILE);
 }

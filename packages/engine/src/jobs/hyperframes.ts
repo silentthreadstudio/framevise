@@ -20,6 +20,7 @@ import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
+import { childEnv } from "./proc/port.ts";
 import type { RunContext, Runner } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
@@ -83,7 +84,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         rmSync(out, { recursive: true, force: true });
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env: { ...process.env, ...NO_TELEMETRY },
+          env: { ...childEnv(), ...NO_TELEMETRY },
           onLine: (line) => stdout.push(line),
         });
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));

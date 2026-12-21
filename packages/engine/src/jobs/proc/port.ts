@@ -1,8 +1,10 @@
 /**
  * The process port: how the scheduler starts a job's process, on `Bun.spawn` or on
  * `node:child_process` (plan § 7 rule 9, AC11). Each process starts as the leader of its own
- * process group, so `kill` reaches everything it started (a headless Chrome too).
+ * process group, so `kill` reaches everything it started (a headless Chrome too). No process gets
+ * a secret: each adapter passes `childEnv` as its environment.
  */
+import { SECRET_NAMES } from "../secrets.ts";
 
 export interface SpawnOptions {
   cwd?: string;
@@ -39,6 +41,18 @@ export interface Proc {
 }
 
 export type Spawn = (argv: readonly string[], options?: SpawnOptions) => Proc;
+
+/**
+ * A job process's environment: `env`, or the engine's own, without the secrets. Always passed
+ * explicitly, since `Bun.spawn` with none hands on the environment the engine started with.
+ */
+export function childEnv(
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  const child = { ...env };
+  for (const name of SECRET_NAMES) delete child[name];
+  return child;
+}
 
 /** How long an exited process's pipes may take to close once its group is killed. */
 export const DRAIN_MS = 500;

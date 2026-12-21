@@ -1,12 +1,21 @@
 /** The process port on `Bun.spawn`: what the Bun-compiled engine runs. */
-import { drain, type Exit, killGroup, lineReader, reapGroup, type Spawn, tail } from "./port.ts";
+import {
+  childEnv,
+  drain,
+  type Exit,
+  killGroup,
+  lineReader,
+  reapGroup,
+  type Spawn,
+  tail,
+} from "./port.ts";
 
 export const spawn: Spawn = (argv, options = {}) => {
   let sub: ReturnType<typeof Bun.spawn<"ignore", "pipe", "pipe">>;
   try {
     sub = Bun.spawn([...argv], {
       ...(options.cwd ? { cwd: options.cwd } : {}),
-      ...(options.env ? { env: options.env } : {}),
+      env: childEnv(options.env),
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

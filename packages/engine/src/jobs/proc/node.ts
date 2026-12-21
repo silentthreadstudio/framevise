@@ -1,6 +1,15 @@
 /** The process port on `node:child_process`: the Node twin (AC11), which Bun can load as well. */
 import { spawn as nodeSpawn } from "node:child_process";
-import { drain, type Exit, killGroup, lineReader, reapGroup, type Spawn, tail } from "./port.ts";
+import {
+  childEnv,
+  drain,
+  type Exit,
+  killGroup,
+  lineReader,
+  reapGroup,
+  type Spawn,
+  tail,
+} from "./port.ts";
 
 /** The events read here; with two @types/node versions installed, ChildProcess loses them. */
 interface ChildEvents {
@@ -15,7 +24,7 @@ export const spawn: Spawn = (argv, options = {}) => {
   try {
     child = nodeSpawn(command, args, {
       ...(options.cwd ? { cwd: options.cwd } : {}),
-      ...(options.env ? { env: options.env } : {}),
+      env: childEnv(options.env),
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
