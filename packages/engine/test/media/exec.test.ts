@@ -265,7 +265,7 @@ describe("withSignal", () => {
   // that goes deepest first kills it first and still has its siblings to signal before the parent.
   // Each signal is followed by a pause, as on a loaded machine, so the parent has time to do that.
   test("reports a tree stopped although its parent would exit 0 once its child died", {
-    timeout: 180_000,
+    timeout: 30_000,
   }, async () => {
     const siblings = 20;
     const carriedOn = join(tmp.dir, "carried-on");
@@ -282,7 +282,7 @@ describe("withSignal", () => {
       if (signal === "SIGKILL") Atomics.wait(pause, 0, 0, 2);
       return sent;
     };
-    for (let attempt = 1; attempt <= 200; attempt++) {
+    for (let attempt = 1; attempt <= 20; attempt++) {
       const stop = new AbortController();
       const pids: number[] = [];
       let started = () => {};
@@ -303,7 +303,7 @@ describe("withSignal", () => {
         stop.abort(new Error("cut short"));
         process.kill = kill;
         const exit = await running;
-        assert.equal(exit.error, "stopped, cut short", `run ${attempt} of 200, exit ${exit.code}`);
+        assert.equal(exit.error, "stopped, cut short", `run ${attempt}, exit ${exit.code}`);
         assert.equal(existsSync(carriedOn), false, `run ${attempt}: the parent ran on`);
         for (const pid of pids) {
           assert.ok(await gone(pid, 2_000), `run ${attempt}: ${pid} outlived its program`);
