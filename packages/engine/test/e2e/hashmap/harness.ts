@@ -8,6 +8,7 @@
  *   bun packages/engine/test/e2e/hashmap/harness.ts bank <masters|film> [--max <n>]
  *   bun packages/engine/test/e2e/hashmap/harness.ts assemble <masters|film> [--format <id>]
  *   bun packages/engine/test/e2e/hashmap/harness.ts check
+ *   bun packages/engine/test/e2e/hashmap/harness.ts place
  *   bun packages/engine/test/e2e/hashmap/harness.ts gate
  *
  * `import` runs `framevise import` into `<run>/film`, on an engine home of its own (`<run>/home`,
@@ -28,6 +29,8 @@
  * `assemble masters` joins the software masters' picture; `assemble film` mixes each format through
  * the audio worker and assembles the deliverables. `check` runs the engine's AC5 checks (and the
  * blank-frame and cue-range checks) on the deliverables: there is no `framevise check` yet (M1).
+ * `place` runs only the beat-placement check, which `check` also runs: each beat of each
+ * deliverable against the lab's own render of that beat.
  * `gate` submits the film stage and opens its gate for the owner, printing the page's url.
  */
 import { execFile } from "node:child_process";
@@ -36,6 +39,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -44,6 +48,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { BeatFilm, FormatId } from "@framevise/spec";
 import {
@@ -55,6 +60,7 @@ import {
   checkLoudness,
   checkPicture,
   checkSync,
+  type Finding,
   type FormatFiles,
   type PublishedJoin,
 } from "../../../src/checks/index.ts";
@@ -80,7 +86,16 @@ import {
   runMix,
 } from "../../../src/media/index.ts";
 import { holdGpu } from "./gpu-lock.ts";
-import { beatFrames, FORMATS, labPin, publishedJoins, type RenderJob, renderJobs } from "./plan.ts";
+import {
+  beatFrames,
+  FORMATS,
+  labPin,
+  PLACEMENT_OFFSETS,
+  placedAtZero,
+  publishedJoins,
+  type RenderJob,
+  renderJobs,
+} from "./plan.ts";
 
 const REPO = resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const CLI = join(REPO, "packages", "cli", "src", "main.ts");
@@ -106,6 +121,12 @@ const BANK_FLOOR = 0.995;
 const JOB_GRACE_MS = 120_000;
 /** Renders stop when the disk has less free than this (the owner's call). */
 const MIN_FREE_GB = 10;
+/** The beat-placement check compares every this many frames. */
+const PLACEMENT_STEP = 3;
+const PLACEMENT = "beat placement (against the lab's beat renders)";
+
+/** A check's report; the harness's own beat-placement check is not one of the engine's kinds. */
+type Report = Omit<CheckReport, "kind"> & { kind: CheckReport["kind"] | "placement" };
 
 type Target = "masters" | "film";
 
@@ -441,19 +462,106 @@ async function assembleTarget(target: Target, formats: FormatId[]): Promise<numb
 }
 
 /** A report as text: its verdict, then each finding. */
-function text(r: CheckReport, label: string = r.kind): string {
+function text(r: Report, label: string = r.kind): string {
   const mark = (ok: boolean | null) => (ok === null ? "--  " : ok ? "ok  " : "FAIL");
   return `[${label}] ${r.ok ? "PASS" : "FAIL"}\n${r.findings
     .map((f) => `  ${mark(f.ok)} ${f.format ?? ""} ${f.subject}: ${f.message}`)
     .join("\n")}`;
 }
 
+/** The three deliverables. */
+const deliverables = () =>
+  Object.fromEntries(FORMATS.map((f) => [f, join(run(), "out", `hashmap-${f}.mp4`)])) as Record<
+    FormatId,
+    string
+  >;
+
+/**
+ * Mean SSIM of every third frame of `frames` frames of `file` from frame `from`, scaled to `size`,
+ * against `reference` from frame `refFrom`.
+ */
+async function spanSsim(
+  file: string,
+  reference: string,
+  size: { w: number; h: number },
+  fps: number,
+  span: { from: number; refFrom: number; frames: number },
+): Promise<number> {
+  const dir = mkdtempSync(join(tmpdir(), "fv-p3-place-"));
+  try {
+    const stats = join(dir, "ssim.txt");
+    // Seeking half a frame early makes frame k the first one decoded.
+    const at = (k: number) => (k === 0 ? "0" : ((k - 0.5) / fps).toFixed(6));
+    const pick = `setpts=PTS-STARTPTS,select=not(mod(n\\,${PLACEMENT_STEP}))`;
+    await ffmpeg([
+      ...["-ss", at(span.from), "-i", file, "-ss", at(span.refFrom), "-i", reference],
+      "-lavfi",
+      `[0:v]scale=${size.w}:${size.h}:flags=area,${pick}[a];[1:v]${pick}[b];[a][b]ssim=stats_file=${stats}`,
+      ...["-frames:v", String(Math.ceil(span.frames / PLACEMENT_STEP)), "-f", "null", "-"],
+    ]);
+    const scores = [...readFileSync(stats, "utf8").matchAll(/All:([\d.]+)/g)].map((m) =>
+      Number(m[1]),
+    );
+    return scores.length === 0 ? Number.NaN : scores.reduce((a, b) => a + b, 0) / scores.length;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Each beat of each deliverable against the lab's own render of that beat, moved up to two frames
+ * either way. The software masters come out of the same `assemble`, so comparing with them cannot
+ * show a beat out of order, a frame off at a cut or a wrong format root (verify r5, N3). The lab
+ * rendered on the GPU, so the scores sit under 1; what is judged is that each beat matches best at
+ * its own frames. A lab render the lab replaced at a smaller size is compared with the film scaled
+ * down to it.
+ */
+async function checkPlacement(film: BeatFilm, files: Record<FormatId, string>): Promise<Report> {
+  const findings: Finding[] = [];
+  for (const { id } of film.beats) {
+    const { start, frames } = beatFrames(film, id);
+    for (const format of FORMATS) {
+      const subject = `${id} [${start}, ${start + frames})`;
+      const reference = join(lab(), "beats", id, "renders", `${id}-${format}.mp4`);
+      const size = existsSync(reference) ? (await probe(reference)).video : undefined;
+      if (!size) {
+        findings.push({ ok: null, subject, format, message: `no lab render at ${reference}` });
+        continue;
+      }
+      const scan: { offset: number; ssim: number }[] = [];
+      for (const offset of PLACEMENT_OFFSETS) {
+        const from = Math.max(0, start + offset);
+        const refFrom = from - start - offset;
+        const span = { from, refFrom, frames: frames - refFrom };
+        scan.push({ offset, ssim: await spanSsim(files[format], reference, size, film.fps, span) });
+      }
+      const own = film.formats[format];
+      const scaled =
+        size.w === own?.w && size.h === own?.h
+          ? ""
+          : `; the lab render is ${size.w}x${size.h}, so the film is scaled to it`;
+      const scores = scan.map((s) => `${s.offset}: ${s.ssim.toFixed(4)}`).join(", ");
+      findings.push({
+        ok: placedAtZero(scan),
+        subject,
+        format,
+        message: `SSIM by frame offset ${scores} (best at 0)${scaled}`,
+      });
+    }
+  }
+  return { kind: "placement", ok: findings.every((f) => f.ok !== false), findings };
+}
+
+async function place(): Promise<number> {
+  const r = await checkPlacement(imported().film, deliverables());
+  console.log(text(r, PLACEMENT));
+  return r.ok ? 0 : 1;
+}
+
 async function check(): Promise<number> {
   const { film, beats, words } = imported();
   const { table } = buildCues({ film, beats, words });
-  const byFormat = (path: (f: FormatId) => string) =>
-    Object.fromEntries(FORMATS.map((f) => [f, path(f)])) as FormatFiles;
-  const files = byFormat((f) => join(run(), "out", `hashmap-${f}.mp4`));
+  const files: FormatFiles = deliverables();
   // The software masters are the picture's reference (the owner's software-raster call, board
   // draft 49). The lab's GPU masters were replaced with 720p files on Dec 20, outside T16, so
   // nothing is compared with them.
@@ -474,7 +582,7 @@ async function check(): Promise<number> {
     );
     masters[f] = measured.map((m) => ({ frame: m.frame, pct: m.pct }));
   }
-  const required: [string, CheckReport][] = [
+  const required: [string, Report][] = [
     ["length", await checkLength({ film, files })],
     ["sync", checkSync({ film, table, words })],
     ["cue-range", checkCueRange({ film, table })],
@@ -488,6 +596,7 @@ async function check(): Promise<number> {
     ],
     ["blank", await checkBlank({ film, files })],
     ["picture (against the software masters)", await checkPicture({ pairs })],
+    [PLACEMENT, await checkPlacement(film, deliverables())],
   ];
   const info: [string, CheckReport][] = [
     [
@@ -501,7 +610,7 @@ async function check(): Promise<number> {
     ...info.map(([label, r]) => text(r, label)),
   ];
   const ok = required.every(([, r]) => r.ok);
-  const picture = required.at(-1)?.[1];
+  const picture = required.find(([, r]) => r.kind === "picture")?.[1];
   if (picture && !picture.ok) {
     lines.push(
       "The picture misses the floor. Fallback, NOT taken: assemble from the existing beat renders.",
@@ -553,9 +662,10 @@ async function main(argv: string[]): Promise<number> {
     return assembleTarget(target, at < 0 ? FORMATS : [format]);
   }
   if (command === "check") return check();
+  if (command === "place") return place();
   if (command === "gate") return gate();
   console.error(
-    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> [--max <n>] | assemble <masters|film> [--format <id>] | check | gate",
+    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> [--max <n>] | assemble <masters|film> [--format <id>] | check | place | gate",
   );
   return 2;
 }

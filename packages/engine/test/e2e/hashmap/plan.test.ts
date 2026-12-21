@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { beatRef, film } from "../../cues/film.ts";
-import { beatBlack, labPin, publishedJoins, renderJobs } from "./plan.ts";
+import { beatBlack, labPin, placedAtZero, publishedJoins, renderJobs } from "./plan.ts";
 
 // Three beats at 30 fps: a [0, 60), b [60, 300), c [300, 330).
 const f = film([beatRef("a", 2), beatRef("b", 8), beatRef("c", 1)]);
@@ -112,5 +112,26 @@ describe("labPin", () => {
   test("refuses beats that disagree, or one that pins none", () => {
     assert.throws(() => labPin(lab, ["a", "c"]), /pin hyperframes 0\.10\.49, 0\.10\.52/);
     assert.throws(() => labPin(lab, ["a", "d"]), /beats\/d\/package\.json pins no hyperframes/);
+  });
+});
+
+describe("placedAtZero: a beat sits at its own frames", () => {
+  const scan = (...ssim: number[]) => ssim.map((v, i) => ({ offset: i - 2, ssim: v }));
+
+  test("passes when offset 0 matches best", () => {
+    assert.equal(placedAtZero(scan(0.96, 0.97, 0.985, 0.975, 0.965)), true);
+  });
+
+  test("fails when a beat matches better one frame off", () => {
+    assert.equal(placedAtZero(scan(0.96, 0.97, 0.975, 0.985, 0.965)), false);
+  });
+
+  test("a beat that holds still ties every offset and passes", () => {
+    assert.equal(placedAtZero(scan(0.99, 0.99, 0.99, 0.99, 0.99)), true);
+  });
+
+  test("fails with no score at offset 0", () => {
+    assert.equal(placedAtZero([{ offset: 1, ssim: 0.9 }]), false);
+    assert.equal(placedAtZero(scan(0.9, 0.9, Number.NaN, 0.9, 0.9)), false);
   });
 });

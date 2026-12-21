@@ -126,3 +126,16 @@ export function labPin(lab: string, beats: readonly string[]): Runners {
   if (pins.size !== 1) throw new Error(`the lab's beats pin hyperframes ${[...pins].join(", ")}`);
   return { hyperframes: [...pins][0] as string };
 }
+
+/** How far either side of its own place the beat-placement check looks for a beat, in frames. */
+export const PLACEMENT_OFFSETS = [-2, -1, 0, 1, 2] as const;
+
+/**
+ * Whether a beat sits at its own frames: no other offset matches its reference better than offset
+ * 0. A tie keeps 0, so a beat that holds still passes; a scan with no score at 0 fails.
+ */
+export function placedAtZero(scan: readonly { offset: number; ssim: number }[]): boolean {
+  const at = scan.find((s) => s.offset === 0)?.ssim;
+  if (at === undefined || Number.isNaN(at)) return false;
+  return scan.every((s) => s.offset === 0 || !(s.ssim > at));
+}
