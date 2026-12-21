@@ -34,6 +34,8 @@ export const Step = z.strictObject({
   expects: z.array(Path),
   allowedJobs: z.array(z.string().min(1)),
   parallel: z.boolean().optional(),
+  /** The stage's own rules, one per line (D86); absent when the stage has none. */
+  brief: z.array(z.string().min(1)).min(1).optional(),
 });
 export type Step = z.infer<typeof Step>;
 
@@ -44,10 +46,22 @@ export type Step = z.infer<typeof Step>;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1f\x7f-\x9f\u200b\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/;
 
+/**
+ * A character a reader sees: a letter, number, punctuation mark or symbol that is drawn. Spaces,
+ * joiners, variation selectors, the Hangul fillers and the blank braille cell are not.
+ */
+export const VISIBLE = /(?!\p{Default_Ignorable_Code_Point}|\u2800)[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/** One line of text with something on it to read. */
+export const TextLine = z
+  .string()
+  .regex(ONE_LINE, "must be one non-empty line with no control character")
+  .regex(VISIBLE, "must have a visible character");
+
 /** One option a stage offers the owner at its gate: an id the decision can pick, and one line. */
 export const GateOption = z.strictObject({
   id: Slug,
-  line: z.string().regex(ONE_LINE, "must be one non-empty line with no control character"),
+  line: TextLine,
 });
 export type GateOption = z.infer<typeof GateOption>;
 

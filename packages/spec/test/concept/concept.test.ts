@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { Concept } from "../../src/index.ts";
+
+const option = {
+  id: "cold-open",
+  sentence: "One request, followed to the edge and back.",
+  tension: "it feels instant, it travels far",
+  carrier: "one packet",
+  grammar: "each beat starts where the packet lands",
+  music: "none: the ticks carry the pace",
+  material: [
+    { what: "the trace", path: "research/subject.md" },
+    { what: "the docs", url: "https://example.org" },
+  ],
+  technique: "a match cut: the route is the subject",
+  medium: "2D: a route is a line",
+  bar: "a plain, exact explainer",
+  limits: "no host names",
+  drivenBy: "the measured trace",
+};
+const ok = (value: unknown) => Concept.safeParse(value).success;
+
+describe("Concept", () => {
+  test("takes options with every field filled", () => {
+    assert.ok(ok({ options: [option] }));
+    assert.equal(ok({ options: [] }), false);
+  });
+
+  test("refuses a missing or blank field, or one over two lines", () => {
+    for (const field of Object.keys(option)) {
+      for (const value of [undefined, "", "  ", "one\ntwo"]) {
+        assert.equal(ok({ options: [{ ...option, [field]: value }] }), false, `${field} ${value}`);
+      }
+    }
+  });
+
+  test("takes material with a path or a url, not both or neither", () => {
+    for (const material of [
+      [],
+      [{ what: "x" }],
+      [{ what: "x", path: "a.png", url: "https://example.org" }],
+      [{ path: "a.png" }],
+      [{ what: "x", path: "../a.png" }],
+    ]) {
+      assert.equal(ok({ options: [{ ...option, material }] }), false, JSON.stringify(material));
+    }
+  });
+});
