@@ -6,7 +6,9 @@
  *   bun run measure cold  [--app <path>] [--warm 10]
  *   bun run measure all   [--app <path>]
  *
- * `--app` defaults to the build in out/; pass /Applications/Framevise.app to measure the installed app.
+ * Measure the installed app: pass `--app /Applications/Framevise.app`. Every launch makes the app the
+ * default `framevise://` handler, so measuring the default, the build in out/, points the scheme at a folder
+ * that a rebuild or a removed worktree takes away. `size` launches nothing and is safe on out/.
  * `cold` counts its first launch as a cold start only when it runs straight after a reboot: the row says how
  * long after boot it ran.
  */
@@ -31,6 +33,9 @@ const { positionals, values } = parseArgs({
 const what = positionals[0] ?? "all";
 if (!["size", "idle", "cold", "all"].includes(what)) {
   console.error(`unknown measure "${what}": use size, idle, cold or all`);
+  console.error(
+    "measure the installed app: --app /Applications/Framevise.app (a launch claims framevise://)",
+  );
   process.exit(2);
 }
 
