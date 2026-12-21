@@ -11,7 +11,7 @@ Rules
 - The signal follows the drawn path exactly and keeps a steady speed, easing only at the ends.
 - The receiver reacts when the signal touches it, never before.
 - Make the signal large and bright enough to follow on a phone. A thin dot disappears.
-- One signal at a time, unless the crowding is the point.
+- One signal at a time, unless they really happen at the same time or the crowding is the point.
 - One colour for each kind of thing carried, the same throughout the film.
 
 Build it: get each point from the path's own length at that time; start the reaction at arrival.
