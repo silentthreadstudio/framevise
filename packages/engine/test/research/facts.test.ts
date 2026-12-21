@@ -1,5 +1,6 @@
 /** The fact check: a number in the script or on screen needs a source, a measurement or a reason. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,9 +16,10 @@ const measurement = {
   machine: "M3 Max, 36 GB, macOS 15",
 };
 const M1 = "research/measurements/m1";
+const RESEARCH = join(import.meta.dirname, "..", "..", "src", "research", "index.ts");
 const measured = (fields: object = measurement) => ({
   [`${M1}/measurement.json`]: JSON.stringify(fields),
-  [`${M1}/bench.mjs`]: "",
+  [`${M1}/bench.mjs`]: "run()",
   [`${M1}/out.txt`]: "41",
 });
 const facts = (...list: object[]) => ({ "research/facts.json": JSON.stringify(list) });
@@ -113,6 +115,101 @@ describe("checkFacts on the script", () => {
     assert.equal(found.length, 2);
     assert.match(misses({ "research/facts.json": "{}" })[0] ?? "", /must be a list/);
     assert.match(misses({ "research/facts.json": "[" })[0] ?? "", /is not JSON/);
+  });
+});
+
+/** The check in its own process: a check that never returns fails here instead of hanging the run. */
+function checkedApart(dir: string): unknown {
+  const code = `const { checkFacts } = await import(process.env.RESEARCH);
+    process.stdout.write(JSON.stringify(checkFacts(process.env.FILM)));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    env: { ...process.env, RESEARCH, FILM: dir },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(run.status, 0, `the check did not end: ${run.signal} ${run.stderr}`);
+  return JSON.parse(run.stdout);
+}
+
+describe("checkFacts on a claim that starts outside the BMP", () => {
+  const cases = [
+    ["an emoji", "\u{1F680} 41% faster"],
+    ["mathematical digits", "\u{1D7D2}\u{1D7CF}% faster"],
+  ] as const;
+  for (const [label, phrase] of cases) {
+    test(`ends and covers its number: ${label}`, { timeout: 30_000 }, () => {
+      const files = {
+        "script.md": `${phrase}. ${phrase}.`,
+        ...facts({ claim: phrase, where: "script.md", source }),
+      };
+      withFiles(files, (dir) => assert.deepEqual(checkedApart(dir), []));
+    });
+  }
+
+  test("does not cut a word written outside the BMP", { timeout: 30_000 }, () => {
+    const word = "\u{1D41A}\u{1D41B}";
+    const files = facts({ claim: "\u{1D41B} 41", where: "script.md", source });
+    withFiles({ ...files, "script.md": `${word} 41` }, (dir) => {
+      assert.equal((checkedApart(dir) as unknown[]).length, 1);
+    });
+  });
+});
+
+describe("checkFacts on signs and decimal points", () => {
+  const script = (claimed: string, text: string) =>
+    misses({ ...facts({ claim: claimed, where: "script.md", source }), "script.md": text });
+
+  test("a leading minus or point belongs to the number", () => {
+    for (const [claimed, text, number] of [
+      ["5", "It fell to -5.", "-5"],
+      ["5", "It fell to \u22125.", "\u22125"],
+      ["5", "It fell to \u20135.", "\u20135"],
+      ["5", "Only .5 of it.", ".5"],
+      ["5", "Only -.5 of it.", "-.5"],
+      ["5 degrees", "At -5 degrees.", "-5"],
+    ] as const) {
+      const [miss] = script(claimed, text);
+      assert.match(miss ?? "", new RegExp(`"${number.replaceAll(".", "\\.")}"`), text);
+    }
+    assert.deepEqual(script("-5", "It fell to -5."), []);
+    assert.deepEqual(script(".5", "Only .5 of it."), []);
+  });
+
+  test("a hyphen in a range or a name is no minus", () => {
+    for (const [claimed, text] of [
+      ["5", "From 5-5 times."],
+      ["5", "Ask GPT-5 now."],
+      ["5", "Wait...5 of them."],
+      ["5", "- 5 of them."],
+      ["5%", "5%-5% of it."],
+    ] as const) {
+      assert.deepEqual(script(claimed, text), [], text);
+    }
+  });
+});
+
+describe("checkFacts on a measurement's two files", () => {
+  const using = facts({ ...claim, measurement: "m1" });
+  const why = (files: Record<string, string>) => misses({ ...using, ...files })[0] ?? "";
+
+  test("they are two files, neither of them measurement.json", () => {
+    for (const fields of [
+      { script: "out.txt" },
+      { script: "OUT.txt" },
+      { script: "measurement.json" },
+      { output: "measurement.json" },
+      { script: "measurement.json", output: "measurement.json" },
+    ]) {
+      const found = why(measured({ ...measurement, ...fields }));
+      assert.match(found, /two different files|does not exist/, JSON.stringify(fields));
+    }
+  });
+
+  test("neither is empty", () => {
+    for (const name of ["bench.mjs", "out.txt"]) {
+      const found = why({ ...measured(), [`${M1}/${name}`]: "" });
+      assert.match(found, new RegExp(`${name.replace(".", "\\.")} is empty`));
+    }
   });
 });
 

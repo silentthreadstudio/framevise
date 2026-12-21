@@ -20,9 +20,14 @@ export interface FactMiss {
 
 const FACTS = "research/facts.json";
 const SCRIPT = "script.md";
-/** A run of digits, with the separators that keep it one number: `1,000`, `3.5`, `0:05`. */
-const NUMBER = /\p{N}+(?:[.,:/]\p{N}+)*/gu;
-const WORD = /[\p{L}\p{N}]/u;
+/**
+ * A run of digits, with the separators that keep it one number: `1,000`, `3.5`, `0:05`. A minus or a
+ * decimal point before it is part of it, unless it follows a word, a number or a percent, as in a
+ * range or a name (`5-10`, `GPT-4`).
+ */
+const NUMBER = /(?:(?<![\p{L}\p{N}\p{M}_%)\].\-−–])(?:[-−–]\.?|\.))?\p{N}+(?:[.,:/]\p{N}+)*/gu;
+const WORD_END = /[\p{L}\p{N}]$/u;
+const WORD_START = /^[\p{L}\p{N}]/u;
 
 /** A stretch of text the film says or shows, and the line each of its characters is on. */
 interface Passage {
@@ -83,10 +88,12 @@ function occurrences(text: string, claim: string): { from: number; to: number }[
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const from = match.index;
     const to = from + match[0].length;
-    const cut = (a: string | undefined, b: string | undefined) =>
-      WORD.test(a ?? "") && WORD.test(b ?? "");
-    if (!cut(text[from - 1], text[from]) && !cut(text[to - 1], text[to])) found.push({ from, to });
-    pattern.lastIndex = from + 1;
+    // Read by code point: a letter outside the BMP is two code units.
+    const cut = (at: number) =>
+      WORD_END.test(text.slice(Math.max(0, at - 2), at)) && WORD_START.test(text.slice(at, at + 2));
+    if (!cut(from) && !cut(to)) found.push({ from, to });
+    // One code point on: from inside a surrogate pair the search would find this match again.
+    pattern.lastIndex = from + ((text.codePointAt(from) ?? 0) > 0xffff ? 2 : 1);
   }
   return found;
 }
@@ -121,12 +128,22 @@ function faultOf(dir: string, id: string): string | undefined {
     const [issue] = parsed.error.issues;
     return `${folder}/measurement.json ${issue?.path.join("/")}: ${issue?.message}`;
   }
+  // Compared as files, not names: a link or another letter case reaches the same one.
+  const record = statSync(join(dir, folder, "measurement.json"));
+  const seen = [`${record.dev}:${record.ino}`];
   for (const field of ["script", "output"] as const) {
     const name = parsed.data[field];
     try {
       const real = realpathSync(join(dir, folder, name));
-      if (inside(realpathSync(join(dir, folder)), real) && statSync(real).isFile()) continue;
-      return `${folder}: its ${field} ${name} is not a file of its own folder`;
+      const stat = statSync(real);
+      if (!inside(realpathSync(join(dir, folder)), real) || !stat.isFile()) {
+        return `${folder}: its ${field} ${name} is not a file of its own folder`;
+      }
+      if (stat.size === 0) return `${folder}: its ${field} ${name} is empty`;
+      if (seen.includes(`${stat.dev}:${stat.ino}`)) {
+        return `${folder}: script and output must be two different files, neither measurement.json`;
+      }
+      seen.push(`${stat.dev}:${stat.ino}`);
     } catch {
       return `${folder}: its ${field} ${name} does not exist`;
     }

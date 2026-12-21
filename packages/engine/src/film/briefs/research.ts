@@ -10,6 +10,6 @@ export const BRIEF: readonly string[] = [
   "A number from the web needs the url, title and date you retrieved it. Open the page itself.",
   "When the subject can be run or measured on this machine, measure it instead of trusting a claim.",
   `Each measurement: research/measurements/<id>/measurement.json with ${fields}.`,
-  "script and output are file names in that folder. Save the output as printed; never edit it.",
+  "script and output are two files in that folder; date is YYYY-MM-DD. Never edit the output.",
   "If the evidence contradicts the idea, say so plainly.",
 ];
