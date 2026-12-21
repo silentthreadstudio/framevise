@@ -1,6 +1,6 @@
 # SVG and drawing traps
 
-Read this before drawing strokes, morphing shapes or running a fluid. These are traps of the tools,
+Read this before drawing strokes, morphing shapes or planning a fluid. These are traps of the tools,
 not techniques.
 
 - **Strokes that draw on.** The DrawSVG plugin copes with hundreds of stroke reveals in one film.
@@ -16,6 +16,6 @@ not techniques.
   with a mask instead of morphing to it.
 - **A hand-drawn look.** Rough.js makes one from the same geometry. Fix its seed, so every frame
   draws the same lines.
-- **WebGL fluids need the GPU.** Without the browser's GPU they time out on the first frame. Rendering
-  is in software unless the film opts into the GPU, and two renders must then match.
+- **WebGL fluids are not available.** They need the GPU and time out on the first frame without it.
+  Rendering is in software, and a film cannot change that today. Use another way to show the flow.
 - **SVG filters.** Render twice and compare before you rely on one.

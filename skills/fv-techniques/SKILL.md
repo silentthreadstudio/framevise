@@ -62,7 +62,7 @@ Rules
 - Time the sound from the same moment value that moves the picture.
 - Put the sharp start of the sound on the contact, not the start of the move.
 - Match material and size: small and hard is high and short, large and soft is low and long.
-- Alternate 2 or 3 takes when an event repeats. In a fast run, sound only some of them.
+- Alternate takes when an event repeats (start near 2 or 3). In a fast run, sound only some.
 - Keep the biggest sound for the one payoff.
 
 Build it: list the events with their times; draw and place sounds from that one list.
@@ -81,14 +81,16 @@ Not when: there is no voice; then let the music or the effects lead.
 Write first: "The line that matters most is <line>; around it, <what drops out>."
 
 Rules
-- Lower the music while the voice speaks: start near 9 to 12 dB under its own level.
-- Start the dip about 0.15 s before the line and recover over about 0.4 s (start near).
-- Hold the dip across gaps under 1 s, so the music does not pump.
-- Plan one silence where it means something: 0.3 to 1 s before or after the payoff.
+- The mix lowers the music under the voice from the word times. Do not bake a dip into the music.
+- The film's `duck` depth is how far the music rises in pauses: start near 4 dB.
+- Its ramps set how early the dip begins and how slowly it ends: start near 150 and 400 ms.
+- Short gaps between words stay dipped. That is not a setting.
+- Plan one silence that means something, between lines: start near 0.3 to 1 s. List it in `holds`.
 - No looped room noise under narration.
 
-Build it: draw the music's volume from the word times of the voice.
-Sound: the music rises only in pauses that carry meaning.
+Build it: put the dip in `sound.mix.duck` and the silences in `sound.holds` in film.json. A silence
+cuts voice and music; effects ring on.
+Sound: the music comes back in longer pauses, so write a pause where you want to hear it.
 Serves: a museum guide; a referee's ruling; a recipe read aloud.
 
 Fails when: a word is masked by a hit or by a swell in the music.
@@ -126,5 +128,5 @@ Check: play it once quietly; every word is still clear.
 
 ## When drawing in SVG or WebGL
 
-Read [SVG and drawing traps](references/svg-traps.md) before you draw strokes, morph shapes or run a
+Read [SVG and drawing traps](references/svg-traps.md) before you draw strokes, morph shapes or plan a
 fluid. It does not count toward the two files.

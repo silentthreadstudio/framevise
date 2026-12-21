@@ -161,4 +161,23 @@ describe("the technique library", () => {
       `${found}`,
     );
   });
+
+  test("says WebGL fluids are unavailable: no film can opt into the GPU", () => {
+    const traps = LIBRARY[TRAPS] ?? "";
+    assert.match(traps, /WebGL fluids are not available/);
+    assert.doesNotMatch(traps, /opts? into the GPU/);
+  });
+
+  test("says which way the dimming number counts", () => {
+    assert.match(LIBRARY["references/point-at-one-thing.md"] ?? "", /percent opacity/);
+  });
+
+  test("writes every untested timing or level as a starting value", () => {
+    const value = /\d(?: to \d[\d.]*| or \d)? ?(?:ms|s|dB|percent|frames|takes)\b/;
+    const bare = Object.entries(LIBRARY)
+      .filter(([path]) => path !== TRAPS)
+      .flatMap(([path, text]) => text.split("\n").map((line) => `${path}: ${line}`))
+      .filter((line) => value.test(line) && !/start near/i.test(line));
+    assert.deepEqual(bare, []);
+  });
 });

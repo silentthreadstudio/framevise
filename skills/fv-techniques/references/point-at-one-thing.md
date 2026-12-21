@@ -9,7 +9,7 @@ Write first: "While I say <words>, the viewer looks at <thing>."
 Rules
 - One signal at a time. Remove it before the next one starts.
 - Pick one way for the film: dim the rest, a band, an outline or a pointer.
-- When dimming, start near 30 to 60 percent for the rest. Never blur what may be read.
+- When dimming, leave the rest visible: start near 30 to 60 percent opacity. Never blur text.
 - Let the signal lead the word by up to 0.3 s (start near).
 - Keep one accent colour with one meaning.
 - Pin a callout to the real position of the thing, and keep both inside the frame.

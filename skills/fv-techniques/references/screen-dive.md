@@ -9,7 +9,7 @@ Write first: "On the <device>, <next picture> appears, and we go in."
 Rules
 - Change the screen's content to the next picture first, as a real display would.
 - Give the viewer a moment to see it there: start near 0.5 s.
-- Then move all four corners of the screen to the corners of the frame, about 1 s, eased.
+- Then move all four corners of the screen to the corners of the frame, eased: start near 1 s.
 - Keep the screen's perspective right all the way. It ends square and full.
 - The landed picture is sharp at full size, not an enlarged small one.
 - The camera drifts slightly before the dive, so the move has somewhere to start.
