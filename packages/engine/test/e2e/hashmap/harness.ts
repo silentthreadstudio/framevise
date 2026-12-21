@@ -452,10 +452,14 @@ async function check(): Promise<number> {
   const byFormat = (path: (f: FormatId) => string) =>
     Object.fromEntries(FORMATS.map((f) => [f, path(f)])) as FormatFiles;
   const files = byFormat((f) => join(run(), "out", `hashmap-${f}.mp4`));
-  const pairs = (reference: (f: FormatId) => string) =>
-    Object.fromEntries(
-      FORMATS.map((f) => [f, { candidate: files[f] as string, reference: reference(f) }]),
-    );
+  // The software masters are the picture's reference (decision 49). The lab's GPU masters were
+  // replaced with 720p files on Dec 20, outside T16, so nothing is compared with them.
+  const pairs = Object.fromEntries(
+    FORMATS.map((f) => [
+      f,
+      { candidate: files[f] as string, reference: join(run(), "masters-sw", `hashmap-${f}.mp4`) },
+    ]),
+  );
   const edl = readFileSync(join(lab(), "film", "edl.md"), "utf8");
   const required: [string, CheckReport][] = [
     ["length", await checkLength({ film, files })],
@@ -467,23 +471,11 @@ async function check(): Promise<number> {
     ],
     ["joins", await checkJoins({ files, published: publishedJoins(edl) })],
     ["blank", await checkBlank({ film, files })],
-    [
-      "picture (against the software masters, decision 44)",
-      await checkPicture({ pairs: pairs((f) => join(run(), "masters-sw", `hashmap-${f}.mp4`)) }),
-    ],
-  ];
-  const info: [string, CheckReport][] = [
-    [
-      "picture (against the approved GPU masters, for information)",
-      await checkPicture({
-        pairs: pairs((f) => join(lab(), "film", "renders", `hashmap-${f}.mp4`)),
-      }),
-    ],
+    ["picture (against the software masters)", await checkPicture({ pairs })],
   ];
   const lines = [
     "The engine's AC5 checks, run by the harness; the framevise check command does not exist yet (M1).",
     ...required.map(([label, r]) => text(r, label)),
-    ...info.map(([label, r]) => text(r, label)),
   ];
   const ok = required.every(([, r]) => r.ok);
   const picture = required.at(-1)?.[1];
@@ -494,7 +486,7 @@ async function check(): Promise<number> {
   }
   lines.push(ok ? "AC5: PASS" : "AC5: FAIL");
   console.log(lines.join("\n"));
-  writeFileSync(join(run(), "checks.json"), `${JSON.stringify({ required, info, ok }, null, 2)}\n`);
+  writeFileSync(join(run(), "checks.json"), `${JSON.stringify({ required, ok }, null, 2)}\n`);
   return ok ? 0 : 1;
 }
 
