@@ -20,7 +20,7 @@
  * its budget is spent and exits 3, so each call stays short; run it again until it exits 0. It
  * stops (exit 4) when the disk has under 10 GB free.
  * A beat's frames are banked once all of them are on disk, by `render` as it goes or by `bank`
- * (smallest beat first): encoded to one x264 crf 10 4:4:4 video, checked against its PNGs (frame
+ * (smallest beat first): encoded to one lossless x264 4:4:4 video, checked against its PNGs (frame
  * count, size, SSIM of every frame, logged to `<run>/bank/bank.jsonl` for the proof), and only then
  * are its PNGs deleted. A banked beat counts as rendered, and assembly reads its video.
  * `assemble masters` joins the software masters' picture; `assemble film` mixes each format through
@@ -84,8 +84,11 @@ const LOUDNESS = { target: -16, maxDbtp: -2 };
 /** How long a render waits after letting go of the GPU lock, so a lab job can take its turn. */
 const LAB_TURN_MS = 1500;
 
-/** A banked beat's encode: x264 crf 10 in 4:4:4, finer than the lab's own beat renders. */
-const BANK_ENCODE = ["-c:v", "libx264", "-crf", "10", "-preset", "medium", "-pix_fmt", "yuv444p"];
+/**
+ * A banked beat's encode: lossless x264 (qp 0) in 4:4:4. A lossy one (crf 10) lost up to 0.009 SSIM
+ * on the paper grain, most of AC5's margin.
+ */
+const BANK_ENCODE = ["-c:v", "libx264", "-qp", "0", "-preset", "medium", "-pix_fmt", "yuv444p"];
 /** The lowest SSIM any frame of a banked beat may have against its PNGs; under it they are kept. */
 const BANK_FLOOR = 0.995;
 /** Renders stop when the disk has less free than this (the owner's call). */
