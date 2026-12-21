@@ -53,11 +53,15 @@ export const localExec: Exec = async (argv, options) => {
   if (!signal) return runtimeSpawn(argv, options).exited;
   if (signal.aborted) return { code: null, signal: null, stderr: "", error: stopped(signal) };
   const proc = attached(argv, options);
-  const kill = () => proc.kill("SIGKILL");
+  // Whether the abort found the program running: its exit code does not say it was not cut short.
+  let cut = false;
+  const kill = () => {
+    cut = proc.kill("SIGKILL") === true;
+  };
   signal.addEventListener("abort", kill, { once: true });
   try {
     const exit = await proc.exited;
-    return exit.code !== 0 && signal.aborted ? { ...exit, error: stopped(signal) } : exit;
+    return cut ? { ...exit, error: stopped(signal) } : exit;
   } finally {
     signal.removeEventListener("abort", kill);
   }
@@ -73,7 +77,9 @@ interface ChildEvents {
 /**
  * `runtimeSpawn` without its own process group: the program stays in the caller's, so a runner
  * killed with its group (a limit, Ctrl-C, a CI cancel) takes it along. With no group of its own to
- * signal, `kill` ends the program and everything it started (`uv run` starts a python), by pid.
+ * signal, `kill` ends the program and everything it started (`uv run` starts a python), by pid:
+ * each parent before its children, so none sees a child die and carries on as if it had ended. It
+ * answers `false` for a program that had already exited.
  */
 function attached(
   argv: readonly string[],
@@ -91,7 +97,7 @@ function attached(
     const error = e instanceof Error ? e.message : String(e);
     return {
       exited: Promise.resolve({ code: null, signal: null, stderr: "", error }),
-      kill: () => true,
+      kill: () => false,
     };
   }
   const lines = lineReader(options.onLine);
@@ -124,35 +130,43 @@ function attached(
     kill: (signal) => {
       const { pid } = child;
       if (!pid || child.exitCode !== null || child.signalCode !== null) return false;
-      for (const p of [...descendants(pid), pid]) {
+      const { exited, below } = tree(pid);
+      for (const p of [pid, ...below]) {
         try {
           process.kill(p, signal);
         } catch {}
       }
-      return true;
+      return !exited;
     },
   };
 }
 
-/** The pids below `pid` in the process tree, deepest first; none when `ps` cannot say. */
-function descendants(pid: number): number[] {
+/**
+ * The pids below `pid` in the process tree, each after its parent, and whether `pid` has exited but
+ * not been reaped here yet (a zombie, or gone from the table). When `ps` cannot say: none, running.
+ */
+function tree(pid: number): { exited: boolean; below: number[] } {
   let table: string;
   try {
-    table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+    table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat="], { encoding: "utf8" });
   } catch {
-    return [];
+    return { exited: false, below: [] };
   }
+  let exited = true;
   const children = new Map<number, number[]>();
   for (const line of table.split("\n")) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
-    if (child === undefined || parent === undefined || Number.isNaN(child + parent)) continue;
+    const [id, ppid, stat = ""] = line.trim().split(/\s+/);
+    const child = Number(id);
+    const parent = Number(ppid);
+    if (!child || Number.isNaN(parent)) continue;
+    if (child === pid) exited = stat.startsWith("Z");
     children.set(parent, [...(children.get(parent) ?? []), child]);
   }
-  const found: number[] = [];
-  for (let at: number | undefined = pid, i = 0; at !== undefined; at = found[i++]) {
-    found.push(...(children.get(at) ?? []));
+  const below: number[] = [];
+  for (let at: number | undefined = pid, i = 0; at !== undefined; at = below[i++]) {
+    below.push(...(children.get(at) ?? []));
   }
-  return found.reverse();
+  return { exited, below };
 }
 
 function stopped(signal: AbortSignal): string {
@@ -160,14 +174,17 @@ function stopped(signal: AbortSignal): string {
   return `stopped, ${reason instanceof Error ? reason.message : String(reason)}`;
 }
 
-/** Runs `argv` and returns its stdout lines and stderr tail; throws when it does not exit 0. */
+/**
+ * Runs `argv` and returns its stdout lines and stderr tail; throws when it does not exit 0, or was
+ * stopped.
+ */
 export async function run(
   exec: Exec,
   argv: readonly string[],
 ): Promise<{ lines: string[]; stderr: string }> {
   const lines: string[] = [];
   const exit = await exec(argv, { onLine: (line) => lines.push(line) });
-  if (exit.code !== 0) {
+  if (exit.code !== 0 || exit.error) {
     const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
     throw new Error(`${argv[0]} failed (${how}): ${exit.stderr.trim() || "no output"}`);
   }

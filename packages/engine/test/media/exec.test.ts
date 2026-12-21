@@ -3,7 +3,7 @@
  * test abandoned its ffmpeg, which outlived the scratch folder and failed later, unrelated tests.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -33,6 +33,21 @@ async function writer(path: string): Promise<number> {
   const ps = execFileSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" });
   const line = ps.split("\n").find((l) => l.includes("ffmpeg") && l.includes(path));
   return Number(line?.trim().split(/\s+/)[0] ?? 0);
+}
+
+/** Blocks until the process whose pid is in `pidFile` has exited, reaped or not. */
+function awaitExitSync(pidFile: string): void {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const until = performance.now() + 10_000;
+  while (performance.now() < until) {
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+    if (pid > 0) {
+      const ps = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+      if (ps.status !== 0 || ps.stdout.trim().startsWith("Z")) return;
+    }
+    Atomics.wait(pause, 0, 0, 20);
+  }
+  throw new Error(`the program of ${pidFile} never exited`);
 }
 
 describe("deadline", () => {
@@ -244,6 +259,98 @@ describe("withSignal", () => {
     } finally {
       if (!(await gone(sleeper, 0))) process.kill(sleeper, "SIGKILL");
     }
+  });
+
+  // The parent exits 0 as soon as the child it waits on dies. That child starts last, so a stop
+  // that goes deepest first kills it first and still has its siblings to signal before the parent.
+  // Each signal is followed by a pause, as on a loaded machine, so the parent has time to do that.
+  test("reports a tree stopped although its parent would exit 0 once its child died", {
+    timeout: 180_000,
+  }, async () => {
+    const siblings = 20;
+    const carriedOn = join(tmp.dir, "carried-on");
+    const tree = [
+      "sh",
+      "-c",
+      `i=0; while [ $i -lt ${siblings} ]; do sleep 31 & echo $!; i=$((i+1)); done; ` +
+        `sleep 31 & echo $!; wait $!; : > ${carriedOn}; exit 0`,
+    ];
+    const kill = process.kill;
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const slow: typeof process.kill = (pid, signal) => {
+      const sent = kill.call(process, pid, signal);
+      if (signal === "SIGKILL") Atomics.wait(pause, 0, 0, 2);
+      return sent;
+    };
+    for (let attempt = 1; attempt <= 200; attempt++) {
+      const stop = new AbortController();
+      const pids: number[] = [];
+      let started = () => {};
+      const all = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const running = withSignal(stop.signal, () =>
+        localExec(tree, {
+          onLine: (line) => {
+            if (pids.push(Number(line)) > siblings) started();
+          },
+        }),
+      );
+      try {
+        await Promise.race([all, running]);
+        assert.equal(pids.length, siblings + 1, `run ${attempt}: the tree never started`);
+        process.kill = slow;
+        stop.abort(new Error("cut short"));
+        process.kill = kill;
+        const exit = await running;
+        assert.equal(exit.error, "stopped, cut short", `run ${attempt} of 200, exit ${exit.code}`);
+        assert.equal(existsSync(carriedOn), false, `run ${attempt}: the parent ran on`);
+        for (const pid of pids) {
+          assert.ok(await gone(pid, 2_000), `run ${attempt}: ${pid} outlived its program`);
+        }
+      } finally {
+        process.kill = kill;
+        stop.abort();
+        for (const pid of pids) if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+      }
+    }
+  });
+
+  for (const code of [0, 3]) {
+    test(`leaves the exit of a program that had already exited ${code} as it was`, async () => {
+      const pidFile = join(tmp.dir, `exited-${code}.pid`);
+      const stop = new AbortController();
+      const running = withSignal(stop.signal, () =>
+        localExec(["sh", "-c", `echo $$ > ${pidFile}; exit ${code}`]),
+      );
+      // The event loop stays blocked from here to the abort: the exit has happened, unobserved.
+      awaitExitSync(pidFile);
+      stop.abort(new Error("cut short"));
+      const exit = await running;
+      assert.equal(exit.code, code);
+      assert.equal(exit.error, undefined);
+    });
+  }
+
+  test("reports a program stopped that was running at the abort and still exited 0", async () => {
+    const stop = new AbortController();
+    const running = withSignal(stop.signal, () => localExec(["sh", "-c", "sleep 0.3"]));
+    // The signal is lost, as when the program ends by itself just as the stop reaches it.
+    const kill = process.kill;
+    process.kill = () => true;
+    try {
+      stop.abort(new Error("cut short"));
+    } finally {
+      process.kill = kill;
+    }
+    const exit = await running;
+    assert.equal(exit.code, 0);
+    assert.equal(exit.error, "stopped, cut short");
+  });
+
+  test("fails a run that was stopped, even one that exits 0", async () => {
+    const exec = async () => ({ code: 0, signal: null, stderr: "", error: "stopped, cut short" });
+    await assert.rejects(run(exec, ["ffmpeg"]), /ffmpeg failed \(stopped, cut short\)/);
   });
 
   test("leaves a program started outside it alone", async () => {
