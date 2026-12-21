@@ -130,7 +130,8 @@ describe("importHashmap copies no hard-linked lab file", () => {
 
 describe("importHashmap copies from the file it checked", () => {
   test("leaks nothing while a process flips a lab file to a symlink, in 400 imports", {
-    timeout: 120_000,
+    // About 6 s quiet, over 120 s on a loaded Mac; 400 imports are the least that catch a re-open.
+    timeout: 300_000,
   }, async () => {
     const secret = join(tmp, "secret.txt");
     writeFileSync(secret, SECRET);
