@@ -3,7 +3,6 @@
  * picture or sound lives in the repository. The one drawn picture is `typed-fira-28.png`, a
  * frame of code that `typing` reveals, since ffmpeg here has no filter to draw text.
  */
-import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,13 +10,15 @@ import { fileURLToPath } from "node:url";
 import type { BeatFilm, Format, FormatId } from "@framevise/spec";
 import { beatStarts, filmSeconds } from "../../src/media/mix.ts";
 import { film as cueFilm } from "../cues/film.ts";
+import { abortable } from "../helpers/deadline.ts";
 
-export function ffmpeg(args: readonly string[]): Promise<void> {
-  return new Promise((resolve, reject) =>
-    execFile("ffmpeg", ["-v", "error", "-y", ...args], (e, _out, err) =>
-      e ? reject(new Error(`ffmpeg ${args.join(" ")}: ${err || e.message}`)) : resolve(),
-    ),
-  );
+/** Runs ffmpeg; `signal` (a test's `deadline`) kills it, and refuses it once aborted. */
+export async function ffmpeg(args: readonly string[], signal?: AbortSignal): Promise<void> {
+  const exit = await abortable(signal)(["ffmpeg", "-v", "error", "-y", ...args]);
+  if (exit.code !== 0) {
+    const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
+    throw new Error(`ffmpeg ${args.join(" ")} (${how}): ${exit.stderr.trim() || "no output"}`);
+  }
 }
 
 /** A temporary folder and a way to remove it. */
@@ -33,22 +34,31 @@ export function scratch(prefix = "fv-media-"): { dir: string; cleanup: () => voi
 export async function video(
   path: string,
   opts: { w: number; h: number; fps: number; frames: number; color?: string },
+  signal?: AbortSignal,
 ): Promise<string> {
   const size = `${opts.w}x${opts.h}`;
   const source = opts.color
     ? `color=c=${opts.color}:s=${size}:r=${opts.fps}`
     : `testsrc2=s=${size}:r=${opts.fps}`;
-  await ffmpeg([
-    ...["-f", "lavfi", "-i", source],
-    ...["-frames:v", String(opts.frames), "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+  await ffmpeg(
+    [
+      ...["-f", "lavfi", "-i", source],
+      ...["-frames:v", String(opts.frames), "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
 /** A sine tone as a WAV file. */
-export async function tone(path: string, seconds: number, hz = 440): Promise<string> {
-  await ffmpeg(["-f", "lavfi", "-i", `sine=f=${hz}:d=${seconds}:r=48000`, path]);
+export async function tone(
+  path: string,
+  seconds: number,
+  hz = 440,
+  signal?: AbortSignal,
+): Promise<string> {
+  await ffmpeg(["-f", "lavfi", "-i", `sine=f=${hz}:d=${seconds}:r=48000`, path], signal);
   return path;
 }
 
@@ -60,17 +70,21 @@ export async function tone(path: string, seconds: number, hz = 440): Promise<str
 export async function speech(
   path: string,
   opts: { seconds: number; words: readonly [number, number][]; floorDbfs?: number },
+  signal?: AbortSignal,
 ): Promise<string> {
   const voiced = opts.words.map(([a, b]) => `between(t\\,${a}\\,${b})`).join("+");
   const floor =
     opts.floorDbfs === undefined
       ? ""
       : `+${10 ** (opts.floorDbfs / 20) * Math.sqrt(3)}*(2*random(0)-1)`;
-  await ffmpeg([
-    ...["-f", "lavfi", "-i"],
-    `aevalsrc=0.3*sin(2*PI*1000*t)*gt(${voiced}\\,0)${floor}:s=48000:d=${opts.seconds}`,
-    path,
-  ]);
+  await ffmpeg(
+    [
+      ...["-f", "lavfi", "-i"],
+      `aevalsrc=0.3*sin(2*PI*1000*t)*gt(${voiced}\\,0)${floor}:s=48000:d=${opts.seconds}`,
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -80,7 +94,12 @@ export async function speech(
  * film's length. A slice longer than its beat from `at` sounds across the cut that ends it.
  * Written as a 48 kHz mono WAV.
  */
-export async function placedStem(film: BeatFilm, take: string, path: string): Promise<string> {
+export async function placedStem(
+  film: BeatFilm,
+  take: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const starts = beatStarts(film);
   const slices = film.beats.flatMap((b) =>
     b.voice ? [{ ...b.voice, at: (starts.get(b.id) ?? 0) + b.voice.at }] : [],
@@ -96,7 +115,7 @@ export async function placedStem(film: BeatFilm, take: string, path: string): Pr
     ),
     `${slices.map((_, i) => `[c${i}]`).join("")}amix=inputs=${slices.length}:normalize=0,apad=whole_dur=${filmSeconds(film)}`,
   ].join(";");
-  await ffmpeg(["-i", take, "-filter_complex", graph, "-ac", "1", "-ar", "48000", path]);
+  await ffmpeg(["-i", take, "-filter_complex", graph, "-ac", "1", "-ar", "48000", path], signal);
   return path;
 }
 
@@ -133,19 +152,23 @@ export function beatFilm(
 export async function withStill(
   path: string,
   opts: { w: number; h: number; fps: number; seconds: number; stillSeconds: number },
+  signal?: AbortSignal,
 ): Promise<string> {
   const s = `s=${opts.w}x${opts.h}:r=${opts.fps}`;
-  await ffmpeg([
-    "-filter_complex",
+  await ffmpeg(
     [
-      `testsrc2=${s}:d=${opts.seconds}[a]`,
-      `color=c=gray:${s}:d=${opts.stillSeconds}[b]`,
-      `testsrc2=${s}:d=${opts.seconds}[c]`,
-      "[a][b][c]concat=n=3",
-    ].join(";"),
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+      "-filter_complex",
+      [
+        `testsrc2=${s}:d=${opts.seconds}[a]`,
+        `color=c=gray:${s}:d=${opts.stillSeconds}[b]`,
+        `testsrc2=${s}:d=${opts.seconds}[c]`,
+        "[a][b][c]concat=n=3",
+      ].join(";"),
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -154,17 +177,21 @@ export async function colourCuts(
   path: string,
   clips: readonly [string, number][],
   opts: { w: number; h: number; fps: number },
+  signal?: AbortSignal,
 ): Promise<string> {
   const s = `s=${opts.w}x${opts.h}:r=${opts.fps}`;
-  await ffmpeg([
-    "-filter_complex",
+  await ffmpeg(
     [
-      ...clips.map(([c, n], i) => `color=c=${c}:${s}:d=${n / opts.fps}[c${i}]`),
-      `${clips.map((_, i) => `[c${i}]`).join("")}concat=n=${clips.length}`,
-    ].join(";"),
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+      "-filter_complex",
+      [
+        ...clips.map(([c, n], i) => `color=c=${c}:${s}:d=${n / opts.fps}[c${i}]`),
+        `${clips.map((_, i) => `[c${i}]`).join("")}concat=n=${clips.length}`,
+      ].join(";"),
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -176,20 +203,24 @@ export async function colourCuts(
 export async function pan(
   path: string,
   opts: { w: number; h: number; fps: number; window: number; seconds: number; step?: number },
+  signal?: AbortSignal,
 ): Promise<string> {
   const [ww, wh] = [opts.window, Math.round((opts.window * 9) / 32) * 2];
-  await ffmpeg([
-    "-filter_complex",
+  await ffmpeg(
     [
-      `testsrc2=s=${2 * ww}x${2 * wh}:r=${opts.fps},trim=end_frame=1`,
-      `loop=loop=${Math.round(opts.seconds * opts.fps) - 1}:size=1`,
-      // Planar RGB, so the window moves a pixel at a time (4:2:0 would round it to two).
-      `format=gbrp,crop=${ww}:${wh}:x=n*${opts.step ?? 1}:y=${wh / 2}`,
-      `scale=${opts.w}:${opts.h}:flags=area`,
-    ].join(","),
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+      "-filter_complex",
+      [
+        `testsrc2=s=${2 * ww}x${2 * wh}:r=${opts.fps},trim=end_frame=1`,
+        `loop=loop=${Math.round(opts.seconds * opts.fps) - 1}:size=1`,
+        // Planar RGB, so the window moves a pixel at a time (4:2:0 would round it to two).
+        `format=gbrp,crop=${ww}:${wh}:x=n*${opts.step ?? 1}:y=${wh / 2}`,
+        `scale=${opts.w}:${opts.h}:flags=area`,
+      ].join(","),
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -201,13 +232,17 @@ export async function pan(
 export async function heldStill(
   path: string,
   opts: { w: number; h: number; seconds: number; after?: string; encode?: string[] },
+  signal?: AbortSignal,
 ): Promise<string> {
-  await ffmpeg([
-    "-filter_complex",
-    `testsrc2=s=${opts.w}x${opts.h}:r=30,trim=end_frame=1,loop=loop=${opts.seconds * 30 - 1}:size=1${opts.after ?? ""}`,
-    ...(opts.encode ?? ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"]),
-    path,
-  ]);
+  await ffmpeg(
+    [
+      "-filter_complex",
+      `testsrc2=s=${opts.w}x${opts.h}:r=30,trim=end_frame=1,loop=loop=${opts.seconds * 30 - 1}:size=1${opts.after ?? ""}`,
+      ...(opts.encode ?? ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"]),
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -215,18 +250,22 @@ export async function heldStill(
 export async function openingHold(
   path: string,
   opts: { w: number; h: number; fps: number; holdSeconds: number; seconds: number },
+  signal?: AbortSignal,
 ): Promise<string> {
   const s = `s=${opts.w}x${opts.h}:r=${opts.fps}`;
-  await ffmpeg([
-    "-filter_complex",
+  await ffmpeg(
     [
-      `color=c=gray:${s}:d=${opts.holdSeconds}[a]`,
-      `testsrc2=${s}:d=${opts.seconds}[b]`,
-      "[a][b]concat=n=2",
-    ].join(";"),
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+      "-filter_complex",
+      [
+        `color=c=gray:${s}:d=${opts.holdSeconds}[a]`,
+        `testsrc2=${s}:d=${opts.seconds}[b]`,
+        "[a][b]concat=n=2",
+      ].join(";"),
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -235,19 +274,22 @@ export async function openingHold(
  * thin grey strokes, word k turning white at 0.25 k s and staying lit, blurred (sigma 4) as
  * antialiased type is, so each highlight's edges change by only a few levels.
  */
-export async function captionHighlight(path: string): Promise<string> {
+export async function captionHighlight(path: string, signal?: AbortSignal): Promise<string> {
   const strokes = Array.from({ length: 12 }, (_, k) =>
     Array.from({ length: 5 }, (_, j) => {
       const box = `x=${42 + k * 35 + j * 5}:y=300:w=2:h=10:t=fill`;
       return `,drawbox=${box}:color=0x606060,drawbox=${box}:color=white:enable='gte(t\\,${0.25 * k})'`;
     }).join(""),
   ).join("");
-  await ffmpeg([
-    ...["-f", "lavfi", "-i", "color=c=0x1e1e1e:s=640x360:r=30:d=3"],
-    ...["-vf", `format=yuv444p${strokes},gblur=sigma=4`],
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+  await ffmpeg(
+    [
+      ...["-f", "lavfi", "-i", "color=c=0x1e1e1e:s=640x360:r=30:d=3"],
+      ...["-vf", `format=yuv444p${strokes},gblur=sigma=4`],
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -260,22 +302,25 @@ export async function captionHighlight(path: string): Promise<string> {
  * character at 28 px, as Menlo is, and the same share of the frame changing. A box of the
  * background hides what is not typed yet, uncovering one character at a time.
  */
-export async function typing(path: string): Promise<string> {
+export async function typing(path: string, signal?: AbortSignal): Promise<string> {
   const frame = fileURLToPath(new URL("typed-fira-28.png", import.meta.url));
   // After the line's two spaces and n * 12 / 30 of its 65 characters.
   const x = "120+17*(2+min(65\\,floor(n*2/5)))";
-  await ffmpeg([
-    ...["-loop", "1", "-framerate", "30", "-t", "4", "-i", frame],
-    "-filter_complex",
+  await ffmpeg(
     [
-      "color=c=0x1e1e1e:s=1800x44:r=30[cover]",
-      "color=c=white:s=3x29:r=30[cursor]",
-      `[0][cover]overlay=x='${x}':y=280:shortest=1[typed]`,
-      `[typed][cursor]overlay=x='${x}':y=284:shortest=1:enable='lt(mod(n\\,30)\\,15)'`,
-    ].join(";"),
-    ...["-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"],
-    path,
-  ]);
+      ...["-loop", "1", "-framerate", "30", "-t", "4", "-i", frame],
+      "-filter_complex",
+      [
+        "color=c=0x1e1e1e:s=1800x44:r=30[cover]",
+        "color=c=white:s=3x29:r=30[cursor]",
+        `[0][cover]overlay=x='${x}':y=280:shortest=1[typed]`,
+        `[typed][cursor]overlay=x='${x}':y=284:shortest=1:enable='lt(mod(n\\,30)\\,15)'`,
+      ].join(";"),
+      ...["-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
 
@@ -294,28 +339,32 @@ export async function panelBox(
     swapAt?: number;
     box?: { color: string; from: number; to: number; whole?: boolean };
   } = {},
+  signal?: AbortSignal,
 ): Promise<string> {
   const { box } = opts;
   const r = `r=${opts.fps ?? 30}:d=2`;
   const area = box?.whole ? "x=0:y=0:w=iw:h=ih" : "x=64:y=40:w=128:h=64";
   const between = (from: number, to: number) => `'between(n\\,${from}\\,${to})'`;
-  await ffmpeg([
-    "-filter_complex",
+  await ffmpeg(
     [
-      `color=c=0xf0e8d8:s=256x144:${r}[bg]`,
-      `${opts.fill ? `color=c=${opts.fill}:s=128x64` : "testsrc2=s=128x64"}:${r}[a]`,
-      `smptebars=s=128x64:${r}[b]`,
-      "[bg][a]overlay=x=64:y=40:shortest=1[one]",
+      "-filter_complex",
       [
-        `[one][b]overlay=x=64:y=40:shortest=1:enable=${between(opts.swapAt ?? 1e6, 1e6)}`,
-        "format=yuv444p",
-        ...(box
-          ? [`drawbox=${area}:color=${box.color}:t=fill:enable=${between(box.from, box.to)}`]
-          : []),
-      ].join(","),
-    ].join(";"),
-    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
-    path,
-  ]);
+        `color=c=0xf0e8d8:s=256x144:${r}[bg]`,
+        `${opts.fill ? `color=c=${opts.fill}:s=128x64` : "testsrc2=s=128x64"}:${r}[a]`,
+        `smptebars=s=128x64:${r}[b]`,
+        "[bg][a]overlay=x=64:y=40:shortest=1[one]",
+        [
+          `[one][b]overlay=x=64:y=40:shortest=1:enable=${between(opts.swapAt ?? 1e6, 1e6)}`,
+          "format=yuv444p",
+          ...(box
+            ? [`drawbox=${area}:color=${box.color}:t=fill:enable=${between(box.from, box.to)}`]
+            : []),
+        ].join(","),
+      ].join(";"),
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+      path,
+    ],
+    signal,
+  );
   return path;
 }
