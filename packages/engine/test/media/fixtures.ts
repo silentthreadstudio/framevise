@@ -3,22 +3,54 @@
  * picture or sound lives in the repository. The one drawn picture is `typed-fira-28.png`, a
  * frame of code that `typing` reveals, since ffmpeg here has no filter to draw text.
  */
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BeatFilm, Format, FormatId } from "@framevise/spec";
+import { execSignal } from "../../src/media/exec.ts";
 import { beatStarts, filmSeconds } from "../../src/media/mix.ts";
 import { film as cueFilm } from "../cues/film.ts";
-import { abortable } from "../helpers/deadline.ts";
 
-/** Runs ffmpeg; `signal` (a test's `deadline`) kills it, and refuses it once aborted. */
-export async function ffmpeg(args: readonly string[], signal?: AbortSignal): Promise<void> {
-  const exit = await abortable(signal)(["ffmpeg", "-v", "error", "-y", ...args]);
-  if (exit.code !== 0) {
-    const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
-    throw new Error(`ffmpeg ${args.join(" ")} (${how}): ${exit.stderr.trim() || "no output"}`);
-  }
+/** The events read here; with two @types/node versions installed, ChildProcess loses them. */
+interface ChildEvents {
+  on(event: "error", listener: (error: Error) => void): void;
+  on(event: "close", listener: (code: number | null, signal: string | null) => void): void;
+}
+
+/**
+ * Runs ffmpeg in the test runner's own process group, so it dies with a runner that is killed (a
+ * limit, Ctrl-C, a CI cancel). `signal`, the test's deadline unless given, kills it and refuses it
+ * once aborted; it settles once ffmpeg has exited.
+ */
+export function ffmpeg(args: readonly string[], signal = execSignal()): Promise<void> {
+  const fail = (how: string, stderr = "") =>
+    new Error(`ffmpeg ${args.join(" ")} (${how}): ${stderr.trim() || "no output"}`);
+  const stopped = (s: AbortSignal) =>
+    `stopped, ${s.reason instanceof Error ? s.reason.message : String(s.reason)}`;
+  if (signal?.aborted) return Promise.reject(fail(stopped(signal)));
+  return new Promise((resolve, reject) => {
+    const child = spawn("ffmpeg", ["-v", "error", "-y", ...args], {
+      stdio: ["ignore", "ignore", "pipe"],
+      ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}),
+    });
+    let stderr = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (text: string) => {
+      stderr += text;
+    });
+    // An abort is reported once the process is gone, on `close`; a spawn that fails has no close.
+    const events = child as unknown as ChildEvents;
+    events.on("error", (e) => {
+      if (e.name !== "AbortError") reject(fail(e.message, stderr));
+    });
+    events.on("close", (code, sig) => {
+      if (code === 0) resolve();
+      else if (signal?.aborted) reject(fail(stopped(signal), stderr));
+      else reject(fail(sig ? `signal ${sig}` : `exit ${code}`, stderr));
+    });
+  });
 }
 
 /** A temporary folder and a way to remove it. */

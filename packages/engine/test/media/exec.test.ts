@@ -3,9 +3,11 @@
  * test abandoned its ffmpeg, which outlived the scratch folder and failed later, unrelated tests.
  */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
 import { execSignal, localExec, run, withSignal } from "../../src/media/exec.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { gone } from "../jobs/helpers.ts";
@@ -19,6 +21,18 @@ const LONG = ["sh", "-c", "echo $$; exec ffmpeg -v error -re -f lavfi -i sine=d=
 
 /** A runner's test context that is never aborted, as bun's is at a timeout. */
 const quiet = () => ({ signal: new AbortController().signal });
+
+/** The pid of the ffmpeg writing `path`, once it has started writing it. */
+async function writer(path: string): Promise<number> {
+  const until = performance.now() + 10_000;
+  while (!existsSync(path)) {
+    if (performance.now() > until) throw new Error(`nothing wrote ${path}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const ps = execFileSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" });
+  const line = ps.split("\n").find((l) => l.includes("ffmpeg") && l.includes(path));
+  return Number(line?.trim().split(/\s+/)[0] ?? 0);
+}
 
 describe("deadline", () => {
   test("falls before the test's own timeout", async () => {
@@ -66,6 +80,43 @@ describe("deadline", () => {
     await assert.rejects(
       video(join(tmp.dir, "long.mp4"), { w: 640, h: 360, fps: 30, frames: 1_000_000 }, signal),
       /stopped, the test ran out of time/,
+    );
+  });
+});
+
+describe("the fixtures' ffmpeg", () => {
+  test("dies with a test runner that is killed, as a limit, Ctrl-C or a CI cancel kill it", {
+    timeout: 30_000,
+  }, async () => {
+    const out = join(tmp.dir, "killed-runner.wav");
+    const script = join(tmp.dir, "runner.mts");
+    const fixtures = join(import.meta.dirname, "fixtures.ts");
+    writeFileSync(
+      script,
+      `import { ffmpeg } from ${JSON.stringify(fixtures)};\n` +
+        `await ffmpeg(["-re", "-f", "lavfi", "-i", "sine=d=20", ${JSON.stringify(out)}]);\n`,
+    );
+    // The runner leads its own process group, as a runner under `agentry run --limit` does.
+    const runner = runtimeSpawn([process.execPath, script]);
+    const pid = await writer(out);
+    assert.ok(pid > 0, "the fixture's ffmpeg was not found");
+    try {
+      runner.kill("SIGKILL");
+      await runner.exited;
+      assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its killed runner`);
+    } finally {
+      if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  test("ends with the test's deadline when it is given no signal", async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(new Error("cut short")), 300);
+    await assert.rejects(
+      withSignal(stop.signal, () =>
+        video(join(tmp.dir, "scoped.mp4"), { w: 640, h: 360, fps: 30, frames: 1_000_000 }),
+      ),
+      /\(stopped, cut short\)/,
     );
   });
 });
