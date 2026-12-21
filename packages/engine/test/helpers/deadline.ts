@@ -6,18 +6,26 @@
  *
  * A media suite imports `test` from here instead of from `node:test`: everything a test starts
  * through `localExec` (the media fixtures, the measures and checks) ends with its deadline, at any
- * depth, and its error stays in that test.
+ * depth, and its error stays in that test. Work a test shares with later ones (a cached build,
+ * started `withoutSignal`) ends with the file instead: it outlives one test, not its file.
  *
  *   import { test } from "../helpers/deadline.ts";
  *   test("…", { timeout: 120_000 }, async () => {
  *     const r = await checkMotion({ film, file: await pan(at("p.mp4"), { … }) });
  *   });
  */
-import { test as nodeTest, type TestContext, type TestOptions } from "node:test";
+import { after, test as nodeTest, type TestContext, type TestOptions } from "node:test";
 import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
 
 /** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
 export const MARGIN_MS = 1_000;
+
+const file = new AbortController();
+// Registered when the first suite imports this, so it runs before that suite's own hooks.
+after(() => file.abort(new Error("the test file ended")));
+
+/** Aborted once the file's tests have run: what work shared between its tests ends with. */
+export const fileSignal: AbortSignal = file.signal;
 
 /** A media test's timeout when it names none: ffmpeg work slows with the machine's load. */
 export const MEDIA_TIMEOUT = 60_000;
@@ -48,7 +56,8 @@ type TestFn = (t: TestContext, signal: AbortSignal) => void | Promise<void>;
 
 /**
  * `node:test`'s `test` for a suite that runs programs: the timeout (`MEDIA_TIMEOUT` unless named)
- * also sets the test's deadline, and every program it starts through `localExec` ends with it.
+ * also sets the test's deadline, and every program it starts through `localExec` ends with it,
+ * except work it starts `withoutSignal`, which ends with the file (`fileSignal`).
  */
 export function test(name: string, fn: TestFn): void;
 export function test(name: string, options: TestOptions, fn: TestFn): void;
@@ -57,6 +66,6 @@ export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): v
   const timeout = options.timeout ?? MEDIA_TIMEOUT;
   nodeTest(name, { ...options, timeout }, (t) => {
     const { signal } = deadline(t, timeout);
-    return withSignal(signal, () => fn(t, signal));
+    return withSignal(signal, () => fn(t, signal), fileSignal);
   });
 }

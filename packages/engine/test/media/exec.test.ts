@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
@@ -109,15 +109,41 @@ describe("the fixtures' ffmpeg", () => {
     }
   });
 
+  test("ffmpeg started through localExec in a scope dies with a killed runner too", {
+    timeout: 30_000,
+  }, async () => {
+    const out = join(tmp.dir, "killed-scoped-runner.wav");
+    const script = join(tmp.dir, "scoped-runner.mts");
+    const exec = join(import.meta.dirname, "../../src/media/exec.ts");
+    writeFileSync(
+      script,
+      `import { localExec, withSignal } from ${JSON.stringify(exec)};\n` +
+        `const argv = ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "sine=d=20", ${JSON.stringify(out)}];\n` +
+        "await withSignal(new AbortController().signal, () => localExec(argv));\n",
+    );
+    const runner = runtimeSpawn([process.execPath, script]);
+    const pid = await writer(out);
+    assert.ok(pid > 0, "the scoped ffmpeg was not found");
+    try {
+      runner.kill("SIGKILL");
+      await runner.exited;
+      assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its killed runner`);
+    } finally {
+      if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+    }
+  });
+
   test("ends with the test's deadline when it is given no signal", async () => {
     const stop = new AbortController();
-    setTimeout(() => stop.abort(new Error("cut short")), 300);
-    await assert.rejects(
-      withSignal(stop.signal, () =>
-        video(join(tmp.dir, "scoped.mp4"), { w: 640, h: 360, fps: 30, frames: 1_000_000 }),
-      ),
-      /\(stopped, cut short\)/,
+    const out = join(tmp.dir, "scoped.mp4");
+    const running = withSignal(stop.signal, () =>
+      video(out, { w: 640, h: 360, fps: 30, frames: 1_000_000 }),
     );
+    const pid = await writer(out);
+    assert.ok(pid > 0, "the fixture's ffmpeg was not found");
+    stop.abort(new Error("cut short"));
+    await assert.rejects(running, /\(stopped, cut short\)/);
+    assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its deadline`);
   });
 });
 
@@ -147,6 +173,25 @@ describe("withSignal", () => {
     assert.equal(exit.error, undefined);
   });
 
+  test("ends work started withoutSignal with the shared signal, once that is aborted", async () => {
+    const stop = new AbortController();
+    const shared = new AbortController();
+    let pid = 0;
+    const cached = withSignal(
+      stop.signal,
+      () => withoutSignal(() => localExec(LONG, { onLine: (line) => (pid ||= Number(line)) })),
+      shared.signal,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    stop.abort(new Error("the test that started it ran out of time"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await gone(pid, 0), false, "the cache ended with the test that started it");
+    shared.abort(new Error("the file ended"));
+    const exit = await cached;
+    assert.equal(exit.error, "stopped, the file ended");
+    assert.ok(await gone(pid, 1_000), `ffmpeg ${pid} outlived its file`);
+  });
+
   test("leaves a program started outside it alone", async () => {
     const stop = new AbortController();
     stop.abort();
@@ -161,6 +206,39 @@ describe("test from the deadline helper", () => {
   mediaTest("runs its body inside its deadline", async (_t, signal) => {
     assert.equal(execSignal(), signal);
     assert.equal(signal.aborted, false);
+  });
+
+  test("ends the work its tests share when its file ends, not when a test times out", {
+    timeout: 60_000,
+  }, async () => {
+    // A test that times out awaiting a cached build (r5 orphan probe), in a file of its own.
+    const pidFile = join(tmp.dir, "cached.pid");
+    const script = join(tmp.dir, "orphan.test.mts");
+    const helper = join(import.meta.dirname, "../helpers/deadline.ts");
+    const exec = join(import.meta.dirname, "../../src/media/exec.ts");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\n` +
+        `import { localExec, withoutSignal } from ${JSON.stringify(exec)};\n` +
+        `import { test } from ${JSON.stringify(helper)};\n` +
+        `const onLine = (line) => writeFileSync(${JSON.stringify(pidFile)}, line);\n` +
+        `test("awaits a cached build and runs out of time", { timeout: 2_000 }, async () => {\n` +
+        `  await withoutSignal(() => localExec(${JSON.stringify(LONG)}, { onLine }));\n` +
+        `});\n`,
+    );
+    const args = process.versions.bun ? ["test", script] : [script];
+    const t0 = performance.now();
+    const exit = await runtimeSpawn([process.execPath, ...args], { cwd: tmp.dir }).exited;
+    assert.notEqual(exit.code, 0, "the test did not run out of time");
+    // Node waits for a running ffmpeg before it exits: a file that ends it exits long before it.
+    assert.ok(performance.now() - t0 < 15_000, "the file waited for the cached build's ffmpeg");
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    assert.ok(pid > 0, "the cached build never started");
+    try {
+      assert.ok(await gone(pid, 2_000), `ffmpeg ${pid} outlived its file`);
+    } finally {
+      if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+    }
   });
 });
 
