@@ -6,6 +6,7 @@ import {
   blanks,
   changedPct,
   frames,
+  grayFrames,
   joins,
   levelAround,
   loudness,
@@ -19,7 +20,17 @@ import {
   stills,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
-import { colourCuts, ffmpeg, pan, scratch, speech, tone, video, withStill } from "./fixtures.ts";
+import {
+  colourCuts,
+  ffmpeg,
+  pan,
+  panelBox,
+  scratch,
+  speech,
+  tone,
+  video,
+  withStill,
+} from "./fixtures.ts";
 
 const tmp = scratch();
 after(tmp.cleanup);
@@ -302,6 +313,31 @@ describe("frames and joins", () => {
   test("changedPct ignores moves of 10 or less", () => {
     assert.equal(changedPct(Uint8Array.of(100, 100, 100), Uint8Array.of(110, 90, 100)), 0);
     assert.equal(changedPct(Uint8Array.of(100, 100, 100), Uint8Array.of(100, 100, 111)), 100);
+  });
+});
+
+describe("grayFrames", () => {
+  test("decodes the frames asked for, runs and single ones, as full-range luma at a 144 px short side", {
+    timeout: 60_000,
+  }, async () => {
+    // 256x144: the panel (x 64-192, y 40-104) is black over frames 25-35, on paper (0xf0e8d8).
+    const file = await panelBox(at("g.mp4"), { color: "black", from: 25, to: 35 });
+    const g = await grayFrames(file, [36, 10, 34, 35, 35]);
+    assert.deepEqual([g.w, g.h, g.source], [256, 144, { w: 256, h: 144 }]);
+    assert.deepEqual([...g.frames.keys()], [10, 34, 35, 36]);
+    const px = (f: number, x: number, y: number) => g.frames.get(f)?.[y * g.w + x];
+    assert.deepEqual([px(34, 100, 70), px(35, 100, 70)], [0, 0]);
+    assert.notEqual(px(36, 100, 70), 0);
+    assert.ok(Math.abs((px(10, 10, 10) as number) - 233) <= 2, `paper ${px(10, 10, 10)}`);
+  });
+
+  test("averages a tall picture down to 144 px wide, and refuses a frame it does not have", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await video(at("g-tall.mp4"), { w: 72, h: 128, fps: 30, frames: 5 });
+    const g = await grayFrames(file, [4]);
+    assert.deepEqual([g.w, g.h, g.frames.get(4)?.length], [144, 256, 144 * 256]);
+    await assert.rejects(grayFrames(file, [5]), /no frame 5/);
   });
 });
 

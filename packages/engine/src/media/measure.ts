@@ -1,8 +1,8 @@
 /**
  * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
- * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB,
- * where a sound peaks and how loud it is around a cut. Each runs ffprobe or ffmpeg; frames and
- * samples pass through a temporary `.noindex` folder, removed afterwards.
+ * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB
+ * or averaged down to gray, where a sound peaks and how loud it is around a cut. Each runs ffprobe
+ * or ffmpeg; frames and samples pass through a temporary `.noindex` folder, removed afterwards.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -419,9 +419,86 @@ export async function frames(
   };
 }
 
-/** The `select` expression that keeps exactly these frame numbers. */
+/** The `select` expression that keeps exactly these frame numbers (ascending), run by run. */
 function selectExpr(list: readonly number[]): string {
-  return list.map((f) => `eq(n\\,${f})`).join("+");
+  const runs: string[] = [];
+  for (let i = 0; i < list.length; ) {
+    let j = i;
+    while (list[j + 1] === (list[j] as number) + 1) j++;
+    runs.push(j === i ? `eq(n\\,${list[i]})` : `between(n\\,${list[i]}\\,${list[j]})`);
+    i = j + 1;
+  }
+  return runs.join("+");
+}
+
+/**
+ * The short side, px, a frame is averaged down to before its regions are read: 7.5x for 1080p,
+ * so a panel keeps its shape and a box its edges, while grain and an encode's noise average out.
+ */
+export const REGION_SIDE = 144;
+
+/** Frames averaged down to `REGION_SIDE` px on the short side, as full-range luma (0-255). */
+export interface GrayFrames {
+  /** The size decoded to. */
+  w: number;
+  h: number;
+  /** The size of the file's picture. */
+  source: { w: number; h: number };
+  /** Each frame asked for (0-based), its luma row by row. */
+  frames: Map<number, Uint8Array>;
+}
+
+/** Decodes the listed frames (0-based) of a video once, averaged down to gray (`REGION_SIDE`). */
+export async function grayFrames(
+  file: string,
+  list: readonly number[],
+  exec: Exec = localExec,
+): Promise<GrayFrames> {
+  const v = (await probe(file, exec)).video;
+  if (!v) throw new Error(`${file} has no video stream`);
+  const wanted = [...new Set(list)].sort((a, b) => a - b);
+  const bad = wanted.find((f) => !Number.isInteger(f) || f < 0 || f >= v.frames);
+  if (bad !== undefined) throw new RangeError(`${file} has no frame ${bad} (it has ${v.frames})`);
+  const short = Math.min(v.w, v.h);
+  const [w, h] = [v.w, v.h].map((side) => Math.round((side * REGION_SIDE) / short)) as [
+    number,
+    number,
+  ];
+  const out: GrayFrames = { w, h, source: { w: v.w, h: v.h }, frames: new Map() };
+  if (wanted.length === 0) return out;
+  const dir = mkdtempSync(join(tmpdir(), "fv-gray-"));
+  try {
+    const raw = join(dir, "gray.raw");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      `select=${selectExpr(wanted)},scale=${w}:${h}:flags=area:out_range=full,format=gray`,
+      "-fps_mode",
+      "passthrough",
+      "-frames:v",
+      String(wanted.length),
+      "-f",
+      "rawvideo",
+      raw,
+    ]);
+    const bytes = readFileSync(raw);
+    const size = w * h;
+    if (bytes.length !== size * wanted.length) {
+      throw new Error(`${file}: decoded ${bytes.length / size} of ${wanted.length} frames`);
+    }
+    for (const [k, frame] of wanted.entries()) {
+      out.frames.set(frame, new Uint8Array(bytes.buffer, bytes.byteOffset + k * size, size));
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** A channel counts as changed when it moves by more than this (of 255), as in the hash map's edit list. */

@@ -19,7 +19,9 @@ export type CheckKind =
   /** A nearly still stretch on the rendered pixels, beside freeze (board draft 74). */
   | "motion"
   /** A beat boundary whose voice is not silent around the cut (lab round 7 § 3). */
-  | "voice-cuts";
+  | "voice-cuts"
+  /** A region that turns into a flat dark or light box during a transition (lab round 7 § 5). */
+  | "fade-boxes";
 
 export interface Finding {
   /** Passed, failed, or null: not judged (nothing on file to judge it against). */

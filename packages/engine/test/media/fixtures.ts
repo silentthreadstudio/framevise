@@ -278,3 +278,27 @@ export async function typing(path: string): Promise<string> {
   ]);
   return path;
 }
+
+/**
+ * A panel of moving test pattern on a paper-coloured 256x144 picture, 2 s at 30 fps: the panel
+ * at x 64-192, y 40-104 (22 % of the frame), always showing content. `box` fills the panel (or
+ * the `whole` picture) with one flat colour over frames `from` to `to`, as an opacity fade that
+ * goes wrong turns a panel into a black rectangle.
+ */
+export async function panelBox(
+  path: string,
+  box?: { color: string; from: number; to: number; whole?: boolean },
+): Promise<string> {
+  const area = box?.whole ? "x=0:y=0:w=iw:h=ih" : "x=64:y=40:w=128:h=64";
+  await ffmpeg([
+    "-filter_complex",
+    [
+      "color=c=0xf0e8d8:s=256x144:r=30:d=2[bg]",
+      "testsrc2=s=128x64:r=30:d=2[panel]",
+      `[bg][panel]overlay=x=64:y=40:shortest=1,format=yuv444p${box ? `,drawbox=${area}:color=${box.color}:t=fill:enable='between(n\\,${box.from}\\,${box.to})'` : ""}`,
+    ].join(";"),
+    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
+    path,
+  ]);
+  return path;
+}
