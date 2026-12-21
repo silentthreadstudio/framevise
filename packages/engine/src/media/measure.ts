@@ -17,7 +17,10 @@ export interface Probe {
   audio?: { sampleRate: number; channels: number };
 }
 
-/** The file's first video and audio streams; video frames are counted, not estimated. */
+/**
+ * The file's first video and audio streams; video frames are counted, not estimated. Cover art
+ * (an `attached_pic` stream, as in an mp3) is not a video stream.
+ */
 export async function probe(file: string, exec: Exec = localExec): Promise<Probe> {
   const { lines } = await run(exec, [
     "ffprobe",
@@ -25,17 +28,19 @@ export async function probe(file: string, exec: Exec = localExec): Promise<Probe
     "error",
     "-count_packets",
     "-show_entries",
-    "stream=codec_type,width,height,r_frame_rate,nb_read_packets,sample_rate,channels:format=duration",
+    "stream=codec_type,width,height,r_frame_rate,nb_read_packets,sample_rate,channels:stream_disposition=attached_pic:format=duration",
     "-of",
     "json",
     file,
   ]);
   const json = JSON.parse(lines.join("\n")) as {
-    streams?: Record<string, string | number | undefined>[];
+    streams?: (Record<string, string | number | undefined> & {
+      disposition?: { attached_pic?: number };
+    })[];
     format?: { duration?: string };
   };
   const streams = json.streams ?? [];
-  const v = streams.find((s) => s.codec_type === "video");
+  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
   const a = streams.find((s) => s.codec_type === "audio");
   const out: Probe = { duration: Number(json.format?.duration ?? 0) };
   if (v) {

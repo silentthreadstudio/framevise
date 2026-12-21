@@ -53,6 +53,20 @@ describe("probe", () => {
     assert.ok(Math.abs(p.duration - 0.5) < 0.01, String(p.duration));
   });
 
+  test("does not read an mp3's cover art as a picture", { timeout: 60_000 }, async () => {
+    const cover = at("cover.png");
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", cover]);
+    const file = at("art.mp3");
+    await ffmpeg([
+      ...["-i", await tone(at("art.wav"), 0.5), "-i", cover, "-map", "0:a", "-map", "1:v"],
+      ...["-c:a", "libmp3lame", "-c:v", "copy", "-disposition:v", "attached_pic", file],
+    ]);
+    const p = await probe(file);
+    assert.equal(p.video, undefined);
+    assert.deepEqual(p.audio, { sampleRate: 48000, channels: 1 });
+    assert.ok(Math.abs(p.duration - 0.5) < 0.1, String(p.duration));
+  });
+
   test("fails with ffprobe's reason on a file that is not media", async () => {
     writeFileSync(at("junk.mp4"), "not a video");
     await assert.rejects(probe(at("junk.mp4")), /ffprobe failed/);
