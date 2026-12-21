@@ -18,7 +18,8 @@ export const ConceptOption = z.strictObject({
   carrier: TextLine,
   grammar: TextLine,
   music: TextLine,
-  material: z.array(ConceptMaterial).min(1),
+  /** Empty when the film will show no real material. */
+  material: z.array(ConceptMaterial),
   technique: TextLine,
   medium: TextLine,
   bar: TextLine,
@@ -30,6 +31,14 @@ export type ConceptOption = z.infer<typeof ConceptOption>;
 export const CONCEPT_MIN_OPTIONS = 1;
 
 export const Concept = z.strictObject({
-  options: z.array(ConceptOption).min(CONCEPT_MIN_OPTIONS),
+  options: z
+    .array(ConceptOption)
+    .min(CONCEPT_MIN_OPTIONS)
+    .superRefine((options, ctx) => {
+      options.forEach(({ id }, i) => {
+        if (options.findIndex((o) => o.id === id) === i) return;
+        ctx.addIssue({ code: "custom", path: [i, "id"], message: "another option has this id" });
+      });
+    }),
 });
 export type Concept = z.infer<typeof Concept>;

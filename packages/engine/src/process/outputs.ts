@@ -5,11 +5,13 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Concept, type Miss, type Stage, VISIBLE, validateFilm } from "@framevise/spec";
+import { Concept, type Miss, type Stage, TextLine, VISIBLE, validateFilm } from "@framevise/spec";
 import { inside } from "../film/confine.ts";
 import { readFilmFile, readFilmJson } from "../film/read.ts";
 import { checkFacts } from "../research/index.ts";
 import { RefusalError } from "./refusal.ts";
+
+type ConceptIssues = NonNullable<ReturnType<typeof Concept.safeParse>["error"]>["issues"];
 
 export function checkOutputs(dir: string, stage: Stage): Miss[] {
   const missing = stage.expects.flatMap((path) => {
@@ -28,6 +30,27 @@ export function checkOutputs(dir: string, stage: Stage): Miss[] {
     misses.push(...checkFacts(dir).map(({ file, message }) => ({ path: file, message })));
   }
   return misses;
+}
+
+/** The film's own working files: notes about the film, not material it shows. */
+const WORKING_FILES = [
+  "idea.md",
+  "concepts.md",
+  "concept.json",
+  "film.json",
+  "research/subject.md",
+];
+
+/** Why `path`, a file that is there, is not material: it is a working file, by any spelling. */
+function ownFile(dir: string, path: string): string | undefined {
+  const id = (name: string) => {
+    const stat = statSync(join(dir, name), { throwIfNoEntry: false });
+    return stat && `${stat.dev}:${stat.ino}`;
+  };
+  const found = id(path);
+  return WORKING_FILES.some((name) => id(name) === found)
+    ? "is the film's own working file, not material it will show"
+    : undefined;
 }
 
 /** Why `path` of the film folder is not there, or undefined when it is. A trailing `/` is a folder. */
@@ -70,27 +93,45 @@ function conceptMisses(dir: string): Miss[] {
   const read = readJson(dir, path);
   if ("miss" in read) return [read.miss];
   const parsed = Concept.safeParse(read.value);
-  if (!parsed.success) {
-    return parsed.error.issues.map((issue) => {
-      const [, index, ...field] = issue.path;
-      if (typeof index !== "number") {
-        return { path, message: `${path} ${issue.path.join("/") || "/"}: ${issue.message}` };
-      }
-      const options = (read.value as { options: unknown[] }).options;
-      const id = (options[index] as { id?: unknown } | null)?.id;
-      const option = typeof id === "string" && id ? id : `#${index + 1}`;
-      const why = valueAt(read.value, issue.path) === undefined ? "is missing" : issue.message;
-      return { path, message: `${path} option ${option}, field ${field.join("/")}: ${why}` };
-    });
-  }
+  if (!parsed.success) return shapeMisses(path, read.value, parsed.error.issues);
   return parsed.data.options.flatMap((option) =>
     option.material.flatMap((material, i) => {
       if (material.path === undefined) return [];
-      const why = absence(dir, material.path);
+      const why = absence(dir, material.path) ?? ownFile(dir, material.path);
       const at = `${path} option ${option.id}, field material/${i}/path`;
       return why ? [{ path, message: `${at}: ${material.path} ${why}` }] : [];
     }),
   );
+}
+
+/** One miss per field, naming its option and the field; an unknown key is a field of its own. */
+function shapeMisses(path: string, value: unknown, issues: ConceptIssues): Miss[] {
+  const fields = new Map<string, Miss>();
+  for (const issue of issues) {
+    const unknown = issue.code === "unrecognized_keys";
+    for (const at of unknown ? issue.keys.map((key) => [...issue.path, key]) : [issue.path]) {
+      const name = fieldName(value, at);
+      if (fields.has(name)) continue;
+      const why = unknown
+        ? "is not a field"
+        : valueAt(value, at) === undefined
+          ? "is missing"
+          : issue.message;
+      fields.set(name, { path, message: `${path} ${name}: ${why}` });
+    }
+  }
+  return [...fields.values()];
+}
+
+/** `option <id>, field <f>`, or the option's position when it has no id to read. */
+function fieldName(value: unknown, at: readonly PropertyKey[]): string {
+  const [root, index, ...field] = at.map((key) => (typeof key === "number" ? key : String(key)));
+  if (root !== "options" || typeof index !== "number") {
+    return at.length > 0 ? `field ${at.map(String).join("/")}` : "/";
+  }
+  const id = TextLine.safeParse(valueAt(value, ["options", index, "id"]));
+  const option = `option ${id.success ? id.data : `#${index + 1}`}`;
+  return field.length > 0 ? `${option}, field ${field.join("/")}` : option;
 }
 
 function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {

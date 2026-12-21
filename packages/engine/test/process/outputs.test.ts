@@ -18,7 +18,7 @@ const option = {
   carrier: "one packet",
   grammar: "each beat starts where the packet lands",
   music: "none: the ticks carry the pace",
-  material: [{ what: "the trace", path: "research/subject.md" }],
+  material: [{ what: "the trace", path: "research/measurements/README.md" }],
   technique: "a match cut: the route is the subject",
   medium: "2D: a route is a line",
   bar: "a plain, exact explainer",
@@ -141,6 +141,71 @@ describe("submit on a new film", () => {
         [
           "concept.json option cold-open, field bar: is missing",
           "concept.json option cold-open, field limits",
+        ],
+      );
+    }));
+
+  test("names a blank-id option by position, an unknown key by name, a field once", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const material = [{ what: "a still", url: "https://example.org", note: "x" }];
+      rig.put(
+        "concept.json",
+        JSON.stringify({ options: [{ ...option, id: "", bar: "", mood: "x", material }], v: 1 }),
+      );
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message.replace(/: must.*|: Invalid.*/, "")),
+        [
+          "concept.json option #1, field id",
+          "concept.json option #1, field material/0/note: is not a field",
+          "concept.json option #1, field bar",
+          "concept.json option #1, field mood: is not a field",
+          "concept.json field v: is not a field",
+        ],
+      );
+    }));
+
+  test("refuses two options with one id", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option, { ...option, sentence: "Another." });
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message),
+        ["concept.json option cold-open, field id: another option has this id"],
+      );
+    }));
+
+  test("takes an empty material list, not a missing one", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { material: _, ...without } = option;
+      concept(rig, without);
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message),
+        ["concept.json option cold-open, field material: is missing"],
+      );
+      concept(rig, { ...option, material: [] });
+      assert.deepEqual(rig.misses("concept"), []);
+    }));
+
+  test("refuses the film's own working files as material", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      rig.put("concept.json", "{}");
+      for (const path of ["idea.md", "concepts.md", "concept.json", "film.json"]) {
+        concept(rig, { ...option, material: [{ what: "a note", path }] });
+        assert.match(
+          rig.misses("concept")[0]?.message ?? "",
+          /is the film's own working file/,
+          path,
+        );
+      }
+      concept(rig, { ...option, material: [{ what: "a note", path: "research/subject.md" }] });
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message),
+        [
+          "concept.json option cold-open, field material/0/path: research/subject.md is the film's " +
+            "own working file, not material it will show",
         ],
       );
     }));

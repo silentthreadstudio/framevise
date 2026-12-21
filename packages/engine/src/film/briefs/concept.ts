@@ -11,6 +11,7 @@ export const BRIEF: readonly string[] = [
   `Write concepts.md, and concept.json as {"options": […]}, at least ${CONCEPT_MIN_OPTIONS} (D87).`,
   `Every option fills: ${fields}.`,
   "Each field is one line of text, except id (words joined by -) and material (a list).",
-  'material is [{"what", "path"}] or [{"what", "url"}]; a path is a file in the film folder.',
+  "material: real footage, images, data or recordings the film will show; [] when there are none.",
+  'Each item is {"what", "path"} or {"what", "url"}; a path is a file in the film folder.',
   "At submit, offer each option: --option <id>=<sentence>.",
 ];

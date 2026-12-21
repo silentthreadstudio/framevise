@@ -25,6 +25,14 @@ describe("stage briefs", () => {
     assert.deepEqual(briefFor("constructor"), []);
   });
 
+  test("research gives the date's format", () => {
+    assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);
+  });
+
+  test("concept says what counts as material", () => {
+    assert.match(briefFor("concept").join("\n"), /will show; \[\] when there are none/);
+  });
+
   test("names every field its stage's check needs", () => {
     for (const field of Object.keys(ConceptOption.shape)) {
       assert.match(briefFor("concept").join("\n"), new RegExp(field), field);

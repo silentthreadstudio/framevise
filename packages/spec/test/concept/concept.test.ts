@@ -27,6 +27,11 @@ describe("Concept", () => {
     assert.equal(ok({ options: [] }), false);
   });
 
+  test("refuses two options with one id", () => {
+    assert.equal(ok({ options: [option, { ...option }] }), false);
+    assert.ok(ok({ options: [option, { ...option, id: "warm-open" }] }));
+  });
+
   test("refuses a missing or blank field, or one over two lines", () => {
     for (const field of Object.keys(option)) {
       for (const value of [undefined, "", "  ", "one\ntwo"]) {
@@ -35,9 +40,9 @@ describe("Concept", () => {
     }
   });
 
-  test("takes material with a path or a url, not both or neither", () => {
+  test("takes an empty material list, and each item with a path or a url", () => {
+    assert.ok(ok({ options: [{ ...option, material: [] }] }));
     for (const material of [
-      [],
       [{ what: "x" }],
       [{ what: "x", path: "a.png", url: "https://example.org" }],
       [{ path: "a.png" }],
