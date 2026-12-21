@@ -24,11 +24,19 @@ export function makeFilm(dir: string, id: string): string {
   return dir;
 }
 
+/** The outputs the toy graph expects, which its submits are checked against. */
+function toyOutputs(film: string): void {
+  mkdirSync(join(film, "research"), { recursive: true });
+  writeFileSync(join(film, "research", "subject.md"), "the subject");
+  writeFileSync(join(film, "concepts.md"), "the concepts");
+}
+
 /** Runs `fn` with a fresh engine home and the toy film, then stops any engine and removes both. */
 export async function withHome(fn: (h: Home) => Promise<void>): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "fv-api-"));
   const home = join(root, "home");
   const film = makeFilm(join(root, "films", SLUG), SLUG);
+  toyOutputs(film);
   writeRegistry([{ dir: film, definition: toy() }], home);
   try {
     await fn({ root, home, film });

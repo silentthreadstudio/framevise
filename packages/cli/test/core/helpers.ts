@@ -32,6 +32,13 @@ export function toy(): unknown {
   return JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "toy.json"), "utf8"));
 }
 
+/** The outputs the toy graph expects, which its submits are checked against. */
+function toyOutputs(film: string): void {
+  mkdirSync(join(film, "research"), { recursive: true });
+  writeFileSync(join(film, "research", "subject.md"), "the subject");
+  writeFileSync(join(film, "concepts.md"), "the concepts");
+}
+
 /** Runs `fn` with a fresh engine home and the toy film, then stops any engine and removes both. */
 export async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "fv-cli-"));
@@ -39,6 +46,7 @@ export async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
   const film = join(root, "films", SLUG);
   mkdirSync(film, { recursive: true });
   writeFileSync(join(film, "film.json"), JSON.stringify({ id: SLUG }));
+  toyOutputs(film);
   writeRegistry([{ dir: film, definition: toy() }], home);
   try {
     await fn({ root, home, film });

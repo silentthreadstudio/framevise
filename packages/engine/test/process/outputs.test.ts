@@ -1,0 +1,186 @@
+/** Submit's checks on a new film's own graph, as the engine wires them for a registered film. */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, test } from "node:test";
+import type { Miss, ProcessMode } from "@framevise/spec";
+import { openFilms } from "../../src/api/films.ts";
+import { writeRegistry } from "../../src/client/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import type { Process } from "../../src/process/index.ts";
+
+const option = {
+  id: "cold-open",
+  sentence: "One request, followed to the edge and back.",
+  tension: "it feels instant, it travels far",
+  carrier: "one packet",
+  grammar: "each beat starts where the packet lands",
+  music: "none: the ticks carry the pace",
+  material: [{ what: "the trace", path: "research/subject.md" }],
+  technique: "a match cut: the route is the subject",
+  medium: "2D: a route is a line",
+  bar: "a plain, exact explainer",
+  limits: "no host names",
+  drivenBy: "the measured trace",
+};
+const FILM = {
+  $schema: "film.v0.json",
+  specVersion: 0,
+  id: "demo",
+  title: "demo",
+  fps: 30,
+  runners: { hyperframes: "0.10.52" },
+  formats: {},
+  world: { seed: 0, tokens: {}, text: {} },
+  timeline: { driver: { kind: "authored" } },
+  composition: { roots: {}, windows: [{ id: "film", from: 0, to: 1 }] },
+  sound: { mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false } },
+};
+
+interface Rig {
+  process: Process;
+  put(path: string, text: string): void;
+  remove(path: string): void;
+  /** Submits `step`; the misses, or none when it was taken. */
+  misses(step: string): Miss[];
+  /** Submits `step`, which must pass, and approves its gate. */
+  pass(step: string): void;
+}
+
+function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-outputs-")));
+  const dir = join(root, "demo");
+  const home = join(root, "home");
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  put("film.json", JSON.stringify(FILM));
+  put("idea.md", "Show where a request goes.");
+  writeRegistry([{ dir, definition: { ...stageGraph("authored"), mode } }], home);
+  const journal = openJournal(join(home, "journal.sqlite"));
+  try {
+    const films = openFilms({
+      journal,
+      registry: join(home, "films.json"),
+      onProjectionError: (error) => assert.fail(String(error)),
+      log: (message) => assert.fail(message),
+    });
+    const { process } = films.byDir(dir);
+    const misses = (step: string) => {
+      const answer = process.submit(step);
+      return answer.ok ? [] : answer.misses;
+    };
+    fn({
+      process,
+      put,
+      remove: (path) => rmSync(join(dir, path), { recursive: true }),
+      misses,
+      pass: (step) => {
+        assert.deepEqual(misses(step), [], step);
+        const gate = process.openGate(step).gate_id;
+        process.decide(gate, "approve");
+      },
+    });
+  } finally {
+    journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const research = ({ put }: Rig) => {
+  for (const name of ["inspiration", "subject", "audience"]) put(`research/${name}.md`, "x");
+  put("research/measurements/README.md", "none yet");
+};
+
+/** Takes the film to its concept step. */
+const toConcept = (rig: Rig) => {
+  research(rig);
+  rig.pass("research");
+  rig.put("concepts.md", "One option.");
+};
+const concept = (rig: Rig, ...options: object[]) =>
+  rig.put("concept.json", JSON.stringify({ options }));
+
+describe("submit on a new film", () => {
+  test("answers the missing paths and records nothing", () =>
+    withFilm("film", (rig) => {
+      assert.deepEqual(
+        rig.misses("research").map((m) => m.path),
+        [
+          "research/inspiration.md",
+          "research/subject.md",
+          "research/audience.md",
+          "research/measurements/",
+        ],
+      );
+      assert.equal(rig.process.next()?.step, "research");
+    }));
+
+  test("refuses research on an idea.md with no visible text", () =>
+    withFilm("film", (rig) => {
+      research(rig);
+      rig.put("idea.md", " \n\u200b\n");
+      assert.deepEqual(
+        rig.misses("research").map((m) => m.path),
+        ["idea.md"],
+      );
+      rig.remove("idea.md");
+      assert.match(rig.misses("research")[0]?.message ?? "", /no file idea\.md/);
+    }));
+
+  test("names the option and field of a concept.json that falls short", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { bar: _, ...noBar } = option;
+      concept(rig, { ...noBar, limits: " " });
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message.replace(/: must.*$/, "")),
+        [
+          "concept.json option cold-open, field bar: is missing",
+          "concept.json option cold-open, field limits",
+        ],
+      );
+    }));
+
+  test("refuses a material path that is not a file of the film folder", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      for (const path of ["no/such.png", "research"]) {
+        concept(rig, { ...option, material: [{ what: "a still", path }] });
+        const [miss] = rig.misses("concept");
+        assert.match(miss?.message ?? "", /option cold-open, field material\/0\/path/, path);
+      }
+      rig.put("concept.json", "{");
+      assert.match(rig.misses("concept")[0]?.message ?? "", /is not JSON/);
+    }));
+
+  test("parses film.json at look, then fact-checks the script", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option);
+      rig.pass("concept");
+      rig.put("stylesheet.md", "x");
+      rig.put("film.json", JSON.stringify({ ...FILM, fps: 29 }));
+      assert.match(rig.misses("look")[0]?.message ?? "", /^film\.json \/fps:/);
+      rig.put("film.json", JSON.stringify(FILM));
+      rig.pass("look");
+      rig.put("styleframes/a.png", "x");
+      rig.pass("styleframes");
+      rig.put("script.md", "It is 41% faster.");
+      assert.deepEqual(rig.misses("script"), [
+        { path: "script.md", message: 'script.md:1: "41" has no source or valid measurement' },
+      ]);
+      const source = { url: "https://example.org", title: "A page", retrieved: "2026-12-20" };
+      const fact = { claim: "41% faster", where: "script.md", source };
+      rig.put("research/facts.json", JSON.stringify([fact]));
+      assert.deepEqual(rig.misses("script"), []);
+    }));
+
+  test("lab mode checks no output", () =>
+    withFilm("lab", (rig) => {
+      assert.deepEqual(rig.misses("research"), []);
+    }));
+});

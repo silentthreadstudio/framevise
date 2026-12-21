@@ -50,7 +50,8 @@ describe("stageGraph", () => {
 
   test("expects the film folder's paths", () => {
     const authored = expects(stageGraph("authored"));
-    assert.deepEqual(authored.concept, ["concepts.md"]);
+    assert.deepEqual(authored.concept, ["concepts.md", "concept.json"]);
+    assert.ok(!authored.research?.includes("checks/"));
     assert.deepEqual(authored.look, ["stylesheet.md", "film.json"]);
     assert.deepEqual(authored.styleframes, ["styleframes/"]);
     assert.deepEqual(authored.script, ["script.md"]);

@@ -1,0 +1,112 @@
+/**
+ * What a submitted step's outputs lack: each path the stage expects, the files that have a spec
+ * schema (`film.json`, `concept.json`), and for a new film's paths, the user's words before research
+ * and the fact check on the script.
+ */
+import { realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { Concept, type Miss, type Stage, VISIBLE, validateFilm } from "@framevise/spec";
+import { inside } from "../film/confine.ts";
+import { readFilmFile, readFilmJson } from "../film/read.ts";
+import { checkFacts } from "../research/index.ts";
+import { RefusalError } from "./refusal.ts";
+
+export function checkOutputs(dir: string, stage: Stage): Miss[] {
+  const missing = stage.expects.flatMap((path) => {
+    const why = absence(dir, path);
+    return why ? [{ path, message: `${path} ${why}` }] : [];
+  });
+  // A check that reads an output waits until every output is there.
+  if (missing.length > 0) return missing;
+
+  const misses: Miss[] = [];
+  if (stage.expects.includes("film.json")) misses.push(...filmMisses(dir));
+  if (stage.expects.includes("concept.json")) misses.push(...conceptMisses(dir));
+  // Only a new film's graph has these paths; an imported film keeps its own.
+  if (stage.expects.includes("research/measurements/")) misses.push(...ideaMisses(dir));
+  if (stage.expects.includes("script.md")) {
+    misses.push(...checkFacts(dir).map(({ file, message }) => ({ path: file, message })));
+  }
+  return misses;
+}
+
+/** Why `path` of the film folder is not there, or undefined when it is. A trailing `/` is a folder. */
+function absence(dir: string, path: string): string | undefined {
+  const folder = path.endsWith("/");
+  try {
+    const real = realpathSync(join(dir, path));
+    if (!inside(realpathSync(dir), real)) return "resolves outside the film folder";
+    const stat = statSync(real);
+    if (folder ? stat.isDirectory() : stat.isFile()) return undefined;
+    return folder ? "is not a folder" : "is not a file";
+  } catch {
+    return "is missing";
+  }
+}
+
+/** The JSON at `path`, or the miss that says why it cannot be read. */
+function readJson(dir: string, path: string): { value: unknown } | { miss: Miss } {
+  try {
+    return { value: readFilmJson(dir, path) };
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    return { miss: { path, message: e.message } };
+  }
+}
+
+function filmMisses(dir: string): Miss[] {
+  const read = readJson(dir, "film.json");
+  if ("miss" in read) return [read.miss];
+  return validateFilm({ film: read.value })
+    .filter((issue) => issue.rule === "shape")
+    .map((issue) => ({
+      path: "film.json",
+      message: `film.json ${issue.path || "/"}: ${issue.message}`,
+    }));
+}
+
+function conceptMisses(dir: string): Miss[] {
+  const path = "concept.json";
+  const read = readJson(dir, path);
+  if ("miss" in read) return [read.miss];
+  const parsed = Concept.safeParse(read.value);
+  if (!parsed.success) {
+    return parsed.error.issues.map((issue) => {
+      const [, index, ...field] = issue.path;
+      if (typeof index !== "number") {
+        return { path, message: `${path} ${issue.path.join("/") || "/"}: ${issue.message}` };
+      }
+      const options = (read.value as { options: unknown[] }).options;
+      const id = (options[index] as { id?: unknown } | null)?.id;
+      const option = typeof id === "string" && id ? id : `#${index + 1}`;
+      const why = valueAt(read.value, issue.path) === undefined ? "is missing" : issue.message;
+      return { path, message: `${path} option ${option}, field ${field.join("/")}: ${why}` };
+    });
+  }
+  return parsed.data.options.flatMap((option) =>
+    option.material.flatMap((material, i) => {
+      if (material.path === undefined) return [];
+      const why = absence(dir, material.path);
+      const at = `${path} option ${option.id}, field material/${i}/path`;
+      return why ? [{ path, message: `${at}: ${material.path} ${why}` }] : [];
+    }),
+  );
+}
+
+function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
+  return path.reduce<unknown>(
+    (at, key) => (at as Record<PropertyKey, unknown> | null | undefined)?.[key],
+    value,
+  );
+}
+
+function ideaMisses(dir: string): Miss[] {
+  const path = "idea.md";
+  try {
+    if (VISIBLE.test(readFilmFile(dir, path).toString("utf8"))) return [];
+    return [{ path, message: `${path} is blank: put the user's own words in it` }];
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    return [{ path, message: e.message }];
+  }
+}

@@ -12,6 +12,7 @@ import { isSymlink } from "../client/registry.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
+import { checkOutputs } from "../process/outputs.ts";
 
 export interface Film {
   /** The film's slug, from its `film.json` `id`. */
@@ -56,7 +57,14 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         message: `film id ${slug} is registered twice: ${other.dir} and ${dir}`,
       });
     }
-    const process = openProcess({ journal, film: slug, dir, definition, onProjectionError });
+    const process = openProcess({
+      journal,
+      film: slug,
+      dir,
+      definition,
+      onProjectionError,
+      checkOutputs: (stage) => checkOutputs(dir, stage),
+    });
     const film: Film = {
       slug,
       dir,

@@ -44,7 +44,7 @@ describe("framevise loop", () => {
     withRig(async ({ home, film }) => {
       // From a folder inside the film, so the film is found by walking up to film.json.
       const inside = join(film, "research");
-      mkdirSync(inside);
+      mkdirSync(inside, { recursive: true });
       const run = (...args: string[]) => framevise([...args, "--json"], inside, home);
 
       const next = await run("next");

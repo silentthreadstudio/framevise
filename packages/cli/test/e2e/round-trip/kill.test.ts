@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,6 +71,9 @@ test("a decision made while the engine and the host are dead comes back once", {
     );
     await until(() => existsSync(sandbox.hostPid));
 
+    // The step's output, which the fake host does not write.
+    mkdirSync(join(sandbox.film, "research"), { recursive: true });
+    writeFileSync(join(sandbox.film, "research", "subject.md"), "the subject");
     assert.equal((await framevise(sandbox, "submit", "research")).code, 0);
     assert.equal((await framevise(sandbox, "gate", "open", "research")).code, 0);
     const holding = framevise(sandbox, "gate", "wait", "rt.research", "--max", "30");

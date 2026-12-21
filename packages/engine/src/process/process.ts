@@ -22,6 +22,7 @@ import {
   type GateDecideResponse,
   type GateOption,
   type GateWaitResponse,
+  type Miss,
   type Note,
   ProcessDefinition,
   type ProcessMode,
@@ -49,6 +50,8 @@ export interface ProcessOptions {
    * printing the error on stderr.
    */
   onProjectionError?: (error: unknown) => void;
+  /** What the step's outputs lack; a submit with any miss records nothing. Film mode only. */
+  checkOutputs?: (stage: Stage) => Miss[];
 }
 
 export interface Process {
@@ -107,6 +110,7 @@ export function openProcess({
   dir,
   definition,
   onProjectionError = reportProjectionError,
+  checkOutputs,
 }: ProcessOptions): Process {
   const def = parseRecord(ProcessDefinition, definition, "process definition");
   parseRecord(Slug, film, "film");
@@ -268,6 +272,8 @@ export function openProcess({
         { ...v.stage, ...(options === undefined ? {} : { options }) },
         "stage",
       );
+      const misses = lab ? [] : (checkOutputs?.(v.stage) ?? []);
+      if (misses.length > 0) return { ok: false, misses };
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       journal.transaction(() => {
         journal.appendStage(film, record);
