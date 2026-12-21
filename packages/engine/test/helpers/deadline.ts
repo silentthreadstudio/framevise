@@ -14,18 +14,42 @@
  *     const r = await checkMotion({ film, file: await pan(at("p.mp4"), { … }) });
  *   });
  */
+
 import { after, test as nodeTest, type TestContext, type TestOptions } from "node:test";
+import { fileURLToPath } from "node:url";
 import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
 
 /** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
 export const MARGIN_MS = 1_000;
 
-const file = new AbortController();
-// Registered when the first suite imports this, so it runs before that suite's own hooks.
-after(() => file.abort(new Error("the test file ended")));
+let file = { path: "", ended: new AbortController() };
+const END = new Error("the test file ended");
 
-/** Aborted once the file's tests have run: what work shared between its tests ends with. */
-export const fileSignal: AbortSignal = file.signal;
+/**
+ * What work shared between the tests of the file at `path` ends with: aborted once its tests have
+ * run (the next file's first test, the runner's own hook, or the process's exit). Node runs each
+ * file in a process of its own; bun runs them one after the other in one.
+ */
+function fileSignal(path: string): AbortSignal {
+  if (path !== file.path) {
+    file.ended.abort(END);
+    file = { path, ended: new AbortController() };
+  }
+  return file.ended.signal;
+}
+after(() => file.ended.abort(END));
+process.once("exit", () => file.ended.abort(END));
+
+const SELF = fileURLToPath(import.meta.url);
+
+/** The file that called into this one: the first frame of the stack outside it. */
+function callerFile(): string {
+  for (const line of (new Error().stack ?? "").split("\n").slice(1)) {
+    const path = /(?:file:\/\/)?(\/.+?):\d+:\d+\)?$/.exec(line)?.[1];
+    if (path && path !== SELF) return path;
+  }
+  return "";
+}
 
 /** A media test's timeout when it names none: ffmpeg work slows with the machine's load. */
 export const MEDIA_TIMEOUT = 60_000;
@@ -57,15 +81,16 @@ type TestFn = (t: TestContext, signal: AbortSignal) => void | Promise<void>;
 /**
  * `node:test`'s `test` for a suite that runs programs: the timeout (`MEDIA_TIMEOUT` unless named)
  * also sets the test's deadline, and every program it starts through `localExec` ends with it,
- * except work it starts `withoutSignal`, which ends with the file (`fileSignal`).
+ * except work it starts `withoutSignal`, which ends with the test file.
  */
 export function test(name: string, fn: TestFn): void;
 export function test(name: string, options: TestOptions, fn: TestFn): void;
 export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): void {
   const [options, fn] = args.length === 1 ? [{}, args[0]] : args;
   const timeout = options.timeout ?? MEDIA_TIMEOUT;
+  const path = callerFile();
   nodeTest(name, { ...options, timeout }, (t) => {
     const { signal } = deadline(t, timeout);
-    return withSignal(signal, () => fn(t, signal), fileSignal);
+    return withSignal(signal, () => fn(t, signal), fileSignal(path));
   });
 }
