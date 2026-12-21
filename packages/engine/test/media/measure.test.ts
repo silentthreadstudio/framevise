@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { type Exec, localExec } from "../../src/media/exec.ts";
+import * as media from "../../src/media/index.ts";
 import {
   blanks,
   changedPct,
@@ -584,5 +585,10 @@ describe("levelAround and quietest", () => {
     const opts = { at: 0.4, within: 0.05 };
     assert.deepEqual(await quietest(file, { ...opts, under: -40 }), await quietest(file, opts));
     await assert.rejects(quietest(file, { ...opts, under: Number.NaN }), RangeError);
+  });
+
+  test("media/index exports levelAround and quietest", () => {
+    assert.equal(media.levelAround, levelAround);
+    assert.equal(media.quietest, quietest);
   });
 });
