@@ -5,7 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { beatRef, film } from "../../cues/film.ts";
-import { beatBlack, labPin, placedAtZero, publishedJoins, renderJobs } from "./plan.ts";
+import {
+  beatBlack,
+  bestOffset,
+  labPin,
+  PLACEMENT_FLOOR,
+  placedAtZero,
+  publishedJoins,
+  renderJobs,
+  unjudgedBeats,
+} from "./plan.ts";
 
 // Three beats at 30 fps: a [0, 60), b [60, 300), c [300, 330).
 const f = film([beatRef("a", 2), beatRef("b", 8), beatRef("c", 1)]);
@@ -133,5 +142,62 @@ describe("placedAtZero: a beat sits at its own frames", () => {
   test("fails with no score at offset 0", () => {
     assert.equal(placedAtZero([{ offset: 1, ssim: 0.9 }]), false);
     assert.equal(placedAtZero(scan(0.9, 0.9, Number.NaN, 0.9, 0.9)), false);
+  });
+
+  test("peaks at 0 but under the floor: the wrong picture, not a timing fault", () => {
+    assert.equal(placedAtZero(scan(0.7, 0.72, 0.86, 0.73, 0.7)), false);
+    assert.equal(placedAtZero(scan(0.7306, 0.7306, 0.7306, 0.7306, 0.7306)), false);
+  });
+
+  test("the floor itself passes, and a correct beat's lowest score clears it", () => {
+    assert.equal(placedAtZero(scan(0.9, 0.9, PLACEMENT_FLOOR, 0.9, 0.9)), true);
+    assert.equal(placedAtZero(scan(0.9, 0.9, 0.966, 0.9, 0.9)), true);
+  });
+});
+
+describe("bestOffset: the offset a scan matches best", () => {
+  const scan = (...ssim: number[]) => ssim.map((v, i) => ({ offset: i - 2, ssim: v }));
+
+  test("names the highest score, wherever it is", () => {
+    assert.equal(bestOffset(scan(0.7306, 0.7, 0.7306, 0.7309, 0.7309)), 1);
+    assert.equal(bestOffset(scan(0.9, 0.8, 0.7, 0.8, 0.8)), -2);
+  });
+
+  test("a tie keeps 0, then the offset nearest it", () => {
+    assert.equal(bestOffset(scan(0.99, 0.99, 0.99, 0.99, 0.99)), 0);
+    assert.equal(bestOffset(scan(0.5, 0.9, 0.5, 0.9, 0.5)), -1);
+  });
+
+  test("skips a NaN score", () => {
+    assert.equal(bestOffset(scan(Number.NaN, Number.NaN, 0.8, Number.NaN, 0.9)), 2);
+  });
+});
+
+describe("unjudgedBeats: a beat none of whose spans was judged", () => {
+  test("names a beat with no judged span in any format", () => {
+    const spans = [
+      { beat: "a", judged: true },
+      { beat: "a", judged: false },
+      { beat: "b", judged: false },
+      { beat: "b", judged: false },
+    ];
+    assert.deepEqual(unjudgedBeats(spans), ["b"]);
+  });
+
+  test("a lab with no renders leaves every beat unjudged; one judged span each is enough", () => {
+    assert.deepEqual(
+      unjudgedBeats([
+        { beat: "a", judged: false },
+        { beat: "b", judged: false },
+      ]),
+      ["a", "b"],
+    );
+    assert.deepEqual(
+      unjudgedBeats([
+        { beat: "a", judged: true },
+        { beat: "b", judged: true },
+      ]),
+      [],
+    );
   });
 });

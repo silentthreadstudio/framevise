@@ -131,11 +131,41 @@ export function labPin(lab: string, beats: readonly string[]): Runners {
 export const PLACEMENT_OFFSETS = [-2, -1, 0, 1, 2] as const;
 
 /**
- * Whether a beat sits at its own frames: no other offset matches its reference better than offset
- * 0. A tie keeps 0, so a beat that holds still passes; a scan with no score at 0 fails.
+ * The least SSIM a beat span scores at offset 0 and still counts as the lab's picture. Beats in
+ * place score 0.966 to 0.988 (GPU against software raster, 720p-scaled renders included); a wrong
+ * beat or a wrong format root scored at most 0.86 (verify r7). A peak at 0 alone proves only timing:
+ * a wrong picture scores flat across offsets.
+ */
+export const PLACEMENT_FLOOR = 0.93;
+
+/** The offset a scan matches best; a tie keeps 0, then the offset nearest it. */
+export function bestOffset(scan: readonly { offset: number; ssim: number }[]): number {
+  let best: { offset: number; ssim: number } | undefined;
+  for (const s of scan) {
+    if (Number.isNaN(s.ssim)) continue;
+    const better =
+      !best ||
+      s.ssim > best.ssim ||
+      (s.ssim === best.ssim && Math.abs(s.offset) < Math.abs(best.offset));
+    if (better) best = s;
+  }
+  return best ? best.offset : 0;
+}
+
+/**
+ * Whether a beat sits at its own frames: offset 0 scores at least the floor, and no other offset
+ * matches its reference better. A tie keeps 0, so a beat that holds still passes; a scan with no
+ * score at 0 fails.
  */
 export function placedAtZero(scan: readonly { offset: number; ssim: number }[]): boolean {
   const at = scan.find((s) => s.offset === 0)?.ssim;
-  if (at === undefined || Number.isNaN(at)) return false;
+  if (at === undefined || Number.isNaN(at) || at < PLACEMENT_FLOOR) return false;
   return scan.every((s) => s.offset === 0 || !(s.ssim > at));
+}
+
+/** The beats none of whose spans was judged: a check with nothing judged for a beat proves nothing. */
+export function unjudgedBeats(spans: readonly { beat: string; judged: boolean }[]): string[] {
+  const judged = new Map<string, boolean>();
+  for (const s of spans) judged.set(s.beat, (judged.get(s.beat) ?? false) || s.judged);
+  return [...judged].filter(([, j]) => !j).map(([beat]) => beat);
 }

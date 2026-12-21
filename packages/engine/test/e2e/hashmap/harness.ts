@@ -88,13 +88,16 @@ import {
 import { holdGpu } from "./gpu-lock.ts";
 import {
   beatFrames,
+  bestOffset,
   FORMATS,
   labPin,
+  PLACEMENT_FLOOR,
   PLACEMENT_OFFSETS,
   placedAtZero,
   publishedJoins,
   type RenderJob,
   renderJobs,
+  unjudgedBeats,
 } from "./plan.ts";
 
 const REPO = resolve(import.meta.dirname, "..", "..", "..", "..", "..");
@@ -518,12 +521,14 @@ async function spanSsim(
  */
 async function checkPlacement(film: BeatFilm, files: Record<FormatId, string>): Promise<Report> {
   const findings: Finding[] = [];
+  const spans: { beat: string; judged: boolean }[] = [];
   for (const { id } of film.beats) {
     const { start, frames } = beatFrames(film, id);
     for (const format of FORMATS) {
       const subject = `${id} [${start}, ${start + frames})`;
       const reference = join(lab(), "beats", id, "renders", `${id}-${format}.mp4`);
       const size = existsSync(reference) ? (await probe(reference)).video : undefined;
+      spans.push({ beat: id, judged: size !== undefined });
       if (!size) {
         findings.push({ ok: null, subject, format, message: `no lab render at ${reference}` });
         continue;
@@ -541,13 +546,21 @@ async function checkPlacement(film: BeatFilm, files: Record<FormatId, string>): 
           ? ""
           : `; the lab render is ${size.w}x${size.h}, so the film is scaled to it`;
       const scores = scan.map((s) => `${s.offset}: ${s.ssim.toFixed(4)}`).join(", ");
+      const best = bestOffset(scan);
       findings.push({
         ok: placedAtZero(scan),
         subject,
         format,
-        message: `SSIM by frame offset ${scores} (best at 0)${scaled}`,
+        message: `SSIM by frame offset ${scores} (best at ${best}, floor ${PLACEMENT_FLOOR} at 0)${scaled}`,
       });
     }
+  }
+  for (const beat of unjudgedBeats(spans)) {
+    findings.push({
+      ok: false,
+      subject: beat,
+      message: `no span of beat ${beat} was judged: the lab has no render of it in any format`,
+    });
   }
   return { kind: "placement", ok: findings.every((f) => f.ok !== false), findings };
 }
