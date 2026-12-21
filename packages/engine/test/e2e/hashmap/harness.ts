@@ -56,6 +56,7 @@ import {
   checkPicture,
   checkSync,
   type FormatFiles,
+  type PublishedJoin,
 } from "../../../src/checks/index.ts";
 import { buildCues } from "../../../src/cues/index.ts";
 import { type FilmFolder, readFilm } from "../../../src/film/index.ts";
@@ -72,6 +73,7 @@ import { readManifest } from "../../../src/manifest/index.ts";
 import {
   assemble,
   type BeatRender,
+  joins,
   localExec,
   mixJob,
   probe,
@@ -461,7 +463,17 @@ async function check(): Promise<number> {
       { candidate: files[f] as string, reference: join(run(), "masters-sw", `hashmap-${f}.mp4`) },
     ]),
   );
-  const edl = readFileSync(join(lab(), "film", "edl.md"), "utf8");
+  const edl = publishedJoins(readFileSync(join(lab(), "film", "edl.md"), "utf8"));
+  // The joins are judged against the software masters' own, measured at the edit list's cuts (the
+  // owner's call, board draft 97): the edit list's table was measured on the GPU raster.
+  const masters: Partial<Record<FormatId, PublishedJoin[]>> = {};
+  for (const f of FORMATS) {
+    const measured = await joins(
+      pairs[f]?.reference as string,
+      edl[f].map((j) => j.frame),
+    );
+    masters[f] = measured.map((m) => ({ frame: m.frame, pct: m.pct }));
+  }
   const required: [string, CheckReport][] = [
     ["length", await checkLength({ film, files })],
     ["sync", checkSync({ film, table, words })],
@@ -470,13 +482,23 @@ async function check(): Promise<number> {
       "loudness",
       await checkLoudness({ files: Object.values(files) as string[], limits: LOUDNESS }),
     ],
-    ["joins", await checkJoins({ files, published: publishedJoins(edl) })],
+    [
+      "joins (against the software masters' joins)",
+      await checkJoins({ files, published: masters }),
+    ],
     ["blank", await checkBlank({ film, files })],
     ["picture (against the software masters)", await checkPicture({ pairs })],
+  ];
+  const info: [string, CheckReport][] = [
+    [
+      "joins (against the edit list's published table, GPU raster; for information)",
+      await checkJoins({ files, published: edl }),
+    ],
   ];
   const lines = [
     "The engine's AC5 checks, run by the harness; the framevise check command does not exist yet (M1).",
     ...required.map(([label, r]) => text(r, label)),
+    ...info.map(([label, r]) => text(r, label)),
   ];
   const ok = required.every(([, r]) => r.ok);
   const picture = required.at(-1)?.[1];
@@ -487,7 +509,10 @@ async function check(): Promise<number> {
   }
   lines.push(ok ? "AC5: PASS" : "AC5: FAIL");
   console.log(lines.join("\n"));
-  writeFileSync(join(run(), "checks.json"), `${JSON.stringify({ required, ok }, null, 2)}\n`);
+  writeFileSync(
+    join(run(), "checks.json"),
+    `${JSON.stringify({ required, info, masters, ok }, null, 2)}\n`,
+  );
   return ok ? 0 : 1;
 }
 
