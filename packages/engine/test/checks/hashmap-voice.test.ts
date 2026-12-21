@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { BeatFilm } from "@framevise/spec";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
+import { withoutSignal } from "../../src/media/exec.ts";
 import { quietest } from "../../src/media/measure.ts";
 import { filmSeconds } from "../../src/media/mix.ts";
 import { test } from "../helpers/deadline.ts";
@@ -23,10 +24,10 @@ after(tmp.cleanup);
 
 describe("voice cuts on the hash map (calibration, local-only)", () => {
   const h = present ? hashmap() : undefined;
-  /** The stem, built once by the first test that reads it. */
+  /** The stem, built once by the first test that reads it, outside that test's deadline. */
   let built: Promise<string> | undefined;
   const voice = (x: Hashmap) => {
-    built ??= voiceStem(x, join(tmp.dir, "voice.wav"));
+    built ??= withoutSignal(() => voiceStem(x, join(tmp.dir, "voice.wav")));
     return built;
   };
 

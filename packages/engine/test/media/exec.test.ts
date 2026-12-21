@@ -8,7 +8,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
-import { execSignal, localExec, run, withSignal } from "../../src/media/exec.ts";
+import { execSignal, localExec, run, withoutSignal, withSignal } from "../../src/media/exec.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { gone } from "../jobs/helpers.ts";
 import { scratch, video } from "./fixtures.ts";
@@ -134,6 +134,17 @@ describe("withSignal", () => {
     const exit = await running;
     assert.equal(exit.error, "stopped, cut short");
     assert.ok(await gone(pid, 1_000), `ffmpeg ${pid} outlived its scope`);
+  });
+
+  test("does not end work started withoutSignal inside it, as a cache later tests await", async () => {
+    const stop = new AbortController();
+    const shared = withSignal(stop.signal, () =>
+      withoutSignal(() => localExec(["sh", "-c", "sleep 0.3"])),
+    );
+    stop.abort(new Error("the test that started it ran out of time"));
+    const exit = await shared;
+    assert.equal(exit.code, 0);
+    assert.equal(exit.error, undefined);
   });
 
   test("leaves a program started outside it alone", async () => {

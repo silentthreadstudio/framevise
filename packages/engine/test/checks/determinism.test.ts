@@ -16,7 +16,7 @@ import {
   hyperframesRunner,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { execSignal } from "../../src/media/exec.ts";
+import { execSignal, withoutSignal } from "../../src/media/exec.ts";
 import { test } from "../helpers/deadline.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -33,13 +33,13 @@ interface Look {
   nudged?: { pixels: number; delta: number };
 }
 
-/** The PNG of a look, written once and shared. */
+/** The PNG of a look, written once and shared, outside the deadline of the test that asks first. */
 const pngs = new Map<string, Promise<string>>();
 function png(look: Look): Promise<string> {
   const key = JSON.stringify(look);
   let path = pngs.get(key);
   if (!path) {
-    path = (async () => {
+    path = withoutSignal(async () => {
       const rgb = new Uint8Array(W * H * 3);
       for (let i = 0; i < W * H; i++) rgb.set(look.fill, i * 3);
       const { pixels = 0, delta = 0 } = look.nudged ?? {};
@@ -49,7 +49,7 @@ function png(look: Look): Promise<string> {
       writeFileSync(raw, rgb);
       await ffmpeg(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-i", raw, out]);
       return out;
-    })();
+    });
     pngs.set(key, path);
   }
   return path;

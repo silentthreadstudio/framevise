@@ -20,6 +20,14 @@ export function withSignal<T>(signal: AbortSignal, fn: () => T): T {
   return scope.run(signal, fn);
 }
 
+/**
+ * Runs `fn` outside any `withSignal` scope: for work shared beyond the caller, such as a cached
+ * result later callers await, which one caller's abort must not end.
+ */
+export function withoutSignal<T>(fn: () => T): T {
+  return scope.exit(fn);
+}
+
 /** The signal of the `withSignal` call this runs inside, if any. */
 export function execSignal(): AbortSignal | undefined {
   return scope.getStore();
