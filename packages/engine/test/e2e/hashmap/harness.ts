@@ -18,7 +18,9 @@
  * format, run one at a time through the scheduler, each holding one slot of the lab's GPU lock.
  * Renders resume: a chunk already on disk is not rendered again. A render stops starting jobs when
  * its budget is spent and exits 3, so each call stays short; run it again until it exits 0. It
- * stops (exit 4) when the disk has under 10 GB free.
+ * stops (exit 4) when the disk has under 10 GB free. A job waits for the engine's headroom (load and
+ * free memory) before it takes a lock slot, so a paused job never sits on one, and a job still
+ * running two minutes after the budget is cancelled; either way the call exits 3.
  * A beat's frames are banked once all of them are on disk, by `render` as it goes or by `bank`
  * (smallest beat first, at most `--max` per call): encoded to one lossless x264 4:4:4 video, checked against its PNGs (frame
  * count, size, SSIM of every frame, logged to `<run>/bank/bank.jsonl` for the proof), and only then
@@ -57,7 +59,14 @@ import {
 } from "../../../src/checks/index.ts";
 import { buildCues } from "../../../src/cues/index.ts";
 import { type FilmFolder, readFilm } from "../../../src/film/index.ts";
-import { createScheduler, frameFile, hyperframesRunner } from "../../../src/jobs/index.ts";
+import {
+  createScheduler,
+  DEFAULT_HEADROOM,
+  frameFile,
+  hyperframesRunner,
+  pauseReason,
+  readMachineLoad,
+} from "../../../src/jobs/index.ts";
 import { openJournal } from "../../../src/journal/index.ts";
 import { readManifest } from "../../../src/manifest/index.ts";
 import {
@@ -91,6 +100,8 @@ const LAB_TURN_MS = 1500;
 const BANK_ENCODE = ["-c:v", "libx264", "-qp", "0", "-preset", "medium", "-pix_fmt", "yuv444p"];
 /** The lowest SSIM any frame of a banked beat may have against its PNGs; under it they are kept. */
 const BANK_FLOOR = 0.995;
+/** How long past its budget a render lets a started job run before it cancels it. */
+const JOB_GRACE_MS = 120_000;
 /** Renders stop when the disk has less free than this (the owner's call). */
 const MIN_FREE_GB = 10;
 
@@ -196,6 +207,18 @@ function rendered(target: Target, job: RenderJob): boolean {
   return true;
 }
 
+/**
+ * Waits, holding no lock, until the engine's headroom lets heavy jobs run: undefined then, or the
+ * reason they are paused when the deadline comes first.
+ */
+async function headroom(deadline: number): Promise<string | undefined> {
+  for (;;) {
+    const why = pauseReason(await readMachineLoad(), DEFAULT_HEADROOM);
+    if (!why || Date.now() + DEFAULT_HEADROOM.recheckMs > deadline) return why;
+    await new Promise((resolve) => setTimeout(resolve, DEFAULT_HEADROOM.recheckMs));
+  }
+}
+
 async function render(target: Target, budgetS: number): Promise<number> {
   const deadline = Date.now() + budgetS * 1000;
   const jobs = jobsFor(target);
@@ -223,20 +246,31 @@ async function render(target: Target, budgetS: number): Promise<number> {
         return 4;
       }
       const what = `${job.beat} ${job.format} [${job.input.from}, ${job.input.to})`;
+      const paused = await headroom(deadline);
+      if (paused) {
+        console.log(`${what}: ${paused} until the budget ran out; ${todo.length - i} jobs left`);
+        return 3;
+      }
       let release: () => void;
       try {
-        release = await holdGpu({ waitMs: left });
+        release = await holdGpu({ waitMs: Math.max(1, deadline - Date.now()) });
       } catch (e) {
         console.log(`${what}: ${(e as Error).message}; ${todo.length - i} jobs left`);
         return 3;
       }
       const started = Date.now();
       try {
-        const { job: done } = await scheduler.submit({
-          film: "hashmap",
-          kind: "hyperframes",
-          input: job.input,
-        }).done;
+        const signal = AbortSignal.timeout(deadline + JOB_GRACE_MS - Date.now());
+        const { job: done } = await scheduler.submit(
+          { film: "hashmap", kind: "hyperframes", input: job.input },
+          { signal },
+        ).done;
+        if (done.status === "cancelled") {
+          console.log(
+            `${what}: cancelled ${JOB_GRACE_MS / 1000} s past the budget; ${todo.length - i} jobs left`,
+          );
+          return 3;
+        }
         if (done.status !== "done") {
           console.log(`${what}: ${done.status}: ${done.reason ?? "no reason"}`);
           return 1;
