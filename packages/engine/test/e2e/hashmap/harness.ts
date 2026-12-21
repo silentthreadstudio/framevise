@@ -6,7 +6,7 @@
  *   bun packages/engine/test/e2e/hashmap/harness.ts import
  *   bun packages/engine/test/e2e/hashmap/harness.ts render <masters|film> [--budget <s>]
  *   bun packages/engine/test/e2e/hashmap/harness.ts bank <masters|film> [--max <n>]
- *   bun packages/engine/test/e2e/hashmap/harness.ts assemble <masters|film>
+ *   bun packages/engine/test/e2e/hashmap/harness.ts assemble <masters|film> [--format <id>]
  *   bun packages/engine/test/e2e/hashmap/harness.ts check
  *   bun packages/engine/test/e2e/hashmap/harness.ts gate
  *
@@ -396,13 +396,14 @@ function rendersOf(target: Target, film: BeatFilm, format: FormatId): Record<str
   );
 }
 
-async function assembleTarget(target: Target): Promise<number> {
+/** Assembles the target in `formats` (one per call keeps a call under the time limit). */
+async function assembleTarget(target: Target, formats: FormatId[]): Promise<number> {
   const { dir, film, beats, words } = imported();
   const { table, issues } = buildCues({ film, beats, words });
   if (issues.length > 0)
     throw new Error(`the film's cues did not resolve: ${JSON.stringify(issues)}`);
   if (target === "masters") {
-    const renders = Object.fromEntries(FORMATS.map((f) => [f, rendersOf("masters", film, f)]));
+    const renders = Object.fromEntries(formats.map((f) => [f, rendersOf("masters", film, f)]));
     const { files } = await assemble({
       film,
       renders,
@@ -415,7 +416,7 @@ async function assembleTarget(target: Target): Promise<number> {
   const assets = Object.fromEntries(
     readManifest(dir).map((a) => [a.id, join(dir, a.files[0]?.path ?? "")]),
   );
-  for (const format of FORMATS) {
+  for (const format of formats) {
     const outDir = join(run(), "mix", format);
     const plan = { film, beats, table, assets, deliverable: "film" as const, format, outDir };
     const mix = await runMix(await mixJob(`p3-mix-${format}`, plan), {
@@ -518,11 +519,16 @@ async function main(argv: string[]): Promise<number> {
     const at = rest.indexOf("--max");
     return bank(target, at < 0 ? undefined : Number(rest[at + 1]));
   }
-  if (command === "assemble" && isTarget(target)) return assembleTarget(target);
+  if (command === "assemble" && isTarget(target)) {
+    const at = rest.indexOf("--format");
+    const format = rest[at + 1] as FormatId;
+    if (at >= 0 && !FORMATS.includes(format)) throw new Error(`no format ${format}`);
+    return assembleTarget(target, at < 0 ? FORMATS : [format]);
+  }
   if (command === "check") return check();
   if (command === "gate") return gate();
   console.error(
-    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> [--max <n>] | assemble <masters|film> | check | gate",
+    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> [--max <n>] | assemble <masters|film> [--format <id>] | check | gate",
   );
   return 2;
 }
