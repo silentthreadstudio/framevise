@@ -169,8 +169,12 @@ test("uninstall removes every recorded file and entry, and keeps an edited file 
     path.endsWith("SKILL.md") ? "edited" : files.find((f) => f.path === path)?.content;
   const actions = reconcile(record, [], disk);
   const count = (type: string) => actions.filter((a) => a.type === type).length;
-  assert.equal(count("delete"), files.length - 1);
-  assert.equal(count("orphan-edited"), 1);
+  const skills = new Set(
+    readSource().files.flatMap((f) => /^skills\/([^/]+)\//.exec(f.path)?.[1] ?? []),
+  ).size;
+  assert.ok(skills > 0);
+  assert.equal(count("delete"), files.length - skills);
+  assert.equal(count("orphan-edited"), skills);
   assert.equal(count("unmerge"), record.merged.length);
 });
 

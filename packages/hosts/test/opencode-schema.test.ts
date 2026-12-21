@@ -10,6 +10,7 @@ import {
   generate,
   type JsonValue,
   plan,
+  readSource,
   sha256,
 } from "../src/index.ts";
 import { agentSource, profiles } from "./helpers.ts";
@@ -38,15 +39,23 @@ function agentConfig(content: string): unknown {
 const agentsOf = (plan: FileWrite[]) =>
   plan.filter((w) => w.kind === "file" && w.path.startsWith(".opencode/agents/"));
 
+/** The agents the repo ships, as the files OpenCode gets. */
+const SHIPPED = readSource()
+  .files.map((f) => /^agents\/([^/]+\.md)$/.exec(f.path)?.[1])
+  .filter((name) => name !== undefined)
+  .map((name) => `.opencode/agents/${name}`)
+  .sort();
+
 describe("generated OpenCode agents against Config.AgentEncoded (OpenCode 2.6.4)", () => {
   test("the vendored schema is the pinned copy", () => {
     assert.equal(sha256(canonicalJson(schema)), SCHEMA_PIN);
   });
 
   for (const [name, profile] of Object.entries(profiles)) {
-    test(`fv-director validates with the ${name} profile`, () => {
+    test(`every shipped agent validates with the ${name} profile`, () => {
       const agents = agentsOf(generate("opencode", profile));
-      assert.equal(agents.length, 1);
+      assert.ok(SHIPPED.length > 0);
+      assert.deepEqual(agents.map((a) => (a.kind === "file" ? a.path : "")).sort(), SHIPPED);
       for (const a of agents) {
         if (a.kind !== "file") continue;
         assert.ok(validateAgent(agentConfig(a.content)), JSON.stringify(validateAgent.errors));
