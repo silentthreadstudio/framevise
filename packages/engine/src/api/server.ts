@@ -64,7 +64,7 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
     import: (body): Promise<ImportResponse> =>
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     "films/new": (body): NewFilmResponse =>
-      newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, home, log }),
+      newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
       const f = films.byDir(film);

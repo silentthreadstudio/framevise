@@ -1,6 +1,6 @@
 /** `framevise new`, run as the binary against a temp engine home: its film, notes and refusals. */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
@@ -24,6 +24,22 @@ test("new then next gives the first stage, and a second new is refused", () =>
     const again = await framevise(args, root, home);
     assert.equal(again.code, 4, again.stdout);
     assert.match((again.json as { message: string }).message, /demo/);
+  }));
+
+test("new refuses the slug of a loaded film whose folder was deleted", () =>
+  withRig(async ({ root, home }) => {
+    const first = ["new", "loaded", "--dir", "wrong", "--json"];
+    assert.equal((await framevise(first, root, home)).code, 0);
+    const dir = join(root, "wrong", "loaded");
+    assert.equal((await framevise(["next", "--json"], dir, home)).code, 0);
+    rmSync(dir, { recursive: true });
+    const second = await framevise(["new", "loaded", "--dir", "right", "--json"], root, home);
+    assert.equal(second.code, 4, second.stdout);
+    assert.match(
+      (second.json as { message: string }).message,
+      /wrong\/loaded.*choose another slug/,
+    );
+    assert.equal(existsSync(join(root, "right")), false);
   }));
 
 test("new defaults to the current folder and notes what the film still needs", () =>

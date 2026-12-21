@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,8 +17,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { openFilms } from "../../src/api/films.ts";
 import { createApi } from "../../src/api/server.ts";
-import { enginePaths } from "../../src/client/index.ts";
+import { enginePaths, registerFilm } from "../../src/client/index.ts";
 import { readFilm } from "../../src/film/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 
 const quiet = () => {};
@@ -26,6 +28,7 @@ let tmp: string;
 let root: string;
 let home: string;
 let journal: Journal;
+let api: ReturnType<typeof createApi>;
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-new-")));
@@ -33,14 +36,15 @@ beforeEach(() => {
   home = join(tmp, "home");
   mkdirSync(home);
   journal = openJournal(enginePaths(home).journal);
+  restart();
 });
 afterEach(() => {
   journal.close();
   rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Sends one request to an in-process API on this home. */
-async function call(path: string, body: unknown) {
+/** A new in-process API on this home, holding no film yet, as a restarted engine does. */
+function restart() {
   const films = openFilms({
     journal,
     registry: enginePaths(home).registry,
@@ -49,7 +53,11 @@ async function call(path: string, body: unknown) {
   });
   const info = { protocol: 0 as const, version: "0.0.0", pid: process.pid };
   const page = { origin: "http://127.0.0.1:1", token: "t" };
-  const api = createApi({ info, journal, films, home, page, log: quiet });
+  api = createApi({ info, journal, films, home, page, log: quiet });
+}
+
+/** Sends one request to the running API. */
+async function call(path: string, body: unknown) {
   const response = await api(
     new Request(`http://engine/v0/${path}`, { method: "POST", body: JSON.stringify(body) }),
   );
@@ -172,5 +180,75 @@ describe("POST /v0/films/new", () => {
     const r = await make({ root: join(tmp, "deep", "films") });
     assert.equal(r.status, 422, JSON.stringify(r.body));
     assert.equal(existsSync(join(tmp, "deep")), false);
+  });
+
+  test("takes a slug of 116 characters, and refuses a longer one by naming it", async () => {
+    const longest = "a".repeat(116);
+    assert.equal((await make({ slug: longest })).status, 200);
+    assert.equal((await call("next", { film: join(root, longest) })).body.stage, "research");
+    for (const length of [117, 300]) {
+      const slug = "b".repeat(length);
+      await refused({ slug }, new RegExp(`^the slug ${slug} is too long`));
+      assert.equal(existsSync(join(root, slug)), false);
+    }
+  });
+
+  test("refuses a film inside a registered folder since moved behind a symlink", async () => {
+    assert.equal((await make()).status, 200);
+    renameSync(root, join(tmp, "moved"));
+    symlinkSync(join(tmp, "moved"), root);
+    await refused({ slug: "inner", root: join(root, "demo") }, /inside the registered film folder/);
+    assert.equal(existsSync(join(root, "demo", "inner")), false);
+  });
+});
+
+describe("POST /v0/films/new on the slug of a film whose folder is gone", () => {
+  const wrong = () => join(tmp, "wrong", "demo");
+  const held = () =>
+    new RegExp(`held by the film registered at ${wrong()}, .*put it back, or choose another slug`);
+  const next = async (dir: string) => (await call("next", { film: dir })).body.stage;
+
+  /** Makes `demo` under `wrong/`, maybe has the engine load it, then deletes its folder. */
+  async function lose(load: boolean) {
+    assert.equal((await make({ root: join(tmp, "wrong") })).status, 200);
+    if (load) assert.equal(await next(wrong()), "research");
+    rmSync(wrong(), { recursive: true });
+  }
+
+  for (const [when, load] of [
+    ["the engine has loaded", true],
+    ["is only registered", false],
+  ] as const) {
+    test(`is refused in another root and the same one when the film ${when}`, async () => {
+      await lose(load);
+      await refused({}, held());
+      assert.equal(existsSync(root), false);
+      await refused({ root: join(tmp, "wrong") }, held());
+      assert.equal(existsSync(wrong()), false);
+      restart();
+      await refused({}, held());
+    });
+  }
+
+  test("is refused when only film.json is gone", async () => {
+    await lose(false);
+    mkdirSync(wrong());
+    await refused({}, held());
+  });
+
+  test("is refused while loaded, whatever the lost folder was called", async () => {
+    const dir = join(tmp, "elsewhere");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "demo" }));
+    registerFilm({ dir, definition: stageGraph("authored") }, home);
+    assert.equal(await next(dir), "research");
+    rmSync(dir, { recursive: true });
+    await refused({}, /held by the film registered at .*elsewhere, .*choose another slug/);
+  });
+
+  test("leaves another slug free", async () => {
+    await lose(true);
+    assert.equal((await make({ slug: "demo-2" })).status, 200);
+    assert.equal(await next(join(root, "demo-2")), "research");
   });
 });

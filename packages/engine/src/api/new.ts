@@ -3,12 +3,14 @@
  * and registers it in film mode, so the registry keeps its one writer.
  *
  * The film folder is `<root>/<slug>`: the root may lie anywhere, and nothing is written outside it,
- * so a symlink at the film's name is refused. The slug must be new to the registry and the journal,
- * and the folder new or empty, outside every registered film. The work is synchronous, so no other
- * request runs between these checks and the writes. A failure removes what was written.
+ * so a symlink at the film's name is refused. The slug must be new to the registry, the journal and
+ * the films this engine has loaded, even when such a film's folder is gone, since the engine serves
+ * one film per id. The folder must be new or empty, outside every registered film. The work is
+ * synchronous, so no other request runs between these checks and the writes. A failure removes
+ * what was written.
  */
-import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import {
   DEFAULT_HYPERFRAMES_VERSION,
   type NewFilmRequest,
@@ -17,13 +19,17 @@ import {
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
 import { codeOf, realTarget } from "../film/confine.ts";
-import { discardImport, inside, readFilm } from "../film/index.ts";
+import { discardImport, inside, readFilm, readFilmJson } from "../film/index.ts";
 import { stageGraph } from "../film/stages.ts";
+import { gateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/index.ts";
+import type { Films } from "./films.ts";
 
 export interface NewFilmOptions {
   journal: Journal;
+  /** The films the engine serves: a slug one of them holds is taken. */
+  films: Films;
   /** The engine home, whose registry the film joins. */
   home: string;
   log: (message: string) => void;
@@ -33,10 +39,11 @@ const refuse = (message: string) => new RefusalError({ error: "validation", mess
 
 export function newFilm(
   { slug, root, driver, idea }: NewFilmRequest,
-  { journal, home, log }: NewFilmOptions,
+  { journal, films, home, log }: NewFilmOptions,
 ): NewFilmResponse {
+  refuseLongSlug(slug, driver);
   const dir = filmFolder(slug, root);
-  refuseTaken(slug, dir, journal, home);
+  refuseTaken(slug, dir, { journal, films, home });
 
   let made: string | undefined;
   try {
@@ -90,8 +97,33 @@ function listed(folder: string): string[] {
   }
 }
 
-/** Refuses a slug or a folder that a registered or journaled film holds already. */
-function refuseTaken(slug: string, dir: string, journal: Journal, home: string): void {
+/**
+ * Refuses a slug whose gate ids would be too long, naming it: the film would be registered and
+ * never load. It also keeps the folder's name within what a volume takes.
+ */
+function refuseLongSlug(slug: string, driver: NewFilmRequest["driver"]): void {
+  for (const { gate } of stageGraph(driver).stages) {
+    if (!gate) continue;
+    try {
+      gateId(slug, gate);
+    } catch {
+      throw refuse(
+        `the slug ${slug} is too long: its gate id ${slug}.${gate} is over 128 characters; ` +
+          "choose a shorter slug",
+      );
+    }
+  }
+}
+
+/**
+ * Refuses a slug that a registered, loaded or journaled film holds, and a folder inside a
+ * registered film.
+ */
+function refuseTaken(
+  slug: string,
+  dir: string,
+  { journal, films, home }: Pick<NewFilmOptions, "journal" | "films" | "home">,
+): void {
   let holder: string | undefined;
   let dirs: string[];
   try {
@@ -101,14 +133,54 @@ function refuseTaken(slug: string, dir: string, journal: Journal, home: string):
     throw refuse(e instanceof Error ? e.message : String(e));
   }
   if (holder) throw refuse(`film id ${slug} is registered already, at ${holder}`);
+  // With no readable id left on disk: the film the engine loaded under this slug, or a registered
+  // folder of this name, which is where `new` put a film of this slug.
+  const lost =
+    loadedAt(films, slug) ??
+    dirs.find((d) => basename(d).toLowerCase() === slug && filmIdAt(d) === undefined);
+  if (lost !== undefined) {
+    throw refuse(
+      `film id ${slug} is held by the film registered at ${lost}, whose folder or film.json is ` +
+        "gone or changed: put it back, or choose another slug",
+    );
+  }
   if (journal.gates(slug).length > 0 || journal.submissions(slug).length > 0) {
     throw refuse(
       `the journal already holds a film ${slug}; a new film never writes over its history`,
     );
   }
-  if (dirs.includes(dir)) throw refuse(`${dir} is registered already`);
-  const host = dirs.find((other) => inside(other, dir));
+  const host = dirs.map(real).find((other) => inside(other, dir));
   if (host) throw refuse(`${dir} lies inside the registered film folder ${host}`);
+}
+
+/** The folder of the film the engine holds under `slug`, loading the registered ones to look. */
+function loadedAt(films: Films, slug: string): string | undefined {
+  try {
+    // A film is looked up by a gate id; the gate's own name plays no part.
+    return films.byGate(`${slug}.research`).dir;
+  } catch (e) {
+    if (e instanceof RefusalError && e.body.error === "not_found") return undefined;
+    throw e;
+  }
+}
+
+/** The `id` in the folder's `film.json`, or undefined when there is none to read. */
+function filmIdAt(dir: string): string | undefined {
+  try {
+    const id = (readFilmJson(dir, "film.json") as { id?: unknown } | null)?.id;
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The real path of a registered folder, or the folder as stored when it is gone. */
+function real(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
 }
 
 /** Creates `name` in the film folder; it never writes over a file or through a symlink. */
