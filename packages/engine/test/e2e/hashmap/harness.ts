@@ -516,10 +516,19 @@ async function check(): Promise<number> {
   return ok ? 0 : 1;
 }
 
+/**
+ * The imported film stands at its build step, and the engine takes the stages in order: build and
+ * assemble are the harness's own work; critique has no critic's work in it, and is submitted only
+ * to reach the film stage, whose gate the owner decides.
+ */
+const TO_FILM = ["build", "assemble", "critique", "film"];
+
 async function gate(): Promise<number> {
-  const submitted = await framevise(["submit", "film", "--film", filmDir()]);
-  console.log(submitted.out);
-  if (submitted.code !== 0) return submitted.code;
+  for (const step of TO_FILM) {
+    const submitted = await framevise(["submit", step, "--film", filmDir()]);
+    console.log(submitted.out);
+    if (submitted.code !== 0) return submitted.code;
+  }
   const opened = await framevise(["gate", "open", "film", "--film", filmDir()]);
   console.log(opened.out);
   return opened.code;
