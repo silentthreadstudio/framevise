@@ -6,13 +6,13 @@ import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { ROOM_CHANNEL } from "../preload/bridge.ts";
-import { readRoom } from "../preload/room.ts";
-import { confineWindow, sandboxedPreferences } from "../preload/window.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
+import { roomHandler } from "./room/handover.ts";
+import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
@@ -73,10 +73,7 @@ function start() {
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });
   confineWindow(win.webContents);
-  // The token goes to the room's own main frame and to nothing else.
-  ipcMain.handle(ROOM_CHANNEL, (event) =>
-    event.senderFrame === win.webContents.mainFrame ? readRoom(enginePaths()) : null,
-  );
+  ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.

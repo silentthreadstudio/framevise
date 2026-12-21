@@ -1,9 +1,9 @@
 /**
- * The room handover, read by main from the engine home and given to the renderer through the bridge. The
- * sandboxed preload never imports this module: it has no file system.
+ * The room handover: main reads it from the engine home and gives it to the renderer through the bridge.
  */
 import { readFileSync } from "node:fs";
-import type { RoomHandover } from "./bridge.ts";
+import type { IpcMainInvokeEvent, WebContents } from "electron";
+import type { RoomHandover } from "../../preload/bridge.ts";
 
 /**
  * The origin and token of the engine named by the lock file, or null when none runs: no lock, a lock left by
@@ -21,4 +21,12 @@ export function readRoom(paths: { lock: string; token: string }): RoomHandover |
   } catch {
     return null;
   }
+}
+
+/** Answers the room channel: the token goes to the window's own main frame and to nothing else. */
+export function roomHandler(
+  contents: Pick<WebContents, "mainFrame">,
+  paths: { lock: string; token: string },
+): (event: Pick<IpcMainInvokeEvent, "senderFrame">) => RoomHandover | null {
+  return (event) => (event.senderFrame === contents.mainFrame ? readRoom(paths) : null);
 }
