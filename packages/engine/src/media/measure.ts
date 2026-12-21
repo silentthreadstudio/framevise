@@ -750,16 +750,15 @@ export interface Level {
  * The `LEVEL_BLOCK` RMS, dBFS, on the loudest channel, of the block centred on each whole
  * millisecond from `from` to `to` (seconds, `from` at 0 or later) of the file's first sound
  * stream. A block past the end of the sound counts what is missing as silence. `db[i]` is at
- * millisecond `ms + i`.
+ * millisecond `ms + i`. `channels` is the stream's channel count, from the caller's `probe`.
  */
 async function blockLevels(
   file: string,
   from: number,
   to: number,
+  channels: number,
   exec: Exec,
 ): Promise<{ ms: number; db: Float64Array }> {
-  const channels = (await probe(file, exec)).audio?.channels;
-  if (!channels) throw new Error(`${file} has no sound`);
   const half = Math.round((LEVEL_BLOCK * SAMPLE_RATE) / 2);
   const ms = Math.max(0, Math.ceil(from * 1000 - 1e-6));
   const last = Math.floor(to * 1000 + 1e-6);
@@ -798,6 +797,12 @@ const windowMs = (at: number, window: number): [number, number] => [
   Math.floor((at + window) * 1000 + 1e-6),
 ];
 
+/** A probed file's channel count; refuses a file with no sound. */
+function channelsOf(file: string, p: Probe): number {
+  if (!p.audio?.channels) throw new Error(`${file} has no sound`);
+  return p.audio.channels;
+}
+
 /** Refuses a time or a span that is not a finite number of 0 or more. */
 function finite(opts: Record<string, number | undefined>): void {
   for (const [name, v] of Object.entries(opts)) {
@@ -807,15 +812,19 @@ function finite(opts: Record<string, number | undefined>): void {
   }
 }
 
-/** The level around `at` (seconds): the loudest block centred within ± `window` of it. */
+/**
+ * The level around `at` (seconds): the loudest block centred within ± `window` of it. A caller
+ * that has probed the file passes its `channels`, so it is not read through again.
+ */
 export async function levelAround(
   file: string,
-  opts: { at: number; window?: number },
+  opts: { at: number; window?: number; channels?: number },
   exec: Exec = localExec,
 ): Promise<Level> {
   finite(opts);
   const w = opts.window ?? CUT_WINDOW;
-  const l = await blockLevels(file, opts.at - w, opts.at + w, exec);
+  const channels = opts.channels ?? channelsOf(file, await probe(file, exec));
+  const l = await blockLevels(file, opts.at - w, opts.at + w, channels, exec);
   return { at: opts.at, dbfs: loudestBlock(l, ...windowMs(opts.at, w)) };
 }
 
@@ -841,7 +850,9 @@ export async function quietest(
     (_, i) => (first + i) / 1000,
   );
   if (points.length === 0) points.push(opts.at);
-  const l = await blockLevels(file, (points[0] as number) - w, (points.at(-1) as number) + w, exec);
+  const channels = channelsOf(file, await probe(file, exec));
+  const [from, to] = [(points[0] as number) - w, (points.at(-1) as number) + w];
+  const l = await blockLevels(file, from, to, channels, exec);
   let best: Level | undefined;
   for (const at of points) {
     const level = { at, dbfs: loudestBlock(l, ...windowMs(at, w)) };

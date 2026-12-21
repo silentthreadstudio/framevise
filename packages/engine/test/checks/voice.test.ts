@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
+import { type Exec, localExec } from "../../src/media/exec.ts";
 import { quietest } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, placedStem, scratch, speech } from "../media/fixtures.ts";
@@ -137,6 +138,18 @@ describe("checkVoiceCuts", () => {
       r.findings.map((f) => [f.ok, f.message]),
       [[null, "has a picture: a render, not the voice stem, which is all the check reads"]],
     );
+  });
+
+  test("probes the stem once, however many cuts it has", { timeout: 60_000 }, async () => {
+    let probes = 0;
+    const exec: Exec = (argv, options) => {
+      if (argv[0] === "ffprobe") probes++;
+      return localExec(argv, options);
+    };
+    const film = beatFilm({ a: 0.8, b: 1, c: 1.2 });
+    const r = await checkVoiceCuts({ film, stem: await voice("once.wav") }, exec);
+    assert.equal(r.findings.length, 2);
+    assert.equal(probes, 1);
   });
 
   test("does not judge a cut past the stem's end, and still judges the others", {

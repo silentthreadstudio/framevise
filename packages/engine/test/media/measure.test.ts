@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
+import { type Exec, localExec } from "../../src/media/exec.ts";
 import {
   blanks,
   changedPct,
@@ -520,5 +521,26 @@ describe("levelAround and quietest", () => {
       at: 1.195,
       dbfs: Number.NEGATIVE_INFINITY,
     });
+  });
+
+  /** `localExec`, counting the ffprobe runs. */
+  const counting = () => {
+    const probes = { count: 0 };
+    const exec: Exec = (argv, options) => {
+      if (argv[0] === "ffprobe") probes.count++;
+      return localExec(argv, options);
+    };
+    return { probes, exec };
+  };
+
+  test("levelAround probes only when the channel count is not given", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    const { probes, exec } = counting();
+    const probed = await levelAround(file, { at: 0.4 }, exec);
+    assert.equal(probes.count, 1);
+    assert.deepEqual(await levelAround(file, { at: 0.4, channels: 1 }, exec), probed);
+    assert.equal(probes.count, 1);
   });
 });

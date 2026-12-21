@@ -40,6 +40,7 @@ export async function checkVoiceCuts(
       ? undefined
       : "has no sound";
   if (refused) return report("voice-cuts", [{ ok: null, subject: stem, message: refused }]);
+  const { channels } = p.audio as NonNullable<typeof p.audio>;
   const starts = beatStarts(input.film);
   const limits = `${LEVEL_BLOCK * 1000} ms RMS within ± ${CUT_WINDOW * 1000} ms; at most ${SILENCE_DBFS} dBFS`;
   const findings: Finding[] = [];
@@ -55,7 +56,7 @@ export async function checkVoiceCuts(
       });
       continue;
     }
-    const level = await levelAround(stem, { at }, exec);
+    const level = await levelAround(stem, { at, channels }, exec);
     findings.push({
       ok: level.dbfs <= SILENCE_DBFS,
       subject,
