@@ -153,6 +153,13 @@ describe("checkVoiceCuts", () => {
     assert.equal(r.ok, false);
   });
 
+  test("rejects a missing stem, even for a film with no cut", { timeout: 60_000 }, async () => {
+    await assert.rejects(
+      checkVoiceCuts({ film: beatFilm({ a: 3 }), stem: at("absent.wav") }),
+      /ffprobe failed/,
+    );
+  });
+
   test("is not ok when a cut is left unjudged, though none failed", {
     timeout: 60_000,
   }, async () => {
@@ -214,13 +221,13 @@ describe("checkVoiceCuts", () => {
     assert.match(r.findings[2]?.message ?? "", /past the end of the voice stem \(3\.000 s\)$/);
   });
 
-  test("does not judge a film of one beat", { timeout: 60_000 }, async () => {
+  test("passes a film of one beat, saying it has no cut", { timeout: 60_000 }, async () => {
     const r = await checkVoiceCuts({ film: beatFilm({ a: 3 }), stem: await voice("one.wav") });
     assert.deepEqual(
       r.findings.map((f) => [f.ok, f.message]),
-      [[null, "one beat: no cut to judge"]],
+      [[true, "one beat: no cut to judge"]],
     );
-    assert.equal(r.ok, false);
+    assert.equal(r.ok, true);
   });
 
   test("a cut snapped to `quietest` passes where the cut asked for failed", {

@@ -26,9 +26,10 @@ const dbfs = (d: number) => (Number.isFinite(d) ? d.toFixed(1) : "-inf");
  * the cut, at most `SILENCE_DBFS`. Each boundary is a finding naming the beat the cut opens and
  * its film time. It reads the voice stem only: a mix puts music and effects at the cuts, which
  * fails them all, so a file with a picture (a render, not a stem) is not judged. Neither is a
- * boundary past the stem's end, nor a film of one beat, which has no cut. The report is ok only
- * when every cut was judged and passed: unlike other checks, a finding not judged is not ok, so a
- * wrong or short file is never read as a pass. A caller tells it from a failure by its findings.
+ * boundary past the stem's end. The report is ok only when every cut was judged and passed: unlike
+ * other checks, a finding not judged is not ok, so a wrong or short file is never read as a pass.
+ * A caller tells it from a failure by its findings. A film of one beat has no cut, so nothing is
+ * left unjudged: it passes, with a finding that says so.
  */
 export async function checkVoiceCuts(
   input: { film: BeatFilm; stem: string },
@@ -66,7 +67,7 @@ export async function checkVoiceCuts(
     });
   }
   if (findings.length === 0) {
-    findings.push({ ok: null, subject: stem, message: "one beat: no cut to judge" });
+    findings.push({ ok: true, subject: stem, message: "one beat: no cut to judge" });
   }
   return judged(findings);
 }
