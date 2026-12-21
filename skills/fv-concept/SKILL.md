@@ -55,7 +55,8 @@ Write one to three options that differ in what carries the film, not in colour. 
 | `limits`    | what may and may not be shown                                       |
 | `drivenBy`  | the real data, run or recording behind the picture, or "none" and what replaces it |
 
-A `path` names a file that is in the film folder. Before you finish, read each option's `bar`,
+A `path` names a file that is in the film folder. Research notes are notes, not material: name the
+real screen, run, data or place itself. Before you finish, read each option's `bar`,
 `medium` and `limits` together once more; a clash there is the same one question.
 
 ## Submit
