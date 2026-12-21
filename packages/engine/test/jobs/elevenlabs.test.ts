@@ -205,25 +205,116 @@ describe("voice-elevenlabs", () => {
     assert.equal(job.credits, 25);
   });
 
-  const unusable: [string, (text: string) => object, RegExp][] = [
-    ["no audio", (text) => ({ alignment: alignment(text) }), /no audio/],
-    ["empty audio", (text) => ({ audio_base64: "", alignment: alignment(text) }), /no audio/],
-    ["no alignment", () => ({ audio_base64: "aGk=", alignment: null }), /no alignment/],
+  const whole = AUDIO.toString("base64");
+  const mismatch = alignment("Something else.");
+  /** What comes back with HTTP 200, the reason given and the files kept. */
+  const unusable: [string, string | object, RegExp, Record<string, Buffer | object>][] = [
+    [
+      "no audio",
+      { alignment: mismatch },
+      /with no audio/,
+      { "alignment.json": { alignment: mismatch } },
+    ],
+    [
+      "no alignment",
+      { audio_base64: whole, alignment: null },
+      /no alignment/,
+      { "audio.mp3": AUDIO },
+    ],
     [
       "an alignment of other text",
-      () => ({ audio_base64: "aGk=", alignment: alignment("Something else.") }),
-      /does not match/,
+      { audio_base64: whole, alignment: mismatch },
+      /does not match the script/,
+      { "audio.mp3": AUDIO, "alignment.json": { alignment: mismatch } },
+    ],
+    [
+      "audio that is no MP3",
+      { audio_base64: "aGk=", alignment: mismatch },
+      /not an MP3/,
+      { "audio.bin": Buffer.from("hi"), "alignment.json": { alignment: mismatch } },
+    ],
+    [
+      "a body that is not whole JSON",
+      `{"audio_base64":"${whole}","alignment":{"chara`,
+      /no readable JSON/,
+      { "audio.mp3": AUDIO },
     ],
   ];
-  for (const [name, body, reason] of unusable) {
-    test(`fails on a 200 with ${name}, writing nothing`, async (t) => {
-      const s = await setup(t, { speak: (text, res) => send(res, 200, body(text)) });
-      const { job } = await s.speak().done;
-      assert.equal(job.status, "failed");
-      assert.match(job.reason ?? "", reason);
-      assert.ok(!existsSync(s.out));
-    });
+  for (const [name, body, reason, files] of unusable) {
+    for (const cost of ["21", undefined]) {
+      test(`keeps what came with ${name}, ${cost ? "charged" : "no cost header"}`, async (t) => {
+        const s = await setup(t, {
+          speak: (_, res) => {
+            res.writeHead(200, cost ? { "character-cost": cost } : {});
+            res.end(typeof body === "string" ? body : JSON.stringify(body));
+          },
+        });
+        const handle = s.speak();
+        const { job } = await handle.done;
+        const failed = `${s.out}.failed-${handle.id}`;
+        assert.equal(job.status, "failed");
+        assert.match(job.reason ?? "", reason);
+        assert.ok(job.reason?.includes(`kept in ${failed};`), job.reason);
+        assert.match(
+          job.reason ?? "",
+          cost ? /charged 21 credits$/ : /charged an estimated 25 credits \(no character-cost/,
+        );
+        assert.ok(!existsSync(s.out));
+        assert.deepEqual(readdirSync(failed).sort(), Object.keys(files).sort());
+        for (const [file, want] of Object.entries(files)) {
+          const got = readFileSync(join(failed, file));
+          if (Buffer.isBuffer(want)) assert.deepEqual(got, want);
+          else assert.deepEqual(JSON.parse(got.toString()), want);
+        }
+        assert.equal(s.seen.filter((r) => r.method === "POST").length, 1, "never retried");
+      });
+    }
   }
+
+  test("says so when a 200 brings nothing to keep", async (t) => {
+    const s = await setup(t, { speak: (_, res) => send(res, 200, {}) });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /no audio; nothing arrived that could be kept/);
+    assert.deepEqual(readdirSync(s.dir), ["home"]);
+  });
+
+  /** Sends the headers and the whole audio, then leaves the body unfinished. */
+  const half = (res: ServerResponse) => {
+    res.writeHead(200, { "character-cost": "21" });
+    res.write(`{"audio_base64":"${AUDIO.toString("base64")}",`);
+  };
+
+  test("keeps the audio of a response that breaks off", async (t) => {
+    const s = await setup(t, {
+      speak: (_, res) => {
+        half(res);
+        setTimeout(() => res.destroy(), 50);
+      },
+    });
+    const handle = s.speak();
+    const { job } = await handle.done;
+    assert.match(job.reason ?? "", /broke off; what arrived is kept in .*charged 21 credits/);
+    assert.deepEqual(readFileSync(join(`${s.out}.failed-${handle.id}`, "audio.mp3")), AUDIO);
+  });
+
+  test("keeps the audio of a job cancelled while the response arrives", async (t) => {
+    let started = () => {};
+    const arriving = new Promise<void>((done) => {
+      started = done;
+    });
+    const s = await setup(t, {
+      speak: (_, res) => {
+        half(res);
+        started();
+      },
+    });
+    const handle = s.speak();
+    await arriving;
+    await new Promise((done) => setTimeout(done, 50));
+    handle.cancel();
+    assert.equal((await handle.done).job.status, "cancelled");
+    assert.deepEqual(readFileSync(join(`${s.out}.failed-${handle.id}`, "audio.mp3")), AUDIO);
+  });
 
   test("a cancelled job stops the request", async (t) => {
     let held = () => {};
@@ -334,6 +425,26 @@ describe("voice-elevenlabs secrets", () => {
     ["HTTP 401", (_, res) => send(res, 401, { detail: { message: echo } }), undefined],
     ["HTTP 404", (_, res) => send(res, 404, { detail: echo }), undefined],
     ["a body that is not JSON", (_, res) => res.end(echo), undefined],
+    [
+      "a 200 that quotes them as audio and alignment",
+      (_, res) =>
+        send(res, 200, {
+          audio_base64: Buffer.from(`ID3 ${echo}`).toString("base64"),
+          alignment: alignment(echo),
+          request_headers: { "xi-api-key": KEY },
+        }),
+      undefined,
+    ],
+    [
+      "a 200 with a usable part and the secrets elsewhere",
+      (_, res) =>
+        send(res, 200, {
+          audio_base64: AUDIO.toString("base64"),
+          voice_id: VOICE,
+          request_headers: { "xi-api-key": KEY },
+        }),
+      undefined,
+    ],
     [
       "a redirect",
       (_, res) => res.writeHead(307, { location: `/${VOICE}/${KEY}` }).end(),

@@ -6,6 +6,10 @@
  * either may quote the URL, a header or part of a key. A folder that already holds a take is
  * refused, so a paid take is never written over (D66).
  *
+ * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
+ * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
+ * go to `<out>.failed-<job id>`, and the error says why, where and what it cost. Nothing is retried.
+ *
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
  * https://elevenlabs.io/docs/api-reference/models/list
  */
@@ -99,16 +103,33 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         `/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
         { text, model_id: input.model },
       );
-      const spoken = read(await json(response), text);
-      ctx.signal.throwIfAborted();
-
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(take, spoken.audio, { flag: "wx" });
-      writeFileSync(words, `${JSON.stringify(spoken.words, null, 2)}\n`, { flag: "wx" });
-
       const header = response.headers.get("character-cost");
       const cost = header === null || header === "" ? Number.NaN : Number(header);
       const charged = Number.isFinite(cost) && cost >= 0 ? cost : null;
+      const arrived = await receive(response);
+      try {
+        const spoken = read(arrived, text);
+        ctx.signal.throwIfAborted();
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(take, spoken.audio, { flag: "wx" });
+        writeFileSync(words, `${JSON.stringify(spoken.words, null, 2)}\n`, { flag: "wx" });
+      } catch (e) {
+        const spent =
+          charged === null
+            ? `an estimated ${estimate(text, input.model)} credits (no character-cost header)`
+            : `${charged} credits`;
+        let kept: string;
+        try {
+          const failed = keep(`${folder}.failed-${ctx.job}`, arrived, [key, voice]);
+          kept = failed
+            ? `what arrived is kept in ${failed}`
+            : "nothing arrived that could be kept";
+        } catch (failure) {
+          kept = `what arrived could not be kept (${(failure as NodeJS.ErrnoException).code})`;
+        }
+        throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
+      }
+
       const output: ElevenLabsOutput = {
         take,
         words,
@@ -186,11 +207,78 @@ async function checkModel(response: Response, model: string, text: string): Prom
   }
 }
 
-/** The take and its words from a response body; a word is a run of characters with no space. */
-function read(body: unknown, text: string): { audio: Buffer; words: Word[] } {
-  const { audio_base64, alignment } = (body ?? {}) as Record<string, unknown>;
-  const audio = Buffer.from(typeof audio_base64 === "string" ? audio_base64 : "", "base64");
+/** What a speech response sent, as far as it got. */
+interface Arrived {
+  /** The decoded audio; empty when none came. */
+  audio: Buffer;
+  /** The body, when all of it came and it is JSON. */
+  body: Record<string, unknown> | undefined;
+  /** Why the body is not whole and readable. */
+  broken: string | undefined;
+}
+
+/** Reads the body chunk by chunk, so a response that breaks off still leaves what it sent. */
+async function receive(response: Response): Promise<Arrived> {
+  const parts: Uint8Array[] = [];
+  let broken: string | undefined;
+  try {
+    for await (const part of response.body ?? []) parts.push(part);
+  } catch {
+    broken = "the ElevenLabs response broke off";
+  }
+  const raw = Buffer.concat(parts).toString("utf8");
+  let body: Record<string, unknown> | undefined;
+  try {
+    body = (JSON.parse(raw) ?? {}) as Record<string, unknown>;
+  } catch {
+    broken ??= "ElevenLabs answered HTTP 200 with no readable JSON";
+  }
+  // From a body that cannot be parsed, the audio is still worth having, however much of it came.
+  const sent = body ? body.audio_base64 : /"audio_base64"\s*:\s*"([A-Za-z0-9+/=]*)/.exec(raw)?.[1];
+  return { audio: Buffer.from(typeof sent === "string" ? sent : "", "base64"), body, broken };
+}
+
+/** Whether these bytes start as an MP3 does: an ID3 tag or a frame's sync bits. */
+function mp3(audio: Buffer): boolean {
+  return (
+    audio.subarray(0, 3).toString("latin1") === "ID3" ||
+    (audio[0] === 0xff && ((audio[1] ?? 0) & 0xe0) === 0xe0)
+  );
+}
+
+/**
+ * Writes the audio and the alignment that arrived into `folder`, and nothing else of the response.
+ * A part that quotes the start of a secret is left out. The folder, or undefined with nothing to keep.
+ */
+function keep(folder: string, arrived: Arrived, secrets: string[]): string | undefined {
+  const quotes = (text: string) => secrets.some((secret) => text.includes(secret.slice(0, 8)));
+  const files: [string, string | Buffer][] = [];
+  const { audio, body } = arrived;
+  if (audio.length > 0 && !quotes(audio.toString("latin1"))) {
+    files.push([mp3(audio) ? "audio.mp3" : "audio.bin", audio]);
+  }
+  const { alignment, normalized_alignment } = body ?? {};
+  if (alignment || normalized_alignment) {
+    const text = JSON.stringify({ alignment, normalized_alignment }, null, 2);
+    const spelled = [alignment, normalized_alignment].map((a) => {
+      const characters = (a as { characters?: unknown } | null | undefined)?.characters;
+      return Array.isArray(characters) ? characters.join("") : "";
+    });
+    if (![text, ...spelled].some(quotes)) files.push(["alignment.json", `${text}\n`]);
+  }
+  if (files.length === 0) return undefined;
+  mkdirSync(folder, { recursive: true });
+  for (const [name, data] of files) writeFileSync(join(folder, name), data, { flag: "wx" });
+  return folder;
+}
+
+/** The take and its words from a response; a word is a run of characters with no space. */
+function read(arrived: Arrived, text: string): { audio: Buffer; words: Word[] } {
+  const { audio, body, broken } = arrived;
+  if (broken) throw new Error(broken);
   if (audio.length === 0) throw new Error("ElevenLabs answered with no audio");
+  if (!mp3(audio)) throw new Error("ElevenLabs answered with audio that is not an MP3");
+  const { alignment } = body ?? {};
 
   const a = (alignment ?? {}) as Record<string, unknown>;
   const characters = a.characters;
