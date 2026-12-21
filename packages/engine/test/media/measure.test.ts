@@ -376,6 +376,37 @@ describe("levelAround and quietest", () => {
     assert.equal((await levelAround(file, { at: 0.8 })).dbfs, Number.NEGATIVE_INFINITY);
   });
 
+  test("reads the loudest channel: mono, stereo, one side and antiphase alike", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    const layouts = {
+      stereo: "pan=stereo|c0=c0|c1=c0",
+      left: "pan=stereo|c0=c0|c1=0*c0",
+      antiphase: "pan=stereo|c0=c0|c1=-1*c0",
+    };
+    const levels = [(await levelAround(file, { at: 0.4 })).dbfs];
+    for (const [name, pan] of Object.entries(layouts)) {
+      await ffmpeg(["-i", file, "-af", pan, "-c:a", "pcm_f32le", at(`${name}.wav`)]);
+      levels.push((await levelAround(at(`${name}.wav`), { at: 0.4 })).dbfs);
+    }
+    for (const l of levels) assert.ok(Math.abs(l - -13.5) < 0.1, `${levels}`);
+  });
+
+  test("refuses a time that is not a number, and reads `within: 0` off a whole millisecond", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    await assert.rejects(levelAround(file, { at: Number.NaN }), RangeError);
+    await assert.rejects(quietest(file, { at: Number.NaN, within: 0.1 }), RangeError);
+    await assert.rejects(quietest(file, { at: 0.4, within: -1 }), RangeError);
+    assert.deepEqual(await quietest(file, { at: 0.8005, within: 0 }), {
+      at: 0.8005,
+      dbfs: Number.NEGATIVE_INFINITY,
+    });
+    assert.ok((await quietest(file, { at: 0.4005, within: 0 })).dbfs > -20);
+  });
+
   test("hears a word within the window either side, and not beyond it", {
     timeout: 60_000,
   }, async () => {
