@@ -575,9 +575,9 @@ async function check(): Promise<number> {
   const { film, beats, words } = imported();
   const { table } = buildCues({ film, beats, words });
   const files: FormatFiles = deliverables();
-  // The software masters are the picture's reference (the owner's software-raster call, board
-  // draft 49). The lab's GPU masters were replaced with 720p files on Dec 20, outside T16, so
-  // nothing is compared with them.
+  // The software masters are the picture's reference (the software-raster decision, D44). The
+  // lab's GPU masters were replaced with 720p files on Dec 20, outside T16, so nothing is
+  // compared with them (D71).
   const pairs = Object.fromEntries(
     FORMATS.map((f) => [
       f,
@@ -586,7 +586,7 @@ async function check(): Promise<number> {
   );
   const edl = publishedJoins(readFileSync(join(lab(), "film", "edl.md"), "utf8"));
   // The joins are judged against the software masters' own, measured at the edit list's cuts (the
-  // owner's call, board draft 97): the edit list's table was measured on the GPU raster.
+  // owner's call, D75): the edit list's table was measured on the GPU raster.
   const masters: Partial<Record<FormatId, PublishedJoin[]>> = {};
   for (const f of FORMATS) {
     const measured = await joins(
