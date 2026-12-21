@@ -217,6 +217,9 @@ describe("voice-elevenlabs", () => {
 
   const whole = AUDIO.toString("base64");
   const mismatch = alignment("Something else.");
+  const backwards = alignment(LINES.join("\n"));
+  // The end of "your", the second word.
+  backwards.character_end_times_seconds[12] = 0;
   /** What comes back with HTTP 200, the reason given and the files kept. */
   const unusable: [string, string | object, RegExp, Record<string, Buffer | object>][] = [
     [
@@ -242,6 +245,12 @@ describe("voice-elevenlabs", () => {
       { audio_base64: "aGk=", alignment: mismatch },
       /not an MP3/,
       { "audio.bin": Buffer.from("hi"), "alignment.json": { alignment: mismatch } },
+    ],
+    [
+      "a word that ends before it starts",
+      { audio_base64: whole, alignment: backwards },
+      /word 1 \("w1"\) needs finite start and end/,
+      { "audio.mp3": AUDIO, "alignment.json": { alignment: backwards } },
     ],
     [
       "a body that is not whole JSON",

@@ -16,7 +16,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Word } from "../cues/index.ts";
+import { parseWords, type Word } from "../cues/index.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
@@ -343,7 +343,8 @@ function read(arrived: Arrived, text: string): { audio: Buffer; words: Word[] } 
   if (words.length !== wanted.length || words.some((w, i) => w.text !== wanted[i])) {
     throw new Error("ElevenLabs answered with an alignment that does not match the script");
   }
-  return { audio, words };
+  // What is written must be what the film can read, such as a word that ends before it starts.
+  return { audio, words: parseWords(words) };
 }
 
 /** Every key the input may hold, checked complete against `ElevenLabsInput`. */
