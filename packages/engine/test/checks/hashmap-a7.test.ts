@@ -157,7 +157,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     assert.ok((await linesOn("16x9", 1485)).every((l) => (l.capPx ?? 99) > 30));
   });
 
-  test("determinism: renders at the pin film.json gives, and follows it", { skip }, () => {
+  test("the hash map film's runner pin is read from film.json and follows it", { skip }, () => {
     const pin = (dir: string) => readFilm(dir).film.runners.hyperframes;
     // A copy of the imported film with its pin changed: the film the check reads follows it.
     const copy = join(tmp.dir, "repinned");

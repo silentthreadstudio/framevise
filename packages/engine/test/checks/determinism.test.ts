@@ -158,8 +158,6 @@ describe("checkDeterminism", () => {
   });
 });
 
-// The fixtures below are bare HyperFrames projects, not films: no film.json pins a runner for
-// them, so they render at the version a new film is seeded with.
 const reachable = await new Promise<boolean>((resolve) =>
   execFile(
     "bunx",
@@ -224,6 +222,8 @@ describe("through the scheduler with the real HyperFrames CLI", {
       const render = hyperframesFrames(scheduler, {
         film,
         project,
+        // The fixtures are bare HyperFrames projects, not films: no film.json pins a runner for
+        // them, so they render at the version a new film is seeded with.
         runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
         fps: 30,
       });
