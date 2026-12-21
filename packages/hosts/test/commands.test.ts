@@ -30,11 +30,17 @@ const subcommandsOf = (name: string) => {
   return known;
 };
 
+/** A blank line, or the start of a list item, table row or heading: no code span crosses one. */
+const BLOCK = /\n[ \t]*\n|\n(?=[ \t]*(?:[-*+] |\d+\. |\||#))/;
+
 /** Fenced blocks and inline code spans: where a text names a command rather than the product. */
 function code(text: string): string[] {
   const fence = /^[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```/gm;
   const fenced = [...text.matchAll(fence)].map((m) => m[1] ?? "");
-  const spans = [...text.replace(fence, "").matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
+  const spans = text
+    .replace(fence, "")
+    .split(BLOCK)
+    .flatMap((block) => [...block.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? ""));
   return [...fenced, ...spans];
 }
 
@@ -88,6 +94,31 @@ A framevise film is not a command. Run \`{{profile.cli.name}} render all\`, then
     const path = ".claude/skills/fv-test/SKILL.md";
     assert.deepEqual(unknownCommands(writes).sort(), [
       `${path}: framevise gate shut`,
+      `${path}: framevise render`,
+    ]);
+  });
+
+  test("an unpaired backtick hides no command in a later block", () => {
+    const skill = `---
+name: fv-test
+description: A test skill.
+metadata:
+  version: 1.0.0
+---
+
+A lone \` tick.
+
+Then \`{{profile.cli.name}} render\`.
+
+- another lone \` tick
+- then \`{{profile.cli.name}} check\`, and a span that wraps: \`{{profile.cli.name}} mix
+  --all\`
+`;
+    const writes = plan("claude", profiles.plain, source({ "skills/fv-test/SKILL.md": skill }));
+    const path = ".claude/skills/fv-test/SKILL.md";
+    assert.deepEqual(unknownCommands(writes).sort(), [
+      `${path}: framevise check`,
+      `${path}: framevise mix`,
       `${path}: framevise render`,
     ]);
   });
