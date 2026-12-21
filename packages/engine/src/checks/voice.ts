@@ -26,7 +26,9 @@ const dbfs = (d: number) => (Number.isFinite(d) ? d.toFixed(1) : "-inf");
  * the cut, at most `SILENCE_DBFS`. Each boundary is a finding naming the beat the cut opens and
  * its film time. It reads the voice stem only: a mix puts music and effects at the cuts, which
  * fails them all, so a file with a picture (a render, not a stem) is not judged. Neither is a
- * boundary past the stem's end, nor a film of one beat, which has no cut.
+ * boundary past the stem's end, nor a film of one beat, which has no cut. The report is ok only
+ * when every cut was judged and passed: unlike other checks, a finding not judged is not ok, so a
+ * wrong or short file is never read as a pass. A caller tells it from a failure by its findings.
  */
 export async function checkVoiceCuts(
   input: { film: BeatFilm; stem: string },
@@ -39,7 +41,7 @@ export async function checkVoiceCuts(
     : p.audio
       ? undefined
       : "has no sound";
-  if (refused) return report("voice-cuts", [{ ok: null, subject: stem, message: refused }]);
+  if (refused) return judged([{ ok: null, subject: stem, message: refused }]);
   const { channels } = p.audio as NonNullable<typeof p.audio>;
   const starts = beatStarts(input.film);
   const limits = `${LEVEL_BLOCK * 1000} ms RMS within ± ${CUT_WINDOW * 1000} ms; at most ${SILENCE_DBFS} dBFS`;
@@ -66,5 +68,10 @@ export async function checkVoiceCuts(
   if (findings.length === 0) {
     findings.push({ ok: null, subject: stem, message: "one beat: no cut to judge" });
   }
-  return report("voice-cuts", findings);
+  return judged(findings);
+}
+
+/** The check's report, ok only when every finding was judged and passed. */
+function judged(findings: Finding[]): CheckReport {
+  return { ...report("voice-cuts", findings), ok: findings.every((f) => f.ok === true) };
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
@@ -138,6 +139,48 @@ describe("checkVoiceCuts", () => {
       r.findings.map((f) => [f.ok, f.message]),
       [[null, "has a picture: a render, not the voice stem, which is all the check reads"]],
     );
+    assert.equal(r.ok, false);
+  });
+
+  test("does not judge a file with no sound, and is not ok", { timeout: 60_000 }, async () => {
+    const silent = at("silent.srt");
+    writeFileSync(silent, "1\n00:00:00,000 --> 00:00:01,000\nNo sound here.\n");
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.5, b: 0.5 }), stem: silent });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[null, "has no sound"]],
+    );
+    assert.equal(r.ok, false);
+  });
+
+  test("is not ok when a cut is left unjudged, though none failed", {
+    timeout: 60_000,
+  }, async () => {
+    const r = await checkVoiceCuts({
+      film: beatFilm({ a: 0.8, b: 2.7, c: 0.5 }),
+      stem: await voice("unjudged.wav"),
+    });
+    assert.deepEqual(verdicts(r), [
+      ["cut into b at 0.800 s", true],
+      ["cut into c at 3.500 s", null],
+    ]);
+    assert.equal(r.ok, false);
+  });
+
+  test("judges an mp3 stem with cover art", { timeout: 60_000 }, async () => {
+    const cover = at("cover.png");
+    await ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", cover]);
+    const stem = at("art.mp3");
+    await ffmpeg([
+      ...["-i", await voice("art.wav"), "-i", cover, "-map", "0:a", "-map", "1:v"],
+      ...["-c:a", "libmp3lame", "-c:v", "copy", "-disposition:v", "attached_pic", stem],
+    ]);
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.8, b: 1, c: 1.2 }), stem });
+    assert.deepEqual(verdicts(r), [
+      ["cut into b at 0.800 s", true],
+      ["cut into c at 1.800 s", true],
+    ]);
+    assert.equal(r.ok, true);
   });
 
   test("probes the stem once, however many cuts it has", { timeout: 60_000 }, async () => {
@@ -177,7 +220,7 @@ describe("checkVoiceCuts", () => {
       r.findings.map((f) => [f.ok, f.message]),
       [[null, "one beat: no cut to judge"]],
     );
-    assert.equal(r.ok, true);
+    assert.equal(r.ok, false);
   });
 
   test("a cut snapped to `quietest` passes where the cut asked for failed", {
