@@ -1,0 +1,65 @@
+/** The parts of the worker that need no browser. */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { badStep } from "../src/capture.ts";
+import { tree } from "../src/measure.ts";
+import { along, keyGap, seeded } from "../src/rhythm.ts";
+import { fileIn } from "../src/site.ts";
+
+describe("a tape's steps", () => {
+  test("an unknown step is named by its number", () => {
+    const steps = [{ do: "click" }, { do: "swipe" }];
+    assert.equal(badStep(steps), "step 2 (swipe): there is no such step");
+  });
+
+  test("a step with a wrong field is named with the field", () => {
+    assert.match(badStep([{ do: "hold", ms: -1 }]) ?? "", /^step 1 \(hold\): ms: /);
+  });
+
+  test("good steps are not refused", () => {
+    assert.equal(badStep([{ do: "click" }, { do: "hold", ms: 5 }]), undefined);
+  });
+});
+
+describe("rhythm", () => {
+  test("a seed gives the same numbers again", () => {
+    const [a, b] = [seeded(7), seeded(7)];
+    assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
+  });
+
+  test("a search box is typed slower than code, and indentation is two fast taps", () => {
+    assert.ok(keyGap(seeded(1), "page", "a", "b") >= 140);
+    assert.ok(keyGap(seeded(1), "editor", "a", "b") < 90);
+    assert.equal(keyGap(seeded(1), "editor", " ", " "), 26);
+  });
+
+  test("a move starts and ends where it is told", () => {
+    assert.deepEqual(along([0, 0], [100, 50], 0), [0, 0]);
+    assert.deepEqual(along([0, 0], [100, 50], 1).map(Math.round), [100, 50]);
+  });
+});
+
+test("memory counts the process and what it started, nothing else", () => {
+  const table = "1 0 10\n20 1 100\n30 20 7\n40 30 3\n50 1 999\n";
+  assert.deepEqual(
+    tree(table, 20).map((p) => p.pid),
+    [20, 30, 40],
+  );
+});
+
+test("a path never leaves its folder", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "capture-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "app"));
+  writeFileSync(join(dir, "secret"), "x");
+  writeFileSync(join(dir, "app", "index.html"), "x");
+  symlinkSync(join(dir, "secret"), join(dir, "app", "link"));
+  const app = join(dir, "app");
+  assert.equal(fileIn(app, "/"), join(app, "index.html"));
+  assert.equal(fileIn(app, "/%2e%2e%2fsecret"), undefined);
+  assert.equal(fileIn(app, "/link"), undefined);
+  assert.equal(fileIn(app, "/nothing"), undefined);
+});

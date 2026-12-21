@@ -1,0 +1,99 @@
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono-latin-400-normal.woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono-latin-500-normal.woff2");
+  font-weight: 500;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: #15171c;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: "Geist Mono", monospace;
+}
+
+#tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px;
+  font-size: 17px;
+  font-weight: 500;
+  color: #c9ccd4;
+  background: #15171c;
+  border-bottom: 1px solid #2a2d35;
+}
+
+#tab i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+#tab.changed i {
+  background: #e8c45a;
+}
+
+#editor {
+  flex: 58;
+  min-height: 0;
+  background: #1b1d23;
+}
+
+#bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  background: #dedbd4;
+}
+
+#bar b {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #b4b0a7;
+}
+
+#bar span {
+  flex: 1;
+  margin-left: 8px;
+  padding: 3px 12px;
+  font-size: 14px;
+  color: #57544d;
+  background: #f6f5f2;
+  border-radius: 7px;
+}
+
+#page {
+  flex: 42;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #f6f5f2;
+}
+
+/* The icon font is not shipped with a film, so nothing may draw from it. */
+.codicon {
+  /* biome-ignore lint/complexity/noImportantStyles: Monaco's own rules must not win */
+  display: none !important;
+}

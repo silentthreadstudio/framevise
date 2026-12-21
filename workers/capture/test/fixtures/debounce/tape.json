@@ -1,0 +1,212 @@
+{
+  "fps": 30,
+  "seed": 20261221,
+  "viewport": {
+    "width": 540,
+    "height": 960
+  },
+  "scale": 2.4,
+  "editor": {
+    "file": "search.js",
+    "fontSize": 29
+  },
+  "steps": [
+    {
+      "do": "mark",
+      "name": "code_before",
+      "target": {
+        "editor": {
+          "line": 1,
+          "toLine": 9
+        }
+      }
+    },
+    {
+      "do": "mark",
+      "name": "net",
+      "target": {
+        "page": "#net"
+      }
+    },
+    {
+      "do": "hold",
+      "ms": 600
+    },
+    {
+      "do": "move",
+      "to": {
+        "page": "#q"
+      }
+    },
+    {
+      "do": "click"
+    },
+    {
+      "do": "hold",
+      "ms": 200
+    },
+    {
+      "do": "mark",
+      "name": "type_before"
+    },
+    {
+      "do": "type",
+      "text": "united"
+    },
+    {
+      "do": "hold",
+      "ms": 900
+    },
+    {
+      "do": "mark",
+      "name": "requests_before",
+      "target": {
+        "page": "#net"
+      }
+    },
+    {
+      "do": "move",
+      "to": {
+        "editor": {
+          "line": 6,
+          "column": 1
+        }
+      },
+      "ms": 600
+    },
+    {
+      "do": "click"
+    },
+    {
+      "do": "hold",
+      "ms": 200
+    },
+    {
+      "do": "mark",
+      "name": "write_debounce"
+    },
+    {
+      "do": "type",
+      "text": "\nfunction debounce(f, ms) {\n  let t;\n  return (v) => {\n    clearTimeout(t);\n    t = setTimeout(f, ms, v);\n  };\n}\n"
+    },
+    {
+      "do": "mark",
+      "name": "debounce_fn",
+      "target": {
+        "editor": {
+          "line": 7,
+          "toLine": 13
+        }
+      }
+    },
+    {
+      "do": "hold",
+      "ms": 500
+    },
+    {
+      "do": "scroll",
+      "line": 7
+    },
+    {
+      "do": "hold",
+      "ms": 300
+    },
+    {
+      "do": "move",
+      "to": {
+        "editor": {
+          "line": 15,
+          "column": 15
+        }
+      },
+      "ms": 500
+    },
+    {
+      "do": "click"
+    },
+    {
+      "do": "type",
+      "text": "debounce("
+    },
+    {
+      "do": "move",
+      "to": {
+        "editor": {
+          "line": 17,
+          "column": 2
+        }
+      },
+      "ms": 450
+    },
+    {
+      "do": "click"
+    },
+    {
+      "do": "type",
+      "text": ", 300)"
+    },
+    {
+      "do": "mark",
+      "name": "listener_after",
+      "target": {
+        "editor": {
+          "line": 15,
+          "toLine": 17
+        }
+      }
+    },
+    {
+      "do": "hold",
+      "ms": 400
+    },
+    {
+      "do": "mark",
+      "name": "save"
+    },
+    {
+      "do": "press",
+      "key": "ControlOrMeta+s"
+    },
+    {
+      "do": "hold",
+      "ms": 600
+    },
+    {
+      "do": "move",
+      "to": {
+        "page": "#q"
+      },
+      "ms": 700
+    },
+    {
+      "do": "click"
+    },
+    {
+      "do": "hold",
+      "ms": 200
+    },
+    {
+      "do": "mark",
+      "name": "type_after"
+    },
+    {
+      "do": "type",
+      "text": "united"
+    },
+    {
+      "do": "hold",
+      "ms": 1500
+    },
+    {
+      "do": "mark",
+      "name": "requests_after",
+      "target": {
+        "page": "#net"
+      }
+    },
+    {
+      "do": "mark",
+      "name": "end"
+    }
+  ]
+}

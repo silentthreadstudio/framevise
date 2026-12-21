@@ -20,7 +20,8 @@
     "test": "bun test",
     "test:node": "bun run --cwd packages/spec test:node && bun run --cwd packages/engine test:node && bun run --cwd packages/cli test:node",
     "test:audio": "uv run --project workers/audio pytest workers/audio -q",
-    "gate": "bun run typecheck && bun run lint && bun run deps && bun run test && bun run test:node && bun run test:audio"
+    "test:capture": "bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture test",
+    "gate": "bun run typecheck && bun run lint && bun run deps && bun run test && bun run test:node && bun run test:audio && bun run test:capture"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

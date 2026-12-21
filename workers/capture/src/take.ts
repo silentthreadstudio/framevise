@@ -1,0 +1,229 @@
+/**
+ * The take's clock. The page's time stands still except when the take advances it, and every frame
+ * boundary it passes is photographed. An action happens between two frames; `frame` on an event is
+ * the first frame that shows it.
+ */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "playwright-core";
+import { sha256 } from "./measure.ts";
+import type { Point } from "./rhythm.ts";
+import type { Site } from "./site.ts";
+
+export interface Caret {
+  x: number;
+  y: number;
+  h: number;
+}
+
+export interface FrameState {
+  f: number;
+  t: number;
+  mouse: Point;
+  down: boolean;
+  cursor: "arrow" | "text";
+  focus: "editor" | "page" | null;
+  caret: Caret | null;
+  scroll: { editor: number; page: number };
+}
+
+export interface TakeEvent {
+  id: string;
+  t: number;
+  frame: number;
+  kind: "key" | "click" | "save" | "request";
+  [detail: string]: unknown;
+}
+
+export const round = (value: number) => Math.round(value * 100) / 100;
+export const roundBox = <T extends object>(box: T) =>
+  Object.fromEntries(Object.entries(box).map(([k, v]) => [k, round(v as number)])) as T;
+
+/** Runs in the film's page: what has the focus, and where the caret is in a one-line field. */
+function pageState() {
+  const el = document.activeElement;
+  let caret = null;
+  if (el instanceof HTMLInputElement && el.selectionStart !== null) {
+    const style = getComputedStyle(el);
+    const context = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const box = el.getBoundingClientRect();
+    const h = Number.parseFloat(style.fontSize) * 1.2;
+    const x =
+      box.left +
+      Number.parseFloat(style.borderLeftWidth) +
+      Number.parseFloat(style.paddingLeft) +
+      context.measureText(el.value.slice(0, el.selectionStart)).width -
+      el.scrollLeft;
+    caret = { x, y: box.top + (box.height - h) / 2, h };
+  }
+  return {
+    focused: document.hasFocus() && el !== null && el !== document.body,
+    caret,
+    scroll: window.scrollY,
+  };
+}
+
+export class Take {
+  /** Virtual milliseconds since the first frame. */
+  now = 0;
+  /** The next frame's number, and the frames taken so far. */
+  frame = 0;
+  mouse: Point;
+  down = false;
+  cursor: FrameState["cursor"] = "arrow";
+  readonly frames: FrameState[] = [];
+  readonly events: TakeEvent[] = [];
+  readonly frameHashes: string[] = [];
+  screenshotMs = 0;
+  #boundary = 0;
+  readonly #counts = new Map<string, number>();
+  readonly page: Page;
+  readonly site: Site;
+  readonly fps: number;
+  readonly folder: string;
+
+  constructor(page: Page, site: Site, fps: number, folder: string, mouse: Point) {
+    this.page = page;
+    this.site = site;
+    this.fps = fps;
+    this.folder = folder;
+    this.mouse = mouse;
+  }
+
+  get app() {
+    const frame = this.page.frame({ name: "page" });
+    if (!frame) throw new Error("the film's page is gone");
+    return frame;
+  }
+
+  event(kind: TakeEvent["kind"], detail: object = {}): TakeEvent {
+    const n = (this.#counts.get(kind) ?? 0) + 1;
+    this.#counts.set(kind, n);
+    const event = {
+      ...detail,
+      id: `${kind}-${n}`,
+      t: this.now / 1000,
+      frame: this.frame,
+      kind,
+    };
+    this.events.push(event);
+    return event;
+  }
+
+  /** Waits, in real time, until the page has every response it asked for. */
+  async settle(): Promise<void> {
+    for (;;) {
+      // A few turns of the event loop, on a channel the fake clock does not hold.
+      const busy = await this.app.evaluate(async () => {
+        for (let i = 0; i < 3; i++) {
+          await new Promise((done) => {
+            const channel = new MessageChannel();
+            channel.port1.onmessage = done;
+            channel.port2.postMessage(0);
+          });
+        }
+        // A font or an image first used by this frame is waited for, or the frame shows a stand-in.
+        // Reading the height lays the page out, which is what asks for a font.
+        document.body?.offsetHeight;
+        await document.fonts.ready;
+        await Promise.all(Array.from(document.images, (image) => image.decode().catch(() => {})));
+        return (window as unknown as { __busy?: number }).__busy;
+      });
+      // Without it nothing says when the page is quiet, and this would wait for ever.
+      if (busy === undefined) throw new Error("the recorder's script did not run in the page");
+      if (busy === 0 && this.site.pending() === 0) return;
+      await new Promise((done) => setTimeout(done, 2));
+    }
+  }
+
+  async state(): Promise<Pick<FrameState, "focus" | "caret" | "scroll">> {
+    const editor = await this.page.evaluate(() => {
+      const rig = (window as unknown as { rig: Rig }).rig;
+      const box = (document.getElementById("page") as HTMLElement).getBoundingClientRect();
+      const focused = rig.focused();
+      return {
+        focused,
+        caret: focused ? rig.caret() : null,
+        scroll: rig.scrollTop(),
+        page: { x: box.left, y: box.top },
+      };
+    });
+    const app = await this.app.evaluate(pageState);
+    const focus = editor.focused ? "editor" : app.focused ? "page" : null;
+    const caret = editor.focused
+      ? editor.caret
+      : app.focused && app.caret
+        ? { x: app.caret.x + editor.page.x, y: app.caret.y + editor.page.y, h: app.caret.h }
+        : null;
+    return {
+      focus,
+      caret: caret && roundBox(caret),
+      scroll: { editor: round(editor.scroll), page: round(app.scroll) },
+    };
+  }
+
+  async #shoot(): Promise<void> {
+    await this.settle();
+    const state = await this.state();
+    const started = performance.now();
+    const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
+    this.screenshotMs += performance.now() - started;
+    writeFileSync(join(this.folder, `f${String(this.frame).padStart(5, "0")}.jpg`), image);
+    this.frameHashes.push(sha256(image));
+    this.frames.push({
+      f: this.frame,
+      t: this.now / 1000,
+      mouse: [round(this.mouse[0]), round(this.mouse[1])],
+      down: this.down,
+      cursor: this.cursor,
+      ...state,
+    });
+    this.frame += 1;
+    this.#boundary = Math.round((this.frame * 1000) / this.fps);
+  }
+
+  /** Moves the page's clock on by `ms`, taking every frame on the way. */
+  async advance(ms: number): Promise<void> {
+    const target = this.now + Math.round(ms);
+    while (this.#boundary <= target) {
+      const step = this.#boundary - this.now;
+      // Set first, so a request a timer sends on the way is logged at the frame that shows it.
+      this.now = this.#boundary;
+      if (step > 0) await this.page.clock.runFor(step);
+      await this.#shoot();
+    }
+    const rest = target - this.now;
+    if (rest > 0) {
+      this.now = target;
+      await this.page.clock.runFor(rest);
+    }
+  }
+
+  /** The time to the next frame. */
+  async nextFrame(): Promise<void> {
+    await this.advance(this.#boundary - this.now);
+  }
+
+  /** Runs one input, never so close to a frame that the page's next paint would miss it. */
+  async act(input: () => Promise<unknown>): Promise<void> {
+    if (this.#boundary - this.now < Math.min(17, 500 / this.fps)) await this.nextFrame();
+    await input();
+  }
+}
+
+/** What `rig/rig.js` puts on `window`. */
+export interface Rig {
+  saving: Promise<void> | undefined;
+  open(file: string, fontSize: number): Promise<number>;
+  load(): Promise<void>;
+  lines(): number;
+  point(line: number, column?: number): Caret;
+  box(from: number, to: number): { x: number; y: number; w: number; h: number };
+  area(): { x: number; y: number; w: number; h: number };
+  focused(): boolean;
+  caret(): Caret;
+  scrollTop(): number;
+  topOfLine(line: number): number;
+  setScrollTop(top: number): void;
+}

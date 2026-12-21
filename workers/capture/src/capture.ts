@@ -1,0 +1,272 @@
+/** One take: a headless browser on a paused clock runs a tape over a copy of the film's `app/`. */
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { type Browser, chromium } from "playwright-core";
+import {
+  type CaptureInput,
+  type CaptureOutput,
+  TapeStep,
+} from "../../../packages/spec/src/workers/capture.ts";
+import { prepareDocument } from "./init.ts";
+import { hashFolder, sha256, watchMemory } from "./measure.ts";
+import { seeded } from "./rhythm.ts";
+import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
+import { type Mark, runStep, type StepContext } from "./steps.ts";
+import { type Rig, round, Take } from "./take.ts";
+
+const version = (name: string): string =>
+  JSON.parse(readFileSync(join(PACKAGES, name, "package.json"), "utf8")).version;
+
+/** The page's date at the first frame is this plus ten minutes and the warm-up: the same always. */
+const EPOCH = Date.parse("2026-01-01T12:00:00Z");
+/** D89: the smallest capital a phone shows well, on a frame 1080 wide. */
+export const MIN_CAP_PX = 40;
+/** Generous: a 60 s hold at full scale on a busy machine still fits. */
+const STEP_LIMIT_MS = 300_000;
+
+export const INSTALL_HINT =
+  "the browser is not installed; run `bun run --cwd workers/capture browser` (about 110 MB, " +
+  "Google Chrome's terms apply)";
+
+export interface CaptureOptions {
+  signal?: AbortSignal;
+  onProgress?: (fraction: number, message: string) => void;
+}
+
+/** Launches the headless shell. Its only road out is a proxy that nothing listens on. */
+async function launch(): Promise<Browser> {
+  try {
+    return await chromium.launch({
+      headless: true,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+      proxy: { server: "http://127.0.0.1:9" },
+      args: [
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        // Repaint whole tiles. Redrawing only what changed leaves a rounded corner a few shades
+        // apart from take to take, depending on which changes landed in one paint.
+        "--disable-partial-raster",
+        "--disable-checker-imaging",
+      ],
+    });
+  } catch (error) {
+    if (String(error).includes("Executable doesn't exist")) throw new Error(INSTALL_HINT);
+    throw error;
+  }
+}
+
+/** The names a step goes by in an error: its number from 1 and what it does. */
+export function stepName(step: unknown, index: number): string {
+  return `step ${index + 1} (${String((step as { do?: unknown })?.do)})`;
+}
+
+/** Why a tape's steps are refused, naming the first bad one; undefined when they all parse. */
+export function badStep(steps: readonly unknown[]): string | undefined {
+  for (const [i, step] of steps.entries()) {
+    const parsed = TapeStep.safeParse(step);
+    if (parsed.success) continue;
+    const issue = parsed.error.issues[0];
+    const why =
+      issue?.path[0] === "do"
+        ? "there is no such step"
+        : `${issue?.path.join(".")}: ${issue?.message}`;
+    return `${stepName(step, i)}: ${why}`;
+  }
+  return undefined;
+}
+
+/** Runs `work` and fails with `name` when it throws, overruns or the take is stopped. */
+async function guarded<T>(
+  name: string,
+  limitMs: number,
+  signal: AbortSignal | undefined,
+  site: () => Site | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  let stop: (() => void) | undefined;
+  const cut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`ran past its limit of ${limitMs} ms`)), limitMs);
+    stop = () => reject(new Error("the take was stopped"));
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
+  });
+  const fail = (why: string) => new Error(`${name}: ${why}`);
+  try {
+    const running = work();
+    // It goes on failing after a limit, once the browser closes; only the first error is told.
+    running.catch(() => {});
+    const result = await Promise.race([running, cut]);
+    const blocked = site()?.blocked();
+    if (blocked) throw new Error(`blocked a request to ${blocked}`);
+    return result;
+  } catch (error) {
+    const blocked = site()?.blocked();
+    const message = error instanceof Error ? error.message : String(error);
+    throw fail(blocked ? `blocked a request to ${blocked}` : message);
+  } finally {
+    clearTimeout(timer);
+    if (stop) signal?.removeEventListener("abort", stop);
+  }
+}
+
+export async function capture(
+  input: CaptureInput,
+  options: CaptureOptions = {},
+): Promise<CaptureOutput> {
+  const started = performance.now();
+  const { tape } = input;
+  const appSource = resolve(input.app);
+  const out = resolve(input.outDir);
+  if (!fileIn(appSource, tape.editor.file)) {
+    throw new Error(`editor.file: app/ has no file ${tape.editor.file}`);
+  }
+  if (!fileIn(appSource, "index.html")) throw new Error("app: there is no index.html");
+
+  mkdirSync(out, { recursive: true });
+  const paths = {
+    frames: join(out, "frames.noindex"),
+    framesLog: join(out, "frames.json"),
+    events: join(out, "events.json"),
+    marks: join(out, "marks.json"),
+    meta: join(out, "meta.json"),
+  };
+  const savedDir = join(out, "saved");
+  // What an earlier take left here, a killed one's copy of the app included.
+  const stale = readdirSync(out).filter((name) => name.startsWith(".app-"));
+  for (const path of [...Object.values(paths), savedDir, ...stale.map((n) => join(out, n))]) {
+    rmSync(path, { recursive: true, force: true });
+  }
+  mkdirSync(paths.frames);
+  const app = mkdtempSync(join(out, ".app-"));
+  cpSync(appSource, app, { recursive: true });
+
+  const peakMemory = watchMemory();
+  const limit = tape.limitMs ?? STEP_LIMIT_MS;
+  let site: Site | undefined;
+  let browser: Browser | undefined;
+  const run = <T>(name: string, work: () => Promise<T>) =>
+    guarded(name, limit, options.signal, () => site, work);
+
+  try {
+    const launching = launch();
+    // A stop during the launch still closes what the launch brings.
+    launching.then((b) => (browser = b)).catch(() => {});
+    const chrome = await run("launch", () => launching);
+    let saved: string | null = null;
+    let take: Take | undefined;
+    const pageErrors: string[] = [];
+
+    const loaded = await run("load", async () => {
+      const context = await chrome.newContext({
+        viewport: tape.viewport,
+        deviceScaleFactor: tape.scale,
+        serviceWorkers: "block",
+      });
+      site = await serve(context, app, tape.editor.file, {
+        onCall: (call) => take?.event("request", call),
+        onSave(text) {
+          saved = join(savedDir, tape.editor.file);
+          mkdirSync(dirname(saved), { recursive: true });
+          writeFileSync(saved, text);
+          take?.event("save", { sha256: sha256(text) });
+        },
+      });
+      const page = await context.newPage();
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+      await page.clock.install({ time: EPOCH });
+      await context.addInitScript(prepareDocument, tape.seed);
+      await page.goto(`${ORIGIN}/_rig/screen.html`);
+      const capHeight = await page.evaluate(
+        ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),
+        [tape.editor.file, tape.editor.fontSize] as const,
+      );
+      const capPx = round((capHeight * 1080) / tape.viewport.width);
+      if (capPx < MIN_CAP_PX) {
+        throw new Error(
+          `editor.fontSize: capitals are ${capPx} px on a frame 1080 wide; ` +
+            `${MIN_CAP_PX} is the least`,
+        );
+      }
+      // Time stands still from here: the page loads at the same instant on every take.
+      await page.clock.pauseAt(EPOCH + 600_000);
+      await page.evaluate(() => (window as unknown as { rig: Rig }).rig.load());
+      await page.clock.runFor(500);
+      const mouse: [number, number] = [tape.viewport.width * 0.8, tape.viewport.height * 0.9];
+      await page.mouse.move(...mouse);
+      return { page, mouse, capPx };
+    });
+
+    const t = new Take(loaded.page, site as unknown as Site, tape.fps, paths.frames, loaded.mouse);
+    take = t;
+    const marks: Record<string, Mark> = {};
+    const context: StepContext = { take: t, random: seeded(tape.seed), marks };
+    await run("load", () => t.advance(0));
+    for (const [i, step] of tape.steps.entries()) {
+      const name = stepName(step, i);
+      await run(name, () => runStep(context, step));
+      options.onProgress?.((i + 1) / tape.steps.length, name);
+    }
+
+    const events = [...t.events].sort((a, b) => a.t - b.t);
+    writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
+    writeFileSync(paths.events, `${JSON.stringify(events, null, 1)}\n`);
+    writeFileSync(paths.marks, `${JSON.stringify(marks, null, 1)}\n`);
+
+    const size = {
+      width: Math.round(tape.viewport.width * tape.scale),
+      height: Math.round(tape.viewport.height * tape.scale),
+    };
+    const plate = hashFolder(paths.frames);
+    const fileHash = (path: string) => sha256(readFileSync(path));
+    const wallMs = performance.now() - started;
+    const meta = {
+      versions: {
+        browser: chrome.version(),
+        playwright: version("playwright-core"),
+        monaco: version("monaco-editor"),
+        node: process.versions.node,
+      },
+      fps: tape.fps,
+      frames: t.frame,
+      duration: t.now / 1000,
+      viewport: tape.viewport,
+      scale: tape.scale,
+      ...size,
+      capHeightPx: loaded.capPx,
+      pageErrors,
+      hashes: {
+        app: hashFolder(appSource).sha256,
+        frames: sha256(t.frameHashes.join("\n")),
+        framesLog: fileHash(paths.framesLog),
+        events: fileHash(paths.events),
+        marks: fileHash(paths.marks),
+        saved: saved ? fileHash(saved) : null,
+      },
+      measured: {
+        plateBytes: plate.bytes,
+        wallSeconds: round(wallMs / 1000),
+        msPerFrame: round(wallMs / t.frame),
+        screenshotMsPerFrame: round(t.screenshotMs / t.frame),
+        peakRssMb: null as number | null,
+      },
+    };
+    meta.measured.peakRssMb = peakMemory();
+    writeFileSync(paths.meta, `${JSON.stringify(meta, null, 1)}\n`);
+
+    return { ...paths, frameCount: t.frame, fps: tape.fps, ...size, saved };
+  } finally {
+    peakMemory();
+    await browser?.close().catch(() => {});
+    rmSync(app, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@framevise/capture-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "framevise capture worker: records a tape as frames and a log, in a headless browser on a paused clock.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "browser": "playwright-core install chromium-headless-shell",
+    "test": "tsc -p tsconfig.json && node --test \"test/*.check.ts\""
+  },
+  "dependencies": {
+    "monaco-editor": "0.58.0",
+    "playwright-core": "1.66.1"
+  }
+}
