@@ -158,6 +158,8 @@ describe("checkDeterminism", () => {
   });
 });
 
+// The fixtures below are bare HyperFrames projects, not films: no film.json pins a runner for
+// them, so they render at the version a new film is seeded with.
 const reachable = await new Promise<boolean>((resolve) =>
   execFile(
     "bunx",

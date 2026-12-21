@@ -20,11 +20,7 @@ import { checkFloors, lowestFloor, textLines } from "../../src/checks/floors.ts"
 import { checkOnsets, ONSET_FRAMES } from "../../src/checks/onsets.ts";
 import { checkFreeze, type FormatFiles } from "../../src/checks/renders.ts";
 import type { CheckReport } from "../../src/checks/report.ts";
-import {
-  createScheduler,
-  DEFAULT_HYPERFRAMES_VERSION,
-  hyperframesRunner,
-} from "../../src/jobs/index.ts";
+import { createScheduler, hyperframesRunner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { frames } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
@@ -192,7 +188,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
             film: "hashmap",
             project,
             composition: ROOTS[format],
-            runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+            runners: h.film.runners,
             fps: h.film.fps,
           }),
           from,
