@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BeatFilm, Format, FormatId } from "@framevise/spec";
+import { beatStarts, filmSeconds } from "../../src/media/mix.ts";
 import { film as cueFilm } from "../cues/film.ts";
 
 export function ffmpeg(args: readonly string[]): Promise<void> {
@@ -70,6 +71,32 @@ export async function speech(
     `aevalsrc=0.3*sin(2*PI*1000*t)*gt(${voiced}\\,0)${floor}:s=48000:d=${opts.seconds}`,
     path,
   ]);
+  return path;
+}
+
+/**
+ * A voice stem as the mix places it (`mixJob`'s clips): each beat's slice of `take` at its beat's
+ * start plus its `at`, with a 10 ms fade in and 30 ms out, digital silence between, over the
+ * film's length. A slice longer than its beat from `at` sounds across the cut that ends it.
+ * Written as a 48 kHz mono WAV.
+ */
+export async function placedStem(film: BeatFilm, take: string, path: string): Promise<string> {
+  const starts = beatStarts(film);
+  const slices = film.beats.flatMap((b) =>
+    b.voice ? [{ ...b.voice, at: (starts.get(b.id) ?? 0) + b.voice.at }] : [],
+  );
+  const graph = [
+    `[0:a]asplit=${slices.length}${slices.map((_, i) => `[s${i}]`).join("")}`,
+    ...slices.map(({ slice: [from, to], at }, i) =>
+      [
+        `[s${i}]atrim=${from}:${to},asetpts=PTS-STARTPTS`,
+        `afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, to - from - 0.03)}:d=0.03`,
+        `adelay=${Math.round(at * 48000)}S:all=1[c${i}]`,
+      ].join(","),
+    ),
+    `${slices.map((_, i) => `[c${i}]`).join("")}amix=inputs=${slices.length}:normalize=0,apad=whole_dur=${filmSeconds(film)}`,
+  ].join(";");
+  await ffmpeg(["-i", take, "-filter_complex", graph, "-ac", "1", "-ar", "48000", path]);
   return path;
 }
 

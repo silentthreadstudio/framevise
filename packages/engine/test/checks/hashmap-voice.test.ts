@@ -2,8 +2,10 @@
  * Local-only: the voice-cut check (lab round 7 § 3) calibrated on the hash map film. Its voice
  * stem, placed from the take as the approved mix placed it, passes at every approved beat
  * boundary; a boundary moved into a word fails, at the middle of every word of 0.1 s or more;
- * `quietest` snaps a moved cut back into silence. Skips unless FV_HASHMAP_LAB points at the
- * lab's `projects/hashmap` folder.
+ * `quietest` snaps a moved cut back into silence. A cut moved over a voice that stays where it was
+ * is what a slice running past its beat's end makes, its word sounding across the cut (the mix
+ * places each slice from its beat's start; voice.test.ts places one so). Skips unless
+ * FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -44,7 +46,7 @@ describe("voice cuts on the hash map (calibration, local-only)", () => {
   test("every approved beat boundary lands in silence", { skip, timeout: 120_000 }, async () => {
     if (!h) return;
     const stem = await voice(h);
-    const r = await checkVoiceCuts({ film: h.film, file: stem });
+    const r = await checkVoiceCuts({ film: h.film, stem });
     console.log(
       r.findings.map((f) => `  ${f.ok ? "ok  " : "FAIL"} ${f.subject}: ${f.message}`).join("\n"),
     );
@@ -59,14 +61,14 @@ describe("voice cuts on the hash map (calibration, local-only)", () => {
     if (!h) return;
     const stem = await voice(h);
     // "Six." plays at 16.333-16.813 s; the approved cut is at 17.600 s.
-    const r = await checkVoiceCuts({ film: moved(h.film, "b4-find", 16.5), file: stem });
+    const r = await checkVoiceCuts({ film: moved(h.film, "b4-find", 16.5), stem });
     const failed = r.findings.filter((f) => f.ok === false);
     assert.deepEqual(
       failed.map((f) => f.subject),
       ["cut into b4-find at 16.500 s"],
     );
     const snap = await quietest(stem, { at: 16.5, within: 0.5 });
-    const snapped = await checkVoiceCuts({ film: moved(h.film, "b4-find", snap.at), file: stem });
+    const snapped = await checkVoiceCuts({ film: moved(h.film, "b4-find", snap.at), stem });
     assert.ok(snapped.ok, `snapped to ${snap.at} s: ${JSON.stringify(snapped.findings)}`);
   });
 
@@ -100,7 +102,7 @@ describe("voice cuts on the hash map (calibration, local-only)", () => {
           { id: "after", dur: filmSeconds(h.film) - mid, dir: "beats/after/" },
         ],
       };
-      const r = await checkVoiceCuts({ film, file: stem });
+      const r = await checkVoiceCuts({ film, stem });
       if (r.ok) passed.push(`${w.text} at ${mid.toFixed(3)} s: ${r.findings[0]?.message}`);
       const level = Number(/loudest (-?[\d.]+) dBFS/.exec(r.findings[0]?.message ?? "")?.[1]);
       softest = Math.min(softest, level);

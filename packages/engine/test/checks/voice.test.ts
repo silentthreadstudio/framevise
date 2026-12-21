@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
 import { quietest } from "../../src/media/measure.ts";
-import { beatFilm, ffmpeg, scratch, speech } from "../media/fixtures.ts";
+import { beatFilm, ffmpeg, placedStem, scratch, speech } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-voice-cuts-");
 after(tmp.cleanup);
@@ -32,7 +32,7 @@ describe("checkVoiceCuts", () => {
   }, async () => {
     const r = await checkVoiceCuts({
       film: beatFilm({ a: 0.8, b: 1, c: 1.2 }),
-      file: await voice("between.wav"),
+      stem: await voice("between.wav"),
     });
     assert.deepEqual(verdicts(r), [
       ["cut into b at 0.800 s", true],
@@ -50,7 +50,7 @@ describe("checkVoiceCuts", () => {
   }, async () => {
     const r = await checkVoiceCuts({
       film: beatFilm({ a: 0.8, b: 0.4, c: 1.8 }),
-      file: await voice("inside.wav"),
+      stem: await voice("inside.wav"),
     });
     assert.deepEqual(verdicts(r), [
       ["cut into b at 0.800 s", true],
@@ -63,9 +63,9 @@ describe("checkVoiceCuts", () => {
   test("fails a cut 40 ms off a word, inside its window, and passes one 70 ms off", {
     timeout: 60_000,
   }, async () => {
-    const file = await voice("edges.wav");
+    const stem = await voice("edges.wav");
     // 0.64 s: 40 ms after the first word ends; 1.93 s: 70 ms before the third starts.
-    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.64, b: 1.29, c: 1.07 }), file });
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.64, b: 1.29, c: 1.07 }), stem });
     assert.deepEqual(verdicts(r), [
       ["cut into b at 0.640 s", false],
       ["cut into c at 1.930 s", true],
@@ -76,31 +76,89 @@ describe("checkVoiceCuts", () => {
     timeout: 60_000,
   }, async () => {
     const film = beatFilm({ a: 0.8, b: 1, c: 1.2 });
-    const quiet = await checkVoiceCuts({ film, file: await voice("room-50.wav", -50) });
+    const quiet = await checkVoiceCuts({ film, stem: await voice("room-50.wav", -50) });
     assert.equal(quiet.ok, true);
-    const loud = await checkVoiceCuts({ film, file: await voice("room-35.wav", -35) });
+    const loud = await checkVoiceCuts({ film, stem: await voice("room-35.wav", -35) });
     assert.deepEqual(verdicts(loud), [
       ["cut into b at 0.800 s", false],
       ["cut into c at 1.800 s", false],
     ]);
   });
 
-  test("reads the sound of a mix in a film file", { timeout: 60_000 }, async () => {
-    const wavFile = await voice("mix.wav");
-    const film = at("mix.mp4");
+  // Lab round 7 § 3 as the engine's mix makes it: a slice placed from its beat's start that runs
+  // past the beat's end carries its word across the cut.
+  test("fails a cut that a slice runs past, its word sounding across it, as the mix places it", {
+    timeout: 60_000,
+  }, async () => {
+    const take = await voice("take.wav");
+    /** Beat a (1.2 s) plays the take from 0 s at 0.1 s; beat b plays 2.0-2.6 s at 0.5 s. */
+    const film = (aEnd: number) => {
+      const f = beatFilm({ a: 1.2, b: 1.3 });
+      const slices: [number, number][] = [
+        [0, aEnd],
+        [2.0, 2.6],
+      ];
+      const ats = [0.1, 0.5];
+      return {
+        ...f,
+        beats: f.beats.map((b, i) => ({
+          ...b,
+          voice: { slice: slices[i] as [number, number], at: ats[i] as number },
+        })),
+      };
+    };
+    // The slice to 0.9 s ends at 1.0 s, before the cut at 1.2 s; the one to 1.5 s plays the
+    // take's 1.0-1.4 s word at 1.1-1.5 s, across it.
+    const fits = film(0.9);
+    const over = film(1.5);
+    const fitting = await checkVoiceCuts({
+      film: fits,
+      stem: await placedStem(fits, take, at("fits.wav")),
+    });
+    assert.deepEqual(verdicts(fitting), [["cut into b at 1.200 s", true]]);
+    const overrun = await checkVoiceCuts({
+      film: over,
+      stem: await placedStem(over, take, at("over.wav")),
+    });
+    assert.deepEqual(verdicts(overrun), [["cut into b at 1.200 s", false]]);
+  });
+
+  test("reads only a voice stem: a file with a picture is not judged", {
+    timeout: 60_000,
+  }, async () => {
+    const render = at("render.mp4");
     await ffmpeg([
-      ...["-f", "lavfi", "-i", "color=c=gray:s=64x36:r=30:d=3", "-i", wavFile],
-      ...["-c:v", "libx264", "-c:a", "aac", "-shortest", film],
+      ...["-f", "lavfi", "-i", "color=c=gray:s=64x36:r=30:d=3", "-i", await voice("mix.wav")],
+      ...["-c:v", "libx264", "-c:a", "aac", "-shortest", render],
     ]);
-    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.8, b: 0.4, c: 1.8 }), file: film });
-    assert.deepEqual(verdicts(r), [
-      ["cut into b at 0.800 s", true],
-      ["cut into c at 1.200 s", false],
-    ]);
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.8, b: 0.4, c: 1.8 }), stem: render });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[null, "has a picture: a render, not the voice stem, which is all the check reads"]],
+    );
+  });
+
+  test("does not judge a cut past the stem's end, and still judges the others", {
+    timeout: 60_000,
+  }, async () => {
+    // Cuts at 2.2 s (inside the third word), 3.5 s (past the 3 s stem) and 0.8 s first.
+    const r = await checkVoiceCuts({
+      film: beatFilm({ a: 0.8, b: 1.4, c: 1.3, d: 0.5 }),
+      stem: await voice("short.wav"),
+    });
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.ok]),
+      [
+        ["cut into b at 0.800 s", true],
+        ["cut into c at 2.200 s", false],
+        ["cut into d at 3.500 s", null],
+      ],
+    );
+    assert.match(r.findings[2]?.message ?? "", /past the end of the voice stem \(3\.000 s\)$/);
   });
 
   test("does not judge a film of one beat", { timeout: 60_000 }, async () => {
-    const r = await checkVoiceCuts({ film: beatFilm({ a: 3 }), file: await voice("one.wav") });
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 3 }), stem: await voice("one.wav") });
     assert.deepEqual(
       r.findings.map((f) => [f.ok, f.message]),
       [[null, "one beat: no cut to judge"]],
@@ -111,11 +169,11 @@ describe("checkVoiceCuts", () => {
   test("a cut snapped to `quietest` passes where the cut asked for failed", {
     timeout: 60_000,
   }, async () => {
-    const file = await voice("snap.wav");
-    const failed = await checkVoiceCuts({ film: beatFilm({ a: 1.3, b: 1.7 }), file });
+    const stem = await voice("snap.wav");
+    const failed = await checkVoiceCuts({ film: beatFilm({ a: 1.3, b: 1.7 }), stem });
     assert.equal(failed.ok, false);
-    const snap = await quietest(file, { at: 1.3, within: 0.5 });
-    const r = await checkVoiceCuts({ film: beatFilm({ a: snap.at, b: 3 - snap.at }), file });
+    const snap = await quietest(stem, { at: 1.3, within: 0.5 });
+    const r = await checkVoiceCuts({ film: beatFilm({ a: snap.at, b: 3 - snap.at }), stem });
     assert.equal(r.ok, true, `${snap.at} s: ${r.findings[0]?.message}`);
     assert.ok(snap.at > 1.4 && snap.at < 1.5, `snapped to ${snap.at}`);
   });

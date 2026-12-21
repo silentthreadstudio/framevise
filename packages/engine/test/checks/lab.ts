@@ -12,9 +12,9 @@ import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec"
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
-import { filmSeconds } from "../../src/media/mix.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
+import { placedStem } from "../media/fixtures.ts";
 
 export const LAB = process.env.FV_HASHMAP_LAB ?? "";
 const EDL = join(LAB, "film", "edl.md");
@@ -137,32 +137,12 @@ export function hashmap(): Hashmap {
 }
 
 /**
- * The hash map's voice stem in film time, as `film/build.py` placed it before the voice bus: each
- * beat's slice of the take at its film time, with a 10 ms fade in and 30 ms out (the edit list's
- * "Voice"), and digital silence between slices. Written as a 48 kHz mono WAV to `path`.
+ * The hash map's voice stem in film time, as `film/build.py` placed it before the voice bus (the
+ * edit list's "Voice": each beat's slice of the take at its film time, 10 ms fade in, 30 ms out),
+ * which is how the engine's mix places it too (`placedStem`).
  */
 export function voiceStem(h: Hashmap, path: string): Promise<string> {
-  const slices = h.film.beats.flatMap((b) =>
-    b.voice ? [{ ...b.voice, at: (h.starts.get(b.id) ?? 0) + b.voice.at }] : [],
-  );
-  const graph = [
-    `[0:a]asplit=${slices.length}${slices.map((_, i) => `[s${i}]`).join("")}`,
-    ...slices.map(({ slice: [from, to], at }, i) =>
-      [
-        `[s${i}]atrim=${from}:${to},asetpts=PTS-STARTPTS`,
-        `afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, to - from - 0.03)}:d=0.03`,
-        `adelay=${Math.round(at * 48000)}S:all=1[c${i}]`,
-      ].join(","),
-    ),
-    `${slices.map((_, i) => `[c${i}]`).join("")}amix=inputs=${slices.length}:normalize=0,apad=whole_dur=${filmSeconds(h.film)}`,
-  ].join(";");
-  return new Promise((ok, fail) =>
-    execFile(
-      "ffmpeg",
-      ["-v", "error", "-y", "-i", TAKE, "-filter_complex", graph, "-ac", "1", "-ar", "48000", path],
-      (e, _out, err) => (e ? fail(new Error(`voice stem: ${err || e.message}`)) : ok(path)),
-    ),
-  );
+  return placedStem(h.film, TAKE, path);
 }
 
 /** A sound decoded to mono float samples at 48 kHz. */
