@@ -5,6 +5,7 @@
  *
  *   bun packages/engine/test/e2e/hashmap/harness.ts import
  *   bun packages/engine/test/e2e/hashmap/harness.ts render <masters|film> [--budget <s>]
+ *   bun packages/engine/test/e2e/hashmap/harness.ts bank <masters|film>
  *   bun packages/engine/test/e2e/hashmap/harness.ts assemble <masters|film>
  *   bun packages/engine/test/e2e/hashmap/harness.ts check
  *   bun packages/engine/test/e2e/hashmap/harness.ts gate
@@ -16,15 +17,32 @@
  * film at its own pin, `readFilm(...).film.runners`. Each job is one chunk of one beat in one
  * format, run one at a time through the scheduler, each holding one slot of the lab's GPU lock.
  * Renders resume: a chunk already on disk is not rendered again. A render stops starting jobs when
- * its budget is spent and exits 3, so each call stays short; run it again until it exits 0.
+ * its budget is spent and exits 3, so each call stays short; run it again until it exits 0. It
+ * stops (exit 4) when the disk has under 10 GB free.
+ * A beat's frames are banked once all of them are on disk, by `render` as it goes or by `bank`
+ * (smallest beat first): encoded to one x264 crf 10 4:4:4 video, checked against its PNGs (frame
+ * count, size, SSIM of every frame, logged to `<run>/bank/bank.jsonl` for the proof), and only then
+ * are its PNGs deleted. A banked beat counts as rendered, and assembly reads its video.
  * `assemble masters` joins the software masters' picture; `assemble film` mixes each format through
  * the audio worker and assembles the deliverables. `check` runs the engine's AC5 checks (and the
  * blank-frame and cue-range checks) on the deliverables: there is no `framevise check` yet (M1).
  * `gate` submits the film stage and opens its gate for the owner, printing the page's url.
  */
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { BeatFilm, FormatId } from "@framevise/spec";
 import {
   type CheckReport,
@@ -42,9 +60,16 @@ import { type FilmFolder, readFilm } from "../../../src/film/index.ts";
 import { createScheduler, frameFile, hyperframesRunner } from "../../../src/jobs/index.ts";
 import { openJournal } from "../../../src/journal/index.ts";
 import { readManifest } from "../../../src/manifest/index.ts";
-import { assemble, type BeatRender, mixJob, runMix } from "../../../src/media/index.ts";
+import {
+  assemble,
+  type BeatRender,
+  localExec,
+  mixJob,
+  probe,
+  runMix,
+} from "../../../src/media/index.ts";
 import { holdGpu } from "./gpu-lock.ts";
-import { FORMATS, labPin, publishedJoins, type RenderJob, renderJobs } from "./plan.ts";
+import { beatFrames, FORMATS, labPin, publishedJoins, type RenderJob, renderJobs } from "./plan.ts";
 
 const REPO = resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const CLI = join(REPO, "packages", "cli", "src", "main.ts");
@@ -58,6 +83,13 @@ const LOUDNESS = { target: -16, maxDbtp: -2 };
 
 /** How long a render waits after letting go of the GPU lock, so a lab job can take its turn. */
 const LAB_TURN_MS = 1500;
+
+/** A banked beat's encode: x264 crf 10 in 4:4:4, finer than the lab's own beat renders. */
+const BANK_ENCODE = ["-c:v", "libx264", "-crf", "10", "-preset", "medium", "-pix_fmt", "yuv444p"];
+/** The lowest SSIM any frame of a banked beat may have against its PNGs; under it they are kept. */
+const BANK_FLOOR = 0.995;
+/** Renders stop when the disk has less free than this (the owner's call). */
+const MIN_FREE_GB = 10;
 
 type Target = "masters" | "film";
 
@@ -75,6 +107,19 @@ const filmDir = () => join(run(), "film");
  * socket path (macOS allows 103 bytes); a short symlink to `<run>/home` keeps the journal there.
  */
 const home = () => (process.env.FV_P3_HOME ? resolve(process.env.FV_P3_HOME) : join(run(), "home"));
+
+/** Where a beat's frames are rendered, before the runner adds `.noindex`. */
+const framesDir = (target: Target, beat: string, format: FormatId) =>
+  join(run(), "frames", target, `${beat}-${format}`);
+/** A beat's banked video. */
+const bankFile = (target: Target, beat: string, format: FormatId) =>
+  join(run(), "bank", target, `${beat}-${format}.mp4`);
+
+/** Free disk space where the run writes, in GB. */
+function freeGb(): number {
+  const s = statfsSync(run());
+  return (s.bavail * s.bsize) / 1e9;
+}
 
 /** The imported film, which must be cut from beats. */
 function imported(): FilmFolder & { film: BeatFilm } {
@@ -126,8 +171,7 @@ function masterBeats(film: BeatFilm): (beat: string) => string {
 
 function jobsFor(target: Target): RenderJob[] {
   const { dir, film } = imported();
-  const frames = (beat: string, format: FormatId) =>
-    join(run(), "frames", target, `${beat}-${format}`);
+  const frames = (beat: string, format: FormatId) => framesDir(target, beat, format);
   if (target === "film") {
     return renderJobs(film, film.runners, (beat) => join(dir, "beats", beat), frames);
   }
@@ -141,7 +185,8 @@ function jobsFor(target: Target): RenderJob[] {
 /** The folder the runner writes a job's frames to. */
 const folderOf = (job: RenderJob) => `${job.input.frames}.noindex`;
 
-function rendered(job: RenderJob): boolean {
+function rendered(target: Target, job: RenderJob): boolean {
+  if (existsSync(bankFile(target, job.beat, job.format))) return true;
   for (let f = job.input.from; f < job.input.to; f++) {
     if (!existsSync(join(folderOf(job), frameFile(f)))) return false;
   }
@@ -151,11 +196,12 @@ function rendered(job: RenderJob): boolean {
 async function render(target: Target, budgetS: number): Promise<number> {
   const deadline = Date.now() + budgetS * 1000;
   const jobs = jobsFor(target);
-  const todo = jobs.filter((j) => !rendered(j));
+  const todo = jobs.filter((j) => !rendered(target, j));
   console.log(
     `${target}: ${jobs.length - todo.length} of ${jobs.length} jobs on disk, at hyperframes ${jobs[0]?.input.runners.hyperframes}`,
   );
   if (todo.length === 0) return 0;
+  const { film } = imported();
   const journal = openJournal(join(run(), "jobs", "journal.sqlite"));
   const scheduler = createScheduler({
     journal,
@@ -168,6 +214,10 @@ async function render(target: Target, budgetS: number): Promise<number> {
       if (left <= 0) {
         console.log(`budget spent: ${todo.length - i} jobs left`);
         return 3;
+      }
+      if (freeGb() < MIN_FREE_GB) {
+        console.log(`only ${freeGb().toFixed(1)} GB free, under ${MIN_FREE_GB}: stopped`);
+        return 4;
       }
       const what = `${job.beat} ${job.format} [${job.input.from}, ${job.input.to})`;
       let release: () => void;
@@ -192,6 +242,7 @@ async function render(target: Target, budgetS: number): Promise<number> {
         release();
       }
       console.log(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      await bankBeat(target, film, job.beat, job.format);
       // The lab's lock polls once a second: give a waiting lab job the slot before taking it back.
       await new Promise((resolve) => setTimeout(resolve, LAB_TURN_MS));
     }
@@ -202,13 +253,102 @@ async function render(target: Target, budgetS: number): Promise<number> {
   }
 }
 
-/** Each format's beat renders, as frame folders numbered from the beat's first frame. */
+async function ffmpeg(args: string[]): Promise<void> {
+  const exit = await localExec(["ffmpeg", "-v", "error", "-y", ...args]);
+  if (exit.code !== 0) throw new Error(`ffmpeg ${args.join(" ")}: ${exit.stderr.trim()}`);
+}
+
+const megabytes = (bytes: number) => Math.round(bytes / 1e5) / 10;
+
+/**
+ * Banks a beat whose frames are all on disk (see the module comment); false when some are not.
+ * A video that fails its check is removed and the PNGs are kept.
+ */
+async function bankBeat(
+  target: Target,
+  film: BeatFilm,
+  beat: string,
+  format: FormatId,
+): Promise<boolean> {
+  const out = bankFile(target, beat, format);
+  if (existsSync(out)) return true;
+  const folder = `${framesDir(target, beat, format)}.noindex`;
+  const { frames } = beatFrames(film, beat);
+  for (let f = 0; f < frames; f++) if (!existsSync(join(folder, frameFile(f)))) return false;
+  mkdirSync(dirname(out), { recursive: true });
+  const part = `${out}.part.mp4`;
+  const stats = `${out}.ssim.txt`;
+  const pngs = ["-framerate", String(film.fps), "-start_number", "0"];
+  const pattern = join(folder, "frame_%06d.png");
+  await ffmpeg([...pngs, "-i", pattern, "-frames:v", String(frames), ...BANK_ENCODE, part]);
+  await ffmpeg([
+    ...["-i", part, ...pngs, "-i", pattern],
+    ...["-lavfi", `[0:v][1:v]ssim=stats_file=${stats}`, "-f", "null", "-"],
+  ]);
+  const scores = [...readFileSync(stats, "utf8").matchAll(/All:([\d.]+)/g)].map((m) =>
+    Number(m[1]),
+  );
+  rmSync(stats);
+  const min = Math.min(...scores);
+  const v = (await probe(part)).video;
+  const size = film.formats[format];
+  const pngBytes = readdirSync(folder).reduce((sum, f) => sum + statSync(join(folder, f)).size, 0);
+  const record = {
+    target,
+    beat,
+    format,
+    frames,
+    video: { frames: v?.frames, w: v?.w, h: v?.h },
+    ssim: {
+      compared: scores.length,
+      mean: scores.reduce((a, b) => a + b, 0) / scores.length,
+      min,
+      minAt: scores.indexOf(min),
+    },
+    pngMb: megabytes(pngBytes),
+    bankMb: megabytes(statSync(part).size),
+    ok:
+      v?.frames === frames &&
+      v.w === size?.w &&
+      v.h === size?.h &&
+      scores.length === frames &&
+      min >= BANK_FLOOR,
+  };
+  appendFileSync(join(run(), "bank", "bank.jsonl"), `${JSON.stringify(record)}\n`);
+  console.log(
+    `banked ${target} ${beat} ${format}: ${record.ok ? "ok" : "FAILED, PNGs kept"}; ${frames} frames, ${record.pngMb} MB of PNG to ${record.bankMb} MB, SSIM mean ${record.ssim.mean.toFixed(5)}, min ${min.toFixed(5)} at frame ${record.ssim.minAt}`,
+  );
+  if (!record.ok) {
+    rmSync(part);
+    throw new Error(`${target} ${beat} ${format}: the banked video failed its check`);
+  }
+  renameSync(part, out);
+  rmSync(folder, { recursive: true, force: true });
+  return true;
+}
+
+/** Banks every beat of the target whose frames are all on disk, smallest first. */
+async function bank(target: Target): Promise<number> {
+  const { film } = imported();
+  const all = FORMATS.flatMap((format) =>
+    film.beats.map((b) => ({ beat: b.id, format, frames: beatFrames(film, b.id).frames })),
+  ).sort((a, b) => a.frames - b.frames);
+  let banked = 0;
+  for (const { beat, format } of all) if (await bankBeat(target, film, beat, format)) banked++;
+  console.log(`${target}: ${banked} of ${all.length} beats banked; ${freeGb().toFixed(1)} GB free`);
+  return 0;
+}
+
+/** Each format's beat renders: the banked video, else the frame folder. */
 function rendersOf(target: Target, film: BeatFilm, format: FormatId): Record<string, BeatRender> {
   return Object.fromEntries(
-    film.beats.map((b) => [
-      b.id,
-      { frames: join(run(), "frames", target, `${b.id}-${format}.noindex`), start: 0 },
-    ]),
+    film.beats.map((b) => {
+      const video = bankFile(target, b.id, format);
+      const render: BeatRender = existsSync(video)
+        ? { video }
+        : { frames: `${framesDir(target, b.id, format)}.noindex`, start: 0 };
+      return [b.id, render];
+    }),
   );
 }
 
@@ -330,11 +470,12 @@ async function main(argv: string[]): Promise<number> {
     const at = rest.indexOf("--budget");
     return render(target, at < 0 ? 480 : Number(rest[at + 1]));
   }
+  if (command === "bank" && isTarget(target)) return bank(target);
   if (command === "assemble" && isTarget(target)) return assembleTarget(target);
   if (command === "check") return check();
   if (command === "gate") return gate();
   console.error(
-    "usage: harness.ts import | render <masters|film> [--budget <s>] | assemble <masters|film> | check | gate",
+    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> | assemble <masters|film> | check | gate",
   );
   return 2;
 }
