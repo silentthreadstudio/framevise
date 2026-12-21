@@ -831,16 +831,19 @@ export async function levelAround(
 /**
  * Where to snap a cut: of the whole milliseconds within ± `within` seconds of `at`, the one whose
  * level (`levelAround`, ± `window`) is lowest, with that level; `at` itself when no whole
- * millisecond is in reach. On a tie the one nearest `at` wins, so a cut moves no further than it
- * must; the earlier, at equal distance. The search is held between the start and the end of the
- * file: a point is never past either, and one wholly past the end lands on it.
+ * millisecond is in reach. With `under` (dBFS), the nearest one at that level or lower instead,
+ * or the lowest when none is. On a tie the one nearest `at` wins, so a cut moves no further than
+ * it must; the earlier, at equal distance. The search is held between the start and the end of
+ * the file: a point is never past either, and one wholly past the end lands on it.
  */
 export async function quietest(
   file: string,
-  opts: { at: number; within: number; window?: number },
+  opts: { at: number; within: number; window?: number; under?: number },
   exec: Exec = localExec,
 ): Promise<Level> {
-  finite(opts);
+  const { under, ...times } = opts;
+  finite(times);
+  if (Number.isNaN(under)) throw new RangeError(`under must be a level in dBFS: ${under}`);
   const w = opts.window ?? CUT_WINDOW;
   const p = await probe(file, exec);
   const channels = channelsOf(file, p);
@@ -855,11 +858,14 @@ export async function quietest(
   if (points.length === 0) points.push(Math.min(opts.at, p.duration));
   const [from, to] = [(points[0] as number) - w, (points.at(-1) as number) + w];
   const l = await blockLevels(file, from, to, channels, exec);
+  // Every level at or under `under` ranks alike, so the nearest of them wins.
+  const rank = (dbfs: number) => (under !== undefined && dbfs <= under ? -Infinity : dbfs);
   let best: Level | undefined;
   for (const at of points) {
     const level = { at, dbfs: loudestBlock(l, ...windowMs(at, w)) };
     const nearer = best && Math.abs(at - opts.at) < Math.abs(best.at - opts.at) - 1e-9;
-    if (!best || level.dbfs < best.dbfs || (level.dbfs === best.dbfs && nearer)) best = level;
+    const [r, top] = [rank(level.dbfs), best ? rank(best.dbfs) : 0];
+    if (!best || r < top || (r === top && nearer)) best = level;
   }
   return best as Level;
 }

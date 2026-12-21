@@ -556,4 +556,33 @@ describe("levelAround and quietest", () => {
     assert.equal((await quietest(file, { at: 5, within: 0.1 })).at, 2);
     assert.equal((await quietest(file, { at: 2.0005, within: 0 })).at, 2);
   });
+
+  test("quietest with `under` takes the nearest point at or under it, not the minimum", {
+    timeout: 60_000,
+  }, async () => {
+    // Words over a -50 dBFS room tone.
+    const file = await speech(at("room.wav"), {
+      seconds: 2,
+      words: [
+        [0.2, 0.6],
+        [1.0, 1.4],
+      ],
+      floorDbfs: -50,
+    });
+    // Already under the limit: the cut stays, though quieter room tone is in reach.
+    assert.equal((await quietest(file, { at: 0.8, within: 0.1, under: -40 })).at, 0.8);
+    // Inside a word: the first point 50 ms clear of it.
+    const q = await quietest(file, { at: 0.55, within: 0.3, under: -40 });
+    assert.ok(q.at > 0.65 && q.at <= 0.66, `snapped to ${q.at}`);
+    assert.ok(q.dbfs <= -40);
+  });
+
+  test("quietest falls back to the minimum when no point is under the limit", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    const opts = { at: 0.4, within: 0.05 };
+    assert.deepEqual(await quietest(file, { ...opts, under: -40 }), await quietest(file, opts));
+    await assert.rejects(quietest(file, { ...opts, under: Number.NaN }), RangeError);
+  });
 });
