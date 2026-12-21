@@ -71,11 +71,15 @@ describe("stills", () => {
 });
 
 describe("motion", () => {
+  // The ffmpeg-heavy tests take a few seconds alone and over 5 s under heavy machine load, past
+  // bun's 5 s default: each carries its own 60 s timeout.
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
   const median = (xs: number[]) => [...xs].sort((p, q) => p - q)[xs.length >> 1] ?? 0;
 
-  test("gives one change per frame after the first, timed: none on a flat colour", async () => {
+  test("gives one change per frame after the first, timed: none on a flat colour", {
+    timeout: 60_000,
+  }, async () => {
     const flat = await video(at("flat-m.mp4"), { ...MOVING, frames: 30, color: "red" });
     const m = await motion(flat, { over: 4 });
     assert.equal(m.fps, 30);
@@ -87,7 +91,9 @@ describe("motion", () => {
     );
   });
 
-  test("every frame of moving pattern changes by over 100 somewhere, on over 4 % of the frame", async () => {
+  test("every frame of moving pattern changes by over 100 somewhere, on over 4 % of the frame", {
+    timeout: 60_000,
+  }, async () => {
     const m = await motion(await video(at("moving-m.mp4"), { ...MOVING, frames: 30 }), { over: 4 });
     assert.equal(m.changes.length, 29);
     assert.ok(Math.min(...m.changes) > 100, JSON.stringify(m.changes));
@@ -96,7 +102,9 @@ describe("motion", () => {
 
   // Verifier round 2, F1: a change per frame halves at 60 fps. Stated per 1/30 s, the same pan
   // (120 px a second across a 1920 px window) measures the same at 24, 30 and 60 fps.
-  test("states change per 1/30 s: one pan measures the same at 24, 30 and 60 fps", async () => {
+  test("states change per 1/30 s: one pan measures the same at 24, 30 and 60 fps", {
+    timeout: 60_000,
+  }, async () => {
     const at24 = await pan(at("pan-24.mp4"), {
       ...MOVING,
       fps: 24,
@@ -130,7 +138,9 @@ describe("motion", () => {
   // whole level. Each 10 px block of a 720 px gray frame flips one column by `step` and back, so
   // its 72 px average changes by step / 10 a frame. 2.2 per 1/30 s is over 2 at 30, 60 and 24 fps;
   // rounded to whole levels a frame it read 2 and 1 at 30 and 60 fps, which were not over.
-  test("compares a change with `over` before rounding it, at 30, 60 and 24 fps", async () => {
+  test("compares a change with `over` before rounding it, at 30, 60 and 24 fps", {
+    timeout: 60_000,
+  }, async () => {
     const flips = async (fps: number, step: number) => {
       const file = at(`flips-${fps}-${step}.mkv`);
       await ffmpeg([
