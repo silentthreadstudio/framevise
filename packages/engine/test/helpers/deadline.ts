@@ -4,17 +4,23 @@
  * unrelated test. Node aborts `t.signal` at a test's timeout; bun's `node:test` never does, so the
  * deadline keeps its own clock and falls before the runner's, while the test can still fail.
  *
- *   test("…", { timeout: 60_000 }, async (t) => {
- *     const { signal, exec } = deadline(t, 60_000);
- *     const file = await video(at("a.mp4"), { … }, signal);
- *     const report = await checkMotion({ … }, exec);
+ * A media suite imports `test` from here instead of from `node:test`: everything a test starts
+ * through `localExec` (the media fixtures, the measures and checks) ends with its deadline, at any
+ * depth, and its error stays in that test.
+ *
+ *   import { test } from "../helpers/deadline.ts";
+ *   test("…", { timeout: 120_000 }, async () => {
+ *     const r = await checkMotion({ film, file: await pan(at("p.mp4"), { … }) });
  *   });
  */
-import { type Exit, runtimeSpawn } from "../../src/jobs/proc/index.ts";
-import { type Exec, localExec } from "../../src/media/exec.ts";
+import { test as nodeTest, type TestContext, type TestOptions } from "node:test";
+import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
 
 /** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
 export const MARGIN_MS = 1_000;
+
+/** A media test's timeout when it names none: ffmpeg work slows with the machine's load. */
+export const MEDIA_TIMEOUT = 60_000;
 
 /**
  * A signal that aborts when the runner aborts `t.signal`, or `MARGIN_MS` before `timeout` (at half
@@ -32,28 +38,25 @@ export function deadline(
   return { signal, exec: abortable(signal) };
 }
 
-/**
- * `localExec` that ends with `signal`: aborting kills the running program's process group, and a
- * program asked for after the abort is not started. Either way its `Exit` names the reason.
- * Without a signal it is `localExec`.
- */
+/** `localExec` that ends with `signal` (see `withSignal`); without one it is `localExec`. */
 export function abortable(signal?: AbortSignal): Exec {
   if (!signal) return localExec;
-  return async (argv, options) => {
-    if (signal.aborted) return { code: null, signal: null, stderr: "", error: why(signal) };
-    const proc = runtimeSpawn(argv, options);
-    const stop = () => proc.kill("SIGKILL");
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      const exit: Exit = await proc.exited;
-      return exit.code !== 0 && signal.aborted ? { ...exit, error: why(signal) } : exit;
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
-  };
+  return (argv, options) => withSignal(signal, () => localExec(argv, options));
 }
 
-function why(signal: AbortSignal): string {
-  const { reason } = signal;
-  return `stopped, ${reason instanceof Error ? reason.message : String(reason)}`;
+type TestFn = (t: TestContext, signal: AbortSignal) => void | Promise<void>;
+
+/**
+ * `node:test`'s `test` for a suite that runs programs: the timeout (`MEDIA_TIMEOUT` unless named)
+ * also sets the test's deadline, and every program it starts through `localExec` ends with it.
+ */
+export function test(name: string, fn: TestFn): void;
+export function test(name: string, options: TestOptions, fn: TestFn): void;
+export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): void {
+  const [options, fn] = args.length === 1 ? [{}, args[0]] : args;
+  const timeout = options.timeout ?? MEDIA_TIMEOUT;
+  nodeTest(name, { ...options, timeout }, (t) => {
+    const { signal } = deadline(t, timeout);
+    return withSignal(signal, () => fn(t, signal));
+  });
 }

@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { run } from "../../src/media/exec.ts";
-import { abortable, deadline } from "../helpers/deadline.ts";
+import { execSignal, localExec, run, withSignal } from "../../src/media/exec.ts";
+import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { gone } from "../jobs/helpers.ts";
 import { scratch, video } from "./fixtures.ts";
 
@@ -67,6 +67,38 @@ describe("deadline", () => {
       video(join(tmp.dir, "long.mp4"), { w: 640, h: 360, fps: 30, frames: 1_000_000 }, signal),
       /stopped, the test ran out of time/,
     );
+  });
+});
+
+describe("withSignal", () => {
+  test("ends a program localExec starts at any depth inside it, as a check's probe", async () => {
+    const stop = new AbortController();
+    let pid = 0;
+    const deep = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return localExec(LONG, { onLine: (line) => (pid ||= Number(line)) });
+    };
+    const running = withSignal(stop.signal, () => deep());
+    setTimeout(() => stop.abort(new Error("cut short")), 300);
+    const exit = await running;
+    assert.equal(exit.error, "stopped, cut short");
+    assert.ok(await gone(pid, 1_000), `ffmpeg ${pid} outlived its scope`);
+  });
+
+  test("leaves a program started outside it alone", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    withSignal(stop.signal, () => {});
+    const exit = await localExec(["sh", "-c", "exit 0"]);
+    assert.equal(exit.code, 0);
+    assert.equal(execSignal(), undefined);
+  });
+});
+
+describe("test from the deadline helper", () => {
+  mediaTest("runs its body inside its deadline", async (_t, signal) => {
+    assert.equal(execSignal(), signal);
+    assert.equal(signal.aborted, false);
   });
 });
 
