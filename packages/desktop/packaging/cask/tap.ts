@@ -4,14 +4,15 @@
  *
  *   bun run cask write    create the tap if needed and write the cask for out/'s DMG
  *   bun run cask check    after `brew install --cask local/framevise/framevise`: the installed app's
- *                         bundle id and version must match the build's (exit 1 otherwise)
+ *                         bundle id, version and CDHash must match the build's (exit 1 otherwise)
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bundleInfo } from "../../scripts/measure/app.ts";
 import { sha256File } from "../../scripts/measure/lib.ts";
 import { CASK_TOKEN, cask, TAP } from "./cask.ts";
+import { type AppIdentity, cdHashOf, differences } from "./check.ts";
 
 const DESKTOP = resolve(import.meta.dirname, "../..");
 const OUT = join(DESKTOP, "out");
@@ -36,14 +37,24 @@ async function write() {
   console.log(`wrote ${file}\ninstall: brew install --cask ${TAP}/${CASK_TOKEN}`);
 }
 
+/** Bundle id, version and CDHash of an app. `codesign -d` prints what it displays on stderr. */
+function identity(app: string): AppIdentity {
+  const codesign = spawnSync("codesign", ["-dvvv", app], { encoding: "utf8" });
+  if (codesign.status !== 0)
+    throw new Error(`codesign -dvvv ${app} failed: ${codesign.stderr.trim()}`);
+  return { ...bundleInfo(app), cdHash: cdHashOf(codesign.stderr) };
+}
+
 function check() {
-  const built = bundleInfo(BUILT_APP);
-  const installed = bundleInfo(INSTALLED_APP);
-  const same = built.bundleId === installed.bundleId && built.version === installed.version;
-  console.log(`built     ${built.bundleId} ${built.version}`);
-  console.log(`installed ${installed.bundleId} ${installed.version} (${INSTALLED_APP})`);
-  console.log(same ? "match" : "MISMATCH");
-  if (!same) process.exit(1);
+  const built = identity(BUILT_APP);
+  const installed = identity(INSTALLED_APP);
+  const differ = differences(built, installed);
+  console.log(`built     ${built.bundleId} ${built.version} CDHash ${built.cdHash}`);
+  console.log(
+    `installed ${installed.bundleId} ${installed.version} CDHash ${installed.cdHash} (${INSTALLED_APP})`,
+  );
+  console.log(differ.length === 0 ? "match" : `MISMATCH: ${differ.join(", ")}`);
+  if (differ.length > 0) process.exit(1);
 }
 
 const command = process.argv[2];

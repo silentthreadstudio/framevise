@@ -59,7 +59,7 @@ cd packages/desktop
 bun run package       # builds out/Framevise-<version>-arm64.dmg
 bun run cask write    # writes the cask for that DMG into the local tap local/framevise
 brew install --cask local/framevise/framevise
-bun run cask check    # the installed app's bundle id and version must match the build
+bun run cask check    # the installed app's bundle id, version and CDHash must match the build
 ```
 
 Homebrew marks the installed app as quarantined, so the first open goes through [First open](#first-open).
