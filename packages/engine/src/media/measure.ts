@@ -1,8 +1,8 @@
 /**
  * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
- * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB
- * and where a sound peaks. Each runs ffprobe or ffmpeg; frames and samples pass through a temporary
- * `.noindex` folder, removed afterwards.
+ * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB,
+ * where a sound peaks and how loud it is around a cut. Each runs ffprobe or ffmpeg; frames and
+ * samples pass through a temporary `.noindex` folder, removed afterwards.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -638,6 +638,97 @@ export async function soundPoints(
     peak: at / SAMPLE_RATE,
     hard: transient - onset <= HARD_RISE * SAMPLE_RATE,
   };
+}
+
+/** A sound's level is read block by block: each 10 ms's RMS, dBFS (a full-scale sine reads -3). */
+export const LEVEL_BLOCK = 0.01;
+
+/**
+ * How far either side of a cut its level is read, seconds: the 30 ms fade a voice slice ends on,
+ * and half a frame at 30 fps (17 ms) that a cut may move to land on a frame.
+ */
+export const CUT_WINDOW = 0.05;
+
+/** A point in a sound and its level: the loudest block centred within a window around it. */
+export interface Level {
+  /** Seconds into the file. */
+  at: number;
+  /** The loudest `LEVEL_BLOCK` RMS, dBFS; -Infinity in digital silence. */
+  dbfs: number;
+}
+
+/**
+ * The `LEVEL_BLOCK` RMS, dBFS, of the block centred on each whole millisecond from `from` to `to`
+ * (seconds, `from` at 0 or later) of the file's first sound stream, mixed to mono. A block past
+ * the end of the sound counts what is missing as silence. `db[i]` is at millisecond `ms + i`.
+ */
+async function blockLevels(
+  file: string,
+  from: number,
+  to: number,
+  exec: Exec,
+): Promise<{ ms: number; db: Float64Array }> {
+  const half = Math.round((LEVEL_BLOCK * SAMPLE_RATE) / 2);
+  const ms = Math.max(0, Math.ceil(from * 1000 - 1e-6));
+  const last = Math.floor(to * 1000 + 1e-6);
+  const start = Math.max(0, ms / 1000 - LEVEL_BLOCK / 2);
+  const x = await mono(file, { start, dur: last / 1000 + LEVEL_BLOCK / 2 - start }, exec);
+  const sums = new Float64Array(x.length + 1);
+  for (let i = 0; i < x.length; i++) sums[i + 1] = (sums[i] as number) + (x[i] as number) ** 2;
+  const db = new Float64Array(Math.max(0, last - ms + 1));
+  for (let i = 0; i < db.length; i++) {
+    const c = Math.round(((ms + i) / 1000 - start) * SAMPLE_RATE);
+    const [a, b] = [Math.min(x.length, Math.max(0, c - half)), Math.min(x.length, c + half)];
+    const energy = Math.max(0, (sums[b] as number) - (sums[a] as number));
+    db[i] = 10 * Math.log10(energy / (2 * half));
+  }
+  return { ms, db };
+}
+
+/** The loudest of the blocks from millisecond `from` to `to`, -Infinity when there are none. */
+function loudestBlock(l: { ms: number; db: Float64Array }, from: number, to: number): number {
+  let top = Number.NEGATIVE_INFINITY;
+  for (let k = Math.max(from, l.ms); k <= Math.min(to, l.ms + l.db.length - 1); k++) {
+    top = Math.max(top, l.db[k - l.ms] as number);
+  }
+  return top;
+}
+
+/** The level around `at` (seconds): the loudest block centred within ± `window` of it. */
+export async function levelAround(
+  file: string,
+  opts: { at: number; window?: number },
+  exec: Exec = localExec,
+): Promise<Level> {
+  const w = opts.window ?? CUT_WINDOW;
+  const l = await blockLevels(file, opts.at - w, opts.at + w, exec);
+  const from = Math.ceil((opts.at - w) * 1000 - 1e-6);
+  return { at: opts.at, dbfs: loudestBlock(l, from, Math.floor((opts.at + w) * 1000 + 1e-6)) };
+}
+
+/**
+ * Where to snap a cut: of the whole milliseconds within ± `within` seconds of `at` (and not before
+ * the start), the one whose level (`levelAround`, ± `window`) is lowest, with that level. On a tie
+ * the one nearest `at` wins, so a cut moves no further than it must; the earlier, at equal
+ * distance.
+ */
+export async function quietest(
+  file: string,
+  opts: { at: number; within: number; window?: number },
+  exec: Exec = localExec,
+): Promise<Level> {
+  const w = Math.round((opts.window ?? CUT_WINDOW) * 1000);
+  const first = Math.max(0, Math.ceil((opts.at - opts.within) * 1000 - 1e-6));
+  const last = Math.floor((opts.at + opts.within) * 1000 + 1e-6);
+  if (last < first) throw new RangeError(`no point within ${opts.within} s of ${opts.at} s`);
+  const l = await blockLevels(file, (first - w) / 1000, (last + w) / 1000, exec);
+  let best: Level | undefined;
+  for (let k = first; k <= last; k++) {
+    const level = { at: k / 1000, dbfs: loudestBlock(l, k - w, k + w) };
+    const nearer = best && Math.abs(level.at - opts.at) < Math.abs(best.at - opts.at) - 1e-9;
+    if (!best || level.dbfs < best.dbfs || (level.dbfs === best.dbfs && nearer)) best = level;
+  }
+  return best as Level;
 }
 
 /** A span of a file's first sound stream, mixed to mono at `SAMPLE_RATE`. */

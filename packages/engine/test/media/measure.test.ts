@@ -7,17 +7,19 @@ import {
   changedPct,
   frames,
   joins,
+  levelAround,
   loudness,
   motion,
   nearStills,
   peakOffset,
   probe,
+  quietest,
   ShortReadError,
   ssim,
   stills,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
-import { colourCuts, ffmpeg, pan, scratch, tone, video, withStill } from "./fixtures.ts";
+import { colourCuts, ffmpeg, pan, scratch, speech, tone, video, withStill } from "./fixtures.ts";
 
 const tmp = scratch();
 after(tmp.cleanup);
@@ -351,5 +353,80 @@ describe("peakOffset", () => {
     const file = click(at("k2.wav"));
     assert.ok(Math.abs((await peakOffset(file, { start: 0.1 })) - 0.15) < 1e-3);
     assert.ok(Math.abs((await peakOffset(file, { start: 0.3, dur: 0.5 })) - 0.2) < 1e-3);
+  });
+});
+
+// Each test runs ffmpeg a few times: its own 60 s timeout, for a machine under heavy load.
+describe("levelAround and quietest", () => {
+  // Words at 0.2-0.6 s and 1.0-1.4 s, digital silence between.
+  const words = () =>
+    speech(at("words.wav"), {
+      seconds: 2,
+      words: [
+        [0.2, 0.6],
+        [1.0, 1.4],
+      ],
+    });
+
+  test("reads a word's 10 ms RMS (a sine at 0.3: -13.5 dBFS), and -inf in digital silence", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    assert.ok(Math.abs((await levelAround(file, { at: 0.4 })).dbfs - -13.5) < 0.1);
+    assert.equal((await levelAround(file, { at: 0.8 })).dbfs, Number.NEGATIVE_INFINITY);
+  });
+
+  test("hears a word within the window either side, and not beyond it", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    // 40 ms after the word ends and 40 ms before the next starts: inside ± 50 ms.
+    assert.ok((await levelAround(file, { at: 0.64 })).dbfs > -20);
+    assert.ok((await levelAround(file, { at: 0.96 })).dbfs > -20);
+    // 70 ms clear of both, the window is silent; a wider one hears them.
+    assert.equal((await levelAround(file, { at: 0.67 })).dbfs, Number.NEGATIVE_INFINITY);
+    assert.ok((await levelAround(file, { at: 0.67, window: 0.1 })).dbfs > -20);
+  });
+
+  test("quietest finds the silent point nearest a cut asked for inside a word", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    // From 0.55 s, inside the first word: the first point 50 ms clear of it, past 0.6 s.
+    const q = await quietest(file, { at: 0.55, within: 0.3 });
+    assert.equal(q.dbfs, Number.NEGATIVE_INFINITY);
+    assert.ok(q.at > 0.65 && q.at <= 0.66, `snapped to ${q.at}`);
+  });
+
+  test("quietest keeps a cut already in silence where it is, and stays inside its search", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    assert.deepEqual(await quietest(file, { at: 0.8, within: 0.1 }), {
+      at: 0.8,
+      dbfs: Number.NEGATIVE_INFINITY,
+    });
+    // Inside the word, with no silence within reach: the quietest point it can reach, still loud.
+    const q = await quietest(file, { at: 0.4, within: 0.05 });
+    assert.ok(q.at >= 0.35 && q.at <= 0.45);
+    assert.ok(q.dbfs > -20);
+  });
+
+  test("quietest takes the lowest level over a noise floor, not merely one under a limit", {
+    timeout: 60_000,
+  }, async () => {
+    // A -50 dBFS floor of noise for 2 s, with 60 ms of digital silence at 1.17-1.23 s.
+    let seed = 1;
+    const s = Float64Array.from({ length: 96_000 }, (_, i) => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return i >= 56_160 && i < 59_040 ? 0 : 0.00548 * (2 * (seed / 2 ** 31) - 1);
+    });
+    writeFileSync(at("gap.wav"), wav(s));
+    assert.ok(Math.abs((await levelAround(at("gap.wav"), { at: 0.9 })).dbfs - -50) < 1);
+    // Blocks of ± 5 ms within ± 20 ms: silent only from 1.195 to 1.205 s, the nearest first.
+    assert.deepEqual(await quietest(at("gap.wav"), { at: 0.9, within: 0.4, window: 0.02 }), {
+      at: 1.195,
+      dbfs: Number.NEGATIVE_INFINITY,
+    });
   });
 });

@@ -36,3 +36,4 @@ export {
   type Finding,
   report,
 } from "./report.ts";
+export { checkVoiceCuts, SILENCE_DBFS } from "./voice.ts";

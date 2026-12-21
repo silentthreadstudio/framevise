@@ -51,6 +51,28 @@ export async function tone(path: string, seconds: number, hz = 440): Promise<str
   return path;
 }
 
+/**
+ * A voice stand-in at 48 kHz: `words` (`[from, to]` seconds) of a 1 kHz tone at 0.3 of full
+ * scale (-13.5 dBFS RMS over any 10 ms), and silence between them: digital, or with `floorDbfs`
+ * a white noise floor at that RMS, like a take's room tone.
+ */
+export async function speech(
+  path: string,
+  opts: { seconds: number; words: readonly [number, number][]; floorDbfs?: number },
+): Promise<string> {
+  const voiced = opts.words.map(([a, b]) => `between(t\\,${a}\\,${b})`).join("+");
+  const floor =
+    opts.floorDbfs === undefined
+      ? ""
+      : `+${10 ** (opts.floorDbfs / 20) * Math.sqrt(3)}*(2*random(0)-1)`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i"],
+    `aevalsrc=0.3*sin(2*PI*1000*t)*gt(${voiced}\\,0)${floor}:s=48000:d=${opts.seconds}`,
+    path,
+  ]);
+  return path;
+}
+
 /** A small format, so assembled test films encode fast. */
 export function smallFormat(w: number, h: number): Format {
   return {
