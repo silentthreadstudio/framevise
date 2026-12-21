@@ -1,9 +1,13 @@
 /**
- * Electron main: one window, the native adapter and nothing else (no room screens yet).
+ * Electron main: one sandboxed window on the room renderer, the native adapter and the room handover.
  * It never imports the engine (dependency rule 4).
  */
 import { join, resolve } from "node:path";
-import { app, BrowserWindow } from "electron";
+import { enginePaths } from "@framevise/engine/client";
+import { app, BrowserWindow, ipcMain } from "electron";
+import { ROOM_CHANNEL } from "../preload/bridge.ts";
+import { readRoom } from "../preload/room.ts";
+import { confineWindow, sandboxedPreferences } from "../preload/window.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
@@ -66,17 +70,20 @@ function start() {
     height: 480,
     useContentSize: true,
     title: "framevise",
-    webPreferences: {
-      preload: join(app.getAppPath(), "dist/preload/index.cjs"),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-    },
+    webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });
+  confineWindow(win.webContents);
+  // The token goes to the room's own main frame and to nothing else.
+  ipcMain.handle(ROOM_CHANNEL, (event) =>
+    event.senderFrame === win.webContents.mainFrame ? readRoom(enginePaths()) : null,
+  );
   native.attach(win);
   native.openArgv(process.argv, "argv");
-  win
-    .loadURL(shellPage({ pattern: check !== undefined }))
+  // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.
+  const load = check
+    ? win.loadURL(shellPage({ pattern: true }))
+    : win.loadFile(join(app.getAppPath(), "dist/renderer/index.html"));
+  load
     .then(() => check && runCheck(win, native, check))
     .catch((error: unknown) => check?.log("error", { message: String(error) }));
 }

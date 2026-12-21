@@ -1,0 +1,17 @@
+.panel {
+  border: 1px solid #333333;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.panel-title {
+  margin: 0;
+  color: #aaaaaa;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.panel-body {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}

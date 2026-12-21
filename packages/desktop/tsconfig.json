@@ -3,7 +3,9 @@
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist/types",
-    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",
+    "lib": ["ES2024", "DOM"],
+    "jsx": "react-jsx"
   },
   "include": ["src", "test", "scripts", "packaging"],
   "references": [

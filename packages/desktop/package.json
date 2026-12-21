@@ -11,7 +11,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "bun build src/main/index.ts --target=node --format=cjs --external=electron --outfile=dist/main/index.cjs && bun build src/preload/index.ts --target=node --format=cjs --external=electron --outfile=dist/preload/index.cjs",
+    "build": "bun build src/main/index.ts --target=node --format=cjs --external=electron --outfile=dist/main/index.cjs && bun build src/preload/index.ts --target=node --format=cjs --external=electron --outfile=dist/preload/index.cjs && rm -rf dist/renderer && bun build src/renderer/app/index.html --production --outdir=dist/renderer",
     "start": "bun run build && electron .",
     "check:native": "bun test/native/checks.ts",
     "package": "bun run build && electron-builder",
@@ -19,10 +19,14 @@
     "cask": "bun packaging/cask/tap.ts"
   },
   "dependencies": {
+    "@framevise/engine": "workspace:*",
     "@framevise/spec": "workspace:*",
-    "@framevise/engine": "workspace:*"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "electron": "45.8.2",
     "electron-builder": "26.18.0"
   }

@@ -1,0 +1,24 @@
+/**
+ * The room handover, read by main from the engine home and given to the renderer through the bridge. The
+ * sandboxed preload never imports this module: it has no file system.
+ */
+import { readFileSync } from "node:fs";
+import type { RoomHandover } from "./bridge.ts";
+
+/**
+ * The origin and token of the engine named by the lock file, or null when none runs: no lock, a lock left by
+ * an engine that died, or no token. It starts nothing.
+ */
+export function readRoom(paths: { lock: string; token: string }): RoomHandover | null {
+  try {
+    const { pid, page } = JSON.parse(readFileSync(paths.lock, "utf8")) as Record<string, unknown>;
+    // A pid of 0 or below would signal a process group, not an engine.
+    if (typeof pid !== "number" || pid <= 0) return null;
+    if (typeof page !== "number" || !Number.isInteger(page) || page <= 0) return null;
+    process.kill(pid, 0);
+    const token = readFileSync(paths.token, "utf8").trim();
+    return token ? { origin: `http://127.0.0.1:${page}`, token } : null;
+  } catch {
+    return null;
+  }
+}

@@ -38,7 +38,7 @@ export function makeBundle(out: string, env: Record<string, string>): Bundle {
   run("ditto", [electronApp(), app]);
 
   const res = join(app, "Contents/Resources/app");
-  for (const part of ["dist/main", "dist/preload"]) {
+  for (const part of ["dist/main", "dist/preload", "dist/renderer"]) {
     cpSync(join(DESKTOP, part), join(res, part), { recursive: true });
   }
   const manifest = {

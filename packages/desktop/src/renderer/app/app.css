@@ -1,0 +1,25 @@
+@import "../shared/ui/ui.css";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: #111111;
+  color: #dddddd;
+  font:
+    14px / 1.5 -apple-system,
+    sans-serif;
+}
+
+.shell {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.shell h1 {
+  margin: 0;
+  font-size: 18px;
+}
