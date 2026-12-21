@@ -834,7 +834,8 @@ export async function levelAround(
  * millisecond is in reach. With `under` (dBFS), the nearest one at that level or lower instead,
  * or the lowest when none is. On a tie the one nearest `at` wins, so a cut moves no further than
  * it must; the earlier, at equal distance. The search is held between the start and the end of
- * the file: a point is never past either, and one wholly past the end lands on it.
+ * the file: a point is never past either, and one wholly past the end lands on it. A file whose
+ * header states no duration (one written through a pipe) has no end to hold to, and is refused.
  */
 export async function quietest(
   file: string,
@@ -847,6 +848,7 @@ export async function quietest(
   const w = opts.window ?? CUT_WINDOW;
   const p = await probe(file, exec);
   const channels = channelsOf(file, p);
+  if (!(p.duration > 0)) throw new Error(`${file} states no duration`);
   const end = Math.floor(p.duration * 1000 + 1e-6);
   const [first, last] = windowMs(opts.at, opts.within).map((k) =>
     Math.min(end, Math.max(0, k)),

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
@@ -556,6 +557,18 @@ describe("levelAround and quietest", () => {
     // A search wholly past the end lands on the end, with or without a span to search.
     assert.equal((await quietest(file, { at: 5, within: 0.1 })).at, 2);
     assert.equal((await quietest(file, { at: 2.0005, within: 0 })).at, 2);
+  });
+
+  test("quietest refuses a file that states no duration", { timeout: 60_000 }, async () => {
+    const source = await words();
+    // Written through a pipe, the muxer cannot go back to put the length in the header.
+    for (const format of ["flac", "webm"]) {
+      const file = at(`piped.${format}`);
+      const args = ["-v", "error", "-i", source, "-f", format, "pipe:1"];
+      writeFileSync(file, execFileSync("ffmpeg", args, { timeout: 30_000 }));
+      assert.equal((await probe(file)).duration, 0, format);
+      await assert.rejects(quietest(file, { at: 1.2, within: 0.5 }), /states no duration/);
+    }
   });
 
   test("quietest with `under` takes the nearest point at or under it, not the minimum", {
