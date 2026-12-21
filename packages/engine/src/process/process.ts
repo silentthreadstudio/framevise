@@ -52,6 +52,8 @@ export interface ProcessOptions {
   onProjectionError?: (error: unknown) => void;
   /** What the step's outputs lack; a submit with any miss records nothing. Film mode only. */
   checkOutputs?: (stage: Stage) => Miss[];
+  /** The stage's rules that `next` returns with its step; none when empty. Film mode only. */
+  briefFor?: (stage: string) => readonly string[];
 }
 
 export interface Process {
@@ -111,6 +113,7 @@ export function openProcess({
   definition,
   onProjectionError = reportProjectionError,
   checkOutputs,
+  briefFor,
 }: ProcessOptions): Process {
   const def = parseRecord(ProcessDefinition, definition, "process definition");
   parseRecord(Slug, film, "film");
@@ -231,6 +234,10 @@ export function openProcess({
     if (!v) throw new RefusalError({ error: "not_found", message: `no stage ${id} in ${film}` });
     return v;
   };
+  const brief = (v: View) => {
+    const lines = lab ? [] : (briefFor?.(v.stage.id) ?? []);
+    return lines.length > 0 ? { brief: [...lines] } : {};
+  };
   const step = (v: View): Step => ({
     step: v.stage.id,
     stage: v.stage.id,
@@ -241,6 +248,7 @@ export function openProcess({
     expects: v.stage.expects,
     allowedJobs: v.stage.allowedJobs,
     ...(v.stage.parallel === undefined ? {} : { parallel: v.stage.parallel }),
+    ...brief(v),
   });
 
   return {

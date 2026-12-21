@@ -50,7 +50,10 @@ describe("framevise loop", () => {
       const next = await run("next");
       assert.equal(next.code, 0, next.stdout);
       assert.equal(next.stdout.trim().split("\n").length, 1, "one JSON line");
-      assert.deepEqual(next.json, {
+      // The rules' wording is the engine's to test; here, that they arrive with the step.
+      const { brief, ...step } = next.json as { brief: string[] };
+      assert.ok(brief.length > 0 && brief.every((line) => typeof line === "string" && line));
+      assert.deepEqual(step, {
         step: "research",
         stage: "research",
         agent: "researcher",

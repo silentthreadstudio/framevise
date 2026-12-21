@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { ConceptOption, DEFAULT_STAGES, Measurement, TextLine } from "@framevise/spec";
+import { BRIEF_MAX_LINES, BRIEFS, briefFor } from "../../src/film/briefs/index.ts";
+
+/** A line that wraps more than once would make the brief longer than a screen. */
+const LINE_MAX = 120;
+
+describe("stage briefs", () => {
+  test("each default stage has one, short enough for a screen", () => {
+    assert.deepEqual(Object.keys(BRIEFS).sort(), [...DEFAULT_STAGES].sort());
+    for (const [stage, lines] of Object.entries(BRIEFS)) {
+      assert.ok(lines.length <= BRIEF_MAX_LINES, `${stage}: ${lines.length} lines`);
+      for (const line of lines) {
+        assert.ok(TextLine.safeParse(line).success, `${stage}: ${line}`);
+        assert.ok(line.length <= LINE_MAX, `${stage}: ${line.length} characters: ${line}`);
+      }
+    }
+  });
+
+  test("research, concept, look and script have rules; the other stages none yet", () => {
+    const written = DEFAULT_STAGES.filter((stage) => briefFor(stage).length > 0);
+    assert.deepEqual(written, ["research", "concept", "look", "script"]);
+    assert.deepEqual(briefFor("material"), []);
+    assert.deepEqual(briefFor("constructor"), []);
+  });
+
+  test("names every field its stage's check needs", () => {
+    for (const field of Object.keys(ConceptOption.shape)) {
+      assert.match(briefFor("concept").join("\n"), new RegExp(field), field);
+    }
+    for (const field of Object.keys(Measurement.shape)) {
+      assert.match(briefFor("research").join("\n"), new RegExp(field), field);
+    }
+  });
+});

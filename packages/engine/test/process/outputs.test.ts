@@ -179,8 +179,17 @@ describe("submit on a new film", () => {
       assert.deepEqual(rig.misses("script"), []);
     }));
 
-  test("lab mode checks no output", () =>
+  test("next carries the current stage's brief and no other", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { brief } = rig.process.next() ?? {};
+      assert.match(brief?.join("\n") ?? "", /concept\.json/);
+      assert.doesNotMatch(brief?.join("\n") ?? "", /measurement\.json|stylesheet|facts\.json/);
+    }));
+
+  test("lab mode checks no output and sends no brief", () =>
     withFilm("lab", (rig) => {
+      assert.equal(Object.hasOwn(rig.process.next() ?? {}, "brief"), false);
       assert.deepEqual(rig.misses("research"), []);
     }));
 });

@@ -9,6 +9,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { isSymlink } from "../client/registry.ts";
+import { briefFor } from "../film/briefs/index.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
@@ -64,6 +65,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
       definition,
       onProjectionError,
       checkOutputs: (stage) => checkOutputs(dir, stage),
+      briefFor,
     });
     const film: Film = {
       slug,
