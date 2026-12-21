@@ -280,22 +280,39 @@ export async function typing(path: string): Promise<string> {
 }
 
 /**
- * A panel of moving test pattern on a paper-coloured 256x144 picture, 2 s at 30 fps: the panel
- * at x 64-192, y 40-104 (22 % of the frame), always showing content. `box` fills the panel (or
- * the `whole` picture) with one flat colour over frames `from` to `to`, as an opacity fade that
- * goes wrong turns a panel into a black rectangle.
+ * A panel on a paper-coloured 256x144 picture, 2 s at `fps` (30 by default): at x 64-192,
+ * y 40-104 (22 % of the frame), showing moving test pattern, or a flat `fill` colour (a card),
+ * and from frame `swapAt` on a different picture, colour bars (panel A, then panel B). `box`
+ * fills the panel (or the `whole` picture) with one flat colour over frames `from` to `to`, as an
+ * opacity fade that goes wrong turns a panel into a black rectangle.
  */
 export async function panelBox(
   path: string,
-  box?: { color: string; from: number; to: number; whole?: boolean },
+  opts: {
+    fps?: number;
+    fill?: string;
+    swapAt?: number;
+    box?: { color: string; from: number; to: number; whole?: boolean };
+  } = {},
 ): Promise<string> {
+  const { box } = opts;
+  const r = `r=${opts.fps ?? 30}:d=2`;
   const area = box?.whole ? "x=0:y=0:w=iw:h=ih" : "x=64:y=40:w=128:h=64";
+  const between = (from: number, to: number) => `'between(n\\,${from}\\,${to})'`;
   await ffmpeg([
     "-filter_complex",
     [
-      "color=c=0xf0e8d8:s=256x144:r=30:d=2[bg]",
-      "testsrc2=s=128x64:r=30:d=2[panel]",
-      `[bg][panel]overlay=x=64:y=40:shortest=1,format=yuv444p${box ? `,drawbox=${area}:color=${box.color}:t=fill:enable='between(n\\,${box.from}\\,${box.to})'` : ""}`,
+      `color=c=0xf0e8d8:s=256x144:${r}[bg]`,
+      `${opts.fill ? `color=c=${opts.fill}:s=128x64` : "testsrc2=s=128x64"}:${r}[a]`,
+      `smptebars=s=128x64:${r}[b]`,
+      "[bg][a]overlay=x=64:y=40:shortest=1[one]",
+      [
+        `[one][b]overlay=x=64:y=40:shortest=1:enable=${between(opts.swapAt ?? 1e6, 1e6)}`,
+        "format=yuv444p",
+        ...(box
+          ? [`drawbox=${area}:color=${box.color}:t=fill:enable=${between(box.from, box.to)}`]
+          : []),
+      ].join(","),
     ].join(";"),
     ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"],
     path,

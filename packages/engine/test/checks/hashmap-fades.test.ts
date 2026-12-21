@@ -1,7 +1,7 @@
 /**
  * Local-only: the fade-box check (lab round 7 § 5) on the hash map film. The film joins its beats
  * on straight cuts and declares no transition, so every 0.5 s and 1 s of it, starting every
- * 0.1 s, cuts included, is judged as one: it must pass in every format. `BOX_SHARE` was
+ * 0.1 s, cuts and the film's end included, is judged as one: it must pass in every format. `BOX_SHARE` was
  * calibrated on T16's 1080p software masters; this reads the lab's masters, whatever their size.
  * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
@@ -20,7 +20,7 @@ describe("fade boxes on the hash map (calibration, local-only)", () => {
     const { film } = hashmap();
     const seconds = filmSeconds(film);
     const transitions: Transition[] = [0.5, 1].flatMap((len) =>
-      Array.from({ length: Math.round((seconds - len) * 10) }, (_, i) => ({
+      Array.from({ length: Math.round((seconds - len) * 10) + 1 }, (_, i) => ({
         from: i / 10,
         to: i / 10 + len,
       })),

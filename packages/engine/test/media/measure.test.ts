@@ -6,7 +6,6 @@ import {
   blanks,
   changedPct,
   frames,
-  grayFrames,
   joins,
   levelAround,
   loudness,
@@ -15,6 +14,7 @@ import {
   peakOffset,
   probe,
   quietest,
+  regionFrames,
   ShortReadError,
   ssim,
   stills,
@@ -316,28 +316,38 @@ describe("frames and joins", () => {
   });
 });
 
-describe("grayFrames", () => {
-  test("decodes the frames asked for, runs and single ones, as full-range luma at a 144 px short side", {
+describe("regionFrames", () => {
+  test("decodes the frames asked for, runs and single ones, as full-range YUV at a 144 px short side", {
     timeout: 60_000,
   }, async () => {
-    // 256x144: the panel (x 64-192, y 40-104) is black over frames 25-35, on paper (0xf0e8d8).
-    const file = await panelBox(at("g.mp4"), { color: "black", from: 25, to: 35 });
-    const g = await grayFrames(file, [36, 10, 34, 35, 35]);
+    // 256x144: a blue card (x 64-192, y 40-104) on paper (0xf0e8d8), black over frames 25-35.
+    const file = await panelBox(at("g.mp4"), {
+      fill: "0x0000ff",
+      box: { color: "black", from: 25, to: 35 },
+    });
+    const g = await regionFrames(file, [36, 10, 34, 35, 35]);
     assert.deepEqual([g.w, g.h, g.source], [256, 144, { w: 256, h: 144 }]);
     assert.deepEqual([...g.frames.keys()], [10, 34, 35, 36]);
-    const px = (f: number, x: number, y: number) => g.frames.get(f)?.[y * g.w + x];
-    assert.deepEqual([px(34, 100, 70), px(35, 100, 70)], [0, 0]);
-    assert.notEqual(px(36, 100, 70), 0);
-    assert.ok(Math.abs((px(10, 10, 10) as number) - 233) <= 2, `paper ${px(10, 10, 10)}`);
+    const yuv = (f: number, x: number, y: number) =>
+      [0, 1, 2].map((p) => g.frames.get(f)?.[p * g.w * g.h + y * g.w + x] as number);
+    const near = (got: number[], want: number[]) =>
+      assert.ok(
+        got.every((v, i) => Math.abs(v - (want[i] as number)) <= 2),
+        `${got} for ${want}`,
+      );
+    near(yuv(34, 100, 70), [0, 128, 128]);
+    near(yuv(35, 100, 70), [0, 128, 128]);
+    near(yuv(36, 100, 70), [29, 255, 107]);
+    near(yuv(10, 10, 10), [233, 118, 133]);
   });
 
   test("averages a tall picture down to 144 px wide, and refuses a frame it does not have", {
     timeout: 60_000,
   }, async () => {
     const file = await video(at("g-tall.mp4"), { w: 72, h: 128, fps: 30, frames: 5 });
-    const g = await grayFrames(file, [4]);
-    assert.deepEqual([g.w, g.h, g.frames.get(4)?.length], [144, 256, 144 * 256]);
-    await assert.rejects(grayFrames(file, [5]), /no frame 5/);
+    const g = await regionFrames(file, [4]);
+    assert.deepEqual([g.w, g.h, g.frames.get(4)?.length], [144, 256, 3 * 144 * 256]);
+    await assert.rejects(regionFrames(file, [5]), /no frame 5/);
   });
 });
 

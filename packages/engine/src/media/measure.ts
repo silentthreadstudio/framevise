@@ -1,7 +1,7 @@
 /**
  * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
  * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB
- * or averaged down to gray, where a sound peaks and how loud it is around a cut. Each runs ffprobe
+ * or averaged down, where a sound peaks and how loud it is around a cut. Each runs ffprobe
  * or ffmpeg; frames and samples pass through a temporary `.noindex` folder, removed afterwards.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -437,23 +437,26 @@ function selectExpr(list: readonly number[]): string {
  */
 export const REGION_SIDE = 144;
 
-/** Frames averaged down to `REGION_SIDE` px on the short side, as full-range luma (0-255). */
-export interface GrayFrames {
+/**
+ * Frames averaged down to `REGION_SIDE` px on the short side, as full-range YUV (0-255, neutral
+ * chroma at 128).
+ */
+export interface RegionFrames {
   /** The size decoded to. */
   w: number;
   h: number;
   /** The size of the file's picture. */
   source: { w: number; h: number };
-  /** Each frame asked for (0-based), its luma row by row. */
+  /** Each frame asked for (0-based): its Y, then U, then V plane, each `w * h` row by row. */
   frames: Map<number, Uint8Array>;
 }
 
-/** Decodes the listed frames (0-based) of a video once, averaged down to gray (`REGION_SIDE`). */
-export async function grayFrames(
+/** Decodes the listed frames (0-based) of a video once, averaged down (`REGION_SIDE`). */
+export async function regionFrames(
   file: string,
   list: readonly number[],
   exec: Exec = localExec,
-): Promise<GrayFrames> {
+): Promise<RegionFrames> {
   const v = (await probe(file, exec)).video;
   if (!v) throw new Error(`${file} has no video stream`);
   const wanted = [...new Set(list)].sort((a, b) => a - b);
@@ -464,11 +467,11 @@ export async function grayFrames(
     number,
     number,
   ];
-  const out: GrayFrames = { w, h, source: { w: v.w, h: v.h }, frames: new Map() };
+  const out: RegionFrames = { w, h, source: { w: v.w, h: v.h }, frames: new Map() };
   if (wanted.length === 0) return out;
-  const dir = mkdtempSync(join(tmpdir(), "fv-gray-"));
+  const dir = mkdtempSync(join(tmpdir(), "fv-regions-"));
   try {
-    const raw = join(dir, "gray.raw");
+    const raw = join(dir, "yuv.raw");
     await run(exec, [
       "ffmpeg",
       "-v",
@@ -478,7 +481,7 @@ export async function grayFrames(
       "-map",
       "0:v:0",
       "-vf",
-      `select=${selectExpr(wanted)},scale=${w}:${h}:flags=area:out_range=full,format=gray`,
+      `select=${selectExpr(wanted)},scale=${w}:${h}:flags=area:out_range=full,format=yuv444p`,
       "-fps_mode",
       "passthrough",
       "-frames:v",
@@ -488,7 +491,7 @@ export async function grayFrames(
       raw,
     ]);
     const bytes = readFileSync(raw);
-    const size = w * h;
+    const size = 3 * w * h;
     if (bytes.length !== size * wanted.length) {
       throw new Error(`${file}: decoded ${bytes.length / size} of ${wanted.length} frames`);
     }
