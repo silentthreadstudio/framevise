@@ -35,7 +35,7 @@ export interface Engine {
   readonly info: EngineInfo;
   /** The gate page's TCP port on 127.0.0.1. */
   readonly pagePort: number;
-  /** Stops both listeners, closes the journal and removes the socket, the lock and the token. */
+  /** Stops both listeners, closes the journal and removes the socket, the token, then the lock. */
   stop(): Promise<void>;
 }
 
@@ -88,8 +88,9 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     await Promise.all(listeners.map((l) => l.stop()));
     journal.close();
     rmSync(paths.socket, { force: true });
-    rmSync(paths.lock, { force: true });
     rmSync(paths.token, { force: true });
+    // Last, so that a missing lock means every file is gone.
+    rmSync(paths.lock, { force: true });
   };
 
   try {

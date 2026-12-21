@@ -4,11 +4,21 @@
  * resolve only to registered folders.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { serve } from "../../src/api/index.ts";
+import { runtimeListen } from "../../src/api/transport/index.ts";
 import { connect, type EngineClient, EngineError, enginePaths } from "../../src/client/index.ts";
 import { stopEngine, withHome } from "./helpers.ts";
 
@@ -86,6 +96,26 @@ function withOpenGate(
   });
 }
 
+/** Puts a folder that is not empty where `file` is, so that removing it as a file fails. */
+function blockRemoval(file: string) {
+  rmSync(file, { force: true });
+  mkdirSync(join(file, "kept"), { recursive: true });
+}
+
+/**
+ * A fresh home for an engine served inside this process. Its lock names this process, so any lock
+ * left is removed before `withHome` would signal it.
+ */
+function withInProcessHome(fn: (home: string) => Promise<void>) {
+  return withHome(async ({ home }) => {
+    try {
+      await fn(home);
+    } finally {
+      rmSync(enginePaths(home).lock, { recursive: true, force: true });
+    }
+  });
+}
+
 async function gateStatus(client: EngineClient, film: string) {
   return (await client.status({ film })).gates[0]?.status;
 }
@@ -121,6 +151,48 @@ describe("engine security", () => {
       await stopEngine(home);
       for (const file of [paths.lock, paths.socket, paths.token]) {
         assert.equal(existsSync(file), false, `${file} is left after stop`);
+      }
+    }));
+
+  // The lock goes last: a file whose removal fails must leave the lock in place.
+  for (const name of ["socket", "token"] as const) {
+    test(`stop keeps the lock while the ${name} is still there`, () =>
+      withInProcessHome(async (home) => {
+        const paths = enginePaths(home);
+        const engine = await serve({ home, log: () => {} });
+        blockRemoval(paths[name]);
+        await assert.rejects(engine.stop());
+        assert.equal(existsSync(paths.lock), true);
+      }));
+
+    test(`a failed start keeps the lock while the ${name} is still there`, () =>
+      withInProcessHome(async (home) => {
+        const paths = enginePaths(home);
+        const failed = serve({
+          home,
+          log: () => {},
+          listen: async (options, handler) => {
+            if (!("unix" in options)) return runtimeListen(options, handler);
+            writeFileSync(paths.lock, "{}");
+            blockRemoval(paths[name]);
+            throw new Error("no socket");
+          },
+        });
+        await assert.rejects(failed, /no socket/);
+        assert.equal(existsSync(paths.lock), true);
+      }));
+  }
+
+  test("a start right after a stop works", () =>
+    withInProcessHome(async (home) => {
+      const first = await serve({ home, log: () => {} });
+      await first.stop();
+      const second = await serve({ home, log: () => {} });
+      try {
+        const client = await connect({ home, autostart: false });
+        assert.equal((await client.info()).pid, process.pid);
+      } finally {
+        await second.stop();
       }
     }));
 
