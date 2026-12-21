@@ -9,6 +9,7 @@
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
  * go to `<out>.failed-<job id>`, and the error says why, where and what it cost. Nothing is retried.
+ * Each request, its body included, has `REQUEST_TIMEOUT_MS` to finish.
  *
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
  * https://elevenlabs.io/docs/api-reference/models/list
@@ -18,12 +19,16 @@ import { join, resolve } from "node:path";
 import type { Word } from "../cues/index.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Runner } from "./runner.ts";
-import { readSecrets } from "./secrets.ts";
+import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
 
 export const ELEVENLABS_KIND = "voice-elevenlabs";
 export const ELEVENLABS_PROVIDER = "elevenlabs";
-export const ELEVENLABS_KEY = "ELEVENLABS_API_KEY";
-export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
+export { ELEVENLABS_KEY, ELEVENLABS_VOICE };
+/**
+ * How long one request may take: 4 minutes, under the 5 at which the runtimes give up by
+ * themselves, so the job's reason says what happened.
+ */
+export const REQUEST_TIMEOUT_MS = 240_000;
 
 const API = "https://api.elevenlabs.io";
 
@@ -66,10 +71,13 @@ export interface ElevenLabsOptions {
   api?: string;
   /** Where the key, the voice id and `FRAMEVISE_HOME` are read from. */
   env?: NodeJS.ProcessEnv;
+  /** Each request's time limit; `REQUEST_TIMEOUT_MS` by default. */
+  timeoutMs?: number;
 }
 
 export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
   const api = options.api ?? API;
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   return {
     kind: ELEVENLABS_KIND,
     provider: ELEVENLABS_PROVIDER,
@@ -96,17 +104,30 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       if (!/^[A-Za-z0-9_-]+$/.test(voice)) {
         throw new Error(`${ELEVENLABS_VOICE} is not a voice id: set it again`);
       }
-      const request = (path: string, body?: object) => call(`${api}${path}`, key, ctx.signal, body);
+      /** A request's signal, and what to say once its time limit is what ended it. */
+      const within = (): Limit => {
+        const timer = AbortSignal.timeout(timeoutMs);
+        return {
+          signal: AbortSignal.any([ctx.signal, timer]),
+          late: () =>
+            timer.aborted ? `ElevenLabs timed out after ${timeoutMs / 1000} s` : undefined,
+        };
+      };
 
-      await checkModel(await request("/v1/models"), input.model, text);
-      const response = await request(
-        `/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
+      const listing = within();
+      const models = await call(`${api}/v1/models`, key, listing);
+      checkModel(await json(models, listing), input.model, text);
+      const speech = within();
+      const response = await call(
+        `${api}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
+        key,
+        speech,
         { text, model_id: input.model },
       );
       const header = response.headers.get("character-cost");
       const cost = header === null || header === "" ? Number.NaN : Number(header);
       const charged = Number.isFinite(cost) && cost >= 0 ? cost : null;
-      const arrived = await receive(response);
+      const arrived = await receive(response, speech);
       try {
         const spoken = read(arrived, text);
         ctx.signal.throwIfAborted();
@@ -152,13 +173,13 @@ function estimate(text: string, model: string): number {
   return Math.ceil([...text].length * (Object.hasOwn(RATES, model) ? (RATES[model] as number) : 1));
 }
 
+interface Limit {
+  signal: AbortSignal;
+  late(): string | undefined;
+}
+
 /** One request, following no redirect so the key goes nowhere else. */
-async function call(
-  url: string,
-  key: string,
-  signal: AbortSignal,
-  body?: object,
-): Promise<Response> {
+async function call(url: string, key: string, limit: Limit, body?: object): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -166,10 +187,13 @@ async function call(
       headers: { "xi-api-key": key, "content-type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: "error",
-      signal,
+      signal: limit.signal,
     });
   } catch {
-    throw new Error("could not reach ElevenLabs");
+    const late = limit.late();
+    if (!late) throw new Error("could not reach ElevenLabs");
+    // A speech request that was sent may be billed even with no answer.
+    throw new Error(body ? `${late}; nothing arrived to keep, but it may be charged` : late);
   }
   if (!response.ok) {
     await response.body?.cancel();
@@ -184,17 +208,18 @@ async function call(
   return response;
 }
 
-async function json(response: Response): Promise<unknown> {
+async function json(response: Response, limit: Limit): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    throw new Error(`ElevenLabs answered HTTP ${response.status} with no readable JSON`);
+    throw new Error(
+      limit.late() ?? `ElevenLabs answered HTTP ${response.status} with no readable JSON`,
+    );
   }
 }
 
 /** Refuses a model the account does not list, cannot speak with, or cannot take this much text. */
-async function checkModel(response: Response, model: string, text: string): Promise<void> {
-  const list = await json(response);
+function checkModel(list: unknown, model: string, text: string): void {
   const models = (Array.isArray(list) ? list : []) as Record<string, unknown>[];
   const found = models.find((m) => m?.model_id === model);
   if (!found || found.can_do_text_to_speech === false) {
@@ -218,13 +243,13 @@ interface Arrived {
 }
 
 /** Reads the body chunk by chunk, so a response that breaks off still leaves what it sent. */
-async function receive(response: Response): Promise<Arrived> {
+async function receive(response: Response, limit: Limit): Promise<Arrived> {
   const parts: Uint8Array[] = [];
   let broken: string | undefined;
   try {
     for await (const part of response.body ?? []) parts.push(part);
   } catch {
-    broken = "the ElevenLabs response broke off";
+    broken = limit.late() ?? "the ElevenLabs response broke off";
   }
   const raw = Buffer.concat(parts).toString("utf8");
   let body: Record<string, unknown> | undefined;

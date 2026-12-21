@@ -70,6 +70,12 @@ const spoken: Speak = (text, res) =>
     { "character-cost": "21" },
   );
 
+/** Sends the headers and the whole audio, then leaves the body unfinished. */
+const half = (res: ServerResponse) => {
+  res.writeHead(200, { "character-cost": "21" });
+  res.write(`{"audio_base64":"${AUDIO.toString("base64")}",`);
+};
+
 /** A scheduler with the voice runner pointed at a fake server, and a temporary engine home. */
 async function setup(
   t: TestContext,
@@ -79,6 +85,8 @@ async function setup(
     cap?: number;
     runners?: Runner[];
     spawn?: Spawn;
+    models?: (res: ServerResponse) => void;
+    timeoutMs?: number;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -91,7 +99,8 @@ async function setup(
       key: String(req.headers["xi-api-key"]),
       body,
     });
-    if (req.url === "/v1/models") {
+    if (req.url === "/v1/models" && options.models) options.models(res);
+    else if (req.url === "/v1/models") {
       send(res, 200, [
         {
           model_id: "eleven_v4",
@@ -119,6 +128,7 @@ async function setup(
       elevenLabsRunner({
         api: `http://127.0.0.1:${port}`,
         env: { FRAMEVISE_HOME: home, ...env },
+        ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
       }),
       ...(options.runners ?? []),
     ],
@@ -278,12 +288,6 @@ describe("voice-elevenlabs", () => {
     assert.deepEqual(readdirSync(s.dir), ["home"]);
   });
 
-  /** Sends the headers and the whole audio, then leaves the body unfinished. */
-  const half = (res: ServerResponse) => {
-    res.writeHead(200, { "character-cost": "21" });
-    res.write(`{"audio_base64":"${AUDIO.toString("base64")}",`);
-  };
-
   test("keeps the audio of a response that breaks off", async (t) => {
     const s = await setup(t, {
       speak: (_, res) => {
@@ -338,6 +342,36 @@ describe("voice-elevenlabs", () => {
     await closed;
     assert.equal(job.status, "cancelled");
     assert.ok(!existsSync(s.out));
+  });
+
+  test("times out a models request that never answers", async (t) => {
+    const s = await setup(t, { models: () => {}, timeoutMs: 200 });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.equal(job.reason, "ElevenLabs timed out after 0.2 s");
+    assert.equal(s.seen.length, 1);
+  });
+
+  test("times out a models body that stops", async (t) => {
+    const s = await setup(t, { models: (res) => res.write("["), timeoutMs: 200 });
+    assert.equal((await s.speak().done).job.reason, "ElevenLabs timed out after 0.2 s");
+  });
+
+  test("times out a speech request with no answer, asking once", async (t) => {
+    const s = await setup(t, { speak: () => {}, timeoutMs: 200 });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /timed out after 0.2 s; nothing arrived.*may be charged/);
+    assert.equal(s.seen.filter((r) => r.method === "POST").length, 1);
+  });
+
+  test("keeps the audio of a response that times out", async (t) => {
+    const s = await setup(t, { speak: (_, res) => half(res), timeoutMs: 200 });
+    const handle = s.speak();
+    const { job } = await handle.done;
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /timed out after 0.2 s; what arrived is kept in .*21 credits/);
+    assert.deepEqual(readFileSync(join(`${s.out}.failed-${handle.id}`, "audio.mp3")), AUDIO);
   });
 
   test("refuses an estimate over the cap before any request", async (t) => {
