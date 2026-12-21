@@ -5,7 +5,7 @@
  *
  *   bun packages/engine/test/e2e/hashmap/harness.ts import
  *   bun packages/engine/test/e2e/hashmap/harness.ts render <masters|film> [--budget <s>]
- *   bun packages/engine/test/e2e/hashmap/harness.ts bank <masters|film>
+ *   bun packages/engine/test/e2e/hashmap/harness.ts bank <masters|film> [--max <n>]
  *   bun packages/engine/test/e2e/hashmap/harness.ts assemble <masters|film>
  *   bun packages/engine/test/e2e/hashmap/harness.ts check
  *   bun packages/engine/test/e2e/hashmap/harness.ts gate
@@ -20,7 +20,7 @@
  * its budget is spent and exits 3, so each call stays short; run it again until it exits 0. It
  * stops (exit 4) when the disk has under 10 GB free.
  * A beat's frames are banked once all of them are on disk, by `render` as it goes or by `bank`
- * (smallest beat first): encoded to one lossless x264 4:4:4 video, checked against its PNGs (frame
+ * (smallest beat first, at most `--max` per call): encoded to one lossless x264 4:4:4 video, checked against its PNGs (frame
  * count, size, SSIM of every frame, logged to `<run>/bank/bank.jsonl` for the proof), and only then
  * are its PNGs deleted. A banked beat counts as rendered, and assembly reads its video.
  * `assemble masters` joins the software masters' picture; `assemble film` mixes each format through
@@ -330,14 +330,21 @@ async function bankBeat(
   return true;
 }
 
-/** Banks every beat of the target whose frames are all on disk, smallest first. */
-async function bank(target: Target): Promise<number> {
+/** Banks the target's beats whose frames are all on disk, smallest first, at most `max` of them. */
+async function bank(target: Target, max = Number.POSITIVE_INFINITY): Promise<number> {
   const { film } = imported();
   const all = FORMATS.flatMap((format) =>
     film.beats.map((b) => ({ beat: b.id, format, frames: beatFrames(film, b.id).frames })),
   ).sort((a, b) => a.frames - b.frames);
   let banked = 0;
-  for (const { beat, format } of all) if (await bankBeat(target, film, beat, format)) banked++;
+  let now = 0;
+  for (const { beat, format } of all) {
+    if (existsSync(bankFile(target, beat, format))) banked++;
+    else if (now < max && (await bankBeat(target, film, beat, format))) {
+      banked++;
+      now++;
+    }
+  }
   console.log(`${target}: ${banked} of ${all.length} beats banked; ${freeGb().toFixed(1)} GB free`);
   return 0;
 }
@@ -473,12 +480,15 @@ async function main(argv: string[]): Promise<number> {
     const at = rest.indexOf("--budget");
     return render(target, at < 0 ? 480 : Number(rest[at + 1]));
   }
-  if (command === "bank" && isTarget(target)) return bank(target);
+  if (command === "bank" && isTarget(target)) {
+    const at = rest.indexOf("--max");
+    return bank(target, at < 0 ? undefined : Number(rest[at + 1]));
+  }
   if (command === "assemble" && isTarget(target)) return assembleTarget(target);
   if (command === "check") return check();
   if (command === "gate") return gate();
   console.error(
-    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> | assemble <masters|film> | check | gate",
+    "usage: harness.ts import | render <masters|film> [--budget <s>] | bank <masters|film> [--max <n>] | assemble <masters|film> | check | gate",
   );
   return 2;
 }
