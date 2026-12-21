@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import type { Film } from "@framevise/spec";
 import {
   checkBlank,
@@ -12,6 +12,7 @@ import {
   checkMotion,
   checkPicture,
 } from "../../src/checks/renders.ts";
+import { test } from "../helpers/deadline.ts";
 import {
   beatFilm,
   captionHighlight,

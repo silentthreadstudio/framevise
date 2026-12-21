@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import type { Beat, SfxEvent } from "@framevise/spec";
 import { buildCues } from "../../src/cues/index.ts";
 import { probe } from "../../src/media/measure.ts";
 import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
 import { wav } from "../../src/media/synth.ts";
 import { beat } from "../cues/film.ts";
+import { test } from "../helpers/deadline.ts";
 import { beatFilm, scratch, tone } from "./fixtures.ts";
 
 const WORKER = join(import.meta.dirname, "..", "..", "..", "..", "workers", "audio");

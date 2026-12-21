@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import { checkFadeBoxes, type Transition } from "../../src/checks/fades.ts";
+import { test } from "../helpers/deadline.ts";
 import { panelBox, scratch, tone } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-fade-boxes-");

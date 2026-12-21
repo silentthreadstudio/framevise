@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
 import { quietest } from "../../src/media/measure.ts";
+import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, placedStem, scratch, speech } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-voice-cuts-");

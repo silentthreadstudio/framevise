@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import type { Asset } from "@framevise/spec";
 import { peakOffset, probe } from "../../src/media/measure.ts";
 import { parseRecipe, renderSynthAssets, synthesize, wav } from "../../src/media/synth.ts";
+import { test } from "../helpers/deadline.ts";
 import { scratch } from "./fixtures.ts";
 
 const tmp = scratch();

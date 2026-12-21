@@ -9,11 +9,12 @@
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import type { BeatFilm } from "@framevise/spec";
 import { checkVoiceCuts } from "../../src/checks/voice.ts";
 import { quietest } from "../../src/media/measure.ts";
 import { filmSeconds } from "../../src/media/mix.ts";
+import { test } from "../helpers/deadline.ts";
 import { scratch } from "../media/fixtures.ts";
 import { type Hashmap, hashmap, present, skip, voiceStem } from "./lab.ts";
 

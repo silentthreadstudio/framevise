@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import {
   blanks,
   changedPct,
@@ -20,6 +20,7 @@ import {
   stills,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
+import { test } from "../helpers/deadline.ts";
 import {
   colourCuts,
   ffmpeg,

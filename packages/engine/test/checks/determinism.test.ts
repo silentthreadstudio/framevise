@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import {
   checkDeterminism,
   DETERMINISM_TOLERANCE,
@@ -16,6 +16,8 @@ import {
   hyperframesRunner,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { execSignal } from "../../src/media/exec.ts";
+import { test } from "../helpers/deadline.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 
@@ -214,6 +216,8 @@ describe("through the scheduler with the real HyperFrames CLI", {
       machine: { memBudgetGb: 11 },
       headroom: { read: async () => ({ load: 0, freePct: 100 }) },
     });
+    // The renders run under the scheduler, not `localExec`: the test's deadline closes it.
+    execSignal()?.addEventListener("abort", () => void scheduler.close(), { once: true });
     try {
       const render = hyperframesFrames(scheduler, {
         film,

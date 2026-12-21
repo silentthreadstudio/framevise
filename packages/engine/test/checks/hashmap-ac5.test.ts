@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
 import {
   checkBlank,
@@ -24,6 +24,7 @@ import {
 import type { CheckReport } from "../../src/checks/report.ts";
 import { assemble } from "../../src/media/assemble.ts";
 import { type Still, stills } from "../../src/media/measure.ts";
+import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { beatRender, FORMATS, hashmap, LAB, master, present, skip } from "./lab.ts";
 

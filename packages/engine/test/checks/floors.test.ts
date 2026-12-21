@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import { checkFloors, lowestFloor, textLines } from "../../src/checks/floors.ts";
+import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-floors-");

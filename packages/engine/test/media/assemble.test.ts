@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import { buildCues } from "../../src/cues/index.ts";
 import { assemble } from "../../src/media/assemble.ts";
 import { localExec } from "../../src/media/exec.ts";
 import { joins, probe } from "../../src/media/measure.ts";
 import { beat } from "../cues/film.ts";
+import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat, tone, video } from "./fixtures.ts";
 
 const tmp = scratch();

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
 import { checkOnsets } from "../../src/checks/onsets.ts";
 import { wav } from "../../src/media/synth.ts";
+import { test } from "../helpers/deadline.ts";
 import { scratch } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-onsets-");

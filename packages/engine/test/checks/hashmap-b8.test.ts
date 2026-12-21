@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import {
   checkDeterminism,
   DETERMINISM_SECONDS,
@@ -26,6 +26,7 @@ import {
   hyperframesRunner,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { test } from "../helpers/deadline.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { scratch } from "../media/fixtures.ts";
 import { hashmap, LAB, present, ROOTS, skip } from "./lab.ts";

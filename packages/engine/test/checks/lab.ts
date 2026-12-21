@@ -12,6 +12,7 @@ import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec"
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
+import { execSignal } from "../../src/media/exec.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
 import { placedStem } from "../media/fixtures.ts";
@@ -145,13 +146,13 @@ export function voiceStem(h: Hashmap, path: string): Promise<string> {
   return placedStem(h.film, TAKE, path);
 }
 
-/** A sound decoded to mono float samples at 48 kHz. */
+/** A sound decoded to mono float samples at 48 kHz; the test's deadline (`mediaTest`) kills it. */
 function decode(file: string): Promise<Float32Array> {
   return new Promise((ok, fail) =>
     execFile(
       "ffmpeg",
       ["-v", "error", "-i", file, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"],
-      { encoding: "buffer", maxBuffer: 1 << 28 },
+      { encoding: "buffer", maxBuffer: 1 << 28, signal: execSignal(), killSignal: "SIGKILL" },
       (e, out) =>
         e
           ? fail(e)
