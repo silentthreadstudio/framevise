@@ -5,6 +5,7 @@
  * Metal or an MPS model; a HyperFrames render is in software raster but still takes the GPU slot,
  * since the owner runs one render at a time and it loads the CPU heavily. demucs and beat_this
  * run on the CPU (demucs fails on MPS) and have no measured memory peak yet, so they have no row.
+ * A runner that starts no process holds no slot, so its row declares nothing to admit.
  */
 import type { Resources } from "@framevise/spec";
 
@@ -22,6 +23,11 @@ export const PEAKS = {
       "no sampling gap can miss) for one 120-frame chunk of the hash map's b8-resize 9:16 " +
       "(1080x1920, SVG filters) in software raster (--no-browser-gpu), HyperFrames 0.10.52 " +
       "with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
+  },
+  "voice-elevenlabs": {
+    memGb: 0,
+    gpu: "none",
+    source: "a request from the engine's own process; it starts none, so nothing to measure",
   },
   "qwen3-tts": { memGb: 9.6, gpu: "heavy", source: "lab local-audio measurements" },
   "forced-aligner": { memGb: 3.3, gpu: "heavy", source: "lab local-audio measurements" },

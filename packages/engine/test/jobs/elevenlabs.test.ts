@@ -1,0 +1,390 @@
+/**
+ * The ElevenLabs voice runner through the scheduler, against a fake local server: no test reaches
+ * ElevenLabs or reads a real key.
+ */
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, type TestContext, test } from "node:test";
+import { parseWords } from "../../src/cues/index.ts";
+import {
+  createScheduler,
+  ELEVENLABS_KIND,
+  type ElevenLabsOutput,
+  elevenLabsRunner,
+  type Runner,
+  SECRETS_FILE,
+  type Spawn,
+} from "../../src/jobs/index.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import { tempJournal } from "../journal/adapters.ts";
+import { IDLE, recording, SPAWNS } from "./helpers.ts";
+
+const KEY = "sk_FAKEKEY0123456789abcdef";
+const VOICE = "Vq7FakeVoiceId99XyZ";
+const FILM = "screencast";
+const LINES = ["Debounce your search box.", "It waits, then asks once."];
+const AUDIO = Buffer.from("ID3 fake take");
+
+interface Seen {
+  method: string;
+  url: string;
+  key: string;
+  body: string;
+}
+
+type Speak = (text: string, res: ServerResponse) => void;
+
+const send = (res: ServerResponse, status: number, body: unknown, headers = {}) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+};
+
+/** A character every 0.1 s, each lasting 0.1 s. */
+function alignment(text: string) {
+  const characters = [...text];
+  return {
+    characters,
+    character_start_times_seconds: characters.map((_, i) => i / 10),
+    character_end_times_seconds: characters.map((_, i) => (i + 1) / 10),
+  };
+}
+
+const spoken: Speak = (text, res) =>
+  send(
+    res,
+    200,
+    { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+    { "character-cost": "21" },
+  );
+
+/** A scheduler with the voice runner pointed at a fake server, and a temporary engine home. */
+async function setup(
+  t: TestContext,
+  options: {
+    speak?: Speak;
+    env?: NodeJS.ProcessEnv;
+    cap?: number;
+    runners?: Runner[];
+    spawn?: Spawn;
+  } = {},
+) {
+  const seen: Seen[] = [];
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen.push({
+      method: req.method ?? "",
+      url: req.url ?? "",
+      key: String(req.headers["xi-api-key"]),
+      body,
+    });
+    if (req.url === "/v1/models") {
+      send(res, 200, [
+        {
+          model_id: "eleven_v4",
+          can_do_text_to_speech: true,
+          maximum_text_length_per_request: 100,
+        },
+        { model_id: "eleven_sts", can_do_text_to_speech: false },
+      ]);
+    } else (options.speak ?? spoken)(JSON.parse(body).text, res);
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as { port: number };
+
+  const dir = mkdtempSync(join(tmpdir(), "fv-voice-"));
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const env = options.env ?? { ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: VOICE };
+  const journalFile = tempJournal();
+  const journal = openJournal(journalFile.path);
+  const logs: string[] = [];
+  const rec = recording(options.spawn ?? (SPAWNS[0]?.spawn as Spawn));
+  const scheduler = createScheduler({
+    journal,
+    runners: [
+      elevenLabsRunner({
+        api: `http://127.0.0.1:${port}`,
+        env: { FRAMEVISE_HOME: home, ...env },
+      }),
+      ...(options.runners ?? []),
+    ],
+    machine: { memBudgetGb: 11 },
+    spawn: rec.spawn,
+    headroom: IDLE,
+    log: (m) => logs.push(m),
+    ...(options.cap === undefined ? {} : { creditCaps: () => ({ elevenlabs: options.cap ?? 0 }) }),
+  });
+  const out = join(dir, "film", "take-1");
+  t.after(async () => {
+    await scheduler.close();
+    journal.close();
+    journalFile.cleanup();
+    server.closeAllConnections();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const speak = (input: object = {}) =>
+    scheduler.submit({
+      film: FILM,
+      kind: ELEVENLABS_KIND,
+      input: { lines: LINES, model: "eleven_v4", out, ...input },
+    });
+  return { dir, home, out, seen, journal, journalFile, logs, rec, scheduler, speak };
+}
+
+/** Every file under `dir`, as one string. */
+function everything(dir: string): string {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((f) => join(dir, f))
+    .filter((f) => statSync(f).isFile())
+    .map((f) => `${f}\n${readFileSync(f, "latin1")}`)
+    .join("\n");
+}
+
+/** Fails when `text` holds the fake key or voice id, or their first characters. */
+function assertNoSecret(text: string): void {
+  for (const part of [KEY.slice(3, 9), VOICE.slice(0, 6)]) {
+    assert.ok(!text.includes(part), `found "${part}" in: ${text.slice(0, 200)}`);
+  }
+}
+
+describe("voice-elevenlabs", () => {
+  test("gives the take and one word per script word, in order", async (t) => {
+    const s = await setup(t);
+    const { job, output } = await s.speak().done;
+    assert.equal(job.status, "done", job.reason);
+    const o = output as ElevenLabsOutput;
+    assert.deepEqual(readFileSync(o.take), AUDIO);
+    const words = parseWords(JSON.parse(readFileSync(o.words, "utf8")));
+    assert.deepEqual(
+      words.map((w) => w.text),
+      LINES.join(" ").split(" "),
+    );
+    // "your" is characters 9 to 12; "It" starts the second line, after the newline.
+    assert.deepEqual(words[1], { id: "w1", text: "your", start: 0.9, end: 1.3 });
+    assert.equal(words[4]?.start, 2.6);
+    assert.deepEqual(
+      s.seen.map((r) => [r.method, r.url, r.key]),
+      [
+        ["GET", "/v1/models", KEY],
+        ["POST", `/v1/text-to-speech/${VOICE}/with-timestamps?output_format=mp3_44100_128`, KEY],
+      ],
+    );
+    assert.deepEqual(JSON.parse(s.seen[1]?.body ?? ""), {
+      text: LINES.join("\n"),
+      model_id: "eleven_v4",
+    });
+    // 51 characters at 0.48, beside the 21 the header charged.
+    assert.deepEqual([o.characters, o.estimate, o.charged, job.credits], [51, 25, 21, 21]);
+  });
+
+  test("records the estimate when no charge is reported", async (t) => {
+    const s = await setup(t, {
+      speak: (text, res) =>
+        send(res, 200, {
+          audio_base64: AUDIO.toString("base64"),
+          alignment: alignment(text),
+        }),
+    });
+    const { job, output } = await s.speak().done;
+    assert.equal((output as ElevenLabsOutput).charged, null);
+    assert.equal(job.credits, 25);
+  });
+
+  const unusable: [string, (text: string) => object, RegExp][] = [
+    ["no audio", (text) => ({ alignment: alignment(text) }), /no audio/],
+    ["empty audio", (text) => ({ audio_base64: "", alignment: alignment(text) }), /no audio/],
+    ["no alignment", () => ({ audio_base64: "aGk=", alignment: null }), /no alignment/],
+    [
+      "an alignment of other text",
+      () => ({ audio_base64: "aGk=", alignment: alignment("Something else.") }),
+      /does not match/,
+    ],
+  ];
+  for (const [name, body, reason] of unusable) {
+    test(`fails on a 200 with ${name}, writing nothing`, async (t) => {
+      const s = await setup(t, { speak: (text, res) => send(res, 200, body(text)) });
+      const { job } = await s.speak().done;
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", reason);
+      assert.ok(!existsSync(s.out));
+    });
+  }
+
+  test("a cancelled job stops the request", async (t) => {
+    let held = () => {};
+    let dropped = () => {};
+    const asked = new Promise<void>((done) => {
+      held = done;
+    });
+    const closed = new Promise<void>((done) => {
+      dropped = done;
+    });
+    const s = await setup(t, {
+      speak: (_, res) => {
+        res.on("close", () => dropped());
+        held();
+      },
+    });
+    const handle = s.speak();
+    await asked;
+    handle.cancel();
+    const { job } = await handle.done;
+    await closed;
+    assert.equal(job.status, "cancelled");
+    assert.ok(!existsSync(s.out));
+  });
+
+  test("refuses an estimate over the cap before any request", async (t) => {
+    const s = await setup(t, { cap: 24 });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "refused");
+    assert.match(job.reason ?? "", /needs 25 elevenlabs credits/);
+    assert.deepEqual(s.seen, []);
+  });
+
+  for (const model of ["eleven_nope", "eleven_sts"]) {
+    test(`refuses ${model}, which the account cannot speak with`, async (t) => {
+      const s = await setup(t);
+      const { job } = await s.speak({ model }).done;
+      assert.match(job.reason ?? "", new RegExp(`model ${model} is not`));
+      assert.equal(s.seen.length, 1);
+    });
+  }
+
+  test("refuses a script longer than the model takes", async (t) => {
+    const s = await setup(t);
+    const { job } = await s.speak({ lines: ["word ".repeat(30)] }).done;
+    assert.match(job.reason ?? "", /takes 100 at most/);
+    assert.equal(s.seen.length, 1);
+  });
+
+  test("never writes over a take, and asks nothing", async (t) => {
+    const s = await setup(t);
+    await s.speak().done;
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /already holds a take/);
+    assert.equal(s.seen.length, 2);
+  });
+
+  test("refuses input it does not read", async (t) => {
+    const s = await setup(t);
+    assert.throws(() => s.speak({ lines: [] }), /bad or missing lines/);
+    assert.throws(() => s.speak({ lines: ["  "] }), /bad or missing lines/);
+    assert.throws(() => s.speak({ voice: "x" }), /unknown key voice/);
+    assert.throws(() => s.speak({ model: "../x" }), /bad or missing model/);
+  });
+});
+
+describe("voice-elevenlabs secrets", () => {
+  const file = (home: string, mode: number, text: string) => {
+    const path = join(home, SECRETS_FILE);
+    writeFileSync(path, text);
+    chmodSync(path, mode);
+  };
+
+  test("reads the private file fresh for each job, after the environment", async (t) => {
+    const s = await setup(t, { env: { ELEVENLABS_VOICE_ID: VOICE } });
+    file(s.home, 0o600, `# mine\nELEVENLABS_API_KEY="${KEY}"\nELEVENLABS_VOICE_ID=other\n`);
+    assert.equal((await s.speak().done).job.status, "done");
+    assert.equal(s.seen[1]?.key, KEY);
+    assert.ok(s.seen[1]?.url.includes(VOICE));
+    file(s.home, 0o600, "ELEVENLABS_API_KEY=second\n");
+    await s.speak({ out: join(s.dir, "take-2") }).done;
+    assert.equal(s.seen[3]?.key, "second");
+  });
+
+  test("names what to set when the key is missing", async (t) => {
+    const s = await setup(t, { env: {} });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /ELEVENLABS_API_KEY is not set.*secrets\.env \(chmod 600\)/);
+    assert.deepEqual(s.seen, []);
+  });
+
+  for (const mode of [0o644, 0o640, 0o604]) {
+    test(`refuses a file of mode ${mode.toString(8)}`, async (t) => {
+      const s = await setup(t, { env: {} });
+      file(s.home, mode, `ELEVENLABS_API_KEY=${KEY}\nELEVENLABS_VOICE_ID=${VOICE}\n`);
+      const { job } = await s.speak().done;
+      assert.match(job.reason ?? "", /run chmod 600/);
+      assertNoSecret(job.reason ?? "");
+      assert.deepEqual(s.seen, []);
+    });
+  }
+
+  /** A server that quotes the secrets back in every way it could. */
+  const echo = `${KEY} ${VOICE}`;
+  const failures: [string, Speak | undefined, NodeJS.ProcessEnv | undefined][] = [
+    ["success", undefined, undefined],
+    ["HTTP 401", (_, res) => send(res, 401, { detail: { message: echo } }), undefined],
+    ["HTTP 404", (_, res) => send(res, 404, { detail: echo }), undefined],
+    ["a body that is not JSON", (_, res) => res.end(echo), undefined],
+    [
+      "a redirect",
+      (_, res) => res.writeHead(307, { location: `/${VOICE}/${KEY}` }).end(),
+      undefined,
+    ],
+    ["a dropped connection", (_, res) => res.destroy(), undefined],
+    [
+      "a key no header can carry",
+      undefined,
+      { ELEVENLABS_API_KEY: `${KEY}\nx`, ELEVENLABS_VOICE_ID: VOICE },
+    ],
+    [
+      "a voice id that is no id",
+      undefined,
+      { ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: `${VOICE}/..` },
+    ],
+  ];
+  for (const [name, speak, env] of failures) {
+    test(`keeps the key and voice id out of everything on ${name}`, async (t) => {
+      const printed: string[] = [];
+      for (const method of ["log", "warn", "error"] as const) {
+        t.mock.method(console, method, (...args: unknown[]) => printed.push(args.join(" ")));
+      }
+      const s = await setup(t, { ...(speak ? { speak } : {}), ...(env ? { env } : {}) });
+      const result = await s.speak().done;
+      assert.equal(result.job.status, name === "success" ? "done" : "failed", result.job.reason);
+      assertNoSecret(JSON.stringify([result, s.journal.jobs(FILM), s.logs, printed]));
+      // The journal's own files, and the film folder where a manifest and the take would sit.
+      assertNoSecret(everything(join(s.journalFile.path, "..")));
+      assertNoSecret(everything(s.dir));
+      assert.equal(s.rec.runs.length, 0, "the runner starts no process");
+    });
+  }
+
+  test("hands a later job's process neither, when they come from the file", async (t) => {
+    const env: Runner = {
+      kind: "fake.env",
+      resources: () => ({ memGb: 0, gpu: "none" }),
+      async run(_, ctx) {
+        const lines: string[] = [];
+        await ctx.exec([process.execPath, "-e", "console.log(JSON.stringify(process.env))"], {
+          onLine: (line) => lines.push(line),
+        });
+        return { credits: 0, output: lines.join("") };
+      },
+    };
+    const s = await setup(t, { env: {}, runners: [env] });
+    file(s.home, 0o600, `ELEVENLABS_API_KEY=${KEY}\nELEVENLABS_VOICE_ID=${VOICE}\n`);
+    assert.equal((await s.speak().done).job.status, "done");
+    const { output } = await s.scheduler.submit({ film: FILM, kind: "fake.env", input: {} }).done;
+    assert.match(String(output), /PATH/);
+    assertNoSecret(String(output));
+  });
+});

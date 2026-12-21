@@ -1,4 +1,14 @@
 /** engine/jobs: the scheduler every heavy job passes through, and its runners (ADR 008, S4). */
+export {
+  ELEVENLABS_KEY,
+  ELEVENLABS_KIND,
+  ELEVENLABS_PROVIDER,
+  ELEVENLABS_VOICE,
+  type ElevenLabsInput,
+  type ElevenLabsOptions,
+  type ElevenLabsOutput,
+  elevenLabsRunner,
+} from "./elevenlabs.ts";
 export { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 export {
   DEFAULT_HEADROOM,
@@ -32,3 +42,4 @@ export {
   type SchedulerOptions,
   type SubmitOptions,
 } from "./scheduler.ts";
+export { readSecrets, SECRETS_FILE, secretsPath } from "./secrets.ts";
