@@ -8,7 +8,7 @@
  * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
 import assert from "node:assert/strict";
-import { cpSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import {
@@ -20,13 +20,14 @@ import { checkFloors, lowestFloor, textLines } from "../../src/checks/floors.ts"
 import { checkOnsets, ONSET_FRAMES } from "../../src/checks/onsets.ts";
 import { checkFreeze, type FormatFiles } from "../../src/checks/renders.ts";
 import type { CheckReport } from "../../src/checks/report.ts";
+import { readFilm } from "../../src/film/index.ts";
 import { createScheduler, hyperframesRunner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { frames } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { effects, FORMATS, hashmap, LAB, master, present, ROOTS, skip } from "./lab.ts";
+import { effects, FORMATS, hashmap, IMPORTED, LAB, master, present, ROOTS, skip } from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-a7-");
 after(tmp.cleanup);
@@ -156,6 +157,19 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     assert.ok((await linesOn("16x9", 1485)).every((l) => (l.capPx ?? 99) > 30));
   });
 
+  test("determinism: renders at the pin film.json gives, and follows it", { skip }, () => {
+    const pin = (dir: string) => readFilm(dir).film.runners.hyperframes;
+    // A copy of the imported film with its pin changed: the film the check reads follows it.
+    const copy = join(tmp.dir, "repinned");
+    cpSync(IMPORTED, copy, { recursive: true });
+    const path = join(copy, "film.json");
+    const json = JSON.parse(readFileSync(path, "utf8"));
+    json.runners.hyperframes = "0.10.99";
+    writeFileSync(path, JSON.stringify(json));
+    assert.equal(hashmap(copy).film.runners.hyperframes, "0.10.99");
+    assert.equal(hashmap().film.runners.hyperframes, pin(IMPORTED));
+  });
+
   test("determinism: 2 s rendered twice plus a cold start, two beats", {
     skip,
     timeout: 900_000,
@@ -188,6 +202,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
             film: "hashmap",
             project,
             composition: ROOTS[format],
+            // The pin film.json gives (D44: the lab's 0.10.49 is the masters' version only).
             runners: h.film.runners,
             fps: h.film.fps,
           }),

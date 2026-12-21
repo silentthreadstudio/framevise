@@ -6,12 +6,14 @@
  * FV_HASHMAP_LAB points at its `projects/hashmap` folder.
  */
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec";
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
+import { importHashmap, readFilm } from "../../src/film/index.ts";
 import { execSignal } from "../../src/media/exec.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
@@ -26,6 +28,20 @@ export const present = LAB !== "" && existsSync(EDL) && existsSync(WORDS);
 export const skip = present
   ? false
   : "set FV_HASHMAP_LAB to the lab's projects/hashmap folder to run the hash map checks";
+
+/**
+ * The lab imported once into a temp folder, as `framevise import` writes it. The film's pin
+ * (`film.runners`) is read from that folder's film.json, never typed here: the lab's own beats pin
+ * HyperFrames 0.10.49, which is the masters' version only (D44), and the importer seeds the pin a
+ * film renders at. The folder is removed when the process ends.
+ */
+export const IMPORTED = present
+  ? join(mkdtempSync(join(tmpdir(), "fv-hashmap-film-")), "hashmap")
+  : "";
+if (present) {
+  process.once("exit", () => rmSync(dirname(IMPORTED), { recursive: true, force: true }));
+  await importHashmap({ from: LAB, to: IMPORTED });
+}
 
 export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
 
@@ -72,8 +88,12 @@ export interface Hashmap {
   joins: Record<FormatId, PublishedJoin[]>;
 }
 
-/** The film from the edit list: every trigger a picture cue (`{t}`) at its published time. */
-export function hashmap(): Hashmap {
+/**
+ * The film from the edit list: every trigger a picture cue (`{t}`) at its published time, and
+ * its runner pins read (`readFilm`) from the film.json in `pinned`, the imported folder unless a
+ * test passes another film folder.
+ */
+export function hashmap(pinned = IMPORTED): Hashmap {
   const text = readFileSync(EDL, "utf8");
   const fps = Number(/(\d+) fps/.exec(text)?.[1]);
   const lines = text.split("\n");
@@ -120,7 +140,11 @@ export function hashmap(): Hashmap {
       joins[f].push({ frame, pct: Number(m[i + 2]) });
     });
   }
-  const f = film(refs, { fps: fps as 30, formats: FORMATS });
+  const f = film(refs, {
+    fps: fps as 30,
+    formats: FORMATS,
+    runners: readFilm(pinned).film.runners,
+  });
   f.id = "hashmap";
   f.formats = {
     "16x9": format(1920, 1080, 40),

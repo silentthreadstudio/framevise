@@ -21,7 +21,12 @@ export const VOICE: Driver = {
 
 export function film(
   beats: BeatRef[],
-  opts: { fps?: BeatFilm["fps"]; formats?: FormatId[]; driver?: Driver } = {},
+  opts: {
+    fps?: BeatFilm["fps"];
+    formats?: FormatId[];
+    driver?: Driver;
+    runners?: BeatFilm["runners"];
+  } = {},
 ): BeatFilm {
   const formats = opts.formats ?? ["16x9", "9x16", "1x1"];
   return {
@@ -30,7 +35,7 @@ export function film(
     id: "cue-test",
     title: "Cue test",
     fps: opts.fps ?? 30,
-    runners: { hyperframes: "0.10.52" },
+    runners: opts.runners ?? { hyperframes: "0.10.52" },
     formats: Object.fromEntries(formats.map((f) => [f, FORMAT])),
     world: { seed: 1, tokens: {}, text: {} },
     timeline: { driver: opts.driver ?? VOICE },
