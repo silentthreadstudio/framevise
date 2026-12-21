@@ -9,11 +9,12 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import type { FormatId } from "@framevise/spec";
 import { buildCues } from "../../src/cues/index.ts";
 import { importHashmap, readFilm } from "../../src/film/index.ts";
 import { beatStarts, type PlacedEffect, placeEffects } from "../../src/media/mix.ts";
+import { test } from "../helpers/deadline.ts";
 
 const LAB = process.env.FV_HASHMAP_LAB ?? "";
 const present = LAB !== "" && existsSync(join(LAB, "film", "edl.md"));

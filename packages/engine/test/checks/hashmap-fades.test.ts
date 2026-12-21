@@ -6,9 +6,10 @@
  * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
  */
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { checkFadeBoxes, type Transition } from "../../src/checks/fades.ts";
 import { filmSeconds } from "../../src/media/mix.ts";
+import { test } from "../helpers/deadline.ts";
 import { FORMATS, hashmap, master, present, skip } from "./lab.ts";
 
 describe("fade boxes on the hash map (calibration, local-only)", () => {
