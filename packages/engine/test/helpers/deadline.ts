@@ -58,14 +58,21 @@ function callerFile(): string {
 /** A media test's timeout when it names none: ffmpeg work slows with the machine's load. */
 export const MEDIA_TIMEOUT = 60_000;
 
+/** The longest delay `setTimeout` keeps: a longer one (Infinity too) fires after 1 ms instead. */
+const MAX_DELAY = 2 ** 31 - 1;
+
 /**
  * A signal that aborts when the runner aborts `t.signal`, or `MARGIN_MS` before `timeout` (at half
- * a timeout shorter than twice that), and an `Exec` that ends with it.
+ * a timeout shorter than twice that), and an `Exec` that ends with it. A `timeout` that is not
+ * finite or is above `MAX_DELAY` has no clock of its own: only the runner ends such a test.
  */
 export function deadline(
   t: { signal: AbortSignal },
   timeout: number,
 ): { signal: AbortSignal; exec: Exec } {
+  if (!Number.isFinite(timeout) || timeout > MAX_DELAY) {
+    return { signal: t.signal, exec: abortable(t.signal) };
+  }
   const ms = Math.max(timeout - MARGIN_MS, timeout / 2);
   const clock = new AbortController();
   const reason = new Error(`the test ran out of time: ${ms} of its ${timeout} ms`);

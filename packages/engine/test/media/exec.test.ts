@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
 import { execSignal, localExec, run, withoutSignal, withSignal } from "../../src/media/exec.ts";
+import { decode } from "../checks/lab.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { gone } from "../jobs/helpers.ts";
 import { scratch, video } from "./fixtures.ts";
@@ -73,6 +74,36 @@ describe("deadline", () => {
     const exit = await abortable(stopped.signal)(["sh", "-c", `touch ${marker}`]);
     assert.equal(exit.error, "stopped, gone");
     assert.equal(existsSync(marker), false);
+  });
+
+  // setTimeout turns Infinity, and a delay above 2^31-1 ms, into 1 ms: the clock would abort at once.
+  for (const timeout of [Number.POSITIVE_INFINITY, 2 ** 32]) {
+    test(`keeps no clock of its own for a timeout of ${timeout} ms`, async () => {
+      const { signal, exec } = deadline(quiet(), timeout);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(signal.aborted, false, "the deadline fell with no timeout to fall before");
+      const exit = await exec(["sh", "-c", "exit 0"]);
+      assert.equal(exit.code, 0);
+      assert.equal(exit.error, undefined);
+    });
+  }
+
+  test("still follows the runner when it keeps no clock", () => {
+    const runner = new AbortController();
+    const { signal } = deadline(runner, Number.POSITIVE_INFINITY);
+    runner.abort(new Error("test cancelled"));
+    assert.equal(signal.aborted, true);
+  });
+
+  test("fails a lab decode that runs out of time with the reason, on bun as on node", async () => {
+    // ffmpeg blocks opening a pipe nothing writes to, so the decode can only end by its deadline.
+    const pipe = join(tmp.dir, "silent.fifo");
+    execFileSync("mkfifo", [pipe]);
+    const { signal } = deadline(quiet(), 1_500);
+    await assert.rejects(
+      withSignal(signal, () => decode(pipe)),
+      /ffmpeg failed \(stopped, the test ran out of time/,
+    );
   });
 
   test("stops a fixture's ffmpeg that takes the signal", async () => {
@@ -226,6 +257,18 @@ describe("withSignal", () => {
 });
 
 describe("test from the deadline helper", () => {
+  mediaTest(
+    "with a timeout of Infinity runs its programs",
+    { timeout: Number.POSITIVE_INFINITY },
+    async (_t, signal) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(signal.aborted, false);
+      const exit = await localExec(["sh", "-c", "exit 0"]);
+      assert.equal(exit.code, 0);
+      assert.equal(exit.error, undefined);
+    },
+  );
+
   mediaTest("runs its body inside its deadline", async (_t, signal) => {
     assert.equal(execSignal(), signal);
     assert.equal(signal.aborted, false);
