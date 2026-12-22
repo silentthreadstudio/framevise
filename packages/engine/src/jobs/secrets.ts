@@ -1,9 +1,9 @@
 /**
  * The secrets a paid runner needs, read fresh for each job: the engine's environment first, then
- * `secrets.env` in the engine home, a file the owner creates (`NAME=value` lines, mode 0600). An
- * engine the client starts has no secret in its environment (`client/autostart.ts`), so only one
- * started by hand reads them there. A file other users can reach is refused. No message here ever
- * carries a value or a line of the file.
+ * `secrets.env` in the engine home, a file the owner creates (`NAME=value` lines, `export ` allowed
+ * before the name, mode 0600). An engine the client starts has no secret in its environment
+ * (`client/autostart.ts`), so only one started by hand reads them there. A file other users can
+ * reach is refused. No message here ever carries a value or a line of the file.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -17,28 +17,33 @@ export function secretsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(engineHome(env), SECRETS_FILE);
 }
 
-/** The values of `names`, in order; throws naming what to set for the first one missing. */
+/** The values of `names`, in order; throws naming what to set for every one missing. */
 export function readSecrets(
   names: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const path = secretsPath(env);
   let file: Map<string, string> | undefined;
-  return names.map((name) => {
-    let value = env[name]?.trim();
-    if (!value) {
-      file ??= readFile(path);
-      value = file.get(name);
-    }
-    if (!value) {
-      throw new Error(
-        `${name} is not set: add a ${name}= line to ${path} (chmod 600). A key exported in ` +
-          "the shell does not reach an engine that framevise starts for you",
-      );
-    }
+  const found = names.map((name) => {
+    const value = env[name]?.trim();
+    if (value) return value;
+    file ??= readFile(path);
+    return file.get(name) ?? "";
+  });
+  const missing = names.filter((_, i) => !found[i]);
+  const [first, ...rest] = missing;
+  if (first) {
+    const others = rest.length ? `, nor is ${rest.join(", ")}` : "";
+    const lines = missing.map((name) => `a ${name}= line`).join(" and ");
+    throw new Error(
+      `${first} is not set${others}: add ${lines} to ${path} (chmod 600). A key exported in ` +
+        "the shell does not reach an engine that framevise starts for you",
+    );
+  }
+  return found.map((value, i) => {
     // A space or control character would fail later, in an error that quotes the value.
     if (!/^[\x21-\x7e]+$/.test(value)) {
-      throw new Error(`${name} holds a space or a character a key cannot hold: set it again`);
+      throw new Error(`${names[i]} holds a space or a character a key cannot hold: set it again`);
     }
     return value;
   });
@@ -58,7 +63,7 @@ function readFile(path: string): Map<string, string> {
     throw e;
   }
   for (const line of text.split("\n")) {
-    const found = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    const found = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (found) values.set(found[1] as string, (found[2] as string).replace(/^(["'])(.*)\1$/, "$2"));
   }
   return values;

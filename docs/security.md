@@ -61,8 +61,15 @@ through a narrow bridge for the features listed above. The app's own code makes 
 user account and can read any file you can read, `secrets.env` included. Only open films you trust.
 
 Provider keys, such as `ELEVENLABS_API_KEY`, go in `secrets.env` in the engine home
-(`~/Library/Application Support/framevise`, or `FRAMEVISE_HOME` when set). It holds `NAME=value` lines and
-must be readable by you only:
+(`~/Library/Application Support/framevise`, or `FRAMEVISE_HOME` when set). It holds `NAME=value` lines, and a
+line that starts with `export `, as in a shell profile, is read too. ElevenLabs needs both of these:
+
+```sh
+ELEVENLABS_API_KEY=your-key
+ELEVENLABS_VOICE_ID=your-voice-id
+```
+
+The file must be readable by you only:
 
 ```sh
 chmod 600 ~/Library/Application\ Support/framevise/secrets.env
@@ -75,7 +82,6 @@ provider keys out of the engine's environment, and the engine does not see one y
 This does not hide a key you export:
 
 - your shell, and any command you run from it, `framevise` included, still has it in its environment;
-- an engine you start yourself, with `framevise engine serve`, keeps what you gave it and uses it;
 - an engine that was already running keeps the environment it was started with. Restart it.
 
 Leaving a key out of the environment does not protect it from a film you don't trust: that film can read

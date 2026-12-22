@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { enginePaths } from "../../src/client/index.ts";
-import { ELEVENLABS_KEY, readSecrets } from "../../src/jobs/secrets.ts";
+import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "../../src/jobs/secrets.ts";
 
 const FAKE = {
   ELEVENLABS_API_KEY: "sk_FAKEKEY0123456789abcdef",
@@ -62,6 +62,32 @@ test("a missing secret says to put it in secrets.env, not to export it", () => {
       e.message.includes(`add a ${ELEVENLABS_KEY}= line to ${join(home, "secrets.env")}`) &&
       e.message.includes("exported in the shell does not reach"),
   );
+});
+
+test("every missing value is named in one message", () => {
+  const home = join(tmpdir(), "fv-no-such-home");
+
+  assert.throws(
+    () => readSecrets([ELEVENLABS_KEY, ELEVENLABS_VOICE], { FRAMEVISE_HOME: home }),
+    (e: Error) =>
+      e.message.includes(`${ELEVENLABS_KEY} is not set, nor is ${ELEVENLABS_VOICE}`) &&
+      e.message.includes(`add a ${ELEVENLABS_KEY}= line and a ${ELEVENLABS_VOICE}= line to `),
+  );
+});
+
+test("secrets.env reads lines pasted from a shell profile, export and all", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "fv-secrets-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(
+    join(home, "secrets.env"),
+    `export ${ELEVENLABS_KEY}="${FAKE.ELEVENLABS_API_KEY}"\n` +
+      `  export   ${ELEVENLABS_VOICE}=${FAKE.ELEVENLABS_VOICE_ID}\n`,
+    { mode: 0o600 },
+  );
+
+  const values = readSecrets([ELEVENLABS_KEY, ELEVENLABS_VOICE], { FRAMEVISE_HOME: home });
+
+  assert.deepEqual(values, [FAKE.ELEVENLABS_API_KEY, FAKE.ELEVENLABS_VOICE_ID]);
 });
 
 /** Stops the engine this test started and waits for it to be gone. */
