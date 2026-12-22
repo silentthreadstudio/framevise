@@ -4,7 +4,7 @@
  */
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, protocol } from "electron";
 import { ROOM_CHANNEL } from "../preload/bridge.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
@@ -13,12 +13,21 @@ import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { roomHandler } from "./room/handover.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
+import {
+  ROOM_PAGE,
+  ROOM_SCHEME,
+  registerRoomScheme,
+  roomProtocolHandler,
+} from "./room-protocol.ts";
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
   trayBadge: check?.manual ?? false,
   onRoute: (gateId, via) => check?.log("route", { gateId, via }),
 });
+
+// Electron takes a scheme's privileges only before it is ready.
+registerRoomScheme(protocol);
 
 // macOS delivers a launch URL early: a listener added at `ready` would miss it.
 app.on("open-url", (event, link) => {
@@ -65,9 +74,15 @@ function start() {
     app.setAsDefaultProtocolClient(SCHEME);
   }
 
+  protocol.handle(ROOM_SCHEME, roomProtocolHandler(join(app.getAppPath(), "dist/renderer")));
+
+  // Wide enough for a 1920 px still at true pixels on a 2x screen beside the decision.
   const win = new BrowserWindow({
-    width: 640,
-    height: 480,
+    width: 1360,
+    height: 880,
+    minWidth: 560,
+    minHeight: 420,
+    backgroundColor: "#111111",
     useContentSize: true,
     title: "framevise",
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
@@ -77,9 +92,7 @@ function start() {
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.
-  const load = check
-    ? win.loadURL(shellPage({ pattern: true }))
-    : win.loadFile(join(app.getAppPath(), "dist/renderer/index.html"));
+  const load = check ? win.loadURL(shellPage({ pattern: true })) : win.loadURL(ROOM_PAGE);
   load
     .then(() => check && runCheck(win, native, check))
     .catch((error: unknown) => check?.log("error", { message: String(error) }));
