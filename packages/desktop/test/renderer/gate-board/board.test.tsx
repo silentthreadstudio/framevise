@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, RoomMoment } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FilmList } from "../../../src/renderer/features/films/index.ts";
-import { Decision } from "../../../src/renderer/features/gate-board/Decision.tsx";
+import {
+  Decision,
+  type DecisionProps,
+} from "../../../src/renderer/features/gate-board/Decision.tsx";
 import { FileNotice } from "../../../src/renderer/features/gate-board/Files.tsx";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
 import { Markdown } from "../../../src/renderer/features/gate-board/Markdown.tsx";
@@ -357,18 +360,8 @@ describe("a submitted document", () => {
 });
 
 describe("what is said of a file", () => {
-  const notice = (load: "unshown" | "unchecked", retried = false) =>
-    renderToStaticMarkup(<FileNotice load={load} retried={retried} />);
-
-  test("says it did not show, and offers a tick only after Load again", () => {
-    expect(notice("unshown")).toContain("This file did not show. Press Load again.");
-    expect(notice("unshown")).not.toContain("tick");
-    expect(notice("unshown", true)).toContain("still did not show after loading again");
-    expect(notice("unshown", true)).toContain("tick the box");
-  });
-
-  test("lists the files of a tick one by one", () => {
-    const html = renderToStaticMarkup(
+  const decision = (more: Partial<DecisionProps>) =>
+    renderToStaticMarkup(
       <Decision
         gate={{ gate: { gate_id: "f.research", stage: "research", status: "pending" } }}
         draft={{ on: "1", note: "", notes: [], earlier: [] }}
@@ -378,13 +371,34 @@ describe("what is said of a file", () => {
         onPutBack={() => {}}
         onShowOpen={() => {}}
         where={() => undefined}
-        toLook={["research/a.bin", "research/b.bin"]}
+        toLook={[]}
         seenOutside={false}
         onSeenOutside={() => {}}
         sending={false}
         onDecide={() => {}}
+        {...more}
       />,
     );
+
+  test("only marks the file, and leaves what to do to the one notice", () => {
+    const mark = renderToStaticMarkup(<FileNotice load="unshown" />);
+    expect(mark).toBe('<p class="file-mark">Not shown</p>');
+  });
+
+  test("says it once under the verdicts, by name, with a button to press", () => {
+    const html = decision({
+      readiness: { approve: "1 submitted file did not show." },
+      holds: [{ say: "Did not show:", files: ["research/a.png"] }],
+      loadAgain: { busy: false, onPress() {} },
+    });
+    expect(html.match(/did not show/gi)).toHaveLength(1);
+    expect(html).toContain('<span class="seen-file">research/a.png</span>');
+    expect(html).toContain('class="load-again">Load again</button>');
+    expect(html.indexOf("Load again")).toBeGreaterThan(html.indexOf('id="why-not"'));
+  });
+
+  test("lists the files of a tick one by one", () => {
+    const html = decision({ toLook: ["research/a.bin", "research/b.bin"] });
     expect(html).toContain('<span class="seen-file">research/a.bin</span>');
     expect(html).toContain('<span class="seen-file">research/b.bin</span>');
   });

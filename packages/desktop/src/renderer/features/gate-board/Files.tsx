@@ -14,42 +14,33 @@ export interface Source {
   revision: string;
   report: Report;
   loads: ReadonlyMap<string, Load>;
-  /** The files that had not shown when the owner pressed Load again. */
-  retried: ReadonlySet<string>;
 }
 
 export const fileId = (path: string) => `file-${encodeURIComponent(path)}`;
 
 /**
- * What is said beside a file that is not simply there. An unchecked one is never called broken. The
- * name is on screen above, so it is not said again.
+ * What is said beside a file that is not simply there. An unchecked one is never called broken. What
+ * to do about the others is said once, beside the decision, so here they are only marked.
  */
-export function FileNotice({ load, retried }: { load: Load | undefined; retried?: boolean }) {
-  if (load === "short") {
+export function FileNotice({ load }: { load: Load | undefined }) {
+  if (load === "unchecked") {
     return (
-      <p className="notice bad">
-        This file is broken or not all there. It may still be being written.
+      <p className="notice">
+        This file cannot be checked or played in full here. Open it from the film folder, then tick
+        the box beside your decision.
       </p>
     );
   }
-  if (load === "failed") return <p className="notice bad">This file did not load.</p>;
-  if (load === "unshown") {
-    return (
-      <p className="notice bad">
-        {retried
-          ? "This file still did not show after loading again. Open it from the film folder, then tick the box beside your decision."
-          : "This file did not show. Press Load again."}
-      </p>
-    );
-  }
-  if (load !== "unchecked") return null;
-  return (
-    <p className="notice">
-      This file cannot be checked or played in full here. Open it from the film folder, then tick
-      the box beside your decision.
-    </p>
-  );
+  const mark = load && MARKS[load];
+  return mark ? <p className="file-mark">{mark}</p> : null;
 }
+
+const MARKS: Partial<Record<Load, string>> = {
+  short: "Not all there",
+  failed: "Did not load",
+  unread: "Not checked",
+  unshown: "Not shown",
+};
 
 export function size(bytes: number): string {
   if (bytes < 1_000) return `${bytes} B`;
@@ -96,7 +87,7 @@ function Picture({ file, source, url }: Shows) {
   );
   return (
     <>
-      <FileNotice load={source.loads.get(file.path)} retried={source.retried.has(file.path)} />
+      <FileNotice load={source.loads.get(file.path)} />
       <img
         className="picture"
         crossOrigin="anonymous"
@@ -126,7 +117,7 @@ function Playable({ video, file, source, url }: Shows & { video: boolean }) {
   );
   return (
     <>
-      <FileNotice load={source.loads.get(file.path)} retried={source.retried.has(file.path)} />
+      <FileNotice load={source.loads.get(file.path)} />
       <Tag
         controls
         preload="auto"
@@ -169,7 +160,7 @@ function TextFile({ file, source }: { file: RoomFile; source: Source }) {
     };
   }, [file.path]);
 
-  if (read.error) return <p className="notice bad">Could not load this file: {read.error}</p>;
+  if (read.error) return <p className="file-mark">Did not load: {read.error}</p>;
   if (read.text === undefined) return <p className="muted">Loading.</p>;
   if (read.text === "") return <p className="muted">The file is empty.</p>;
   return (

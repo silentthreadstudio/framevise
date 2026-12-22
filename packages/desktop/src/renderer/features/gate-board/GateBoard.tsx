@@ -3,21 +3,22 @@ import type { Box, RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Connection,
+  NO_ANSWER,
   type RoomClient,
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID } from "./Decision.tsx";
+import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "./Decision.tsx";
 import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts";
 import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import { useLoads } from "./loads.ts";
 import {
-  count,
   filesToRead,
   filmOf,
   formatSize,
   formatsOf,
+  holding,
   loadingCount,
   named,
   readiness,
@@ -28,7 +29,7 @@ import {
 } from "./model.ts";
 import { NextUp, type Waiter } from "./NextUp.tsx";
 import { focusNote } from "./NoteForm.tsx";
-import { Notices, RELOADED_ID } from "./Notices.tsx";
+import { Notices } from "./Notices.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
 import { Changed, send } from "./send.ts";
@@ -59,9 +60,11 @@ export function GateBoard(props: {
   // Kept while the engine is down, so what is on screen is not loaded again from nowhere.
   const epoch = useRef(0);
   if (state.status === "online") epoch.current = state.epoch;
+  /** How often the owner asked for a gate that had not answered: each is read afresh. */
+  const [tries, setTries] = useState(0);
   const detail = useResource(
     connection,
-    gateId,
+    `${gateId}#${tries}`,
     (engine) => engine.film(film),
     (event) => event.film === film,
   );
@@ -94,18 +97,26 @@ export function GateBoard(props: {
   );
 
   if (!detail.data || !client) {
+    const offline = state.status === "offline";
+    const trying = tries > 0 && !detail.error;
+    // A silent engine says nothing about the link.
+    const silent = !offline && (trying || detail.error === NO_ANSWER);
+    const gone = Boolean(detail.error) && !silent && !offline;
     return (
       <Waiting
         gateId={gateId}
         onOpen={props.onOpen}
-        {...(detail.error ? { title: "Nothing to review here" } : {})}
+        {...(gone ? { title: "Nothing to review here" } : {})}
+        {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
       >
-        {detail.error ? (
+        {silent ? (
+          <p>{trying ? "Trying again." : "The engine did not answer."}</p>
+        ) : gone ? (
           <p>
             The {gateId.slice(film.length + 1)} review of the film {film} could not be opened. Check
             the link, or pick a film from the list.
           </p>
-        ) : state.status === "offline" ? (
+        ) : offline ? (
           <p className="notice">
             The engine is not running. Any framevise command starts it, and this page connects by
             itself.
@@ -124,11 +135,14 @@ export function GateBoard(props: {
       online={state.status === "online"}
       shape={shape.data ?? (shape.error ? "unreadable" : "loading")}
       version={`${epoch.current}.${again.reopened}.${again.retried}`}
+      silent={shape.error === NO_ANSWER}
+      onReread={detail.reload}
       reopened={again.reopened}
       onOpen={props.onOpen}
       {...(waiting ? { waiting } : {})}
       onRetry={() => {
         detail.reload();
+        shape.reload();
         setAgain((a) => ({ ...a, retried: a.retried + 1 }));
       }}
       {...(detail.error ? { stale: detail.error } : {})}
@@ -142,6 +156,8 @@ function Waiting(props: {
   title?: string;
   children: ReactNode;
   onOpen?: ((gateId: string | null) => void) | undefined;
+  /** Asks the engine for the gate again. */
+  again?: { busy: boolean; onPress(): void };
 }) {
   const film = filmOf(props.gateId);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -154,6 +170,16 @@ function Waiting(props: {
       <div className="empty-card">
         {!props.title && <p className="muted">{film}</p>}
         <div role="status">{props.children}</div>
+        {props.again && (
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={props.again.busy || undefined}
+            onClick={props.again.busy ? undefined : props.again.onPress}
+          >
+            Try again
+          </button>
+        )}
         <button type="button" onClick={() => props.onOpen?.(null)}>
           Back to all films
         </button>
@@ -172,6 +198,9 @@ export interface BoardViewProps {
   /** How often this gate opened again while on screen. */
   reopened?: number;
   stale?: string;
+  /** The engine did not answer when film.json was read. */
+  silent?: boolean;
+  onReread?: () => void;
   onRetry?: () => void;
   /** The other gates waiting on the owner, once the films are listed. */
   waiting?: readonly Waiter[];
@@ -265,37 +294,61 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     seenOutside,
     retried,
   });
-  const wrong = [...loads.values()].filter((l) => l === "failed" || l === "short");
   const unshown = [...loads].flatMap(([path, load]) => (load === "unshown" ? [path] : []));
+  /** Something that loading again may put right. */
   const trouble =
-    wrong.length > 0
-      ? "Some files are not all there or did not load."
-      : unshown.length > 0
-        ? `${count(unshown.length, "file")} did not show.`
-        : undefined;
-  /** Where Load again was pressed, until what it asked for has settled. */
-  const [asked, setAsked] = useState<"notice" | "decision">();
-  const reloading = asked !== undefined && loadingCount(submission, loads) > 0;
-  const [reloaded, setReloaded] = useState<{ revision: string; from: "notice" | "decision" }>();
+    unshown.length > 0 ||
+    [...loads.values()].some((l) => l === "failed" || l === "unread" || l === "short") ||
+    (styleframes && shape === "unreadable");
+  const holds = holding({
+    online,
+    submission,
+    styleframes,
+    loads,
+    shape,
+    seenOutside,
+    retried,
+    pending,
+  }).map((hold) => ({
+    say:
+      props.silent && hold.say.startsWith("film.json")
+        ? "The engine did not answer when film.json was read."
+        : hold.say,
+    files: hold.files.map(named),
+  }));
+  /** Load again was pressed, and what it asked for has not settled. */
+  const [asked, setAsked] = useState(false);
+  const reloading = asked && loadingCount(submission, loads) > 0;
+  const [reloaded, setReloaded] = useState<string>();
   useEffect(() => {
     if (!asked || reloading) return;
-    setAsked(undefined);
-    if (!trouble) setReloaded({ revision, from: asked });
+    setAsked(false);
+    if (!trouble) setReloaded(revision);
   }, [asked, reloading, trouble, revision]);
-  // The button leaves once nothing is wrong: the focus it held stays beside where it was.
+  // With no engine there is nothing to load from: the page does it by itself once one is back.
+  const offered = online && (trouble || reloading);
+  const wasOffered = useRef(offered);
+  // The button may leave with the focus in it: the line it stood in takes it.
   useEffect(() => {
-    if (!reloaded || (document.activeElement && document.activeElement !== document.body)) return;
-    const next = reloaded.from === "notice" ? RELOADED_ID : DECISION_ID;
-    document.getElementById(next)?.focus({ preventScroll: true });
-  }, [reloaded]);
-  const loadAgain = (from: "notice" | "decision") => {
-    // With no engine nothing is tried, so nothing is counted as tried.
-    if (online) setTried({ round, paths: new Set([...retried, ...unshown]) });
-    setAsked(from);
+    const left = wasOffered.current && !offered;
+    wasOffered.current = offered;
+    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
+    document.getElementById(WHY_ID)?.focus({ preventScroll: true });
+  }, [offered]);
+  const wasStale = useRef(props.stale);
+  useEffect(() => {
+    const left = wasStale.current && !props.stale;
+    wasStale.current = props.stale;
+    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
+    heading.current?.focus({ preventScroll: true });
+  }, [props.stale]);
+  const loadAgain = () => {
+    setTried({ round, paths: new Set([...retried, ...unshown]) });
+    setAsked(true);
     setReloaded(undefined);
     props.onRetry?.();
   };
-  const source: Source = { client, film, revision, report, loads, retried };
+  const source: Source = { client, film, revision, report, loads };
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
@@ -385,10 +438,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           lastAsked={lastAsked?.note}
           notes={openNotes}
           where={(note) => wordsFor(note.where.format, note.where.region)}
-          trouble={trouble}
-          reloading={reloading}
-          reloaded={!trouble && reloaded?.revision === revision}
-          onLoadAgain={() => loadAgain("notice")}
+          onReread={props.onReread}
           submission={submission}
           styleframes={styleframes}
         />
@@ -447,9 +497,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           seenOutside={seenOutside}
           onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
           sending={sending}
-          {...(trouble || reloading
-            ? { loadAgain: { busy: reloading, onPress: () => loadAgain("decision") } }
-            : {})}
+          holds={holds}
+          {...(offered ? { loadAgain: { busy: reloading, onPress: loadAgain } } : {})}
+          reloaded={!trouble && reloaded === revision}
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
           canPutBack={(word) => !word.moment || stillOf(word) !== undefined}

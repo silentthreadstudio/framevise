@@ -129,10 +129,39 @@
     monospace;
 }
 
+/* What is wrong, once, under the verdicts it holds back. */
+.why-not {
+  display: grid;
+  gap: 6px;
+  margin: 0 -6px;
+  padding: 2px 6px;
+}
+
+.holds {
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+}
+
+.holds.broken {
+  border-left-color: var(--bad);
+}
+
+/* The one thing to press while Approve is off, and never scrolled out of sight. */
 .load-again {
-  justify-self: start;
-  padding: 0;
-  min-height: 24px;
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  min-height: 40px;
+  border-color: var(--text);
+  background: var(--surface);
+  /* Lines scrolled under it end before they reach it. */
+  box-shadow: 0 -8px 8px var(--surface);
+  font-weight: 600;
+}
+
+.file-mark {
+  color: var(--bad);
 }
 
 .options label {
@@ -300,7 +329,8 @@
   min-height: 32px;
 }
 
-.stills figure > .notice {
+.stills figure > .notice,
+.stills figure > .file-mark {
   margin-bottom: 8px;
 }
 

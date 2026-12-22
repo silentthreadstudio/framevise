@@ -164,22 +164,25 @@ module.exports = async ({ electron, app, win }) => {
 
   // A passing load error on a whole still: said, never ticked past, and loaded again in place.
   let cancel = 0;
+  /** A part of the URL of the reads the engine gives no answer to. */
+  let mute;
   electron.session.defaultSession.webRequest.onBeforeRequest(
     { urls: ["http://127.0.0.1/*"] },
     (details, done) => {
+      if (mute && details.url.includes(mute)) return done({ cancel: true });
       const hit = details.resourceType === "image" && details.url.includes("16x9.png");
       if (hit && cancel > 0) cancel -= 1;
       else return done({});
       done({ cancel: true });
     },
   );
-  const again = "document.querySelector('.notices .load-again')";
+  const again = "document.querySelector('#why-not .load-again')";
   const pressAgain = () => js(`(${again}).focus(), (${again}).click()`);
   const said = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
   const unshown = async () => {
     win().webContents.reload();
     await pause(300);
-    await until(`${said("did not show")} && ${again} && ${loaded}`, "said it did not show");
+    await until(`${said("Did not show:")} && ${again} && ${loaded}`, "said it did not show");
     await expect(`${approve}.disabled`, "Approve is off");
     await expect("!document.querySelector('.check')", "no tick is offered");
     await expect("document.querySelector('.still img[hidden]')", "no broken-image icon");
@@ -188,13 +191,17 @@ module.exports = async ({ electron, app, win }) => {
   await unshown();
   await pressAgain();
   await until(`${said("Everything loaded this time.")} && !${approve}.disabled`, "shown");
-  await until("document.activeElement.id === 'reloaded'", "kept focus where the button was");
+  await until("document.activeElement.id === 'why-not'", "kept focus where the button was");
+  // The same line takes what goes wrong next, so the focus on it is not dropped.
+  await js("document.querySelector('.still img').dispatchEvent(new Event('error'))");
+  await until(again, "said the next failure");
+  await expect("document.activeElement.id === 'why-not'", "focus is not on the body");
 
   // Still not there after Load again: now, and only now, the tick is offered.
   cancel = 2;
   await unshown();
   await pressAgain();
-  await until(`${said("still did not show")} && document.querySelector('.check')`, "offered");
+  await until(`${said("Still did not show")} && document.querySelector('.check')`, "offered");
   await expect(`document.activeElement === ${again}`, "focus stays on Load again");
   await expect(`${approve}.disabled`, "Approve waits for the tick");
   await click("document.querySelector('.check input')");
@@ -209,13 +216,45 @@ module.exports = async ({ electron, app, win }) => {
     "document.querySelector('.earlier').textContent.includes('The horizon is wrong.')",
     "the note on the earlier still is kept, not sent",
   );
-  await until("document.body.innerText.includes('not all there')", "said it is not whole");
+  await until("document.body.innerText.includes('Not all there')", "said it is not whole");
   await type(".field textarea", "The wide still stops half way down.");
   await until(`${approve}.disabled && !${changes}.disabled`, "cut still: changes only");
   step("whole-still");
   win().webContents.reload();
   await pause(300);
   await until(`${stills} && !${approve}.disabled`, "whole again");
+
+  // With no engine there is nothing to load from: no button, and it loads by itself afterwards.
+  const engine = () => JSON.parse(readFileSync(join(ROOT, "home", "engine.lock"), "utf8")).pid;
+  cancel = 1;
+  await unshown();
+  process.kill(engine(), "SIGTERM");
+  await until("document.querySelector('.engine-state').textContent !== 'Engine connected'", "gone");
+  await expect(`!${again} && ${said("loads the files again then")}`, "no Load again offline");
+  step("start");
+  await until(`${stills} && !${approve}.disabled`, "loaded again by itself");
+
+  // A silent engine is said to be silent, not a bad link, and can be asked again.
+  const tryAgain = button("Try again");
+  const answers = async () => {
+    mute = undefined;
+    await js(`(${tryAgain}).focus(), (${tryAgain}).click()`);
+  };
+  await click(button("All films"));
+  await until("document.querySelector('.film-row')", "the films");
+  mute = "/room/v0/films/still-film?";
+  app.emit("open-url", { preventDefault() {} }, "framevise://gate/still-film.styleframes");
+  await until(`${said("The engine did not answer.")} && ${tryAgain}`, "said the engine is silent");
+  await expect(`!${said("Check the link")}`, "the link is not blamed");
+  await answers();
+  await until(`${stills} && !${approve}.disabled`, "opened on the next try");
+  await expect("document.activeElement !== document.body", "focus is not on the body");
+  mute = "/room/v0/films?";
+  await click(button("All films"));
+  await until(`${said("did not answer")} && ${tryAgain}`, "the films read is silent");
+  await answers();
+  await until("document.querySelector('.film-row')", "listed on the next try");
+  await expect("document.activeElement.textContent === 'Films'", "focus on the films heading");
 
   // A video loads with range requests; cut, it cannot be approved.
   await go("cut-film.research", `document.querySelector('video') && ${loaded}`);

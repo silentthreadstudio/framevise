@@ -67,7 +67,7 @@ export function Still(props: {
 
   return (
     <>
-      <FileNotice load={media.loads.get(still.path)} retried={media.retried.has(still.path)} />
+      <FileNotice load={media.loads.get(still.path)} />
       {/* A still wider than its column scrolls, and then takes focus to be moved by keyboard. */}
       <div
         className="still-scroll"

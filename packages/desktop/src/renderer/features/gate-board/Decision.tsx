@@ -11,7 +11,7 @@ import {
 } from "@framevise/spec";
 import { Fragment, type ReactNode } from "react";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
-import type { Readiness } from "./model.ts";
+import type { Hold, Readiness } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
 
 export interface DecisionProps {
@@ -32,14 +32,20 @@ export interface DecisionProps {
   seenOutside: boolean;
   onSeenOutside(seen: boolean): void;
   sending: boolean;
+  /** Every file and fault that holds the approval back. */
+  holds?: readonly Hold[];
   /** Given while loading the files again may help, or is under way. */
   loadAgain?: { busy: boolean; onPress(): void };
+  /** Load again brought everything. */
+  reloaded?: boolean;
   error?: string;
   onDecide(verdict: Verdict): void;
 }
 
 export const DECISION_ID = "decision";
 export const VERDICT_ID = "verdict";
+/** Stays while its words change, so focus put there is not lost. */
+export const WHY_ID = "why-not";
 
 export function Decision(props: DecisionProps) {
   const { gate, draft, readiness, onDraft } = props;
@@ -54,6 +60,7 @@ export function Decision(props: DecisionProps) {
             This gate was skipped in lab mode. There is nothing to decide.
           </p>
         )}
+        <WhyNot {...props} reasons={[]} />
         <EarlierWords {...props} />
         {props.children}
       </div>
@@ -70,7 +77,10 @@ export function Decision(props: DecisionProps) {
       ? "To ask for changes, write what to change."
       : undefined;
   // What is wrong with the submission is said even while asking for changes is open.
-  const reasons = blocked ? [blocked] : [readiness.approve ?? needsPick, unsaid].filter(Boolean);
+  const held = (props.holds?.length ?? 0) > 0;
+  const reasons = blocked
+    ? [held && blocked === readiness.all ? "Tick the box above before you decide." : blocked]
+    : [held ? undefined : (readiness.approve ?? needsPick), unsaid].filter((r) => r !== undefined);
 
   return (
     <form className="decide" onSubmit={(event) => event.preventDefault()}>
@@ -175,19 +185,51 @@ export function Decision(props: DecisionProps) {
             Ask for changes
           </button>
         </div>
-        <div id="why-not" className="muted" aria-live="polite">
-          {reasons.map((reason) => (
-            <p key={reason}>{reason}</p>
-          ))}
-          {props.loadAgain && <LoadAgain {...props.loadAgain} />}
+        <WhyNot {...props} reasons={reasons}>
           {draft.open && !readiness.all && (
             <button type="button" className="quiet" onClick={props.onShowOpen}>
               Go to the open note
             </button>
           )}
-        </div>
+        </WhyNot>
       </div>
     </form>
+  );
+}
+
+/** Why a verdict is off, and the one notice of what is wrong with the files. */
+function WhyNot(props: DecisionProps & { reasons: readonly string[]; children?: ReactNode }) {
+  const { holds = [], loadAgain, reasons } = props;
+  return (
+    <div id={WHY_ID} tabIndex={-1} className="muted why-not" aria-live="polite">
+      {reasons.map((reason) => (
+        <p key={reason}>{reason}</p>
+      ))}
+      {props.children}
+      {props.reloaded && <p>Everything loaded this time.</p>}
+      {(holds.length > 0 || loadAgain) && (
+        <div
+          className={[
+            // With nothing left to say, the button stands alone.
+            holds.length > 0 || loadAgain?.busy ? "notice holds" : "holds",
+            loadAgain ? "broken" : "",
+          ].join(" ")}
+        >
+          {loadAgain?.busy && <p>Loading the files again.</p>}
+          {holds.map((hold) => (
+            <p key={hold.say}>
+              {hold.say}
+              {hold.files.map((file) => (
+                <span key={file} className="seen-file">
+                  {file}
+                </span>
+              ))}
+            </p>
+          ))}
+          {loadAgain && <LoadAgain {...loadAgain} />}
+        </div>
+      )}
+    </div>
   );
 }
 

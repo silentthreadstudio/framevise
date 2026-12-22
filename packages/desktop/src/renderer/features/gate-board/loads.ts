@@ -62,7 +62,8 @@ export function useWhole(check: () => Promise<Check>, done: (load: Load) => void
 /** What a file's check and its element say together. */
 export function settled(check: Check | undefined, shown: boolean | undefined): Load {
   if (check === undefined) return "loading";
-  if (check === "short" || check === "failed" || check === "unshown") return check;
+  if (check === "failed") return shown ? "unread" : "failed";
+  if (check === "short" || check === "unshown") return check;
   if (shown === undefined) return "loading";
   if (!shown) return "unshown";
   return check === "whole" ? "ready" : "unchecked";

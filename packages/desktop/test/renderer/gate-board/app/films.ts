@@ -94,6 +94,9 @@ if (step === "gates") {
   await open("cut-film", "research");
 }
 
+// Connecting starts an engine where none runs.
+if (step === "start") process.exit(0);
+
 // Round two of the concept: other work under the same ids.
 if (step === "concept-again") {
   await decide("concept-film.concept", "changes");

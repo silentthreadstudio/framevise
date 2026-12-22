@@ -6,6 +6,7 @@ import {
   boxProblem,
   filesToRead,
   formatsOf,
+  holding,
   type Load,
   type Material,
   named,
@@ -254,6 +255,52 @@ describe("a file that did not show", () => {
       const answer = readiness({ ...material, loads: broken, retried, seenOutside: true });
       expect(answer.approve).toBeDefined();
     }
+  });
+});
+
+describe("what holds the approval back", () => {
+  const files = ["x.bin", "plate.png", "take.wav"].map((path) => ({
+    path,
+    kind: path.endsWith("bin") ? ("other" as const) : ("image" as const),
+    bytes: 1,
+  }));
+  const base = {
+    ...material,
+    styleframes: false,
+    pending: true,
+    submission: { files, truncated: false },
+  };
+  const loads = new Map<string, Load>([
+    ["plate.png", "unshown"],
+    ["take.wav", "unread"],
+  ]);
+  const named = (holds: ReturnType<typeof holding>) => holds.flatMap((h) => h.files).sort();
+
+  test("is every file, the unshowable one beside the one that did not show", () => {
+    const holds = holding({ ...base, loads });
+    expect(named(holds)).toEqual(["plate.png", "take.wav", "x.bin"]);
+    expect(holds.map((h) => h.say)).toEqual([
+      "Shows here, but could not be checked in full:",
+      "Did not show:",
+      "Cannot be checked or shown here. Open from the film folder, then tick the box above:",
+    ]);
+  });
+
+  test("drops what the tick covers, and never what it cannot", () => {
+    const holds = holding({ ...base, loads, seenOutside: true });
+    expect(named(holds)).toEqual(["plate.png", "take.wav"]);
+    expect(readiness({ ...base, loads, seenOutside: true }).approve).toContain("checked");
+  });
+
+  test("says of a decided gate only what is wrong, with no tick to point at", () => {
+    const holds = holding({ ...base, loads, pending: false, retried: new Set(["plate.png"]) });
+    expect(named(holds)).toEqual(["plate.png", "take.wav"]);
+    expect(JSON.stringify(holds)).not.toContain("tick");
+  });
+
+  test("waits for every load, and says nothing with no engine", () => {
+    expect(holding({ ...base, loads: new Map() })).toEqual([]);
+    expect(holding({ ...base, loads, online: false })).toEqual([]);
   });
 });
 

@@ -110,7 +110,10 @@ describe("a check and an element together", () => {
     expect(settled("whole", false)).toBe("unshown");
     expect(settled("short", true)).toBe("short");
     expect(settled("unchecked", true)).toBe("unchecked");
-    expect(settled("failed", true)).toBe("failed");
+    // The picture is there and its bytes did not come: not the same as nothing on screen.
+    expect(settled("failed", true)).toBe("unread");
+    expect(settled("failed", false)).toBe("failed");
+    expect(settled("failed", undefined)).toBe("failed");
   });
 
   test("tell what did not show apart from what cannot be checked", () => {
