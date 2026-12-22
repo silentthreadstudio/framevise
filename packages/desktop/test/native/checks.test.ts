@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { ask, launched, processes, stopAll, strayHint, waitForEvent } from "./checks.ts";
 
@@ -132,7 +133,7 @@ describe("ask", () => {
   });
 });
 
-describe.skipIf(process.platform !== "darwin")("stopAll", () => {
+describe.skipIf(process.platform !== "darwin")("stopAll (macOS only)", () => {
   let root = "";
   const pids: number[] = [];
   afterEach(() => {
@@ -292,6 +293,47 @@ describe.skipIf(process.platform !== "darwin")("stopAll", () => {
     await stopAll(events);
 
     expect(await goneWithin(helper)).toBe(true);
+  });
+
+  /** A real executable inside the run's bundle: /bin/sleep, copied and signed again so it may run. */
+  function bundled(main: string) {
+    mkdirSync(dirname(main), { recursive: true });
+    copyFileSync("/bin/sleep", main);
+    expect(spawnSync("codesign", ["--force", "--sign", "-", main]).status).toBe(0);
+    return dirname(dirname(dirname(main)));
+  }
+
+  // The relaunched app can route, capture and be done within the second it started in.
+  test("stops what runs from the run's bundle, logged in its start second or never logged", async () => {
+    const { events, main, log } = setup();
+    const app = bundled(main);
+    const quick = launch(main, ["30"], main);
+    const silent = launch(main, ["30"], "anything");
+    log(quick.pid, Date.now());
+
+    expect(await stopAll(events, 5000, app)).toBeUndefined();
+
+    expect([await quick.exited, await silent.exited]).toEqual(["SIGTERM", "SIGTERM"]);
+  });
+
+  test("leaves a process that only takes the bundle's path as its name", async () => {
+    const { events, main } = setup();
+    const app = bundled(main);
+    const impostor = launch("/bin/sleep", ["30"], main);
+
+    expect(await stopAll(events, 300, app)).toBeUndefined();
+
+    expect(await stillRunningAfter(impostor)).toBe(true);
+  });
+
+  test("names by pid what it could not stop", async () => {
+    const { events, main } = setup();
+    const app = bundled(main);
+    const stubborn = launch(main, ["30"], main);
+
+    const left = await stopAll(events, 100, app, () => true);
+
+    expect(left).toBe(`still running after SIGTERM and SIGKILL: pid ${stubborn.pid}`);
   });
 
   test("names a running check app, without stopping it, when nothing was logged", async () => {

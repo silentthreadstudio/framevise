@@ -6,13 +6,22 @@
  *   bun test/native/checks.ts manual [--out <dir>]  opens the app in check mode for the checks a person does
  *
  * Each builds a check bundle (bundle.ts), launches it in the background (`open -g`) and closes every process it
- * starts. Only `focus` moves focus itself, but the app still brings itself forward when it shows its window or
+ * starts, the relaunched app too: what it logged, and whatever runs an executable inside its own bundle. A
+ * process left running is named by pid and the run exits 1. Only `focus` moves focus itself, but the app still brings itself forward when it shows its window or
  * routes a link. `auto` and `focus` print a results table, write `<out>/results.json` (`results-focus.json`) and
  * exit 1 if any check fails.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { DESKTOP, makeBundle, unregister } from "./bundle.ts";
 import { scorePattern } from "./pattern.ts";
@@ -222,10 +231,46 @@ function survivors(targets: Proc[]): Proc[] {
   return targets.filter((t) => now.some((p) => p.pid === t.pid && p.start === t.start));
 }
 
-function signal(targets: Proc[], name: NodeJS.Signals) {
+/**
+ * Every process whose executable lies inside the bundle `app`, wherever its name or arguments point: the
+ * first `txt` file `lsof` lists for a process is the executable it runs. The runner and its ancestors never
+ * count. Throws when `lsof` cannot tell.
+ */
+export function runningFrom(app: string): Proc[] {
+  const parent = dirname(app);
+  const root = `${join(existsSync(parent) ? realpathSync(parent) : parent, basename(app))}/`;
+  const run = spawnSync("lsof", ["-w", "-d", "txt", "-Fpn"], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "en_US.UTF-8" },
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  // It exits 1 over processes it may not read, so only an empty answer means it could not look.
+  if (!run.stdout) {
+    throw new Error(run.error?.message ?? `lsof exited ${run.status} and listed nothing`);
+  }
+  const inside = new Set<number>();
+  let pid = 0;
+  let seen = false;
+  for (const line of run.stdout.split("\n")) {
+    if (line.startsWith("p")) {
+      pid = Number(line.slice(1));
+      seen = false;
+    } else if (line.startsWith("n") && !seen) {
+      seen = true;
+      if (line.slice(1).startsWith(root)) inside.add(pid);
+    }
+  }
+  const table = processes();
+  const shield = shielded(table);
+  return table.filter((p) => inside.has(p.pid) && !shield.has(p.pid));
+}
+
+type Kill = (pid: number, name: NodeJS.Signals) => unknown;
+
+function signal(targets: Proc[], name: NodeJS.Signals, kill: Kill) {
   for (const { pid } of targets) {
     try {
-      process.kill(pid, name);
+      kill(pid, name);
     } catch {
       // Already gone.
     }
@@ -233,16 +278,53 @@ function signal(targets: Proc[], name: NodeJS.Signals) {
 }
 
 /**
- * Stops, by pid only, the check app processes logged in `events` and their helpers: SIGTERM, then SIGKILL to
- * whatever is left after `graceMs`. It never matches a command line: a pattern once killed another lane's
- * render. Check bundles share one user-data folder, so a stray one would hold the single-instance lock.
+ * Stops, by pid only, the check app processes logged in `events` with their helpers, and every process run
+ * from the bundle `app`: SIGTERM, then SIGKILL to whatever is left after `graceMs`. It looks again each
+ * time, so an app relaunched meanwhile is stopped too. It never matches a name or a command line: a pattern
+ * once killed another lane's render. Returns undefined when nothing is left, else what is, or why it cannot
+ * tell. Check bundles share one user-data folder, so a stray one would hold the single-instance lock.
  */
-export async function stopAll(events: string, graceMs = 5000) {
-  const targets = launched(loggedPids(events), processes());
-  if (targets.length === 0) return;
-  signal(targets, "SIGTERM");
-  const gone = await until(() => survivors(targets).length === 0, graceMs);
-  if (gone === undefined) signal(survivors(targets), "SIGKILL");
+export async function stopAll(
+  events: string,
+  graceMs = 5000,
+  app?: string,
+  kill: Kill = (pid, name) => process.kill(pid, name),
+): Promise<string | undefined> {
+  const logged = launched(loggedPids(events), processes());
+  let blind: string | undefined;
+  const left = () => {
+    const found = new Map(survivors(logged).map((p) => [p.pid, p]));
+    if (app) {
+      try {
+        for (const p of runningFrom(app)) found.set(p.pid, p);
+      } catch (error) {
+        blind = reason(error);
+      }
+    }
+    return [...found.values()];
+  };
+  for (const [name, ms] of [
+    ["SIGTERM", graceMs],
+    ["SIGKILL", 2000],
+  ] as const) {
+    const told = new Set<number>();
+    const gone = () => {
+      const now = left();
+      signal(
+        now.filter((p) => !told.has(p.pid)),
+        name,
+        kill,
+      );
+      for (const p of now) told.add(p.pid);
+      return now.length === 0;
+    };
+    if (gone() || (await until(gone, ms)) !== undefined) break;
+  }
+  const still = left();
+  if (still.length > 0) {
+    return `still running after SIGTERM and SIGKILL: ${still.map((p) => `pid ${p.pid}`).join(", ")}`;
+  }
+  return blind && `cannot tell whether anything is left running: ${blind}`;
 }
 
 /**
@@ -271,10 +353,14 @@ const failed = (check: string, error: unknown): Row => ({
   measured: reason(error),
 });
 
-/** Stops any check app a previous run logged in `<out>/<folder>`, empties it and builds a bundle that logs there. */
+/** Where makeBundle writes the check app, under `<out>`. */
+const BUNDLE = "Framevise Check.app";
+
+/** Stops any check app a previous run logged in `<out>/<folder>` or left running from its bundle, empties it and builds a bundle that logs there. */
 async function prepare(out: string, folder: string, env: Record<string, string> = {}) {
   const events = join(out, folder);
-  await stopAll(events);
+  const left = await stopAll(events, 5000, join(out, BUNDLE));
+  if (left) throw new Error(`an earlier run's check app: ${left}`);
   rmSync(events, { recursive: true, force: true });
   mkdirSync(events, { recursive: true });
   const bundle = makeBundle(out, { FRAMEVISE_CHECK_DIR: events, ...env });
@@ -339,10 +425,16 @@ async function auto(out: string): Promise<Row[]> {
       fail("sRGB capture", error);
     }
   } finally {
-    await stopAll(events);
-    unregister(app);
+    await close(events, app, rows);
   }
   return rows;
+}
+
+/** Closes the run's app; a failing row says what it could not close. */
+async function close(events: string, app: string, rows: Row[]) {
+  const left = await stopAll(events, 5000, app);
+  unregister(app);
+  if (left) rows.push(failed("Every process the run started is closed", left));
 }
 
 /** The one check that must move focus: run it only when the owner can leave the Mac alone for a minute. */
@@ -375,8 +467,7 @@ async function focus(out: string): Promise<Row[]> {
   } catch (error) {
     rows.push(failed("Second launch focuses the first", error));
   } finally {
-    await stopAll(events);
-    unregister(app);
+    await close(events, app, rows);
   }
   return rows;
 }
@@ -422,8 +513,12 @@ async function manual(out: string) {
     // The owner may quit and reopen the app (the notification prompt needs it), so wait on Enter, not on the app.
     await ask(checklist(app));
   } finally {
-    await stopAll(events);
+    const left = await stopAll(events, 5000, app);
     unregister(app);
+    if (left) {
+      console.error(left);
+      process.exitCode = 1;
+    }
   }
   for (const e of readEvents(events)) console.log(JSON.stringify(e));
 }
