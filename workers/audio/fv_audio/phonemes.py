@@ -17,6 +17,7 @@ STRESS = "ˈˌ"
 SILENT = frozenset(".,;:!?…—–-_/\"'“”‘’()[]{}`")
 # A sign is said only as its unit's name, in the American and the British voice.
 CURRENCIES = {"$": ("dˈɑləɹ", "dˈɒlə"), "£": ("pˈWnd",), "€": ("jˈʊɹ", "jˈʊəɹQ")}
+CENTS = {"$": "sˈɛnt", "£": "pˈɛn", "€": "sˈɛnt"}  # all that an amount under one unit is said in
 SENTENCE_END = frozenset(".!?…")
 
 HINT = "give its spoken form in input.spoken, or write it in the script as it is said"
@@ -24,21 +25,25 @@ HINT = "give its spoken form in input.spoken, or write it in the script as it is
 # A word with a currency sign is read only in a shape known to come out right: these two allow lists.
 CLOSE = r"""[\])}"”'’`.,;:!?…]*"""
 AMOUNT = re.compile(
-    rf"""[\[({{"“'‘`]*[$£€]-?(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(?P<decimals>\d+))?(?P<close>{CLOSE})""", re.ASCII
+    rf"""[\[({{"“'‘`]*[$£€]-?(?P<whole>\d{{1,3}}(?:,\d{{3}})+|\d+)"""
+    rf"""(?:\.(?P<decimals>\d+))?(?P<close>{CLOSE})""", re.ASCII
 )
-# The reader is given no decimals or two. Before one of these words an amount is said only with a form of
-# numbers: $2.5 million, "two point five".
-MAGNITUDE = re.compile(rf"(?:thousand|million|billion|trillion){CLOSE}", re.IGNORECASE)
+# The reader is given no decimals or two. An amount near a scale is said only right before one of these,
+# written plainly, and with a form of numbers: $2.5 million, "two point five".
+MAGNITUDE = re.compile(rf"(?:thousand|million|billion|trillion){CLOSE}", re.IGNORECASE | re.ASCII)
 NUMBERS = frozenset(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
     "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand "
     "point and".split()
 )
-# What may be meant as a magnitude, written some other way: no amount is said before one.
-SCALES = frozenset("hundred thousand million billion trillion grand k m mn mil b bn tn".split())
+# A scale: a word that begins with one of the long ones, or is one of the short ones.
+SCALES = ("thousand", "million", "billion", "trillion", "quadrillion", "mill", "lakh", "crore", "hundred", "grand")
+SHORT_SCALES = frozenset("k g m mm mn mil mio b bn bil t tn tril".split())
+NEAR = 4  # the words after an amount that are looked at for a scale
 UNSAFE = (
     "has a currency sign and cannot be said safely: write it in the script in words, as it is said, such as "
-    '"five to ten million dollars"'
+    '"five to ten million dollars". Right before a plain "million", a spoken form of numbers for the amount '
+    "works too"
 )
 FRACTION = re.compile(r"\d/\d")  # 1/2 is read "one two"
 INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W_])")  # e.g. U.S. Ph.D.
@@ -113,21 +118,19 @@ def _signed(word: str) -> bool:
 
 
 def _scale(word: str) -> bool:
-    core = re.split("[-–—]", re.sub(r"^\W+|\W+$", "", word).lower())[0]
-    return core in SCALES or core.removesuffix("s") in SCALES
-
-
-def _ends(word: str) -> bool:
-    """Whether punctuation ends it, so that what follows an amount is not its magnitude."""
-    return re.search(r"[.,;:!?…]\W*$", word) is not None
+    """Whether it is a scale, whatever quotes, brackets or markup are around it."""
+    bare = re.sub(r"<[^>]*>", "", unicodedata.normalize("NFKC", word))
+    bare = re.sub(r"^[\W_]+|[\W_]+$", "", bare).lower()
+    return bare.startswith(SCALES) or bare in SHORT_SCALES
 
 
 def _proved(words: list[str], i: int, groups: list[list], film: dict[str, str] | None) -> bool:
-    """Whether the amount at `i` is known to be said right, with the word after it."""
-    word, after = words[i], words[i + 1] if i + 1 < len(words) else ""
+    """Whether the amount at `i` is known to be said right, with the words near it."""
+    word, near = words[i], words[i + 1 : i + 1 + NEAR]
+    after = near[0] if near else ""
     amount = AMOUNT.fullmatch(word)
     form, after_form = (None if film is None else spoken.lookup(w.strip("[]{}`"), film) for w in (word, after))
-    if _scale(after) and not _ends(word):
+    if any(map(_scale, near)):
         return bool(
             amount
             and not amount["close"]
@@ -146,7 +149,11 @@ def _proved(words: list[str], i: int, groups: list[list], film: dict[str, str] |
     if not amount or len(amount["decimals"] or "00") != 2:
         return False
     said = "".join(t.phonemes or "" for t in groups[i])
-    return UNKNOWN not in said and any(unit in said for c in word for unit in CURRENCIES.get(c, ()))
+    sign = next(c for c in word if c in CURRENCIES)
+    units = CURRENCIES[sign]
+    if amount["whole"] == "0" and amount["decimals"]:
+        units += (CENTS[sign],)
+    return UNKNOWN not in said and any(unit in said for unit in units)
 
 
 def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[tuple[str | None, str | None]]:
@@ -162,7 +169,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
         for i, group in enumerate(groups)
         if any(t._.currency for t in group)
         and not _signed(words[i])
-        and not (i and _signed(words[i - 1]) and not _ends(words[i - 1]) and MAGNITUDE.fullmatch(words[i]))
+        and not (i and _signed(words[i - 1]) and MAGNITUDE.fullmatch(words[i]))
     ]
     if stray:
         bare = ["".join(c for c in w if not _signed(c)) for w in words]

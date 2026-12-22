@@ -160,10 +160,14 @@ word, matched without case and without its outer punctuation, and it wins over t
 too, so that the aligner is told the words. `words.json` always keeps the script's word.
 
 A word with a currency sign is read only in a shape known to come out right: the sign, then a whole number with
-thousands in groups of three or none, with two decimals or none (`$5`, `$-5`, `£1,234.56`), inside brackets,
-quotes or punctuation. Any other is refused unless it has a spoken form. Before `thousand`, `million`,
-`billion` or `trillion` it needs a form of number words, digits, `point` and `and` (`two point five` for
-`$2.5 million`), and nothing else is said there: write other amounts out in words.
+thousands in groups of three or none, with two decimals or none (`$5`, `$-5`, `£1,234.56`, `$0.99`), inside
+brackets, quotes or punctuation. Any other is refused unless it has a spoken form.
+
+The four words after it on its line are also looked at. If one is a scale (it starts with `thousand`, `million`,
+`billion`, `trillion`, `quadrillion`, `mill`, `lakh`, `crore`, `hundred` or `grand`, or is `k`, `g`, `m`, `mm`,
+`mn`, `mil`, `mio`, `b`, `bn`, `bil`, `t`, `tn` or `tril`), the amount is refused, with one exception: the next word is a plain `thousand`,
+`million`, `billion` or `trillion`, and the amount has a spoken form of number words, digits, `point` and `and`
+(`two point five` for `$2.5 million`). Write anything else out in words, such as "five to ten million dollars".
 
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a
