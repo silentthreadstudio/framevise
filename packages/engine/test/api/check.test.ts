@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -15,9 +16,16 @@ import {
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type CheckRequest, type CheckResponse, CheckSummary } from "@framevise/spec";
+import {
+  type BeatFilm,
+  type CheckRequest,
+  type CheckResponse,
+  CheckSummary,
+} from "@framevise/spec";
 import { type Checks, createChecks } from "../../src/api/checks.ts";
 import { connect, EngineError } from "../../src/client/index.ts";
+import { buildCues } from "../../src/cues/index.ts";
+import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -59,10 +67,13 @@ describe("the check route", () => {
       assert.deepEqual(stored(h.film), summary);
       assert.deepEqual(summary.asked, { kind: "all" });
       assert.match(summary.note, /cannot be proved/);
-      const spec = readFileSync(join(h.film, "film.json"));
+      const hash = (path: string) =>
+        createHash("sha256")
+          .update(readFileSync(join(h.film, path)))
+          .digest("hex");
       assert.deepEqual(
         summary.reports[0]?.files.filter((f) => f.sha256 !== null),
-        [{ path: "film.json", sha256: createHash("sha256").update(spec).digest("hex") }],
+        ["beats/b1/beat.json", "film.json"].map((path) => ({ path, sha256: hash(path) })),
       );
     }));
 
@@ -190,6 +201,70 @@ describe("the check report and its queue", () => {
     ] as const) {
       assert.match(cell(s, kind, format)?.findings[0]?.message ?? "", CHANGED, `${kind} ${format}`);
     }
+  });
+
+  test("counts no cell another version of the checks judged", async () => {
+    const dir = await rendered("versions");
+    const checks = createChecks();
+    const report = await ask(checks, dir, { kind: "length" });
+    for (const r of report.reports) r.version = "an older one";
+    writeFileSync(join(dir, "critique/checks.json"), JSON.stringify(report));
+    const after = await ask(checks, dir, { kind: "cue-range" });
+    const old = cell(after, "length", "16x9");
+    assert.equal(old?.verdict, "not judged");
+    assert.match(old?.findings[0]?.message ?? "", /another version of the checks/);
+  });
+
+  test("counts no effect's cell once the manifest gives it another file", {
+    timeout: 60_000,
+  }, async () => {
+    const dir = made("manifest");
+    const sfx = [
+      { id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, kind: "action", what: "lands" },
+    ];
+    const roots = { "16x9": "beats/b1/16x9.html", "9x16": "beats/b1/9x16.html" };
+    const b1 = beat("b1", { cues: { hit: { t: 0.5 } }, sfx } as Parameters<typeof beat>[1]);
+    writeFileSync(join(dir, "beats/b1/beat.json"), JSON.stringify({ ...b1, roots }));
+    const { film: f, beats, words } = readFilm(dir);
+    writeFileSync(
+      join(dir, "cues.json"),
+      JSON.stringify(buildCues({ film: f as BeatFilm, beats, words }).table),
+    );
+    mkdirSync(join(dir, "sound"));
+    const give = async (name: string, delay: number) => {
+      const path = `sound/${name}.wav`;
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "sine=f=2000:r=48000:d=0.1"],
+        ...["-af", `adelay=${delay}`, join(dir, path)],
+      ]);
+      return () => {
+        const sha256 = createHash("sha256")
+          .update(readFileSync(join(dir, path)))
+          .digest("hex");
+        const row = {
+          id: "tick",
+          kind: "audio",
+          files: [{ path, sha256 }],
+          tool: "ffmpeg",
+          capability: "sfx",
+          provider: "user",
+          cost: { credits: 0 },
+          licence: { id: "own", commercial: "yes" },
+          made: { at: "2026-01-01T00:00:00Z" },
+        };
+        appendFileSync(join(dir, "manifest.jsonl"), `${JSON.stringify(row)}\n`);
+      };
+    };
+    const [good, late] = [await give("good", 40), await give("late", 300)];
+    good();
+    const checks = createChecks();
+    const on = await ask(checks, dir, { kind: "onsets", format: "16x9" });
+    assert.equal(cell(on, "onsets", "16x9")?.verdict, "passed", JSON.stringify(on.reports));
+    late();
+    const after = await ask(checks, dir, { kind: "sync" });
+    assert.match(cell(after, "onsets", "16x9")?.findings[0]?.message ?? "", CHANGED);
+    const again = await ask(checks, dir, { kind: "onsets", format: "16x9" });
+    assert.equal(cell(again, "onsets", "16x9")?.verdict, "failed");
   });
 
   test("never lets one format's run touch another format's cell", async () => {

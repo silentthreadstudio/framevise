@@ -7,12 +7,13 @@
  * files changed under it is refused.
  *
  * The report, `critique/checks.json` in the film folder, is a table with one cell for each kind and
- * format. A run writes the cells it was asked for. Each cell holds the hash of the files it judged
- * and the film's fingerprint; one that no longer matches reads as not judged, and the verdict is
- * computed from the table after that, so nothing judged on an older film counts.
+ * format. A run writes the cells it was asked for. Each cell holds the hash of the files it judged,
+ * the film's fingerprint, what it read in the manifest and the version of the checks; one that no
+ * longer matches reads as not judged, and the verdict is computed from the table after that, so
+ * nothing judged on an older film or by other checks counts.
  */
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CHECK_WAIT_MS,
@@ -23,8 +24,8 @@ import {
   type FormatId,
 } from "@framevise/spec";
 import { type CheckKind, type CheckReport, verdictOf } from "../checks/report.ts";
-import { CHECK_KINDS, FORMAT_KINDS, runChecks } from "../checks/run.ts";
-import { type FilmState, fileDigest, filmState } from "../film/fingerprint.ts";
+import { assetFiles, CHECK_KINDS, CHECKS_VERSION, FORMAT_KINDS, runChecks } from "../checks/run.ts";
+import { type FilmState, fileDigest, filmState, unreadable } from "../film/fingerprint.ts";
 import { readFilm } from "../film/read.ts";
 import { withSignal } from "../media/exec.ts";
 import { filmTarget } from "../media/stills.ts";
@@ -78,12 +79,14 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
       const [r] = await withSignal(signal, () =>
         runChecks(folder, [kind], { ...(format ? { format } : {}), signal }),
       );
-      const { findings, ok, files = [] } = r as CheckReport;
+      const { findings, ok, files = [], assets } = r as CheckReport;
       cells.push({
         kind,
         ...(format ? { format } : {}),
         at,
         fingerprint: before.fingerprint,
+        version: CHECKS_VERSION,
+        ...(assets ? { assets } : {}),
         verdict: verdictOf(findings),
         ok,
         files: files.map((path) => ({ path, sha256: hashOf(folder.dir, path, digests) })),
@@ -118,7 +121,8 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
     const order = table.map(nameOf);
     const merged = (old: CheckKindReport[]) => {
       const byName = new Map(old.map((c) => [nameOf(c), asOfNow(c, dir, fingerprint, digests)]));
-      for (const c of cells) byName.set(nameOf(c), c);
+      // The manifest is in no fingerprint, so a row added while the run went on is seen here.
+      for (const c of cells) byName.set(nameOf(c), asOfNow(c, dir, fingerprint, digests));
       return order.flatMap((name) => byName.get(name) ?? []);
     };
     try {
@@ -254,32 +258,74 @@ function firstChange(before: FilmState["seen"], after: FilmState["seen"]): strin
   return all.find((path) => before.get(path) !== after.get(path));
 }
 
-/** A judged file's digest, or null when there is no file to read there. */
+/**
+ * A judged file's digest, or null when there is no file there. One that may not be read is told by
+ * what a write to it changes, so it is neither absent nor the file that was judged.
+ */
 function hashOf(dir: string, path: string, digests: Map<string, string>): string | null {
+  const file = join(dir, path);
   try {
-    return fileDigest(join(dir, path), digests);
+    return fileDigest(file, digests);
   } catch (e) {
+    if (unreadable(e)) return createHash("sha256").update(closed(file)).digest("hex");
     const { code } = e as NodeJS.ErrnoException;
-    if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") return null;
+    if (["ENOENT", "ENOTDIR", "EISDIR", "ELOOP"].includes(code ?? "")) return null;
     throw e;
   }
 }
 
-/** A cell that reads as not judged when the film or a file it judged is no longer the same. */
+function closed(file: string): string {
+  try {
+    const s = statSync(file, { bigint: true });
+    return `unreadable ${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** Whether the manifest still gives each asset the cell looked up the file it gave then. */
+function sameAssets(cell: CheckKindReport, dir: string): boolean {
+  if (!cell.assets) return true;
+  let now: Map<string, string>;
+  try {
+    now = assetFiles(dir);
+  } catch {
+    return false;
+  }
+  return cell.assets.every(({ id, path }) => (now.get(id) ?? null) === path);
+}
+
+/** Why a cell no longer counts, or undefined while it does. */
+function outdated(
+  cell: CheckKindReport,
+  dir: string,
+  film: string,
+  digests: Map<string, string>,
+): string | undefined {
+  if (cell.version !== CHECKS_VERSION) {
+    return `judged by another version of the checks on ${cell.at}`;
+  }
+  const same =
+    cell.fingerprint === film &&
+    cell.files.every((f) => hashOf(dir, f.path, digests) === f.sha256) &&
+    sameAssets(cell, dir);
+  return same ? undefined : `the film changed since ${cell.at}`;
+}
+
+/** A cell that reads as not judged when what it was judged on, or by, is no longer the same. */
 function asOfNow(
   cell: CheckKindReport,
   dir: string,
   film: string,
   digests: Map<string, string>,
 ): CheckKindReport {
-  const same =
-    cell.fingerprint === film && cell.files.every((f) => hashOf(dir, f.path, digests) === f.sha256);
-  if (same) return cell;
+  const why = outdated(cell, dir, film, digests);
+  if (why === undefined) return cell;
   const finding = {
     verdict: "not judged" as const,
     ok: null,
     subject: nameOf(cell),
-    message: `not judged: the film changed since ${cell.at}`,
+    message: `not judged: ${why}`,
     ...(cell.format ? { format: cell.format } : {}),
   };
   return { ...cell, verdict: "not judged", ok: false, findings: [finding] };

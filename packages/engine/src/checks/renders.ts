@@ -74,13 +74,16 @@ export interface LoudnessLimits {
   maxDbtp: number;
 }
 
+/** How far from its target loudness may be, LU (AC5). */
+export const LOUDNESS_TOLERANCE = 0.5;
+
 /** Each file's integrated loudness and true peak against the limits. */
 export async function checkLoudness(
   input: { files: readonly string[]; limits: LoudnessLimits },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const { target, maxDbtp } = input.limits;
-  const tolerance = input.limits.tolerance ?? 0.5;
+  const tolerance = input.limits.tolerance ?? LOUDNESS_TOLERANCE;
   const findings: Finding[] = [];
   for (const file of input.files) {
     const l = await loudness(file, exec);

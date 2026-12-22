@@ -27,6 +27,7 @@ export {
   checkPicture,
   type FormatFiles,
   FREEZE_NOISE,
+  LOUDNESS_TOLERANCE,
   type LoudnessLimits,
   MAX_NEAR_STILL_SECONDS,
   MAX_STILL_SECONDS,
@@ -49,7 +50,9 @@ export {
   verdictOf,
 } from "./report.ts";
 export {
+  assetFiles,
   CHECK_KINDS,
+  CHECKS_VERSION,
   DELIVERABLES_DIR,
   FORMAT_KINDS,
   type RunOptions,

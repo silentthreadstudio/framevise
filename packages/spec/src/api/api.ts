@@ -358,6 +358,12 @@ export const CheckKindReport = z.strictObject({
   at: z.iso.datetime(),
   /** The film's content when it was judged; a cell of another film counts as not judged. */
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The checks and limits that judged it; a cell of another version counts as not judged. */
+  version: z.string().min(1),
+  /** The file the manifest gave each asset it looked up; another one now, and it is not judged. */
+  assets: z
+    .array(z.strictObject({ id: z.string().min(1), path: z.string().nullable() }))
+    .optional(),
   verdict: CheckVerdict,
   /** Every finding judged and passed. */
   ok: z.boolean(),
@@ -378,7 +384,7 @@ export type CheckKindReport = z.infer<typeof CheckKindReport>;
 /**
  * The check report, as `critique/checks.json` holds it and a run answers it: a table with one cell
  * for each kind and format. A run replaces the cells it was asked for and keeps the rest. A cell
- * judged on another film, or on files that have changed, reads as not judged.
+ * judged on another film, on files that have changed or by other checks reads as not judged.
  */
 export const CheckSummary = z.strictObject({
   film: Slug,

@@ -49,6 +49,8 @@ export interface CheckReport {
   findings: Finding[];
   /** The film's files it judged, by their paths in the folder; `runChecks` sets it. */
   files?: string[];
+  /** The file the manifest gave each asset it looked up; null: none. `runChecks` sets it. */
+  assets?: { id: string; path: string | null }[];
 }
 
 export function report(kind: CheckKind, findings: Finding[]): CheckReport {

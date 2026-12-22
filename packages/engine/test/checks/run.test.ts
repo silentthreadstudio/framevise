@@ -5,7 +5,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -90,6 +98,24 @@ async function render(
 
 const DELIVERABLE = "film/renders/cue-test-16x9.mp4";
 
+/** A manifest line giving the asset the file at `path`. */
+function row(dir: string, id: string, path: string): string {
+  const sha256 = createHash("sha256")
+    .update(readFileSync(join(dir, path)))
+    .digest("hex");
+  return `${JSON.stringify({
+    id,
+    kind: "audio",
+    files: [{ path, sha256 }],
+    tool: "ffmpeg",
+    capability: "sfx",
+    provider: "user",
+    cost: { credits: 0 },
+    licence: { id: "own", commercial: "yes" },
+    made: { at: "2026-01-01T00:00:00Z" },
+  })}\n`;
+}
+
 const run = (dir: string, kinds: readonly CheckKind[] = CHECK_KINDS) =>
   runChecks(readFilm(dir), kinds);
 
@@ -98,17 +124,33 @@ const told = (reports: CheckReport[]) =>
 
 /** Zeroes the picture packets from the `from`th on; the file keeps its length and its header. */
 function breakFrames(file: string, from: number): void {
-  const packets = execFileSync("ffprobe", [
-    ...["-v", "error", "-select_streams", "v", "-show_entries", "packet=pos,size"],
+  const packets = packetsOf(file, "v");
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(from)) bytes.fill(0, pos, pos + size);
+  writeFileSync(file, bytes);
+}
+
+/** Flips a byte in each sound packet of the second half: ffmpeg says so and exits 0. */
+function breakSound(file: string): void {
+  const packets = packetsOf(file, "a");
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(packets.length >> 1)) {
+    const at = pos + (size >> 1);
+    bytes[at] = (bytes[at] as number) ^ 0x5a;
+  }
+  writeFileSync(file, bytes);
+}
+
+/** Each packet's size and place in the file. */
+function packetsOf(file: string, stream: "v" | "a"): [number, number][] {
+  return execFileSync("ffprobe", [
+    ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pos,size"],
     ...["-of", "csv=p=0", file],
   ])
     .toString()
     .trim()
     .split("\n")
     .map((l) => l.split(",").map(Number) as [number, number]);
-  const bytes = readFileSync(file);
-  for (const [size, pos] of packets.slice(from)) bytes.fill(0, pos, pos + size);
-  writeFileSync(file, bytes);
 }
 
 describe("runChecks over a film folder", () => {
@@ -287,24 +329,7 @@ describe("runChecks over a film folder", () => {
       ...["-f", "lavfi", "-i", "sine=f=2000:r=48000:d=0.1"],
       ...["-af", "adelay=40", join(dir, "sound/tick.wav")],
     ]);
-    const sha256 = createHash("sha256")
-      .update(readFileSync(join(dir, "sound/tick.wav")))
-      .digest("hex");
-    put(
-      dir,
-      "manifest.jsonl",
-      `${JSON.stringify({
-        id: "tick",
-        kind: "audio",
-        files: [{ path: "sound/tick.wav", sha256 }],
-        tool: "ffmpeg",
-        capability: "sfx",
-        provider: "user",
-        cost: { credits: 0 },
-        licence: { id: "own", commercial: "yes" },
-        made: { at: "2026-01-01T00:00:00Z" },
-      })}\n`,
-    );
+    put(dir, "manifest.jsonl", row(dir, "tick", "sound/tick.wav"));
     const [r] = await run(dir, ["onsets"]);
     assert.deepEqual(
       r?.findings.map((f) => [f.ok, f.subject.replace(/ at .*/, "")]),
@@ -361,6 +386,63 @@ describe("runChecks over a film folder", () => {
       );
       assert.equal(r.findings[0]?.subject, DELIVERABLE);
     }
+  });
+
+  test("fails the check that reads a sound ffmpeg reports errors in, by name", {
+    timeout: 120_000,
+  }, async () => {
+    const beats = BEATS();
+    beats.b2 = beat("b2", {
+      cues: { land: { t: 0.5 } },
+      sfx: [{ id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, kind: "action", what: "lands" }],
+    });
+    const dir = folder("bad-sound", theFilm(), beats);
+    putCues(dir);
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    // AAC under the stem's and an effect's names: ffmpeg reads what the bytes are.
+    for (const path of ["sound/tick.m4a", "sound/stems/voice.wav"]) {
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2", "-c:a", "aac", "-f", "mp4"],
+        join(dir, path),
+      ]);
+      breakSound(join(dir, path));
+    }
+    put(dir, "manifest.jsonl", row(dir, "tick", "sound/tick.m4a"));
+    await render(dir, DELIVERABLE, 2);
+    breakSound(join(dir, DELIVERABLE));
+    const reports = await run(dir, ["loudness", "onsets", "voice-cuts", "word-cuts"]);
+    for (const [i, name] of [DELIVERABLE, "sound/tick.m4a", "voice.wav", "voice.wav"].entries()) {
+      const r = reports[i] as CheckReport;
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [false],
+        `${r.kind}: ${JSON.stringify(r.findings)}`,
+      );
+      assert.match(r.findings[0]?.message ?? "", /does not decode cleanly/, r.kind);
+      assert.ok(r.findings[0]?.message.includes(name), r.findings[0]?.message);
+    }
+    assert.deepEqual(reports[1]?.assets, [{ id: "tick", path: "sound/tick.m4a" }]);
+  });
+
+  test("does not judge what reads a file it may not, and judges the rest", {
+    skip: process.getuid?.() === 0,
+    timeout: 60_000,
+  }, async () => {
+    const dir = folder("closed");
+    put(dir, "secret.txt", "x");
+    chmodSync(join(dir, "secret.txt"), 0);
+    await render(dir, DELIVERABLE, 2);
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [true] });
+    chmodSync(join(dir, DELIVERABLE), 0);
+    for (const r of await run(dir, ["length", "blank", "loudness"])) {
+      assert.deepEqual(
+        r.findings.map((f) => [f.ok, f.subject, f.message]),
+        [[null, DELIVERABLE, "cannot be read: permission denied"]],
+        r.kind,
+      );
+    }
+    chmodSync(join(dir, DELIVERABLE), 0o600);
+    chmodSync(join(dir, "secret.txt"), 0o600);
   });
 
   test("does not judge a render older than the film's files", { timeout: 60_000 }, async () => {
@@ -450,7 +532,14 @@ describe("runChecks over a film folder", () => {
     assert.match(r?.findings[0]?.note ?? "", /no share copy.*cue-test-16x9-share\.mp4/);
     // The share copy was looked for, so one that arrives later is seen.
     const share = DELIVERABLE.replace(".mp4", "-share.mp4");
-    assert.deepEqual(r?.files, ["film.json", share, DELIVERABLE]);
+    assert.deepEqual(r?.files, [
+      "beats/b1/beat.json",
+      "beats/b2/beat.json",
+      "film.json",
+      share,
+      DELIVERABLE,
+      "timeline/words.json",
+    ]);
   });
 
   test("does not judge a voice stem older than the film's files", async () => {

@@ -73,7 +73,7 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `critique/checks.json` also holds: `{asked, at, verdict, missing[], passed, failed, notJudged, written,
   reports[]}`, one report for each kind and format, each with its date and a `verdict` of `passed`, `failed` or
   `not judged`. A run replaces the reports it was asked for and keeps the rest; one made before the film or a file it
-  judged changed reads as `not judged`. The top `verdict` is `passed` only when every kind and format was judged on
+  judged changed, or by another version of the checks, reads as `not judged`. The top `verdict` is `passed` only when every kind and format was judged on
   the film as it is and passed; `missing` lists the rest. Exit 4 when a finding in the report failed, else 0. A
   `not judged` finding is not a pass: it names what was missing, such as a render older than the film's files (make
   it again), or what this command does not judge, so say so to the owner. Do not edit the film while it runs: it is
