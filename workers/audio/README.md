@@ -123,7 +123,8 @@ uv run --project workers/audio align --in job.json --out result.json
 in its text, a Kokoro take or a recording of your own voice.
 
 Both make their file whole or not at all, and never write over one: a folder that holds `take.wav` or
-`words.json` is refused.
+`words.json` is refused. On a drive with no hard links, such as exFAT, a crash in that last step can leave an
+empty file, never a half one: delete it.
 
 ### Install
 

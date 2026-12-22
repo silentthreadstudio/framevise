@@ -1,7 +1,9 @@
 """speak and align past their checks, with no model: what is refused, and how align's times become the
 script's words (a stand-in aligner; ffmpeg decodes real audio)."""
 
+import errno
 import json
+import os
 import resource
 import signal
 import sys
@@ -313,3 +315,63 @@ def test_ffmpeg_is_stopped_at_the_time_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(fv_audio.audio_io, "LOAD_SECONDS", 0.001)
     with pytest.raises(fv_audio.audio_io.AudioError, match="did not finish in 0.001 s"):
         fv_audio.audio_io.load(tmp_path / "a.wav")
+
+
+@pytest.fixture
+def no_hard_links(monkeypatch):
+    """os.link fails as it does on exFAT."""
+
+    def refuse(*_a):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", refuse)
+
+
+def test_both_outputs_are_made_on_a_drive_with_no_hard_links(present, aligner, no_hard_links):
+    out = fv_audio.align.run(align_job(present))
+    assert json.loads(Path(out["words"]).read_text())[0]["text"] == "One"
+    fv_audio.task.create(present / "take.wav", lambda part: write_wav(part, speechy(0.1)), "a take")
+    assert (present / "take.wav").stat().st_size > 44 and not list(present.rglob("*.part"))
+
+
+def test_without_hard_links_a_file_that_is_there_is_still_kept(tmp_path, no_hard_links):
+    path = tmp_path / "take.wav"
+
+    def write(part):
+        part.write_text("mine")
+        path.write_text("theirs")
+
+    with pytest.raises(JobError, match="already holds a take"):
+        fv_audio.task.create(path, write, "a take")
+    assert path.read_text() == "theirs" and list(tmp_path.iterdir()) == [path]
+
+
+def test_without_hard_links_a_failed_move_leaves_nothing(tmp_path, no_hard_links, monkeypatch):
+    def fail(*_a):
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="I/O error"):
+        fv_audio.task.create(tmp_path / "take.wav", lambda part: part.write_text("mine"), "a take")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_another_link_failure_is_not_worked_around(tmp_path, monkeypatch):
+    def refuse(*_a):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(os, "link", refuse)
+    with pytest.raises(OSError, match="Permission denied"):
+        fv_audio.task.create(tmp_path / "take.wav", lambda part: part.write_text("mine"), "a take")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_model_folder_that_cannot_be_listed_is_refused(present):
+    hidden = fill("aligning") / "sub"
+    hidden.mkdir()
+    hidden.chmod(0o111)
+    try:
+        with pytest.raises(JobError, match="run its own code"):
+            fv_audio.models.installed("aligning")
+    finally:
+        hidden.chmod(0o755)

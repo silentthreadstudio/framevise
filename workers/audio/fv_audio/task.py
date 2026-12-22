@@ -3,6 +3,7 @@ checks their inputs share. The job's shapes are in packages/spec (src/workers/vo
 hold the same bounds, and tests/test_voice_jobs.py runs sample jobs through both."""
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -38,16 +39,32 @@ def spoken(o: dict) -> dict[str, str]:
 
 def create(path: Path, write: Callable[[Path], object], holds: str) -> None:
     """Makes a new file whole or not at all, and never over one that is there: `write` fills a file
-    beside it, which is then linked into place."""
+    beside it, which is then put into place."""
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
     try:
         write(part)
-        os.link(part, path)
+        _place(part, path)
     except FileExistsError:
         raise JobError(f"{path} already holds {holds}: give this one another folder") from None
     finally:
         part.unlink(missing_ok=True)
+
+
+def _place(part: Path, path: Path) -> None:
+    """Gives the finished file its name, raising FileExistsError when the name is taken."""
+    try:
+        os.link(part, path)
+    except OSError as e:
+        if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        # No hard links here (exFAT): take the name with an empty file, then move the finished one onto it.
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+        try:
+            os.replace(part, path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
 
 
 def out_dir(path: Path) -> Path:
