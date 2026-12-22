@@ -3,7 +3,8 @@
  * sockets and requests of web workers, pass the routes by and arrive here, so whatever is asked for
  * outside the worker's own address is named and refused. Its own address is answered as usual,
  * but only to the take's browser: the request must be in the form a proxy is sent (a web page that
- * found the port cannot write one) and carry the secret made for this take.
+ * found the port cannot write one) and carry the secret made for this take. Who answers, the
+ * film's server among them, is not handed that secret: no `proxy-*` header goes any further.
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -41,9 +42,10 @@ export interface Gate {
 async function asRequest(message: IncomingMessage, url: URL): Promise<Request> {
   const chunks: Buffer[] = [];
   for await (const chunk of message) chunks.push(chunk as Buffer);
-  const headers = Object.entries(message.headers).map(
-    ([name, value]) => [name, String(value)] as [string, string],
-  );
+  // Node gives each name once and in lower case, however it was sent.
+  const headers = Object.entries(message.headers)
+    .filter(([name]) => !name.startsWith("proxy-"))
+    .map(([name, value]) => [name, String(value)] as [string, string]);
   return new Request(url, {
     method: message.method ?? "GET",
     headers,
