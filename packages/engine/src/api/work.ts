@@ -761,9 +761,11 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
  * asked for stills and what the engine writes (`ENGINE_WRITES`). A change to one redraws nothing,
  * so a composition that names one is refused; a picture or video in those folders redraws like any
- * other file. `.DS_Store` is never drawn in any project folder.
+ * other file. `.DS_Store` is never drawn in any project folder. Nor may such a composition name
+ * anything in `styleframes/`, there yet or not: the engine writes the stills there as it draws them
+ * from that composition, and leaves them out of the hash.
  *
- * The limit of that check: if a composition reads a note, record or sound through a path it cannot
+ * The limit of that check: if a composition reads a note, record, sound or still through a path it cannot
  * see (built by a script, escaped, set by `<base>`, or listed in another kind of file such as
  * `.txt`), the old frame is kept, even for a moving picture stored as one (a video in a `sound/`
  * file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or keep the file
@@ -783,6 +785,9 @@ function neverDrawn(path: string, wholeFilm: boolean): boolean {
   return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
 }
 
+/** A file in the stills folder, by its path in the film. */
+const IN_STILLS = /^styleframes\/.+\.[a-z0-9]+$/i;
+
 /** An inline file, whose payload names nothing and can be megabytes long. */
 const DATA_URL = /\bdata:[\w.+/;=-]*,[^\s"'`()<>]*/gi;
 /** What ends a word, and what ends a quoted or bracketed span, which may hold a space. */
@@ -790,9 +795,14 @@ const WORD_BREAK = /[\s"'`()<>=,;|{}[\]?#]+/;
 const SPAN_BREAK = /["'`()<>?#\r\n]+/;
 /** The files that name others: pages, styles, scripts, drawings, data and playlists. */
 const NAMES_OTHERS = /\.(?:html?|css|[cm]?js|svg|json|gltf|m3u8|ffconcat)$/i;
-/** The endings of a name worth looking up: a file that names others, or one never drawn. */
+/**
+ * The endings of a name worth looking up: a file that names others, one never drawn, or a picture,
+ * which a link may lead to a still.
+ */
 const WORTH_LOOKING_UP =
-  /\.(?:html?|css|[cm]?js|svg|json|jsonl|gltf|m3u8|ffconcat|md|aac|aiff?|flac|m4a|mp3|ogg|opus|wav|ds_store)$/i;
+  /\.(?:html?|css|[cm]?js|svg|json|jsonl|gltf|m3u8|ffconcat|md|aac|aiff?|flac|m4a|mp3|ogg|opus|wav|ds_store|png|jpe?g|webp|gif|avif)$/i;
+/** Any other name is looked up when it is written through the stills folder. */
+const THROUGH_STILLS = /styleframes\/.*\.[a-z0-9]+$/i;
 /** No path is longer, in characters. */
 const LONGEST_NAME = 1024;
 
@@ -801,7 +811,9 @@ function namesWritten(text: string): string[] {
   const read = text.replace(DATA_URL, " ").replaceAll("\\/", "/");
   const words = new Set(read.split(WORD_BREAK));
   for (const span of read.split(SPAN_BREAK)) words.add(span.trim());
-  return [...words].filter((w) => w.length <= LONGEST_NAME && WORTH_LOOKING_UP.test(w));
+  return [...words].filter(
+    (w) => w.length <= LONGEST_NAME && (WORTH_LOOKING_UP.test(w) || THROUGH_STILLS.test(w)),
+  );
 }
 
 type Named = Map<string, string[]>;
@@ -815,9 +827,25 @@ function realFile(path: string): string | undefined {
   }
 }
 
+/** Where `path` would be once made: its links followed, those that lead nowhere yet among them. */
+function wouldBe(path: string, hops = 0): string {
+  try {
+    return realpathSync(path);
+  } catch {}
+  const parent = dirname(path);
+  if (parent === path) return path;
+  const real = wouldBe(parent, hops);
+  try {
+    // The count ends a loop of links.
+    if (hops < 40) return wouldBe(resolve(real, readlinkSync(path)), hops + 1);
+  } catch {}
+  return join(real, basename(path));
+}
+
 /**
- * Refuses `root` when it, or a file it names, names a never-drawn file. A name counts only when it
- * leads, from the file that writes it or from the project folder, to such a file that exists.
+ * Refuses `root` when it, or a file it names, names a never-drawn file or one in the stills folder.
+ * A name counts when it leads, from the file that writes it or from the project folder, to such a
+ * file that exists, or, leading to no file from either, to a place in the stills folder.
  * `named` keeps each file's names until the file is touched, so asking again reads nothing.
  */
 function refuseNeverDrawn(dir: string, project: string, root: string, named: Named): void {
@@ -829,24 +857,38 @@ function refuseNeverDrawn(dir: string, project: string, root: string, named: Nam
     const key = `${file}\0${identity(statSync(file, { bigint: true }))}`;
     const names = named.get(key) ?? namesWritten(readFileSync(file, "utf8"));
     named.set(key, names);
+    const by = relative(top, file);
+    const refuseStill = (name: string) =>
+      refuse(
+        `${by} names ${name}, in styleframes/, where the engine writes the film's stills: a ` +
+          "composition draws none of them; copy the picture to another folder, such as assets/, " +
+          "and name that, or remove the mention",
+      );
     for (const name of names) {
       // A leading `/` is the project folder to a page, and the disk's root to a file path.
-      for (const path of new Set([name, name.replace(/^\/+/, "")])) {
-        for (const from of [dirname(file), top]) {
-          const found = realFile(resolve(from, path));
-          if (found === undefined || !inside(top, found)) continue;
-          const to = relative(top, found);
-          if (neverDrawn(to, true)) {
-            const by = relative(top, file);
-            throw refuse(
-              `${by} names ${name}, which is never drawn; copy what it needs elsewhere, or remove the mention`,
-            );
-          }
-          // `film.json` is the film's own description: it names the sound it mixes.
-          if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;
-          seen.add(found);
-          queue.push(found);
+      const paths = new Set([name, name.replace(/^\/+/, "")]);
+      const places = [...paths].flatMap((path) =>
+        [dirname(file), top].map((from) => resolve(from, path)),
+      );
+      let there = false;
+      for (const place of places) {
+        const found = realFile(place);
+        there ||= found !== undefined;
+        if (found === undefined || !inside(top, found)) continue;
+        const to = relative(top, found);
+        if (neverDrawn(to, true)) {
+          throw refuse(
+            `${by} names ${name}, which is never drawn; copy what it needs elsewhere, or remove the mention`,
+          );
         }
+        if (IN_STILLS.test(to)) throw refuseStill(name);
+        // `film.json` is the film's own description: it names the sound it mixes.
+        if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;
+        seen.add(found);
+        queue.push(found);
+      }
+      if (!there && places.some((place) => IN_STILLS.test(relative(top, wouldBe(place))))) {
+        throw refuseStill(name);
       }
     }
   }

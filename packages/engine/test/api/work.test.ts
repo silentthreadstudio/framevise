@@ -2137,6 +2137,71 @@ describe("frames are kept until something in the composition's own folder change
     });
   }
 
+  const stillNamed: Record<string, Record<string, string>> = {
+    "its page": { "vertical.html": '<img src="styleframes/hook/9x16.png">' },
+    "a stylesheet of it": {
+      "vertical.html": '<link rel=stylesheet href="css/a.css">',
+      "css/a.css": "a { background: url(../styleframes/hook/9x16.png) }",
+    },
+    "a script of it": {
+      "vertical.html": '<script src="js/a.js"></script>',
+      "js/a.js": 'img.src = "./styleframes/hook/9x16.png"',
+    },
+  };
+  for (const [what, files] of Object.entries(stillNamed)) {
+    test(`a still that ${what} names is refused, made yet or not`, async () => {
+      const { film } = windowed("");
+      for (const [path, text] of Object.entries(files)) put(film.dir, path, text);
+      const asked = async () => {
+        for (const target of ["film", "styleframes"]) {
+          await assert.rejects(
+            work().render(film, request(film, target)),
+            refused("validation", /names .*styleframes\/hook\/9x16\.png.*copy the picture/),
+          );
+        }
+      };
+      await asked();
+      put(film.dir, "styleframes/hook/9x16.png");
+      await asked();
+      assert.deepEqual(renders(), []);
+    });
+  }
+
+  const links: [string, string, string, string][] = [
+    ["a linked folder", "assets/s", "../styleframes", "assets/s/hook/9x16.png"],
+    ["a linked file", "assets/a.png", "../styleframes/hook/9x16.png", "assets/a.png"],
+  ];
+  for (const [what, link, to, name] of links) {
+    test(`a still named through ${what} is refused, made yet or not`, async () => {
+      const { film } = windowed("");
+      mkdirSync(join(film.dir, "assets"));
+      symlinkSync(to, join(film.dir, link));
+      put(film.dir, "vertical.html", `<img src="${name}">`);
+      const asked = () =>
+        assert.rejects(
+          work().render(film, request(film, "film")),
+          refused("validation", /names .*copy the picture/),
+        );
+      await asked();
+      put(film.dir, "styleframes/hook/9x16.png");
+      await asked();
+      assert.deepEqual(renders(), []);
+    });
+  }
+
+  test("words about stills, and a folder of that name elsewhere, are not refused", async () => {
+    const { film } = windowed("");
+    put(film.dir, "css/styleframes/a.png");
+    put(film.dir, "css/a.css", "a { background: url(styleframes/a.png) }");
+    put(
+      film.dir,
+      "vertical.html",
+      '<link rel=stylesheet href="css/a.css"><img src="assets/styleframes/b.png">' +
+        "<p>Our styleframes. See styleframes/hook, or styleframes/.</p>",
+    );
+    assert.equal(await runs(film, "film")(), 1);
+  });
+
   test("names that lead to no never-drawn file are drawn", async () => {
     const { film } = windowed("");
     // Each of these files is one, and none is what the text beside it leads to.
