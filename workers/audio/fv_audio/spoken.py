@@ -1,11 +1,13 @@
-"""The spoken forms of code and tool names Kokoro's lexicon does not hold (spoken.json).
+"""The spoken forms of words Kokoro cannot say, and of every currency amount.
 
-A job's input.spoken holds the same kind of entry and wins over the table. A value is either words to say instead (`engine X`) or `/phonemes/` in misaki's US alphabet. The key is
-matched without case, in Unicode's NFC, against a script word, or several in a row, with the surrounding punctuation off.
+A job's input.spoken holds the same kind of entry as the table (spoken.json) and wins over it. A value is
+either words to say instead (`engine X`) or `/phonemes/` in misaki's US alphabet. A key is matched without
+case, in Unicode's NFC, against a script word, or several in a row, with the surrounding punctuation off.
 words.json always keeps the script's words. A script's text is never read as misaki markup.
 
 No currency amount is read by the voice: a script line that holds a currency sign or code needs a key of
-input.spoken for the whole amount, and its words are what is said."""
+input.spoken for the whole amount, and its words are what is said. speak and align answer with each such
+line as it is said, because nothing can tell that a key stops short of its amount."""
 
 import json
 import re
@@ -21,10 +23,10 @@ TABLE = Path(__file__).with_name("spoken.json")
 MARKS = {"-": "—", "–": "—", "—": "—", "--": "—", "...": "…", "…": "…", **{c: c for c in ".,;:!?"}}
 _CORE = re.compile(r"""^([\[\]{}()`"'“”‘’]*)(.*?)([\[\]{}()`"'“”‘’.,;:!?…—–]*)$""")
 # Currency codes and letter signs, in any case. Those that are also a common word or name (ALL, TRY, TOP,
-# PHP, RUB, ...) are left out.
+# PHP, RUB, CAD, SAR, ...) are left out.
 CODES = frozenset(
-    "aed ars aud bdt bhd brl btc cad chf clp cnh cny czk dkk egp eur gbp hkd huf idr ils inr isk jpy kes "
-    "krw kwd lkr mxn myr ngn nok npr nzd pkr pln qar rmb sar sek sgd thb twd uah usd usdc usdt vnd zar "
+    "aed ars aud bdt bhd brl btc chf clp cnh cny czk dkk egp eur gbp hkd huf idr ils inr isk jpy kes "
+    "krw kwd lkr mxn myr ngn nok npr nzd pkr pln qar rmb sek sgd thb twd uah usd usdc usdt vnd zar "
     "kr rs zł".split()
 )
 # A number with a letter on it, such as 10m or 5 bn: a form for an amount says these in words.
@@ -60,13 +62,17 @@ def lookup(word: str, film: dict[str, str]) -> str | None:
     return film[key] if key in film else table().get(key)
 
 
-def money(text: str) -> bool:
-    """Whether it holds a currency sign or code, in any script, joined to anything or not."""
-    # NFKC makes full-width letters plain, and takes the sign out of a few signs, so both are looked at.
+def codes(text: str) -> list[str]:
+    """The currency codes and letter signs in it, joined to anything or not."""
+    # NFKC makes full-width letters plain.
     plain = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
-    return any(unicodedata.category(c) == "Sc" for c in text + plain) or any(
-        run.lower() in CODES for run in re.findall(r"[^\W\d_]+", plain)
-    )
+    return [run for run in re.findall(r"[^\W\d_]+", plain) if run.lower() in CODES]
+
+
+def money(text: str) -> bool:
+    """Whether it holds a currency sign or code, in any script."""
+    # NFKC takes the sign out of a few signs, so both are looked at.
+    return any(unicodedata.category(c) == "Sc" for c in text + unicodedata.normalize("NFKC", text)) or bool(codes(text))
 
 
 def unsigned(word: str) -> str:
@@ -91,39 +97,84 @@ def units(words: list[str], film: dict[str, str]) -> list[tuple[int, int, str | 
     return out
 
 
-def unformed(words: list[str], line_units: list[tuple[int, int, str | None]]) -> list[str]:
-    """The amounts of a line, as written, that no spoken form covers. An amount is a word with a currency
-    sign or code and, when that word has no number of its own, the numbers right beside it."""
+def unformed(words: list[str], line_units: list[tuple[int, int, str | None]]) -> list[tuple[str, str]]:
+    """The amounts of a line that no spoken form covers, each as written and with the words that follow it.
+    An amount is a word with a currency sign or code and, when that word has no number of its own, the
+    numbers right beside it."""
     missing = []
     for i, word in enumerate(words):
         if not money(word):
             continue
         first = last = i
-        if not any(c.isnumeric() for c in word):
-            if i and any(c.isnumeric() for c in words[i - 1]):
+        if not _numbered(word):
+            if i and _numbered(words[i - 1]):
                 first = i - 1
-            if i + 1 < len(words) and any(c.isnumeric() for c in words[i + 1]):
+            if i + 1 < len(words) and _numbered(words[i + 1]):
                 last = i + 1
         if not any(a <= first and last < b and form is not None for a, b, form in line_units):
-            missing.append(" ".join(words[first : last + 1]))
+            missing.append((" ".join(words[first : last + 1]), " ".join(words[last + 1 : last + 4])))
     return missing
 
 
-def no_form(amount: str, line: str) -> str:
-    return f"the amount {amount!r} in the line {line!r} has no spoken form"
+def _numbered(text: str) -> bool:
+    return any(c.isnumeric() for c in text)
 
 
-def form_fault(form: str, amount: bool) -> str | None:
-    """Why a spoken form cannot be used, or None. `amount` is whether it is said for a currency amount."""
-    phonemes = form.startswith("/")
-    if amount and (phonemes or money(form) or SHORTENED.search(unicodedata.normalize("NFKC", form))):
-        return (
-            "an amount's form is the words as they are said, with no currency sign or code, no number with a "
-            "letter and no /phonemes/"
-        )
-    if unsigned(form) != form or (not phonemes and money(form)):
-        return "it holds a currency sign or code"
-    return None
+def no_form(amount: str, after: str, line: str) -> str:
+    why = f"the amount {amount!r} in the line {line!r} has no spoken form"
+    if not _numbered(amount):
+        if any(c.isalpha() for c in amount):
+            why += ' (a code word such as `$PATH` needs one too: {"$PATH": "path"})'
+    elif after:
+        # So that the key is not made for the first word alone.
+        why += f' (if words after it belong to it, the key takes them in: "{split(f"{amount} {after}")[1]}")'
+    return why
+
+
+def form_fault(form: str, written: str) -> str | None:
+    """Why a spoken form cannot be used for what the script writes, or None."""
+    phonemes, amount = form.startswith("/"), money(written)
+    fault = None
+    if sign := next((c for c in form if unicodedata.category(c) == "Sc"), None):
+        fault = f"the currency sign {sign!r}"
+    elif phonemes:
+        if amount and _numbered(written):
+            fault = "/phonemes/, which a number cannot be checked in"
+    else:
+        words = unicodedata.normalize("NFKC", form).split()
+        # A code with a number is an amount again; alone, it is letters being spelled.
+        for i, word in enumerate(words):
+            if codes(word) and _numbered(" ".join(words[max(i - 1, 0) : i + 2])):
+                fault = f"the currency code {codes(word)[0]!r} beside a number"
+                break
+        if not fault and amount and (short := SHORTENED.search(" ".join(words))):
+            fault = f"the number with a letter {short[0]!r}"
+    if fault and amount:
+        return f"an amount's form is the words as they are said, and this one holds {fault}"
+    return f"it holds {fault}" if fault else None
+
+
+def around(written: str, said: str) -> str:
+    """What is said for a word or stretch, in the punctuation around it that the voice hears."""
+    lead, _, tail = split(written.strip("[]{}`"))
+    keep = '.,;:!?…—“”"()'
+    return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep)
+
+
+def said_lines(lines: list[str], film: dict[str, str]) -> list[dict[str, str]]:
+    """Each line that holds an amount, as written and as it is said: where a form that stops short of its
+    amount shows."""
+    out = []
+    for line in lines:
+        words = line.split()
+        if not any(map(money, words)):
+            continue
+        said = []
+        for start, end, form in units(words, film):
+            text = " ".join(words[start:end])
+            said.append(text if form is None else around(text, form))
+        out.append({"line": line, "said": " ".join(said)})
+    return out
 
 
 def film(spoken: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:

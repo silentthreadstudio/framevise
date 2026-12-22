@@ -11,6 +11,7 @@ import pytest
 import fv_audio.align
 import fv_audio.groups
 import fv_audio.speak
+from fv_audio import spoken
 
 SPEC = Path(__file__).resolve().parents[3] / "packages" / "spec" / "src" / "workers" / "workers.ts"
 TASKS = {"speak": fv_audio.speak, "align": fv_audio.align}
@@ -144,3 +145,25 @@ def test_zod_and_the_worker_agree(tmp_path, monkeypatch, zod_verdicts, case):
     monkeypatch.setattr(TASKS[task], "run", lambda _job: {"stubbed": True})
     code, result = call(tmp_path, task, value)
     assert (zod_verdicts[case], code == 0 and result["ok"]) == (valid, valid)
+
+
+def test_zod_takes_the_results_that_list_amounts():
+    amounts = spoken.said_lines(["It raised $5 million.", "No money."], {"$5": "five dollars"})
+    pinned = {"model": "org/model", "revision": "a" * 40, "amounts": amounts}
+    results = [
+        ["SpeakResult", {"take": "/abs/take.wav", **pinned}],
+        ["AlignResult", {"words": "/abs/words.json", "count": 6, **pinned}],
+    ]
+    script = """
+    const spec = await import(process.argv[1]);
+    let text = "";
+    for await (const chunk of process.stdin) text += chunk;
+    for (const [name, output] of JSON.parse(text)) spec[name].parse({ id: "j", ok: true, output, credits: 0 });
+    """
+    subprocess.run(
+        ["node", "--input-type=module", "-e", script, SPEC.as_uri()],
+        input=json.dumps(results),
+        capture_output=True,
+        text=True,
+        check=True,
+    )

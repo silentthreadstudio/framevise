@@ -21,6 +21,7 @@ export type KokoroVoice = z.infer<typeof KokoroVoice>;
  * `/phonemes/` in misaki's US alphabet. A key is one word, or several as a line writes them with one
  * space between, matched without case and without its outer punctuation; it wins over the worker's own
  * table, and one that no line holds is ignored. Every currency amount needs one for the whole amount.
+ * `/phonemes/` are not taken for a written stretch with both a currency and a digit.
  */
 const Spoken = ownKeys(
   z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), z.string().regex(/\S/)),
@@ -61,9 +62,19 @@ const Pinned = {
   revision: z.string().regex(/^[0-9a-f]{40}$/),
 };
 
+/**
+ * Each line that holds a currency sign or code, in script order: as the script writes it and as it is
+ * said. Read it before the audio is used, since a form that stops short of its amount shows only here.
+ * Absent when no line holds one.
+ */
+const Amounts = z
+  .array(z.strictObject({ line: z.string().min(1), said: z.string().min(1) }))
+  .optional();
+
 export const SpeakOutput = z.strictObject({
   /** Absolute path of the take. */
   take: z.string().min(1),
+  amounts: Amounts,
   ...Pinned,
 });
 export type SpeakOutput = z.infer<typeof SpeakOutput>;
@@ -72,6 +83,7 @@ export const AlignOutput = z.strictObject({
   /** Absolute path of `words.json`. */
   words: z.string().min(1),
   count: z.int().positive(),
+  amounts: Amounts,
   ...Pinned,
 });
 export type AlignOutput = z.infer<typeof AlignOutput>;

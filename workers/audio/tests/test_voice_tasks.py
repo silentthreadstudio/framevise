@@ -409,3 +409,22 @@ def test_align_refuses_an_amount_without_a_form_of_words(present, aligner, spoke
     with pytest.raises(JobError, match=why):
         fv_audio.align.run(align_job(present, lines=["Pay $5."], spoken=spoken))
     assert not (present / "out").exists()
+
+
+# A form made for one line, and two lines written after it.
+EDITED = ["It costs $5 today.", "It raised $5 million.", "From $5 to 10m.", "Nothing to pay."]
+AS_SAID = [
+    {"line": "It costs $5 today.", "said": "It costs five dollars today."},
+    {"line": "It raised $5 million.", "said": "It raised five dollars million."},
+    {"line": "From $5 to 10m.", "said": "From five dollars to 10m."},
+]
+
+
+def test_align_lists_each_line_with_an_amount_as_it_is_said(present, aligner):
+    write_wav(present / "long.wav", speechy(12.0))
+    out = fv_audio.align.run(align_job(present, audio="long.wav", lines=EDITED, spoken={"$5": "five dollars"}))
+    assert out["amounts"] == AS_SAID
+
+
+def test_a_result_with_no_amount_has_no_list(present, aligner):
+    assert "amounts" not in fv_audio.align.run(align_job(present))

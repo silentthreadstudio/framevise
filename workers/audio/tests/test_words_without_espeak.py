@@ -173,9 +173,9 @@ def test_a_script_of_marks_alone_is_refused(english):
     [
         ("C#", "C #", "the word '#' would be silent"),
         ("Foo", "this ~ that", "the word '~' would be silent"),
-        ("$2.5", "$2.5", "no currency sign or code"),
+        ("$2.5", "$2.5", "holds the currency sign"),
         ("1/2", "1/2 cup", "a fraction"),
-        ("$1.5M", "$1.5M", "no currency sign or code"),
+        ("$1.5M", "$1.5M", "holds the currency sign"),
         ("v2.1", "v 2.1 v2.1", "the word 'v2.1' would be said without its dot"),
         ("Foo", "-- ...", "it holds no word"),
     ],
@@ -245,3 +245,16 @@ def test_a_piece_with_no_word_is_silence_and_never_reaches_the_model(kokoro, tmp
     quiet = int(fv_audio.speak.PAUSE * fv_audio.speak.RATE)
     assert len(take) == quiet + 2400 + quiet
     assert not take[:quiet].any() and not take[-quiet:].any() and take[quiet:-quiet].all()
+
+
+def test_speak_lists_each_line_with_an_amount_as_it_is_said(kokoro, tmp_path):
+    lines = ["It costs $5 today.", "It raised $5 million.", "From $5 to 10m.", "Nothing to pay."]
+    job = {"lines": lines, "voice": "af_heart", "outDir": "out", "spoken": {"$5": "five dollars"}}
+    out = fv_audio.speak.run(fv_audio.speak.parse_job(job, tmp_path))
+    assert out["amounts"] == [
+        {"line": "It costs $5 today.", "said": "It costs five dollars today."},
+        {"line": "It raised $5 million.", "said": "It raised five dollars million."},
+        {"line": "From $5 to 10m.", "said": "From five dollars to 10m."},
+    ]
+    plain = fv_audio.speak.parse_job({**job, "lines": ["Nothing to pay."], "outDir": "plain"}, tmp_path)
+    assert "amounts" not in fv_audio.speak.run(plain)

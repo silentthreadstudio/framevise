@@ -182,9 +182,22 @@ said and nothing is added. `words.json` keeps the script's words, which share th
   the form is said and `million` is read after it.
 - A key is matched without case and without the punctuation around it, but the punctuation inside it counts:
   `$5 million` does not match `$5. Million`. It does not run over two lines.
-- An amount's form is words as they are said: no sign, no code, no `10m` or `5 bn`, no `/phonemes/`.
+- An amount's form is words as they are said: no sign, no code beside a digit, no `10m` or `5 bn`. It may be
+  `/phonemes/` only when the written stretch holds no digit, as for `$PATH`.
+- A code word such as `$PATH`, `main.rs` or `RS-232` holds a sign or code too and needs a form. Letters that
+  spell a code are fine in it (`RS two three two`, `main dot RS`).
 - Not seen as currency: names and letters such as `50p`, `99c`, `R 500` or `Fr 5`, and the codes that are also
-  words or names, such as `TRY`, `PHP` or `RUB`. Write those amounts in words.
+  words or names, such as `TRY`, `PHP`, `RUB`, `CAD` or `SAR`. Write those amounts in words.
+
+**Read the result's `amounts` before the take is used.** `speak` and `align` list each line that holds a sign or
+code, as written and as it is said:
+
+```json
+"amounts": [{ "line": "It raised $5 million.", "said": "It raised five dollars million." }]
+```
+
+Here a key made for `$5` alone is used on a longer amount, and only this list shows it. The key to add is
+`$5 million`. The field is absent when no line holds an amount.
 
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a

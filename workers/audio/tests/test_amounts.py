@@ -366,7 +366,7 @@ def test_an_amount_with_a_form_is_said_as_the_form_and_nothing_added(voice, line
     "written",
     [
         *("$ £ € ¥ ₹ ¢ ₩ ₽ ₺ ₿ ＄ ￥ ￡ ￠ ﹩ ₨ ﷼ ƒ₣ $5 5$ US$5 R$5 HK$5".split()),
-        *("USD usd Usd EUR GBP JPY CNY RMB INR CHF CAD AUD BTC USDC kr Kr Rs rs zł".split()),
+        *("USD usd Usd EUR GBP JPY CNY RMB INR CHF AUD BTC USDC kr Kr Rs rs zł".split()),
         *("USD5 5USD 5usd USD/month USD-pegged (USD) **EUR** <b>GBP</b> ＵＳＤ U\u200bSD 10kr Rs500 RS-232".split()),
         *("&euro;5EUR \\$5 `$5` <$5> $\u200b5".split()),
     ],
@@ -377,7 +377,7 @@ def test_what_counts_as_currency(written):
 
 @pytest.mark.parametrize(
     "written",
-    "5 10m 50p 99c 1080p dollars euros cents bucks TRY try PHP RUB ALL top cup Rust krispy 100% #5 &amp;".split(),
+    "5 10m 50p 99c 1080p dollars euros cents bucks TRY try PHP RUB CAD cad SAR sar ALL top cup Rust krispy 100% #5 &amp;".split(),
 )
 def test_what_does_not_count_as_currency(written):
     assert not spoken.money(written)
@@ -404,7 +404,7 @@ def test_a_form_that_does_not_take_in_the_amount_is_no_form_for_it(voice, line, 
 
 @pytest.mark.parametrize(
     "form",
-    ["$5", "five $", "5 USD", "five usd", "10m dollars", "10 m dollars", "5 bn", "5-bn", "$5 million", "/fˈIv/"],
+    ["$5", "five $", "5 USD", "10m dollars", "10 m dollars", "5 bn", "5-bn", "$5 million", "/fˈIv/"],
 )
 def test_an_amounts_form_is_words_as_they_are_said(voice, form):
     with pytest.raises(JobError, match="an amount's form is the words") as e:
@@ -417,10 +417,63 @@ def test_a_form_may_hold_digits_that_are_said_as_they_are(voice, form):
     assert _sounds(_said(voice, "$5", {"$5": form})) == _sounds(_said(voice, form, {}))
 
 
-@pytest.mark.parametrize("form", ["$5", "five USD", "/fˈIv$/"])
-def test_no_other_words_form_holds_a_currency(voice, form):
-    with pytest.raises(JobError, match="it holds a currency sign or code"):
+@pytest.mark.parametrize(
+    "form, holds",
+    [("$5", r"the currency sign '\$'"), ("5 USD", "the currency code 'USD'"), ("/fˈIv$/", r"the currency sign '\$'")],
+)
+def test_no_other_words_form_holds_an_amount(voice, form, holds):
+    with pytest.raises(JobError, match=f"cannot be said: it holds {holds}"):
         _said(voice, "Pay cash now.", {"cash": form})
+
+
+@pytest.mark.parametrize("line", ["CAD software is old.", "Run sar on it."])
+def test_a_word_that_is_also_a_rare_code_is_read(voice, line):
+    assert [word for word, _ in _said(voice, line, {})] == line.split()
+
+
+@pytest.mark.parametrize(
+    "line, key, form",
+    [
+        ("Use RS-232 here.", "RS-232", "RS two three two"),
+        ("Edit main.rs now.", "main.rs", "main dot RS"),
+        ("We price in USD.", "USD", "USD"),
+        ("Set $PATH first.", "$PATH", "/pˈæθ/"),
+        ("Add actix-rs now.", "actix-rs", "/ˈæktɪks ˌɑɹˈɛs/"),
+    ],
+)
+def test_a_code_word_takes_letters_or_phonemes(voice, line, key, form):
+    said = _said(voice, line, {key: form})
+    assert key in [word.rstrip(".") for word, _ in said]
+
+
+@pytest.mark.parametrize("line, key", [("Pay $5 now.", "$5"), ("Pay USD 5 now.", "USD 5")])
+def test_an_amount_with_a_digit_takes_no_phonemes(voice, line, key):
+    with pytest.raises(JobError, match="holds /phonemes/"):
+        _said(voice, line, {key: "/fˈIv/"})
+
+
+@pytest.mark.parametrize(
+    "line, clause",
+    [
+        ("It raised $5 million.", 'the key takes them in: "$5 million"'),
+        ("From $5 to 10m.", 'the key takes them in: "$5 to 10m"'),
+        ("Set $PATH first.", 'a code word such as `$PATH` needs one too: {"$PATH": "path"}'),
+        ("Edit main.rs now.", "a code word such as `$PATH` needs one too"),
+    ],
+)
+def test_the_refusal_says_what_the_key_may_need(voice, line, clause):
+    with pytest.raises(JobError) as e:
+        _said(voice, line, {})
+    assert clause in str(e.value)
+
+
+def test_the_list_of_amounts_shows_what_each_line_says():
+    film = spoken.film({"$5 million": "five million dollars", "nginx": "engine X", "$PATH": "/pˈæθ/"})[0]
+    lines = ["(Nginx raised $5 million).", "No money, nginx.", "Set $PATH."]
+    assert spoken.said_lines(lines, film) == [
+        {"line": lines[0], "said": "(engine X raised five million dollars)."},
+        {"line": lines[2], "said": "Set /pˈæθ/."},
+    ]
 
 
 def test_every_amount_is_named_once_in_one_error(voice):

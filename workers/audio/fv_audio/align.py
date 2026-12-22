@@ -1,11 +1,10 @@
 """The align task: `uv run --project workers/audio align --in job.json --out result.json`. Any audio and
-its text to words.json, with times in file seconds. One job aligns two minutes at most (LIMIT).
-words.json is made whole or not at
-all, and an existing one is never written over.
+its text to words.json, with times in file seconds. One job aligns two minutes at most (LIMIT). words.json
+is made whole or not at all, and an existing one is never written over.
 
-A mark standing alone (spoken.MARKS) is a word with no length, at the end of the word before it, and is
-not given to the aligner. Words said as one by a spoken form (spoken.units) share the time of that form, by
-their length. As for speak, a currency amount needs a form."""
+A mark standing alone (spoken.MARKS) is not given to the aligner: it is a word with no length, at the end
+of the word before it. Words said as one by a spoken form (spoken.units), a mark among them included, share
+the time of that form by their length. As for speak, a currency amount needs a form."""
 
 import contextlib
 import json
@@ -79,15 +78,15 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
     for line in lines:
         words = line.split()
         line_units = spoken.units(words, film)
-        for missing in spoken.unformed(words, line_units):
-            why = spoken.no_form(missing, line)
+        for missing, after in spoken.unformed(words, line_units):
+            why = spoken.no_form(missing, after, line)
             bad[why], amount = why, True
         for start, end, own in line_units:
             text = " ".join(words[start:end])
             money = spoken.money(text)
             if money and own is None:
                 continue
-            fault = None if own is None else spoken.form_fault(own, money)
+            fault = None if own is None else spoken.form_fault(own, text)
             said = "" if text in spoken.MARKS else heard(text, own)
             # The aligner keeps only letters, digits and apostrophes, so one script word may be several or none.
             n = 0 if spoken.broken(said) else len(split(said))
@@ -171,7 +170,8 @@ def run(job: AlignJob) -> dict:
     models.offline()
     progress(0.0, "reading the script")
     with contextlib.redirect_stdout(sys.stderr):
-        stretches = told(job.lines, *spoken.film(job.spoken))
+        film, keys = spoken.film(job.spoken)
+        stretches = told(job.lines, film, keys)
     progress(0.1, "loading the aligner")
     with contextlib.redirect_stdout(sys.stderr):
         import numpy as np
@@ -190,7 +190,10 @@ def run(job: AlignJob) -> dict:
     content = json.dumps(words, indent=2, ensure_ascii=False) + "\n"
     task.create(path, lambda part: part.write_text(content, encoding="utf-8"), "words")
     progress(1.0, "written")
-    return {"words": str(path), "count": len(words), "model": models.ALIGNER.repo, "revision": models.ALIGNER.revision}
+    out = {"words": str(path), "count": len(words), "model": models.ALIGNER.repo, "revision": models.ALIGNER.revision}
+    if amounts := spoken.said_lines(job.lines, film):
+        out["amounts"] = amounts
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

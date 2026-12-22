@@ -84,7 +84,10 @@ def run(job: SpeakJob) -> dict:
             audio.append(np.array(out.audio, np.float64).reshape(-1))
         progress(0.3 + 0.7 * (i + 1) / len(pieces), "speaking")
     task.create(take, lambda part: write_wav(part, np.concatenate(audio), RATE), "a take")
-    return {"take": str(take), "model": models.KOKORO.repo, "revision": models.KOKORO.revision}
+    out = {"take": str(take), "model": models.KOKORO.repo, "revision": models.KOKORO.revision}
+    if amounts := spoken.said_lines(job.lines, film):
+        out["amounts"] = amounts
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

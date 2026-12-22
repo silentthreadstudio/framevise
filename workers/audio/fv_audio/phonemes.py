@@ -100,7 +100,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
         money = spoken.money(text)
         if money and form is None and film is not None:
             continue
-        if not money and end == start + 1 and start in unmatched:
+        if not (money and form is not None) and end == start + 1 and start in unmatched:
             why = f"the word {text!r} {unmatched[start]}"
         elif text in spoken.MARKS:
             said = spoken.MARKS[text]
@@ -118,7 +118,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
 def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
     """A word's or stretch's spoken form as phonemes in its own punctuation, or why it cannot be said."""
     cannot = f"the spoken form {form!r} of {word!r} cannot be said"
-    if fault := spoken.form_fault(form, spoken.money(word)):
+    if fault := spoken.form_fault(form, word):
         return None, f"{cannot}: {fault}"
     if form.startswith("/"):
         said = form[1:-1].strip().replace("ɾ", "T") if len(form) > 2 and form.endswith("/") else ""
@@ -132,9 +132,7 @@ def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
         said = " ".join(ps for _, ps, _ in read)
         if not sounds(said):
             return None, f"{cannot}: it holds no word"
-    lead, _, tail = spoken.split(word.strip("[]{}`"))
-    keep = '.,;:!?…—“”"()'
-    return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep), None
+    return spoken.around(word, said), None
 
 
 def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=None, keys=None) -> list[list]:
@@ -146,8 +144,8 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
     out, bad, plain_word, amount = [], {}, False, False
     for line in lines:
         words = line.split()
-        for missing in spoken.unformed(words, spoken.units(words, film)):
-            why = spoken.no_form(missing, line)
+        for missing, after in spoken.unformed(words, spoken.units(words, film)):
+            why = spoken.no_form(missing, after, line)
             bad[why], amount = why, True
         said_line = []
         for text, said, why in _read(model, words, film, vocab):

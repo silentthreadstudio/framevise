@@ -98,6 +98,18 @@ describe("the results", () => {
     agree(AlignResult, alignResult, done({ ...aligned, take: "/abs/take.wav" }), false);
   });
 
+  test("both may list the lines with amounts as they are said", () => {
+    const amounts = [{ line: "It raised $5 million.", said: "It raised five dollars million." }];
+    for (const [schema, emittedSchema, output] of [
+      [SpeakResult, speakResult, spoken],
+      [AlignResult, alignResult, aligned],
+    ] as const) {
+      agree(schema, emittedSchema, done({ ...output, amounts }), true);
+      agree(schema, emittedSchema, done({ ...output, amounts: [] }), true);
+      agree(schema, emittedSchema, done({ ...output, amounts: [{ line: "$5" }] }), false);
+    }
+  });
+
   test("a model revision is a full commit hash", () => {
     agree(AlignResult, alignResult, done({ ...aligned, revision: "main" }), false);
   });
