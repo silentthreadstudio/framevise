@@ -33,7 +33,8 @@ const decode = (text: string) =>
   });
 
 /** A tag with its attributes: a value may hold a raw `>`, which node writes unescaped. */
-const TAG = /<(\/?)(testsuite|testcase|skipped)\b((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
+const TAG =
+  /<!-- ('only' and 'runOnly' require)|<(\/?)(testsuite|testcase|skipped)\b((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
 
 function attributes(text: string): Record<string, string> {
   const found: Record<string, string> = {};
@@ -44,17 +45,33 @@ function attributes(text: string): Record<string, string> {
   return found;
 }
 
-/** Every test case of a JUnit report, in its order. */
-export function readCases(xml: string, root: string): Case[] {
+export interface Report {
+  /** Every test case, in the report's order. */
+  cases: Case[];
+  /** `<file>: <name>` of each test or suite node was told to run `only`. */
+  focused: string[];
+}
+
+export function readReport(xml: string, root: string): Report {
   const cases: Case[] = [];
+  const focused: string[] = [];
+  // What node's note on an `only` is about: it follows the test or suite.
+  let last = { file: "", name: "" };
   const suites: { name: string; file: string | undefined }[] = [];
   let open: Case | undefined;
   for (const m of xml.matchAll(TAG)) {
-    const [, closing, tag, text = "", selfClosed] = m;
+    const [, only, closing, tag, text = "", selfClosed] = m;
+    if (only) {
+      focused.push(`${last.file}: ${last.name}`);
+      continue;
+    }
     const at = attributes(text);
     if (tag === "testsuite") {
-      if (closing) suites.pop();
-      else if (!selfClosed) suites.push({ name: at.name ?? "", file: at.file });
+      if (closing) {
+        const names = suites.map((s) => s.name);
+        last = { file: last.file, name: names.join(" > ") };
+        suites.pop();
+      } else if (!selfClosed) suites.push({ name: at.name ?? "", file: at.file });
     } else if (tag === "testcase") {
       if (closing) {
         open = undefined;
@@ -69,6 +86,7 @@ export function readCases(xml: string, root: string): Case[] {
         name: [...path, at.name ?? ""].join(" > "),
       };
       cases.push(found);
+      last = found;
       open = selfClosed ? undefined : found;
     } else if (open && !closing) {
       // node writes `true` for a skip with no reason, bun `TODO` for a todo.
@@ -76,7 +94,7 @@ export function readCases(xml: string, root: string): Case[] {
       open.skipped = why === "true" ? "" : at.type === "todo" ? `todo: ${why}` : why;
     }
   }
-  return cases;
+  return { cases, focused };
 }
 
 const key = (c: { file: string; name: string }) => `${c.file}\n${c.name}`;

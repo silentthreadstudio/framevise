@@ -1,6 +1,7 @@
 /**
  * The repo's gate (`bun run gate`; `bun scripts/gate.ts <step>…` runs only those). It runs each step in order, stops at the first that fails, and ends
  * with every test and step that did not run, and why (gate-report.ts), so a skip never reads as green.
+ * A focused test (`only`) fails its step, and so does a node test file that calls `process.exit(0)`.
  * SIGINT or SIGTERM stops what it runs (gate-run.ts) and it still ends with those lines.
  *
  * It fetches what the tests need and nothing else: the Electron binary bun.lock pins, through Electron's
@@ -10,11 +11,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { constants } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   type Case,
   closingLines,
   merge,
-  readCases,
+  readReport,
   type StepNotRun,
   skipsOf,
 } from "./gate-report.ts";
@@ -59,16 +61,20 @@ async function reported(
   test: (report: string) => Promise<void>,
 ): Promise<Case[]> {
   const report = join(REPORTS, `${name}.xml`);
-  const read = () => (existsSync(report) ? readCases(readFileSync(report, "utf8"), ROOT) : []);
-  let cases: Case[] = [];
+  const read = () => readReport(existsSync(report) ? readFileSync(report, "utf8") : "", ROOT);
+  let found = read();
   try {
     await test(report);
   } finally {
-    cases = read();
-    runs.set(name, { runner, cases });
+    found = read();
+    runs.set(name, { runner, cases: found.cases });
   }
-  if (cases.length === 0) throw new Failed(`${name} wrote no test report: its skips are unknown`);
-  return cases;
+  if (found.focused.length > 0) {
+    throw new Failed(`focused (only) in ${name}: ${found.focused.join("; ")}`);
+  }
+  if (found.cases.length === 0)
+    throw new Failed(`${name} wrote no test report: its skips are unknown`);
+  return found.cases;
 }
 
 async function electron() {
@@ -85,8 +91,10 @@ async function electron() {
 async function nodeTests(folder: string, script: string, name: string) {
   const cwd = join(ROOT, folder);
   const command = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts[script];
+  const preload = pathToFileURL(join(import.meta.dirname, "gate-node-preload.ts")).href;
   await reported("node", name, async (report) => {
     const flags =
+      `--import ${JSON.stringify(preload)} ` +
       "--test-reporter=spec --test-reporter-destination=stdout " +
       `--test-reporter=junit --test-reporter-destination=${JSON.stringify(report)}`;
     if (!command.includes("node --test "))
@@ -229,7 +237,10 @@ const STEPS: [string, () => Promise<unknown>][] = [
     "test",
     () =>
       reported("bun", "bun", (report) =>
-        run("bun", ["test", "--reporter=junit", `--reporter-outfile=${report}`]),
+        // CI=true is what makes bun refuse a `.only`, naming its file and line.
+        run("bun", ["test", "--reporter=junit", `--reporter-outfile=${report}`], {
+          env: { ...process.env, CI: "true" },
+        }),
       ),
   ],
   ["test:node", testNode],

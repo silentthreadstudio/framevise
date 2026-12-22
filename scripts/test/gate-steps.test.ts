@@ -1,13 +1,14 @@
 /** The gate itself, run on a repo of a few files, where a runner alone would read as green. */
-import { afterAll, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const SCRIPTS = join(import.meta.dirname, "..");
-const BUN_TEST = 'import { test } from "bun:test";\n';
+const BUN_TEST = 'import { describe, expect, test } from "bun:test";\n';
+const NODE_TEST = 'import { describe, it, test } from "node:test";\n';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -29,7 +30,91 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
+const nodePackage = (source: string) => ({
+  "packages/p/package.json":
+    '{ "type": "module", "scripts": { "test:node": "node --test a.mjs" } }',
+  "packages/p/a.mjs": NODE_TEST + source,
+});
+
+function gate(step: string, files: Record<string, string>) {
+  const done = spawnSync(process.execPath, ["scripts/gate.ts", step], {
+    cwd: repo(files),
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  return { status: done.status, output: `${done.stdout}\n${done.stderr}` };
+}
+
 const failedAt = (step: string) => `gate: FAILED at ${step}; did not run:`;
+
+describe("a focused test", () => {
+  test.each([
+    ["test.only", 'test.only("o", () => {});'],
+    ["describe.only", 'describe.only("d", () => { test("o", () => {}); });'],
+    ["it.only", 'describe("g", () => { test.only("o", () => {}); });'],
+  ])("fails bun's step by file, with %s", (_, focused) => {
+    const source = `${BUN_TEST}${focused}\ntest("other", () => { expect(1).toBe(2); });\n`;
+
+    const found = gate("test", { "b.test.ts": source });
+
+    expect(found.status).not.toBe(0);
+    expect(found.output).toContain("b.test.ts:2");
+    expect(found.output).toContain(failedAt("test"));
+  });
+
+  test.each([
+    ["test.only", 'test.only("lone", () => {});', "lone"],
+    ["an only option", 'test("lone", { only: true }, () => {});', "lone"],
+    ["describe.only", 'describe.only("suite", () => { it("in", () => {}); });', "suite"],
+    [
+      "it.only",
+      'describe("g", () => { it.only("in", () => {}); it("out", () => {}); });',
+      "g > in",
+    ],
+  ])("fails node's step by name, with %s", (_, source, name) => {
+    const found = gate("test:node", nodePackage(`${source}\ntest("other", () => {});\n`));
+
+    expect(found.status).not.toBe(0);
+    expect(found.output).toMatch(new RegExp(`focused \\(only\\) in node-p: .*a\\.mjs: ${name}\\b`));
+    expect(found.output).toContain(failedAt("test:node"));
+  });
+});
+
+describe("a node test file that exits 0 part way", () => {
+  const never = 'test("never", () => { throw new Error("x"); });';
+  const later = "await new Promise((r) => setTimeout(r, 100));";
+
+  test.each([
+    ["before anything is reported", `test("bye", () => { process.exit(0); });\n${never}`],
+    [
+      "after tests were reported",
+      `test("ok", () => {});\ntest("bye", async () => { ${later} process.exit(0); });\n${never}`,
+    ],
+  ])("fails, %s", (_, source) => {
+    const found = gate("test:node", nodePackage(source));
+
+    expect(found.status).not.toBe(0);
+    expect(found.output).toContain("a.mjs called process.exit(0)");
+    expect(found.output).toContain(failedAt("test:node"));
+  });
+
+  test("leaves a child the test forks free to exit 0", () => {
+    const source = `import { fork } from "node:child_process";
+test("child", async () => {
+  const child = fork(new URL("child.mjs", import.meta.url));
+  const code = await new Promise((r) => child.on("exit", r));
+  if (code !== 0) throw new Error("child " + code);
+});
+`;
+
+    const found = gate("test:node", {
+      ...nodePackage(source),
+      "packages/p/child.mjs": "process.exit(0);\n",
+    });
+
+    expect(found.status).toBe(0);
+  });
+});
 
 test.each([
   ["SIGINT", 130],

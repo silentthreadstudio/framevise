@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesOf } from "../gate.ts";
-import { closingLines, merge, readCases, skipsOf } from "../gate-report.ts";
+import { closingLines, merge, readReport, skipsOf } from "../gate-report.ts";
 
 // Reports as each runner writes them: node 24, bun 1.5, pytest 9.
 const NODE = `<?xml version="1.0" encoding="utf-8"?>
@@ -41,7 +41,9 @@ const PYTEST = `<testsuites name="pytest tests"><testsuite name="pytest">
 <testcase classname="tests.test_a" name="test_one[a b]"><skipped type="pytest.skip" message="needs the group">x:1: needs</skipped></testcase>
 <testcase classname="tests.test_a" name="test_two" /></testsuite></testsuites>`;
 
-describe("readCases", () => {
+const readCases = (xml: string, root: string) => readReport(xml, root).cases;
+
+describe("readReport", () => {
   test("reads node's suites, reasons, todos and paths from the root", () => {
     expect(readCases(NODE, "/repo")).toEqual([
       { file: "a.test.ts", name: "group > reason <x> & y", skipped: "because\nof & that" },
