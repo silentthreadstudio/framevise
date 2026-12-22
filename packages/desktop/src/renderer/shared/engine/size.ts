@@ -2,7 +2,7 @@
  * How long a film file is, or undefined when the film has no such file: a range of one byte, whose
  * answer states the whole. For the files the room knows by name and no listing gives.
  */
-import { READ_MS } from "./room.ts";
+import { NO_ANSWER, READ_MS } from "./room.ts";
 
 export async function fileSize(
   url: string,
@@ -15,7 +15,7 @@ export async function fileSize(
       signal: AbortSignal.timeout(READ_MS),
     });
   } catch {
-    throw new Error("the engine did not answer");
+    throw new Error(NO_ANSWER);
   }
   await response.arrayBuffer();
   if (response.status === 404) return undefined;

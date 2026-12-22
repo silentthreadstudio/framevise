@@ -11,23 +11,25 @@ import {
 } from "react";
 import {
   type Connection,
+  NO_ANSWER,
   type RoomClient,
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID } from "../gate-board/Decision.tsx";
+import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../gate-board/Decision.tsx";
 import { moveAside, putBack, stampOf, useDraft } from "../gate-board/draft.ts";
 import { FileNotice, type Source, size } from "../gate-board/Files.tsx";
 import { useLoads } from "../gate-board/loads.ts";
-import { count, filmOf, named } from "../gate-board/model.ts";
+import { count, filmOf, named, stillRetried, tickKey } from "../gate-board/model.ts";
 import { NextUp, type Waiter } from "../gate-board/NextUp.tsx";
-import { Notices, RELOADED_ID } from "../gate-board/Notices.tsx";
+import { Notices } from "../gate-board/Notices.tsx";
 import { Changed, send } from "../gate-board/send.ts";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
 import {
   formatsIn,
+  holding,
   mismatch,
   programme,
   readiness,
@@ -56,9 +58,11 @@ export function ScreeningRoom(props: ScreeningProps) {
   // Kept while the engine is down, so what is on screen is not loaded again from nowhere.
   const epoch = useRef(0);
   if (state.status === "online") epoch.current = state.epoch;
+  /** How often the owner asked for a gate that had not answered: each is read afresh. */
+  const [tries, setTries] = useState(0);
   const reading = useResource(
     connection,
-    gateId,
+    `${gateId}#${tries}`,
     (engine) => readScreening(engine, film, gateId, gate),
     (event) => event.film === film,
   );
@@ -85,19 +89,31 @@ export function ScreeningRoom(props: ScreeningProps) {
 
   const row = reading.data?.detail.gates.find((g) => g.gate.gate_id === gateId);
   if (!reading.data || !row || !client) {
-    const missing = reading.error !== undefined || (reading.data !== undefined && !row);
+    const offline = state.status === "offline";
+    const trying = tries > 0 && !reading.error;
+    const read = reading.data !== undefined;
+    // A silent engine says nothing about the link.
+    const silent = !offline && !read && (trying || reading.error === NO_ANSWER);
+    const gone = (read && !row) || (reading.error !== undefined && !silent && !offline);
     return (
       <Waiting
         film={film}
-        title={missing ? "Nothing to review here" : `Review ${gate}`}
+        title={gone ? "Nothing to review here" : `Review ${gate}`}
+        named={!gone}
         onOpen={props.onOpen}
+        {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
       >
-        {missing ? (
+        {silent ? (
+          <p>
+            {trying ? "Trying again." : "The engine did not answer."}
+            {!trying && tries > 0 && ` Tried again ${count(tries, "time")}.`}
+          </p>
+        ) : gone ? (
           <p>
             The {gate} review of the film {film} could not be opened. Check the link, or pick a film
             from the list.
           </p>
-        ) : state.status === "offline" ? (
+        ) : offline ? (
           <p className="notice">
             The engine is not running. Any framevise command starts it, and this page connects by
             itself.
@@ -122,7 +138,8 @@ export function ScreeningRoom(props: ScreeningProps) {
         reading.reload();
         setAgain((a) => ({ ...a, retried: a.retried + 1 }));
       }}
-      {...(reading.error ? { stale: reading.error } : {})}
+      onReread={reading.reload}
+      {...(reading.error ? { stale: reading.error, staleReads: reading.failures } : {})}
     />
   );
 }
@@ -131,7 +148,11 @@ function Waiting(props: {
   film: string;
   title: string;
   children: React.ReactNode;
+  /** The film is said above the card's text: not for a link that leads nowhere. */
+  named: boolean;
   onOpen(gateId: string | null): void;
+  /** Asks the engine for the gate again. */
+  again?: { busy: boolean; onPress(): void };
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -141,8 +162,18 @@ function Waiting(props: {
         {props.title}
       </h1>
       <div className="empty-card">
-        <p className="muted">{props.film}</p>
+        {props.named && <p className="muted">{props.film}</p>}
         <div role="status">{props.children}</div>
+        {props.again && (
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={props.again.busy || undefined}
+            onClick={props.again.busy ? undefined : props.again.onPress}
+          >
+            Try again
+          </button>
+        )}
         <button type="button" onClick={() => props.onOpen(null)}>
           Back to all films
         </button>
@@ -159,6 +190,9 @@ export interface RoomProps extends ScreeningProps {
   version: string;
   reopened: number;
   stale?: string;
+  /** How often in a row that read has failed. */
+  staleReads?: number | undefined;
+  onReread(): void;
   onRetry(): void;
   waiting?: readonly Waiter[];
 }
@@ -258,8 +292,12 @@ export function Room(props: RoomProps) {
   const round = `${stamp}.${reopened}`;
   const [tried, setTried] = useState({ round, paths: new Set<string>() as ReadonlySet<string> });
   const retried = tried.round === round ? tried.paths : new Set<string>();
+  useEffect(() => {
+    const paths = stillRetried(retried, loads);
+    if (paths.size < retried.size) setTried({ round, paths });
+  });
   const toLook = toLookAt(files, loads, retried);
-  const ticked = JSON.stringify([stamp, revision, toLook]);
+  const ticked = tickKey(`${stamp} ${revision}`, toLook);
   const [seenOn, setSeenOn] = useState<string>();
   useEffect(() => setSeenOn((on) => (on === ticked ? on : undefined)), [ticked]);
   const seenOutside = seenOn === ticked;
@@ -283,9 +321,10 @@ export function Room(props: RoomProps) {
     else if (lost) heading.current?.focus({ preventScroll: true });
   }, [pending]);
 
-  const ready = readiness({
+  const material = {
     online,
     film: reading.film,
+    silent: reading.silent ?? false,
     truncated: submission?.truncated ?? false,
     programme: shown,
     loads,
@@ -293,31 +332,48 @@ export function Room(props: RoomProps) {
     seenOutside,
     retried,
     unpicked: offered.length > 0 && !pick,
-  });
+  };
+  const ready = readiness(material);
+  const holds = holding({ ...material, pending }).map((hold) => ({
+    say: hold.say,
+    files: hold.files.map(named),
+  }));
 
   const states = files.map((f) => loads.get(f.path) ?? "loading");
   const unshown = files.map((f) => f.path).filter((p) => loads.get(p) === "unshown");
-  const trouble = states.some((l) => l === "failed" || l === "short")
-    ? "Some files are not all there or did not load."
-    : unshown.length > 0
-      ? `${count(unshown.length, "file")} did not show.`
-      : undefined;
-  const [asked, setAsked] = useState<"notice" | "decision">();
-  const reloading = asked !== undefined && states.includes("loading");
-  const [reloaded, setReloaded] = useState<{ revision: string; from: "notice" | "decision" }>();
+  /** Something that loading again may put right. */
+  const trouble =
+    reading.film === "unreadable" ||
+    states.some((l) => l === "failed" || l === "unread" || l === "short" || l === "unshown");
+  /** Load again was pressed, and what it asked for has not settled. */
+  const [asked, setAsked] = useState(false);
+  const reloading = asked && states.includes("loading");
+  const [reloaded, setReloaded] = useState<string>();
   useEffect(() => {
     if (!asked || reloading) return;
-    setAsked(undefined);
-    if (!trouble) setReloaded({ revision, from: asked });
+    setAsked(false);
+    if (!trouble) setReloaded(revision);
   }, [asked, reloading, trouble, revision]);
+  // With no engine there is nothing to load from: the page does it by itself once one is back.
+  const mayLoad = online && (trouble || reloading);
+  const couldLoad = useRef(mayLoad);
+  // The button may leave with the focus in it: the line it stood in takes it.
   useEffect(() => {
-    if (!reloaded || (document.activeElement && document.activeElement !== document.body)) return;
-    const next = reloaded.from === "notice" ? RELOADED_ID : DECISION_ID;
-    document.getElementById(next)?.focus({ preventScroll: true });
-  }, [reloaded]);
-  const loadAgain = (from: "notice" | "decision") => {
-    if (online) setTried({ round, paths: new Set([...retried, ...unshown]) });
-    setAsked(from);
+    const left = couldLoad.current && !mayLoad;
+    couldLoad.current = mayLoad;
+    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
+    document.getElementById(WHY_ID)?.focus({ preventScroll: true });
+  }, [mayLoad]);
+  const wasStale = useRef(props.stale);
+  useEffect(() => {
+    const left = wasStale.current && !props.stale;
+    wasStale.current = props.stale;
+    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
+    heading.current?.focus({ preventScroll: true });
+  }, [props.stale]);
+  const loadAgain = () => {
+    setTried({ round, paths: new Set([...retried, ...unshown]) });
+    setAsked(true);
     setReloaded(undefined);
     props.onRetry();
   };
@@ -408,7 +464,7 @@ export function Room(props: RoomProps) {
     }
   };
 
-  const source: Source = { client, film, revision, report, loads, retried };
+  const source: Source = { client, film, revision, report, loads };
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
@@ -469,20 +525,22 @@ export function Room(props: RoomProps) {
         <Notices
           online={online}
           stale={props.stale}
+          staleReads={props.staleReads}
           reopened={reopened > 0 && pending}
           lastAsked={lastAsked?.note}
           notes={detail.notes.filter((n) => n.state !== "closed")}
           where={() => undefined}
-          trouble={trouble}
-          reloading={reloading}
-          reloaded={!trouble && reloaded?.revision === revision}
-          onLoadAgain={() => loadAgain("notice")}
+          onReread={props.onReread}
           // The notices speak of what is watched; a list cut short counts what the engine listed.
           submission={submission?.truncated ? submission : { files, truncated: false }}
-          styleframes={false}
+          planUnread={false}
         />
         {reading.film === "unreadable" && (
-          <p className="notice bad">film.json could not be read, so nothing can be played.</p>
+          <p className="notice bad">
+            {reading.silent
+              ? "Nothing can be played until film.json is read."
+              : "film.json could not be read, so nothing can be played."}
+          </p>
         )}
         {takes && (
           <Takes
@@ -513,9 +571,7 @@ export function Room(props: RoomProps) {
                 <strong>{problem.where}</strong>
                 {"missing" in problem && <p className="notice bad">There is no file for this.</p>}
                 {"wrong" in problem && <p className="notice bad">{problem.wrong}</p>}
-                {"path" in problem && (
-                  <FileNotice load={loads.get(problem.path)} retried={retried.has(problem.path)} />
-                )}
+                {"path" in problem && <FileNotice load={loads.get(problem.path)} />}
               </li>
             ))}
           </ul>
@@ -647,9 +703,17 @@ export function Room(props: RoomProps) {
           seenOutside={seenOutside}
           onSeenOutside={(on) => setSeenOn(on ? ticked : undefined)}
           sending={sending}
-          {...(trouble || reloading
-            ? { loadAgain: { busy: reloading, onPress: () => loadAgain("decision") } }
-            : {})}
+          holds={holds}
+          {...(mayLoad ? { loadAgain: { busy: reloading, onPress: loadAgain } } : {})}
+          // Never beside a failure, or beside anything else that holds the approval back.
+          reloaded={
+            reloaded === revision &&
+            online &&
+            !trouble &&
+            holds.length === 0 &&
+            !props.stale &&
+            !error
+          }
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
           canPutBack={(word) => !word.moment}
@@ -674,7 +738,8 @@ const STATES: Record<string, string> = {
   missing: "no file",
   failed: "did not load",
   short: "not all there",
-  unchecked: "not checked",
+  unread: "not checked",
+  unchecked: "cannot be checked here",
   unshown: "did not show",
   cut: "cut short",
 };

@@ -4,7 +4,7 @@
  * format that changed since it was shown refuses the decision.
  */
 import type { RoomFile, RoomFilmResponse, RoomGate } from "@framevise/spec";
-import type { RoomClient } from "../../shared/engine/index.ts";
+import { NO_ANSWER, type RoomClient } from "../../shared/engine/index.ts";
 import { fileSize } from "../../shared/engine/size.ts";
 import { readFilmShape } from "../gate-board/film-json.ts";
 import { type Film, filmDeliverable, formatsIn, type Screened } from "./model.ts";
@@ -26,6 +26,8 @@ function hashed(text: string): number {
 export interface Reading {
   detail: RoomFilmResponse;
   film: Film | "unreadable";
+  /** The engine did not answer when film.json was read. */
+  silent?: boolean;
 }
 
 export async function readScreening(
@@ -41,8 +43,9 @@ export async function readScreening(
   try {
     ({ text } = await client.text(film, "film.json"));
     shape = readFilm(text);
-  } catch {
-    return { detail, film: "unreadable" };
+  } catch (e) {
+    const silent = e instanceof Error && e.message === NO_ANSWER;
+    return { detail, film: "unreadable", ...(silent ? { silent } : {}) };
   }
   // Never shown as a size: `bytes` is where the stamp looks for a change.
   const added: RoomFile[] = [{ path: "film.json", kind: "document", bytes: hashed(text) }];

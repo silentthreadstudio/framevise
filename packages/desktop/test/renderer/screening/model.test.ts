@@ -5,6 +5,7 @@ import { command } from "../../../src/renderer/features/screening/keys.ts";
 import { readScreening } from "../../../src/renderer/features/screening/load.ts";
 import {
   type Film,
+  holding,
   type Material,
   programme,
   readiness,
@@ -189,8 +190,8 @@ describe("when Approve is possible", () => {
 
   test("once every declared format has loaded, and not before", () => {
     expect(readiness(material())).toEqual({});
-    expect(readiness(with_("loading"))).toEqual({ all: "Loading 1 file." });
-    for (const load of ["short", "failed", "unshown", "unchecked"] as const) {
+    expect(readiness(with_("loading"))).toEqual({ all: "Loading 1 submitted file." });
+    for (const load of ["short", "failed", "unread", "unshown", "unchecked"] as const) {
       expect(readiness(with_(load)).approve).toBeDefined();
     }
   });
@@ -220,6 +221,20 @@ describe("when Approve is possible", () => {
     expect(seen({ size }).approve).toContain("could not be read");
     expect(seen({ facts }).approve).toContain("could not be read");
     expect(seen({ size, facts: { ...facts, variable: true } })).toEqual({});
+  });
+
+  test("what holds it back is said as the board says it, and the room's own with it", () => {
+    const says = (m: Material, pending = true) => holding({ ...m, pending }).map((h) => h.say);
+    expect(says(material())).toEqual([]);
+    expect(says(with_("unread"))).toEqual(["Shows here, but could not be checked in full:"]);
+    const one = programme("film", "tide", submission(files[0] as RoomFile), formats);
+    expect(says(material({ programme: one }))).toEqual(["No file for 9x16."]);
+    expect(says(material({ programme: one }), false)).toEqual([]);
+    expect(says(material({ film: "unreadable", silent: true }))).toEqual([
+      "The engine did not answer when film.json was read.",
+    ]);
+    const stuck = { ...with_("unshown"), retried: new Set([second]) };
+    expect(says(stuck)).toEqual(["1 file still did not show after loading again."]);
   });
 
   test("unshown after Load again may be ticked; a pick is owed", () => {

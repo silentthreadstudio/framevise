@@ -60,7 +60,13 @@
 }
 
 .segmented
-  :is([data-load="failed"], [data-load="short"], [data-load="unshown"], [data-load="missing"])
+  :is(
+    [data-load="failed"],
+    [data-load="unread"],
+    [data-load="short"],
+    [data-load="unshown"],
+    [data-load="missing"]
+  )
   .state {
   color: var(--bad);
 }

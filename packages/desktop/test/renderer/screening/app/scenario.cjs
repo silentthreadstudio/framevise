@@ -297,18 +297,64 @@ module.exports = async ({ app, win }) => {
   win().webContents.reload();
   await pause(300);
   await until(`document.querySelector('.problems') && ${loaded}`, "reloaded");
-  await until("document.body.innerText.includes('not all there')", "said it is not whole");
+  await until("document.body.innerText.includes('Not all there')", "said it is not whole");
   await expect(`${approve}.disabled`, "Approve is off");
   await both("film-cut-short");
   step("vertical-whole");
-  await click("document.querySelector('.notices .load-again')");
+  await js("document.querySelector('#why-not .load-again').focus()");
+  await click("document.querySelector('#why-not .load-again')");
   await until(`!document.querySelector('.problems') && !${approve}.disabled`, "whole again");
   await expect(
     "document.querySelector('.facts').textContent.includes('640 × 360')",
     "the size is still said",
   );
   await expect(`${readout}.dataset.frames === '90'`, "the frame count is the file's");
+  await until("document.activeElement.id === 'why-not'", "kept focus where the button was");
+  await expect("document.body.innerText.includes('Everything loaded this time.')", "says so");
   await both("film-ready");
+
+  // A file that shows and whose bytes do not arrive to be checked holds up approval.
+  let unsent = true;
+  // The reads of the check, not the one byte that asks how long the file is.
+  const headers = win().webContents.session.webRequest;
+  headers.onBeforeSendHeaders({ urls: ["http://*/*"] }, (d, done) => {
+    const sized = Object.values(d.requestHeaders).includes("bytes=0-0");
+    done({ cancel: unsent && !sized && d.resourceType === "xhr" && d.url.includes("-9x16.mp4") });
+  });
+  win().webContents.reload();
+  await pause(300);
+  await until(
+    "document.body.innerText.includes('could not be checked in full') && document.querySelector('#why-not .load-again')",
+    "said it was not checked",
+  );
+  await expect(`${approve}.disabled && !document.querySelector('.check')`, "held, with no tick");
+  await both("film-unread");
+  unsent = false;
+  headers.onBeforeSendHeaders(null);
+  await click("document.querySelector('#why-not .load-again')");
+  await until(`!${approve}.disabled`, "checked on the next try");
+
+  // A silent engine is said to be silent, and can be asked again.
+  let mute = true;
+  win().webContents.session.webRequest.onBeforeRequest({ urls: ["http://*/*"] }, (d, done) => {
+    done({ cancel: mute && d.url.includes("/room/v0/films/beat-film?") });
+  });
+  const tryAgain =
+    "[...document.querySelectorAll('button')].find((b) => b.textContent === 'Try again')";
+  app.emit("open-url", { preventDefault() {} }, "framevise://gate/beat-film.beat");
+  await until(
+    `document.body.innerText.includes('The engine did not answer.') && ${tryAgain}`,
+    "silent",
+  );
+  await expect("!document.body.innerText.includes('Check the link')", "the link is not blamed");
+  await both("beat-silent");
+  await click(tryAgain);
+  await until("document.body.innerText.includes('Tried again 1 time.')", "answered the second try");
+  mute = false;
+  await click(tryAgain);
+  await until(`${readout}?.dataset.frame === '0' && ${loaded}`, "opened on the next try");
+  win().webContents.session.webRequest.onBeforeRequest(null);
+  await go("last-film.film", `${readout}?.dataset.frame === '0' && !${approve}.disabled`);
 
   // A file at another rate and with no sound is not approved.
   step("vertical-wrong");

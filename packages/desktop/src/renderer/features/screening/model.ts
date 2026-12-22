@@ -1,6 +1,15 @@
 /** The screening room's rules, apart from the screen: what is watched and what must load first. */
 import type { FormatId, GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
-import { count, type Load, named, type Readiness, type Size } from "../gate-board/model.ts";
+import {
+  holding as boardHolding,
+  readiness as boardReadiness,
+  toLookAt as boardToLookAt,
+  type Hold,
+  type Load,
+  named,
+  type Readiness,
+  type Size,
+} from "../gate-board/model.ts";
 
 /** The gates that are watched, not read. */
 export const SCREENED = ["animatic", "beat", "film"] as const;
@@ -157,25 +166,24 @@ export interface Seen {
   facts?: Facts;
 }
 
-/** A file's load as a decision counts it: unshown even after Load again may be looked at outside. */
-const counted = (loads: ReadonlyMap<string, Load>, retried: ReadonlySet<string>, path: string) => {
-  const load = loads.get(path) ?? "loading";
-  return load === "unshown" && retried.has(path) ? "unchecked" : load;
-};
+/** What is watched, as the board's rules take a submission. */
+const listed = (files: readonly RoomFile[], truncated: boolean): RoomSubmission => ({
+  files: [...files],
+  truncated,
+});
 
 /** The files to be looked at another way, once everything has settled. */
-export function toLookAt(
+export const toLookAt = (
   files: readonly RoomFile[],
   loads: ReadonlyMap<string, Load>,
-  retried: ReadonlySet<string> = new Set(),
-): string[] {
-  if (files.some((f) => (loads.get(f.path) ?? "loading") === "loading")) return [];
-  return files.map((f) => f.path).filter((p) => counted(loads, retried, p) === "unchecked");
-}
+  retried?: ReadonlySet<string>,
+): string[] => boardToLookAt(listed(files, false), loads, retried);
 
 export interface Material {
   online: boolean;
   film: Film | "loading" | "unreadable";
+  /** The engine did not answer when film.json was read. */
+  silent?: boolean;
   truncated: boolean;
   programme: Programme;
   loads: ReadonlyMap<string, Load>;
@@ -186,31 +194,54 @@ export interface Material {
   unpicked: boolean;
 }
 
+/**
+ * The files' own loads are judged by the board's rules. It reads a shape only for styleframes, which
+ * the room never screens.
+ */
+const forBoard = (m: Material) => ({
+  online: m.online,
+  submission: listed(watched(m.programme), m.truncated),
+  styleframes: false,
+  loads: m.loads,
+  shape: "unreadable" as const,
+  seenOutside: m.seenOutside,
+  retried: m.retried ?? new Set<string>(),
+});
+
+const UNREADABLE = "film.json could not be read, so the formats cannot be checked.";
+
 export function readiness(m: Material): Readiness {
   if (!m.online) return { all: "The engine is not running." };
   if (m.film === "loading") return { all: "Reading film.json." };
-  if (m.film === "unreadable") {
-    return { approve: "film.json could not be read, so the formats cannot be checked." };
-  }
-  const retried = m.retried ?? new Set<string>();
-  const states = watched(m.programme).map((f) => counted(m.loads, retried, f.path));
-  const of = (load: Load) => states.filter((l) => l === load).length;
-  if (of("loading")) return { all: `Loading ${count(of("loading"), "file")}.` };
-  const unticked = !m.seenOutside && of("unchecked") > 0;
+  if (m.film === "unreadable") return { approve: UNREADABLE };
+  const some = watched(m.programme).length > 0;
+  const board = some ? boardReadiness(forBoard(m)) : {};
+  if (board.all) return board;
   const approve =
-    flaw(m, m.film, of) ??
-    (unticked ? "Look at what cannot be checked here, then tick the box above." : undefined) ??
+    // A list cut short is said first: what else is missing may only be unlisted.
+    (m.truncated && some ? undefined : unfit(m.programme, m.film)) ??
+    board.approve ??
+    misfit(m, m.film) ??
     (m.unpicked ? "Pick a take to approve." : undefined);
   return approve ? { approve } : {};
 }
 
-/** What is wrong with what was submitted, if anything. */
-function flaw(m: Material, film: Film, of: (load: Load) => number): string | undefined {
-  const { parts, unmatched, doubts } = m.programme;
-  const some = (n: number, one: string, many: string) =>
-    `${count(n, "file")} ${n === 1 ? one : many}.`;
-  if (m.truncated)
-    return "The list of submitted files is cut short, so some may not be shown here.";
+/** What holds the approval back once all has settled, as the board says it, and the room's own. */
+export function holding(m: Material & { pending: boolean }): Hold[] {
+  const { online, film, pending } = m;
+  if (!online || film === "loading") return [];
+  if (film === "unreadable") {
+    const say = m.silent ? "The engine did not answer when film.json was read." : UNREADABLE;
+    return pending ? [{ say, files: [] }] : [];
+  }
+  if (watched(m.programme).some((f) => (m.loads.get(f.path) ?? "loading") === "loading")) return [];
+  const holds = boardHolding({ ...forBoard(m), pending });
+  const rest = pending && !m.truncated && (unfit(m.programme, film) ?? misfit(m, film));
+  return rest ? [...holds, { say: rest, files: [] }] : holds;
+}
+
+/** What is wrong with what was submitted, whatever its files load as. */
+function unfit({ parts, unmatched, doubts }: Programme, film: Film): string | undefined {
   if (doubts.length) return doubts.join(" ");
   if (parts.length === 0) return "There is no film to watch for this gate.";
   const missing = parts.flatMap((part) =>
@@ -220,10 +251,12 @@ function flaw(m: Material, film: Film, of: (load: Load) => number): string | und
   );
   if (missing.length) return `No file for ${missing.join(", ")}.`;
   if (unmatched.length) return `Nothing to hear or watch for ${unmatched.map(named).join(", ")}.`;
-  if (of("short")) return some(of("short"), "is not all there", "are not all there");
-  if (of("failed")) return some(of("failed"), "did not load", "did not load");
-  if (of("unshown")) return some(of("unshown"), "did not show", "did not show");
-  return parts.flatMap((part) =>
+  return undefined;
+}
+
+/** A file that loaded and is not the one `film.json` declares, or was never read. */
+function misfit(m: Material, film: Film): string | undefined {
+  return m.programme.parts.flatMap((part) =>
     formatsIn(film).flatMap((format) => {
       const file = part.files[format];
       const seen = file && m.seen.get(file.path);
