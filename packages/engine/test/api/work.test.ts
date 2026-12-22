@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, type TestContext } from "node:test";
-import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse } from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse, SubmitResponse } from "@framevise/spec";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
@@ -43,7 +43,7 @@ type Id = keyof typeof FORMATS;
  * film, it also leaves history files there, rewritten by every run.
  */
 const FAKE = `
-import { appendFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { rmSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
@@ -67,7 +67,11 @@ for (const file of scratch) {
 for (const name of ["history-clock", "history-turn.json", "video-state.json.invalid-x"]) {
   writeFileSync(join(state, name), String(Math.random()));
 }
-if (existsSync(join(here, "fail"))) process.exit(1);
+// \`fail\` holds how many runs still succeed; empty for none.
+const log = join(here, "renders.log");
+const ran = existsSync(log) ? readFileSync(log, "utf8").split("\\n").length - 1 : 0;
+const fail = join(here, "fail");
+if (existsSync(fail) && ran >= Number(readFileSync(fail, "utf8"))) process.exit(1);
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
 const until = Date.now() + 20000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
@@ -567,6 +571,65 @@ describe("submit styleframes after the renders", () => {
     assert.deepEqual(named(film), all);
     await doer.close();
     assert.deepEqual(named(restarted(film)), all);
+  });
+
+  test("refuses a still whose queued render failed after an earlier one passed it", async () => {
+    const film = makeFilm("demo");
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    await doer.render(film, { ...stills(film), maxMs: 1 });
+    const queued = doer.render(film, stills(film, "9x16"));
+    await until(() => renders().length === 1);
+    // The queued render must draw the first still again, and the CLI fails it there.
+    rmSync(join(film.dir, ".fv/frames/b1/9x16.inputs"));
+    writeFileSync(join(root, "fail"), "4");
+    rmSync(join(root, "hold"));
+    assert.equal((await queued).status, "failed");
+    assert.deepEqual(named(film), ["hook/9x16"]);
+  });
+
+  test("refuses a still recorded for another frame of the same picture", async () => {
+    const { film } = await rendered();
+    const record = join(film.dir, ".fv/frames/.stills/turn/9x16.json");
+    json(record, { ...JSON.parse(readFileSync(record, "utf8")), frame: 3 });
+    assert.deepEqual(named(film), ["turn/9x16"]);
+  });
+
+  test("counts a dropped still whatever the case of its name", async () => {
+    const { film, doer } = await rendered();
+    const folder = join(film.dir, "styleframes/hook");
+    renameSync(join(folder, "16x9.png"), join(folder, "16x9.PNG"));
+    rmSync(join(film.dir, "styleframes/turn/16x9.png"));
+    const spec = filmJson("demo", 1);
+    json(join(film.dir, "film.json"), { ...spec, formats: { "9x16": spec.formats["9x16"] } });
+    await doer.render(film, stills(film));
+    assert.deepEqual(paths(film), ["styleframes/hook/16x9.PNG"]);
+  });
+
+  test("asks for a folder spelled in another case, never for the planned still", async () => {
+    const film = makeFilm("demo");
+    mkdirSync(join(film.dir, "styleframes/Hook"));
+    await work().render(film, stills(film));
+    const misses = refusals(film);
+    assert.match(misses[0] ?? "", /styleframes\/Hook differs from moment hook.*rename or delete/);
+    assert.doesNotMatch(misses.join("\n"), /delete styleframes/);
+  });
+
+  test("answers in the spec's shape, naming only a file it knows", async () => {
+    const { film } = await rendered();
+    const misses = () => {
+      const answer = SubmitResponse.parse(submit(film));
+      return answer.ok ? [] : answer.misses;
+    };
+    mkdirSync(join(film.dir, "styleframes/a\\b"));
+    writeFileSync(join(film.dir, "styleframes/a\\b/9x16.png"), "x");
+    const odd = misses().find((m) => m.message.includes("a\\b"));
+    assert.ok(odd && odd.path === undefined, JSON.stringify(odd));
+    writeFileSync(join(film.dir, "manifest.jsonl"), "{nope");
+    assert.equal(misses()[0]?.path, "manifest.jsonl");
+    rmSync(join(film.dir, "manifest.jsonl"));
+    plan(film, [{ ...HOOK, t: 9 }]);
+    assert.equal(misses()[0]?.path, "styleframes/plan.json");
   });
 
   test("says what is wrong with a plan it cannot read", async () => {

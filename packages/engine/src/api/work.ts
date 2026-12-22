@@ -8,8 +8,9 @@
  * the picture; when the hash differs the folder is cleared and the frames rendered again. A render
  * during which the film changes is answered as failed, and its frames are not kept.
  *
- * `.fv/frames/.stills/<moment>/<format>.json` records what each still passed or missed its floor
- * as; it is emptied when a render of the still is asked for, and `stillMisses` reads it at submit.
+ * `.fv/frames/.stills/<moment>/<format>.json` records how each still's last check went: the picture
+ * and floors it was checked against, and whether it passed. It is emptied when a render of the still
+ * is asked for and again before its job, and `stillMisses` reads it at submit.
  */
 import { createHash } from "node:crypto";
 import {
@@ -34,6 +35,7 @@ import {
   type Film as FilmSpec,
   type FormatId,
   type Miss,
+  Path,
   RENDER_WAIT_MS,
   type RenderOutput,
   type RenderRequest,
@@ -356,7 +358,10 @@ function askedOf(
 
 const stillPath = (moment: string, format: string) => `styleframes/${moment}/${format}.png`;
 
-/** Which frame a unit's still is: the plan can move a moment without changing any picture. */
+/**
+ * Which frame a unit's still is, and `floorsOf` what it is held to. Today any edit to `plan.json` or
+ * `film.json` makes a still stale anyway; both are compared so a narrower picture hash stays safe.
+ */
 const drawn = ({ part, from }: Unit) => ({ beat: part.id, frame: from });
 
 const floorsOf = (spec: FilmSpec, format: FormatId) => JSON.stringify(spec.formats[format]?.floors);
@@ -439,25 +444,49 @@ export function stillMisses(journal: Journal, film: Film): Miss[] {
       const path = stillPath(moment.id, format);
       planned.add(path);
       const why = stillFault(dir, spec, unit, moment.id, asked);
-      return why ? [{ path, message: `moment ${moment.id} in ${format} ${why}` }] : [];
+      return why ? [missAt(`moment ${moment.id} in ${format} ${why}`, path)] : [];
     });
-    return [...misses, ...unplannedMisses(dir, planned)];
+    const moments = new Set(units.flatMap((u) => (u.moment ? [u.moment.id] : [])));
+    return [...unplannedMisses(dir, moments, planned), ...misses];
   } catch (e) {
     return readMisses(dir, e);
   }
 }
 
-/** The gate shows what is on disk, so a still the plan and formats do not name must go. */
-function unplannedMisses(dir: string, planned: Set<string>): Miss[] {
-  return namesIn(join(dir, "styleframes")).flatMap((moment) =>
-    namesIn(join(dir, "styleframes", moment)).flatMap((file): Miss[] => {
-      const format = file.replace(/\.png$/, "");
-      const path = stillPath(moment, format);
-      if (!STILL.test(`styleframes/${moment}/${file}`) || planned.has(path)) return [];
-      const why = "is not in today's plan and formats";
-      return [{ path, message: `moment ${moment} in ${format} ${why}; delete ${path}` }];
-    }),
-  );
+/** A miss, naming its file only when the spec's `Path` can hold the name. */
+const missAt = (message: string, path: unknown): Miss => {
+  const named = Path.safeParse(path);
+  return named.success ? { path: named.data, message } : { message };
+};
+
+/**
+ * The gate shows what is on disk, so a still the plan and formats do not name must go. A moment's
+ * folder spelled in another letter case is named as a folder: on a disk that ignores case, the
+ * still in it is the planned one.
+ */
+function unplannedMisses(dir: string, moments: Set<string>, planned: Set<string>): Miss[] {
+  return namesIn(join(dir, "styleframes")).flatMap((moment) => {
+    const folder = `styleframes/${moment}`;
+    const files = namesIn(join(dir, folder));
+    const id = moment.toLowerCase();
+    if (id !== moment && moments.has(id) && statSync(join(dir, folder)).isDirectory()) {
+      const why = `differs from moment ${id} only by letter case`;
+      return [missAt(`${folder} ${why}; rename or delete the folder, then ${AGAIN}`, folder)];
+    }
+    return files.flatMap((file): Miss[] => {
+      const path = `${folder}/${file}`;
+      if (!ANY_STILL.test(path) || planned.has(path)) return [];
+      const lower = path.toLowerCase();
+      if (planned.has(lower) && sameFile(join(dir, path), join(dir, lower))) return [];
+      const what = `moment ${moment} in ${file.slice(0, -".png".length)}`;
+      return [missAt(`${what} is not in today's plan and formats; delete ${path}`, path)];
+    });
+  });
+}
+
+function sameFile(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((path) => statSync(path, { throwIfNoEntry: false }));
+  return x !== undefined && y !== undefined && x.dev === y.dev && x.ino === y.ino;
 }
 
 /** What a folder holds; nothing when it is not there or is not a folder. */
@@ -467,21 +496,26 @@ function namesIn(folder: string): string[] {
     : [];
 }
 
-/** A film file named in a reader's reason. */
-const NAMED = /[\w./-]*(?:\.json|\.html|\.hyperframes)/i;
+/**
+ * The reasons that name their file for certain: the manifest's line, a `film.json` rule, a file
+ * that is missing or is not JSON.
+ */
+const NAMED =
+  /^(?:(manifest\.jsonl) line |(film\.json)(?=\/| \()|no file (.+?) in |(\S+) is not JSON$)/;
 
 /** What stopped the film from being read, in the reader's own words, by the file at fault. */
 function readMisses(dir: string, e: unknown): Miss[] {
-  const { code, path } = e as { code?: unknown; path?: unknown };
+  const { code, path: failed } = e as { code?: unknown; path?: unknown };
   if (!(e instanceof RefusalError) && typeof code !== "string") throw e;
-  const own = e instanceof RefusalError ? e.body.misses : undefined;
-  return (own ?? [{ message: messageOf(e) }]).map(({ message }) => ({
-    path:
-      typeof path === "string"
-        ? relative(dir, path)
-        : (NAMED.exec(message)?.[0] ?? "styleframes/plan.json"),
-    message: `${message}; fix it, then ${AGAIN}`,
-  }));
+  const own: readonly Miss[] | undefined = e instanceof RefusalError ? e.body.misses : undefined;
+  return (own ?? [{ message: messageOf(e) }]).map(({ path, message }) => {
+    const file =
+      path ??
+      (typeof failed === "string"
+        ? relative(dir, failed)
+        : NAMED.exec(message)?.slice(1).find(Boolean));
+    return missAt(`${message}; fix it, then ${AGAIN}`, file);
+  });
 }
 
 /** The film's beats, or its windows, as parts a job can render. */
@@ -522,16 +556,17 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
 
   let wanted: Omit<Unit, "format">[];
   if (request.target === "styleframes") {
-    const raw = readFilmJson(dir, "styleframes/plan.json");
-    const { moments } = parseRecord(StyleframePlan, raw, "styleframes/plan.json");
-    wanted = moments.map(({ id, beat, t }) => {
-      const part = find(beat, `moment ${id}`);
-      const at = toFrame(t, spec.fps);
-      if (at >= part.count) {
-        throw refuse(`moment ${id} is at ${t} s, past the end of ${beat}`);
-      }
-      const from = part.first + at;
-      return { part, from, to: from + 1, moment: { id, t } };
+    wanted = filedUnder(PLAN, () => {
+      const { moments } = parseRecord(StyleframePlan, readFilmJson(dir, PLAN), PLAN);
+      return moments.map(({ id, beat, t }) => {
+        const part = find(beat, `moment ${id}`);
+        const at = toFrame(t, spec.fps);
+        if (at >= part.count) {
+          throw refuse(`moment ${id} is at ${t} s, past the end of ${beat}`);
+        }
+        const from = part.first + at;
+        return { part, from, to: from + 1, moment: { id, t } };
+      });
     });
   } else {
     const chosen = request.target === "all" ? all : [find(request.target, "render")];
@@ -541,6 +576,19 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
   // Every composition is checked before the first job starts.
   for (const unit of units) sources(dir, unit.part, unit.format);
   return units;
+}
+
+const PLAN = "styleframes/plan.json";
+
+/** Runs `read`, filing each reason it refuses with under `path`. */
+function filedUnder<T>(path: string, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    const misses = (e.body.misses ?? [{ message: e.message }]).map((m) => ({ ...m, path }));
+    throw new RefusalError({ ...e.body, misses });
+  }
 }
 
 /** A beat's roots, from its `beat.json`, which `readFilm` has validated. */
@@ -606,6 +654,8 @@ const SERVED =
 
 /** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
 const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;
+/** The same in any letter case: the gate shows a still whatever the case of its name. */
+const ANY_STILL = new RegExp(STILL.source, "i");
 
 /** Whether a file is left out of the film's hash; `digest` reads it, only when that decides. */
 type Written = (path: string, digest: () => string) => boolean;
