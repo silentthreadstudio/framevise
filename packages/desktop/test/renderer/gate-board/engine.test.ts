@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, enginePaths, writeRegistry } from "@framevise/engine/client";
 import { readRoom } from "../../../src/main/room/handover.ts";
-import { noteRequest } from "../../../src/renderer/features/gate-board/model.ts";
+import { noteRequest } from "../../../src/renderer/features/gate-board/draft.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-room-"));

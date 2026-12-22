@@ -1,12 +1,23 @@
-/** The one place to decide: the options offered, a note, the notes kept, approve or ask for changes. */
+/**
+ * The one place to decide: the options offered, a note, the notes kept, and words about an earlier
+ * version. The two verdicts stay in view under them.
+ */
 import { type GateOption, ROOM_TEXT_MAX, type RoomGate, type Verdict } from "@framevise/spec";
-import { count, type Draft, type Readiness } from "./model.ts";
+import type { ReactNode } from "react";
+import type { Draft, Earlier, Update } from "./draft.ts";
+import { count, type Readiness } from "./model.ts";
 
 export interface DecisionProps {
   gate: RoomGate;
   draft: Draft;
-  onDraft(draft: Draft): void;
+  onDraft: Update;
   readiness: Readiness;
+  /** Whether earlier words about a still still have that still to go back to. */
+  canPutBack(word: Earlier): boolean;
+  onPutBack(word: Earlier): void;
+  onShowOpen(): void;
+  /** What scrolls with the decision, above the verdicts. */
+  children?: ReactNode;
   /** Some submitted files cannot be shown, and the owner must say they have seen them. */
   unshown: number;
   seenOutside: boolean;
@@ -19,121 +30,180 @@ export interface DecisionProps {
 export const DECISION_ID = "decision";
 
 export function Decision(props: DecisionProps) {
-  const { gate, draft, readiness } = props;
+  const { gate, draft, readiness, onDraft } = props;
   const { gate: row, options = [] } = gate;
-  if (row.status === "decided") return <Decided gate={gate} />;
-  if (row.status === "skipped") {
-    return <p>This gate was skipped in lab mode. There is nothing to decide.</p>;
+  if (row.status !== "pending") {
+    return (
+      <div className="decide-body">
+        {row.status === "decided" ? (
+          <Decided gate={gate} />
+        ) : (
+          <p>This gate was skipped in lab mode. There is nothing to decide.</p>
+        )}
+        <EarlierWords {...props} />
+        {props.children}
+      </div>
+    );
   }
 
-  const blocked = readiness.all ?? (props.sending ? "Sending your decision." : undefined);
+  const open =
+    draft.open &&
+    `A note on ${draft.open.moment}, ${draft.open.format} is still open. Keep it or cancel it.`;
+  const blocked = readiness.all ?? open ?? (props.sending ? "Sending your decision." : undefined);
   const needsPick = options.length > 0 && !draft.pick ? "Pick an option to approve." : undefined;
   const unsaid =
     !draft.note.trim() && draft.notes.length === 0
       ? "To ask for changes, write what to change."
       : undefined;
+  // What is wrong with the submission is said even while asking for changes is open.
   const reasons = blocked ? [blocked] : [readiness.approve ?? needsPick, unsaid].filter(Boolean);
 
   return (
     <form className="decide" onSubmit={(event) => event.preventDefault()}>
-      {options.length > 0 && <Options options={options} draft={draft} onDraft={props.onDraft} />}
-      <label className="field">
-        Note
-        <textarea
-          rows={4}
-          maxLength={ROOM_TEXT_MAX}
-          value={draft.note}
-          onChange={(event) => props.onDraft({ ...draft, note: event.target.value })}
-        />
-      </label>
-      {draft.notes.length > 0 && (
-        <div>
-          <h3>Notes on stills, sent with your decision</h3>
-          <ul className="kept">
-            {draft.notes.map((note) => (
-              <li key={note.key}>
-                <p>
-                  <strong>
-                    {note.moment} · {note.format}
-                  </strong>
-                  {note.region && (
-                    <span className="muted">
-                      {" "}
-                      {`at ${note.region.x}, ${note.region.y}, ${note.region.w} × ${note.region.h}`}
-                    </span>
-                  )}
-                </p>
-                <p>{note.text}</p>
-                <button
-                  type="button"
-                  className="quiet"
-                  onClick={() =>
-                    props.onDraft({
-                      ...draft,
-                      notes: draft.notes.filter((n) => n.key !== note.key),
-                    })
-                  }
-                >
-                  Remove
-                  <span className="sr-only">
-                    {" "}
-                    note on {note.moment}, {note.format}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {props.unshown > 0 && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={props.seenOutside}
-            onChange={(event) => props.onSeenOutside(event.target.checked)}
+      <div className="decide-body">
+        {options.length > 0 && <Options options={options} draft={draft} onDraft={onDraft} />}
+        <label className="field">
+          Note
+          <textarea
+            rows={4}
+            maxLength={ROOM_TEXT_MAX}
+            value={draft.note}
+            onChange={(event) => {
+              const note = event.target.value;
+              onDraft((d) => ({ ...d, note }));
+            }}
           />
-          I have looked at the {count(props.unshown, "file")} this room cannot show.
         </label>
-      )}
-      {props.error && (
-        <p className="notice bad" role="alert">
-          {props.error}
-        </p>
-      )}
-      <div className="verdicts">
-        <button
-          type="button"
-          className="primary"
-          disabled={Boolean(blocked || readiness.approve || needsPick)}
-          aria-describedby="why-not"
-          onClick={() => props.onDecide("approve")}
-        >
-          Approve
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={Boolean(blocked || unsaid)}
-          aria-describedby="why-not"
-          onClick={() => props.onDecide("changes")}
-        >
-          Ask for changes
-        </button>
+        {draft.notes.length > 0 && (
+          <div>
+            <h3>Notes on stills, sent with your decision</h3>
+            <ul className="kept">
+              {draft.notes.map((note) => (
+                <li key={note.key}>
+                  <p>
+                    <strong>
+                      {note.moment} · {note.format}
+                    </strong>
+                    {note.region && (
+                      <span className="muted">
+                        {" "}
+                        {`at ${note.region.x}, ${note.region.y}, ${note.region.w} × ${note.region.h}`}
+                      </span>
+                    )}
+                  </p>
+                  <p>{note.text}</p>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() =>
+                      onDraft((d) => ({ ...d, notes: d.notes.filter((n) => n.key !== note.key) }))
+                    }
+                  >
+                    Remove
+                    <span className="sr-only">
+                      {" "}
+                      note on {note.moment}, {note.format}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <EarlierWords {...props} />
+        {props.unshown > 0 && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.seenOutside}
+              onChange={(event) => props.onSeenOutside(event.target.checked)}
+            />
+            I have looked at the {count(props.unshown, "file")} this room cannot show.
+          </label>
+        )}
+        {props.children}
       </div>
-      <div id="why-not" className="muted" aria-live="polite">
-        {reasons.map((reason) => (
-          <p key={reason}>{reason}</p>
-        ))}
+      <div className="decide-foot">
+        {props.error && (
+          <p className="notice bad" role="alert">
+            {props.error}
+          </p>
+        )}
+        <div className="verdicts">
+          <button
+            type="button"
+            className="primary"
+            disabled={Boolean(blocked || readiness.approve || needsPick)}
+            aria-describedby="why-not"
+            onClick={() => props.onDecide("approve")}
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={Boolean(blocked || unsaid)}
+            aria-describedby="why-not"
+            onClick={() => props.onDecide("changes")}
+          >
+            Ask for changes
+          </button>
+        </div>
+        <div id="why-not" className="muted" aria-live="polite">
+          {reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+          {draft.open && !readiness.all && (
+            <button type="button" className="quiet" onClick={props.onShowOpen}>
+              Go to the open note
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );
 }
 
-function Options(props: {
-  options: readonly GateOption[];
-  draft: Draft;
-  onDraft(draft: Draft): void;
-}) {
+/** Words about an earlier version: kept, and never sent unless the person puts them back. */
+function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionProps) {
+  if (draft.earlier.length === 0) return null;
+  return (
+    <div className="earlier">
+      <h3>Written about an earlier version, not sent</h3>
+      <ul className="kept">
+        {draft.earlier.map((word) => {
+          const about = word.moment ? `${word.moment} · ${word.format}` : "Note";
+          return (
+            <li key={word.key}>
+              <p>
+                <strong>{about}</strong>
+              </p>
+              <p className="said-before">{word.text}</p>
+              <div className="row">
+                {gate.gate.status === "pending" && canPutBack(word) && (
+                  <button type="button" className="quiet" onClick={() => onPutBack(word)}>
+                    Put it back<span className="sr-only"> ({about})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() =>
+                    onDraft((d) => ({ ...d, earlier: d.earlier.filter((e) => e.key !== word.key) }))
+                  }
+                >
+                  Discard<span className="sr-only"> ({about})</span>
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Options(props: { options: readonly GateOption[]; draft: Draft; onDraft: Update }) {
   return (
     <fieldset className="options">
       <legend>Pick one</legend>
@@ -144,7 +214,7 @@ function Options(props: {
             name="pick"
             value={id}
             checked={props.draft.pick === id}
-            onChange={() => props.onDraft({ ...props.draft, pick: id })}
+            onChange={() => props.onDraft((d) => ({ ...d, pick: id }))}
           />
           <span>
             <strong>{id}</strong> {line}

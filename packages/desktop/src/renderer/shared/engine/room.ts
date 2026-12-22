@@ -26,6 +26,13 @@ export interface RoomClient {
   /** Where a film file is served. `revision` makes the page load it again. */
   mediaUrl(film: string, path: string, revision?: string): string;
   text(film: string, path: string, revision?: string): Promise<FilmText>;
+  /** The file's bytes, or those from `range[0]` up to `range[1]`. */
+  bytes(
+    film: string,
+    path: string,
+    revision?: string,
+    range?: readonly [number, number],
+  ): Promise<Uint8Array>;
   decide(gateId: string, request: RoomDecideRequest): Promise<GateDecideResponse>;
   note(request: RoomNoteRequest): Promise<Note>;
   eventsUrl(): string;
@@ -69,6 +76,10 @@ export function createRoomClient(
     films: async () => RoomFilmsResponse.parse(await json("films")).films,
     film: async (slug) => RoomFilmResponse.parse(await json(`films/${encodeURIComponent(slug)}`)),
     mediaUrl,
+    bytes: async (film, path, revision, range) => {
+      const init = range && { headers: { range: `bytes=${range[0]}-${range[1] - 1}` } };
+      return new Uint8Array(await (await ask(mediaUrl(film, path, revision), init)).arrayBuffer());
+    },
     text: async (film, path, revision) => {
       const bytes = await (await ask(mediaUrl(film, path, revision))).arrayBuffer();
       return {

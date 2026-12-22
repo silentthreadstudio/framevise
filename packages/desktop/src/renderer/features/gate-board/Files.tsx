@@ -2,18 +2,22 @@
 import type { RoomFile } from "@framevise/spec";
 import { useEffect, useRef, useState } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
+import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
-import { type Load, shownAs } from "./model.ts";
+import { named, shownAs } from "./model.ts";
+import { endDecodes, wholeMedia, wholePicture } from "./whole.ts";
 
 export interface Source {
   client: RoomClient;
   film: string;
   /** Changes when the files must be loaded again. */
   revision: string;
-  report(path: string, load: Load, revision: string): void;
+  report: Report;
 }
 
-export const fileId = (path: string) => `file-${path.replace(/[^A-Za-z0-9]/g, "-")}`;
+export const fileId = (path: string) => `file-${encodeURIComponent(path)}`;
+
+export const BROKEN = "This file is broken or not all there. It may still be being written.";
 
 export function size(bytes: number): string {
   if (bytes < 1_000) return `${bytes} B`;
@@ -23,28 +27,18 @@ export function size(bytes: number): string {
 
 export function SubmittedFile({ file, source }: { file: RoomFile; source: Source }) {
   const shown = shownAs(file);
-  const { client, film, path, revision } = { ...source, path: file.path };
-  const url = client.mediaUrl(film, path, revision);
-  const done = (load: Load) => source.report(path, load, revision);
+  const { client, film, revision } = source;
+  const url = client.mediaUrl(film, file.path, revision);
+  const name = named(file.path);
   return (
-    <section className="file" id={fileId(path)} tabIndex={-1} aria-label={path}>
+    <section className="file" id={fileId(file.path)} tabIndex={-1} aria-label={name}>
       <h2>
-        {path} <span className="muted">{size(file.bytes)}</span>
+        {name} <span className="muted">{size(file.bytes)}</span>
       </h2>
       {shown === "text" && <TextFile key={url} file={file} source={source} />}
-      {shown === "image" && (
-        <img
-          key={url}
-          className="picture"
-          crossOrigin="anonymous"
-          src={url}
-          alt={`Submitted file ${path}`}
-          onLoad={() => done("ready")}
-          onError={() => done("failed")}
-        />
-      )}
+      {shown === "image" && <Picture key={url} file={file} source={source} url={url} />}
       {(shown === "video" || shown === "audio") && (
-        <Playable key={url} video={shown === "video"} url={url} path={path} done={done} />
+        <Playable key={url} video={shown === "video"} file={file} source={source} url={url} />
       )}
       {shown === "none" && (
         <p className="notice">
@@ -55,23 +49,57 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
   );
 }
 
-function Playable(props: {
-  video: boolean;
+interface Shows {
+  file: RoomFile;
+  source: Source;
   url: string;
-  path: string;
-  done: (load: Load) => void;
-}) {
-  const Tag = props.video ? "video" : "audio";
+}
+
+function Picture({ file, source, url }: Shows) {
+  const { client, film, revision, report } = source;
+  const { broken, onShown, onFailed } = useWhole(
+    async () => wholePicture(await client.bytes(film, file.path, revision)),
+    (load) => report(file.path, load, revision),
+  );
   return (
-    <Tag
-      controls
-      preload="auto"
-      crossOrigin="anonymous"
-      src={props.url}
-      aria-label={props.path}
-      onLoadedData={() => props.done("ready")}
-      onError={() => props.done("failed")}
-    />
+    <>
+      {broken && <p className="notice bad">{BROKEN}</p>}
+      <img
+        className="picture"
+        crossOrigin="anonymous"
+        src={url}
+        alt={`Submitted file ${named(file.path)}`}
+        onLoad={onShown}
+        onError={onFailed}
+      />
+    </>
+  );
+}
+
+function Playable({ video, file, source, url }: Shows & { video: boolean }) {
+  const { client, film, revision, report } = source;
+  const Tag = video ? "video" : "audio";
+  const { broken, onShown, onFailed } = useWhole(
+    async () => {
+      const read = (from: number, to: number) =>
+        client.bytes(film, file.path, revision, [from, to]);
+      return (await wholeMedia(read, file.bytes)) && endDecodes(url, Tag);
+    },
+    (load) => report(file.path, load, revision),
+  );
+  return (
+    <>
+      {broken && <p className="notice bad">{BROKEN}</p>}
+      <Tag
+        controls
+        preload="auto"
+        crossOrigin="anonymous"
+        src={url}
+        aria-label={named(file.path)}
+        onLoadedData={onShown}
+        onError={onFailed}
+      />
+    </>
   );
 }
 

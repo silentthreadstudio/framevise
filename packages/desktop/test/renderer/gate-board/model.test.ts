@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { RoomNoteRequest, type RoomSubmission } from "@framevise/spec";
+import { noteRequest } from "../../../src/renderer/features/gate-board/draft.ts";
 import { readFilmShape } from "../../../src/renderer/features/gate-board/film-json.ts";
 import {
   boxProblem,
@@ -7,7 +8,7 @@ import {
   formatsOf,
   type Load,
   type Material,
-  noteRequest,
+  named,
   readiness,
   setAside,
   toSource,
@@ -69,18 +70,19 @@ describe("when the owner may decide", () => {
     expect(readiness(material)).toEqual({});
   });
 
-  test("not while a file is loading, failed or cut short", () => {
-    for (const load of ["loading", "failed", "cut"] as const) {
-      const loads = new Map(loaded).set("styleframes/a/9x16.png", load);
-      expect(readiness({ ...material, loads }).all).toBeDefined();
-    }
+  test("not at all while a file is loading, or with no engine", () => {
+    const loads = new Map(loaded).set("styleframes/a/9x16.png", "loading");
+    expect(readiness({ ...material, loads }).all).toBeDefined();
+    expect(readiness({ ...material, online: false }).all).toBeDefined();
   });
 
-  test("not on a list cut short, or with no engine", () => {
-    expect(
-      readiness({ ...material, submission: { ...submission, truncated: true } }).all,
-    ).toBeDefined();
-    expect(readiness({ ...material, online: false }).all).toBeDefined();
+  test("never approves what is broken, cut or missing, and can always send it back", () => {
+    for (const load of ["failed", "cut"] as const) {
+      const loads = new Map(loaded).set("styleframes/a/9x16.png", load);
+      expect(readiness({ ...material, loads })).toEqual({ approve: expect.any(String) });
+    }
+    const short = { ...submission, truncated: true };
+    expect(readiness({ ...material, submission: short })).toEqual({ approve: expect.any(String) });
   });
 
   test("not before the owner has seen what the room cannot show", () => {
@@ -111,10 +113,8 @@ describe("when the owner may decide", () => {
     }));
     const more = { ...submission, files: [...submission.files, ...extras] };
     expect(filesToRead(more)).toEqual([]);
-    expect(setAside(more).map((f) => f.path)).toEqual([
-      "styleframes/plan.json",
-      ...extras.map((f) => f.path),
-    ]);
+    // The plan's words are on screen above each moment, so it is not one of them.
+    expect(setAside(more).map((f) => f.path)).toEqual(extras.map((f) => f.path));
     // None of them has to load.
     expect(readiness({ ...material, submission: more })).toEqual({});
   });
@@ -184,5 +184,11 @@ describe("a region note", () => {
       time: 7.5,
       region,
     });
+  });
+});
+
+describe("a file's name", () => {
+  test("spells out a character that would reorder it", () => {
+    expect(named("research/\u202Egnp.md")).toBe("research/[U+202E]gnp.md");
   });
 });

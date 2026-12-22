@@ -1,6 +1,6 @@
 /** One gate: what was submitted, large and first, and beside it the decision. */
 import type { RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Connection,
   type RoomClient,
@@ -8,64 +8,24 @@ import {
   useResource,
 } from "../../shared/engine/index.ts";
 import { DECISION_ID, Decision } from "./Decision.tsx";
+import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts";
 import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
+import { useLoads } from "./loads.ts";
 import {
   count,
-  type Draft,
-  EMPTY_DRAFT,
   filesToRead,
   filmOf,
   formatsOf,
-  type Load,
-  noteRequest,
+  named,
   readiness,
   setAside,
   shownAs,
 } from "./model.ts";
-import { momentId, type Scale, Styleframes } from "./Styleframes.tsx";
+import { filmTime, focusNote, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
+import { Changed, send } from "./send.ts";
 
 const ASIDE_ID = "set-aside";
-
-/** What was offered for decision: a change in it means the owner has not seen what they decide on. */
-function offered(row: RoomGate | undefined): string {
-  const submission = row?.submission;
-  const aside = new Set(submission && setAside(submission).map((f) => f.path));
-  return JSON.stringify([
-    row?.gate.status,
-    row?.options,
-    submission?.moments,
-    submission?.files.filter((f) => !aside.has(f.path)).map((f) => [f.path, f.bytes]),
-  ]);
-}
-
-function short(text: string): string {
-  let hash = 0;
-  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
-  return String(hash >>> 0);
-}
-
-/** A draft survives a reload and a restart of the app, until its decision is sent. */
-function useDraft(gateId: string): [Draft, (next: Draft) => void] {
-  const key = `fv-draft:${gateId}`;
-  const [draft, setDraft] = useState<Draft>(() => {
-    try {
-      return { ...EMPTY_DRAFT, ...JSON.parse(localStorage.getItem(key) ?? "{}") };
-    } catch {
-      return EMPTY_DRAFT;
-    }
-  });
-  const set = useCallback(
-    (next: Draft) => {
-      setDraft(next);
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {}
-    },
-    [key],
-  );
-  return [draft, set];
-}
 
 function useRatio(): number {
   const [ratio, setRatio] = useState(() => globalThis.devicePixelRatio || 1);
@@ -127,7 +87,7 @@ export function GateBoard({ gateId, connection }: { gateId: string; connection: 
       online={state.status === "online"}
       shape={shape.data ?? (shape.error ? "unreadable" : "loading")}
       version={`${epoch.current}.${again.reopened}.${again.retried}`}
-      reopened={again.reopened > 0}
+      reopened={again.reopened}
       onRetry={() => {
         detail.reload();
         setAgain((a) => ({ ...a, retried: a.retried + 1 }));
@@ -162,36 +122,53 @@ export interface BoardViewProps {
   online: boolean;
   shape: FilmShape | "loading" | "unreadable";
   version: string;
-  reopened?: boolean;
+  /** How often this gate opened again while on screen. */
+  reopened?: number;
   stale?: string;
   onRetry?: () => void;
 }
 
 export function BoardView(props: BoardViewProps) {
-  const { gateId, detail, client, online, shape } = props;
-  const film = detail.film;
+  const { gateId, detail } = props;
   const row = detail.gates.find((g) => g.gate.gate_id === gateId);
-  const submission: RoomSubmission | undefined = row?.submission;
-  const revision = `${props.version}.${short(offered(row))}`;
+  if (!row) {
+    return (
+      <main className="board-waiting">
+        <h1>Gate {gateId}</h1>
+        <p className="notice bad">The engine knows no gate by this id on the film {detail.film}.</p>
+      </main>
+    );
+  }
+  return <Board {...props} row={row} />;
+}
 
-  const [draft, setDraft] = useDraft(gateId);
-  const [loaded, setLoaded] = useState<{ revision: string; loads: Map<string, Load> }>(() => ({
-    revision,
-    loads: new Map(),
-  }));
-  const loads = loaded.revision === revision ? loaded.loads : new Map<string, Load>();
-  const report = useCallback((path: string, load: Load, of: string) => {
-    setLoaded((last) => {
-      const next = new Map(last.revision === of ? last.loads : []);
-      next.set(path, load);
-      return { revision: of, loads: next };
-    });
-  }, []);
+function Board(props: BoardViewProps & { row: RoomGate }) {
+  const { gateId, detail, client, online, shape, row, reopened = 0 } = props;
+  const film = detail.film;
+  const submission: RoomSubmission | undefined = row.submission;
+  const stamp = stampOf(detail, gateId);
+  const revision = `${props.version}.${stamp}`;
+  const [epoch] = props.version.split(".");
+
+  const [draft, update] = useDraft(gateId, stamp);
+  const [loads, report] = useLoads(revision);
   const [scale, setScale] = useState<Scale>("true");
   const ratio = useRatio();
-  const [seenOutside, setSeenOutside] = useState(false);
+  /** The stamp the owner ticked on: the tick holds for that and no other. */
+  const [seenOn, setSeenOn] = useState<string>();
+  useEffect(() => setSeenOn((on) => (on === stamp ? on : undefined)), [stamp]);
+  const opened = useRef(reopened);
+  useEffect(() => {
+    if (opened.current === reopened) return;
+    // Submitted again: a new round, even when its files look the same.
+    opened.current = reopened;
+    setSeenOn(undefined);
+    update((d) => moveAside(d, d.on));
+  }, [reopened, update]);
+  const seenOutside = seenOn === stamp;
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string>();
+  /** Kept with the connection it happened on, and gone once the engine is back. */
+  const [error, setError] = useState<{ text: string; epoch: string | undefined }>();
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // A link can change the gate under a scrolled page.
@@ -199,15 +176,6 @@ export function BoardView(props: BoardViewProps) {
     scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, []);
-
-  if (!row) {
-    return (
-      <main className="board-waiting">
-        <h1>Gate {gateId}</h1>
-        <p className="notice bad">The engine knows no gate by this id on the film {film}.</p>
-      </main>
-    );
-  }
 
   const styleframes = row.gate.stage === "styleframes";
   const known = typeof shape === "string" ? undefined : shape;
@@ -218,42 +186,45 @@ export function BoardView(props: BoardViewProps) {
   const pending = row.gate.status === "pending";
   const ready = readiness({ online, submission, styleframes, loads, shape, seenOutside });
   const failed = [...loads.values()].includes("failed");
-  // A pick of an option no longer offered is no pick.
-  const pick = row.options?.some((o) => o.id === draft.pick) ? draft.pick : undefined;
   const source: Source = { client, film, revision, report };
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
   const lastAsked = pending ? before.at(-1)?.decision : undefined;
   const openNotes = detail.notes.filter((n) => n.state !== "closed");
+  const stillOf = (word: Earlier) =>
+    moments.find((m) => m.id === word.moment && m.stills.some((s) => s.format === word.format));
 
   const decide = async (verdict: Verdict) => {
     if (busy.current) return;
     busy.current = true;
     setSending(true);
     setError(undefined);
-    let kept = draft;
+    const said = draft.note;
     try {
-      const now = (await client.film(film)).gates.find((g) => g.gate.gate_id === gateId);
-      if (offered(now) !== offered(row)) {
-        props.onRetry?.();
-        throw new Error("What was submitted changed since it was shown. Look again, then decide.");
-      }
-      for (const note of draft.notes) {
-        await client.note(noteRequest(film, note));
-        // Sent once: a retry after a failure must not pin it twice.
-        kept = { ...kept, notes: kept.notes.filter((n) => n.key !== note.key) };
-        setDraft(kept);
-      }
-      const note = draft.note.trim();
-      await client.decide(gateId, {
+      await send({
+        client,
+        film,
+        gateId,
         verdict,
-        ...(note ? { note } : {}),
-        ...(pick ? { pick } : {}),
+        draft,
+        // Sent once: a retry after a failure must not pin it twice.
+        sent: (key) =>
+          update((d) => ({
+            ...d,
+            notes: d.notes.filter((n) => n.key !== key),
+            earlier: d.earlier.filter((e) => e.key !== key),
+          })),
       });
-      setDraft(EMPTY_DRAFT);
+      // The answer may arrive after the gate already reads as decided and moved the words aside.
+      update(({ pick: _, ...d }) => ({
+        ...d,
+        note: d.note === said ? "" : d.note,
+        earlier: d.earlier.filter((e) => e.moment || e.text !== said),
+      }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof Changed) props.onRetry?.();
+      setError({ text: e instanceof Error ? e.message : String(e), epoch });
     } finally {
       busy.current = false;
       setSending(false);
@@ -267,7 +238,7 @@ export function BoardView(props: BoardViewProps) {
   };
   const entries = [
     ...moments.map((m) => ({ id: momentId(m.id), label: m.id })),
-    ...others.map((f) => ({ id: fileId(f.path), label: f.path })),
+    ...others.map((f) => ({ id: fileId(f.path), label: named(f.path) })),
     ...(aside.length > 0 ? [{ id: ASIDE_ID, label: "Not part of the approval" }] : []),
   ];
 
@@ -290,7 +261,7 @@ export function BoardView(props: BoardViewProps) {
           <p className="notice bad">The engine stopped. This page connects again by itself.</p>
         )}
         {props.stale && <p className="notice bad">Could not read the gate again: {props.stale}</p>}
-        {props.reopened && pending && (
+        {reopened > 0 && pending && (
           <p className="notice">This gate was opened again. What you see has been loaded again.</p>
         )}
         {lastAsked?.note && (
@@ -313,7 +284,7 @@ export function BoardView(props: BoardViewProps) {
         )}
         {failed && (
           <p className="notice bad">
-            Some files failed to load.{" "}
+            Some files failed to load whole.{" "}
             <button type="button" className="quiet" onClick={props.onRetry}>
               Load again
             </button>
@@ -343,13 +314,15 @@ export function BoardView(props: BoardViewProps) {
             ratio={ratio}
             drafts={draft.notes}
             notes={detail.notes}
+            open={draft.open}
+            onOpen={(open) => update(({ open: _, ...d }) => (open ? { ...d, open } : d))}
             {...(pending
               ? {
                   onNote: (note) =>
-                    setDraft({
-                      ...draft,
-                      notes: [...draft.notes, { ...note, key: `${Date.now()}-${Math.random()}` }],
-                    }),
+                    update((d) => ({
+                      ...d,
+                      notes: [...d.notes, { ...note, key: `${Date.now()}-${Math.random()}` }],
+                    })),
                 }
               : {})}
           />
@@ -367,7 +340,7 @@ export function BoardView(props: BoardViewProps) {
             <ul className="aside-list">
               {aside.map((file) => (
                 <li key={file.path}>
-                  {file.path} <span className="muted">{size(file.bytes)}</span>
+                  {named(file.path)} <span className="muted">{size(file.bytes)}</span>
                 </li>
               ))}
             </ul>
@@ -378,30 +351,40 @@ export function BoardView(props: BoardViewProps) {
         <h2>{pending ? "Your decision" : "Decision"}</h2>
         <Decision
           gate={row}
-          draft={{ ...draft, ...(pick ? { pick } : {}) }}
-          onDraft={setDraft}
+          draft={draft}
+          onDraft={update}
           readiness={ready}
           unshown={others.filter((f) => shownAs(f) === "none").length}
           seenOutside={seenOutside}
-          onSeenOutside={setSeenOutside}
+          onSeenOutside={(seen) => setSeenOn(seen ? stamp : undefined)}
           sending={sending}
-          {...(error ? { error } : {})}
+          {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
-        />
-        {entries.length > 1 && (
-          <nav aria-label="On this page">
-            <h3>On this page</h3>
-            <ul>
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <button type="button" className="jump" onClick={() => jump(entry.id)}>
-                    {entry.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+          canPutBack={(word) => !word.moment || stillOf(word) !== undefined}
+          onPutBack={(word) => {
+            const moment = stillOf(word);
+            update((d) => putBack(d, word.key, moment && filmTime(known, moment)));
+          }}
+          onShowOpen={focusNote}
+        >
+          {entries.length > 1 && (
+            <nav aria-label="On this page">
+              {/* A long list closes to one tab stop: it stands between the note and the verdicts. */}
+              <details open={entries.length <= 8}>
+                <summary>On this page ({entries.length})</summary>
+                <ul>
+                  {entries.map((entry) => (
+                    <li key={entry.id}>
+                      <button type="button" className="jump" onClick={() => jump(entry.id)}>
+                        {entry.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </nav>
+          )}
+        </Decision>
       </aside>
     </div>
   );
