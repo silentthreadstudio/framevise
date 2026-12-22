@@ -57,7 +57,7 @@ describe("the renderer's sandbox", () => {
     ];
     expect(policies.map((m) => m[1])).toEqual([
       // Only the engine's loopback address, on whatever port it took.
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:*; img-src http://127.0.0.1:*; media-src http://127.0.0.1:*",
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:*; img-src http://127.0.0.1:*; media-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'",
     ]);
     expect(html).toContain(`src="./${script}"`);
   });
