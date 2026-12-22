@@ -14,6 +14,9 @@ import type { RoomHandover } from "../../../preload/bridge.ts";
 /** The most of a text file the room reads, in bytes; a longer one is shown as cut short. */
 export const TEXT_BYTES_MAX = 2_000_000;
 
+/** A read that has not answered by now is not going to. */
+export const READ_MS = 30_000;
+
 export interface FilmText {
   text: string;
   /** The file is longer than `text`. */
@@ -43,6 +46,7 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 export function createRoomClient(
   { origin, token }: RoomHandover,
   fetcher: Fetch = (url, init) => fetch(url, init),
+  readMs = READ_MS,
 ): RoomClient {
   const at = (path: string) => `${origin}/room/v0/${path}?token=${encodeURIComponent(token)}`;
 
@@ -58,38 +62,60 @@ export function createRoomClient(
     const why = refusal.success ? (refusal.data.message ?? refusal.data.hint) : undefined;
     throw new Error(why ?? `the engine refused the request (${response.status})`);
   };
-  const json = async (path: string, body?: unknown): Promise<unknown> => {
-    const init =
-      body === undefined
-        ? undefined
-        : {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-          };
+  /** A read, answer and body, that gives up: whoever waits on it can go on to the next one. */
+  const read = async <T>(
+    url: string,
+    body: (response: Response) => Promise<T>,
+    init?: RequestInit,
+  ): Promise<T> => {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("the engine did not answer"));
+        abort.abort();
+      }, readMs);
+    });
+    try {
+      const answer = ask(url, { ...init, signal: abort.signal }).then(body);
+      return await Promise.race([answer, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const get = (path: string) => read(at(path), (response): Promise<unknown> => response.json());
+  // Not timed out: a decision given up on may still have been made.
+  const post = async (path: string, body: unknown): Promise<unknown> => {
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    };
     return (await ask(at(path), init)).json();
   };
   const mediaUrl = (film: string, path: string, revision = "0") =>
     `${at(`media/${encodeURIComponent(film)}/${path.split("/").map(encodeURIComponent).join("/")}`)}&rev=${encodeURIComponent(revision)}`;
 
   return {
-    films: async () => RoomFilmsResponse.parse(await json("films")).films,
-    film: async (slug) => RoomFilmResponse.parse(await json(`films/${encodeURIComponent(slug)}`)),
+    films: async () => RoomFilmsResponse.parse(await get("films")).films,
+    film: async (slug) => RoomFilmResponse.parse(await get(`films/${encodeURIComponent(slug)}`)),
     mediaUrl,
     bytes: async (film, path, revision, range) => {
       const init = range && { headers: { range: `bytes=${range[0]}-${range[1] - 1}` } };
-      return new Uint8Array(await (await ask(mediaUrl(film, path, revision), init)).arrayBuffer());
+      const url = mediaUrl(film, path, revision);
+      return new Uint8Array(await read(url, (response) => response.arrayBuffer(), init));
     },
     text: async (film, path, revision) => {
-      const bytes = await (await ask(mediaUrl(film, path, revision))).arrayBuffer();
+      const url = mediaUrl(film, path, revision);
+      const bytes = await read(url, (response) => response.arrayBuffer());
       return {
         text: new TextDecoder().decode(bytes.slice(0, TEXT_BYTES_MAX)),
         cut: bytes.byteLength > TEXT_BYTES_MAX,
       };
     },
     decide: async (gateId, request) =>
-      GateDecideResponse.parse(await json(`gates/${encodeURIComponent(gateId)}/decide`, request)),
-    note: async (request) => Note.parse(await json("notes", request)),
+      GateDecideResponse.parse(await post(`gates/${encodeURIComponent(gateId)}/decide`, request)),
+    note: async (request) => Note.parse(await post("notes", request)),
     eventsUrl: () => at("events"),
   };
 }

@@ -1,6 +1,7 @@
 /** Events that come faster than a read answers must not leave the page behind. */
 import { describe, expect, test } from "bun:test";
 import { createReader } from "../../../src/renderer/shared/engine/reader.ts";
+import { createRoomClient } from "../../../src/renderer/shared/engine/room.ts";
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -65,5 +66,33 @@ describe("reading while events arrive", () => {
     source.reader.ask();
     expect(source.shown).toEqual([]);
     expect(source.waiting).toHaveLength(0);
+  });
+});
+
+describe("a read that never answers", () => {
+  const handover = { origin: "http://127.0.0.1:1", token: "t" };
+  const films = () => Response.json({ films: [] });
+
+  test("gives up, so the next one runs", async () => {
+    let calls = 0;
+    // The first request is never answered and takes no notice of being given up on.
+    const fetcher = () => (calls++ ? Promise.resolve(films()) : new Promise<Response>(() => {}));
+    const client = createRoomClient(handover, fetcher, 20);
+    const shown: unknown[] = [];
+    const reader = createReader(
+      () => client.films(),
+      (answer) => shown.push("data" in answer ? answer.data : (answer.error as Error).message),
+    );
+    reader.ask();
+    reader.ask();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(shown).toEqual(["the engine did not answer", []]);
+  });
+
+  test("gives up on a body that stops arriving", async () => {
+    const stuck = async () => new Response(new ReadableStream({ start() {} }));
+    const client = createRoomClient(handover, stuck, 20);
+    await expect(client.bytes("f", "a.png")).rejects.toThrow("did not answer");
+    await expect(client.text("f", "a.md")).rejects.toThrow("did not answer");
   });
 });
