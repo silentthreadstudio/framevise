@@ -9,7 +9,8 @@
  * code included, so the engine is started without the secrets; it reads them from `secrets.env`.
  *
  * Bun, and so a compiled engine, loads the `.env` files of the folder it starts in by itself, and a
- * film's folder is not the owner's word: `dropDotenv` takes what they name back out.
+ * film's folder is not the owner's word: `dropDotenv` takes what they name back out. A caller that
+ * Bun loaded no `.env` into says the folder is shut, and then the environment is the user's own.
  */
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
@@ -149,12 +150,13 @@ export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
 
 /**
  * The command that starts the engine: `FRAMEVISE_ENGINE` (the compiled binary) when set, else
- * this runtime running the engine's `main.ts`.
+ * this runtime running the engine's `main.ts`. A `.env` naming `FRAMEVISE_ENGINE` counts only when
+ * the folder is not shut (`folderShut`).
  */
-export function engineCommand(env: NodeJS.ProcessEnv = process.env): string[] {
+export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut = false): string[] {
   let named = false;
   try {
-    named = dotenvNames().has("FRAMEVISE_ENGINE");
+    named = !folderShut && dotenvNames().has("FRAMEVISE_ENGINE");
   } catch {
     // An unreadable file: `startEngine` rejects for it, and a throw here would keep the claim.
     named = true;
@@ -202,11 +204,15 @@ export class EngineExitedError extends Error {
  * Starts the engine detached from this process, so it outlives the client. Returns a promise
  * that rejects with `EngineExitedError` if the command could not start or once it exits; an
  * engine that answers keeps running, so the caller stops listening by then. The engine gets this
- * process's environment without `SECRET_NAMES` and without what `dropDotenv` takes, and starts in
- * the engine home, so it loads no film's `.env` or `bunfig.toml`. What was dropped is said in
- * `engine.log`.
+ * process's environment without `SECRET_NAMES` and, unless the folder is shut (`folderShut`),
+ * without what `dropDotenv` takes, and starts in the engine home, so it loads no film's `.env` or
+ * `bunfig.toml`. What was dropped is said in `engine.log`.
  */
-export function startEngine(argv: readonly string[], paths: EnginePaths): Promise<never> {
+export function startEngine(
+  argv: readonly string[],
+  paths: EnginePaths,
+  folderShut = false,
+): Promise<never> {
   const [program = "", ...args] = argv;
   // A relative path means this folder, not the engine home the engine starts in.
   const command = program.includes("/") ? resolve(program) : program;
@@ -214,7 +220,7 @@ export function startEngine(argv: readonly string[], paths: EnginePaths): Promis
   const env: NodeJS.ProcessEnv = { ...process.env };
   let dropped: string | undefined;
   try {
-    dropped = dropDotenv(env);
+    dropped = folderShut ? undefined : dropDotenv(env);
   } catch (e) {
     // Rejected, not thrown, so that the client gives up its claim to start the engine.
     return Promise.reject(e);

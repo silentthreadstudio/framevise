@@ -8,7 +8,6 @@
  */
 
 import { rmSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   ApiError,
   EngineInfo,
@@ -64,7 +63,7 @@ export const RUN_FLAGS: readonly string[] = [
   "--tsconfig-override=/dev/null",
 ];
 
-/** The same for `bun build --compile`. Every build of the command or the engine passes these. */
+/** The same for `bun build --compile`. Every build of the command or the engine must pass these. */
 export const COMPILE_FLAGS: readonly string[] = [
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
@@ -74,7 +73,10 @@ export const COMPILE_FLAGS: readonly string[] = [
 
 const COMPILED = import.meta.url.includes("/$bunfs/");
 
-/** True when Bun was told, by `RUN_FLAGS` or by the build, to take nothing from the folder. */
+/**
+ * True when Bun was told by `RUN_FLAGS` to take nothing from the folder. A compiled binary is
+ * trusted to have been built with `COMPILE_FLAGS`.
+ */
 function folderShut(): boolean {
   return COMPILED || RUN_FLAGS.every((flag) => process.execArgv.includes(flag));
 }
@@ -87,24 +89,12 @@ export function dropFolderSettings(env: NodeJS.ProcessEnv): string | undefined {
   return folderShut() ? undefined : dropDotenv(env);
 }
 
-/**
- * `startEngine`, with `RUN_FLAGS` for an engine run from source. The autostart sets aside what a
- * `.env` in its working folder names; with the folder shut that would take the user's own settings
- * away, so it runs from `/`, which holds none. Only synchronous calls happen there.
- */
+/** `startEngine`, with `RUN_FLAGS` for an engine run from source. */
 function start(engine: readonly string[] | undefined, paths: EnginePaths): Promise<never> {
-  const folder = process.cwd();
-  const home = enginePaths(resolve(paths.home));
   const shut = folderShut();
-  if (shut) process.chdir("/");
-  try {
-    const [program = "", ...args] = engine ?? engineCommand();
-    const source = program === process.execPath && process.versions.bun && !COMPILED;
-    const command = program.includes("/") ? resolve(folder, program) : program;
-    return startEngine([command, ...(source ? RUN_FLAGS : []), ...args], home);
-  } finally {
-    if (shut) process.chdir(folder);
-  }
+  const [program = "", ...args] = engine ?? engineCommand(process.env, shut);
+  const source = program === process.execPath && process.versions.bun && !COMPILED;
+  return startEngine([program, ...(source ? RUN_FLAGS : []), ...args], paths, shut);
 }
 
 /** The engine refused or failed a request; `body` is its `ApiError`, `status` the HTTP status. */
