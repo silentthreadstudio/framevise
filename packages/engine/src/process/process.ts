@@ -50,8 +50,11 @@ export interface ProcessOptions {
    * printing the error on stderr.
    */
   onProjectionError?: (error: unknown) => void;
-  /** What the step's outputs lack; a submit with any miss records nothing. Film mode only. */
-  checkOutputs?: (stage: Stage) => Miss[];
+  /**
+   * What the step's outputs lack, given its stage with the options offered; a submit with any miss
+   * records nothing. Film mode only.
+   */
+  checkOutputs?: (submission: Submission) => Miss[];
   /** The stage's rules that `next` returns with its step; none when empty. Film mode only. */
   briefFor?: (stage: string) => readonly string[];
 }
@@ -280,7 +283,7 @@ export function openProcess({
         { ...v.stage, ...(options === undefined ? {} : { options }) },
         "stage",
       );
-      const misses = lab ? [] : (checkOutputs?.(v.stage) ?? []);
+      const misses = lab ? [] : (checkOutputs?.(record) ?? []);
       if (misses.length > 0) return { ok: false, misses };
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       journal.transaction(() => {

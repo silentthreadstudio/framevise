@@ -16,7 +16,7 @@ Read `idea.md` and the research files.
 
 ## First: can this film be made?
 
-Before you write anything, put side by side, from the user's words:
+Before writing anything, put side by side, from the user's words:
 
 - **bar:** the reference or quality level the film is held to;
 - **medium:** what each part of the film is made with;
@@ -72,7 +72,7 @@ needs a fact that research did not save, add `Flagged: fact: <what is missing>`.
 
 A `path` names a file in the film folder. Research notes are not material: name the real thing.
 Submit refuses the film's own working files. Reread each option's `bar`, `medium` and `limits`
-together; a clash there is the same one question.
+together; a clash there gets the same question.
 
 ## Critic
 
@@ -84,8 +84,8 @@ together; a clash there is the same one question.
    `drivenBy`.
 3. Drop or keep an option that fails the second run or stays in a `same` pair. Give each kept
    option `critic`: `{ "by", "failed" }`. `by`: `critic`, or `author` if you answered. `failed`:
-   one `{ "question", "why" }` per failure, `[]` on a pass. Never soften it. With the gate url,
-   name the dropped and flagged options to the owner.
+   the last run's `{ "question", "why" }` per failure, `question` by name, `[]` on a pass. Never
+   soften it. With the gate url, tell the owner what you dropped or flagged.
 
 ## Submit
 

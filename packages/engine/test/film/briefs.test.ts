@@ -47,6 +47,11 @@ describe("stage briefs", () => {
     assert.match(briefFor("concept").join("\n"), /will show; \[\] when there are none/);
   });
 
+  test("concept names the critic each option needs", () => {
+    const concept = briefFor("concept").join("\n");
+    assert.match(concept, /critic: \{by: critic\|author, failed: \[\{question, why\}\] or \[\]\}/);
+  });
+
   test("names every field its stage's check needs", () => {
     for (const field of Object.keys(ConceptOption.shape)) {
       assert.match(briefFor("concept").join("\n"), new RegExp(field), field);

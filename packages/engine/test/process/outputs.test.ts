@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import type { Miss, ProcessMode, Stage } from "@framevise/spec";
+import type { GateOption, Miss, ProcessMode, Stage } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
@@ -46,7 +46,7 @@ interface Rig {
   put(path: string, text: string): void;
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
-  misses(step: string): Miss[];
+  misses(step: string, options?: GateOption[]): Miss[];
   /** Submits `step`, which must pass, and approves its gate. */
   pass(step: string): void;
   /** Passes `step` without its checks: its outputs are renders these tests do not make. */
@@ -73,8 +73,8 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       log: (message) => assert.fail(message),
     });
     const { process } = films.byDir(dir);
-    const misses = (step: string) => {
-      const answer = process.submit(step);
+    const misses = (step: string, options?: GateOption[]) => {
+      const answer = process.submit(step, options);
       return answer.ok ? [] : answer.misses;
     };
     const approve = (step: string) => {
@@ -202,6 +202,83 @@ describe("submit on a new film", () => {
       const failed = [{ question: "bar", why: "nothing makes the light" }];
       concept(rig, { ...option, critic: { by: "author", failed } });
       assert.deepEqual(rig.misses("concept"), []);
+    }));
+
+  const flagged = { by: "critic", failed: [{ question: "tension", why: "both can be had" }] };
+  const paper = { ...option, id: "cut-paper", sentence: "The harbour's paper.", critic: flagged };
+  const offer = (...options: { id: string; sentence: string }[]) =>
+    options.map(({ id, sentence }) => ({ id, line: sentence }));
+
+  test("refuses an offered id that concept.json lacks, giving the right values", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option, paper);
+      const wrong = [{ id: "paper", line: paper.sentence }, ...offer(option)];
+      assert.deepEqual(
+        rig.misses("concept", wrong).map((m) => m.message),
+        [
+          "--option paper: concept.json has no option with this id; offer its own: " +
+            `--option 'cold-open=${option.sentence}' ` +
+            "--option 'cut-paper=The harbour'\\''s paper.'",
+        ],
+      );
+      assert.deepEqual(rig.misses("concept", offer(option, paper)), []);
+    }));
+
+  test("refuses ids swapped between two options", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option, paper);
+      const swapped = [
+        { id: option.id, line: paper.sentence },
+        { id: paper.id, line: option.sentence },
+      ];
+      const messages = rig.misses("concept", swapped).map((m) => m.message);
+      assert.equal(messages.length, 2);
+      assert.match(messages[0] ?? "", /^--option cold-open: .*another sentence.*'cold-open=One /);
+      assert.match(messages[1] ?? "", /^--option cut-paper: .*another sentence.*'cut-paper=The /);
+    }));
+
+  test("refuses a flagged option offered with other words", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option, paper);
+      const reworded = [...offer(option), { id: paper.id, line: "A calmer harbour." }];
+      assert.deepEqual(
+        rig.misses("concept", reworded).map((m) => m.message),
+        [
+          "--option cut-paper: concept.json has another sentence for this id; " +
+            "offer --option 'cut-paper=The harbour'\\''s paper.'",
+        ],
+      );
+    }));
+
+  test("names every option's faults at once, each with the shape to write", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { critic: _, ...unjudged } = option;
+      const long = { by: "critic", failed: [{ question: "real", why: "w".repeat(301) }] };
+      concept(
+        rig,
+        unjudged,
+        { ...option, id: "b", critic: "passed" },
+        { ...option, id: "c", critic: long, material: [{ what: "x", path: "no.png" }] },
+      );
+      const messages = rig.misses("concept", [{ id: "ghost", line: "G" }]).map((m) => m.message);
+      const starts = [
+        "concept.json option b, field critic: ",
+        "concept.json option c, field critic/failed/0/why: must be at most 300 characters",
+        "concept.json option cold-open, field critic: is missing: add {",
+        "concept.json option c, field material/0/path: no.png is missing",
+        "--option ghost: ",
+      ];
+      assert.equal(messages.length, starts.length, messages.join("\n"));
+      for (const [i, start] of starts.entries()) {
+        assert.ok(messages[i]?.startsWith(start), messages[i]);
+      }
+      for (const message of messages.slice(0, 3)) {
+        assert.match(message, /"by".*"failed".*"question", "why".*at most 300/);
+      }
     }));
 
   test("takes an empty material list, not a missing one", () =>

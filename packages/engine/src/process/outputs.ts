@@ -7,11 +7,14 @@ import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   Concept,
+  ConceptMaterial,
   CRITIC_QUESTIONS,
+  CRITIC_WHY_MAX,
   Film,
   filmSources,
+  type GateOption,
   type Miss,
-  type Stage,
+  type Submission,
   TextLine,
   VISIBLE,
   validateFilm,
@@ -24,7 +27,7 @@ import { RefusalError } from "./refusal.ts";
 
 type ConceptIssues = NonNullable<ReturnType<typeof Concept.safeParse>["error"]>["issues"];
 
-export function checkOutputs(dir: string, stage: Stage): Miss[] {
+export function checkOutputs(dir: string, stage: Submission): Miss[] {
   // The script step also asks for the files of each source the film lists.
   const sources = stage.id === "script" ? sourceFiles(dir) : { paths: [], misses: [] };
   const missing: Miss[] = [...new Set([...stage.expects, ...sources.paths])].flatMap((path) => {
@@ -37,7 +40,8 @@ export function checkOutputs(dir: string, stage: Stage): Miss[] {
 
   const misses: Miss[] = [];
   if (stage.expects.includes("film.json")) misses.push(...filmMisses(dir));
-  if (stage.expects.includes("concept.json")) misses.push(...conceptMisses(dir));
+  if (stage.expects.includes("concept.json"))
+    misses.push(...conceptMisses(dir, stage.options ?? []));
   // Only a new film's graph has these paths; an imported film keeps its own.
   if (stage.expects.includes("research/measurements/")) misses.push(...ideaMisses(dir));
   if (stage.expects.includes("script.md")) {
@@ -131,33 +135,78 @@ function filmMisses(dir: string): Miss[] {
     }));
 }
 
-function conceptMisses(dir: string): Miss[] {
+/** Every option's faults at once: a shape error in one hides nothing about another. */
+function conceptMisses(dir: string, offered: readonly GateOption[]): Miss[] {
   const path = "concept.json";
   const read = readJson(dir, path);
   if ("miss" in read) return [read.miss];
   const parsed = Concept.safeParse(read.value);
-  if (!parsed.success) return shapeMisses(path, read.value, parsed.error.issues);
-  return parsed.data.options.flatMap((option) => [
-    ...criticMisses(path, option),
-    ...option.material.flatMap((material, i) => {
-      if (material.path === undefined) return [];
-      const why = absence(dir, material.path) ?? ownFile(dir, material.path);
-      const at = `${path} option ${option.id}, field material/${i}/path`;
-      return why ? [{ path, message: `${at}: ${material.path} ${why}` }] : [];
-    }),
-  ]);
+  const misses = parsed.success ? [] : shapeMisses(path, read.value, parsed.error.issues);
+  const options = valueAt(read.value, ["options"]);
+  if (!Array.isArray(options)) return misses;
+  options.forEach((option: unknown, i) => {
+    const name = `${path} ${fieldName(read.value, ["options", i])}`;
+    misses.push(...criticMisses(path, name, option), ...materialMisses(dir, path, name, option));
+  });
+  return [...misses, ...offeredMisses(path, options, offered)];
 }
+
+const CRITIC_SHAPE =
+  '{"by": "critic" or "author" (who judged), "failed": [] when it passed, else one ' +
+  '{"question", "why"} for each question it failed}, where "question" is one of ' +
+  `${CRITIC_QUESTIONS.join(", ")} and "why" is one line of at most ${CRITIC_WHY_MAX} characters`;
 
 /**
  * A submitted option says what was said of it. The engine cannot prove that a critic ran: it only
  * makes the claim explicit.
  */
-function criticMisses(path: string, { id, critic }: Concept["options"][number]): Miss[] {
-  if (critic) return [];
-  const add =
-    '{"by": "critic" or "author" (who judged), "failed": [] when it passed, else one ' +
-    `{"question", "why"} for each question it failed: ${CRITIC_QUESTIONS.join(", ")}}`;
-  return [{ path, message: `${path} option ${id}, field critic: is missing: add ${add}` }];
+function criticMisses(path: string, name: string, option: unknown): Miss[] {
+  if (typeof option !== "object" || option === null || valueAt(option, ["critic"]) !== undefined) {
+    return [];
+  }
+  return [{ path, message: `${name}, field critic: is missing: add ${CRITIC_SHAPE}` }];
+}
+
+function materialMisses(dir: string, path: string, name: string, option: unknown): Miss[] {
+  const list = valueAt(option, ["material"]);
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item: unknown, i) => {
+    const material = ConceptMaterial.safeParse(item);
+    if (!material.success || material.data.path === undefined) return [];
+    const file = material.data.path;
+    const why = absence(dir, file) ?? ownFile(dir, file);
+    return why ? [{ path, message: `${name}, field material/${i}/path: ${file} ${why}` }] : [];
+  });
+}
+
+/**
+ * An offered option is one of the file's, under its id and with its sentence: the gate shows the
+ * critic's word by id, beside the offered text.
+ */
+function offeredMisses(
+  path: string,
+  options: readonly unknown[],
+  offered: readonly GateOption[],
+): Miss[] {
+  const sentences = new Map<unknown, string | undefined>(
+    options.map((option) => {
+      const sentence = TextLine.safeParse(valueAt(option, ["sentence"]));
+      return [valueAt(option, ["id"]), sentence.data];
+    }),
+  );
+  const flag = (id: unknown, sentence: string) =>
+    `--option '${`${id}=${sentence}`.replaceAll("'", "'\\''")}'`;
+  const all = [...sentences].flatMap(([id, s]) => (s === undefined ? [] : [flag(id, s)]));
+  return offered.flatMap(({ id, line }) => {
+    const sentence = sentences.get(id);
+    let why: string;
+    if (!sentences.has(id)) {
+      why = `has no option with this id; offer its own: ${all.join(" ")}`;
+    } else if (sentence !== undefined && sentence !== line) {
+      why = `has another sentence for this id; offer ${flag(id, sentence)}`;
+    } else return [];
+    return [{ path, message: `--option ${id}: ${path} ${why}` }];
+  });
 }
 
 /** One miss per field, naming its option and the field; an unknown key is a field of its own. */
@@ -173,7 +222,8 @@ function shapeMisses(path: string, value: unknown, issues: ConceptIssues): Miss[
         : valueAt(value, at) === undefined
           ? "is missing"
           : issue.message;
-      fields.set(name, { path, message: `${path} ${name}: ${why}` });
+      const shape = at[2] === "critic" ? `; write "critic": ${CRITIC_SHAPE}` : "";
+      fields.set(name, { path, message: `${path} ${name}: ${why}${shape}` });
     }
   }
   return [...fields.values()];

@@ -78,6 +78,13 @@ describe("an option's critic", () => {
     }
   });
 
+  test("takes a reason of 300 characters and no more", () => {
+    const why = (length: number) =>
+      judged({ by: "critic", failed: [{ question: "real", why: "w".repeat(length) }] });
+    assert.ok(why(300));
+    assert.equal(why(301), false);
+  });
+
   test("names the questions as the critic does", () => {
     const path = "../../../../skills/fv-concept/references/critic.md";
     const critic = readFileSync(join(import.meta.dirname, path), "utf8");

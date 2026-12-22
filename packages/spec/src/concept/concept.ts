@@ -22,11 +22,16 @@ export const CRITIC_QUESTIONS = [
   "same",
 ] as const;
 
+/** The longest reason, in characters: the owner reads it beside the option. */
+export const CRITIC_WHY_MAX = 300;
+
+const Why = TextLine.max(CRITIC_WHY_MAX, `must be at most ${CRITIC_WHY_MAX} characters`);
+
 /** What was said of an option before the gate: by a separate critic, or by its own author. */
 export const ConceptCritic = z.strictObject({
   by: z.enum(["critic", "author"]),
   /** Empty when the option passed. */
-  failed: z.array(z.strictObject({ question: z.enum(CRITIC_QUESTIONS), why: TextLine })),
+  failed: z.array(z.strictObject({ question: z.enum(CRITIC_QUESTIONS), why: Why })),
 });
 export type ConceptCritic = z.infer<typeof ConceptCritic>;
 
