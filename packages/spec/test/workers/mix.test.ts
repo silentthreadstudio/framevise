@@ -13,10 +13,14 @@ const filmSchema = ajv.compile(emitted["film.v0.json"]);
 const jobSchema = ajv.compile(emitted["worker-mix-job.v0.json"]);
 const resultSchema = ajv.compile(emitted["worker-mix-result.v0.json"]);
 
-/** The JSON examples in workers/audio/README.md, in order: the job, then the result. */
+/** The JSON examples under the audio README's `## mix` heading, in order: the job, then the result. */
 const README = join(import.meta.dirname, "..", "..", "..", "..", "workers", "audio", "README.md");
-const readme = [...readFileSync(README, "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map(
-  (m): unknown => JSON.parse(m[1] ?? ""),
+const mixSection =
+  readFileSync(README, "utf8")
+    .split(/^(?=## )/m)
+    .find((section) => section.startsWith("## mix\n")) ?? "";
+const readme = [...mixSection.matchAll(/```json\n([\s\S]*?)```/g)].map((m): unknown =>
+  JSON.parse(m[1] ?? ""),
 );
 const [readmeJob, readmeResult] = readme;
 const job = readmeJob as MixJob;
@@ -93,7 +97,7 @@ describe("a film's sound reads the way the mix job does", () => {
 });
 
 describe("the mix job", () => {
-  test("the README has two examples: a job, then its result", () => {
+  test("the README's mix section has two examples: a job, then its result", () => {
     assert.equal(readme.length, 2);
   });
 
