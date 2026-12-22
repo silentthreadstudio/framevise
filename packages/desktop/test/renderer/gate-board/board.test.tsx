@@ -164,6 +164,12 @@ describe("the films list", () => {
     expect(html.indexOf("boats")).toBeLessThan(html.indexOf("quiet"));
   });
 
+  test("says how much waits, and names a job only where there is one", () => {
+    const html = renderToStaticMarkup(<FilmList films={films} onOpen={() => {}} />);
+    expect(html).toContain("1 waiting on you");
+    expect(html).not.toContain("No job running");
+  });
+
   test("says when there are none", () => {
     const html = renderToStaticMarkup(<FilmList films={[]} onOpen={() => {}} />);
     expect(html).toContain("No films yet");

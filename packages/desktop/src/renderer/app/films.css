@@ -6,6 +6,11 @@
   padding: 32px 20px;
 }
 
+.waiting {
+  font-size: 16px;
+  font-weight: 600;
+}
+
 .film-list {
   display: grid;
   gap: 8px;
@@ -33,5 +38,9 @@
   .film-row {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;
+  }
+
+  .film-job:empty {
+    display: none;
   }
 }

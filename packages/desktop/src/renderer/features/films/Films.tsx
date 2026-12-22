@@ -59,33 +59,39 @@ export function FilmList({
   const sorted = [...films].sort(
     (a, b) => Number(!a.gate) - Number(!b.gate) || a.film.localeCompare(b.film),
   );
+  const waiting = films.filter((film) => film.gate).length;
   return (
-    <ul className="film-list">
-      {sorted.map((film) => (
-        <li key={film.film} className="film-row">
-          <div className="film-name">
-            <h2>{film.film}</h2>
-            <p className="muted">
-              {film.stage ? `Stage: ${film.stage}` : "Every stage is done"}
-              {film.mode === "lab" && " · lab"}
-            </p>
-          </div>
-          <p className="film-job">{film.job ? describeJob(film.job) : "No job running"}</p>
-          {film.gate ? (
-            <button
-              type="button"
-              className="primary"
-              onClick={() => film.gate && onOpen(film.gate.gate_id)}
-            >
-              Review {film.gate.stage}
-              <span className="sr-only"> of {film.film}</span>
-            </button>
-          ) : (
-            <p className="muted">Nothing waits on you</p>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <p className="waiting">
+        {waiting > 0 ? `${waiting} waiting on you` : "Nothing waits on you"}
+      </p>
+      <ul className="film-list">
+        {sorted.map((film) => (
+          <li key={film.film} className="film-row">
+            <div className="film-name">
+              <h2>{film.film}</h2>
+              <p className="muted">
+                {film.stage ? `Stage: ${film.stage}` : "Every stage is done"}
+                {film.mode === "lab" && " · lab"}
+              </p>
+            </div>
+            <p className="film-job">{film.job && describeJob(film.job)}</p>
+            {film.gate ? (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => film.gate && onOpen(film.gate.gate_id)}
+              >
+                Review {film.gate.stage}
+                <span className="sr-only"> of {film.film}</span>
+              </button>
+            ) : (
+              <p className="muted">Nothing waits on you</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
