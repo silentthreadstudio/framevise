@@ -1,6 +1,6 @@
 /** A styleframe still: its place in the film, its manifest row and its text floor. */
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { readManifest } from "../../src/manifest/index.ts";
@@ -87,5 +87,16 @@ describe("saveStill", () => {
     symlinkSync(join(outside, "ledger"), join(ledger.dir, "manifest.jsonl"));
     await assert.rejects(saveStill(ledger), RefusalError);
     assert.equal(readFileSync(join(outside, "ledger"), "utf8"), "");
+  });
+
+  test("writes and deletes nothing through a link that stays inside the film", async () => {
+    const input = still("inside", await png("inside.png", 48));
+    const aside = join(input.dir, "aside");
+    mkdirSync(join(aside, "hook"), { recursive: true });
+    writeFileSync(join(aside, "hook", "16x9.png.tmp"), "mine");
+    symlinkSync(aside, join(input.dir, "styleframes"));
+    await assert.rejects(saveStill(input), /styleframes is a link; .*: remove the link/);
+    assert.deepEqual(readdirSync(join(aside, "hook")), ["16x9.png.tmp"]);
+    assert.equal(readFileSync(join(aside, "hook", "16x9.png.tmp"), "utf8"), "mine");
   });
 });
