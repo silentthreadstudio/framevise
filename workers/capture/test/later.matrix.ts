@@ -5,24 +5,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { click, enter, html, recorded, same, say, server, skip } from "./pages.ts";
+import { assertSameLag, click, enter, html, recorded, same, say, server, skip } from "./pages.ts";
 
 /** A page that shows, and says, what its clock read as it loaded: a step taken too many shows. */
 const SHOWS = `<h1 id="v"></h1><script>const at = performance.now(); v.textContent = at; ${say("at")};</script>`;
-
-/**
- * Every document comes as long after its click as every other: a step of the clock taken before
- * the browser has named the navigation shows here, also when all the takes have it.
- */
-const assertSameLag = (events: { kind: string; t: number }[]) => {
-  let clicked = 0;
-  const lags: string[] = [];
-  for (const { kind, t } of events) {
-    if (kind === "click") clicked = t;
-    if (kind === "navigate") lags.push((t - clicked).toFixed(3));
-  }
-  assert.equal(new Set(lags).size, 1, lags.join(" "));
-};
 
 /** To the second page and back by `back`, three times over. */
 const bothWays = async (back: string) => {

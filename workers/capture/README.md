@@ -212,3 +212,15 @@ inputs is not drawn: draw it from the log.
 
 `meta.json` records `peakRssMb` (the worker and its browser summed, so shared memory counts more than once)
 and timings, which differ from run to run; every other file is the same for the same tape and app on the same machine.
+
+## Checks
+
+```sh
+bun run --cwd workers/capture test          # what the gate runs
+bun run --cwd workers/capture test:matrix   # every navigation case, eight takes each
+```
+
+`test` records one navigation case for each way the code works, two takes each; `test/short.check.ts`
+also fails when a group of cases in the matrix has nothing standing for it. `test:matrix` runs the
+`test/*.matrix.ts` files as well and takes far longer. Run it by hand **when `src/navigation.ts` or
+`src/init.ts` changes**, and before a release.

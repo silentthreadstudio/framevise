@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { app, click, html, type Logged, record, same, say, skip } from "./pages.ts";
+import type { Tape, TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { app, click, html, type Logged, record, same, say, skip, TAKES } from "./pages.ts";
 
 /** Black, and says what the clock and the pointer are like in a document that came after. */
 const TWO = html(
@@ -17,6 +17,9 @@ q.oninput = () => ${say("q.value")};
 </script>`,
   "#000",
 );
+
+const eight = (files: Record<string, string>, steps: TapeStep[], more: Partial<Tape> = {}) =>
+  same(files, steps, more, TAKES);
 
 describe("a page that goes to another", { skip }, () => {
   const ways: [string, string, string][] = [
@@ -30,7 +33,7 @@ describe("a page that goes to another", { skip }, () => {
   ];
   for (const [name, body, url] of ways) {
     test(`by ${name} shows it from the first frame after the click`, async () => {
-      const run = await same({ "index.html": html(body), "two.html": TWO }, click("#go"));
+      const run = await eight({ "index.html": html(body), "two.html": TWO }, click("#go"));
       assert.deepEqual(run.navigations, [["GET", url]]);
       const went = run.events.find((e) => e.kind === "navigate") as Logged;
       const clicked = run.events.find((e) => e.kind === "click") as Logged;
@@ -49,7 +52,7 @@ describe("a page that goes to another", { skip }, () => {
 
   test("by a timer during a hold shows it on the frame the timer had passed", async () => {
     const script = `<script>setTimeout(() => (location.href = "two.html"), 700);</script>`;
-    const run = await same({ "index.html": html(script), "two.html": TWO }, [
+    const run = await eight({ "index.html": html(script), "two.html": TWO }, [
       { do: "hold", ms: 800 },
     ]);
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
@@ -63,7 +66,7 @@ describe("a page that goes to another", { skip }, () => {
   test("asked between two frames is in before the next step meets the page", async () => {
     // At one frame a second the timer fires between frames, and the holds after it take none.
     const script = `<script>setTimeout(() => (location.href = "two.html"), 700);</script>`;
-    const run = await same(
+    const run = await eight(
       { "index.html": html(script), "two.html": TWO },
       [{ do: "hold", ms: 200 }, { do: "hold", ms: 100 }, ...click("#q"), { do: "hold", ms: 1000 }],
       { fps: 1 },
@@ -76,7 +79,7 @@ describe("a page that goes to another", { skip }, () => {
 ${say("[performance.now(), !!sessionStorage.again]")};
 go.onclick = () => { sessionStorage.again = 1; location.reload(); };
 </script>`;
-    const run = await same({ "index.html": html(body) }, click("#go"));
+    const run = await eight({ "index.html": html(body) }, click("#go"));
     assert.deepEqual(run.navigations, [["GET", "/"]]);
     const [[now, again]] = run.said;
     assert.equal(again, true);
@@ -89,7 +92,7 @@ go.onclick = () => { sessionStorage.again = 1; location.reload(); };
     ["Enter", [...click("#a"), { do: "type", text: "hi\n" }, { do: "hold", ms: 200 }]],
   ] as [string, TapeStep[]][]) {
     test(`by a form sent with ${name}`, async () => {
-      const run = await same({ "index.html": html(form) }, steps);
+      const run = await eight({ "index.html": html(form) }, steps);
       assert.deepEqual(run.navigations, [["POST", "/sent"]]);
       assert.deepEqual(run.said, ["hi"]);
     });
@@ -106,7 +109,7 @@ sessionStorage.seen = +(sessionStorage.seen || 0) + 1;
 go.onclick = () => (sessionStorage.seen ? history.forward() : (location.href = "two.html"));
 ${say("+(sessionStorage.seen || 0)")};
 </script>`);
-    const run = await same(
+    const run = await eight(
       { "index.html": one, "two.html": two },
       [click("#go"), click("#go"), click("#go")].flat(),
     );
@@ -128,7 +131,7 @@ go.onclick = () => {
 };
 onpopstate = () => { document.body.style.background = location.search ? "#000" : "#777"; ${say("location.search")}; };
 </script>`;
-    const run = await same(
+    const run = await eight(
       { "index.html": html(body) },
       [click("#go"), click("#go"), click("#go")].flat(),
     );
@@ -138,7 +141,7 @@ onpopstate = () => { document.body.style.background = location.search ? "#000" :
 
   test("by a link to an anchor scrolls, and is no navigation", async () => {
     const body = `<a id="go" href="#far">go</a><div style="height:3000px"></div><p id="far">far</p>`;
-    const run = await same({ "index.html": html(body) }, click("#go"));
+    const run = await eight({ "index.html": html(body) }, click("#go"));
     assert.deepEqual(run.navigations, []);
     assert.notEqual(run.frame(0), run.frame(run.frames - 1));
   });
@@ -148,7 +151,7 @@ onpopstate = () => { document.body.style.background = location.search ? "#000" :
 document.querySelector("form").onsubmit = (event) => event.preventDefault();
 link.onclick = (event) => event.preventDefault();
 </script>`;
-    const run = await same({ "index.html": html(body) }, [click("#go"), click("#link")].flat());
+    const run = await eight({ "index.html": html(body) }, [click("#go"), click("#link")].flat());
     assert.deepEqual(run.navigations, []);
   });
 
@@ -163,7 +166,7 @@ link.onclick = (event) => event.preventDefault();
         "on.html": html(on, "#777"),
         "two.html": TWO,
       };
-      const run = await same(files, click("#go"));
+      const run = await eight(files, click("#go"));
       assert.deepEqual(run.navigations, [
         ["GET", "/on.html"],
         ["GET", "/two.html"],
@@ -174,7 +177,7 @@ link.onclick = (event) => event.preventDefault();
     });
 
     test(`at once, by ${name} of the first page, is filmed from where it stops`, async () => {
-      const run = await same({ "index.html": html(on), "two.html": TWO }, [
+      const run = await eight({ "index.html": html(on), "two.html": TWO }, [
         { do: "hold", ms: 100 },
       ]);
       assert.deepEqual(run.navigations, []);
@@ -185,7 +188,7 @@ link.onclick = (event) => event.preventDefault();
 
   test("types into the new document once it is clicked", async () => {
     const files = { "index.html": html(`<a id="go" href="two.html">go</a>`), "two.html": TWO };
-    const run = await same(files, [...click("#go"), ...click("#q"), { do: "type", text: "ab" }]);
+    const run = await eight(files, [...click("#go"), ...click("#q"), { do: "type", text: "ab" }]);
     assert.deepEqual(run.said.slice(1), ["a", "ab"]);
   });
 
@@ -209,7 +212,7 @@ ${say("String(localStorage.leak)")};
         "#777",
       ),
     };
-    const run = await same(files, [...click("#go"), { do: "hold", ms: 600 }], {
+    const run = await eight(files, [...click("#go"), { do: "hold", ms: 600 }], {
       answerMs: { "/old?timed": 100, "/new?timed": 300 },
     });
     assert.deepEqual(run.said, ["undefined"]);

@@ -10,7 +10,8 @@
   },
   "scripts": {
     "browser": "playwright-core install chromium-headless-shell",
-    "test": "tsc -p tsconfig.json && node --test \"test/*.check.ts\""
+    "test": "tsc -p tsconfig.json && node --test \"test/*.check.ts\"",
+    "test:matrix": "tsc -p tsconfig.json && node --test \"test/*.matrix.ts\" \"test/*.check.ts\""
   },
   "dependencies": {
     "monaco-editor": "0.58.0",

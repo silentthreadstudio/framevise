@@ -156,3 +156,17 @@ export const recorded = (
 ) => same({ "two.html": BLACK, "server.mjs": server(""), ...files }, steps, more, TAKES);
 
 export const DATA = `if (pathname === "/data") return new Response("data");`;
+
+/**
+ * Every document comes as long after its click as every other: a step of the clock taken before
+ * the browser has named the navigation shows here, also when all the takes have it.
+ */
+export const assertSameLag = (events: { kind: string; t: number }[]) => {
+  let clicked = 0;
+  const lags: string[] = [];
+  for (const { kind, t } of events) {
+    if (kind === "click") clicked = t;
+    if (kind === "navigate") lags.push((t - clicked).toFixed(3));
+  }
+  assert.equal(new Set(lags).size, 1, lags.join(" "));
+};

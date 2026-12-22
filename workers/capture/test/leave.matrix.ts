@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { app, click, html, type Logged, record, same, say, server, skip } from "./pages.ts";
+import { app, click, html, type Logged, record, same, say, server, skip, TAKES } from "./pages.ts";
 
 /** A button that runs `on`, and whatever else the page holds. */
 const button = (on: string, more = "") =>
@@ -17,10 +17,7 @@ const BLACK = html("two", "#000");
 const after = [...click("#go"), { do: "hold", ms: 300 } as TapeStep];
 /** Paints the page a while later: a take that goes on after what stayed shows it. */
 const later = `setTimeout(() => { document.body.style.background = "#247"; ${say("'on'")}; }, 100)`;
-/** A take of this many, where one in two once went wrong. */
-const MANY = 8;
-
-const recorded = async (files: Record<string, string>, steps = after, count = 2) =>
+const recorded = async (files: Record<string, string>, steps = after, count = TAKES) =>
   same({ "two.html": BLACK, "server.mjs": server(""), ...files }, steps, {}, count);
 
 const why = async (files: Record<string, string>, more = {}) =>
@@ -39,11 +36,11 @@ describe("back and forward through the Navigation API", { skip }, () => {
   ] as const) {
     test(`navigation.${name} goes back`, async () => {
       const two = html(`<button id="b" onclick="${call}">b</button>`, "#000");
-      const run = await recorded(
-        { "index.html": html(link("two.html")), "two.html": two },
-        [...click("#go"), ...click("#b"), { do: "hold", ms: 300 }],
-        MANY,
-      );
+      const run = await recorded({ "index.html": html(link("two.html")), "two.html": two }, [
+        ...click("#go"),
+        ...click("#b"),
+        { do: "hold", ms: 300 },
+      ]);
       assert.deepEqual(run.navigations, [
         ["GET", "/two.html"],
         ["GET", "/"],
@@ -56,17 +53,17 @@ describe("back and forward through the Navigation API", { skip }, () => {
       button(`sessionStorage.s ? navigation.forward() : (location.href = "two.html")`),
     );
     const two = html(`<button id="b" onclick="sessionStorage.s = 1; history.back()">b</button>`);
-    const run = await recorded(
-      { "index.html": one, "two.html": two },
-      [...click("#go"), ...click("#b"), ...click("#go")],
-      MANY,
-    );
+    const run = await recorded({ "index.html": one, "two.html": two }, [
+      ...click("#go"),
+      ...click("#b"),
+      ...click("#go"),
+    ]);
     assert.equal(run.navigations.length, 3);
   });
 
   for (const call of ['navigation.navigate("two.html")', "navigation.reload()"]) {
     test(`${call} loads it`, async () => {
-      const run = await recorded({ "index.html": html(button(call)) }, after, MANY);
+      const run = await recorded({ "index.html": html(button(call)) }, after);
       assert.equal(run.navigations.length, 1);
     });
   }
