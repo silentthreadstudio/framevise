@@ -295,7 +295,7 @@ describe("checkFreeze", () => {
       })
     ).findings.map((f) => [f.ok, f.message]);
 
-  // Owner, board draft 88 amended again: a declared span exempts freeze as it does motion.
+  // Owner, D77: a declared span exempts freeze as it does motion.
   test("passes a still the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {
@@ -410,7 +410,7 @@ describe("checkMotion", () => {
     ]);
   });
 
-  // Owner, board draft 88 (amended): a still slide where only a cursor blinks or a small dot
+  // Owner, D77: a still slide where only a cursor blinks or a small dot
   // crosses stays nearly still: each changes under 0.1 % of the frame, under the 0.29 % share.
   test("fails a still slide where only a cursor blinks or a small dot crosses", {
     timeout: 60_000,
@@ -431,7 +431,7 @@ describe("checkMotion", () => {
     }
   });
 
-  // Owner, board draft 88 amended again: typing alone on a still screen is nearly still, like a
+  // Owner, D77: typing alone on a still screen is nearly still, like a
   // lone cursor. The verifier's clip (recheck round 4): 28 px code at 1080p, 12 characters a
   // second, changes at most 0.09 % of the frame per 1/30 s, under the 0.29 % share.
   test("fails code typed on a still editor, which freeze fails too", {
@@ -471,7 +471,7 @@ describe("checkMotion", () => {
     );
   });
 
-  // Owner, board draft 88 amended twice: a caption's word highlight on a still frame is motion.
+  // Owner, D77: a caption's word highlight on a still frame is motion.
   // Each highlight changes 0.39-0.41 % of the frame by over 2; by over 4, 0.26 %, which failed it.
   test("passes a still frame where only a caption's words light up in turn", {
     timeout: 60_000,
@@ -506,7 +506,7 @@ describe("checkMotion", () => {
     }
   });
 
-  // Owner, board draft 88: stillness is exempt only where the film declares it.
+  // Owner, D77: stillness is exempt only where the film declares it.
   test("passes an opening hold the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {

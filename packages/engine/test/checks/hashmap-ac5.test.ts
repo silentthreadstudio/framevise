@@ -1,6 +1,6 @@
 /**
- * Local-only: the positive control. AC5's checks, the blank-frame check (board draft 72) and the
- * motion check (board drafts 74 and 88) must pass on the hash map film's approved masters, also
+ * Local-only: the positive control. AC5's checks, the blank-frame check (D56) and the
+ * motion check (D58 and D77) must pass on the hash map film's approved masters, also
  * resampled to 60 and 24 fps; motion must still fail a slow pan over one of their frames, and the
  * OpenMontage films' near-static stretches (the lab's `openmontage/films`, beside the hash map
  * folder; those tests skip without it). The picture check holds the masters against the
@@ -157,7 +157,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     passes(await checkMotion({ files: { "16x9": at60, "9x16": at24 } }));
   });
 
-  // Owner, board draft 88: the films that sat nearly still are caught where the lab measured it.
+  // Owner, D77: the films that sat nearly still are caught where the lab measured it.
   test("motion: fails each OpenMontage film, over a third of its lab-measured near-static time", {
     skip: omSkip,
     timeout: 600_000,
@@ -180,7 +180,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     }
   });
 
-  // Owner, board draft 88: the share is the highest at which only this film's opening hold fails;
+  // Owner, D77: the share is the highest at which only this film's opening hold fails;
   // declared, the hold passes.
   test("motion: the debounce screencast fails only its opening hold, which passes declared", {
     skip: debounceSkip,

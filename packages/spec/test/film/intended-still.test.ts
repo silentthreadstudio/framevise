@@ -1,6 +1,6 @@
 /**
  * A film may mark spans of film seconds where the picture is meant to hold nearly still, each with
- * its reason, so the motion check passes a nearly still stretch there (board draft 88). The field
+ * its reason, so the motion check passes a nearly still stretch there (D77). The field
  * is optional and additive: films without it stay valid, and Zod and the emitted JSON Schema agree
  * on every case. A span that ends before it starts or after the film, and spans out of order or
  * overlapping, are rules across fields, which JSON Schema cannot hold: `validateFilm` reports them.

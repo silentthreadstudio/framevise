@@ -11,7 +11,7 @@
  * so the check never reads another chunk's frames. A chunk whose frames come out blank (white, or
  * black outside the intended black; a GPU timeout once wrote white frames while the render
  * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
- * unreadable retry fails the job (board draft 72). Local work: 0 credits (A19).
+ * unreadable retry fails the job (D56). Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

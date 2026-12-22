@@ -177,7 +177,7 @@ export const FREEZE_NOISE = 0.0008;
 
 /**
  * The declared spans a stretch overlaps, and whether they cover all of it but a frame of rounding
- * (board draft 88). A stretch they cover passes; any other is judged whole, so a declaration buys
+ * (D77). A stretch they cover passes; any other is judged whole, so a declaration buys
  * no allowance beside it or between two spans.
  */
 function declaredOver(
@@ -260,7 +260,7 @@ export async function checkFreeze(
 }
 
 /**
- * Motion on the rendered pixels, beside freeze (board drafts 74 and 88, lab round 6 § 1). Each
+ * Motion on the rendered pixels, beside freeze (D58 and D77, lab round 6 § 1). Each
  * change is measured per 1/30 s (`MOTION_RATE`: at 60 fps a frame's change is doubled, at 24 fps
  * cut by a fifth) on frames averaged down to a `MOTION_SIDE` px short side, at 16 bits so it is
  * compared before it is rounded to a whole level, by two measures:
@@ -270,7 +270,7 @@ export async function checkFreeze(
  *   grain or heavy compression changes by 1-11;
  * - the share of the frame changing by over `MOTION_CHANGE`, under `MOTION_SHARE`: only a small
  *   part moves on a still field. Typing alone on a still screen is nearly still, like a lone
- *   cursor (board draft 88, amended three times): code typed in Menlo 28 px at 1080p changes at
+ *   cursor (D77): code typed in Menlo 28 px at 1080p changes at
  *   most 0.09 % of the frame (40 px, 0.13 %), a cursor blinking or a small dot crossing a slide
  *   under 0.1 %. A screencast keeps its picture moving or declares the stretch. The share is the
  *   highest at which the approved masters pass and the lab's debounce screencast fails only its

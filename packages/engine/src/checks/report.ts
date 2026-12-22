@@ -14,9 +14,9 @@ export type CheckKind =
   | (typeof A7_CHECKS)[number]
   /** A cue that resolves before the film starts or after it ends. */
   | "cue-range"
-  /** Pure-white frames, and pure-black ones outside the film's intended black (board draft 72). */
+  /** Pure-white frames, and pure-black ones outside the film's intended black (D56). */
   | "blank"
-  /** A nearly still stretch on the rendered pixels, beside freeze (board draft 74). */
+  /** A nearly still stretch on the rendered pixels, beside freeze (D58). */
   | "motion"
   /** A beat boundary whose voice is not silent around the cut (lab round 7 § 3). */
   | "voice-cuts"

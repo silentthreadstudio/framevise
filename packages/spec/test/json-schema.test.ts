@@ -21,7 +21,7 @@ const ajv = new Ajv2020({ strict: true, allErrors: true, validateFormats: false 
 const compile = (file: SchemaFile) => ajv.compile(emitted[file]);
 
 describe("emitted JSON Schema", () => {
-  test("every file compiles as strict draft 2020-12", () => {
+  test("every file compiles as strict JSON Schema 2020-12", () => {
     for (const file of Object.keys(JSON_SCHEMAS) as SchemaFile[]) assert.ok(compile(file), file);
   });
 });

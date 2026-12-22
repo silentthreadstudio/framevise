@@ -112,7 +112,7 @@ describe("POST /v0/import", () => {
     assert.equal(rest.length, 0);
     assert.equal(note?.state, "open");
     assert.match(note?.text ?? "", /lab decision 90.*free local voice sounds dead/s);
-    assert.match(note?.text ?? "", /plan, draft 122/);
+    assert.match(note?.text ?? "", /stays optional \(D51\)/);
     const dir = ImportResponse.parse(body).dir;
     assert.equal(
       JSON.parse(readFileSync(join(dir, "notes", `${note?.id}.json`), "utf8")).id,

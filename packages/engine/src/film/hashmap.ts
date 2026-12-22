@@ -178,7 +178,7 @@ const VOICE_NOTE: Note = {
     "though not as a coding look), but the free local voice sounds dead; the ElevenLabs clone is " +
     "better. The take imported here, narration/E-local.mp3, is that free local voice, so the voice " +
     "gate was not imported as approved: it opens for the owner when the film is promoted. Voice " +
-    "stays optional (plan, draft 122).",
+    "stays optional (D51).",
   state: "open",
 };
 
