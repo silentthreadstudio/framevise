@@ -279,6 +279,25 @@ describe("the check report and its queue", () => {
     }
   });
 
+  test("takes no render as current on the word of another version of the checks", async () => {
+    const dir = await rendered("trusted");
+    const length = async () => {
+      const s = await ask(createChecks(), dir, { kind: "length", format: "16x9" });
+      return cell(s, "length", "16x9")?.findings[0];
+    };
+    assert.equal((await length())?.ok, true);
+    // The folder's time moves and the film does not: only the stored report keeps it current.
+    await sleep(20);
+    put(dir, "art/.DS_Store", "finder");
+    assert.equal((await length())?.ok, true);
+    const report = stored(dir);
+    for (const r of report.reports) r.version = "an older one";
+    writeFileSync(join(dir, "critique/checks.json"), JSON.stringify(report));
+    await sleep(20);
+    put(dir, "art/more/.DS_Store", "finder");
+    assert.match((await length())?.message ?? "", /^older than /);
+  });
+
   test("counts no cell another version of the checks judged", async () => {
     const dir = await rendered("versions");
     const checks = createChecks();

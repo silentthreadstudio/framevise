@@ -288,7 +288,11 @@ function closed(file: string): string {
   }
 }
 
-/** What the stored report took as current on the film with this fingerprint, path and hash. */
+/**
+ * What the stored report took as current on the film with this fingerprint, path and hash. Only
+ * this version of the checks is believed: another may have taken a render as current by a rule
+ * since found wrong. After an upgrade a render is judged by its age again.
+ */
 function acceptedBefore(dir: string, fingerprint: string): Set<string> {
   let cells: CheckKindReport[];
   try {
@@ -298,7 +302,7 @@ function acceptedBefore(dir: string, fingerprint: string): Set<string> {
   }
   return new Set(
     cells
-      .filter((c) => c.fingerprint === fingerprint)
+      .filter((c) => c.fingerprint === fingerprint && c.version === CHECKS_VERSION)
       .flatMap((c) =>
         c.files.flatMap((f) => (c.current?.includes(f.path) ? [`${f.path}\0${f.sha256}`] : [])),
       ),
