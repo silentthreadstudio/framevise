@@ -1,0 +1,237 @@
+/** The screening room's rules, apart from the screen: what is watched and what must load first. */
+import type { FormatId, GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
+import { count, type Load, named, type Readiness, type Size } from "../gate-board/model.ts";
+
+/** The gates that are watched, not read. */
+export const SCREENED = ["animatic", "beat", "film"] as const;
+export type Screened = (typeof SCREENED)[number];
+
+export function screenedGate(gateId: string): Screened | undefined {
+  const stage = gateId.slice(gateId.lastIndexOf(".") + 1);
+  return SCREENED.find((s) => s === stage);
+}
+
+/** What the room reads of `film.json`: the rate every frame number counts in, and the formats. */
+export interface Film {
+  fps: number;
+  formats: Partial<Record<FormatId, Size>>;
+}
+
+export const formatsIn = (film: Film) => Object.keys(film.formats) as FormatId[];
+
+/** Where the film gate's renders are: the engine lists no file for that stage. */
+export const filmDeliverable = (film: string, format: string) =>
+  `film/renders/${film}-${format}.mp4`;
+
+/** One thing to watch, in every format it has: a beat, a voice take or a cut of the film. */
+export interface Part {
+  id: string;
+  label: string;
+  /** The option this is a take of. */
+  option?: string;
+  files: Partial<Record<FormatId, RoomFile>>;
+}
+
+export interface Programme {
+  parts: Part[];
+  /** Takes that are sound alone, by the option each belongs to. */
+  sounds: { option: string; file: RoomFile }[];
+  /** Offered options with nothing here to watch or hear. */
+  unmatched: string[];
+  /** Submitted pictures and sound that are not played here. */
+  aside: RoomFile[];
+}
+
+const VIDEO = /\.(mp4|mov|webm)$/i;
+
+/** `name-9x16` or `9x16` split into the name and the format, for the film's formats. */
+function formatOf(stem: string, formats: readonly FormatId[]) {
+  const format = formats.find((f) => stem === f || stem.endsWith(`-${f}`));
+  return format && { format, base: stem.slice(0, Math.max(0, stem.length - format.length - 1)) };
+}
+
+/**
+ * The option a rough cut's file is a take of, by its name: a folder or a file named for the option,
+ * or a name ending in it. The longest id wins, so `b` does not take `take-b`.
+ */
+function takeOf(path: string, base: string, options: readonly GateOption[]): string | undefined {
+  const folders = path.split("/").slice(2, -1);
+  return options
+    .map((o) => o.id)
+    .filter((id) => folders.includes(id) || base === id || base.endsWith(`-${id}`))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+export function programme(
+  gate: Screened,
+  film: string,
+  submission: RoomSubmission | undefined,
+  formats: readonly FormatId[],
+  options: readonly GateOption[] = [],
+): Programme {
+  const media = (submission?.files ?? []).filter((f) => f.kind === "video" || f.kind === "audio");
+  const parts = new Map<string, Part>();
+  const sounds: Programme["sounds"] = [];
+  const aside: RoomFile[] = [];
+  const add = (id: string, label: string, format: FormatId, file: RoomFile, option?: string) => {
+    const part = parts.get(id) ?? { id, label, files: {}, ...(option ? { option } : {}) };
+    // Two files for one place: the second is named, never silently dropped.
+    if (part.files[format]) aside.push(file);
+    else part.files[format] = file;
+    parts.set(id, part);
+  };
+  for (const file of media) {
+    const name = file.path.slice(file.path.lastIndexOf("/") + 1);
+    const stem = name.slice(0, name.lastIndexOf("."));
+    const made = VIDEO.test(name) ? formatOf(stem, formats) : undefined;
+    if (gate === "film") {
+      const format = formats.find((f) => file.path === filmDeliverable(film, f));
+      if (format) add(film, "Film", format, file);
+      else aside.push(file);
+      continue;
+    }
+    if (gate === "beat") {
+      const beat = /^beats\/([^/]+)\/renders\/[^/]+$/.exec(file.path)?.[1];
+      // The beat's own name wins over any other render in its folder.
+      const own = beat && media.some((f) => f.path.startsWith(`beats/${beat}/renders/${beat}-`));
+      if (!beat || !made || (own && made.base !== beat)) aside.push(file);
+      else if (own) add(beat, beat, made.format, file);
+      else add(`${beat}/${made.base}`, made.base || beat, made.format, file);
+      continue;
+    }
+    if (!file.path.startsWith("film/animatic/")) {
+      aside.push(file);
+      continue;
+    }
+    const option = takeOf(file.path, made ? made.base : stem, options);
+    if (made) add(option ?? `cut:${made.base}`, option ?? "Rough cut", made.format, file, option);
+    else if (option && file.kind === "audio") sounds.push({ option, file });
+    else aside.push(file);
+  }
+  const heard = new Set([
+    ...sounds.map((s) => s.option),
+    ...[...parts.values()].map((p) => p.option),
+  ]);
+  return {
+    parts: [...parts.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    sounds,
+    unmatched: options.map((o) => o.id).filter((id) => !heard.has(id)),
+    aside,
+  };
+}
+
+/** Every file that has to have loaded before an approval. */
+export const watched = ({ parts, sounds }: Programme): RoomFile[] => [
+  ...parts.flatMap((p) => Object.values(p.files)),
+  ...sounds.map((s) => s.file),
+];
+
+/** What a video's own index says of it. */
+export interface Facts {
+  frames: number;
+  /** Frames a second. */
+  rate: number;
+  sound: boolean;
+}
+
+export interface Seen {
+  size?: Size;
+  facts?: Facts;
+}
+
+/** A file's load as a decision counts it: unshown even after Load again may be looked at outside. */
+const counted = (loads: ReadonlyMap<string, Load>, retried: ReadonlySet<string>, path: string) => {
+  const load = loads.get(path) ?? "loading";
+  return load === "unshown" && retried.has(path) ? "unchecked" : load;
+};
+
+/** The files to be looked at another way, once everything has settled. */
+export function toLookAt(
+  files: readonly RoomFile[],
+  loads: ReadonlyMap<string, Load>,
+  retried: ReadonlySet<string> = new Set(),
+): string[] {
+  if (files.some((f) => (loads.get(f.path) ?? "loading") === "loading")) return [];
+  return files.map((f) => f.path).filter((p) => counted(loads, retried, p) === "unchecked");
+}
+
+export interface Material {
+  online: boolean;
+  film: Film | "loading" | "unreadable";
+  truncated: boolean;
+  programme: Programme;
+  loads: ReadonlyMap<string, Load>;
+  seen: ReadonlyMap<string, Seen>;
+  seenOutside: boolean;
+  retried?: ReadonlySet<string>;
+  /** Options are offered and none is picked. */
+  unpicked: boolean;
+}
+
+export function readiness(m: Material): Readiness {
+  if (!m.online) return { all: "The engine is not running." };
+  if (m.film === "loading") return { all: "Reading film.json." };
+  if (m.film === "unreadable") {
+    return { approve: "film.json could not be read, so the formats cannot be checked." };
+  }
+  const retried = m.retried ?? new Set<string>();
+  const states = watched(m.programme).map((f) => counted(m.loads, retried, f.path));
+  const of = (load: Load) => states.filter((l) => l === load).length;
+  if (of("loading")) return { all: `Loading ${count(of("loading"), "file")}.` };
+  const unticked = !m.seenOutside && of("unchecked") > 0;
+  const approve =
+    flaw(m, m.film, of) ??
+    (unticked ? "Look at what cannot be checked here, then tick the box above." : undefined) ??
+    (m.unpicked ? "Pick a take to approve." : undefined);
+  return approve ? { approve } : {};
+}
+
+/** What is wrong with what was submitted, if anything. */
+function flaw(m: Material, film: Film, of: (load: Load) => number): string | undefined {
+  const { parts, unmatched } = m.programme;
+  const some = (n: number, one: string, many: string) =>
+    `${count(n, "file")} ${n === 1 ? one : many}.`;
+  if (m.truncated)
+    return "The list of submitted files is cut short, so some may not be shown here.";
+  if (parts.length === 0) return "There is no film to watch for this gate.";
+  const missing = parts.flatMap((part) =>
+    formatsIn(film)
+      .filter((f) => !part.files[f])
+      .map((f) => (parts.length > 1 ? `${part.label} ${f}` : f)),
+  );
+  if (missing.length) return `No file for ${missing.join(", ")}.`;
+  if (unmatched.length) return `Nothing to hear or watch for ${unmatched.map(named).join(", ")}.`;
+  if (of("short")) return some(of("short"), "is not all there", "are not all there");
+  if (of("failed")) return some(of("failed"), "did not load", "did not load");
+  if (of("unshown")) return some(of("unshown"), "did not show", "did not show");
+  return parts.flatMap((part) =>
+    formatsIn(film).flatMap((format) => {
+      const file = part.files[format];
+      const wrong = file && mismatch(format, film, m.seen.get(file.path));
+      return wrong ? [wrong] : [];
+    }),
+  )[0];
+}
+
+/** A file that is not what `film.json` declares: another shape, or another rate. */
+export function mismatch(format: FormatId, film: Film, seen: Seen | undefined): string | undefined {
+  const want = film.formats[format];
+  const { size, facts } = seen ?? {};
+  if (want && size && Math.abs(size.w / size.h / (want.w / want.h) - 1) > 0.01) {
+    return `The ${format} file is ${size.w} × ${size.h}, not the shape film.json declares.`;
+  }
+  if (facts && Math.abs(facts.rate - film.fps) > 0.01) {
+    const rate = Math.round(facts.rate * 100) / 100;
+    return `The ${format} file runs at ${rate} fps; film.json says ${film.fps}.`;
+  }
+  return undefined;
+}
+
+/** `00:00:01:15`: hours, minutes, seconds and the frame within the second. */
+export function timecode(frame: number, fps: number): string {
+  const whole = Math.round(fps);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const seconds = Math.floor(frame / whole);
+  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return [...parts, frame % whole].map(two).join(":");
+}

@@ -1,0 +1,235 @@
+/* The screening room sits in the board's two columns; only the player is its own. */
+.screening .work {
+  align-content: start;
+  gap: 16px;
+}
+
+.player {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.segmented button {
+  border-radius: 0;
+  border-left-width: 0;
+}
+
+.segmented button:first-of-type {
+  border-left-width: 1px;
+  border-radius: 6px 0 0 6px;
+}
+
+.segmented button:last-of-type {
+  border-radius: 0 6px 6px 0;
+}
+
+.segmented button[aria-pressed="true"],
+.mute[aria-pressed="true"],
+.take-watch[aria-pressed="true"] {
+  background: #3a3a3a;
+  font-weight: 600;
+}
+
+.segmented .state {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.segmented
+  :is([data-load="failed"], [data-load="short"], [data-load="unshown"], [data-load="missing"])
+  .state {
+  color: var(--bad);
+}
+
+.facts {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As large as the window lets the picture and its controls be seen together. */
+.screen-frame {
+  position: relative;
+  justify-self: center;
+  width: min(100%, calc(max(240px, 100vh - 330px) * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  background: #000000;
+  outline: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.screen-frame[data-takes] {
+  width: min(100%, calc(max(240px, 100vh - 460px) * var(--ratio)));
+}
+
+/* Notices above take height from the picture, so its controls stay in view. */
+.work:has(.notices .notice, .problems) .screen-frame {
+  width: min(100%, calc(max(240px, 100vh - 500px) * var(--ratio)));
+}
+
+.screen-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  visibility: hidden;
+}
+
+.screen-video[data-active] {
+  visibility: visible;
+}
+
+/* Another format or take, not yet on its frame. */
+.screen-frame[data-settling] .screen-video {
+  opacity: 0.45;
+}
+
+.screen-wait,
+.screen-frame .missing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.scrubber {
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--text);
+  cursor: pointer;
+}
+
+.scrubber:disabled {
+  cursor: default;
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-row .play {
+  min-width: 80px;
+  font-weight: 600;
+}
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 14px;
+  margin-left: 8px;
+  font:
+    13px / 1.5 ui-monospace,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.timecode {
+  font-size: 17px;
+}
+
+.mute {
+  margin-left: auto;
+}
+
+/* Quiet, and still 4.5:1. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font:
+    11px / 1.6 ui-monospace,
+    Menlo,
+    monospace;
+}
+
+.takes legend {
+  font-weight: 600;
+}
+
+.take-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+
+.take {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.take[data-picked] {
+  border-color: var(--text);
+}
+
+.take-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.take .file {
+  justify-self: stretch;
+  gap: 6px;
+  margin: 0;
+}
+
+.take .file > h2 {
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.problems {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

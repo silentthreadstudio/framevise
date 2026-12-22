@@ -1,0 +1,72 @@
+/**
+ * One deliverable, loaded and checked as the board checks a video, and on screen only while it is
+ * the one chosen. All of them are mounted, so each has loaded and a switch between them is at once.
+ */
+import type { RoomFile } from "@framevise/spec";
+import { useEffect, useRef } from "react";
+import type { RoomClient } from "../../shared/engine/index.ts";
+import { type Report, useWhole } from "../gate-board/loads.ts";
+import { endDecodes, wholeMedia } from "../gate-board/whole.ts";
+import type { Seen } from "./model.ts";
+import { probe } from "./mp4.ts";
+
+export interface ScreenProps {
+  client: RoomClient;
+  film: string;
+  file: RoomFile;
+  label: string;
+  revision: string;
+  active: boolean;
+  muted: boolean;
+  report: Report;
+  onSeen(path: string, revision: string, seen: Seen): void;
+  onElement(path: string, element: HTMLVideoElement | null): void;
+}
+
+export function Screen(props: ScreenProps) {
+  const { client, film, file, revision } = props;
+  const url = client.mediaUrl(film, file.path, revision);
+  const held = useRef(props);
+  held.current = props;
+  const { onShown, onFailed, broken } = useWhole(
+    async () => {
+      const read = (from: number, to: number) =>
+        client.bytes(film, file.path, revision, [from, to]);
+      const whole = await wholeMedia(read, file.bytes);
+      if (whole !== "whole") return whole;
+      const facts = await probe(read, file.bytes);
+      if (facts) held.current.onSeen(file.path, revision, { facts });
+      return endDecodes(url, "video");
+    },
+    (load) => held.current.report(file.path, load, revision),
+  );
+  const element = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    held.current.onElement(file.path, element.current);
+    return () => held.current.onElement(file.path, null);
+  }, [file.path]);
+  return (
+    <video
+      ref={element}
+      className="screen-video"
+      data-active={props.active ? "" : undefined}
+      data-path={file.path}
+      preload="auto"
+      playsInline
+      muted={props.muted}
+      crossOrigin="anonymous"
+      src={url}
+      aria-label={props.label}
+      aria-hidden={props.active ? undefined : true}
+      hidden={broken}
+      // A video whose picture cannot be decoded may still load its sound.
+      onLoadedData={(event) => {
+        const { videoWidth: w, videoHeight: h } = event.currentTarget;
+        if (!w) return onFailed();
+        held.current.onSeen(file.path, revision, { size: { w, h } });
+        onShown();
+      }}
+      onError={onFailed}
+    />
+  );
+}

@@ -1,0 +1,59 @@
+/**
+ * A screened gate as the room reads it: the film's detail, with what `film.json` declares added to
+ * the gate's files. The decision is checked against the same reading (`send`), so a render or a
+ * format that changed since it was shown refuses the decision.
+ */
+import type { RoomFile, RoomFilmResponse, RoomGate } from "@framevise/spec";
+import type { RoomClient } from "../../shared/engine/index.ts";
+import { fileSize } from "../../shared/engine/size.ts";
+import { readFilmShape } from "../gate-board/film-json.ts";
+import { type Film, filmDeliverable, formatsIn, type Screened } from "./model.ts";
+
+export function readFilm(text: string): Film {
+  const { formats } = readFilmShape(text);
+  const { fps } = JSON.parse(text) as { fps?: unknown };
+  if (typeof fps !== "number" || !(fps > 0)) throw new Error("film.json gives no frame rate");
+  return { fps, formats };
+}
+
+export interface Reading {
+  detail: RoomFilmResponse;
+  film: Film | "unreadable";
+}
+
+export async function readScreening(
+  client: RoomClient,
+  film: string,
+  gateId: string,
+  gate: Screened,
+  size: typeof fileSize = fileSize,
+): Promise<Reading> {
+  const detail = await client.film(film);
+  let text: string;
+  let shape: Film;
+  try {
+    ({ text } = await client.text(film, "film.json"));
+    shape = readFilm(text);
+  } catch {
+    return { detail, film: "unreadable" };
+  }
+  const added: RoomFile[] = [{ path: "film.json", kind: "document", bytes: text.length }];
+  if (gate === "film") {
+    const found = await Promise.all(
+      formatsIn(shape).map(async (format): Promise<RoomFile[]> => {
+        const path = filmDeliverable(film, format);
+        const bytes = await size(client.mediaUrl(film, path));
+        return bytes === undefined ? [] : [{ path, kind: "video", bytes }];
+      }),
+    );
+    added.push(...found.flat());
+  }
+  const augment = (row: RoomGate): RoomGate => {
+    if (row.gate.gate_id !== gateId) return row;
+    const listed = row.submission ?? { files: [], truncated: false };
+    const fresh = new Set(added.map((f) => f.path));
+    const files = [...listed.files.filter((f) => !fresh.has(f.path)), ...added];
+    return { ...row, submission: { ...listed, files } };
+  };
+  return { detail: { ...detail, gates: detail.gates.map(augment) }, film: shape };
+}
