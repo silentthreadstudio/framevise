@@ -20,10 +20,13 @@
  * (`accepted`).
  * Sound that ffmpeg cannot decode without an error fails the check that reads it. A file that may
  * not be read is not judged. What a check reads in `manifest.jsonl` is listed in its report.
+ * A file is read only as the film reader reads one (`find`): a regular file inside the folder, with
+ * no other hard link. One larger than its limit is not judged, and nothing of a film too large to
+ * read (`FilmTooLarge`).
  * One that is newer may still have been made from something else, which nothing records yet.
  */
 import { createHash } from "node:crypto";
-import { accessSync, constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -33,11 +36,22 @@ import {
   type StillSpan,
   voiceSource,
 } from "@framevise/spec";
+import { fileFault, readAtMost } from "../client/registry.ts";
 import { buildCues, type CueTable, toFrame } from "../cues/index.ts";
-import { inside } from "../film/confine.ts";
-import { DELIVERABLE_RENDERS, type FilmState, filmState, unreadable } from "../film/fingerprint.ts";
+import { inside, openSource } from "../film/confine.ts";
+import {
+  DELIVERABLE_RENDERS,
+  FILM_MAX_BYTES,
+  FILM_MAX_FILES,
+  type FilmState,
+  FilmTooLarge,
+  filmState,
+  gibibytes,
+  TEXT_MAX_BYTES,
+  unreadable,
+} from "../film/fingerprint.ts";
 import type { FilmFolder } from "../film/read.ts";
-import { readManifest } from "../manifest/index.ts";
+import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import {
   ATTACK_WINDOW,
@@ -59,6 +73,7 @@ import {
   wholeSound,
 } from "../media/measure.ts";
 import { beatStarts, filmSeconds, type MixPlan, placeEffects } from "../media/mix.ts";
+import { RefusalError } from "../process/index.ts";
 import { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
 import {
   BOX_CELL,
@@ -115,6 +130,15 @@ export const EFFECT_UNDER_PEAK_DB = 34;
  * quietest effect as mixed peaks at -55 dBFS.
  */
 export const HEARD_FLOOR_DBFS = -80;
+/** The most of `cues.json` that is read. The hash map's holds 151 kB. */
+export const CUES_MAX_BYTES = 4 * 2 ** 20;
+/** The most of the manifest that is read, some 30 000 rows. */
+export const MANIFEST_MAX_BYTES = 16 * 2 ** 20;
+/**
+ * The longest effect file that is timed: its samples are decoded into memory and read through at
+ * once, which holds the engine.
+ */
+export const EFFECT_MAX_SECONDS = 600;
 /**
  * The hash of `floors.ts`, whose limits are its own: a change to them changes `CHECKS_VERSION`
  * through it. `run.test.ts` holds it to the file.
@@ -122,7 +146,7 @@ export const HEARD_FLOOR_DBFS = -80;
 export const FLOORS_SOURCE = "cd474b2db49ce78a";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 3;
+const RULES = 4;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -140,6 +164,8 @@ export const CHECKS_VERSION = createHash("sha256")
       [SILENCE_DBFS, CUT_WINDOW, LEVEL_BLOCK, SAMPLE_RATE, WORD_TOLERANCE],
       [MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX, CAP_PER_X],
       [BOX_CELL, BOX_SHARE, BOX_SPREAD, BOX_TONE, REGION_SIDE],
+      [FILM_MAX_BYTES, FILM_MAX_FILES, TEXT_MAX_BYTES, CUES_MAX_BYTES, MANIFEST_MAX_BYTES],
+      [EFFECT_MAX_SECONDS],
     ]),
   )
   .digest("hex")
@@ -156,7 +182,11 @@ export interface CheckRunOptions {
    * Whether the file at a path, with the bytes it holds, was taken as made from this same film
    * before: what its times would only guess, its content has shown.
    */
-  accepted?: (path: string) => boolean;
+  accepted?: (path: string) => boolean | Promise<boolean>;
+  /** The folder as it was just read; read here when absent. */
+  state?: FilmState;
+  /** The most any one judged file may hold; `FILM_MAX_BYTES` when absent. */
+  maxBytes?: number | undefined;
 }
 
 interface Context {
@@ -169,7 +199,8 @@ interface Context {
   judged: Set<string>;
   /** The file the manifest gave each asset the kind running looked up; null: none. */
   assets: Map<string, string | null>;
-  accepted: (path: string) => boolean;
+  accepted: (path: string) => boolean | Promise<boolean>;
+  maxBytes: number;
   /** The renders and stem the kind running has taken as current. */
   current: Set<string>;
 }
@@ -191,11 +222,19 @@ interface Barred {
 
 const UNREADABLE: Barred = { why: "cannot be read: permission denied", ok: null };
 
+const size = (bytes: number) =>
+  bytes >= 2 ** 20 && bytes < 2 ** 30 ? `${bytes / 2 ** 20} MiB` : gibibytes(bytes);
+
 /**
- * A file of the film: its path when it is a regular file inside the folder, why no check may read
- * it when something else is there, undefined when nothing is.
+ * A file of the film: its path when the film reader takes it (a regular file inside the folder, no
+ * other hard link) and it holds no more than `maxBytes`, why no check may read it when something
+ * else is there, undefined when nothing is. It opens nothing but such a file, and does not wait.
  */
-function find(dir: string, path: string): { file: string } | Barred | undefined {
+export function find(
+  dir: string,
+  path: string,
+  maxBytes: number = FILM_MAX_BYTES,
+): { file: string } | Barred | undefined {
   const file = join(dir, path);
   try {
     lstatSync(file);
@@ -203,15 +242,44 @@ function find(dir: string, path: string): { file: string } | Barred | undefined 
     return unreadable(e) ? UNREADABLE : undefined;
   }
   try {
-    const real = realpathSync(file);
-    if (!inside(realpathSync(dir), real)) {
-      return { why: "resolves outside the film folder", ok: false };
+    const root = realpathSync.native(dir);
+    const real = realpathSync.native(file);
+    if (!inside(root, real)) return { why: "resolves outside the film folder", ok: false };
+    const stat = statSync(real);
+    const fault = fileFault(stat);
+    if (fault) return { why: fault, ok: false };
+    if (stat.size > maxBytes) {
+      return { why: `is larger than ${size(maxBytes)}, the most a check reads`, ok: null };
     }
-    if (!statSync(real).isFile()) return { why: "is not a file", ok: false };
     accessSync(real, constants.R_OK);
+    const source = openSource(root, real);
+    if ("why" in source) return { why: source.why, ok: false };
+    closeSync(source.fd);
     return { file };
   } catch (e) {
     return unreadable(e) ? UNREADABLE : { why: "is a link that leads nowhere", ok: false };
+  }
+}
+
+/** The bytes of a small file of the film, read from the very file `find` would pass. */
+export function readRecord(
+  dir: string,
+  path: string,
+  maxBytes: number,
+): { bytes: Buffer } | Barred | undefined {
+  const found = find(dir, path, maxBytes);
+  if (!found || "why" in found) return found;
+  const root = realpathSync.native(dir);
+  const source = openSource(root, realpathSync.native(found.file));
+  if ("why" in source) return { why: source.why, ok: false };
+  try {
+    const bytes = readAtMost(source.fd, maxBytes);
+    // It may have grown since it was looked at.
+    return bytes
+      ? { bytes }
+      : { why: `is larger than ${size(maxBytes)}, the most a check reads`, ok: null };
+  } finally {
+    closeSync(source.fd);
   }
 }
 
@@ -255,9 +323,14 @@ async function unsound(file: string, exec: Exec): Promise<string | undefined> {
  * The finding on a render that is not older than the film's files: none. An older one is not
  * judged, naming the file that is newer and how to make the render again.
  */
-function stale(context: Context, path: string, file: string, again: string): Finding | undefined {
+async function stale(
+  context: Context,
+  path: string,
+  file: string,
+  again: string,
+): Promise<Finding | undefined> {
   const { newest, accepted, current } = context;
-  if (!newest || statSync(file).mtimeMs >= newest.at || accepted(path)) {
+  if (!newest || statSync(file).mtimeMs >= newest.at || (await accepted(path))) {
     current.add(path);
     return undefined;
   }
@@ -334,14 +407,14 @@ function onRenders(run: FileCheck): Check {
       again: string,
     ) => {
       if ("why" in found) return [{ ...barred(path, found), format }];
-      const old = stale(context, path, found.file, again);
+      const old = await stale(context, path, found.file, again);
       if (old) return [{ ...old, format }];
       return onPicture(run, own, format, found.file, whole, exec);
     };
     for (const format of formats) {
       const path = deliverable(film, format);
       used.add(path);
-      const whole = find(dir, path);
+      const whole = find(dir, path, context.maxBytes);
       if (whole) {
         out.push(...(await one(film, format, path, whole, true, DELIVERABLE_AGAIN)));
         continue;
@@ -352,7 +425,7 @@ function onRenders(run: FileCheck): Check {
       for (const ref of beats?.beats ?? []) {
         const rel = join(ref.dir, "renders", `${ref.id}-${format}.mp4`);
         used.add(rel);
-        const found = find(dir, rel);
+        const found = find(dir, rel, context.maxBytes);
         if (!found) continue;
         rendered++;
         const start = starts.get(ref.id) ?? 0;
@@ -418,10 +491,10 @@ const loudness: Check = async (context) => {
   const out: Finding[] = [];
   const one = async (path: string, target: number): Promise<Finding[]> => {
     used.add(path);
-    const found = find(dir, path);
+    const found = find(dir, path, context.maxBytes);
     if (!found) return [unjudged(path, "no deliverable of this format")];
     if ("why" in found) return [barred(path, found)];
-    const old = stale(context, path, found.file, DELIVERABLE_AGAIN);
+    const old = await stale(context, path, found.file, DELIVERABLE_AGAIN);
     if (old) return [old];
     if (!(await probe(found.file, exec)).audio) {
       return [unjudged(found.file, "has no sound to measure")];
@@ -436,7 +509,8 @@ const loudness: Check = async (context) => {
     // A share copy is optional, so its absence is said and judged neither way.
     const share = deliverable(film, format, true);
     used.add(share);
-    const copy = find(dir, share) ? await one(share, targetLufs.share) : [];
+    const there = find(dir, share, context.maxBytes);
+    const copy = there ? await one(share, targetLufs.share) : [];
     const said = copy.length > 0 ? {} : { note: `no share copy to measure (${share})` };
     out.push(...findings.map((f) => ({ ...f, ...said, format })));
     out.push(...copy.map((f) => ({ ...f, format })));
@@ -458,11 +532,11 @@ const fadeBoxes: Check = async (context) => {
   for (const format of formats) {
     const path = deliverable(film, format);
     used.add(path);
-    const found = find(dir, path);
+    const found = find(dir, path, context.maxBytes);
     if (!found) out.push({ ...unjudged(path, "no deliverable of this format"), format });
     else if ("why" in found) out.push({ ...barred(path, found), format });
     else {
-      const old = stale(context, path, found.file, DELIVERABLE_AGAIN);
+      const old = await stale(context, path, found.file, DELIVERABLE_AGAIN);
       if (old) {
         out.push({ ...old, format });
         continue;
@@ -510,13 +584,13 @@ function cueTable({ folder: { dir, film, beats, words }, judged: used }: Context
   const none = (finding: Finding) => ({ none: finding });
   const cut = beatFilm(film);
   if (!cut) return none(unjudged(film.id, NO_BEATS));
-  const found = find(dir, CUES);
+  const found = readRecord(dir, CUES, CUES_MAX_BYTES);
   if (!found) return none(unjudged(CUES, "not there: no cue table to judge"));
   if ("why" in found) return none(barred(CUES, found));
   used.add(CUES);
   let stored: unknown;
   try {
-    stored = JSON.parse(readFileSync(found.file, "utf8"));
+    stored = JSON.parse(found.bytes.toString("utf8"));
   } catch {
     return none(failed(CUES, "is not JSON"));
   }
@@ -548,6 +622,14 @@ const cueRange: Check = async (context) => {
 
 /** The file the manifest gives each asset: the first of its latest row. */
 export function assetFiles(dir: string): Map<string, string> {
+  // Its reader refuses what is not a file, and reads one of any length.
+  const manifest = statSync(join(dir, MANIFEST), { throwIfNoEntry: false });
+  if (manifest?.isFile() && manifest.size > MANIFEST_MAX_BYTES) {
+    throw new RefusalError({
+      error: "validation",
+      message: `${MANIFEST} is larger than ${size(MANIFEST_MAX_BYTES)}, the most a check reads`,
+    });
+  }
   return new Map(
     readManifest(dir).flatMap((a): [string, string][] =>
       a.files[0] ? [[a.id, a.files[0].path]] : [],
@@ -578,7 +660,7 @@ const onsets: Check = async (context) => {
         const path = assets.get(sfx.asset);
         context.assets.set(sfx.asset, path ?? null);
         if (path !== undefined) used.add(path);
-        const found = path === undefined ? undefined : find(dir, path);
+        const found = path === undefined ? undefined : find(dir, path, context.maxBytes);
         const unfit = (ok: false | null, why: string) => {
           if (!seen.has(subject)) out.push({ ok, subject, message: `asset "${sfx.asset}" ${why}` });
           seen.add(subject);
@@ -588,6 +670,10 @@ const onsets: Check = async (context) => {
           continue;
         }
         const heard = await probe(found.file, exec);
+        if (heard.duration > EFFECT_MAX_SECONDS) {
+          unfit(null, `is longer than ${EFFECT_MAX_SECONDS} s, the most a check times`);
+          continue;
+        }
         const broken = heard.audio ? await unsound(found.file, exec) : `${path} has no sound`;
         if (broken) {
           unfit(false, broken);
@@ -670,10 +756,10 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
     const cut = beatFilm(film);
     if (!cut) return [unjudged(film.id, NO_BEATS)];
     context.judged.add(VOICE_STEM);
-    const found = find(dir, VOICE_STEM);
+    const found = find(dir, VOICE_STEM, context.maxBytes);
     if (!found) return [unjudged(VOICE_STEM, "not there: no voice stem to read")];
     if ("why" in found) return [barred(VOICE_STEM, found)];
-    const old = stale(context, VOICE_STEM, found.file, "make the stem again");
+    const old = await stale(context, VOICE_STEM, found.file, "make the stem again");
     if (old) return [old];
     if (!(await probe(found.file, context.exec)).audio) {
       return [unjudged(VOICE_STEM, "has no sound: make the stem again")];
@@ -761,7 +847,15 @@ export async function runChecks(
   const formats = options.format ? declared.filter((f) => f === options.format) : declared;
   const here = (text: string) => text.replaceAll(`${folder.dir}/`, "");
   const out: CheckReport[] = [];
-  const { newest } = filmState(folder.dir);
+  const { signal, maxBytes = FILM_MAX_BYTES } = options;
+  let newest: FilmState["newest"];
+  let tooLarge: string | undefined;
+  try {
+    newest = (options.state ?? (await filmState(folder.dir, { signal, maxBytes }))).newest;
+  } catch (e) {
+    if (!(e instanceof FilmTooLarge)) throw e;
+    tooLarge = e.message;
+  }
   // What `readFilm` read, wherever in the folder the film keeps it.
   const read = [
     "film.json",
@@ -776,16 +870,19 @@ export async function runChecks(
     const current = new Set<string>();
     let findings: Finding[];
     try {
-      findings = await CHECKS[kind]({
-        folder,
-        formats,
-        exec,
-        newest,
-        judged: used,
-        assets,
-        accepted: options.accepted ?? (() => false),
-        current,
-      });
+      if (tooLarge !== undefined) findings = [unjudged(folder.film.id, tooLarge)];
+      else
+        findings = await CHECKS[kind]({
+          folder,
+          formats,
+          exec,
+          newest,
+          judged: used,
+          assets,
+          accepted: options.accepted ?? (() => false),
+          current,
+          maxBytes,
+        });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       findings = unreadable(e)

@@ -7,10 +7,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -19,8 +21,9 @@ import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Beat, BeatFilm } from "@framevise/spec";
 import type { CheckKind, CheckReport } from "../../src/checks/report.ts";
-import { CHECK_KINDS, FLOORS_SOURCE, runChecks } from "../../src/checks/run.ts";
+import { CHECK_KINDS, FLOORS_SOURCE, MANIFEST_MAX_BYTES, runChecks } from "../../src/checks/run.ts";
 import { buildCues } from "../../src/cues/index.ts";
+import { filmState } from "../../src/film/fingerprint.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
@@ -617,7 +620,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "6aeea4513b0a5476",
+      "665b174c7423c575",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });
@@ -787,4 +790,70 @@ describe("runChecks over a film folder", () => {
       [[false, "resolves outside the film folder"]],
     );
   });
+});
+
+describe("what runChecks reads of a film folder", () => {
+  test("refuses a hard-linked file by name, and a deliverable past the size limit", {
+    timeout: 60_000,
+  }, async () => {
+    const dir = folder("refused");
+    await render(dir, DELIVERABLE, 2);
+    const state = await filmState(dir);
+    const [big] = await runChecks(readFilm(dir), ["length"], { maxBytes: 100, state });
+    assert.equal(big?.findings[0]?.ok, null);
+    assert.match(big?.findings[0]?.message ?? "", /larger than 100 bytes, the most a check reads/);
+    linkSync(join(dir, DELIVERABLE), join(tmp.dir, "another-name.mp4"));
+    const [linked] = await run(dir, ["length"]);
+    assert.equal(linked?.findings[0]?.ok, false);
+    assert.match(linked?.findings[0]?.message ?? "", /has other hard links/);
+  });
+
+  test("judges nothing of a film too large to read", async () => {
+    const dir = folder("too-large");
+    put(dir, "footage.mov", "x");
+    truncateSync(join(dir, "footage.mov"), 9 * 2 ** 30);
+    for (const r of await run(dir)) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [null],
+        r.kind,
+      );
+      assert.match(r.findings[0]?.message ?? "", /more than 8 GiB, the most a check reads/);
+      assert.equal(r.ok, false);
+    }
+  });
+
+  test("reads no manifest past its size limit", async () => {
+    const dir = folder("long-manifest", theFilm(), {
+      ...BEATS(),
+      b2: beat("b2", {
+        sfx: [{ id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, kind: "action", what: "x" }],
+      } as Parameters<typeof beat>[1]),
+    });
+    putCues(dir);
+    put(dir, "manifest.jsonl", "");
+    truncateSync(join(dir, "manifest.jsonl"), MANIFEST_MAX_BYTES + 1);
+    const [r] = await run(dir, ["onsets"]);
+    assert.equal(r?.findings[0]?.ok, false);
+    assert.match(r?.findings[0]?.message ?? "", /manifest\.jsonl is larger than 16 MiB/);
+  });
+});
+
+test("does not decode an effect longer than its limit into memory", {
+  timeout: 60_000,
+}, async () => {
+  const dir = folder("long-effect", theFilm(), {
+    ...BEATS(),
+    b2: beat("b2", {
+      sfx: [{ id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, kind: "action", what: "x" }],
+    } as Parameters<typeof beat>[1]),
+  });
+  putCues(dir);
+  mkdirSync(join(dir, "sound"));
+  const long = ["-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "601"];
+  await ffmpeg([...long, join(dir, "sound/tick.wav")]);
+  put(dir, "manifest.jsonl", row(dir, "tick", "sound/tick.wav"));
+  const [r] = await run(dir, ["onsets"]);
+  assert.equal(r?.findings[0]?.ok, null);
+  assert.match(r?.findings[0]?.message ?? "", /longer than 600 s, the most a check times/);
 });

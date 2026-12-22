@@ -3,23 +3,84 @@
  * made on this film. It reads every file but the ones left out below, so a touch, a re-save or a
  * copy of the folder changes nothing, and any byte, name, new or removed file does. A file that
  * may not be read counts by its size, times and inode, which any write to it changes.
+ *
+ * Only regular files are opened, without waiting, so no pipe or device in a film is read. A film
+ * holding more than `FILM_MAX_BYTES` or `FILM_MAX_FILES` is not read to its end (`FilmTooLarge`),
+ * and the reading gives way as it goes, so whoever runs it still answers its callers.
  */
 import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   openSync,
   readdirSync,
-  readFileSync,
   readlinkSync,
   readSync,
   realpathSync,
   statSync,
 } from "node:fs";
 import { join, posix } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { RECORD_MAX_BYTES } from "../client/registry.ts";
+import { RefusalError } from "../process/index.ts";
 import { inside } from "./confine.ts";
+
+/** The most a film's counted files may hold, and the most any one judged file may, bytes. */
+export const FILM_MAX_BYTES = 8 * 2 ** 30;
+/** The most files and folders a film may hold; a link to a system folder passes it. */
+export const FILM_MAX_FILES = 100_000;
+/** The longest text searched for the names it draws; a longer one is taken to name anything. */
+export const TEXT_MAX_BYTES = 16 * 2 ** 20;
+/**
+ * The most text held at once, and the most text times backups searched: past either, every backup
+ * counts, which only makes the print stricter.
+ */
+const TEXTS_MAX = 256 * 2 ** 20;
+const SEARCH_MAX = 2 ** 31;
+/** How long the engine reads before it lets what waits on it run, ms. */
+const TURN_MS = 20;
+
+/** A film too large to be read, and so to be judged. */
+export class FilmTooLarge extends Error {
+  override name = "FilmTooLarge";
+}
+
+/** How a reading of film files goes. */
+export interface Reading {
+  /**
+   * Digests already made, by path, inode, size and times. One is used only while all four are as
+   * they were, and kept only when the file held them all the way through its reading. Its owner
+   * drops it: `check` makes one for each run.
+   */
+  digests?: Map<string, string>;
+  /** Stops the reading. */
+  signal?: AbortSignal | undefined;
+  maxBytes?: number | undefined;
+  maxFiles?: number | undefined;
+}
+
+let turned = 0;
+
+/** Lets waiting requests and timers run, when this has held the engine for `TURN_MS`. */
+export async function giveWay(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  if (performance.now() - turned < TURN_MS) return;
+  await setImmediate();
+  turned = performance.now();
+  signal?.throwIfAborted();
+}
+
+export const gibibytes = (bytes: number) =>
+  bytes >= 2 ** 30 ? `${bytes / 2 ** 30} GiB` : `${bytes} bytes`;
+
+const tooLarge = (maxBytes: number) =>
+  new FilmTooLarge(
+    `the film folder holds more than ${gibibytes(maxBytes)}, the most a check reads: move footage no composition draws out of the folder`,
+  );
 
 /** Where a film keeps its deliverables. */
 export const DELIVERABLE_RENDERS = "film/renders";
@@ -29,6 +90,7 @@ const FINDERS = /^(\.DS_Store$|\._)/;
 /** What does not count, by its path in the folder; so neither do the places of renders. */
 const LEFT_OUT = [
   /^critique\/checks\.json$/, // the report itself
+  /^critique\/\.checks\.json\.[^/]*\.tmp$/, // and it while it is written
   /^manifest\.jsonl$/, // the engine's record of the files, which count where they are
   /^decisions\/[^/]+\.json$/, // the engine's record of the gates
   /^notes\/[^/]+\.json$/, // the engine's record of the notes
@@ -74,14 +136,41 @@ export interface FilmState {
   newest: { path: string; at: number } | undefined;
 }
 
-/** A file's SHA-256, read in pieces: a recording may be larger than a buffer can hold. */
-function read(path: string): string {
+const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+
+/** Whether a file call failed because the engine may not read what is there. */
+export function unreadable(e: unknown): boolean {
+  const { code } = (e ?? {}) as NodeJS.ErrnoException;
+  return code === "EACCES" || code === "EPERM";
+}
+
+/**
+ * A file opened to be read without waiting on it. It must be a regular file: one swapped for a
+ * pipe or a device since it was looked at is refused, not read.
+ */
+function open(path: string): number {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  if (fstatSync(fd).isFile()) return fd;
+  closeSync(fd);
+  throw new RefusalError({
+    error: "validation",
+    message: `${path} is no longer a file: run framevise check again`,
+  });
+}
+
+/** A file's SHA-256, read in pieces that give way; no more than `maxBytes` of it. */
+async function hashed(path: string, signal: AbortSignal | undefined, maxBytes: number) {
   const hash = createHash("sha256");
   const chunk = Buffer.allocUnsafe(1 << 20);
-  const fd = openSync(path, "r");
+  const fd = open(path);
   try {
+    let length = 0;
     for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) {
+      length += n;
+      // A file may grow while it is read, without end.
+      if (length > maxBytes) throw tooLarge(maxBytes);
       hash.update(chunk.subarray(0, n));
+      await giveWay(signal);
     }
     return hash.digest("hex");
   } finally {
@@ -89,12 +178,21 @@ function read(path: string): string {
   }
 }
 
-const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
-
-/** Whether a file call failed because the engine may not read what is there. */
-export function unreadable(e: unknown): boolean {
-  const { code } = (e ?? {}) as NodeJS.ErrnoException;
-  return code === "EACCES" || code === "EPERM";
+/** A file's text, or undefined when it holds more than `max` bytes. */
+function textOf(path: string, max: number): string | undefined {
+  const fd = open(path);
+  try {
+    const { size } = fstatSync(fd);
+    if (size > max) return undefined;
+    const bytes = Buffer.allocUnsafe(size);
+    let length = 0;
+    for (let n = 1; n > 0 && length < size; length += n) {
+      n = readSync(fd, bytes, length, size - length, null);
+    }
+    return bytes.toString("utf8", 0, length);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** `read`, or `or` when what is there may not be read. */
@@ -115,7 +213,10 @@ function allowed<T>(read: () => T, or: () => T): T {
 function renderPlaces(root: string): Set<string> {
   let beats: unknown;
   try {
-    ({ beats } = JSON.parse(readFileSync(join(root, "film.json"), "utf8")));
+    const file = join(root, "film.json");
+    if (statSync(file).isFile()) {
+      ({ beats } = JSON.parse(textOf(file, RECORD_MAX_BYTES) ?? "null"));
+    }
   } catch {}
   const places = new Set([DELIVERABLE_RENDERS]);
   for (const ref of Array.isArray(beats) ? beats : []) {
@@ -125,25 +226,29 @@ function renderPlaces(root: string): Set<string> {
   return places;
 }
 
-/** Whether a file's text names something under `folder/`; one that may not be read may. */
+/** Whether a file's text names something under `folder/`; one that cannot be searched may. */
 function names(file: string, folder: "styleframes" | "critique"): boolean {
   // In data, only a path says so: each word alone is also the name of a stage.
   const data = /\.json$/i.test(file);
   const named = new RegExp(data ? `${folder}(\\\\?/|%2f)` : folder, "i");
   return allowed(
-    () => named.test(readFileSync(file, "utf8")),
+    () => {
+      const text = textOf(file, TEXT_MAX_BYTES);
+      return text === undefined || named.test(text);
+    },
     () => true,
   );
 }
 
 /**
  * A file's text as a name in it may be read, raw and with its URL escapes undone; undefined when it
- * may not be read, and so may name anything.
+ * may not be read or is too long to search, and so may name anything.
  */
 function spelled(file: string): string | undefined {
   return allowed(
     () => {
-      const raw = readFileSync(file, "utf8");
+      const raw = textOf(file, TEXT_MAX_BYTES);
+      if (raw === undefined) return undefined;
       const plain = raw.replace(/(%[0-9a-f]{2})+/gi, (escapes) => {
         try {
           return decodeURIComponent(escapes);
@@ -159,35 +264,65 @@ function spelled(file: string): string | undefined {
 
 /**
  * The backups a file of `sources` names, or that one so named does, in the order they came. Names
- * are matched in any letter case, as a volume that ignores it would draw them.
+ * are matched in any letter case, as a volume that ignores it would draw them. Past `TEXTS_MAX` or
+ * `SEARCH_MAX` they are all taken as named.
  */
-function namedBackups<T extends { path: string; full: string }>(
+async function namedBackups<T extends { path: string; full: string }>(
   backups: readonly T[],
   sources: readonly string[],
-): T[] {
+  signal: AbortSignal | undefined,
+): Promise<readonly T[]> {
   if (backups.length === 0) return [];
-  const texts = sources.map(spelled);
+  const texts: (string | undefined)[] = [];
+  let held = 0;
+  const take = async (file: string) => {
+    const text = spelled(file);
+    texts.push(text);
+    held += text?.length ?? 0;
+    await giveWay(signal);
+    return held <= TEXTS_MAX && held * backups.length <= SEARCH_MAX;
+  };
+  for (const source of sources) {
+    if (!(await take(source))) return backups;
+  }
   const found = new Set<T>();
   for (let i = 0; i < texts.length; i++) {
     for (const backup of backups) {
       const name = posix.basename(backup.path).normalize("NFC").toLowerCase();
       if (found.has(backup) || !(texts[i]?.includes(name) ?? true)) continue;
       found.add(backup);
-      texts.push(spelled(backup.full));
+      if (!(await take(backup.full))) return backups;
     }
+    await giveWay(signal);
   }
   return backups.filter((b) => found.has(b));
 }
 
-/** A file's digest, kept in `digests` for as long as it keeps its size, times and inode. */
-export function fileDigest(path: string, digests: Map<string, string> = new Map()): string {
-  const key = `${path}\0${identity(statSync(path, { bigint: true }))}`;
-  const known = digests.get(key) ?? read(path);
-  digests.set(key, known);
-  return known;
+/**
+ * A file's digest, kept in `digests` while it keeps its inode, size and times. One that changed
+ * while it was read is not kept.
+ */
+export async function fileDigest(path: string, reading: Reading = {}): Promise<string> {
+  const { digests, signal, maxBytes = FILM_MAX_BYTES } = reading;
+  const stat = () => identity(statSync(path, { bigint: true }));
+  const before = stat();
+  const key = `${path}\0${before}`;
+  const known = digests?.get(key);
+  if (known !== undefined) return known;
+  const digest = await hashed(path, signal, maxBytes);
+  if (stat() === before) digests?.set(key, digest);
+  return digest;
 }
-
-export function filmState(dir: string, digests: Map<string, string> = new Map()): FilmState {
+export async function filmState(dir: string, reading: Reading = {}): Promise<FilmState> {
+  const { signal, maxBytes = FILM_MAX_BYTES, maxFiles = FILM_MAX_FILES } = reading;
+  const kept = { ...reading, digests: reading.digests ?? new Map<string, string>() };
+  let entries = 0;
+  let bytes = 0;
+  /** Counts a file to be read; refuses a film past the limit before reading it. */
+  const count = (s: BigIntStats) => {
+    bytes += Number(s.size);
+    if (bytes > maxBytes) throw tooLarge(maxBytes);
+  };
   const root = realpathSync(dir);
   const places = renderPlaces(root);
   const holders = new Set([...places].map((place) => posix.dirname(place)));
@@ -215,7 +350,7 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
     hash.update(`${JSON.stringify([path, what])}\n`);
   };
   /** `made` is inside a place of renders; `held` the linked folders walked to get here. */
-  const walk = (folder: string, made: boolean, held: ReadonlySet<string>) => {
+  const walk = async (folder: string, made: boolean, held: ReadonlySet<string>) => {
     const own = () => statSync(join(root, folder), { bigint: true });
     const names = allowed(
       () => readdirSync(join(root, folder)).sort(),
@@ -224,7 +359,14 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         return [];
       },
     );
+    entries += names.length;
+    if (entries > maxFiles) {
+      throw new FilmTooLarge(
+        `the film folder holds more than ${maxFiles} files and folders, the most a check reads: remove the link or folder that does not belong to the film`,
+      );
+    }
     for (const name of names) {
+      await giveWay(signal);
       if (FINDERS.test(name)) continue;
       const path = folder ? `${folder}/${name}` : name;
       const renders = made || places.has(path);
@@ -258,7 +400,11 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         if (renders) seen.set(path, identity(target));
         else if (REVIEW.test(path)) reviews.push([path, target]);
         else {
-          const digest = allowed(() => fileDigest(full, digests), closed(target));
+          count(target);
+          const digest = await fileDigest(full, kept).catch((e) => {
+            if (!unreadable(e)) throw e;
+            return closed(target)();
+          });
           if (digest !== undefined) add(path, digest);
           aged(path, target);
         }
@@ -270,41 +416,41 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         const madeIn =
           MADE_IN.test(path) || (holders.has(path) && existsSync(join(full, "renders")));
         if (!renders && !madeIn) aged(path, target);
-        walk(path, renders, link === undefined ? held : new Set([...held, real]));
+        await walk(path, renders, link === undefined ? held : new Set([...held, real]));
       }
     }
   };
-  walk("", false, new Set());
+  await walk("", false, new Set());
+  /** A file's digest, or what stands for one that may not be read. */
+  const digestOf = async (full: string, s: BigIntStats) => {
+    count(s);
+    try {
+      return await fileDigest(full, kept);
+    } catch (e) {
+      if (!unreadable(e)) throw e;
+      return `unreadable ${identity(s)}`;
+    }
+  };
   const sources = drawing.map((path) => join(root, path));
-  for (const { path, full, file, entry } of namedBackups(backups, sources)) {
+  for (const { path, full, file, entry } of await namedBackups(backups, sources, signal)) {
     if (entry) {
       add(`${path} ->`, readlinkSync(full));
       aged(path, entry);
     }
-    add(
-      path,
-      allowed(
-        () => fileDigest(full, digests),
-        () => `unreadable ${identity(file)}`,
-      ),
-    );
+    add(path, await digestOf(full, file));
     aged(path, file);
   }
-  const drawn = (folder: "styleframes" | "critique") =>
-    drawing.some((path) => names(join(root, path), folder));
-  if (reviews.length > 0 && drawn("critique")) {
-    for (const [path, s] of reviews) {
-      const file = join(root, path);
-      add(
-        path,
-        allowed(
-          () => fileDigest(file, digests),
-          () => `unreadable ${identity(s)}`,
-        ),
-      );
+  const drawn = async (folder: "styleframes" | "critique") => {
+    for (const path of drawing) {
+      await giveWay(signal);
+      if (names(join(root, path), folder)) return true;
     }
+    return false;
+  };
+  if (reviews.length > 0 && (await drawn("critique"))) {
+    for (const [path, s] of reviews) add(path, await digestOf(join(root, path), s));
   }
-  if (stills.length > 0 && drawn("styleframes")) {
+  if (stills.length > 0 && (await drawn("styleframes"))) {
     for (const [path, s] of stills) newer(path, s);
   }
   return { fingerprint: hash.digest("hex"), seen, newest };

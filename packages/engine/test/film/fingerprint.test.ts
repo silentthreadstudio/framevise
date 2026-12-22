@@ -2,18 +2,21 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   cpSync,
   mkdirSync,
   readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
-import { filmState } from "../../src/film/fingerprint.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileDigest, filmState, TEXT_MAX_BYTES } from "../../src/film/fingerprint.ts";
 import { test } from "../helpers/deadline.ts";
 import { scratch } from "../media/fixtures.ts";
 
@@ -33,23 +36,23 @@ function folder(name: string): string {
   return dir;
 }
 
-const print = (dir: string) => filmState(dir).fingerprint;
+const print = async (dir: string) => (await filmState(dir)).fingerprint;
 
 describe("the film's fingerprint", () => {
-  test("is by content: a touch, a re-save and a copy change nothing", () => {
+  test("is by content: a touch, a re-save and a copy change nothing", async () => {
     const dir = folder("same");
-    const before = print(dir);
+    const before = await print(dir);
     utimesSync(join(dir, "film.json"), new Date(), new Date(Date.now() + 5000));
     put(dir, "beats/b1/16x9.html", "one");
-    assert.equal(print(dir), before);
+    assert.equal(await print(dir), before);
     const copy = join(tmp.dir, "copied");
     cpSync(dir, copy, { recursive: true });
-    assert.equal(print(copy), before);
+    assert.equal(await print(copy), before);
   });
 
-  test("changes with any byte, name, new file or removed file, sound included", () => {
+  test("changes with any byte, name, new file or removed file, sound included", async () => {
     const dir = folder("edits");
-    const seen = new Set([print(dir)]);
+    const seen = new Set([await print(dir)]);
     for (const [path, content] of [
       ["beats/b1/16x9.html", "two"],
       ["sound/stems/voice.wav", "another take"],
@@ -59,16 +62,16 @@ describe("the film's fingerprint", () => {
       [".hyperframes/studio-motion.json", "{}"],
     ] as const) {
       put(dir, path, content);
-      seen.add(print(dir));
+      seen.add(await print(dir));
     }
     rmSync(join(dir, "treatment.md"));
-    assert.notEqual(print(dir), [...seen].at(-1));
+    assert.notEqual(await print(dir), [...seen].at(-1));
     assert.equal(seen.size, 7);
   });
 
-  test("leaves out the report, the engine's records, renders, frames and the CLI's state", () => {
+  test("leaves out the report, the engine's records, renders, frames and the CLI's state", async () => {
     const dir = folder("made");
-    const before = print(dir);
+    const before = await print(dir);
     for (const path of [
       "critique/checks.json",
       "manifest.jsonl",
@@ -80,13 +83,13 @@ describe("the film's fingerprint", () => {
       ".hyperframes/cache/x",
     ]) {
       put(dir, path, "made");
-      assert.equal(print(dir), before, path);
+      assert.equal(await print(dir), before, path);
     }
   });
 
-  test("never counts version control, swap files or review notes the film does not draw", () => {
+  test("never counts version control, swap files or review notes the film does not draw", async () => {
     const dir = folder("quiet");
-    const before = print(dir);
+    const before = await print(dir);
     for (const path of [
       ".git/index",
       "art/.git",
@@ -98,18 +101,18 @@ describe("the film's fingerprint", () => {
       "critique/round/notes.txt",
     ]) {
       put(dir, path, "x");
-      assert.equal(print(dir), before, path);
+      assert.equal(await print(dir), before, path);
     }
     // A picture there counts, and so does a note once the film draws from the folder.
     put(dir, "critique/still.png", "x");
-    assert.notEqual(print(dir), before);
+    assert.notEqual(await print(dir), before);
     put(dir, "beats/b1/16x9.html", "<iframe src=../../critique/review.md>");
-    const named = print(dir);
+    const named = await print(dir);
     put(dir, "critique/review.md", "another");
-    assert.notEqual(print(dir), named);
+    assert.notEqual(await print(dir), named);
   });
 
-  test("counts a picture drawn under a backup name, and a folder so named", () => {
+  test("counts a picture drawn under a backup name, and a folder so named", async () => {
     for (const [path, src] of [
       ["bg.png~", "bg.png~"],
       ["bg~", "../../bg~"],
@@ -120,119 +123,170 @@ describe("the film's fingerprint", () => {
       const dir = folder(`backup-${path.replaceAll("/", "-")}`);
       put(dir, "beats/b1/16x9.html", `<img src="${src}">`);
       put(dir, path, "red");
-      const before = filmState(dir);
+      const before = await filmState(dir);
       put(dir, path, "blue");
-      assert.notEqual(print(dir), before.fingerprint, path);
-      assert.equal(filmState(dir).newest?.path, path);
+      assert.notEqual(await print(dir), before.fingerprint, path);
+      assert.equal((await filmState(dir)).newest?.path, path);
     }
   });
 
-  test("counts a backup file once a file of the film names it, through another backup too", () => {
+  test("counts a backup file once a file of the film names it, through another backup too", async () => {
     const dir = folder("backup-named");
     put(dir, "art/logo.png~", "red");
     put(dir, "lib.js~", 'load("art/logo.png~")');
-    const unnamed = print(dir);
+    const unnamed = await print(dir);
     put(dir, "art/logo.png~", "blue");
-    assert.equal(print(dir), unnamed, "nothing names it");
+    assert.equal(await print(dir), unnamed, "nothing names it");
     put(dir, "beats/b1/16x9.html", '<script src="../../lib.js~"></script>');
-    const named = print(dir);
+    const named = await print(dir);
     put(dir, "art/logo.png~", "green");
-    assert.notEqual(print(dir), named);
-    assert.equal(filmState(dir).newest?.path, "art/logo.png~");
+    assert.notEqual(await print(dir), named);
+    assert.equal((await filmState(dir)).newest?.path, "art/logo.png~");
   });
 
-  test("counts a folder named renders that framevise does not write to", () => {
+  test("counts a folder named renders that framevise does not write to", async () => {
     const dir = folder("own-renders");
     for (const path of ["art/renders/hero.png", "beats/b2/renders/a.png", "renders/b.png"]) {
-      const before = print(dir);
+      const before = await print(dir);
       put(dir, path, "first");
-      const first = print(dir);
+      const first = await print(dir);
       assert.notEqual(first, before, path);
       put(dir, path, "another");
-      assert.notEqual(print(dir), first, path);
+      assert.notEqual(await print(dir), first, path);
       assert.equal(
-        filmState(dir).newest?.path.startsWith(path.split("/")[0] as string),
+        (await filmState(dir)).newest?.path.startsWith(path.split("/")[0] as string),
         true,
         path,
       );
     }
   });
 
-  test("never counts Finder's own files", () => {
+  test("never counts Finder's own files", async () => {
     const dir = folder("finder");
-    const before = print(dir);
+    const before = await print(dir);
     for (const path of [".DS_Store", "beats/b1/._16x9.html", "art/.DS_Store", "film/renders/._a"]) {
       put(dir, path, "finder");
-      assert.equal(print(dir), before, path);
-      assert.equal(filmState(dir).seen.has(path), false, path);
+      assert.equal(await print(dir), before, path);
+      assert.equal((await filmState(dir)).seen.has(path), false, path);
     }
   });
 
-  test("ages a picture under styleframes only when the film draws it", () => {
+  test("ages a picture under styleframes only when the film draws it", async () => {
     const dir = folder("stills");
     put(dir, "styleframes/hero.png", "first");
-    assert.doesNotMatch(filmState(dir).newest?.path ?? "", /^styleframes/);
+    assert.doesNotMatch((await filmState(dir)).newest?.path ?? "", /^styleframes/);
     put(dir, "beats/b1/16x9.html", '<img src="../../styleframes/hero.png">');
     put(dir, "styleframes/hero.png", "another");
-    assert.match(filmState(dir).newest?.path ?? "", /^styleframes/);
+    assert.match((await filmState(dir)).newest?.path ?? "", /^styleframes/);
     // In data a path says so; the stage's name alone does not.
     put(dir, "beats/b1/16x9.html", "no picture");
     put(dir, "beats/b1/data.json", '{"stage":"styleframes"}');
     put(dir, "styleframes/hero.png", "a third");
-    assert.doesNotMatch(filmState(dir).newest?.path ?? "", /^styleframes/);
+    assert.doesNotMatch((await filmState(dir)).newest?.path ?? "", /^styleframes/);
   });
 
   test("counts a file it may not read by what a write to it would change", {
     skip: process.getuid?.() === 0,
-  }, () => {
+  }, async () => {
     const dir = folder("closed");
-    const before = print(dir);
+    const before = await print(dir);
     put(dir, "secret.txt", "one");
     put(dir, "locked/a.txt", "a");
     chmodSync(join(dir, "secret.txt"), 0);
     chmodSync(join(dir, "locked"), 0);
-    const closed = print(dir);
+    const closed = await print(dir);
     assert.notEqual(closed, before);
-    assert.equal(print(dir), closed);
+    assert.equal(await print(dir), closed);
     chmodSync(join(dir, "secret.txt"), 0o600);
     put(dir, "secret.txt", "two");
     chmodSync(join(dir, "secret.txt"), 0);
-    assert.notEqual(print(dir), closed);
+    assert.notEqual(await print(dir), closed);
     chmodSync(join(dir, "secret.txt"), 0o600);
     chmodSync(join(dir, "locked"), 0o700);
   });
 
-  test("reads a link by where it points and by the bytes it leads to", () => {
+  test("reads a link by where it points and by the bytes it leads to", async () => {
     const dir = folder("linked");
     const outside = join(tmp.dir, "outside");
     put(outside, "logo.png", "one");
     put(outside, "more/a.png", "a");
     symlinkSync(join(outside, "logo.png"), join(dir, "logo.png"));
     symlinkSync(join(outside, "more"), join(dir, "assets"));
-    const first = print(dir);
+    const first = await print(dir);
     put(outside, "logo.png", "two");
-    const second = print(dir);
+    const second = await print(dir);
     assert.notEqual(second, first);
     put(outside, "more/a.png", "b");
-    assert.notEqual(print(dir), second);
+    assert.notEqual(await print(dir), second);
     // A link to a folder that holds it ends.
     symlinkSync(dir, join(dir, "again"));
-    assert.ok(print(dir));
+    assert.ok(await print(dir));
   });
 
-  test("says which file changed last, by the later of its modified and changed times", () => {
+  test("says which file changed last, by the later of its modified and changed times", async () => {
     const dir = folder("age");
     const old = new Date(Date.now() - 7 * 86_400_000);
-    const before = filmState(dir).newest;
+    const before = (await filmState(dir)).newest;
     put(dir, "beats/b1/logo.png", "replaced by an older file");
     // Its modified time is a week old; only its changed time says it arrived now.
     utimesSync(join(dir, "beats/b1/logo.png"), old, old);
-    const newest = filmState(dir).newest;
+    const newest = (await filmState(dir)).newest;
     assert.ok((newest?.at ?? 0) >= (before?.at ?? 0));
     assert.equal(newest?.path, "beats/b1/logo.png");
     put(dir, "cues.json", "[]");
     put(dir, "sound/stems/voice.wav", "made again");
-    assert.equal(filmState(dir).newest?.path, "beats/b1/logo.png", "what is made sets no age");
+    assert.equal(
+      (await filmState(dir)).newest?.path,
+      "beats/b1/logo.png",
+      "what is made sets no age",
+    );
+  });
+
+  test("reads no film past its limits of bytes or files", async () => {
+    const dir = folder("large");
+    put(dir, "footage.mov", "x".repeat(2000));
+    await assert.rejects(filmState(dir, { maxBytes: 1000 }), /more than 1000 bytes.*check reads/);
+    await assert.rejects(filmState(dir, { maxFiles: 3 }), /more than 3 files and folders/);
+    assert.ok(await filmState(dir, { maxBytes: 1 << 20, maxFiles: 100 }));
+  });
+
+  test("never waits on a pipe where film.json or a drawn file should be", {
+    timeout: 20_000,
+  }, async () => {
+    const dir = folder("pipes");
+    put(dir, "styleframes/a.png", "x");
+    rmSync(join(dir, "film.json"));
+    for (const path of ["film.json", "art.html"]) execFileSync("mkfifo", [join(dir, path)]);
+    assert.ok(await print(dir));
+  });
+
+  test("takes a drawn file too long to search as naming any backup", async () => {
+    const dir = folder("long-text");
+    put(dir, "art/logo.png~", "red");
+    put(dir, "data.json", " ".repeat(TEXT_MAX_BYTES + 1));
+    const before = await print(dir);
+    put(dir, "art/logo.png~", "blue");
+    assert.notEqual(await print(dir), before);
+  });
+
+  test("keeps a digest only for a file that held still, and reuses it only unchanged", async () => {
+    const dir = folder("kept");
+    const file = join(dir, "footage.mov");
+    put(dir, "footage.mov", "a".repeat(32 << 20));
+    const digests = new Map<string, string>();
+    const first = await fileDigest(file, { digests });
+    assert.equal(digests.size, 1);
+    const { atime, mtime } = statSync(file);
+    await sleep(20);
+    put(dir, "footage.mov", "b".repeat(32 << 20));
+    utimesSync(file, atime, mtime);
+    assert.notEqual(await fileDigest(file, { digests }), first, "same size and date, new bytes");
+    // Written while it is read: what was read is not kept under either of its identities.
+    digests.clear();
+    const reading = fileDigest(file, { digests });
+    appendFileSync(file, "c");
+    await reading;
+    assert.equal(digests.size, 0);
   });
 });
 

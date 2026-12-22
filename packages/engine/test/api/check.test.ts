@@ -3,16 +3,21 @@
  * it knows, its pending answer and the report it writes.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -484,5 +489,177 @@ describe("the check report and its queue", () => {
     const summary = await ask(checks, next, { kind: "length" });
     assert.equal(summary.reports.length, 2);
     assert.equal(existsSync(join(left, "critique")), false);
+  });
+});
+
+describe("how a check reads and writes a film's files", () => {
+  /** A one-beat film with a voice stem's and a cue table's places, on a real engine. */
+  const hostile = (put: (dir: string) => void, then: (s: CheckSummary, dir: string) => void) =>
+    withHome(async (h) => {
+      bare(h.film);
+      mkdirSync(join(h.film, "film/renders"), { recursive: true });
+      mkdirSync(join(h.film, "sound/stems"), { recursive: true });
+      mkdirSync(join(h.film, "critique"), { recursive: true });
+      put(h.film);
+      const engine = await connect({ home: h.home });
+      const ask = async () => {
+        let r = await engine.check({ film: h.film });
+        while (r.status === "pending") r = await engine.check({ film: h.film, run: r.run });
+        return r;
+      };
+      // Old code never answers: it reads a device for ever, or waits on a pipe.
+      const over = new AbortController();
+      const late = sleep(30_000, undefined, { signal: over.signal }).then(() => {
+        throw new Error("no answer in 30 s: the engine read what it had refused");
+      });
+      try {
+        const { status: _, ...summary } = await Promise.race([ask(), late]);
+        then(summary, h.film);
+      } finally {
+        over.abort();
+      }
+    });
+  const pipe = (path: string) => execFileSync("mkfifo", [path]);
+  const said = (s: CheckSummary, kind: string) =>
+    s.reports
+      .find((r) => r.kind === kind)
+      ?.findings.map((f) => f.message)
+      .join(" | ") ?? "";
+  const DELIVERABLE = "film/renders/toy-16x9.mp4";
+  const STEM = "sound/stems/voice.wav";
+
+  for (const [what, make, why] of [
+    ["a link to a device", (p: string) => symlinkSync("/dev/zero", p), /outside the film folder/],
+    ["a named pipe", pipe, /named pipe/],
+  ] as const) {
+    test(
+      `names ${what} at a deliverable, a stem or the cue table, and never reads it`,
+      {
+        timeout: 60_000,
+      },
+      () =>
+        hostile(
+          (dir) => {
+            for (const path of [DELIVERABLE, STEM, "cues.json"]) make(join(dir, path));
+          },
+          (s) => {
+            assert.match(said(s, "length"), why);
+            assert.match(said(s, "cue-range"), why);
+            assert.equal(s.passed, 0);
+          },
+        ),
+    );
+  }
+
+  test(
+    "reads no report that is a named pipe, and says why it writes none",
+    {
+      timeout: 60_000,
+    },
+    () =>
+      hostile(
+        (dir) => pipe(join(dir, "critique/checks.json")),
+        (s) => {
+          assert.equal(s.written, null);
+          assert.match(s.problem ?? "", /checks\.json is not a file but a named pipe/);
+        },
+      ),
+  );
+
+  const tmp = scratch("fv-check-read-");
+  after(tmp.cleanup);
+  const made = (name: string) => {
+    const dir = join(tmp.dir, name);
+    bare(dir);
+    return dir;
+  };
+  const run = async (checks: Checks, dir: string, request: Partial<CheckRequest> = {}) =>
+    done(checks, dir, await checks.check(dir, { film: dir, ...request }));
+
+  test("reads no cue table or report past its size limit", { timeout: 60_000 }, async () => {
+    const dir = made("large-records");
+    mkdirSync(join(dir, "critique"));
+    for (const path of ["cues.json", "critique/checks.json"]) {
+      writeFileSync(join(dir, path), "");
+      truncateSync(join(dir, path), 5 * 2 ** 20);
+    }
+    const s = await run(createChecks(), dir);
+    const sync = s.reports.find((r) => r.kind === "sync");
+    assert.equal(sync?.findings[0]?.ok, null);
+    assert.match(sync?.findings[0]?.message ?? "", /larger than 4 MiB/);
+    assert.equal(s.written, null);
+    assert.match(s.problem ?? "", /checks\.json is larger than 4 MiB/);
+    assert.equal(statSync(join(dir, "critique/checks.json")).size, 5 * 2 ** 20);
+  });
+
+  test("judges nothing of a film past the footage limit, and says why", async () => {
+    for (const [name, limits] of [
+      ["bytes", { maxBytes: 1000 }],
+      ["files", { maxFiles: 2 }],
+    ] as const) {
+      const dir = made(`over-${name}`);
+      writeFileSync(join(dir, "footage.mov"), Buffer.alloc(2000));
+      // A passing cell from a run within the limits must not survive one past them.
+      writeFileSync(join(dir, "cues.json"), "not json");
+      await run(createChecks(), dir, { kind: "sync" });
+      const s = await run(createChecks(limits), dir, { kind: "length" });
+      assert.deepEqual([s.verdict, s.passed, s.failed], ["not judged", 0, 0], name);
+      for (const r of s.reports) {
+        assert.equal(r.verdict, "not judged", `${name}: ${r.kind}`);
+        assert.match(r.findings[0]?.message ?? "", /more than .* check reads/, name);
+      }
+      assert.equal(s.reports.length, 3, name);
+      assert.deepEqual(stored(dir), s);
+    }
+  });
+
+  test("replaces a hard-linked report and leaves the other file as it was", async () => {
+    const dir = made("hard-linked");
+    const outside = join(tmp.dir, "owners.txt");
+    writeFileSync(outside, "the owner's own file");
+    mkdirSync(join(dir, "critique"));
+    linkSync(outside, join(dir, "critique/checks.json"));
+    const s = await run(createChecks(), dir, { kind: "length" });
+    assert.equal(readFileSync(outside, "utf8"), "the owner's own file");
+    assert.equal(s.written, "critique/checks.json");
+    assert.deepEqual(stored(dir), s);
+    assert.deepEqual(readdirSync(join(dir, "critique")), ["checks.json"]);
+  });
+
+  test("sees a judged file rewritten in place with its old size and date", async () => {
+    const dir = made("rewritten");
+    writeFileSync(join(dir, "cues.json"), "not json");
+    const checks = createChecks();
+    await run(checks, dir, { kind: "sync" });
+    const file = join(dir, "cues.json");
+    const { atime, mtime } = statSync(file);
+    await sleep(20);
+    writeFileSync(file, "NOT JSON");
+    utimesSync(file, atime, mtime);
+    const s = await run(checks, dir, { kind: "length" });
+    const sync = s.reports.find((r) => r.kind === "sync");
+    assert.match(sync?.findings[0]?.message ?? "", /^not judged: the film changed since /);
+  });
+
+  test("gives way while it reads 2 GB of footage", { timeout: 120_000 }, async () => {
+    const dir = made("footage");
+    writeFileSync(join(dir, "footage.mov"), "");
+    truncateSync(join(dir, "footage.mov"), 2e9);
+    let last = performance.now();
+    let held = 0;
+    const timer = setInterval(() => {
+      held = Math.max(held, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    try {
+      await sleep(30);
+      held = 0;
+      const s = await run(createChecks(), dir);
+      assert.ok(s.reports.length > 15);
+      // The bound asked for is 250 ms on an idle machine; this leaves room for a loaded one.
+      assert.ok(held < 500, `held ${held.toFixed(0)} ms`);
+    } finally {
+      clearInterval(timer);
+    }
   });
 });
