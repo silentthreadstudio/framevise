@@ -117,6 +117,7 @@ describe("engine client", () => {
       assert.match(shown.text, /pending/);
 
       const sent = await page(formAction(shown.text, url), {
+        seen: /name="seen" value="([^"]+)"/.exec(shown.text)?.[1] ?? "",
         verdict: "changes",
         note: "tighten the <intro>",
       });

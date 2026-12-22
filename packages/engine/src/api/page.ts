@@ -2,7 +2,8 @@
  * The gate page: where the owner reads what a stage submitted, approves it or asks for changes,
  * without the desktop app (D5, D108). It shows what the gate board shows, in the board's words: the
  * film's folder, the files (documents, pictures, sound and video), the options with what the critic
- * said beside each, and what holds an approval back. It runs no script.
+ * said beside each, and what holds an approval back. It runs no script, so what a browser cannot
+ * say about a half-written picture or video is looked for here, in a few of its bytes (`faultIn`).
  *
  * It is served on 127.0.0.1 only, separately from the API, and answers nothing without the engine's
  * per-session token (ADR 001), so another local page or process cannot decide a gate. It also
@@ -14,6 +15,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { closeSync, readSync } from "node:fs";
+import { extname } from "node:path";
 import {
   FormatId,
   type Gate,
@@ -97,7 +99,7 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
     return site === "cross-site";
   };
   const refused = () =>
-    html(403, "Not allowed", message("This page needs the link the engine gave out."));
+    html(403, "Not allowed", message("This page needs the link the engine gave out.", NEW_LINK));
 
   return async (request) => {
     if (!hosts().includes(request.headers.get("host") ?? "")) return refused();
@@ -114,6 +116,8 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
     if (decide && crossOrigin(request)) return refused();
     /** What the owner sent, kept on the page when it is refused. */
     let said: Said = {};
+    /** A decision that arrived after another was recorded, and was not. */
+    let late = false;
     let film: Film | undefined;
     const show = async (status: number, problem?: RefusalError) => {
       const view = film && (await look(journal, film, id));
@@ -121,7 +125,7 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         if (problem) return html(status, `Gate ${id}`, message(problem.message, problem.body.hint));
         throw new RefusalError({ error: "not_found", message: `no gate ${id}` });
       }
-      const body = gateBody(view, { search: url.search, token, said, problem });
+      const body = gateBody(view, { search: url.search, token, said, problem, late });
       return html(status, `Review ${view.gate.stage}`, body);
     };
     try {
@@ -146,10 +150,21 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         "decision",
       );
       const view = await look(journal, film, id);
+      // Asked after the read, which gave way: another decision may have been recorded meanwhile.
+      const now = journal.gates(film.slug).find((g) => g.gate_id === id);
+      if (now?.status === "decided") {
+        // The same decision again is a reload of its own page: it is shown, and nothing is amiss.
+        const { decision } = now;
+        late =
+          decision.verdict !== choice.verdict ||
+          decision.note !== (note || undefined) ||
+          decision.pick !== choice.pick;
+        said = late && note ? { earlier: note } : {};
+        return await show(late ? 409 : 200);
+      }
       if (view?.gate.status === "pending") {
-        const seen = form.get("seen");
         // Reading the files gave way: the round they were read in must still be the round.
-        if ((seen !== null && seen !== view.stamp) || factsOf(journal, film, id) !== view.facts) {
+        if (form.get("seen") !== view.stamp || factsOf(journal, film, id) !== view.facts) {
           // A pick and words belong to what was on screen when they were made.
           said = note ? { earlier: note } : {};
           throw new RefusalError({ error: "out_of_order", message: CHANGED });
@@ -188,6 +203,13 @@ const TICK_DUE = "Look at what cannot be checked or shown here, then tick the bo
 const NO_CRITIC = "No critic's word on this option.";
 const BY_AUTHOR = "Judged by its author, not a separate critic.";
 const UNREADABLE = "The critic's word on these options cannot be read from concept.json.";
+// And what only this page has to say, having no script.
+const LOOK_AND_PLAY =
+  "This page cannot see everything a player would. Look at each picture and play each video " +
+  "before approving.";
+const NEW_LINK = "If the engine was restarted, ask your agent for a new link.";
+const KEPT_WHEN_SENT = `Your note is kept only once it is sent. ${NEW_LINK}`;
+const LATE = "This gate was already decided. What was sent just now was not recorded.";
 
 interface Said {
   note?: string;
@@ -225,7 +247,9 @@ interface View {
   aside: RoomFile[];
   formats: FormatId[];
   texts: Map<string, { text: string; cut: boolean }>;
-  /** Files the page cannot show whole, which the owner says they opened another way. */
+  /** Pictures, sound and video that are not all there, by path, each with what to do. */
+  faults: Map<string, string>;
+  /** Files the page cannot show or check, which the owner says they opened another way. */
   toLook: string[];
   /** Why this may be sent back but not approved. */
   holds: string[];
@@ -265,25 +289,40 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
   const { moments } = submission;
   const stills = new Set(moments?.flatMap((m) => m.stills.map((s) => s.path)));
   const files = moments ? [] : [...submission.files].sort((a, b) => rank(a) - rank(b));
+  const planned = new Set(
+    moments?.flatMap((m) => FormatId.options.map((format) => stillPath(m.id, format))),
+  );
   const aside = moments
-    ? submission.files.filter((f) => !stills.has(f.path) && f.path !== "styleframes/plan.json")
+    ? submission.files.filter(
+        (f) => !stills.has(f.path) && !planned.has(f.path) && f.path !== "styleframes/plan.json",
+      )
     : [];
 
   const texts = new Map<string, { text: string; cut: boolean }>();
   const root = filmRoot(film.dir);
   let room = TEXTS_MAX;
   const toLook: string[] = [];
+  const holds: string[] = [];
+  const faults = new Map<string, string>();
+  const budget = { reads: READS_MAX };
+  const check = (path: string) => {
+    const fault = root ? faultIn(root, path, budget) : "short";
+    if (fault === "unchecked") toLook.push(path);
+    else if (fault) faults.set(path, saidOf(path, fault));
+  };
   for (const file of files) {
     const shown = shownAs(file);
-    if (shown === "text" && root) {
-      const read = readText(root, file.path, Math.min(TEXT_MAX, room));
+    if (shown === "none") toLook.push(file.path);
+    else if (shown !== "text") check(file.path);
+    else {
+      const read = root && readText(root, file.path, Math.min(TEXT_MAX, room));
       if (read) {
         texts.set(file.path, read);
         room -= Math.min(file.bytes, TEXT_MAX, room);
       }
-    }
-    if (shown === "none" || (shown === "text" && texts.get(file.path)?.cut !== false)) {
-      toLook.push(file.path);
+      // As the board holds it: a tick does not stand for the rest of a document.
+      if (!read) holds.push(`Did not load: ${file.path}`);
+      else if (read.cut) holds.push(`Too long to show whole: ${file.path}`);
     }
   }
 
@@ -291,20 +330,32 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
   const declared = moments ? formatsIn(film.dir) : undefined;
   const made = new Set(moments?.flatMap((m) => m.stills.map((s) => s.format)));
   const formats = FormatId.options.filter((f) => made.has(f) || declared?.has(f));
-  const holds: string[] = [];
+  // A still too broken to have a size is in the folder but not among the moment's stills.
+  const listed = new Set(submission.files.map((f) => f.path));
+  let missing = 0;
+  for (const moment of moments ?? []) {
+    for (const format of formats) {
+      const path = stillPath(moment.id, format);
+      if (listed.has(path)) check(path);
+      if (!faults.has(path) && !moment.stills.some((s) => s.format === format)) missing += 1;
+    }
+  }
   if (submission.files.length === 0) holds.push("There are no submitted files to approve.");
   if (submission.truncated) {
     holds.push("The list of submitted files is cut short, so some are not shown here.");
   }
   if (styleframes && !moments) {
     holds.push("The styleframe plan could not be read.");
-  } else if (styleframes && moments) {
-    const missing = moments.reduce((n, m) => n + formats.length - m.stills.length, 0);
+  } else if (styleframes) {
     if (!declared) holds.push("film.json could not be read, so the formats cannot be checked.");
     else if (missing > 0) {
       const still = missing === 1 ? "still was" : "stills were";
       holds.push(`${missing} planned ${still} not submitted.`);
     }
+  }
+  holds.push(...[...faults.values()].slice(0, HOLDS_NAMED));
+  if (faults.size > HOLDS_NAMED) {
+    holds.push(`${faults.size - HOLDS_NAMED} more files are not all there.`);
   }
 
   const stamp = createHash("sha256")
@@ -330,6 +381,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     aside,
     formats,
     texts,
+    faults,
     toLook,
     holds,
     notes,
@@ -338,6 +390,192 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     stamp,
   };
 }
+
+const stillPath = (moment: string, format: FormatId) => `styleframes/${moment}/${format}.png`;
+
+/** `short` is not all there; `unchecked` could not be looked through here. */
+type Fault = "empty" | "wrong" | "short" | "unchecked";
+
+/** The most reads one page makes looking through files, so that no folder can hold the engine. */
+const READS_MAX = 100_000;
+/** The most bytes of a file looked at in one piece. */
+const PIECE = 64 * 1024;
+/** The most broken files named beside the verdicts; the rest are marked where they are. */
+const HOLDS_NAMED = 10;
+
+function saidOf(path: string, fault: Exclude<Fault, "unchecked">): string {
+  const again = "Ask your agent to make it again, then reload this page.";
+  if (fault === "empty") return `${path} is empty. ${again}`;
+  if (fault === "wrong") return `${path} is not the kind of file its name says. ${again}`;
+  return `${path} is not all there, or is still being written. ${again}`;
+}
+
+/** Up to `length` bytes from `at`; fewer where the file ends, none once the reads are spent. */
+type Read = (at: number, length: number) => Buffer;
+
+/**
+ * What a few bytes of a picture, a sound or a video show to be wrong with it. Only a regular file
+ * is opened (`openFilmFile`), so no read waits on a pipe or a device. It finds a file that is empty,
+ * of another kind than its name, or cut short; not one that is whole and does not decode.
+ */
+function faultIn(root: string, path: string, budget: { reads: number }): Fault | undefined {
+  const file = openFilmFile(root, path);
+  if (!file) return "short";
+  const read: Read = (at, length) => {
+    if (budget.reads <= 0) return Buffer.alloc(0);
+    budget.reads -= 1;
+    const bytes = Buffer.alloc(Math.max(0, Math.min(length, file.size - at)));
+    return bytes.subarray(0, readSync(file.fd, bytes, 0, bytes.length, at));
+  };
+  try {
+    if (file.size === 0) return "empty";
+    if (budget.reads <= 0) return "unchecked";
+    const fault = CHECKS[extname(path).toLowerCase()]?.(read, file.size);
+    // A walk that ran out of reads says nothing about the file.
+    return budget.reads <= 0 ? "unchecked" : fault;
+  } catch {
+    return "short";
+  } finally {
+    closeSync(file.fd);
+  }
+}
+
+const latin = (bytes: Buffer, from: number, to: number) => bytes.toString("latin1", from, to);
+/** Chunk by chunk to `IEND`, by their headers alone. */
+function png(read: Read, size: number): Fault | undefined {
+  if (latin(read(0, 8), 0, 8) !== "\x89PNG\r\n\x1a\n") return "wrong";
+  for (let at = 8; at + 12 <= size; ) {
+    const head = read(at, 8);
+    const type = latin(head, 4, 8);
+    if (head.length < 8 || !/^[A-Za-z]{4}$/.test(type)) return "short";
+    if (type === "IEND") return undefined;
+    at += 12 + head.readUInt32BE(0);
+  }
+  return "short";
+}
+
+/** The header's segments to the first scan, then the end marker near the end of the file. */
+function jpeg(read: Read, size: number): Fault | undefined {
+  if (latin(read(0, 3), 0, 3) !== "\xff\xd8\xff") return "wrong";
+  let at = 2;
+  for (let segments = 0; segments < 1_000; segments += 1) {
+    const head = read(at, 4);
+    if (head.length < 4 || head[0] !== 0xff) return "short";
+    const marker = head[1] ?? 0;
+    if (marker === 0xff) at += 1;
+    else {
+      at += 2 + head.readUInt16BE(2);
+      if (marker !== 0xda) continue;
+      const tail = read(Math.max(at, size - PIECE), PIECE);
+      return tail.includes("\xff\xd9", 0, "latin1") ? undefined : "short";
+    }
+  }
+  return "unchecked";
+}
+
+/** WebP and WAV state their own length. A writer that could not go back states none. */
+const riff =
+  (form: string) =>
+  (read: Read, size: number): Fault | undefined => {
+    const head = read(0, 12);
+    if (form === "WAVE" && latin(head, 0, 4) === "RF64") return undefined;
+    if (latin(head, 0, 4) !== "RIFF" || latin(head, 8, 12) !== form) return "wrong";
+    const length = head.readUInt32LE(4);
+    return length !== 0xffffffff && length + 8 > size ? "short" : undefined;
+  };
+
+function gif(read: Read, size: number): Fault | undefined {
+  if (!/^GIF8[79]a$/.test(latin(read(0, 6), 0, 6))) return "wrong";
+  return read(size - 1, 1)[0] === 0x3b ? undefined : "short";
+}
+
+function svg(read: Read, size: number): Fault | undefined {
+  const head = read(0, PIECE).toString("utf8");
+  if (/^\s*<(!doctype html|html)[\s>]/i.test(head) || !/<([\w-]+:)?svg[\s/>]/.test(head)) {
+    return "wrong";
+  }
+  // The closing tag, with nothing but space and comments after it.
+  const tail = read(Math.max(0, size - PIECE), PIECE).toString("utf8");
+  const end = tail.replace(/<!--(?:(?!-->)[\s\S])*-->/g, "").trimEnd();
+  return /(<\/([\w-]+:)?svg\s*>|<([\w-]+:)?svg\s[^<>]*\/>)$/.test(end) ? undefined : "short";
+}
+
+function mp3(read: Read, size: number): Fault | undefined {
+  const head = read(0, 10);
+  if (latin(head, 0, 3) === "ID3") {
+    const tag = [6, 7, 8, 9].reduce((n, i) => n * 128 + (head[i] ?? 0), 0);
+    return 10 + tag >= size ? "short" : undefined;
+  }
+  return head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0 ? undefined : "wrong";
+}
+
+const BOXES = new Set(["ftyp", "moov", "mdat", "moof", "mfra", "free", "skip", "wide", "uuid"]);
+
+/** MP4, M4A and MOV: no box runs past the end, and the index and the data are both there. */
+function boxes(read: Read, size: number): Fault | undefined {
+  const found = new Set<string>();
+  const both = () => found.has("moov") && found.has("mdat");
+  for (let at = 0; at + 8 <= size; ) {
+    const head = read(at, 16);
+    if (head.length < 8) return "short";
+    let length = head.readUInt32BE(0);
+    if (length === 1 && head.length >= 16) length = Number(head.readBigUInt64BE(8));
+    const type = latin(head, 4, 8);
+    if (at === 0 && !BOXES.has(type)) return "wrong";
+    // A length of 0 runs to the end of the file.
+    if (length === 0) length = size - at;
+    // Bytes after the last box are no part of the film.
+    if ((length < 8 || at + length > size) && both() && !BOXES.has(type)) break;
+    if (length < 8 || at + length > size) return "short";
+    found.add(type);
+    at += length;
+  }
+  return both() ? undefined : "short";
+}
+
+/** WebM: the segment's stated length fits. A stream that states none is let be. */
+function webm(read: Read, size: number): Fault | undefined {
+  if (latin(read(0, 4), 0, 4) !== "\x1a\x45\xdf\xa3") return "wrong";
+  /** An EBML number at `at`: its value, its bytes, and whether it says the length is unknown. */
+  const number = (at: number, keepMarker: boolean) => {
+    const bytes = read(at, 8);
+    const length = Math.clz32(bytes[0] ?? 0) - 23;
+    if (length < 1 || length > 8 || length > bytes.length) return undefined;
+    let value = (bytes[0] ?? 0) & (keepMarker ? 0xff : 0xff >> length);
+    let unknown = value === 0xff >> length;
+    for (let i = 1; i < length; i += 1) {
+      value = value * 256 + (bytes[i] ?? 0);
+      unknown &&= bytes[i] === 0xff;
+    }
+    return { value, length, unknown };
+  };
+  for (let at = 0; at < size; ) {
+    const id = number(at, true);
+    const length = id && number(at + id.length, false);
+    if (!id || !length) return "short";
+    if (length.unknown) return undefined;
+    const end = at + id.length + length.length + length.value;
+    if (end > size) return "short";
+    if (id.value === 0x18538067) return undefined;
+    at = end;
+  }
+  return "short";
+}
+
+const CHECKS: Record<string, (read: Read, size: number) => Fault | undefined> = {
+  ".png": png,
+  ".jpg": jpeg,
+  ".jpeg": jpeg,
+  ".webp": riff("WEBP"),
+  ".gif": gif,
+  ".svg": svg,
+  ".wav": riff("WAVE"),
+  ".mp3": mp3,
+  ".mp4": boxes,
+  ".m4a": boxes,
+  ".mov": boxes,
+  ".webm": webm,
+};
 
 /**
  * The formats `film.json` declares, or undefined when it cannot be read or declares none. Only
@@ -376,6 +614,7 @@ interface Ask {
   token: string;
   said: Said;
   problem: RefusalError | undefined;
+  late: boolean;
 }
 
 function gateBody(view: View, ask: Ask): string {
@@ -388,11 +627,12 @@ function gateBody(view: View, ask: Ask): string {
         `?token=${encodeURIComponent(ask.token)}`,
     );
   };
-  const problem = ask.problem
-    ? `<div class="notice bad" role="alert">${ICON_ERROR}<p><strong>Not decided.</strong> ${text(ask.problem.message)}</p>${
-        ask.problem.body.hint ? `<p>${text(ask.problem.body.hint)}</p>` : ""
-      }</div>`
-    : "";
+  const problem =
+    ask.problem && gate.status !== "decided"
+      ? `<div class="notice bad" role="alert">${ICON_ERROR}<p><strong>Not decided.</strong> ${text(ask.problem.message)}</p>${
+          ask.problem.body.hint ? `<p>${text(ask.problem.body.hint)}</p>` : ""
+        }</div>`
+      : "";
   const notices = [
     view.lastAsked
       ? `<p class="notice yours"><strong>Last time you asked:</strong> <span class="pre">${text(view.lastAsked)}</span></p>`
@@ -428,6 +668,11 @@ function gateBody(view: View, ask: Ask): string {
       const stills = view.formats
         .map((format) => {
           const still = moment.stills.find((s) => s.format === format);
+          const path = stillPath(moment.id, format);
+          const fault = view.faults.get(path);
+          if (fault) {
+            return `<div class="broken">${bad(fault)}<a class="open" href="${media(path)}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${text(path)}</span></a></div>`;
+          }
           if (!still) {
             return `<p class="missing">${ICON_ERROR}No ${format} still was submitted for this moment.</p>`;
           }
@@ -446,7 +691,10 @@ function gateBody(view: View, ask: Ask): string {
       const open = `<a class="open" href="${src}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${name}</span></a>`;
       const shown = shownAs(file);
       let body = `<p class="meta">Cannot be shown here. ${open}</p>`;
-      if (shown === "image") {
+      const fault = view.faults.get(file.path);
+      if (fault) {
+        body = `${bad(fault)}${open}`;
+      } else if (shown === "image") {
         body = `<a class="well" href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Submitted file ${name}"></a>`;
       } else if (shown === "video") {
         body = `<div class="well"><video controls playsinline preload="metadata" src="${src}" aria-label="${name}"></video></div>${open}`;
@@ -454,7 +702,9 @@ function gateBody(view: View, ask: Ask): string {
         body = `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open}`;
       } else if (shown === "text") {
         const read = view.texts.get(file.path);
-        if (!read) body = `<p class="meta">Too long to show whole. ${open}</p>`;
+        if (!read) body = `<p class="meta">Did not load. ${open}</p>`;
+        else if (read.text === "" && read.cut)
+          body = `<p class="meta">Too long to show whole. ${open}</p>`;
         else if (read.text === "" && !read.cut) body = '<p class="meta">The file is empty.</p>';
         else {
           const prose = /\.(md|txt)$/i.test(file.path);
@@ -531,7 +781,10 @@ function decision(view: View, ask: Ask): string {
           `<li><span><strong>${text(id)}</strong> ${text(line)}${pick === id ? ' <span class="picked">Picked</span>' : ""}</span>${judged(view, id)}</li>`,
       )
       .join("");
-    return `<p class="verdict ${verdict}" role="status">${verdict === "approve" ? "Approved" : "Changes asked"}</p>
+    const unsent = ask.said.earlier
+      ? `<div class="notice yours"><h3>Your note, not recorded</h3><p class="pre">${text(ask.said.earlier)}</p></div>`
+      : "";
+    return `${ask.late ? `<div class="notice" role="alert"><p>${LATE}</p></div>${unsent}` : ""}<p class="verdict ${verdict}" role="status">${verdict === "approve" ? "Approved" : "Changes asked"}</p>
 <p class="meta">Decided: <b>${verdict}</b> · ${escapeHtml(when)}</p>
 ${note ? `<blockquote>${text(note)}</blockquote>` : ""}
 ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)}
@@ -542,12 +795,12 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
   const choices = options
     .map(
       ({ id, line }) =>
-        `<label class="option"><input type="radio" name="pick" value="${escapeHtml(id)}" required${ask.said.pick === id ? " checked" : ""}><span class="body"><span><strong>${text(id)}</strong> ${text(line)}</span>${judged(view, id)}</span></label>`,
+        `<label class="option"><input type="radio" name="pick" value="${escapeHtml(id)}" autocomplete="off" required${ask.said.pick === id ? " checked" : ""}><span class="body"><span><strong>${text(id)}</strong> ${text(line)}</span>${judged(view, id)}</span></label>`,
     )
     .join("");
   const look = view.toLook.length;
   const tick = look
-    ? `<label class="check"><input type="checkbox" name="looked" required><span class="body">I have looked at ${look === 1 ? "it" : "them"}, opened another way:${view.toLook
+    ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have looked at ${look === 1 ? "it" : "them"}, opened another way:${view.toLook
         .map((path) => `<code>${text(path)}</code>`)
         .join("")}</span></label>`
     : "";
@@ -558,18 +811,21 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
     ? `<div class="notice yours"><h3>Written about an earlier version, not sent</h3><p class="pre">${text(ask.said.earlier)}</p></div>`
     : "";
   const off = view.holds.length > 0;
-  return `<form method="post" action="${escapeHtml(action)}" autocomplete="off">
-<input type="hidden" name="seen" value="${view.stamp}">
+  const media = submission.moments || view.files.some((f) => /image|video|audio/.test(shownAs(f)));
+  // On Back the browser gives the typed note back, never a pick, a tick or the round.
+  return `<form method="post" action="${escapeHtml(action)}">
+<input type="hidden" name="seen" value="${view.stamp}" autocomplete="off">
 ${options.length ? `<fieldset${submission.criticsUnreadable ? ' aria-describedby="unreadable"' : ""}><legend>Pick one</legend>${unreadable}${choices}</fieldset>` : unreadable}
 ${notOffered(view)}${earlier}
 <label class="field" for="note">Note</label>
 <textarea id="note" name="note" rows="5" maxlength="${ROOM_TEXT_MAX}" placeholder=" ">${ask.said.note ? `\n${text(ask.said.note)}` : ""}</textarea>
 ${tick}${holds}
+${media ? `<p>${LOOK_AND_PLAY}</p>` : ""}
 <div class="verdicts">
 <button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}"${off ? " disabled" : ""}>Approve</button>
 <button type="submit" name="verdict" value="changes" formnovalidate aria-describedby="needs">Ask for changes</button>
 </div>
-<div class="meta" id="needs">${options.length && !off ? `<p class="need-pick">${NEEDS_PICK}</p>` : ""}<p class="need-note">${NEEDS_NOTE}</p></div>
+<div class="meta" id="needs">${options.length && !off ? `<p class="need-pick">${NEEDS_PICK}</p>` : ""}<p class="need-note">${NEEDS_NOTE}</p><p>${KEPT_WHEN_SENT}</p></div>
 </form>`;
 }
 
@@ -653,6 +909,7 @@ pre.prose{font:400 16px/1.65 Geist,-apple-system,system-ui,sans-serif;max-width:
 .stills img{width:100%;max-height:none}
 figcaption{padding-bottom:8px;font-weight:600}
 .why{font-size:17px}
+.broken{display:grid;align-content:start;gap:4px;flex:1 1 220px}
 .missing{display:flex;align-items:center;gap:8px;flex:1 1 220px;padding:24px 16px;border:1px dashed var(--edge);border-radius:6px}
 .aside-files{display:grid;gap:8px;padding:16px;border:1px dashed var(--line);border-radius:10px;color:var(--text-2)}
 .aside-files h2{color:var(--text)}

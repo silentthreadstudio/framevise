@@ -189,14 +189,20 @@ async function gateStatus(client: EngineClient, film: string) {
 /** The Fetch Metadata a browser adds to a form POST that navigates the page. */
 const NAVIGATE = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
 
+/** The round the page's form carries now. */
+async function roundOf(url: URL, port: number) {
+  return seenOn((await raw({ port, method: "GET", path: `${url.pathname}${url.search}` })).text);
+}
+
 /** Posts the page's Approve with exactly these headers on top of the form's. */
-function approve(url: URL, port: number, headers: Record<string, string>) {
+async function approve(url: URL, port: number, headers: Record<string, string>) {
+  const seen = await roundOf(url, port);
   return raw({
     port,
     method: "POST",
     path: `${url.pathname}/decide${url.search}`,
     headers: { ...FORM, ...headers },
-    body: "verdict=approve",
+    body: `verdict=approve&seen=${seen}`,
   });
 }
 
@@ -387,13 +393,14 @@ describe("engine security", () => {
   test("a decision posted from another origin is refused", () =>
     withOpenGate(async ({ client, film, url, port }) => {
       const path = `${url.pathname}/decide${url.search}`;
+      const seen = await roundOf(url, port);
       const post = (headers: Record<string, string>) =>
         raw({
           port,
           method: "POST",
           path,
           headers: { ...FORM, ...headers },
-          body: "verdict=changes&note=again",
+          body: `verdict=changes&note=again&seen=${seen}`,
         });
 
       assert.equal((await post({ origin: "http://evil.example" })).status, 403);
@@ -525,7 +532,7 @@ describe("engine security", () => {
 });
 
 /** The text of `path` of the film, its folders made. */
-function put(film: string, path: string, text: string) {
+function put(film: string, path: string, text: string | Uint8Array) {
   mkdirSync(join(film, path, ".."), { recursive: true });
   writeFileSync(join(film, path), text);
 }
@@ -586,7 +593,7 @@ describe("the gate page's submission", () => {
       ["research/"],
       (film, root) => {
         put(film, "research/notes.md", "what was found");
-        put(film, "research/shot one#1.png", "not really a png");
+        put(film, "research/shot one#1.png", PNG);
         put(root, "outside/SECRET-NAME.txt", "SECRET-TEXT");
         symlinkSync(join(root, "outside/SECRET-NAME.txt"), join(film, "research/leak.txt"));
         symlinkSync(join(root, "outside"), join(film, "research/leak-folder"));
@@ -605,7 +612,7 @@ describe("the gate page's submission", () => {
         const headers = { "sec-fetch-site": "same-origin" };
         const picture = await raw({ port, method: "GET", path: unescaped(src), headers });
         assert.equal(picture.status, 200);
-        assert.equal(picture.text, "not really a png");
+        assert.equal(picture.text, PNG.toString("utf8"));
         const other = await raw({
           port,
           method: "GET",
@@ -635,7 +642,11 @@ describe("the gate page's submission", () => {
       },
       async ({ read, post }) => {
         const first = await read();
-        const refused = await post({ verdict: "approve", note: "</textarea><script>y</script>" });
+        const refused = await post({
+          seen: seenOn(first.text),
+          verdict: "approve",
+          note: "</textarea><script>y</script>",
+        });
         for (const { text } of [first, refused]) {
           assert.equal(text.includes("<script"), false);
           assert.equal(text.match(/<form /g)?.length, 1);
@@ -669,7 +680,10 @@ describe("the gate page's submission", () => {
         const page = await read();
         assert.match(unescaped(page.text), /Flagged, bar:<\/strong> a slide would do/);
         assert.match(unescaped(page.text), /No critic's word on this option\./);
-        assert.match(page.text, /<input type="radio" name="pick" value="b" required>/);
+        assert.match(
+          page.text,
+          /<input type="radio" name="pick" value="b" autocomplete="off" required>/,
+        );
         const seen = seenOn(page.text);
 
         const bare = await post({ seen, verdict: "approve" });
@@ -740,4 +754,187 @@ describe("the gate page's submission", () => {
       },
     );
   });
+});
+
+const bytes = (...parts: (string | number[])[]) =>
+  Buffer.concat(
+    parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))),
+  );
+const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const box = (type: string, body = "") => bytes(u32(8 + body.length), type, body);
+
+/** The least of each kind that the page takes as all there. */
+const PNG = bytes("\x89PNG\r\n\x1a\n", u32(0), "IEND", [0xae, 0x42, 0x60, 0x82]);
+const JPEG = bytes([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xda, 0, 2], "scan", [0xff, 0xd9]);
+const WEBP = bytes("RIFF", [12, 0, 0, 0], "WEBPVP8 ", [0, 0, 0, 0]);
+const MP4 = Buffer.concat([box("ftyp", "isom"), box("moov", "index"), box("mdat", "frames")]);
+
+const MP3 = bytes("ID3", [3, 0, 0, 0, 0, 0, 4], "name", [0xff, 0xfb, 0x90, 0]);
+const GIF = bytes("GIF89a", [1, 0, 1, 0, 0, 0, 0], ";");
+const SVG = bytes('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>\n<!-- made -->');
+const WEBM = bytes([0x1a, 0x45, 0xdf, 0xa3, 0x81, 0], [0x18, 0x53, 0x80, 0x67, 0x82, 0, 0]);
+
+const disabled = /class="primary"[^>]* disabled>Approve/;
+
+describe("the gate page holds what is broken or unsure", () => {
+  const broken: [string, Buffer, RegExp][] = [
+    ["empty.png", Buffer.alloc(0), /is empty/],
+    ["page.png", bytes("<!doctype html><h1>504</h1>"), /is not the kind of file its name says/],
+    ["cut.png", PNG.subarray(0, PNG.length - 6), /is not all there/],
+    ["cut.jpg", JPEG.subarray(0, JPEG.length - 3), /is not all there/],
+    ["cut.webp", WEBP.subarray(0, WEBP.length - 2), /is not all there/],
+    ["cut.mp4", MP4.subarray(0, MP4.length - 3), /is not all there/],
+    ["half.mov", Buffer.concat([box("ftyp", "qt  "), box("mdat", "frames")]), /is not all there/],
+    ["zeros.wav", Buffer.alloc(64), /is not the kind of file its name says/],
+    ["cut.mp3", MP3.subarray(0, 12), /is not all there/],
+    ["cut.gif", GIF.subarray(0, GIF.length - 1), /is not all there/],
+    ["cut.svg", SVG.subarray(0, SVG.indexOf("</svg>")), /is not all there/],
+    ["cut.webm", WEBM.subarray(0, WEBM.length - 1), /is not all there/],
+  ];
+  const whole: [string, Buffer][] = [
+    ["ok.png", PNG],
+    ["ok.jpg", JPEG],
+    ["ok.webp", WEBP],
+    ["ok.mp4", MP4],
+    ["ok.mp3", MP3],
+    ["ok.gif", GIF],
+    ["ok.svg", SVG],
+    ["ok.webm", WEBM],
+    ["trailing.png", Buffer.concat([PNG, bytes("extra")])],
+  ];
+
+  test("a broken or half-written picture, video or sound is named and not approved", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        for (const [name, body] of [...broken, ...whole]) put(film, `research/${name}`, body);
+      },
+      async ({ client, film, read, post }) => {
+        const page = await read();
+        const shown = unescaped(page.text);
+        for (const [name, , why] of broken) {
+          assert.match(shown, new RegExp(`research/${name} ${why.source}`), name);
+          assert.match(shown, new RegExp(`research/${name} [^<]*then reload this page`), name);
+        }
+        for (const [name] of whole) {
+          assert.equal(shown.includes(`research/${name} is `), false, name);
+        }
+        assert.match(shown, /Look at each picture and play each video before approving\./);
+        assert.match(page.text, disabled);
+        const seen = seenOn(page.text);
+        const sent = await post({ seen, verdict: "approve", looked: "on" });
+        assert.equal(sent.status, 422);
+        assert.equal(await gateStatus(client, film), "pending");
+        assert.equal((await post({ seen, verdict: "changes", note: "render again" })).status, 200);
+      },
+    ));
+
+  test("whole files hold nothing back", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        for (const [name, body] of whole) put(film, `research/${name}`, body);
+      },
+      async ({ read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
+      },
+    ));
+
+  test("a still cut short is named, not counted as never submitted", () =>
+    withPage(
+      "styleframes",
+      ["styleframes/"],
+      (film) => {
+        const formats = { "9x16": {}, "16x9": {} };
+        put(film, "film.json", JSON.stringify({ id: "toy", formats }));
+        const moments = [{ id: "m1", beat: "film", t: 0, why: "the door" }];
+        put(film, "styleframes/plan.json", JSON.stringify({ moments }));
+        const header = bytes(u32(13), "IHDR", u32(9), u32(16), [8, 2, 0, 0, 0], u32(0));
+        put(film, "styleframes/m1/9x16.png", bytes([...PNG.subarray(0, 8)], [...header]));
+        put(film, "styleframes/m1/16x9.png", "");
+      },
+      async ({ client, film, read, post }) => {
+        const page = await read();
+        const shown = unescaped(page.text);
+        assert.match(shown, /styleframes\/m1\/9x16\.png is not all there/);
+        assert.match(shown, /styleframes\/m1\/16x9\.png is empty/);
+        assert.equal(shown.includes("not submitted"), false);
+        assert.equal(shown.includes("not part of the approval"), false);
+        const sent = await post({ seen: seenOn(page.text), verdict: "approve" });
+        assert.equal(sent.status, 422);
+        assert.equal(await gateStatus(client, film), "pending");
+      },
+    ));
+
+  test("a document too long to show holds approval, tick or no tick", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/long.md", "a".repeat(256 * 1024 + 1)),
+      async ({ client, film, read, post }) => {
+        const page = await read();
+        assert.match(unescaped(page.text), /Too long to show whole: research\/long\.md/);
+        assert.equal(page.text.includes('name="looked"'), false);
+        const seen = seenOn(page.text);
+        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 422);
+        assert.equal(await gateStatus(client, film), "pending");
+      },
+    ));
+
+  test("a decision sent without the round it was read in is refused", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/subject.md", "x"),
+      async ({ client, film, post }) => {
+        assert.equal((await post({ verdict: "approve" })).status, 409);
+        assert.equal((await post({ verdict: "changes", note: "no" })).status, 409);
+        assert.equal(await gateStatus(client, film), "pending");
+      },
+    ));
+
+  test("a decision sent again shows the decision, never that nothing was decided", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/subject.md", "x"),
+      async ({ read, post }) => {
+        const form = { seen: seenOn((await read()).text), verdict: "approve", note: "good" };
+        // Two at once, as a double click sends them, then a reload.
+        const answers = await Promise.all([post(form), post(form)]);
+        for (const answer of [...answers, await post(form)]) {
+          assert.equal(answer.status, 200);
+          assert.match(answer.text, /Approved/);
+          assert.equal(answer.text.includes("Not decided"), false);
+          assert.equal(answer.text.includes("already decided"), false);
+        }
+        const other = await post({ ...form, verdict: "changes", note: "too late" });
+        assert.equal(other.status, 409);
+        assert.match(other.text, /already decided\. What was sent just now was not recorded/);
+        assert.match(other.text, /<p class="pre">too late/);
+        assert.equal(other.text.includes("Not decided"), false);
+      },
+    ));
+
+  test("before anything is sent, the page says what a restart or Back would lose", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/subject.md", "x"),
+      async ({ url, port, read }) => {
+        const { text } = await read();
+        assert.match(text, /Your note is kept only once it is sent\./);
+        // Nothing but the note may come back from the browser's history.
+        assert.doesNotMatch(text, /<(form|textarea)[^>]* autocomplete=/);
+        assert.match(text, /name="seen" value="[^"]+" autocomplete="off"/);
+        assert.match(text, /ask your agent for a new link/);
+        const old = await raw({ port, method: "GET", path: `${url.pathname}?token=old` });
+        assert.equal(old.status, 403);
+        assert.match(old.text, /ask your agent for a new link/);
+      },
+    ));
 });
