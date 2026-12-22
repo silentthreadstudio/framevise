@@ -17,7 +17,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "deps": "bun scripts/check-deps.ts",
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "test:node": "bun run --cwd packages/spec test:node && bun run --cwd packages/engine test:node && bun run --cwd packages/cli test:node",
     "test:audio": "uv run --project workers/audio pytest workers/audio -q",
     "test:capture": "bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture test",

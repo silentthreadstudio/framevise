@@ -19,8 +19,9 @@ a change is merged.
 - **Boundaries.** Respect the dependency rules in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The gate
   enforces them.
 - **Tests.** Every change proves its behaviour with a test; every bug fix adds a regression test.
-  Under `bun test` a test may take 60 s ([bunfig.toml](bunfig.toml)); one that needs longer states its own
-  limit. Run it from the repo's root, where that file is read.
+  Run Bun's tests with `bun run test`, not a bare `bun test`: the script gives each test 60 s, where Bun's
+  own default is 5 s and no setting file of Bun 1.5.0 raises it past the first test file. A test that needs
+  longer states its own limit.
 - **Determinism.** Anything that draws frames is a pure function of time.
 - **Dependencies.** Read the licence before adding one, and pin its version. GPL tools (FFmpeg, Blender,
   ComfyUI) are run as separate programs, never linked.

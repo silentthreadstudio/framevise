@@ -10,7 +10,7 @@
   },
   "scripts": {
     "schema": "bun scripts/emit-schema.ts",
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "test:node": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {

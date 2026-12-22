@@ -77,6 +77,14 @@ async function reported(
   return found.cases;
 }
 
+/** The gate's Bun tests are the root `test` script, so its limit on a test is theirs. */
+export const bunTestArgs = (report: string) => [
+  "run",
+  "test",
+  "--reporter=junit",
+  `--reporter-outfile=${report}`,
+];
+
 async function electron() {
   if (process.platform !== "darwin") return;
   const env = { ...process.env };
@@ -238,7 +246,7 @@ const STEPS: [string, () => Promise<unknown>][] = [
     () =>
       reported("bun", "bun", (report) =>
         // CI=true is what makes bun refuse a `.only`, naming its file and line.
-        run("bun", ["test", "--reporter=junit", `--reporter-outfile=${report}`], {
+        run("bun", bunTestArgs(report), {
           env: { ...process.env, CI: "true" },
         }),
       ),

@@ -10,7 +10,7 @@
     "./client": "./src/client/index.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "test:node": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {

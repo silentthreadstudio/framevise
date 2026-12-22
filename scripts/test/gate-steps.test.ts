@@ -2,13 +2,26 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const SCRIPTS = join(import.meta.dirname, "..");
 const BUN_TEST = 'import { describe, expect, test } from "bun:test";\n';
 const NODE_TEST = 'import { describe, it, test } from "node:test";\n';
+
+// The gate runs Bun's tests through the root `test` script: the small repo has the real one.
+const { test: bunTest } = JSON.parse(
+  readFileSync(join(SCRIPTS, "..", "package.json"), "utf8"),
+).scripts;
 
 const roots: string[] = [];
 afterAll(() => {
@@ -22,7 +35,8 @@ function repo(files: Record<string, string>): string {
     recursive: true,
     filter: (path) => !path.endsWith("/test"),
   });
-  const all = { "package.json": '{ "private": true, "type": "module" }', ...files };
+  const manifest = { private: true, type: "module", scripts: { test: bunTest } };
+  const all = { "package.json": JSON.stringify(manifest), ...files };
   for (const [path, text] of Object.entries(all)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
