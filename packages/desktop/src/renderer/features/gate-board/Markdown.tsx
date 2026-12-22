@@ -43,9 +43,13 @@ export function Markdown({ text }: { text: string }) {
       out.push(<Tag key={key}>{inline(heading[2] ?? "")}</Tag>);
     } else if (FENCE.test(line)) {
       i++;
+      const after = (l: string) => l.replace(FENCE, "").trim();
       const code = take((l) => !FENCE.test(l));
-      i++;
-      out.push(<pre key={key}>{code.join("\n")}</pre>);
+      const closing = lines[i++];
+      // What stands on a fence line is shown too: the word after the opening one, any after the last.
+      const opening = after(line);
+      out.push(<pre key={key}>{(opening ? [opening, ...code] : code).join("\n")}</pre>);
+      if (closing && after(closing)) out.push(<p key={`${key}+`}>{inline(after(closing))}</p>);
     } else if (/^\s*\|/.test(line)) {
       out.push(<pre key={key}>{take((l) => /^\s*\|/.test(l)).join("\n")}</pre>);
     } else if (/^\s*>/.test(line)) {

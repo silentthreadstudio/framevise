@@ -124,6 +124,15 @@ describe("the films list", () => {
 });
 
 describe("a submitted document", () => {
+  test("shows what stands on a fence line", () => {
+    const html = renderToStaticMarkup(
+      <Markdown text={"``` The budget is 900 dollars\nfenced\n``` and a trailer"} />,
+    );
+    for (const part of ["The budget is 900 dollars", "fenced", "and a trailer"]) {
+      expect(html).toContain(part);
+    }
+  });
+
   test("keeps every line and builds no markup from the text", () => {
     const html = renderToStaticMarkup(
       <Markdown text={"# T\n\n<script>x</script>\n[a](http://b)\n- one\n  more\n| c |\nlast"} />,
