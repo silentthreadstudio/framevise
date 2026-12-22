@@ -284,6 +284,28 @@ describe("a .env in the folder an engine starts in", () => {
     assert.deepEqual(left(root, film, unset, ["OTHER"]), ["OTHER"]);
   });
 
+  // The file may be readable again by the time the engine is started.
+  test("that cannot be read may name an engine, so the exported one is not taken", (t) => {
+    if (!process.versions.bun) return t.skip("Node loads no .env");
+    const { root, film, env } = folders(t);
+    chmodSync(join(film, ".env"), 0o000);
+    const script = join(root, "command.mjs");
+    writeFileSync(
+      script,
+      `import { engineCommand } from ${JSON.stringify(url("client/autostart.ts"))};\n` +
+        "console.log(JSON.stringify(engineCommand()));\n",
+    );
+
+    const out = execFileSync(process.execPath, [script], {
+      cwd: film,
+      env: { ...env, FRAMEVISE_ENGINE: "./engine.sh" },
+      encoding: "utf8",
+      timeout: 8_000,
+    });
+
+    assert.deepEqual(JSON.parse(out), [process.execPath, join(SRC, "main.ts"), "serve"]);
+  });
+
   test("that cannot be read stops the engine, saying what to do", (t) => {
     if (!process.versions.bun) return t.skip("Node loads no .env");
     const { root, film, env } = folders(t);

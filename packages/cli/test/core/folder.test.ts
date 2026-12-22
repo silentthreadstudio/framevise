@@ -263,6 +263,17 @@ describe("framevise in a film folder with hostile files", () => {
     }),
   );
 
+  // It means the folder the user is in, not the engine home the engine starts in.
+  test("starts an engine in a relative exported FRAMEVISE_HOME", { timeout: 60_000 }, () =>
+    withRig(async (rig) => {
+      const env = { ...owner(rig), FRAMEVISE_HOME: "home" };
+
+      const run = call([...SOURCE, ...STATUS, "--film", rig.film], rig.root, env);
+
+      assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    }),
+  );
+
   // A bare name is looked up on the PATH, never in the folder.
   test("runs a bare exported FRAMEVISE_ENGINE from the PATH", { timeout: 60_000 }, () =>
     withRig(async (rig) => {

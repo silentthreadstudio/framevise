@@ -154,11 +154,13 @@ export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
  * the folder is not shut (`folderShut`).
  */
 export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut = false): string[] {
-  let named: boolean | undefined;
+  let named: boolean;
   try {
     named = !folderShut && dotenvNames().has("FRAMEVISE_ENGINE");
   } catch {
-    // An unreadable file: `startEngine` rejects for it, and a throw here would keep the claim.
+    // An unreadable file may name it. `startEngine` rejects for it, and a throw here would keep
+    // the claim.
+    named = true;
   }
   if (env.FRAMEVISE_ENGINE && !named) return [env.FRAMEVISE_ENGINE, "serve"];
   return [process.execPath, fileURLToPath(new URL("../main.ts", import.meta.url)), "serve"];

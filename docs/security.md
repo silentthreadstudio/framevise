@@ -89,8 +89,9 @@ To set `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in
 folder you run framevise in.
 
 That promise is about those four files. From source, Bun itself still reads `package.json`, in that folder
-and in its parents, before framevise starts. Of a malformed one it may print a value, control characters and
-all, which your terminal acts on. It runs nothing and changes no setting, and framevise cannot stop it.
+and in its parents, before framevise starts. If something in one is wrong, Bun may print part of it. That
+text comes from the folder, not from framevise, and may hold control codes that your terminal obeys. It runs
+no code and changes no setting, and framevise cannot stop it.
 
 **`install`, `install --check`, `update` and `uninstall` do read the project's `.fv/` folder.**
 `profile.json` holds the saved answers, such as the model and whether the Stop hook is on. `install.json`
@@ -102,8 +103,8 @@ the folder's `bunfig.toml` or `tsconfig.json` can run code before framevise's ow
 can stop it.
 
 **Where Bun may have loaded a `.env`, framevise drops what it names.** This is about two folders: the one you
-run `bun <path to main.ts>` in (or a Bun program of your own, or with an `--env-file` handed to Bun, in
-`BUN_OPTIONS` say), and the one you start an engine in by hand. Bun loads the `.env` files there (`.env`,
+run `bun <path to main.ts>` in (or with an `--env-file` handed to Bun, in `BUN_OPTIONS` say), and the one
+you start an engine in by hand. Bun loads the `.env` files there (`.env`,
 `.env.local`, `.env.development` and the like) by itself, so framevise drops every variable whose name
 appears anywhere in them, `PATH` and `HOME` aside: provider keys and voice ids, but also proxies and the
 rest. A mention counts, in a comment or a value too, and so does a variable you exported yourself.
@@ -118,6 +119,9 @@ rest. A mention counts, in a comment or a value too, and so does a variable you 
   it.
 
 An engine that framevise starts for you runs in the engine home, not in your film's folder.
+
+If a Bun program of your own uses framevise's client, only an engine it starts is protected. An engine that
+already answers in the folder a `.env` names is used as it is, and your program keeps what Bun loaded.
 
 This covers how framevise starts, not a film's own code. `framevise install` also runs `claude --version` or
 `opencode --version` in the folder you call it from; what those programs read there is up to them.
