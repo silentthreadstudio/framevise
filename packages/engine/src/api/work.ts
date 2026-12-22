@@ -394,15 +394,33 @@ function beatRoots(dir: string, part: Part): Part["roots"] {
 
 /**
  * The HyperFrames project and composition of a part in a format: a beat's own folder when its root
- * lies in it, else the root's folder. The root must be a file inside the film folder.
+ * lies in it, else the root's folder. The root must be a file inside the film folder, neither it
+ * nor the beat's folder in a `.hyperframes/`, and the project's own `.hyperframes` not a link.
  */
 function sources(dir: string, part: Part, format: FormatId) {
   const root = part.roots[format];
   if (!root) throw refuse(`${part.id} has no root for ${format}`);
   readFilmFile(dir, root);
+  for (const path of [part.dir, root]) {
+    if (path !== undefined && inState(dir, path)) {
+      throw refuse(`${path} is in .hyperframes/, the renderer's own state folder; move it out`);
+    }
+  }
   const own = part.dir && inside(join(dir, part.dir), join(dir, root)) ? part.dir : undefined;
   const project = join(dir, own ?? dirname(root));
+  // The CLI writes there: behind a link, every render would read as a change to the film.
+  const state = join(project, ".hyperframes");
+  if (lstatSync(state, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    const name = relative(dir, state);
+    throw refuse(`${name} is a link; the renderer keeps its state there, so make it a folder`);
+  }
   return { project, composition: own ? relative(project, join(dir, root)) : basename(root) };
+}
+
+/** Whether a path of the film is in a `.hyperframes/`, as written or where its links lead. */
+function inState(dir: string, path: string): boolean {
+  const real = relative(realpathSync(dir), realpathSync(join(dir, path)));
+  return [path, real].some((p) => p.split(/[\\/]/).some((name) => /^\.hyperframes$/i.test(name)));
 }
 
 /** The film's intended black as frames of a composition that starts at film frame `offset`. */
@@ -421,11 +439,11 @@ const FRAMES = ".fv/frames";
  * `.hyperframes/` is the HyperFrames CLI's own state folder, which its renders rewrite, so nothing
  * under it enters the film's hash but what the pinned CLI (0.10.52) lets a composition draw or play
  * from it, and no render writes: its two studio JSON files, `prepared-assets/` (but `downloads/`,
- * which it refuses) and `requests/`.
+ * which it refuses) and `requests/`. Names are compared without letter case, as the CLI does.
  */
-const STATE = /(?:^|\/)\.hyperframes\/(.+)$/;
+const STATE = /(?:^|\/)\.hyperframes\/(.+)$/i;
 const SERVED =
-  /^(?:studio-(?:motion|manual-edits)\.json$|(?:prepared-assets(?!\/downloads(?:\/|$))|requests)(?:\/|$))/;
+  /^(?:studio-(?:motion|manual-edits)\.json$|(?:prepared-assets(?!\/downloads(?:\/|$))|requests)(?:\/|$))/i;
 
 /** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
 const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;

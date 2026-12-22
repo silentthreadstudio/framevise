@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -778,6 +779,55 @@ describe("any change to what draws a frame is drawn again", () => {
   });
 });
 
+describe("no composition is kept in the renderer's state folder", () => {
+  const moveIt = (path: string) =>
+    refused("validation", new RegExp(`${path.replaceAll(".", "\\.")} .*move it`));
+
+  /** Asks for the film and its stills, both refused by `path`, with nothing drawn. */
+  async function refusedBy(film: Film, path: string, target = "film") {
+    const doer = work();
+    for (const asked of [target, "styleframes"]) {
+      await assert.rejects(doer.render(film, request(film, asked)), moveIt(path));
+    }
+    assert.deepEqual(renders(), []);
+  }
+
+  for (const folder of [".hyperframes/mine", ".HyperFrames/mine"]) {
+    test(`a root in ${folder}/`, async () => {
+      const { film } = windowed(folder);
+      await refusedBy(film, `${folder}/vertical.html`);
+    });
+  }
+
+  test("a root that a link leads into .hyperframes/", async () => {
+    const { film } = windowed("look");
+    mkdirSync(join(film.dir, ".hyperframes"));
+    renameSync(join(film.dir, "look"), join(film.dir, ".hyperframes/mine"));
+    symlinkSync(".hyperframes/mine", join(film.dir, "look"));
+    await refusedBy(film, "look/vertical.html");
+  });
+
+  test("a beat's folder in .hyperframes/", async () => {
+    const film = makeFilm("demo");
+    mkdirSync(join(film.dir, ".hyperframes"));
+    renameSync(join(film.dir, "beats/b1"), join(film.dir, ".hyperframes/b1"));
+    symlinkSync("../.hyperframes/b1", join(film.dir, "beats/b1"));
+    await refusedBy(film, "beats/b1", "b1");
+  });
+
+  test("a .hyperframes that is a link", async () => {
+    const { film } = windowed("");
+    mkdirSync(join(film.dir, "state"));
+    symlinkSync("state", join(film.dir, ".hyperframes"));
+    const doer = work();
+    await assert.rejects(
+      doer.render(film, request(film, "film")),
+      refused("validation", /\.hyperframes is a link.*make it a folder/),
+    );
+    assert.deepEqual(renders(), []);
+  });
+});
+
 describe("what a render needs of the machine", () => {
   test("refuses before starting on too little memory or disk", async () => {
     const film = makeFilm("demo", { at: "beat" });
@@ -832,6 +882,16 @@ async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void
   } finally {
     release();
   }
+}
+
+/** A picture's mean colour, as red, green and blue of 255. */
+function meanColour(file: string): Promise<number[]> {
+  const raw = ["-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"];
+  return new Promise((resolve, reject) =>
+    execFile("ffmpeg", ["-v", "error", "-i", file, ...raw], { encoding: "buffer" }, (error, out) =>
+      error ? reject(error) : resolve([...out]),
+    ),
+  );
 }
 
 const offline = reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)";
@@ -953,6 +1013,40 @@ describe("render with the real CLI", () => {
         onGpu(t, async () => {
           const last = (await answers(await indexFilm(media))).at(-1);
           assert.equal(last?.status, "done", JSON.stringify(last));
+        }),
+    );
+  }
+
+  for (const path of [".hyperframes/Requests/a.png", ".HyperFrames/requests/a.png"]) {
+    test(
+      `a picture at ${path} is drawn again when it changes`,
+      {
+        timeout: 300_000,
+        skip: offline,
+      },
+      (t) =>
+        onGpu(t, async () => {
+          const film = await indexFilm();
+          const file = join(film.dir, path);
+          mkdirSync(dirname(file), { recursive: true });
+          const style = "position:absolute;inset:0;width:270px;height:480px";
+          writeFileSync(
+            join(film.dir, "index.html"),
+            composition(FORMATS["9x16"], 44).replace(
+              "HELLO THERE</div>",
+              `</div><img src="${path}" style="${style}">`,
+            ),
+          );
+          for (const colour of ["red", "blue"]) {
+            const source = `color=c=${colour}:s=270x480`;
+            await ffmpeg(["-f", "lavfi", "-i", source, "-frames:v", "1", "-y", file]);
+            const last = (await answers(film)).at(-1);
+            assert.equal(last?.status, "done", JSON.stringify(last));
+            const [red = 0, , blue = 0] = await meanColour(
+              join(film.dir, ".fv/frames/film/9x16.noindex/frame_000000.png"),
+            );
+            assert.equal(red > blue ? "red" : "blue", colour);
+          }
         }),
     );
   }
