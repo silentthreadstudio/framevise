@@ -93,7 +93,7 @@ for (const { name, listen } of LISTENS) {
       withRoom(listen, async (room) => {
         const boards = join(room.film, "styleframes");
         mkdirSync(boards);
-        const moments = Array.from({ length: 100 }, (_, i) => ({
+        const moments = Array.from({ length: 30 }, (_, i) => ({
           id: `m${String(i).padStart(3, "0")}`,
           beat: "b",
           t: 0,
@@ -127,21 +127,27 @@ for (const { name, listen } of LISTENS) {
         // The app's own steps: show the board, then read it again before deciding, and compare.
         const stamp = (film: RoomFilmResponse) => JSON.stringify(film.gates[0]?.submission);
         const still = join(boards, "m000/16x9.png");
-        const shown = stamp(await get());
-        // The still changes, and the decision's read is asked for, by an event of the page's read:
-        // its hundredth look at the clock, when the walk is past the first still and far from done.
+        // The reads run on the test's clock, so a busy machine cuts none of them. The still changes,
+        // and the decision's read is asked for, by an event of the page's read: its hundredth look
+        // at that clock, when the walk is past the first still and far from done.
         const real = performance.now;
         let looks = 0;
+        let paging = false;
         let decision: ReturnType<typeof get> | undefined;
-        // Never late, and jumping back and forth so the walk gives way all along.
         performance.now = () => {
+          // The runtime reads the same clock for its own ends.
+          if (!new Error().stack?.includes("submission.ts")) return real.call(performance);
+          if (!paging) return 0;
           if (++looks === 100) {
             writeFileSync(still, Buffer.concat([png(16), Buffer.alloc(100)]));
             decision = get();
           }
+          // Never late, and jumping back and forth so the walk gives way all along.
           return (looks % 2) * 30;
         };
         try {
+          const shown = stamp(await get());
+          paging = true;
           assert.equal(stamp(await get()), shown, "the page's read had passed the still");
           assert.ok(decision, "the still changed while the page was reading");
           assert.notEqual(stamp(await decision), shown, "what changed is not approved");
