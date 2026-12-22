@@ -370,17 +370,28 @@
 .file {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  gap: 12px;
+  margin-top: 16px;
 }
 
-.file h2 {
+/* Where one submitted file ends and the next begins: a band no heading inside a file looks like. */
+.file > h2 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--surface);
+  font:
+    600 14px / 1.4 ui-monospace,
+    Menlo,
+    monospace;
+}
+
+.file > h2 span {
   color: var(--muted);
-  font-size: 13px;
-}
-
-.file h2 span {
   font-weight: 400;
 }
 
