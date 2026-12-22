@@ -22,9 +22,13 @@ export const StyleframePlan = z.strictObject({
     .array(StyleframeMoment)
     .min(1)
     .superRefine((moments, ctx) => {
+      // One pass: a file of 1 MiB holds some 26,000 moments, and the engine waits while they are read.
+      const seen = new Set<string>();
       moments.forEach(({ id }, i) => {
-        if (moments.findIndex((m) => m.id === id) === i) return;
-        ctx.addIssue({ code: "custom", path: [i, "id"], message: "another moment has this id" });
+        if (seen.has(id)) {
+          ctx.addIssue({ code: "custom", path: [i, "id"], message: "another moment has this id" });
+        }
+        seen.add(id);
       });
     }),
 });

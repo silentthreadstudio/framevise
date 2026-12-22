@@ -25,3 +25,16 @@ describe("StyleframePlan", () => {
     assert.ok(fails([{ id: "hook", t: 0, why: "no beat" }]));
   });
 });
+
+describe("StyleframePlan of as many moments as a file of 1 MiB holds", () => {
+  test("is checked in one pass, and names the repeated one", () => {
+    const moments = Array.from({ length: 26_000 }, (_, i) => ({ ...moment, id: i.toString(36) }));
+    moments.push({ ...moment, id: "0" });
+    const started = performance.now();
+    const got = StyleframePlan.safeParse({ moments });
+    // Comparing each with every other took over a second; one pass takes some 20 ms.
+    assert.ok(performance.now() - started < 600);
+    assert.deepEqual(got.error?.issues[0]?.path, ["moments", 26_000, "id"]);
+    assert.equal(got.error?.issues[0]?.message, "another moment has this id");
+  });
+});
