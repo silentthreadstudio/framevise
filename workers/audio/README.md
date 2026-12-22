@@ -223,6 +223,7 @@ their accents are encoded.
 | `speak`, its longest single chunk              | 3.6 GB |
 | `align`, 8 s of audio                          | 2.5 GB |
 | `align`, 116 s of audio                        | 3.9 GB |
+| `transcript`, 60 s, the most it reads at once  | 4.1 GB |
 
 The jobs and results are typed in `packages/spec`: `SpeakJob`, `SpeakResult`, `AlignJob` and `AlignResult`,
 with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/src/workers/voice.ts).
@@ -261,3 +262,59 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
 - `speak` writes its take into `outDir`. `align` writes `words.json` there, in the shape the engine reads,
   with times in file seconds.
 - The two install groups are separate: `align` never needs the speaking one.
+
+## transcript
+
+```sh
+uv run --project workers/audio transcript --in job.json --out result.json
+```
+
+Writes a clip's words with times, marks the hesitation sounds, measures the pauses and finds one stretch of
+room tone. The speech model is NVIDIA's Parakeet TDT 0.6B v3 (credit in [NOTICES.md](NOTICES.md)), which
+reads 25 European languages, English and Spanish among them.
+
+It needs Apple silicon, and its own optional group and model. The other tasks install and run without them,
+and nothing is downloaded unless you ask:
+
+```sh
+uv sync --project workers/audio --inexact --group transcribing
+uv run --project workers/audio fetch-models transcribing      # Parakeet, 2509 MB
+```
+
+```jsonc
+{
+  "id": "job-4",
+  "task": "transcript",
+  "input": { "audio": "interview.mp4", "outDir": "clips/interview" }
+}
+```
+
+`audio` is any audio or video file; one audio track of it is read. `outDir` gets `transcript.json`,
+never written over, with times in seconds from the start of that audio:
+
+```json5
+{
+  "words": [
+    { "id": "w0", "text": "So,", "start": 0.32, "end": 0.48 },
+    { "id": "w1", "text": "uh,", "start": 0.56, "end": 0.72, "filler": true }
+  ],
+  "pauses": [{ "from": 0, "to": 0.29 }],
+  "roomTone": { "from": 3.1, "to": 3.62 }
+}
+```
+
+- **No word is left out.** `filler` marks a sound of hesitation: ah, eh, em, er, erm, hmm, mm, uh, uhm, um,
+  umm. Phrases such as "you know" or "o sea" are not marked, since only reading tells a filler from a word.
+  The model can still miss a sound, so the transcript is not proof that a clip has no filler.
+- Word times come from the model in steps of 0.08 s, and a word can start and end at the same time. Cut in a
+  pause, not at a word time.
+- `pauses` are measured on the sound in 10 ms frames: 20 ms or more under the room's floor plus 8 dB. A short
+  one can fall inside a word, as before a "p" or a "t". The floor is the level that 8 % of the frames are
+  under, so in a clip with less quiet than that it is read from the speech, and `pauses` and `roomTone` then
+  hold soft speech: listen before using them.
+- `roomTone` is the longest stretch of 0.35 s or more under the floor plus 3 dB. It is absent when the clip
+  has none.
+- A silent clip is refused (nothing above -60 dBFS). A clip over 60 s is cut in its
+  pauses and read a piece of at most 60 s at a time.
+- The job and result are `TranscriptJob` and `TranscriptResult`, and the file is `Transcript`, in
+  [`src/workers/transcript.ts`](../../packages/spec/src/workers/transcript.ts).

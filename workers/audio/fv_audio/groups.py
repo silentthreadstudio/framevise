@@ -1,13 +1,14 @@
-"""The optional install groups: what a voice task needs beyond the mixer's own packages."""
+"""The optional install groups: what a task with a model needs beyond the mixer's own packages."""
 
 import importlib.util
 
 from .mix import JobError
 
-# The modules each group provides. Speaking and aligning install apart: neither needs the other.
+# The modules each group provides. Each installs apart: aligning does not need speaking.
 GROUPS = {
     "speaking": ("mlx", "mlx_audio", "misaki", "spacy", "num2words", "en_core_web_sm"),
     "aligning": ("mlx", "mlx_audio"),
+    "transcribing": ("mlx", "mlx_audio"),
 }
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "fv-audio"
 version = "0.0.0"
-description = "framevise audio worker: voice, alignment, mixing and stems, run by the engine as a separate process."
+description = "framevise audio worker: voice, alignment, transcripts, mixing and stems, run by the engine as a separate process."
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = ["numpy==2.5.5", "scipy==1.18.1"]
@@ -10,13 +10,16 @@ dependencies = ["numpy==2.5.5", "scipy==1.18.1"]
 mix = "fv_audio.mix:main"
 speak = "fv_audio.speak:main"
 align = "fv_audio.align:main"
+transcript = "fv_audio.transcript:main"
 fetch-models = "fv_audio.models:main"
 
-# The voice groups run on Apple silicon (mlx) and are never installed unless asked for:
-# `uv sync --inexact --group aligning`, or `--group speaking`, which holds the aligning set too.
+# The model groups run on Apple silicon (mlx) and are never installed unless asked for:
+# `uv sync --inexact --group aligning`, `--group transcribing`, or `--group speaking`, which holds the
+# aligning set too.
 [dependency-groups]
 dev = ["pytest==9.2.0"]
 aligning = ["mlx-audio==0.6.13; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+transcribing = [{ include-group = "aligning" }] # the same package; its own model
 speaking = [
     { include-group = "aligning" },
     "misaki==0.9.4; sys_platform == 'darwin' and platform_machine == 'arm64'",

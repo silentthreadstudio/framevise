@@ -1,8 +1,8 @@
 """The pinned models, where they sit, and the one command that downloads them.
 
 They go in the engine's model folder, `<engine home>/models`, where the home is `FRAMEVISE_HOME` or the
-user's default (packages/engine/src/client/paths.ts). Speaking and aligning never download anything:
-`fetch-models speaking` or `fetch-models aligning` does, when the user runs it."""
+user's default (packages/engine/src/client/paths.ts). No task downloads anything: `fetch-models <group>`
+does, when the user runs it."""
 
 import argparse
 import json
@@ -60,7 +60,14 @@ ALIGNER = Model(
     1277,
 )
 
-MODELS = {"speaking": KOKORO, "aligning": ALIGNER}
+PARAKEET = Model(
+    "mlx-community/parakeet-tdt-0.6b-v3",
+    "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15",
+    ("config.json", "model.safetensors"),  # the vocabulary is in the config
+    2509,
+)
+
+MODELS = {"speaking": KOKORO, "aligning": ALIGNER, "transcribing": PARAKEET}
 
 
 def _raise(error: OSError) -> None:
@@ -124,7 +131,7 @@ def release_freed_memory() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="fetch-models", description="Download a voice task's model at its pinned revision.")
+    ap = argparse.ArgumentParser(prog="fetch-models", description="Download a task's model at its pinned revision.")
     ap.add_argument("group", choices=sorted(MODELS))
     group = ap.parse_args(argv).group
     model = MODELS[group]

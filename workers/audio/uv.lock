@@ -231,6 +231,9 @@ speaking = [
     { name = "num2words", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "spacy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
 ]
+transcribing = [
+    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -248,6 +251,7 @@ speaking = [
     { name = "num2words", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.5.14" },
     { name = "spacy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==3.8.21" },
 ]
+transcribing = [{ name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.6.13" }]
 
 [[package]]
 name = "h11"
