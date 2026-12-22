@@ -16,6 +16,13 @@ export function readFilm(text: string): Film {
   return { fps, formats };
 }
 
+/** A number that changes with the text, for the stamp, which compares a file's bytes. */
+function hashed(text: string): number {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return text.length * 2 ** 32 + (hash >>> 0);
+}
+
 export interface Reading {
   detail: RoomFilmResponse;
   film: Film | "unreadable";
@@ -37,7 +44,8 @@ export async function readScreening(
   } catch {
     return { detail, film: "unreadable" };
   }
-  const added: RoomFile[] = [{ path: "film.json", kind: "document", bytes: text.length }];
+  // Never shown as a size: `bytes` is where the stamp looks for a change.
+  const added: RoomFile[] = [{ path: "film.json", kind: "document", bytes: hashed(text) }];
   if (gate === "film") {
     const found = await Promise.all(
       formatsIn(shape).map(async (format): Promise<RoomFile[]> => {

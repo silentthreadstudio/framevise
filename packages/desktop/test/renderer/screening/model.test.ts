@@ -201,6 +201,15 @@ test("the film gate reads its renders from the declared formats", async () => {
   const size = async (url: string) => (url.includes("16x9") ? 7 : undefined);
   const read = await readScreening(client, "tide", "tide.film", "film", size);
   expect(read.film).toMatchObject({ fps: 25 });
+  // The stamp compares bytes, so film.json's stand for its text: the same length, another hash.
+  const json = async (fps: number) => {
+    const text = JSON.stringify({ fps, formats: film.formats });
+    const other = { ...client, text: async () => ({ text, cut: false }) } as RoomClient;
+    const r = await readScreening(other, "tide", "tide.film", "film", size);
+    return r.detail.gates[0]?.submission?.files.find((f) => f.path === "film.json")?.bytes;
+  };
+  expect(await json(25)).toBe(await json(25));
+  expect(await json(25)).not.toBe(await json(24));
   expect(read.detail.gates[0]?.submission?.files.map((f) => f.path)).toEqual([
     "film.json",
     "film/renders/tide-16x9.mp4",
