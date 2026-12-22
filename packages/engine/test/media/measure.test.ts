@@ -315,6 +315,25 @@ function breakFrames(file: string, from: number): void {
   writeFileSync(file, bytes);
 }
 
+/** Flips bytes in the middle of the picture packets from `from` to `to`. */
+function flipBytes(file: string, from: number, to: number): void {
+  const packets = execFileSync("ffprobe", [
+    ...["-v", "error", "-select_streams", "v", "-show_entries", "packet=pos,size"],
+    ...["-of", "csv=p=0", file],
+  ])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((l) => l.split(",").map(Number) as [number, number]);
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(from, to)) {
+    for (let i = pos + Math.floor(size / 4); i < pos + Math.floor(size * 0.6); i++) {
+      bytes[i] = (bytes[i] as number) ^ 0x5a;
+    }
+  }
+  writeFileSync(file, bytes);
+}
+
 describe("wholePicture", () => {
   const made = async (name: string, frames: number) => {
     const file = at(name);
@@ -343,6 +362,34 @@ describe("wholePicture", () => {
       await assert.rejects(read(), short);
     }
     await assert.rejects(blanks(file), /frame 45 is the first that cannot be read/);
+  });
+
+  test("rejects a picture ffmpeg patches over, naming the first thing it prints", {
+    timeout: 60_000,
+  }, async () => {
+    const file = at("patched.mp4");
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=4", "-vf", "noise=alls=20:allf=t"],
+      ...["-c:v", "libx264", "-pix_fmt", "yuv420p", file],
+    ]);
+    flipBytes(file, 60, 100);
+    await assert.rejects(wholePicture(file), {
+      name: "ShortReadError",
+      message: /patched\.mp4 does not decode cleanly.*ffmpeg: \S/s,
+    });
+  });
+
+  test("says a render cut without re-encoding was cut, not damaged", {
+    timeout: 60_000,
+  }, async () => {
+    const whole = at("five.mp4");
+    const cut = at("cut.mp4");
+    await ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=5", "-g", "30", whole]);
+    await ffmpeg(["-ss", "0.5", "-i", whole, "-t", "4", "-c", "copy", cut]);
+    await assert.rejects(wholePicture(cut), {
+      name: "ShortReadError",
+      message: /cut without re-encoding/,
+    });
   });
 
   test("decodes any number of frames picked one by one", { timeout: 60_000 }, async () => {

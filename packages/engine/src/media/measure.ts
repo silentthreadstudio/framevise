@@ -82,7 +82,7 @@ export async function wholePicture(file: string, exec: Exec = localExec): Promis
   const dir = mkdtempSync(join(tmpdir(), "fv-whole-"));
   try {
     const log = join(dir, "frames.txt");
-    await run(exec, [
+    const { stderr } = await run(exec, [
       "ffmpeg",
       "-v",
       "error",
@@ -100,14 +100,48 @@ export async function wholePicture(file: string, exec: Exec = localExec): Promis
       "-",
     ]);
     const read = [...readText(log).matchAll(/pts_time:(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    // ffmpeg patches over damage it can, and says so only here: the frames are all there.
+    const said = stderr.trim().split("\n")[0];
     if (read.length < v.frames) {
+      const skipped = await markedToSkip(file, exec);
+      if (skipped >= v.frames - read.length) {
+        throw new ShortReadError(
+          file,
+          read.length,
+          v.frames,
+          undefined,
+          `${file} was cut without re-encoding: ${skipped} of its ${v.frames} frames are marked ` +
+            "to be skipped, so a player and ffmpeg show less than the file holds: encode it again",
+        );
+      }
       const first = await firstUnread(file, read, exec);
       throw new ShortReadError(file, read.length, v.frames, first);
+    }
+    if (said) {
+      const message = `${file} does not decode cleanly, so its picture is not the one encoded; ffmpeg: ${said}`;
+      throw new ShortReadError(file, read.length, v.frames, undefined, message);
     }
     decodedWhole.add(key);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** How many of the picture's packets the container says not to show, as a stream copy leaves them. */
+async function markedToSkip(file: string, exec: Exec): Promise<number> {
+  const { lines } = await run(exec, [
+    "ffprobe",
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "packet=flags",
+    "-of",
+    "csv=p=0",
+    file,
+  ]);
+  return lines.filter((l) => l.includes("D")).length;
 }
 
 /** The number of the first frame whose packet's time no decoded frame has. */
@@ -466,9 +500,9 @@ export class ShortReadError extends Error {
   /** The frames read, from the first. */
   readonly read: number;
   readonly expected: number;
-  constructor(file: string, read: number, expected: number, first?: number) {
+  constructor(file: string, read: number, expected: number, first?: number, message?: string) {
     const where = first === undefined ? "" : `; frame ${first} is the first that cannot be read`;
-    super(`${file}: read ${read} of ${expected} frames${where}`);
+    super(message ?? `${file}: read ${read} of ${expected} frames${where}`);
     this.read = read;
     this.expected = expected;
   }
