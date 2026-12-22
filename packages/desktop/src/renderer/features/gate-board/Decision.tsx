@@ -11,7 +11,7 @@ import {
 } from "@framevise/spec";
 import { Fragment, type ReactNode } from "react";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
-import type { Hold, Readiness } from "./model.ts";
+import { type Hold, type Readiness, TICK_DUE } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
 
 export interface DecisionProps {
@@ -50,6 +50,8 @@ export const WHY_ID = "why-not";
 export function Decision(props: DecisionProps) {
   const { gate, draft, readiness, onDraft } = props;
   const { gate: row, options = [] } = gate;
+  const { holds, loadAgain, reloaded } = props;
+  const notice = { holds, loadAgain, reloaded };
   if (row.status !== "pending") {
     return (
       <div className="decide-body">
@@ -60,7 +62,7 @@ export function Decision(props: DecisionProps) {
             This gate was skipped in lab mode. There is nothing to decide.
           </p>
         )}
-        <WhyNot {...props} reasons={[]} />
+        <WhyNot {...notice} reasons={[]} />
         <EarlierWords {...props} />
         {props.children}
       </div>
@@ -78,9 +80,10 @@ export function Decision(props: DecisionProps) {
       : undefined;
   // What is wrong with the submission is said even while asking for changes is open.
   const held = (props.holds?.length ?? 0) > 0;
-  const reasons = blocked
-    ? [held && blocked === readiness.all ? "Tick the box above before you decide." : blocked]
-    : [held ? undefined : (readiness.approve ?? needsPick), unsaid].filter((r) => r !== undefined);
+  // The names to tick for are listed in the tick, so the box below does not list them again.
+  const tickDue = props.toLook.length > 0 && !props.seenOutside;
+  const approval = tickDue ? TICK_DUE : held ? undefined : (readiness.approve ?? needsPick);
+  const reasons = blocked ? [blocked] : [approval, unsaid].filter((r) => r !== undefined);
 
   return (
     <form className="decide" onSubmit={(event) => event.preventDefault()}>
@@ -185,7 +188,7 @@ export function Decision(props: DecisionProps) {
             Ask for changes
           </button>
         </div>
-        <WhyNot {...props} reasons={reasons}>
+        <WhyNot {...notice} reasons={reasons}>
           {draft.open && !readiness.all && (
             <button type="button" className="quiet" onClick={props.onShowOpen}>
               Go to the open note
@@ -198,7 +201,13 @@ export function Decision(props: DecisionProps) {
 }
 
 /** Why a verdict is off, and the one notice of what is wrong with the files. */
-function WhyNot(props: DecisionProps & { reasons: readonly string[]; children?: ReactNode }) {
+function WhyNot(props: {
+  holds?: DecisionProps["holds"] | undefined;
+  loadAgain?: DecisionProps["loadAgain"] | undefined;
+  reloaded?: boolean | undefined;
+  reasons: readonly string[];
+  children?: ReactNode;
+}) {
   const { holds = [], loadAgain, reasons } = props;
   return (
     <div id={WHY_ID} tabIndex={-1} className="muted why-not" aria-live="polite">
@@ -216,6 +225,7 @@ function WhyNot(props: DecisionProps & { reasons: readonly string[]; children?: 
           ].join(" ")}
         >
           {loadAgain?.busy && <p>Loading the files again.</p>}
+          {loadAgain && <LoadAgain {...loadAgain} />}
           {holds.map((hold) => (
             <p key={hold.say}>
               {hold.say}
@@ -226,7 +236,6 @@ function WhyNot(props: DecisionProps & { reasons: readonly string[]; children?: 
               ))}
             </p>
           ))}
-          {loadAgain && <LoadAgain {...loadAgain} />}
         </div>
       )}
     </div>

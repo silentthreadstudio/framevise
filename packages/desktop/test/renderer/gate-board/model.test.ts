@@ -276,20 +276,27 @@ describe("what holds the approval back", () => {
   ]);
   const named = (holds: ReturnType<typeof holding>) => holds.flatMap((h) => h.files).sort();
 
-  test("is every file, the unshowable one beside the one that did not show", () => {
+  test("is every file, each named once: in the tick or in the box", () => {
     const holds = holding({ ...base, loads });
-    expect(named(holds)).toEqual(["plate.png", "take.wav", "x.bin"]);
     expect(holds.map((h) => h.say)).toEqual([
       "Shows here, but could not be checked in full:",
       "Did not show:",
-      "Cannot be checked or shown here. Open from the film folder, then tick the box above:",
     ]);
+    expect(named(holds)).toEqual(["plate.png", "take.wav"]);
+    expect(toLookAt(base.submission, loads)).toEqual(["x.bin"]);
   });
 
-  test("drops what the tick covers, and never what it cannot", () => {
-    const holds = holding({ ...base, loads, seenOutside: true });
-    expect(named(holds)).toEqual(["plate.png", "take.wav"]);
-    expect(readiness({ ...base, loads, seenOutside: true }).approve).toContain("checked");
+  test("says that loading again did not help, and leaves the name to the tick", () => {
+    const retried = new Set(["plate.png"]);
+    const holds = holding({ ...base, loads, retried });
+    expect(holds.at(-1)).toEqual({
+      say: "1 file still did not show after loading again.",
+      files: [],
+    });
+    expect(named(holds)).toEqual(["take.wav"]);
+    expect(toLookAt(base.submission, loads, retried)).toContain("plate.png");
+    const ticked = holding({ ...base, loads, retried, seenOutside: true });
+    expect(JSON.stringify(ticked)).not.toContain("still did not show");
   });
 
   test("says of a decided gate only what is wrong, with no tick to point at", () => {

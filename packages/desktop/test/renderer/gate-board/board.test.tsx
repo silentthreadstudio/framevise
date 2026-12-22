@@ -383,6 +383,27 @@ describe("what is said of a file", () => {
   test("only marks the file, and leaves what to do to the one notice", () => {
     const mark = renderToStaticMarkup(<FileNotice load="unshown" />);
     expect(mark).toBe('<p class="file-mark">Not shown</p>');
+    const unchecked = renderToStaticMarkup(<FileNotice load="unchecked" />);
+    expect(unchecked).toBe('<p class="muted file-note">Cannot be checked here</p>');
+  });
+
+  test("puts Load again above the names, where it covers none", () => {
+    const html = decision({
+      holds: [{ say: "Did not show:", files: ["research/a.png"] }],
+      loadAgain: { busy: false, onPress() {} },
+    });
+    expect(html.indexOf("Load again")).toBeLessThan(html.indexOf("research/a.png"));
+  });
+
+  test("asks for a tick only where there is one to give", () => {
+    const holds = [{ say: "Did not load:", files: ["research/a.png"] }];
+    const reading = decision({ readiness: { all: "Reading film.json." }, holds });
+    expect(reading).toContain("Reading film.json.");
+    expect(reading).not.toMatch(/tick the box/i);
+    const due = decision({ holds, toLook: ["research/b.bin"] });
+    expect(due).toContain("then tick the box above");
+    const given = decision({ holds, toLook: ["research/b.bin"], seenOutside: true });
+    expect(given).not.toMatch(/tick the box/i);
   });
 
   test("says it once under the verdicts, by name, with a button to press", () => {
@@ -418,5 +439,28 @@ describe("what is said of a file", () => {
     expect(html).toContain("There is no look review for the film tide.");
     expect(html).toContain("Back to all films");
     expect(html).not.toContain("notice bad");
+  });
+});
+
+describe("what follows a verdict", () => {
+  test("is drawn once", () => {
+    const [row] = detail.gates;
+    if (!row) throw new Error("no fixture");
+    const decision = { verdict: "changes" as const, note: "No.", at: "2026-01-05T10:20:30Z" };
+    const gate = { gate_id: "tide.styleframes", stage: "styleframes", status: "decided" as const };
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, gates: [{ ...row, gate: { ...gate, decision } }] }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+        waiting={[{ film: "kites", stage: "look", gateId: "kites.look" }]}
+        onOpen={() => {}}
+      />,
+    );
+    expect(html.match(/class="next-up"/g)).toHaveLength(1);
+    expect(html.match(/On this page/g)).toHaveLength(2);
   });
 });

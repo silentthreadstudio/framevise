@@ -19,18 +19,11 @@ export interface Source {
 export const fileId = (path: string) => `file-${encodeURIComponent(path)}`;
 
 /**
- * What is said beside a file that is not simply there. An unchecked one is never called broken. What
- * to do about the others is said once, beside the decision, so here they are only marked.
+ * The short mark beside a file that is not simply there. What to do about it is said once, beside
+ * the decision. An unchecked one is never called broken, nor marked as a fault.
  */
 export function FileNotice({ load }: { load: Load | undefined }) {
-  if (load === "unchecked") {
-    return (
-      <p className="notice">
-        This file cannot be checked or played in full here. Open it from the film folder, then tick
-        the box beside your decision.
-      </p>
-    );
-  }
+  if (load === "unchecked") return <p className="muted file-note">Cannot be checked here</p>;
   const mark = load && MARKS[load];
   return mark ? <p className="file-mark">{mark}</p> : null;
 }
@@ -63,12 +56,7 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
       {(shown === "video" || shown === "audio") && (
         <Playable key={url} video={shown === "video"} file={file} source={source} url={url} />
       )}
-      {shown === "none" && (
-        <p className="notice">
-          This kind of file cannot be shown here. Open it from the film folder, then tick the box
-          beside your decision.
-        </p>
-      )}
+      {shown === "none" && <p className="muted file-note">Cannot be shown here</p>}
     </section>
   );
 }

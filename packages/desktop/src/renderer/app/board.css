@@ -147,16 +147,12 @@
   border-left-color: var(--bad);
 }
 
-/* The one thing to press while Approve is off, and never scrolled out of sight. */
+/* The one thing to press while Approve is off: above the names, so it covers none of them. */
 .load-again {
-  position: sticky;
-  bottom: 0;
   width: 100%;
   min-height: 40px;
   border-color: var(--text);
   background: var(--surface);
-  /* Lines scrolled under it end before they reach it. */
-  box-shadow: 0 -8px 8px var(--surface);
   font-weight: 600;
 }
 

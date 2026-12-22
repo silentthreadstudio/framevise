@@ -166,11 +166,7 @@ export function readiness(material: Material): Readiness {
     };
   }
   const unticked = !seenOutside && of("unchecked") > 0;
-  const approve =
-    flaw(submission, styleframes, shape, of) ??
-    (unticked
-      ? "Look at what cannot be checked or shown here, then tick the box above."
-      : undefined);
+  const approve = flaw(submission, styleframes, shape, of) ?? (unticked ? TICK_DUE : undefined);
   return approve ? { approve } : {};
 }
 
@@ -180,11 +176,11 @@ export interface Hold {
   files: string[];
 }
 
-const TICK = "Open from the film folder, then tick the box above:";
+export const TICK_DUE = "Look at what cannot be checked or shown here, then tick the box above.";
 
 /**
- * Everything that holds the approval back once all has settled, with each file named. A decided gate
- * (`pending` false) has no tick, so only what is wrong with its files is said.
+ * What holds the approval back once all has settled, beyond what the tick lists by name: each such
+ * file is named here. A decided gate (`pending` false) has no tick.
  */
 export function holding(material: Material & { pending: boolean }): Hold[] {
   const { online, submission, styleframes, loads, shape, pending } = material;
@@ -194,22 +190,21 @@ export function holding(material: Material & { pending: boolean }): Hold[] {
   if (paths.some((path) => (loads.get(path) ?? "loading") === "loading")) return [];
   const of = (load: Load) => paths.filter((path) => loads.get(path) === load);
   const tried = (path: string) => pending && retried.has(path);
-  const toTick = pending && !seenOutside;
-  const holds = [
+  const holds: Hold[] = [
     { say: "Not all there, or still being written:", files: of("short") },
     { say: "Did not load:", files: of("failed") },
     { say: "Shows here, but could not be checked in full:", files: of("unread") },
     { say: "Did not show:", files: of("unshown").filter((path) => !tried(path)) },
     { say: "Too long to show whole:", files: of("cut") },
-    {
-      say: `Still did not show. ${TICK}`,
-      files: toTick ? of("unshown").filter(tried) : [],
-    },
-    {
-      say: `Cannot be checked or shown here. ${TICK}`,
-      files: toTick ? [...unshown(submission), ...of("unchecked")] : [],
-    },
   ].filter((hold) => hold.files.length > 0);
+  // Named in the tick; here it is only said that loading again did not help.
+  const stuck = of("unshown").filter(tried).length;
+  if (stuck && !seenOutside) {
+    holds.push({
+      say: `${count(stuck, "file")} still did not show after loading again.`,
+      files: [],
+    });
+  }
   // What is wrong with the submission as a whole, which no file's load says.
   const rest = pending && shape !== "loading" && flaw(submission, styleframes, shape, () => 0);
   return rest ? [...holds, { say: rest, files: [] }] : holds;

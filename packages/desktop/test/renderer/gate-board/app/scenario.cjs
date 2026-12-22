@@ -201,7 +201,10 @@ module.exports = async ({ electron, app, win }) => {
   cancel = 2;
   await unshown();
   await pressAgain();
-  await until(`${said("Still did not show")} && document.querySelector('.check')`, "offered");
+  await until(
+    `${said("still did not show after loading again")} && document.querySelector('.check')`,
+    "offered",
+  );
   await expect(`document.activeElement === ${again}`, "focus stays on Load again");
   await expect(`${approve}.disabled`, "Approve waits for the tick");
   await click("document.querySelector('.check input')");
@@ -236,6 +239,7 @@ module.exports = async ({ electron, app, win }) => {
 
   // A silent engine is said to be silent, not a bad link, and can be asked again.
   const tryAgain = button("Try again");
+  const press = () => js(`(${tryAgain}).focus(), (${tryAgain}).click()`);
   const answers = async () => {
     mute = undefined;
     await js(`(${tryAgain}).focus(), (${tryAgain}).click()`);
@@ -246,15 +250,48 @@ module.exports = async ({ electron, app, win }) => {
   app.emit("open-url", { preventDefault() {} }, "framevise://gate/still-film.styleframes");
   await until(`${said("The engine did not answer.")} && ${tryAgain}`, "said the engine is silent");
   await expect(`!${said("Check the link")}`, "the link is not blamed");
+  await press();
+  await until(said("Tried again 1 time."), "answered the second try");
+  await press();
+  await until(said("Tried again 2 times."), "answered the third try");
   await answers();
   await until(`${stills} && !${approve}.disabled`, "opened on the next try");
   await expect("document.activeElement !== document.body", "focus is not on the body");
   mute = "/room/v0/films?";
   await click(button("All films"));
   await until(`${said("did not answer")} && ${tryAgain}`, "the films read is silent");
+  await press();
+  await until(said("Tried again 1 time."), "the films list answered the second try");
   await answers();
   await until("document.querySelector('.film-row')", "listed on the next try");
   await expect("document.activeElement.textContent === 'Films'", "focus on the films heading");
+
+  // film.json that did not come is said so, and Load again reads it.
+  mute = "still-film/film.json";
+  app.emit("open-url", { preventDefault() {} }, "framevise://gate/still-film.styleframes");
+  const silentShape = said("The engine did not answer when film.json was read.");
+  await until(`${silentShape} && ${again}`, "said film.json did not come");
+  await expect(`${approve}.disabled`, "Approve waits for film.json");
+  mute = undefined;
+  await pressAgain();
+  await until(`${stills} && !${approve}.disabled`, "film.json read");
+  await expect("document.activeElement !== document.body", "focus is not on the body");
+
+  // A later read of the gate that fails says so at each try, and nothing claims all is well.
+  mute = "/room/v0/films/still-film?";
+  await js("document.querySelector('.still img').dispatchEvent(new Event('error'))");
+  await until(again, "offered Load again");
+  await pressAgain();
+  const stale = said("Could not read the gate again");
+  await until(`${stale} && ${stills} && !${again}`, "the files came, the gate did not");
+  await expect(`!${said("Everything loaded this time.")}`, "no all is well beside a failure");
+  await press();
+  await until(said("Tried 2 times."), "answered the second try");
+  await press();
+  await until(said("Tried 3 times."), "answered the third try");
+  await answers();
+  await until(`!${stale}`, "read again");
+  await expect("document.activeElement !== document.body", "focus is not on the body");
 
   // A video loads with range requests; cut, it cannot be approved.
   await go("cut-film.research", `document.querySelector('video') && ${loaded}`);
@@ -265,6 +302,22 @@ module.exports = async ({ electron, app, win }) => {
   await until(`document.querySelector('video') && ${loaded}`, "reloaded");
   await type(".field textarea", "The video stops early.");
   await until(`${approve}.disabled && !${changes}.disabled`, "cut video: changes only");
+
+  // What follows a verdict is drawn once, after deciding and after a reload.
+  await click(changes);
+  await until("document.querySelector('.decided') && document.querySelector('.next-up')", "sent");
+  const once = async () => {
+    await expect("document.querySelectorAll('.next-up').length === 1", "one next-up");
+    await expect(
+      "[...document.querySelectorAll('.side summary')].filter((s) => s.textContent.startsWith('On this page')).length === 1",
+      "one On this page",
+    );
+  };
+  await once();
+  win().webContents.reload();
+  await pause(300);
+  await until("document.querySelector('.decided') && document.querySelector('.next-up')", "back");
+  await once();
 
   // Every request reached the engine as the room.
   const asked = requests.filter((r) => r.method !== "OPTIONS");
