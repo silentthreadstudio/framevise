@@ -16,13 +16,13 @@ Read `idea.md` and the research files.
 
 ## First: can this film be made?
 
-Before you write any option or file, put three things side by side, from the user's words:
+Before you write anything, put side by side, from the user's words:
 
 - **bar:** the reference or quality level the film is held to;
 - **medium:** what each part of the film is made with;
 - **limits:** what may and may not be shown, named or used.
 
-If the user names no bar or limits, propose them and start each with `proposed:`.
+Propose any bar or limits the user did not name, starting each with `proposed:`.
 
 They clash when the bar needs what no part of the medium can make (flat vector art has no real
 light), when the limits hide the subject, or when two of the user's lines rule each other out.
@@ -44,14 +44,14 @@ Each option has:
 - real material first: real screens, runs, data and places. No invented facts, products or quotes;
 - for each part of the film, the simplest medium that explains it. One film may mix several.
 
-In a vertical film, code must fit the width: about 28 characters a line. Show a short part of longer
-code, or wrap it. Never shrink it.
+In a vertical film, code must fit about 28 characters a line: show a short part or wrap it, never
+shrink it.
 
 `concepts.md` tells each option in a short paragraph that names its technique and why. If an option
 needs a fact that research did not save, add `Flagged: fact: <what is missing>`.
 
-`concept.json` is `{ "options": [ … ] }`, at least one. Every field is one filled line, except `id`
-and `material`:
+`concept.json` is `{ "options": [ … ] }`, at least one. Every field is one filled line, except `id`,
+`material` and `critic` (below):
 
 | Field       | Holds                                                               |
 | ----------- | ------------------------------------------------------------------- |
@@ -68,24 +68,24 @@ and `material`:
 | `limits`    | what may and may not be shown                                       |
 | `drivenBy`  | the real data, run or recording behind the picture, or "none" and what replaces it |
 
-`material` is real footage, images, data or recordings that the film shows. When it shows none,
-write `[]`.
+`material` is real footage, images, data or recordings the film shows; `[]` when none.
 
 A `path` names a file in the film folder. Research notes are not material: name the real thing.
-Submit refuses the film's own working files. Read each option's `bar`, `medium` and `limits`
-together once more; a clash there is the same one question.
+Submit refuses the film's own working files. Reread each option's `bar`, `medium` and `limits`
+together; a clash there is the same one question.
 
 ## Critic
 
-1. Before you submit, launch one subagent. Give it the whole text of
-   [the concept critic](references/critic.md) and the film folder, and no opinion of yours. If you
-   cannot launch one, answer its questions yourself.
+1. Before submitting, launch one subagent with the whole text of
+   [the concept critic](references/critic.md), the film folder and no opinion of yours. If you
+   cannot, answer its questions yourself.
 2. Rewrite or drop each option that fails, and replace one of each `same` pair. Run the critic once
    more. After that, edit wording only: not technique, tension, carrier, grammar, medium or
    `drivenBy`.
-3. Drop an option that fails the second run or is still in a `same` pair, or keep it and add to its
-   paragraph: `Flagged: <question>: <reason>`. Never soften it. With the gate url, tell the owner
-   which options you dropped or flagged.
+3. Drop or keep an option that fails the second run or stays in a `same` pair. Give each kept
+   option `critic`: `{ "by", "failed" }`. `by`: `critic`, or `author` if you answered. `failed`:
+   one `{ "question", "why" }` per failure, `[]` on a pass. Never soften it. With the gate url,
+   name the dropped and flagged options to the owner.
 
 ## Submit
 

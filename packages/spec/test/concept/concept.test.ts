@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
-import { Concept } from "../../src/index.ts";
+import { Concept, CRITIC_QUESTIONS } from "../../src/index.ts";
 
 const option = {
   id: "cold-open",
@@ -50,5 +52,36 @@ describe("Concept", () => {
     ]) {
       assert.equal(ok({ options: [{ ...option, material }] }), false, JSON.stringify(material));
     }
+  });
+});
+
+describe("an option's critic", () => {
+  const judged = (critic: unknown) => ok({ options: [{ ...option, critic }] });
+  const failed = [{ question: "tension", why: "both can be had" }];
+
+  test("says who judged and what failed, and an older concept has none", () => {
+    assert.ok(ok({ options: [option] }));
+    assert.ok(judged({ by: "critic", failed: [] }));
+    assert.ok(judged({ by: "author", failed }));
+  });
+
+  test("refuses an unknown judge or question, and a reason that is not one line", () => {
+    for (const critic of [
+      {},
+      { by: "critic" },
+      { by: "owner", failed: [] },
+      { by: "critic", failed: [{ question: "taste", why: "x" }] },
+      { by: "critic", failed: [{ question: "bar" }] },
+      { by: "critic", failed: [{ question: "bar", why: "one\ntwo" }] },
+    ]) {
+      assert.equal(judged(critic), false, JSON.stringify(critic));
+    }
+  });
+
+  test("names the questions as the critic does", () => {
+    const path = "../../../../skills/fv-concept/references/critic.md";
+    const critic = readFileSync(join(import.meta.dirname, path), "utf8");
+    const names = [...critic.matchAll(/^(?:\d )?([a-z][a-z ]+): /gm)].map((m) => m[1]);
+    assert.deepEqual(names, [...CRITIC_QUESTIONS]);
   });
 });

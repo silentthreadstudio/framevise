@@ -11,6 +11,25 @@ export const ConceptMaterial = z
   });
 export type ConceptMaterial = z.infer<typeof ConceptMaterial>;
 
+/** The six questions of `skills/fv-concept/references/critic.md` and its `same` line, by its names. */
+export const CRITIC_QUESTIONS = [
+  "technique",
+  "tension",
+  "bar",
+  "real",
+  "only this subject",
+  "whose subject",
+  "same",
+] as const;
+
+/** What was said of an option before the gate: by a separate critic, or by its own author. */
+export const ConceptCritic = z.strictObject({
+  by: z.enum(["critic", "author"]),
+  /** Empty when the option passed. */
+  failed: z.array(z.strictObject({ question: z.enum(CRITIC_QUESTIONS), why: TextLine })),
+});
+export type ConceptCritic = z.infer<typeof ConceptCritic>;
+
 export const ConceptOption = z.strictObject({
   id: Slug,
   sentence: TextLine,
@@ -28,11 +47,17 @@ export const ConceptOption = z.strictObject({
 });
 export type ConceptOption = z.infer<typeof ConceptOption>;
 
+/**
+ * An option as `concept.json` holds it, with its critic: required at submit, absent in a concept
+ * approved before it was asked for.
+ */
+const JudgedOption = ConceptOption.extend({ critic: ConceptCritic.optional() });
+
 export const CONCEPT_MIN_OPTIONS = 1;
 
 export const Concept = z.strictObject({
   options: z
-    .array(ConceptOption)
+    .array(JudgedOption)
     .min(CONCEPT_MIN_OPTIONS)
     .superRefine((options, ctx) => {
       options.forEach(({ id }, i) => {

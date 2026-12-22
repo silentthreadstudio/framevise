@@ -26,6 +26,7 @@ const option = {
   bar: "a plain, exact explainer",
   limits: "no host names",
   drivenBy: "the measured trace",
+  critic: { by: "critic", failed: [] },
 };
 const FILM = {
   $schema: "film.v0.json",
@@ -184,6 +185,23 @@ describe("submit on a new film", () => {
         rig.misses("concept").map((m) => m.message),
         ["concept.json option cold-open, field id: another option has this id"],
       );
+    }));
+
+  test("refuses each option with no critic, saying what to add", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { critic: _, ...unjudged } = option;
+      concept(rig, unjudged, { ...unjudged, id: "warm-open" });
+      const messages = rig.misses("concept").map((m) => m.message);
+      assert.equal(messages.length, 2);
+      for (const [i, id] of ["cold-open", "warm-open"].entries()) {
+        const start = `concept.json option ${id}, field critic: is missing: add {"by": "critic"`;
+        assert.ok(messages[i]?.startsWith(start), messages[i]);
+        assert.match(messages[i] ?? "", /"failed".*"question", "why".*only this subject/);
+      }
+      const failed = [{ question: "bar", why: "nothing makes the light" }];
+      concept(rig, { ...option, critic: { by: "author", failed } });
+      assert.deepEqual(rig.misses("concept"), []);
     }));
 
   test("takes an empty material list, not a missing one", () =>

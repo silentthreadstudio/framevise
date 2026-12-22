@@ -7,6 +7,7 @@ import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   Concept,
+  CRITIC_QUESTIONS,
   Film,
   filmSources,
   type Miss,
@@ -136,14 +137,27 @@ function conceptMisses(dir: string): Miss[] {
   if ("miss" in read) return [read.miss];
   const parsed = Concept.safeParse(read.value);
   if (!parsed.success) return shapeMisses(path, read.value, parsed.error.issues);
-  return parsed.data.options.flatMap((option) =>
-    option.material.flatMap((material, i) => {
+  return parsed.data.options.flatMap((option) => [
+    ...criticMisses(path, option),
+    ...option.material.flatMap((material, i) => {
       if (material.path === undefined) return [];
       const why = absence(dir, material.path) ?? ownFile(dir, material.path);
       const at = `${path} option ${option.id}, field material/${i}/path`;
       return why ? [{ path, message: `${at}: ${material.path} ${why}` }] : [];
     }),
-  );
+  ]);
+}
+
+/**
+ * A submitted option says what was said of it. The engine cannot prove that a critic ran: it only
+ * makes the claim explicit.
+ */
+function criticMisses(path: string, { id, critic }: Concept["options"][number]): Miss[] {
+  if (critic) return [];
+  const add =
+    '{"by": "critic" or "author" (who judged), "failed": [] when it passed, else one ' +
+    `{"question", "why"} for each question it failed: ${CRITIC_QUESTIONS.join(", ")}}`;
+  return [{ path, message: `${path} option ${id}, field critic: is missing: add ${add}` }];
 }
 
 /** One miss per field, naming its option and the field; an unknown key is a field of its own. */
