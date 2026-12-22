@@ -429,6 +429,19 @@ export const CheckResponse = z.discriminatedUnion("status", [
 ]);
 export type CheckResponse = z.infer<typeof CheckResponse>;
 
+/** `framevise cues build`: writes the film's `cues.json` from its beats and sources. */
+export const CuesBuildRequest = FilmScoped;
+export type CuesBuildRequest = z.infer<typeof CuesBuildRequest>;
+
+/** What was written: the file, and how many marks and cues it holds. */
+export const CuesBuildResponse = z.strictObject({
+  film: Slug,
+  written: Path,
+  marks: z.int().nonnegative(),
+  cues: z.int().nonnegative(),
+});
+export type CuesBuildResponse = z.infer<typeof CuesBuildResponse>;
+
 export const StatusRequest = FilmScoped;
 export type StatusRequest = z.infer<typeof StatusRequest>;
 

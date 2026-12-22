@@ -5,6 +5,8 @@
  */
 import {
   CheckRequest,
+  CuesBuildRequest,
+  type CuesBuildResponse,
   type EngineInfo,
   GateDecideRequest,
   GateOpenRequest,
@@ -23,6 +25,7 @@ import {
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { createChecks } from "./checks.ts";
+import { buildCueFile } from "./cues.ts";
 import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
 import { newFilm } from "./new.ts";
@@ -76,6 +79,10 @@ export function createApi(options: ApiOptions): Handler {
     check: (body) => {
       const request = parseRecord(CheckRequest, body, "request");
       return checks.check(films.byDir(request.film).dir, request);
+    },
+    "cues/build": (body): CuesBuildResponse => {
+      const { film } = parseRecord(CuesBuildRequest, body, "request");
+      return buildCueFile(films.byDir(film).dir);
     },
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");

@@ -67,6 +67,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
     `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
+- `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,
+  in film seconds and frames for each format, from the beats and the film's voice if it has one. Returns
+  `{film, written, marks, cues}`. Run it after a beat's times, a length or the voice changes: the `sync`,
+  `cue-range` and `onsets` checks judge nothing without it. It takes no step or gate. A cue that does not resolve
+  exits 4 with `misses[]` naming the file and field, and the old `cues.json` stays. A film that is one
+  composition has no beats to build cues from.
 - `{{profile.cli.name}} check [kind|all] [--format <id>] --json`: runs the mechanical checks over what is in the
   film folder (`all` by default; an unknown kind exits 2 and lists the kinds). It waits until they are done, which
   takes minutes on a finished film, and longer behind another check. Returns the whole report, which

@@ -1,0 +1,214 @@
+/** The `cues/build` route: what it writes into the film folder, and what it refuses. */
+import assert from "node:assert/strict";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { describe } from "node:test";
+import type { Beat, BeatFilm } from "@framevise/spec";
+import { connect, type EngineClient, EngineError } from "../../src/client/index.ts";
+import { buildCues } from "../../src/cues/index.ts";
+import { readFilm } from "../../src/film/index.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
+import { test } from "../helpers/deadline.ts";
+import { type Home, withHome } from "./helpers.ts";
+
+const ROOTS = { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" };
+
+/** A film of two beats with no source, into `dir`; `b2` overrides the second beat. */
+function authored(dir: string, b2: Partial<Beat> = {}, spec?: BeatFilm): void {
+  const made =
+    spec ??
+    film([beatRef("b1", 1), beatRef("b2", 1)], {
+      formats: ["16x9"],
+      driver: { kind: "authored" },
+    });
+  writeFileSync(join(dir, "film.json"), JSON.stringify({ ...made, id: "toy" }));
+  for (const id of ["b1", "b2"]) {
+    mkdirSync(join(dir, "beats", id), { recursive: true });
+    const own = { ...beat(id, { cues: { open: { t: 0.5 } } }), roots: ROOTS };
+    writeFileSync(
+      join(dir, "beats", id, "beat.json"),
+      JSON.stringify(id === "b2" ? { ...own, ...b2 } : own),
+    );
+  }
+}
+
+const OLD = "the old table\n";
+
+/** Runs `fn` on a film with an engine, and expects the build refused with cues.json as it was. */
+const refused = (
+  arrange: (h: Home) => void,
+  expected: (e: EngineError) => void,
+  cuesBefore: string | null = OLD,
+) =>
+  withHome(async (h) => {
+    if (cuesBefore !== null) writeFileSync(join(h.film, "cues.json"), cuesBefore);
+    arrange(h);
+    const engine = await connect({ home: h.home });
+    await assert.rejects(engine.cuesBuild({ film: h.film }), (e) => {
+      assert.ok(e instanceof EngineError, String(e));
+      assert.equal(e.body.error, "validation");
+      expected(e);
+      return true;
+    });
+    if (cuesBefore !== null) {
+      assert.equal(readFileSync(join(h.film, "cues.json"), "utf8"), cuesBefore);
+    }
+    assert.deepEqual(
+      readdirSync(h.film).filter((f) => f.endsWith(".tmp")),
+      [],
+    );
+  });
+
+const said = (e: EngineError) =>
+  [e.body.message, ...(e.body.misses ?? []).map((m) => m.message)].join("\n");
+
+async function checked(engine: EngineClient, dir: string, kind: string) {
+  let response = await engine.check({ film: dir, kind });
+  while (response.status === "pending") {
+    response = await engine.check({ film: dir, kind, run: response.run });
+  }
+  return response.reports.find((r) => r.kind === kind)?.findings ?? [];
+}
+
+describe("the cues build route", () => {
+  test("writes the table the film's files give, which the checks then judge", () =>
+    withHome(async (h) => {
+      authored(h.film);
+      const engine = await connect({ home: h.home });
+      for (const kind of ["sync", "cue-range", "onsets"]) {
+        const [before] = await checked(engine, h.film, kind);
+        assert.match(before?.message ?? "", /no cue table to judge/, kind);
+      }
+      const done = await engine.cuesBuild({ film: h.film });
+      assert.deepEqual(done, { film: "toy", written: "cues.json", marks: 0, cues: 2 });
+      const folder = readFilm(h.film);
+      const { table } = buildCues({
+        film: folder.film as BeatFilm,
+        beats: folder.beats,
+        words: folder.words,
+      });
+      assert.equal(
+        readFileSync(join(h.film, "cues.json"), "utf8"),
+        `${JSON.stringify(table, null, 2)}\n`,
+      );
+      const range = await checked(engine, h.film, "cue-range");
+      assert.deepEqual(
+        range.map((f) => f.ok),
+        [true],
+      );
+      for (const kind of ["sync", "onsets"]) {
+        for (const f of await checked(engine, h.film, kind)) {
+          assert.doesNotMatch(f.message, /cue table/, kind);
+        }
+      }
+    }));
+
+  test("places a voice's words", () =>
+    withHome(async (h) => {
+      const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
+        formats: ["16x9"],
+      });
+      authored(h.film, {}, spec);
+      mkdirSync(join(h.film, "timeline"), { recursive: true });
+      writeFileSync(
+        join(h.film, "timeline/words.json"),
+        JSON.stringify([{ id: "w0", text: "hi", start: 0.2, end: 0.4 }]),
+      );
+      const engine = await connect({ home: h.home });
+      const done = await engine.cuesBuild({ film: h.film });
+      assert.equal(done.marks, 2);
+    }));
+
+  test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
+    refused(
+      (h) => authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } }),
+      (e) => assert.match(said(e), /beats\/b2\/beat\.json\/cues\/late \(unknown-mark\)/),
+    ));
+
+  test("refuses what only the resolver finds, saying to run it again", () =>
+    refused(
+      (h) => authored(h.film, { cues: { loop: { mark: "beat:b2.cue:loop" } } }),
+      (e) => {
+        assert.match(said(e), /beats\/b2\/beat\.json\/cues\/loop \(mark-cycle\)/);
+        assert.match(e.body.message ?? "", /run framevise cues build again/);
+      },
+    ));
+
+  test("refuses a chain of cues too long to follow", () => {
+    const cues: Beat["cues"] = { c19999: { t: 0 } };
+    for (let i = 0; i < 19999; i++) cues[`c${i}`] = { mark: `beat:b2.cue:c${i + 1}` };
+    // In key order, so the first one resolved is the far end of the chain.
+    const ordered = Object.fromEntries(
+      Array.from({ length: 20000 }, (_, i) => [`c${i}`, cues[`c${i}`]]),
+    );
+    return refused(
+      (h) => authored(h.film, { cues: ordered as Beat["cues"] }),
+      (e) => assert.match(said(e), /chain of cues timed from one another is too long/),
+    );
+  });
+
+  test("tells a film that is one composition that it has no beats", () =>
+    refused(
+      (h) => {
+        authored(h.film);
+        const { beats: _, ...rest } = film([beatRef("b1", 1)], { driver: { kind: "authored" } });
+        const composition = { roots: ROOTS, windows: [{ id: "w", from: 0, to: 1 }] };
+        writeFileSync(
+          join(h.film, "film.json"),
+          JSON.stringify({ ...rest, id: "toy", composition }),
+        );
+      },
+      (e) => assert.match(said(e), /one composition, so it has no beats to build cues from/),
+    ));
+
+  test("refuses beat files too large to read", () =>
+    refused(
+      (h) => {
+        authored(h.film);
+        const path = join(h.film, "beats/b2/beat.json");
+        writeFileSync(path, readFileSync(path, "utf8") + " ".repeat(5 * 2 ** 20));
+      },
+      (e) => assert.match(said(e), /beats\/b2\/beat\.json.*more than 4 MiB/),
+    ));
+
+  test("refuses a link at cues.json and leaves what it leads to", () =>
+    refused(
+      (h) => {
+        authored(h.film);
+        writeFileSync(join(h.root, "outside.json"), OLD);
+        symlinkSync(join(h.root, "outside.json"), join(h.film, "cues.json"));
+      },
+      (e) => assert.match(said(e), /cues\.json is a link/),
+      null,
+    ));
+
+  test("writes a new file over the old one, so another name of it is not written", () =>
+    withHome(async (h) => {
+      authored(h.film);
+      writeFileSync(join(h.root, "outside.json"), OLD);
+      linkSync(join(h.root, "outside.json"), join(h.film, "cues.json"));
+      const engine = await connect({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      assert.equal(readFileSync(join(h.root, "outside.json"), "utf8"), OLD);
+      assert.match(readFileSync(join(h.film, "cues.json"), "utf8"), /"fps": 30/);
+    }));
+
+  test("says so when cues.json cannot be written", () =>
+    refused(
+      (h) => {
+        authored(h.film);
+        mkdirSync(join(h.film, "cues.json"));
+      },
+      (e) => {
+        assert.match(said(e), /cues\.json cannot be written \(EISDIR\)/);
+      },
+      null,
+    ));
+});

@@ -37,6 +37,7 @@ export type Command =
 /** The commands this build has, by name, in the order usage lists them. */
 export const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   check: () => import("./commands/check/index.ts"),
+  cues: () => import("./commands/cues/index.ts"),
   gate: () => import("./commands/gate/index.ts"),
   hook: () => import("./commands/hook/index.ts"),
   import: () => import("./commands/import/index.ts"),

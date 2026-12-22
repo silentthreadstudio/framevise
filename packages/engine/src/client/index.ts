@@ -12,6 +12,8 @@ import {
   ApiError,
   type CheckRequest,
   CheckResponse,
+  type CuesBuildRequest,
+  CuesBuildResponse,
   EngineInfo,
   type GateDecideRequest,
   GateDecideResponse,
@@ -140,6 +142,8 @@ export interface EngineClient {
   render(request: RenderRequest): Promise<RenderResponse>;
   /** Runs the film's checks; `pending` means ask again with the run it names. */
   check(request: CheckRequest): Promise<CheckResponse>;
+  /** Writes the film's `cues.json`. */
+  cuesBuild(request: CuesBuildRequest): Promise<CuesBuildResponse>;
   /** Imports a lab folder into a new film folder, registered and journaled by the engine. */
   import(request: ImportRequest): Promise<ImportResponse>;
   /** Makes a film folder with its skeleton, registered in film mode. */
@@ -237,5 +241,6 @@ export function clientOn(paths: EnginePaths): EngineClient {
     status: async (request) => StatusResponse.parse(await post("status", request)),
     render: async (request) => RenderResponse.parse(await post("render", request)),
     check: async (request) => CheckResponse.parse(await post("check", request)),
+    cuesBuild: async (request) => CuesBuildResponse.parse(await post("cues/build", request)),
   };
 }
