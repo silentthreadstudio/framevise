@@ -22,7 +22,7 @@ import {
 import { printable, SAID_MAX } from "../../client/registry.ts";
 import { inside } from "../../film/confine.ts";
 import { readFilmJson } from "../../film/index.ts";
-import { whyNotFound } from "../../film/read.ts";
+import { whyNotFound, withoutPath } from "../../film/read.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile } from "./media.ts";
 
@@ -368,8 +368,7 @@ function readPlan(root: string): { moments?: StyleframePlan["moments"] } | { pla
     if (noPlan(root)) return {};
     if (!(e instanceof RefusalError)) return failed(`${PLAN} cannot be opened`);
     if (e.body.error === "not_found") return failed(whyNotFound(root, PLAN));
-    // No path but the film's own reaches the room.
-    return failed(e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file"));
+    return failed(withoutPath(e.message));
   }
   const listed = (raw as { moments?: unknown } | null)?.moments;
   if (Array.isArray(listed) && listed.length > MOMENTS_MAX) {

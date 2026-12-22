@@ -10,7 +10,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
-import { readFilmJson, whyNotFound } from "../film/read.ts";
+import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
@@ -64,7 +64,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         // Cut: no id over 127 characters loads, and a huge one is not held.
         slug = readSlug(dir).slice(0, 128);
       } catch (e) {
-        if (!(e instanceof RefusalError) || PASSING.test(e.message)) throw e;
+        if (!(e instanceof RefusalError) || e instanceof PassingRefusal) throw e;
         slug = e;
       }
       kept = { stamp: stamp ?? "", slug };
@@ -167,9 +167,6 @@ function realpathOf(path: string): string | undefined {
   }
 }
 
-/** A refusal that may pass with the file as it is: a permission, a race, a full descriptor table. */
-const PASSING = /cannot be read|may not be read|changed while|does not exist/;
-
 /**
  * Which file `path` leads to and as it is now: where it is, its inode, size and times. The change
  * time moves with its permissions and hard links too. Undefined when there is nothing to stamp.
@@ -216,18 +213,22 @@ function readRegistry(path: string): { dir: string; definition: unknown }[] {
  * from here to the owner, so it names the file and never a path.
  */
 function readSlug(dir: string): string {
-  const refuse = (message: string) => new RefusalError({ error: "validation", message });
+  const refuse = (message: string, Kind = RefusalError) =>
+    new Kind({ error: "validation", message });
   let raw: unknown;
   try {
     raw = readFilmJson(dir, "film.json");
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
-    if (e.body.error === "not_found") throw refuse(whyNotFound(dir, "film.json"));
-    const why = e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file");
+    // Nothing to reach may be a permission, or a file not yet there.
+    if (e.body.error === "not_found") {
+      throw refuse(whyNotFound(dir, "film.json"), PassingRefusal);
+    }
     throw refuse(
-      why
+      withoutPath(e.message)
         .replace(/is not JSON$/, "is not JSON; fix its syntax")
         .replace(/cannot be read \(\w+\)$/, "$&; allow the engine to read it"),
+      e instanceof PassingRefusal ? PassingRefusal : RefusalError,
     );
   }
   const id = Slug.safeParse((raw as { id?: unknown } | null)?.id);

@@ -35,6 +35,16 @@ export interface FilmFolder {
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
+/**
+ * A refusal whose reason may be gone with the file as it is: a permission, a race, a full
+ * descriptor table. Nothing may remember it.
+ */
+export class PassingRefusal extends RefusalError {}
+
+/** `message` without the path it says a link leads to: no path but the film's own reaches the room. */
+export const withoutPath = (message: string) =>
+  message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file");
+
 /** The real path of the film folder, or `not_found`. */
 function realDir(dir: string): string {
   try {
@@ -64,7 +74,11 @@ export function readFilmFile(dir: string, path: string): Buffer {
     throw refuse(`${path} resolves outside the film folder, to ${real}`);
   }
   const source = openSource(root, real);
-  if ("why" in source) throw refuse(`${path} ${faultAt(real, source.why)}`);
+  if ("why" in source) {
+    const fault = faultAt(real);
+    if (fault) throw refuse(`${path} ${fault}`);
+    throw new PassingRefusal({ error: "validation", message: `${path} ${source.why}` });
+  }
   try {
     if (!CAPPED.has(path)) return readFileSync(source.fd);
     const bytes = readAtMost(source.fd, RECORD_MAX_BYTES);
@@ -97,12 +111,12 @@ export function whyNotFound(dir: string, path: string): string {
   return forbidden;
 }
 
-/** Why `openSource` refused the file at `real`, in the words an owner can act on. */
-function faultAt(real: string, why: string): string {
+/** What is wrong with the file at `real` itself, in the words an owner can act on. */
+function faultAt(real: string): string | undefined {
   try {
-    return fileFault(statSync(real)) ?? why;
+    return fileFault(statSync(real));
   } catch {
-    return why;
+    return undefined;
   }
 }
 
