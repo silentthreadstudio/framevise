@@ -141,15 +141,18 @@ export function stageGraph(): ProcessDefinition {
  * The graph a registered film runs on (D91): a film `framevise new` made follows today's
  * `stageGraph`, not the copy stored when it was made. It is known by film mode, the default stage
  * ids and `stylesheet.md` at the folder root; any other graph, an imported film's among them
- * (`research/stylesheet.md`), is the stored one. So is the graph of a film whose `voice` gate was
- * decided (`voiceDecided`): that gate is part of its history.
+ * (`research/stylesheet.md`), is the stored one. So is the graph of a film that has opened a gate
+ * today's graph lacks (`openedGates`, such as `voice`): the owner must still be able to answer it.
  */
-export function currentDefinition(stored: unknown, voiceDecided: boolean): unknown {
+export function currentDefinition(stored: unknown, openedGates: readonly string[]): unknown {
   const parsed = ProcessDefinition.safeParse(stored);
-  if (voiceDecided || !parsed.success || parsed.data.mode !== "film") return stored;
+  if (!parsed.success || parsed.data.mode !== "film") return stored;
   const { stages } = parsed.data;
   const isNewFilm =
     stages.map((s) => s.id).join() === DEFAULT_STAGES.join() &&
     stages.some((s) => s.id === "look" && s.expects.includes("stylesheet.md"));
-  return isNewFilm ? stageGraph() : stored;
+  if (!isNewFilm) return stored;
+  const today = stageGraph();
+  const gates = new Set(today.stages.map((s) => s.gate));
+  return openedGates.every((gate) => gates.has(gate)) ? today : stored;
 }

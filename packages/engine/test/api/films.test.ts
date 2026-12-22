@@ -3,16 +3,27 @@
  * is a symlink to nothing is refused by name, not read as an empty registry.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { Gate, ProcessDefinition } from "@framevise/spec";
+import { setTimeout } from "node:timers/promises";
+import type { ProcessDefinition } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
-import { writeRegistry } from "../../src/client/index.ts";
+import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
-import { RefusalError } from "../../src/process/index.ts";
+import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 
 const quiet = () => {};
 
@@ -75,30 +86,66 @@ function storedBefore(): ProcessDefinition {
   };
 }
 
-/** The old voice film's graph, or one with another gate on the script stage. */
+/** The graph with another gate on the script stage. */
 function gatedScript(gate: string): ProcessDefinition {
   const graph = storedBefore();
+  return { ...graph, stages: graph.stages.map((s) => (s.id === "script" ? { ...s, gate } : s)) };
+}
+
+/** The graph an old voice film stored: the three gates today's lacks, and the take's words. */
+function storedVoice(): ProcessDefinition {
+  const graph = storedBefore();
+  const gates: Record<string, string> = { script: "voice", package: "package", publish: "publish" };
   return {
     ...graph,
-    stages: graph.stages.map((s) =>
-      s.id === "script" ? { ...s, gate, expects: ["script.md", "timeline/words.json"] } : s,
-    ),
+    stages: graph.stages.map((s) => ({
+      ...s,
+      ...(gates[s.id] ? { gate: gates[s.id] } : {}),
+      expects: s.id === "script" ? ["script.md", "timeline/words.json"] : s.expects,
+    })),
   };
 }
 
+const STEPS = stageGraph().stages.map((s) => s.id);
+
+/** Submits `step` and, when it has a gate, approves it. */
+function pass(process: Process, step: string): void {
+  const answer = process.submit(step);
+  assert.ok(answer.ok, JSON.stringify(answer));
+  if (!answer.gate) return;
+  process.decide(process.openGate(step).gate_id, "approve");
+}
+
+/** Passes every step left; their ids. */
+function walk(process: Process): string[] {
+  const seen: string[] = [];
+  for (let next = process.next(); next; next = process.next()) {
+    assert.ok(seen.length < STEPS.length, `stuck at ${next.step}`);
+    pass(process, next.step);
+    seen.push(next.step);
+  }
+  return seen;
+}
+
+/** A process as the engine that stored `definition` ran it, output checks off. */
+const processOf = (log: Journal, dir: string, definition: ProcessDefinition) =>
+  openProcess({ journal: log, film: "promo", dir, definition });
+
 describe("the graph a registered film is loaded with", () => {
-  const load = (definition: ProcessDefinition, gate?: Gate) => {
+  const registered = (definition: ProcessDefinition) => {
     const home = join(tmp, "home");
     const dir = join(tmp, "promo");
     mkdirSync(dir);
     writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "promo" }));
     writeRegistry([{ dir, definition }], home);
-    if (gate) journal.appendGate("promo", gate);
-    return films(join(home, "films.json")).byDir(dir);
+    /** The film as an engine started now loads it. */
+    const load = () => films(join(home, "films.json")).byDir(dir);
+    return { dir, load, old: processOf(journal, dir, definition) };
   };
+  const pending = () => journal.gates("promo").filter((g) => g.status === "pending");
 
   test("is today's for a film new made before it", () => {
-    const film = load(storedBefore());
+    const film = registered(storedBefore()).load();
     assert.deepEqual(film.definition, stageGraph());
     assert.deepEqual(film.process.next()?.expects, stageGraph().stages[0]?.expects);
     assert.equal(film.process.next()?.skill, "fv-research");
@@ -106,27 +153,63 @@ describe("the graph a registered film is loaded with", () => {
 
   for (const gate of ["voice", "animatic"]) {
     test(`is the one graph for a film registered with a ${gate} gate on its script step`, () => {
-      assert.deepEqual(load(gatedScript(gate)).definition, stageGraph());
+      assert.deepEqual(registered(gatedScript(gate)).load().definition, stageGraph());
     });
   }
 
-  test("is the one graph while the voice gate is still pending", () => {
-    const gate: Gate = { gate_id: "promo.voice", stage: "script", status: "pending" };
-    assert.deepEqual(load(gatedScript("voice"), gate).definition, stageGraph());
+  for (const [name, definition] of [
+    ["authored", storedBefore],
+    ["voice", storedVoice],
+  ] as const) {
+    for (let stop = 0; stop <= STEPS.length; stop++) {
+      const at = STEPS[stop] ?? "the end";
+      test(`walks an old ${name} film stopped before ${at} to its end`, () => {
+        const { dir, load, old } = registered(definition());
+        for (const step of STEPS.slice(0, stop)) pass(old, step);
+        const { definition: loaded } = load();
+        assert.deepEqual(walk(processOf(journal, dir, loaded)), STEPS.slice(stop));
+        assert.deepEqual(pending(), []);
+      });
+    }
+  }
+
+  test("is the one graph when the script was submitted and the voice gate never opened", () => {
+    const { load, old } = registered(storedVoice());
+    for (const step of STEPS.slice(0, STEPS.indexOf("script"))) pass(old, step);
+    old.submit("script");
+    assert.deepEqual(load().definition, stageGraph());
   });
 
-  test("is the stored one once the voice gate was decided", () => {
-    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
-    const gate: Gate = { gate_id: "promo.voice", stage: "script", status: "decided", decision };
-    assert.deepEqual(load(gatedScript("voice"), gate).definition, gatedScript("voice"));
-  });
+  for (const [gate, step] of [
+    ["voice", "script"],
+    ["package", "package"],
+    ["publish", "publish"],
+  ] as const) {
+    for (const state of ["waiting", "sent back", "reopened", "approved"] as const) {
+      test(`is the stored one for a film whose ${gate} gate is ${state}`, () => {
+        const { load, old } = registered(storedVoice());
+        for (const id of STEPS.slice(0, STEPS.indexOf(step))) pass(old, id);
+        old.submit(step);
+        old.openGate(step);
+        if (state === "approved") old.decide(`promo.${gate}`, "approve");
+        if (state === "sent back" || state === "reopened") {
+          old.decide(`promo.${gate}`, "changes", "again");
+        }
+        if (state === "reopened") {
+          old.submit(step);
+          old.openGate(step);
+        }
+        assert.deepEqual(load().definition, storedVoice());
+      });
+    }
+  }
 
   test("is the stored one for an imported film, in lab mode or promoted", () => {
     for (const mode of ["lab", "film"] as const) {
       const stored = { ...importedDefinition(), mode };
-      assert.equal(currentDefinition(stored, false), stored);
+      assert.equal(currentDefinition(stored, []), stored);
     }
-    assert.deepEqual(load(importedDefinition()).definition, importedDefinition());
+    assert.deepEqual(registered(importedDefinition()).load().definition, importedDefinition());
   });
 
   test("names each shipped agent and skill by its file's name", () => {
@@ -143,4 +226,75 @@ describe("the graph a registered film is loaded with", () => {
       }
     }
   });
+});
+
+const MAIN = join(import.meta.dirname, "..", "..", "..", "cli", "src", "main.ts");
+
+/** Runs the real `framevise` in the film folder, on the engine of `home`, which it starts. */
+function cli(dir: string, home: string, args: string[], input = "") {
+  const env: NodeJS.ProcessEnv = { ...globalThis.process.env, FRAMEVISE_HOME: home };
+  delete env.FRAMEVISE_ENGINE;
+  return new Promise<{ code: number; out: string }>((done) => {
+    const run = [MAIN, ...args];
+    const child = execFile(globalThis.process.execPath, run, { cwd: dir, env }, (error, out) =>
+      done({ code: error ? Number(error.code ?? 1) : 0, out }),
+    );
+    child.stdin?.end(input);
+  });
+}
+
+/** Stops the engine of `home` and waits for it to let its journal go. */
+async function stopEngine(home: string): Promise<void> {
+  const { lock } = enginePaths(home);
+  if (!existsSync(lock)) return;
+  const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
+  globalThis.process.kill(pid, "SIGTERM");
+  for (let i = 0; i < 100 && existsSync(lock); i++) await setTimeout(50);
+  assert.ok(!existsSync(lock), `the engine ${pid} did not stop`);
+}
+
+describe("an old film's waiting gate, through the CLI on a restarted engine", () => {
+  for (const [title, gate, step, retake] of [
+    ["first voice take", "voice", "script", false],
+    ["voice retake", "voice", "script", true],
+    ["package", "package", "package", false],
+    ["publish", "publish", "publish", false],
+  ] as const) {
+    test(`${title}: the owner answers, and only then does the film move on`, async () => {
+      const home = join(tmp, "home");
+      const dir = join(tmp, "promo");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "promo" }));
+      writeRegistry([{ dir, definition: storedVoice() }], home);
+      const log = openJournal(enginePaths(home).journal);
+      const old = processOf(log, dir, storedVoice());
+      for (const id of STEPS.slice(0, STEPS.indexOf(step))) pass(old, id);
+      old.submit(step);
+      old.openGate(step);
+      if (retake) {
+        old.decide(`promo.${gate}`, "changes", "warmer");
+        old.submit(step);
+        old.openGate(step);
+      }
+      log.close();
+      const run = (...args: string[]) => cli(dir, home, args);
+      const wait = () => run("gate", "wait", `promo.${gate}`, "--max", "1", "--json");
+      try {
+        const waiting = await run("next", "--json");
+        assert.equal(waiting.code, 3, waiting.out);
+        assert.deepEqual(JSON.parse(waiting.out).expected, { gate, status: "pending" });
+        assert.equal(JSON.parse((await wait()).out).status, "pending");
+        assert.equal((await cli(dir, home, ["hook", "stop"], "{}")).code, 2);
+        await stopEngine(home);
+        const decided = await run("gate", "decide", `promo.${gate}`, "approve", "--json");
+        assert.equal(decided.code, 0, decided.out);
+        assert.equal(JSON.parse((await wait()).out).status, "decided");
+        const after = await run("next", "--json");
+        assert.equal(after.code, 0, after.out);
+        assert.notEqual(JSON.parse(after.out)?.step, step, after.out);
+      } finally {
+        await stopEngine(home);
+      }
+    });
+  }
 });
