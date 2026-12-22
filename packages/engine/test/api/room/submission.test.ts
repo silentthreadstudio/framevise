@@ -116,6 +116,27 @@ test("gives the styleframes' moments, each with the stills it has", () =>
     assert.equal(readSubmission(film, stage("styleframes", "styleframes/")).moments, undefined);
   }));
 
+test("gives what concept.json says of each option, where the stage expects it", () =>
+  withFolder((film) => {
+    const concept = stage("concept", "concepts.md", "concept.json");
+    const failed = [{ question: "tension", why: "both can be had" }];
+    const said = { by: "critic", failed };
+    const fields = "sentence tension carrier grammar music technique medium bar limits drivenBy";
+    const option = Object.fromEntries(fields.split(" ").map((f) => [f, "x"]));
+    const write = (...options: object[]) => put(film, "concept.json", JSON.stringify({ options }));
+    const old = { ...option, id: "old", material: [] };
+
+    write({ ...old, id: "new", critic: said }, old);
+    assert.deepEqual(RoomSubmission.parse(readSubmission(film, concept)).critics, [
+      { id: "new", ...said },
+    ]);
+    assert.equal(readSubmission(film, stage("look", "stylesheet.md")).critics, undefined);
+    write(old);
+    assert.equal("critics" in readSubmission(film, concept), false);
+    put(film, "concept.json", "broken");
+    assert.equal(readSubmission(film, concept).critics, undefined);
+  }));
+
 test("lists nothing of a film folder that has become a link", () =>
   withFolder((film, root) => {
     put(film, "concepts.md");

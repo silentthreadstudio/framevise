@@ -182,6 +182,77 @@ describe("a decided gate", () => {
   });
 });
 
+describe("what the critic said of a concept", () => {
+  const options = [
+    { id: "sound", line: "It passes" },
+    { id: "weak", line: "It is flagged" },
+    { id: "alone", line: "Made alone" },
+  ];
+  const critics = [
+    { id: "sound", by: "critic" as const, failed: [] },
+    {
+      id: "weak",
+      by: "critic" as const,
+      failed: [
+        { question: "tension" as const, why: "both can be had" },
+        { question: "bar" as const, why: "nothing makes the light" },
+      ],
+    },
+    { id: "alone", by: "author" as const, failed: [] },
+  ];
+  const concept = (
+    gate: RoomFilmResponse["gates"][number]["gate"],
+    said?: typeof critics,
+  ): string =>
+    renderToStaticMarkup(
+      <BoardView
+        gateId="tide.concept"
+        detail={{
+          ...detail,
+          gates: [
+            {
+              gate,
+              options,
+              submission: { files: [], truncated: false, ...(said ? { critics: said } : {}) },
+            },
+          ],
+        }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+  const pending = { gate_id: "tide.concept", stage: "concept", status: "pending" as const };
+  /** Each option's words, as the label or row that holds them reads. */
+  const rows = (html: string, tag: "label" | "li") =>
+    [...html.matchAll(new RegExp(`<${tag}>(.*?)</${tag}>`, "g"))].map((m) =>
+      (m[1] ?? "").replace(/<[^>]+>/g, "").replace(/ +/g, " "),
+    );
+
+  test("says it inside the option's label, where the pick is made and read out", () => {
+    expect(rows(concept(pending, critics), "label")).toEqual([
+      "sound It passes",
+      "weak It is flagged Flagged, tension: both can be had Flagged, bar: nothing makes the light",
+      "alone Made alone Judged by its author, not a separate critic.",
+    ]);
+    expect(concept(pending, critics)).not.toContain('disabled="" name="pick"');
+  });
+
+  test("says it again beside the recorded pick", () => {
+    const decision = { verdict: "approve" as const, pick: "weak", at: "2026-01-05T10:20:30Z" };
+    const html = concept({ ...pending, status: "decided", decision }, critics);
+    expect(rows(html, "li")[1]).toStartWith("weak It is flagged Picked Flagged, tension:");
+  });
+
+  test("shows nothing for a concept that has no critic", () => {
+    const html = concept(pending);
+    expect(rows(html, "label")[1]).toBe("weak It is flagged");
+    expect(html).not.toContain("Flagged");
+    expect(html).not.toContain("Judged");
+  });
+});
+
 describe("the films list", () => {
   const films: RoomFilmSummary[] = [
     { film: "quiet", mode: "film", stage: "look", gate: null, job: null },

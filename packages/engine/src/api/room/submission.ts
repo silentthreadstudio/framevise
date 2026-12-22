@@ -6,6 +6,7 @@
 import { closeSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import {
+  Concept,
   FormatId,
   type RoomFile,
   type RoomMoment,
@@ -44,7 +45,8 @@ export function readSubmission(dir: string, stage: Stage): RoomSubmission {
   if (!root) return { files: [], truncated: false };
   const listing = listFiles(root, stage.expects);
   const moments = stage.id === "styleframes" ? readMoments(root) : undefined;
-  return { ...listing, ...(moments ? { moments } : {}) };
+  const critics = stage.expects.includes("concept.json") ? readCritics(root) : undefined;
+  return { ...listing, ...(moments ? { moments } : {}), ...(critics ? { critics } : {}) };
 }
 
 /** The files at and under `expects`, sorted by path, at most `SUBMISSION_FILES_MAX` of them. */
@@ -100,6 +102,22 @@ function listFiles(
     files: files.slice(0, SUBMISSION_FILES_MAX),
     truncated: truncated || full(),
   };
+}
+
+/** What `concept.json` says a critic said of each option, or undefined when it says nothing. */
+function readCritics(root: string): RoomSubmission["critics"] {
+  let raw: unknown;
+  try {
+    raw = readFilmJson(root, "concept.json");
+  } catch {
+    return undefined;
+  }
+  const concept = Concept.safeParse(raw);
+  if (!concept.success) return undefined;
+  const critics = concept.data.options.flatMap(({ id, critic }) =>
+    critic ? [{ id, ...critic }] : [],
+  );
+  return critics.length > 0 ? critics : undefined;
 }
 
 /** The plan's moments with their stills, or undefined when there is no plan that reads. */

@@ -2,8 +2,14 @@
  * The one place to decide: the options offered, a note, the notes kept, and words about an earlier
  * version. The two verdicts stay in view under them.
  */
-import { type GateOption, ROOM_TEXT_MAX, type RoomGate, type Verdict } from "@framevise/spec";
-import type { ReactNode } from "react";
+import {
+  type GateOption,
+  ROOM_TEXT_MAX,
+  type RoomGate,
+  type RoomSubmission,
+  type Verdict,
+} from "@framevise/spec";
+import { Fragment, type ReactNode } from "react";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
 import type { Readiness } from "./model.ts";
 
@@ -66,7 +72,14 @@ export function Decision(props: DecisionProps) {
   return (
     <form className="decide" onSubmit={(event) => event.preventDefault()}>
       <div className="decide-body">
-        {options.length > 0 && <Options options={options} draft={draft} onDraft={onDraft} />}
+        {options.length > 0 && (
+          <Options
+            options={options}
+            critics={gate.submission?.critics}
+            draft={draft}
+            onDraft={onDraft}
+          />
+        )}
         <label className="field">
           Note
           <textarea
@@ -206,7 +219,38 @@ function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionP
   );
 }
 
-function Options(props: { options: readonly GateOption[]; draft: Draft; onDraft: Update }) {
+type Critics = RoomSubmission["critics"];
+
+/** What the critic said against an option, and that its author judged it. A pass says nothing. */
+function Judged({ id, critics }: { id: string; critics: Critics }) {
+  const critic = critics?.find((c) => c.id === id);
+  if (!critic) return null;
+  return (
+    <>
+      {critic.failed.map(({ question, why }) => (
+        <Fragment key={`${question} ${why}`}>
+          {" "}
+          <br />
+          Flagged, {question}: {why}
+        </Fragment>
+      ))}
+      {critic.by === "author" && (
+        <>
+          {" "}
+          <br />
+          <span className="muted">Judged by its author, not a separate critic.</span>
+        </>
+      )}
+    </>
+  );
+}
+
+function Options(props: {
+  options: readonly GateOption[];
+  critics: Critics;
+  draft: Draft;
+  onDraft: Update;
+}) {
   return (
     <fieldset className="options">
       <legend>Pick one</legend>
@@ -221,6 +265,7 @@ function Options(props: { options: readonly GateOption[]; draft: Draft; onDraft:
           />
           <span>
             <strong>{id}</strong> {line}
+            <Judged id={id} critics={props.critics} />
           </span>
         </label>
       ))}
@@ -249,6 +294,7 @@ function Decided({ gate }: { gate: RoomGate }) {
             <li key={id}>
               <strong>{id}</strong> {line}
               {pick === id && <span className="picked"> Picked</span>}
+              <Judged id={id} critics={gate.submission?.critics} />
             </li>
           ))}
         </ul>

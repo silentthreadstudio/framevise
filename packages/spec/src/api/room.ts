@@ -4,6 +4,7 @@
  * session token as `?token=`, since `EventSource` and media elements cannot set headers.
  */
 import { z } from "zod";
+import { ConceptCritic } from "../concept/concept.ts";
 import { Box, FilePath, FormatId, Slug } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
@@ -66,6 +67,8 @@ export const RoomSubmission = z.strictObject({
   truncated: z.boolean(),
   /** On the styleframes gate only, from `styleframes/plan.json`, when it reads. */
   moments: z.array(RoomMoment).optional(),
+  /** Where the stage expects `concept.json`: its options that say what a critic said. */
+  critics: z.array(ConceptCritic.extend({ id: Slug })).optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 
