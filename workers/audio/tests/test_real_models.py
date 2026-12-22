@@ -14,15 +14,6 @@ HOME = os.environ.get("FV_AUDIO_MODELS")
 NO_MODELS = os.environ.get("FV_AUDIO_NO_MODELS", "set FV_AUDIO_MODELS to an engine home with the models")
 pytestmark = pytest.mark.skipif(HOME is None, reason=NO_MODELS)
 
-
-@pytest.fixture(autouse=True)
-def only_without_memory_pressure():
-    """Looked at before each test: the one before may have raised it."""
-    asked = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True)
-    level = asked.stdout.strip() or "unknown"
-    if level != "1":
-        pytest.skip(f"memory pressure is at level {level}, not 1")
-
 SCRIPT = "Our useDebounce hook waits before it calls the API, so nginx and Redis really see one request, not ten, okay?"
 
 # One task in a fresh process with every connection refused; prints what was loaded that must not be.
