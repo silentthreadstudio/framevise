@@ -416,6 +416,45 @@ describe("submit styleframes after the renders", () => {
     assert.equal((await submit(film)).ok, true);
   });
 
+  test("records a passed still under the digests it is judged by", async () => {
+    const { film } = await rendered();
+    const record = join(film.dir, ".fv/frames/.stills/hook/9x16.json");
+    const { picture, sha256 } = JSON.parse(readFileSync(record, "utf8"));
+    assert.match(picture, /^[0-9a-f]{64}$/);
+    const still = readFileSync(join(film.dir, "styleframes/hook/9x16.png"));
+    assert.equal(sha256, createHash("sha256").update(still).digest("hex"));
+  });
+
+  test("keeps a one-composition still until its page names a left-out file", async () => {
+    const { film, draw } = windowed("");
+    await work().render(film, stills(film));
+    mkdirSync(join(film.dir, "sound"));
+    writeFileSync(join(film.dir, "sound/mix.wav"), "x");
+    assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
+    draw('<audio src="sound/mix.wav"></audio>', art.text);
+    assert.match((await refusals(film)).join("\n"), /names sound\/mix\.wav, which is never drawn/);
+  });
+
+  test("refuses stills whose composition is edited while they are hashed", async () => {
+    const { film } = await rendered();
+    const answer = submit(film);
+    writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>late</html>");
+    const late = await answer;
+    assert.deepEqual(late.ok ? [] : late.misses.map((m) => m.path), [
+      "styleframes/hook/9x16.png",
+      "styleframes/hook/16x9.png",
+    ]);
+    assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
+  });
+
+  test("refuses a still replaced while it is hashed", async () => {
+    const { film } = await rendered();
+    const answer = submit(film);
+    writeFileSync(join(film.dir, "styleframes/turn/16x9.png"), readFileSync(art.small));
+    const late = await answer;
+    assert.deepEqual(late.ok ? [] : late.misses.map((m) => m.path), ["styleframes/turn/16x9.png"]);
+  });
+
   test("names a still under the floor and the command, after a restart too", async () => {
     const film = makeFilm("demo");
     paint(film.dir, "b2", art.small, "9x16");
