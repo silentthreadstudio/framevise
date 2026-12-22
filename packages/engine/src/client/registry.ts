@@ -131,8 +131,8 @@ export function isSymlink(path: string): boolean {
  */
 
 /**
- * The most bytes of a `film.json` or a styleframe plan the engine reads. A real one is a few KB,
- * and both are parsed and checked while every other request waits.
+ * The most bytes of a `film.json`, a styleframe plan or a `concept.json` the engine reads. A real
+ * one is a few KB, and each is parsed and checked while every other request waits.
  */
 export const RECORD_MAX_BYTES = 1024 * 1024;
 

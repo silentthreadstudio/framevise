@@ -65,9 +65,13 @@ export const Concept = z.strictObject({
     .array(JudgedOption)
     .min(CONCEPT_MIN_OPTIONS)
     .superRefine((options, ctx) => {
+      // One pass: a file of 1 MiB holds thousands of options, and the engine waits meanwhile.
+      const seen = new Set<string>();
       options.forEach(({ id }, i) => {
-        if (options.findIndex((o) => o.id === id) === i) return;
-        ctx.addIssue({ code: "custom", path: [i, "id"], message: "another option has this id" });
+        if (seen.has(id)) {
+          ctx.addIssue({ code: "custom", path: [i, "id"], message: "another option has this id" });
+        }
+        seen.add(id);
       });
     }),
 });

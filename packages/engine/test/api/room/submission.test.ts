@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { RoomSubmission, type Stage, SUBMISSION_FILES_MAX } from "@framevise/spec";
 import {
+  CONCEPT_ENTRIES_MAX,
   type Limits,
   MOMENTS_MAX,
   readSubmission,
@@ -128,7 +129,7 @@ test("gives the styleframes' moments, each with the stills it has", () =>
   }));
 
 test("gives what concept.json says of each option, where the stage expects it", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     const concept = stage("concept", "concepts.md", "concept.json");
     const failed = [{ question: "tension", why: "both can be had" }];
     const said = { by: "critic", failed };
@@ -138,18 +139,76 @@ test("gives what concept.json says of each option, where the stage expects it", 
     const old = { ...option, id: "old", material: [] };
 
     write({ ...old, id: "new", critic: said }, old);
-    assert.deepEqual(RoomSubmission.parse(readSubmission(film, concept)).critics, [
+    assert.deepEqual(RoomSubmission.parse(await read(film, concept)).critics, [
       { id: "new", ...said },
     ]);
-    assert.equal(readSubmission(film, stage("look", "stylesheet.md")).critics, undefined);
+    assert.equal((await read(film, stage("look", "stylesheet.md"))).critics, undefined);
     write(old);
-    const unjudged = readSubmission(film, concept);
+    const unjudged = await read(film, concept);
     assert.equal("critics" in unjudged || "criticsUnreadable" in unjudged, false);
     for (const broken of ["{ broken", '{"options": []}', undefined]) {
       if (broken === undefined) rmSync(join(film, "concept.json"));
       else put(film, "concept.json", broken);
-      assert.equal(RoomSubmission.parse(readSubmission(film, concept)).criticsUnreadable, true);
+      assert.equal(RoomSubmission.parse(await read(film, concept)).criticsUnreadable, true);
     }
+  }));
+
+/** `concept.json` with `options` judged options, and the ids `o0` up. */
+function judgedConcept(options: number, material = 0): string {
+  const fields = "sentence tension carrier grammar music technique medium bar limits drivenBy";
+  const option = Object.fromEntries(fields.split(" ").map((f) => [f, "x"]));
+  return JSON.stringify({
+    options: Array.from({ length: options }, (_, i) => ({
+      ...option,
+      id: `o${i}`,
+      material: Array(material).fill({ what: "w", path: "a.png" }),
+      critic: { by: "critic", failed: [] },
+    })),
+  });
+}
+
+test("reads a concept.json of 1 MiB and no more", () =>
+  withFolder(async (film) => {
+    const of = stage("concept", "concept.json");
+    const text = judgedConcept(1);
+    put(film, "concept.json", text.padEnd(1024 * 1024));
+    assert.equal((await read(film, of)).critics?.length, 1);
+    put(film, "concept.json", text.padEnd(1024 * 1024 + 1));
+    const over = await read(film, of);
+    assert.deepEqual([over.critics, over.criticsUnreadable], [undefined, true]);
+  }));
+
+test("takes as many concept entries as the cap, its lists' entries counted, and no more", () =>
+  withFolder(async (film) => {
+    const of = stage("concept", "concept.json");
+    put(film, "concept.json", judgedConcept(CONCEPT_ENTRIES_MAX));
+    assert.equal((await read(film, of)).critics?.length, CONCEPT_ENTRIES_MAX);
+    for (const over of [
+      judgedConcept(CONCEPT_ENTRIES_MAX + 1),
+      judgedConcept(1, CONCEPT_ENTRIES_MAX),
+    ]) {
+      put(film, "concept.json", over);
+      assert.equal((await read(film, of)).criticsUnreadable, true);
+    }
+  }));
+
+test("says nothing of another folder's concept.json when the film's becomes a link to it", () =>
+  withFolder(async (film, root) => {
+    const other = join(root, "other");
+    for (const dir of [film, other]) {
+      mkdirSync(join(dir, "boards"), { recursive: true });
+      writeFileSync(join(dir, "concept.json"), judgedConcept(1));
+    }
+    // The swap is made as the walk opens a folder, which is before the concept is read.
+    const openFolder = async (path: string) => {
+      const dir = await opendir(path);
+      renameSync(film, join(root, "was"));
+      symlinkSync(other, film);
+      return dir;
+    };
+    const of = stage("concept", "boards/", "concept.json");
+    const got = await read(film, of, { now: () => 0, openFolder });
+    assert.deepEqual(got, { files: [], truncated: false });
   }));
 
 test("lists nothing of a film folder that has become a link", () =>

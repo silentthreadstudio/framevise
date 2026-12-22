@@ -4,8 +4,8 @@
  * decoded. A path must pass the spec's `FilePath` (no NUL or other control character, no `..`, not
  * absolute), and the file it reaches, symlinks followed, must still lie inside the folder. It is
  * opened without waiting and read from the descriptor that was checked: a regular file with no
- * other hard link, as the media route takes it, and `film.json` and the styleframe plan no larger
- * than `RECORD_MAX_BYTES`.
+ * other hard link, as the media route takes it, and `film.json`, the styleframe plan and
+ * `concept.json` no larger than `RECORD_MAX_BYTES`.
  */
 import { closeSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -15,8 +15,12 @@ import { parseWords, type Word } from "../cues/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { openSource } from "./confine.ts";
 
-/** The files held to `RECORD_MAX_BYTES`: the two the engine reads with nobody asking for work. */
-const CAPPED = new Set(["film.json", "styleframes/plan.json"]);
+/**
+ * The files held to `RECORD_MAX_BYTES`: those the engine reads with nobody asking for work, as the
+ * room lists the films (`film.json`) and opens one (the other two). What reads them on a command,
+ * such as `submit`, holds them to it too.
+ */
+const CAPPED = new Set(["film.json", "styleframes/plan.json", "concept.json"]);
 
 /** A film folder that passed `validateFilm`: the film, its beats and the voice's words. */
 export interface FilmFolder {

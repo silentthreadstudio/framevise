@@ -34,6 +34,18 @@ describe("Concept", () => {
     assert.ok(ok({ options: [option, { ...option, id: "warm-open" }] }));
   });
 
+  test("names every later option that repeats an id", () => {
+    const other = { ...option, id: "warm-open" };
+    const got = Concept.safeParse({ options: [option, other, option, option] });
+    assert.deepEqual(
+      got.error?.issues.map(({ path, message }) => [path.join("."), message]),
+      [
+        ["options.2.id", "another option has this id"],
+        ["options.3.id", "another option has this id"],
+      ],
+    );
+  });
+
   test("refuses a missing or blank field, or one over two lines", () => {
     for (const field of Object.keys(option)) {
       for (const value of [undefined, "", "  ", "one\ntwo"]) {

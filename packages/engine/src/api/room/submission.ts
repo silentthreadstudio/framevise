@@ -55,6 +55,13 @@ const PAUSE_MS = 2;
  */
 export const MOMENTS_MAX = 1_000;
 
+/**
+ * The most options, materials and failed questions together that the board reads from
+ * `concept.json`, checked before the schema, which names every fault of every one of them: 1 MiB
+ * of empty options holds the engine for seconds. A real concept has a few dozen.
+ */
+export const CONCEPT_ENTRIES_MAX = 1_000;
+
 const PLAN = "styleframes/plan.json";
 
 /** A folder's entries, a batch at a time. */
@@ -301,12 +308,23 @@ function readCritics(root: string): Pick<RoomSubmission, "critics" | "criticsUnr
   } catch {
     return { criticsUnreadable: true };
   }
+  if (conceptEntries(raw) > CONCEPT_ENTRIES_MAX) return { criticsUnreadable: true };
   const concept = Concept.safeParse(raw);
   if (!concept.success) return { criticsUnreadable: true };
   const critics = concept.data.options.flatMap(({ id, critic }) =>
     critic ? [{ id, ...critic }] : [],
   );
   return critics.length > 0 ? { critics } : {};
+}
+
+/** How many entries the lists of a `concept.json` hold, whatever else is in it. */
+function conceptEntries(raw: unknown): number {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  return list((raw as { options?: unknown } | null)?.options).reduce<number>((total, option) => {
+    const { material, critic } = (option ?? {}) as { material?: unknown; critic?: unknown };
+    const failed = (critic as { failed?: unknown } | null | undefined)?.failed;
+    return total + 1 + list(material).length + list(failed).length;
+  }, 0);
 }
 
 /** The metadata macOS writes beside a file on a disk that cannot hold it: not the film's. */

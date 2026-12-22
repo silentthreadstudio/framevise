@@ -173,6 +173,39 @@ for (const { name, listen } of LISTENS) {
         assert.ok(!reply.text.includes(room.root), "no path reaches the room");
       }));
 
+    test("answers for a film whose concept.json is as bad as 1 MiB gets, others going on", () =>
+      withRoom(listen, async (room) => {
+        const stages = [
+          { ...boardStage, id: "concept", gate: "concept", expects: ["concept.json"] },
+        ];
+        writeRegistry(
+          [{ dir: room.film, definition: { ...(toy() as object), stages } }],
+          room.home,
+        );
+        const fields =
+          "sentence tension carrier grammar music technique medium bar limits drivenBy";
+        const option = Object.fromEntries(fields.split(" ").map((f) => [f, "x"]));
+        const critic = { by: "critic", failed: [] };
+        writeFileSync(
+          join(room.film, "concept.json"),
+          JSON.stringify({ options: [{ ...option, id: "a", material: [], critic }] }),
+        );
+        const options = [{ id: "a", line: "x" }];
+        await room.client.submit({ film: room.film, step: "concept", options });
+        await room.client.gateOpen({ film: room.film, stage: "concept" });
+        // Empty options, each with a fault in every field: what the schema takes longest over.
+        const worst = `{"options":[${"{},".repeat(349_000)}{}]}`;
+        writeFileSync(join(room.film, "concept.json"), worst);
+        const started = performance.now();
+        const [reply] = await Promise.all([
+          room.ask({ path: "/room/v0/films/toy" }),
+          room.client.status({ film: room.film }),
+        ]);
+        assert.ok(performance.now() - started < 1_000);
+        const [gate] = RoomFilmResponse.parse(reply.json()).gates;
+        assert.equal(gate?.submission?.criticsUnreadable, true);
+      }));
+
     test("answers for a film whose plan is a named pipe, and other requests go on", () =>
       withRoom(listen, async (room) => {
         const styleframes = { ...(toy() as object), stages: [boardStage] };

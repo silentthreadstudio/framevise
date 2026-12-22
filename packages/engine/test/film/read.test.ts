@@ -201,7 +201,7 @@ describe("readFilmFile on what is not an ordinary file", () => {
     refuses(/film\.json has other hard links; replace it with a copy/);
   });
 
-  for (const path of ["film.json", "styleframes/plan.json"]) {
+  for (const path of ["film.json", "styleframes/plan.json", "concept.json"]) {
     test(`takes ${path} at the size limit and refuses it a byte over`, () => {
       put(join(dir, path), " ".repeat(RECORD_MAX_BYTES));
       assert.equal(readFilmFile(dir, path).length, RECORD_MAX_BYTES);
