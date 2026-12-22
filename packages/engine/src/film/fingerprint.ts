@@ -33,6 +33,8 @@ const LEFT_OUT = [
   /^decisions\/[^/]+\.json$/, // the engine's record of the gates
   /^notes\/[^/]+\.json$/, // the engine's record of the notes
   /^\.fv$/, // the frames of renders
+  /(^|\/)\.git(\/|$)/, // version control's record of the film, not the film
+  /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|#[^/]*#|[^/]*~)$/, // an editor's swap and backup files
   // HyperFrames' own state, but the files the pinned CLI lets a composition draw or play.
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
 ];
@@ -43,6 +45,8 @@ const NOT_AN_INPUT = /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!
 /** A file whose text can have a picture drawn. */
 const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
 const STYLEFRAMES = /^styleframes(\/|$)/i;
+/** A reviewer's written note: it counts only when the film names the folder. */
+const REVIEW = /^critique\/.*\.(md|txt)$/i;
 /**
  * Folders whose own times change when something is made in them, beside any that holds its renders:
  * the root (the cue table) and the stem's.
@@ -116,10 +120,11 @@ function renderPlaces(root: string): Set<string> {
   return places;
 }
 
-/** Whether a file's text names something under `styleframes/`; one that may not be read may. */
-function namesStyleframes(file: string): boolean {
-  // In data, only a path says so: "styleframes" alone is also the name of a stage.
-  const named = /\.json$/i.test(file) ? /styleframes(\\?\/|%2f)/i : /styleframes/i;
+/** Whether a file's text names something under `folder/`; one that may not be read may. */
+function names(file: string, folder: "styleframes" | "critique"): boolean {
+  // In data, only a path says so: each word alone is also the name of a stage.
+  const data = /\.json$/i.test(file);
+  const named = new RegExp(data ? `${folder}(\\\\?/|%2f)` : folder, "i");
   return allowed(
     () => named.test(readFileSync(file, "utf8")),
     () => true,
@@ -147,6 +152,7 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
   };
   // Stills are made from the film, so they age a render only when the film draws them.
   const stills: [string, BigIntStats][] = [];
+  const reviews: [string, BigIntStats][] = [];
   const drawing: string[] = [];
   const aged = (path: string, s: BigIntStats) => {
     if (STYLEFRAMES.test(path)) stills.push([path, s]);
@@ -196,6 +202,7 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
       }
       if (target?.isFile()) {
         if (renders) seen.set(path, identity(target));
+        else if (REVIEW.test(path)) reviews.push([path, target]);
         else {
           const digest = allowed(() => fileDigest(full, digests), closed(target));
           if (digest !== undefined) add(path, digest);
@@ -203,7 +210,8 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         }
       } else if (target?.isDirectory()) {
         const real = realpathSync(full);
-        // A link to a folder is followed once, and never to one that holds the film.
+        // A link to a folder is followed once, and never to one that holds the film: the renderer
+        // draws nothing through a link that leads out of its project (fingerprint.test).
         if (link !== undefined && (held.has(real) || real === root || inside(real, root))) continue;
         const madeIn =
           MADE_IN.test(path) || (holders.has(path) && existsSync(join(full, "renders")));
@@ -213,7 +221,21 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
     }
   };
   walk("", false, new Set());
-  if (stills.length > 0 && drawing.some((path) => namesStyleframes(join(root, path)))) {
+  const drawn = (folder: "styleframes" | "critique") =>
+    drawing.some((path) => names(join(root, path), folder));
+  if (reviews.length > 0 && drawn("critique")) {
+    for (const [path, s] of reviews) {
+      const file = join(root, path);
+      add(
+        path,
+        allowed(
+          () => fileDigest(file, digests),
+          () => `unreadable ${identity(s)}`,
+        ),
+      );
+    }
+  }
+  if (stills.length > 0 && drawn("styleframes")) {
     for (const [path, s] of stills) newer(path, s);
   }
   return { fingerprint: hash.digest("hex"), seen, newest };

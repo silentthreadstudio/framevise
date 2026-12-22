@@ -1,9 +1,11 @@
 /** The fingerprint of a film folder: by content, over every file but the ones named out. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -52,7 +54,7 @@ describe("the film's fingerprint", () => {
       ["beats/b1/16x9.html", "two"],
       ["sound/stems/voice.wav", "another take"],
       ["treatment.md", "a comma"],
-      ["critique/concept.md", "a note"],
+      ["critique/concept.json", "a note"],
       ["beats/b1/renders-of/x.png", "x"],
       [".hyperframes/studio-motion.json", "{}"],
     ] as const) {
@@ -80,6 +82,31 @@ describe("the film's fingerprint", () => {
       put(dir, path, "made");
       assert.equal(print(dir), before, path);
     }
+  });
+
+  test("never counts version control, swap files or review notes the film does not draw", () => {
+    const dir = folder("quiet");
+    const before = print(dir);
+    for (const path of [
+      ".git/index",
+      "art/.git",
+      ".film.json.swp",
+      "beats/b1/.16x9.html.swo",
+      "film.json~",
+      "#film.json#",
+      "critique/review.md",
+      "critique/round/notes.txt",
+    ]) {
+      put(dir, path, "x");
+      assert.equal(print(dir), before, path);
+    }
+    // A picture there counts, and so does a note once the film draws from the folder.
+    put(dir, "critique/still.png", "x");
+    assert.notEqual(print(dir), before);
+    put(dir, "beats/b1/16x9.html", "<iframe src=../../critique/review.md>");
+    const named = print(dir);
+    put(dir, "critique/review.md", "another");
+    assert.notEqual(print(dir), named);
   });
 
   test("counts a folder named renders that framevise does not write to", () => {
@@ -175,4 +202,59 @@ describe("the film's fingerprint", () => {
     put(dir, "sound/stems/voice.wav", "made again");
     assert.equal(filmState(dir).newest?.path, "beats/b1/logo.png", "what is made sets no age");
   });
+});
+
+/** The pinned CLI, when bunx can reach it. */
+const CLI = "hyperframes@0.10.52";
+const run = (args: string[]) =>
+  execFileSync("bunx", [CLI, ...args], {
+    stdio: "pipe",
+    env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" },
+    timeout: 150_000,
+  });
+const reachable = (() => {
+  try {
+    run(["--version"]);
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+// The fingerprint follows no link to a folder that holds the film, which holds only while this does.
+test("the renderer draws nothing through a link to the folder that holds the film", {
+  timeout: 180_000,
+  skip: reachable ? false : `bunx cannot reach ${CLI} (offline?)`,
+}, () => {
+  const dir = join(tmp.dir, "up", "film");
+  put(dir, "kit-is-outside", "x");
+  const kit = join(tmp.dir, "up", "kit");
+  mkdirSync(kit);
+  const red = ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x36:r=30:d=0.2"];
+  execFileSync("ffmpeg", [...red, "-frames:v", "1", join(kit, "logo.png")]);
+  execFileSync("ffmpeg", [...red, "-pix_fmt", "yuv420p", "-g", "1", join(kit, "clip.mp4")]);
+  cpSync(join(kit, "logo.png"), join(dir, "local.png"));
+  symlinkSync("..", join(dir, "shared"));
+  const box = (x: number) => `style="position:absolute;left:${x}px;top:0;width:32px;height:36px"`;
+  put(
+    dir,
+    "index.html",
+    `<!doctype html><html><body style="margin:0"><div id="root" data-composition-id="main" data-start="0" data-duration="0.1" data-width="96" data-height="36" style="position:absolute;inset:0;background:#000"><img src="local.png" ${box(0)}><img src="shared/kit/logo.png" ${box(32)}><video src="shared/kit/clip.mp4" data-start="0" data-duration="0.1" data-track-index="0" muted playsinline ${box(64)}></video></div></body></html>`,
+  );
+  const out = join(tmp.dir, "up", "frames");
+  run([
+    ...["render", dir, "--format", "png-sequence", "--fps", "30", "--workers", "1"],
+    ...["--no-browser-gpu", "--output", out],
+  ]);
+  const frame = join(out, readdirSync(out).filter((f) => f.endsWith(".png"))[0] as string);
+  /** The red of the middle of each third. */
+  const reds = [0, 32, 64].map(
+    (x) =>
+      execFileSync("ffmpeg", [
+        ...["-v", "error", "-i", frame, "-vf", `crop=8:8:${x + 12}:14,scale=1:1:flags=area`],
+        ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+      ])[0] as number,
+  );
+  assert.ok((reds[0] as number) > 200, `the picture inside the film is drawn: ${reds}`);
+  assert.ok((reds[1] as number) < 60 && (reds[2] as number) < 60, `through the link: ${reds}`);
 });
