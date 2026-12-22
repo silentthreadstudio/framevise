@@ -1,6 +1,6 @@
 /*
- * The only file with a colour, size, radius or time in it. Three hues carry meaning and each comes
- * with a word: vermilion is a decision, yellow is the owner, blue is the agent. Errors and warnings
+ * The only file with a colour in it, and where the shared type, spaces, radii and times are named.
+ * Three hues carry meaning and each comes with a word: vermilion is a decision, yellow is the owner, blue is the agent. Errors and warnings
  * are neutral. The pairs that may be used together are held to their contrast by a test.
  */
 :root {
@@ -8,7 +8,6 @@
 
   /* Warm grounds, from the window up to what is selected. */
   --win: #161514;
-  --side: #1c1b19;
   --bar: #1e1d1b;
   --panel: #1a1918;
   --raise: #262422;
@@ -29,25 +28,16 @@
   --text-2: #b4aea4;
   --text-3: #928c82;
 
-  /* Paper, for documents only. */
-  --paper: #efe7d5;
-  --paper-2: #e4dac4;
-  --ink: #24201a;
-  --ink-2: #5c5448;
-
   /* A decision. */
   --stamp: #ec6a48;
   --stamp-hover: #f4805f;
   --on-stamp: #1b0b05;
-  --stamp-paper: #b8391f;
 
   /* The owner: his notes, his pick, what waits for him. */
   --owner: #f0c33c;
-  --on-owner: #1f1804;
 
   /* The agent's and the critic's words. */
   --agent: #8db4e2;
-  --agent-paper: #2e5a8a;
 
   --focus: #ffffff;
   /* Keeps a mark drawn on a picture readable over any colour. */
@@ -69,7 +59,6 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  --radius-inner: 4px;
   --radius-control: 6px;
   --radius-card: 10px;
   --radius-paper: 3px;

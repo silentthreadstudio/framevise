@@ -61,7 +61,8 @@ button[aria-disabled="true"] {
   cursor: default;
 }
 
-button[aria-disabled="true"]:hover:not(:disabled) {
+button[aria-disabled="true"]:hover:not(:disabled),
+button[aria-disabled="true"]:active:not(:disabled) {
   background: var(--raise-2);
 }
 
