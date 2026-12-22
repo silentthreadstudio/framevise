@@ -159,6 +159,10 @@ letter after it (`$1.5M`), a fraction (`1/2`), or a dot that would be lost (`v2.
 word, matched without case and without its outer punctuation, and it wins over the table. `align` takes it
 too, so that the aligner is told the words. `words.json` always keeps the script's word.
 
+In `$2.5 million` the currency is said after `million`, so the form of `$2.5` leaves it out
+(`two point five`): one that names a currency there is refused. A form given for `million` keeps the
+currency after it. Elsewhere the form of an amount says its currency itself.
+
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a
 script of marks only. A line of marks alone is 0.25 s of silence.

@@ -273,6 +273,50 @@ def test_a_piece_with_no_word_is_silence_and_never_reaches_the_model(kokoro, tmp
     assert not take[:quiet].any() and not take[-quiet:].any() and take[quiet:-quiet].all()
 
 
+@pytest.mark.parametrize("sign,unit", [("$", "dˈɑləɹz"), ("€", "jˈʊɹOz"), ("£", "pˈWndz")])
+def test_an_amount_before_a_magnitude_says_its_currency_once(english, sign, unit):
+    said = phonemes.words(english, f"{sign}2.5 million", spoken.film({f"{sign}2.5": "two point five"})[0])
+    assert said == [(f"{sign}2.5", "tˈu pˈYnt fˈIv"), ("million", f"mˈɪljᵊn {unit}")]
+
+
+@pytest.mark.parametrize("form", ["two point five dollars", "two bucks", "2 USD", "$2", "/tˈu dˈɑləɹz/"])
+def test_a_form_that_would_say_the_currency_twice_is_refused_by_name(english, form):
+    film = spoken.film({"$2.5": form})[0]
+    with pytest.raises(JobError, match=r"'\$2\.5' cannot be said.*after 'million', so leave the currency out"):
+        phonemes.words(english, "It cost $2.5 hundred million.", film)
+
+
+def test_the_refusal_of_a_bare_amount_says_to_leave_the_currency_out(english):
+    with pytest.raises(JobError, match="after 'million', so its spoken form leaves the currency out"):
+        phonemes.words(english, "It cost $5 million.")
+
+
+@pytest.mark.parametrize("form,said", [("mil", "mˈɪl dˈɑləɹz."), ("million dollars", "mˈɪljᵊn dˈɑləɹz.")])
+def test_a_form_for_the_magnitude_keeps_the_currency_once(english, form, said):
+    film = spoken.film({"$2.5": "two point five", "million": form})[0]
+    assert phonemes.words(english, "$2.5 million.", film)[1][1] == said
+
+
+@pytest.mark.parametrize(
+    "line,word,alone",
+    [
+        ("$5 one-time fee", "$5", "one-time fee"),
+        ("$5 2026 budget", "$5", "2026 budget"),
+        ("$5 — million", "$5", "— million"),
+        ("$ 5 now", "$", "5 now"),
+    ],
+)
+def test_a_formed_amount_leaves_no_currency_on_another_word(english, line, word, alone):
+    said = phonemes.words(english, line, spoken.film({word: "five dollars"})[0])
+    assert [ps for _, ps in said[1:]] == [ps for _, ps in phonemes.words(english, alone)]
+
+
 def test_the_british_voice_says_dollar_and_euro_amounts():
     english = phonemes.g2p(british=True)
     assert [ps for _, ps in phonemes.words(english, "$5 or €5")] == ["fˈIv dˈɒləz", "ɔː", "fˈIv jˈʊəɹQz"]
+
+
+@pytest.mark.parametrize("line", ["$5, 10 of them", "($5) million", "$5 — million"])
+def test_an_amount_that_says_its_currency_leaves_none_on_a_later_number(english, line):
+    said = " ".join(ps for _, ps in phonemes.words(english, line))
+    assert said.count("dˈɑləɹ") == 1
