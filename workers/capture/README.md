@@ -40,11 +40,17 @@ Nothing waits and nothing is guessed: a missing element, a line out of view or a
 
 `app/` holds static files, `index.html` among them, and an optional `server.mjs` that exports
 `fetch(request)` and returns a `Response`. The worker takes a copy, so a save never touches your files: a
-link inside `app/` stays inside the copy, a link leading out of it is refused, and so is an `outDir` that
-holds `app/` or lies inside it.
+link inside `app/` stays inside the copy. A link leading out of it, or back to a folder it lies in, is
+refused, and so is an `outDir` that holds `app/` or lies inside it. A read-only editor file fails the save.
 
 The page reaches the worker and nothing else. Any other address is refused and fails the job by name,
 redirects and web workers included (a socket or an HTTPS request from a worker is named by host and port).
+
+While a take runs, a proxy listens on this machine's loopback address. It answers only the take's own
+browser, which carries a secret made for that take.
+
+A request a shared worker makes, or one a web worker never reads, never counts as finished: the step
+runs to its limit and the error names the address it was waiting for. Fetch from the page instead.
 
 `server.mjs` is your own code and is **not sandboxed**: it can read your files and use the network. It runs
 on a thread of its own, so a call that never returns still meets the step limit.

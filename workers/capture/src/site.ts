@@ -52,6 +52,8 @@ export interface Site {
   close(): Promise<void>;
   /** Requests the page has sent and not finished reading. */
   pending(): number;
+  /** The address of one of them. */
+  waiting(): string | undefined;
   /** The first address outside the worker's own that was asked for, if any. */
   blocked(): string | undefined;
 }
@@ -184,6 +186,7 @@ export async function serve(
   });
   return {
     pending: () => open.size,
+    waiting: () => [...open][0]?.url(),
     blocked: gate.blocked,
     close: async () => server?.close(),
   };

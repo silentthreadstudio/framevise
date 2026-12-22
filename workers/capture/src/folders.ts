@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   realpathSync,
+  statSync,
   symlinkSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -55,4 +56,20 @@ export function copyApp(source: string, copy: string): void {
     }
   };
   walk("");
+  refuseLoops(root);
+}
+
+/** A link back to a folder it lies in would be walked for ever. `root` holds no outside link. */
+function refuseLoops(root: string, folder = root, above = new Set<string>()): void {
+  above.add(folder);
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (!entry.isDirectory() && !(entry.isSymbolicLink() && statSync(path).isDirectory())) continue;
+    const real = realpathSync.native(path);
+    if (above.has(real)) {
+      throw new Error(`app/${relative(root, path)} is a link that loops back on itself`);
+    }
+    refuseLoops(root, real, above);
+  }
+  above.delete(folder);
 }

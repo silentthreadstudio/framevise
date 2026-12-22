@@ -36,14 +36,14 @@ export interface CaptureOptions {
 }
 
 /** Launches the headless shell. Its only road out is the worker's gate. */
-async function launch(proxy: string): Promise<Browser> {
+async function launch(proxy: Gate["proxy"]): Promise<Browser> {
   try {
     return await chromium.launch({
       headless: true,
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
-      proxy: { server: proxy },
+      proxy,
       args: [
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         // Repaint whole tiles. Redrawing only what changed leaves a rounded corner a few shades
@@ -83,13 +83,21 @@ async function guarded<T>(
   name: string,
   limitMs: number,
   signal: AbortSignal | undefined,
-  blockedAddress: () => string | undefined,
+  site: { blocked(): string | undefined; waiting(): string | undefined },
   work: () => Promise<T>,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
+  const overran = () => {
+    const url = site.waiting();
+    const why = url
+      ? `: still waiting for ${url} (server.mjs may not have answered; a shared worker's ` +
+        "request, or one a web worker never reads, never finishes)"
+      : "";
+    return new Error(`ran past its limit of ${limitMs} ms${why}`);
+  };
   const cut = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`ran past its limit of ${limitMs} ms`)), limitMs);
+    timer = setTimeout(() => reject(overran()), limitMs);
     stop = () => reject(new Error("the take was stopped"));
     signal?.addEventListener("abort", stop, { once: true });
     if (signal?.aborted) stop();
@@ -100,11 +108,11 @@ async function guarded<T>(
     // It goes on failing after a limit, once the browser closes; only the first error is told.
     running.catch(() => {});
     const result = await Promise.race([running, cut]);
-    const blocked = blockedAddress();
+    const blocked = site.blocked();
     if (blocked) throw new Error(`blocked a request to ${blocked}`);
     return result;
   } catch (error) {
-    const blocked = blockedAddress();
+    const blocked = site.blocked();
     const message = error instanceof Error ? error.message : String(error);
     throw fail(blocked ? `blocked a request to ${blocked}` : message);
   } finally {
@@ -154,13 +162,19 @@ export async function capture(
   let browser: Browser | undefined;
   let gate: Gate | undefined;
   const run = <T>(name: string, work: () => Promise<T>) =>
-    guarded(name, limit, options.signal, () => gate?.blocked(), work);
+    guarded(
+      name,
+      limit,
+      options.signal,
+      { blocked: () => gate?.blocked(), waiting: () => site?.waiting() },
+      work,
+    );
 
   try {
     copyApp(appSource, app);
     const road = await openGate();
     gate = road;
-    const launching = launch(road.url);
+    const launching = launch(road.proxy);
     // A stop during the launch still closes what the launch brings.
     launching.then((b) => (browser = b)).catch(() => {});
     const chrome = await run("launch", () => launching);
@@ -174,6 +188,7 @@ export async function capture(
         deviceScaleFactor: tape.scale,
         serviceWorkers: "block",
       });
+      await road.greet(context);
       site = await serve(context, app, tape.editor.file, road, {
         onCall: (call) => take?.event("request", call),
         onSave(text) {

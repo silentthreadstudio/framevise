@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -431,7 +432,10 @@ describe("a server that never returns", { skip }, () => {
   test("runs into the step limit and leaves nothing running", async () => {
     const { app, small } = stuck("spin", 8000);
     const run = await work(app, small);
-    assert.match(failure(run), /^step \d \(\w+\): ran past its limit of 8000 ms$/);
+    assert.match(
+      failure(run),
+      /^step \d \(\w+\): ran past its limit of 8000 ms: still waiting for .*\/x /,
+    );
     assert.deepEqual(await survivors(run.children), []);
   });
 
@@ -474,8 +478,8 @@ test("brackets are not coloured, matched or not", { skip }, async (t) => {
   assert.equal(coloured, 0);
 });
 
-test("the gate's port saves nothing for another program", { skip }, async (t) => {
-  const app = join(scratch, "gate-save");
+test("the gate's port answers only the take's own browser", { skip }, async (t) => {
+  const app = join(scratch, "gate-port");
   mkdirSync(app);
   writeFileSync(join(app, "main.js"), "original");
   const browser = await chromium.launch();
@@ -486,11 +490,71 @@ test("the gate's port saves nothing for another program", { skip }, async (t) =>
   });
   const hooks = { onCall: () => undefined, onSave: () => {} };
   await serve(await browser.newContext(), app, "main.js", gate, hooks);
-  const status = await new Promise((done) => {
-    const { port } = new URL(gate.url);
-    const path = `${ORIGIN}/_rig/save`;
-    request({ port, path, method: "POST" }, (reply) => done(reply.statusCode)).end("other");
-  });
-  assert.equal(status, 404);
+
+  const { port } = new URL(gate.proxy.server);
+  const secret = `${gate.proxy.username}:${gate.proxy.password}`;
+  const ask = (path: string, user?: string, method = "GET") =>
+    new Promise<number | undefined>((done) => {
+      const headers = user
+        ? { "proxy-authorization": `Basic ${Buffer.from(user).toString("base64")}` }
+        : {};
+      request({ port, path, method, headers }, (reply) => {
+        reply.resume();
+        done(reply.statusCode);
+      }).end(method === "POST" ? "other" : undefined);
+    });
+
+  // A web page that found the port can only send a path.
+  assert.equal(await ask("/main.js"), 403);
+  assert.equal(await ask("/main.js", secret), 403);
+  assert.equal(await ask(`${ORIGIN}/main.js`), 407);
+  assert.equal(await ask(`${ORIGIN}/main.js`, "take:guess"), 407);
+  assert.equal(await ask(`${ORIGIN}/main.js`, secret), 200);
+  assert.equal(await ask(`${ORIGIN}/_rig/save`, secret, "POST"), 404);
   assert.equal(readFileSync(join(app, "main.js"), "utf8"), "original");
+  assert.equal(gate.blocked(), undefined);
+});
+
+test("a save that fails fails its step", { skip }, async () => {
+  const { app, small } = page("read-only", "", []);
+  writeFileSync(join(app, "locked.js"), "// locked\n");
+  chmodSync(join(app, "locked.js"), 0o444);
+  const run = await work(app, {
+    ...small,
+    editor: { ...tape.editor, file: "locked.js" },
+    steps: edit,
+  });
+  assert.match(failure(run), /^step 4 \(press\): .*locked\.js could not be saved/s);
+});
+
+test("a link that loops is refused before anything is recorded", { skip }, async () => {
+  const { app, small } = page("loop", "", []);
+  symlinkSync(".", join(app, "loop"));
+  const run = await work(app, small);
+  assert.equal(failure(run), "app/loop is a link that loops back on itself");
+  assert.deepEqual(readdirSync(join(run.dir, "out/frames.noindex")), []);
+});
+
+describe("a worker's request that never finishes", { skip }, () => {
+  for (const [name, start, script] of [
+    ["a web worker that never reads it", "Worker", `fetch("/data.json")`],
+    ["a shared worker", "SharedWorker", `fetch("/data.json").then((r) => r.json())`],
+  ] as const) {
+    test(`from ${name} is named when the step runs out`, async () => {
+      const { app, small } = page(
+        `unread-${start}`,
+        `q.onclick = () => new ${start}("w.js");`,
+        click,
+        { limitMs: 8000 },
+      );
+      writeFileSync(join(app, "w.js"), script);
+      writeFileSync(join(app, "data.json"), "1");
+      const error = failure(await work(app, small));
+      assert.match(
+        error,
+        /ran past its limit of 8000 ms: still waiting for http:\/\/capture\.localhost\//,
+      );
+      assert.match(error, /shared worker/);
+    });
+  }
 });

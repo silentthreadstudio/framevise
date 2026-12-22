@@ -86,3 +86,15 @@ test("a copy's links point inside the copy, however the original spelled them", 
   copyApp(app, copy);
   assert.equal(readlinkSync(join(copy, "lib", "absolute.js")), join("..", "real.js"));
 });
+
+test("links that lead round in a circle are refused by name", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "capture-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [app, copy] = [join(dir, "app"), join(dir, "copy")];
+  mkdirSync(join(app, "a"), { recursive: true });
+  mkdirSync(join(app, "b"));
+  mkdirSync(copy);
+  symlinkSync(join("..", "b"), join(app, "a", "x"));
+  symlinkSync(join("..", "a"), join(app, "b", "y"));
+  assert.throws(() => copyApp(app, copy), /app\/(a\/x|b\/y) is a link that loops back on itself/);
+});

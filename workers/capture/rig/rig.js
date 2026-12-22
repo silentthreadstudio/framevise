@@ -8,6 +8,7 @@
   const host = document.getElementById("code");
   const page = document.getElementById("page");
   let editor;
+  let name;
 
   const theme = {
     base: "vs-dark",
@@ -108,6 +109,7 @@
       };
       await document.fonts.load(`${fontSize}px "Geist Mono"`);
       await document.fonts.load(`500 17px "Geist Mono"`);
+      name = file;
       const url = `/${file.split("/").map(encodeURIComponent).join("/")}`;
       const response = await fetch(url);
       if (!response.ok) throw new Error(`the editor's file ${file} answered ${response.status}`);
@@ -179,7 +181,10 @@
   };
 
   async function save() {
-    await fetch("save", { method: "POST", body: editor.getValue() });
+    const response = await fetch("save", { method: "POST", body: editor.getValue() });
+    if (!response.ok) {
+      throw new Error(`${name} could not be saved (status ${response.status}): is it read-only?`);
+    }
     tab.classList.remove("changed");
     await window.rig.load();
   }

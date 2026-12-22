@@ -1,9 +1,13 @@
 /**
  * The browser's proxy: its only road to anything the routes do not answer. Redirect hops, and
  * sockets and requests of web workers, pass the routes by and arrive here, so whatever is asked for
- * outside the worker's own address is named and refused. Its own address is answered as usual.
+ * outside the worker's own address is named and refused. Its own address is answered as usual,
+ * but only to the take's browser: the request must be in the form a proxy is sent (a web page that
+ * found the port cannot write one) and carry the secret made for this take.
  */
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
+import type { BrowserContext } from "playwright-core";
 
 export const ORIGIN = "http://capture.localhost";
 
@@ -15,9 +19,17 @@ export interface Answer {
 
 export type Respond = (request: Request) => Promise<Answer>;
 
+/** A path of the gate's own, asked for once so the browser learns to send the secret. */
+const HELLO = "/_gate";
+
 export interface Gate {
   /** What the browser is told its proxy is. */
-  url: string;
+  proxy: { server: string; username: string; password: string };
+  /**
+   * Call once for a new context, before its requests are routed. The browser then sends the secret
+   * unasked, which a shared worker, unable to answer for itself, depends on.
+   */
+  greet(context: BrowserContext): Promise<void>;
   /** Remembers the first address outside the worker's own that was asked for. */
   note(address: string): void;
   blocked(): string | undefined;
@@ -45,12 +57,33 @@ export async function openGate(): Promise<Gate> {
   const note = (address: string) => {
     blocked ??= address;
   };
+  const username = "take";
+  const password = randomBytes(24).toString("base64url");
+  const credentials = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
   const server = createServer(async (message, reply) => {
     try {
-      const url = new URL(message.url ?? "", ORIGIN);
-      if (url.origin !== ORIGIN || !respond) {
+      // A proxy is sent the whole address; a path alone is someone else calling on the port.
+      if (!/^https?:\/\//i.test(message.url ?? "")) {
+        reply.writeHead(403).end();
+        return;
+      }
+      const url = new URL(message.url ?? "");
+      // Noted before the secret is asked for, so no request of the browser's goes unnamed.
+      if (url.origin !== ORIGIN) {
         note(url.href);
         reply.writeHead(403).end();
+        return;
+      }
+      if (message.headers["proxy-authorization"] !== credentials) {
+        reply.writeHead(407, { "proxy-authenticate": 'Basic realm="capture"' }).end();
+        return;
+      }
+      if (url.pathname === HELLO) {
+        reply.writeHead(200, { "content-type": "text/html" }).end();
+        return;
+      }
+      if (!respond) {
+        reply.writeHead(503).end();
         return;
       }
       const answer = await respond(await asRequest(message, url));
@@ -68,7 +101,12 @@ export async function openGate(): Promise<Gate> {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address() as { port: number };
   return {
-    url: `http://127.0.0.1:${address.port}`,
+    proxy: { server: `http://127.0.0.1:${address.port}`, username, password },
+    async greet(context) {
+      const page = await context.newPage();
+      await page.goto(`${ORIGIN}${HELLO}`);
+      await page.close();
+    },
     note,
     blocked: () => blocked,
     answerWith: (answer) => {
