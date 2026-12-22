@@ -14,6 +14,7 @@ import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import { useLoads } from "./loads.ts";
 import {
+  count,
   filesToRead,
   filmOf,
   formatSize,
@@ -110,7 +111,10 @@ export function GateBoard(props: {
         {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
       >
         {silent ? (
-          <p>{trying ? "Trying again." : "The engine did not answer."}</p>
+          <p>
+            {trying ? "Trying again." : "The engine did not answer."}
+            {!trying && tries > 0 && ` Tried again ${count(tries, "time")}.`}
+          </p>
         ) : gone ? (
           <p>
             The {gateId.slice(film.length + 1)} review of the film {film} could not be opened. Check
@@ -145,7 +149,7 @@ export function GateBoard(props: {
         shape.reload();
         setAgain((a) => ({ ...a, retried: a.retried + 1 }));
       }}
-      {...(detail.error ? { stale: detail.error } : {})}
+      {...(detail.error ? { stale: detail.error, staleReads: detail.failures } : {})}
     />
   );
 }
@@ -198,6 +202,8 @@ export interface BoardViewProps {
   /** How often this gate opened again while on screen. */
   reopened?: number;
   stale?: string;
+  /** How often in a row that read has failed. */
+  staleReads?: number | undefined;
   /** The engine did not answer when film.json was read. */
   silent?: boolean;
   onReread?: () => void;
@@ -434,6 +440,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         <Notices
           online={online}
           stale={props.stale}
+          staleReads={props.staleReads}
           reopened={reopened > 0 && pending}
           lastAsked={lastAsked?.note}
           notes={openNotes}
@@ -499,7 +506,15 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           sending={sending}
           holds={holds}
           {...(offered ? { loadAgain: { busy: reloading, onPress: loadAgain } } : {})}
-          reloaded={!trouble && reloaded === revision}
+          // Never beside a failure, or beside anything else that holds the approval back.
+          reloaded={
+            reloaded === revision &&
+            online &&
+            !trouble &&
+            holds.length === 0 &&
+            !props.stale &&
+            !error
+          }
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
           canPutBack={(word) => !word.moment || stillOf(word) !== undefined}

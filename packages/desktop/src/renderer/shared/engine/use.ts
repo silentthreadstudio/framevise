@@ -12,6 +12,8 @@ export function useConnection(connection: Connection): ConnectionState {
 export interface Resource<T> {
   data?: T;
   error?: string;
+  /** How many reads in a row have failed. */
+  failures?: number;
 }
 
 /**
@@ -44,7 +46,11 @@ export function useResource<T>(
           }
           const { error } = answer;
           const message = error instanceof Error ? error.message : String(error);
-          setHeld((last) => ({ ...(last.key === key ? last : {}), key, error: message }));
+          setHeld((last) => {
+            const kept = last.key === key ? last : {};
+            const failures = (last.key === key ? (last.failures ?? 0) : 0) + 1;
+            return { ...kept, key, error: message, failures };
+          });
         },
       ),
     [connection, key, epoch],

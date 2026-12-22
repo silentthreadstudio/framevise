@@ -45,7 +45,12 @@ export function Films({
           itself.
         </p>
       )}
-      {error && <p className="notice bad">Could not list the films: {error}</p>}
+      {error && (
+        <p className="notice bad">
+          Could not list the films: {error}.
+          {tries > 0 && ` Tried again ${tries === 1 ? "1 time" : `${tries} times`}.`}
+        </p>
+      )}
       {offered && (
         <button
           type="button"

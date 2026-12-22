@@ -19,6 +19,8 @@ export function LoadAgain({ busy, onPress }: { busy: boolean; onPress(): void })
 export function Notices(props: {
   online: boolean;
   stale: string | undefined;
+  /** How often in a row that read has failed: each try is answered on screen. */
+  staleReads: number | undefined;
   reopened: boolean;
   lastAsked: string | undefined;
   notes: readonly Note[];
@@ -41,7 +43,8 @@ export function Notices(props: {
         )}
         {props.stale && (
           <p className="notice bad">
-            Could not read the gate again: {props.stale}{" "}
+            Could not read the gate again: {props.stale}.{" "}
+            {(props.staleReads ?? 0) > 1 && `Tried ${count(props.staleReads ?? 0, "time")}. `}
             {props.online && (
               <button type="button" onClick={props.onReread}>
                 Try again
