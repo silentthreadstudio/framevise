@@ -8,8 +8,6 @@ import {
   GateWaitResponse,
   ImportRequest,
   ImportResponse,
-  MATERIAL_FIRST_STAGES,
-  ProcessDefinition,
   Submission,
   SubmitRequest,
   SubmitResponse,
@@ -135,22 +133,9 @@ describe("engine API v0", () => {
   });
 });
 
-describe("worker contract and stage graph", () => {
+describe("worker contract", () => {
   test("a failed worker result carries its error and the credits spent", () => {
     assert.ok(ok(WorkerResult, { id: "j1", ok: false, error: "out of memory", credits: 0 }));
     assert.equal(ok(WorkerResult, { id: "j1", ok: false, credits: 0 }), false);
-  });
-
-  test("a material-first graph is data the process schema accepts", () => {
-    const stages = MATERIAL_FIRST_STAGES.map((id) => ({
-      id,
-      agent: "director",
-      skill: id,
-      refs: [],
-      expects: [],
-      allowedJobs: [],
-    }));
-    assert.ok(ok(ProcessDefinition, { mode: "lab", stages }));
-    assert.ok(MATERIAL_FIRST_STAGES.indexOf("material") < MATERIAL_FIRST_STAGES.indexOf("concept"));
   });
 });

@@ -32,7 +32,7 @@ export const ProcessDefinition = z.strictObject({
 });
 export type ProcessDefinition = z.infer<typeof ProcessDefinition>;
 
-/** The default order, from the ux map (D11). `script` locks the driver before the build. */
+/** The default order, from the ux map (D11). `script` locks the sources before the build. */
 export const DEFAULT_STAGES = [
   "research",
   "concept",
@@ -47,9 +47,3 @@ export const DEFAULT_STAGES = [
   "package",
   "publish",
 ] as const;
-
-/**
- * Music, footage and data films gather their material (the song, the transcript, the data) first,
- * because their concepts need it (D11).
- */
-export const MATERIAL_FIRST_STAGES = ["material", ...DEFAULT_STAGES] as const;
