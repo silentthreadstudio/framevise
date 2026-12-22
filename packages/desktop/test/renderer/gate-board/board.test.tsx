@@ -123,6 +123,26 @@ describe("the styleframes board", () => {
   });
 });
 
+describe("plain words", () => {
+  test("counts one moment as one", () => {
+    const [row] = detail.gates;
+    const submission = row?.submission;
+    if (!row || !submission) throw new Error("no fixture");
+    const one = { ...submission, moments: moments.slice(0, 1) };
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, gates: [{ ...row, submission: one }] }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+    expect(html).toContain("1 moment × 2 formats");
+  });
+});
+
 describe("what comes after a decision", () => {
   const offer = (waiting: Parameters<typeof NextUp>[0]["waiting"]) =>
     renderToStaticMarkup(<NextUp waiting={waiting} onOpen={() => {}} />);

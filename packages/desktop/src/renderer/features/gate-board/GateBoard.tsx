@@ -166,7 +166,7 @@ export function BoardView(props: BoardViewProps) {
     return (
       <Waiting gateId={gateId} title="Nothing to review here">
         <p className="notice bad">
-          The film {detail.film} has no gate called {gateId.slice(detail.film.length + 1)}.
+          There is no {gateId.slice(detail.film.length + 1)} review for the film {detail.film}.
         </p>
       </Waiting>
     );

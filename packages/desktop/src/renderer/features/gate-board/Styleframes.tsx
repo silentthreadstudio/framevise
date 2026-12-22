@@ -8,6 +8,7 @@ import type { CSSProperties } from "react";
 import type { DraftNote, OpenNote } from "./draft.ts";
 import type { Source } from "./Files.tsx";
 import type { FilmShape } from "./film-json.ts";
+import { count } from "./model.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
 import { Still } from "./Still.tsx";
 
@@ -54,7 +55,7 @@ export function Styleframes(props: StyleframesProps) {
           </button>
         </fieldset>
         <p className="muted">
-          {moments.length} moments × {formats.length} formats
+          {count(moments.length, "moment")} × {count(formats.length, "format")}
           {scale === "true" && " · one still pixel per screen pixel"}
         </p>
       </div>
