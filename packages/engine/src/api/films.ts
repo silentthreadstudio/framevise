@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { ProcessDefinition, Slug } from "@framevise/spec";
+import { type Miss, ProcessDefinition, Slug, type Stage } from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
@@ -16,7 +16,7 @@ import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
-import { stillMisses } from "./work.ts";
+import { withStillMisses } from "./work.ts";
 
 export interface Film {
   /** The film's slug, from its `film.json` `id`. */
@@ -24,8 +24,21 @@ export interface Film {
   /** The film folder's real path. */
   dir: string;
   definition: ProcessDefinition;
-  process: Process;
+  process: FilmProcess;
 }
+
+/**
+ * A film's process. Its `submit` answers at once, but for a new film's stills: those are hashed
+ * first, so it answers with a promise.
+ */
+export type FilmProcess = Omit<Process, "submit"> & {
+  submit(
+    ...args: Parameters<Process["submit"]>
+  ): ReturnType<Process["submit"]> | Promise<ReturnType<Process["submit"]>>;
+};
+
+/** A new film's stills are the engine's own renders; an imported film's are the lab's. */
+const judgesStills = (stage: Stage) => stage.expects.includes("styleframes/");
 
 export interface Films {
   /** The registered film at `path`; anything else is refused as `not_found`. */
@@ -99,6 +112,8 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         message: `film.json's id is too long; give it one of ${most} characters at most`,
       });
     }
+    /** What the stills check found, for the submit it is made in; read nowhere else. */
+    let stills: Miss[] = [{ message: "the stills were not checked" }];
     const process = openProcess({
       journal,
       film: slug,
@@ -107,18 +122,21 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
       onProjectionError,
       checkOutputs: (stage) => {
         const misses = checkOutputs(dir, stage);
-        // A new film's stills are the engine's own renders; an imported film's are the lab's.
-        if (misses.length > 0 || !stage.expects.includes("styleframes/")) return misses;
-        return stillMisses(journal, film);
+        return misses.length > 0 || !judgesStills(stage) ? misses : stills;
       },
       briefFor,
     });
-    const film: Film = {
-      slug,
-      dir,
-      definition: parsed,
-      process,
+    const submit: FilmProcess["submit"] = (step, options) => {
+      const stage = parsed.stages.find((s) => s.id === step);
+      if (process.mode === "lab" || !stage || !judgesStills(stage)) {
+        return process.submit(step, options);
+      }
+      return withStillMisses(journal, film, (misses) => {
+        stills = misses;
+        return process.submit(step, options);
+      });
     };
+    const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
     byDir.set(dir, film);
     bySlug.set(slug, film);
     slugs.delete(dir);

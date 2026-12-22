@@ -45,6 +45,12 @@ export { DEFAULT_HYPERFRAMES_VERSION };
 /** The owner's call: renders never send HyperFrames telemetry. Set over the inherited env. */
 const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
 
+/**
+ * HyperFrames keeps the frames it extracts from a video between runs, told apart by the file's path,
+ * size and time only: a changed segment behind an unchanged playlist would come back old.
+ */
+const NO_EXTRACT_CACHE = { HYPERFRAMES_EXTRACT_CACHE_DIR: "off" };
+
 export interface HyperframesInput {
   /** The HyperFrames project folder. */
   project: string;
@@ -121,7 +127,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env,
+          env: { ...env, ...NO_EXTRACT_CACHE },
           beforeStart,
           onLine: (line) => stdout.push(line),
         });
@@ -176,6 +182,10 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     // filter such as the hash map's boil one of two ways from launch to launch (DEBT-10), so a
     // frame would not render the same twice.
     "--no-browser-gpu",
+    // Nothing from outside the project folder, whatever the user's settings allow: a frame is
+    // kept for what is in that folder. The flag is hidden in the CLI's help; `work.test.ts` holds
+    // it to its word with the real CLI, and is the test to run at each HyperFrames upgrade.
+    "--refuse-outside-files",
     "--json",
     "--output",
     out,

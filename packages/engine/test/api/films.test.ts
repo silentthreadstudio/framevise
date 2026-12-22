@@ -248,17 +248,17 @@ describe("submit at the styleframes step", () => {
     return films(join(home, "films.json")).byDir(dir);
   }
 
-  test("refuses a new film's stills that no render made", () => {
+  test("refuses a new film's stills that no render made", async () => {
     const { process } = atStyleframes(stageGraph(), "styleframes");
-    const answer = process.submit("styleframes");
+    const answer = await process.submit("styleframes");
     assert.equal(answer.ok, false, JSON.stringify(answer));
   });
 
-  test("takes an imported film's own stills, its graph as stored", () => {
+  test("takes an imported film's own stills, its graph as stored", async () => {
     const stored: ProcessDefinition = { ...importedDefinition(), mode: "film" };
     const film = atStyleframes(stored, "research/styleframes");
     assert.deepEqual(film.definition, stored);
-    assert.equal(film.process.submit("styleframes").ok, true);
+    assert.equal((await film.process.submit("styleframes")).ok, true);
   });
 });
 

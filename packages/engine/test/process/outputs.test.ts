@@ -4,13 +4,19 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import type { GateOption, Miss, ProcessMode, Stage, Verdict } from "@framevise/spec";
-import { openFilms } from "../../src/api/films.ts";
+import type {
+  GateOption,
+  Miss,
+  ProcessMode,
+  Stage,
+  SubmitResponse,
+  Verdict,
+} from "@framevise/spec";
+import { type Film, openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
-import type { Process } from "../../src/process/index.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 
 const option = {
@@ -43,7 +49,7 @@ const FILM = {
 };
 
 interface Rig {
-  process: Process;
+  process: Film["process"];
   put(path: string, text: string): void;
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
@@ -92,7 +98,8 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       step: string,
       options: GateOption[] | null | undefined = step === "concept" ? asWritten() : undefined,
     ) => {
-      const answer = process.submit(step, options ?? undefined);
+      // None of these steps is a new film's stills, so the answer is there at once.
+      const answer = process.submit(step, options ?? undefined) as SubmitResponse;
       return answer.ok ? [] : answer.misses;
     };
     const decide = (step: string, verdict: Verdict = "approve") => {

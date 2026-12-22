@@ -19,6 +19,7 @@ import {
   symlinkSync,
   truncateSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -370,13 +371,13 @@ describe("submit styleframes after the renders", () => {
   const all = ["hook/9x16", "turn/9x16", "hook/16x9", "turn/16x9"];
 
   /** The messages of a refused submit. */
-  function refusals(film: Film): string[] {
-    const answer = submit(film);
+  async function refusals(film: Film): Promise<string[]> {
+    const answer = await submit(film);
     assert.equal(answer.ok, false, JSON.stringify(answer));
     return answer.ok ? [] : answer.misses.map((m) => m.message);
   }
-  const named = (film: Film) =>
-    refusals(film).map((m) => /^moment (\S+) in (\S+) /.exec(m)?.slice(1).join("/"));
+  const named = async (film: Film) =>
+    (await refusals(film)).map((m) => /^moment (\S+) in (\S+) /.exec(m)?.slice(1).join("/"));
 
   /** The film as an engine started now loads it. */
   const restarted = (film: Film) =>
@@ -404,7 +405,7 @@ describe("submit styleframes after the renders", () => {
 
   test("takes a complete set that passed, after a restart too", async () => {
     const { film } = await rendered();
-    assert.deepEqual(submit(restarted(film)), { ok: true, gate: "styleframes" });
+    assert.deepEqual(await submit(restarted(film)), { ok: true, gate: "styleframes" });
   });
 
   test("takes a set made one format at a time", async () => {
@@ -412,7 +413,7 @@ describe("submit styleframes after the renders", () => {
     const doer = work();
     await doer.render(film, stills(film, "9x16"));
     await doer.render(film, stills(film, "16x9"));
-    assert.equal(submit(film).ok, true);
+    assert.equal((await submit(film)).ok, true);
   });
 
   test("names a still under the floor and the command, after a restart too", async () => {
@@ -420,7 +421,7 @@ describe("submit styleframes after the renders", () => {
     paint(film.dir, "b2", art.small, "9x16");
     await work().render(film, stills(film));
     for (const loaded of [film, restarted(film)]) {
-      const [miss, ...more] = refusals(loaded);
+      const [miss, ...more] = await refusals(loaded);
       assert.deepEqual(more, []);
       const told =
         /^moment turn in 9x16 is under its floor \(.*18 px cap.*fix the composition first/;
@@ -430,11 +431,11 @@ describe("submit styleframes after the renders", () => {
     assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
   });
 
-  test("names every still of a film never rendered", () => {
+  test("names every still of a film never rendered", async () => {
     const film = makeFilm("demo");
     mkdirSync(join(film.dir, "styleframes"), { recursive: true });
-    assert.deepEqual(named(film), all);
-    assert.match(refusals(film)[0] ?? "", /was never made/);
+    assert.deepEqual(await named(film), all);
+    assert.match((await refusals(film))[0] ?? "", /was never made/);
   });
 
   test("refuses older good stills after a render of them failed", async () => {
@@ -443,22 +444,29 @@ describe("submit styleframes after the renders", () => {
     writeFileSync(join(root, "fail"), "");
     assert.equal((await doer.render(film, stills(film))).status, "failed");
     assert.ok(existsSync(join(film.dir, "styleframes/hook/9x16.png")));
-    assert.deepEqual(named(film), all);
+    assert.deepEqual(await named(film), all);
   });
 
   test("names only the still replaced by hand", async () => {
     const { film } = await rendered();
     writeFileSync(join(film.dir, "styleframes/turn/16x9.png"), readFileSync(art.small));
-    const [miss, ...more] = refusals(film);
+    const [miss, ...more] = await refusals(film);
     assert.deepEqual(more, []);
     assert.match(miss ?? "", /^moment turn in 16x9 no longer matches the film/);
   });
 
-  test("refuses every still once a composition changed", async () => {
+  test("refuses the stills of each beat whose composition changed, and no other", async () => {
     const { film } = await rendered();
+    const stale =
+      /^moment \S+ in \S+ no longer matches the film; run framevise render styleframes$/;
+    const refusedAs = async (stills: string[]) => {
+      assert.deepEqual(await named(film), stills);
+      for (const miss of await refusals(film)) assert.match(miss, stale);
+    };
     writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>2</html>");
-    assert.deepEqual(named(film), all);
-    assert.match(refusals(film)[0] ?? "", /no longer matches the film/);
+    await refusedAs(["hook/9x16", "hook/16x9"]);
+    writeFileSync(join(film.dir, "beats/b2/9x16.html"), "<html>2</html>");
+    await refusedAs(all);
   });
 
   test("names a moment and a format the film gained after the stills", async () => {
@@ -471,7 +479,7 @@ describe("submit styleframes after the renders", () => {
     json(join(film.dir, "styleframes", "plan.json"), {
       moments: ["hook", "more"].map((id) => ({ id, beat: "b1", t: 0, why: "a moment" })),
     });
-    const misses = refusals(film).join("\n");
+    const misses = (await refusals(film)).join("\n");
     assert.match(misses, /moment more in 9x16 was never made/);
     assert.match(misses, /moment hook in 16x9 was never made/);
     assert.match(misses, /moment more in 16x9 was never made/);
@@ -480,13 +488,13 @@ describe("submit styleframes after the renders", () => {
   const HOOK = { id: "hook", beat: "b1", t: 0, why: "the opening" };
   const plan = (film: Film, moments: object[]) =>
     json(join(film.dir, "styleframes", "plan.json"), { moments });
-  const paths = (film: Film) => {
-    const answer = submit(film);
+  const paths = async (film: Film) => {
+    const answer = await submit(film);
     return answer.ok ? [] : answer.misses.map((m) => m.path ?? "");
   };
   /** Deletes every file a refusal says to delete. */
-  const obey = (film: Film) => {
-    for (const path of paths(film)) rmSync(join(film.dir, path));
+  const obey = async (film: Film) => {
+    for (const path of await paths(film)) rmSync(join(film.dir, path));
   };
 
   test("refuses the passed stills of a format the film dropped, until deleted", async () => {
@@ -494,19 +502,22 @@ describe("submit styleframes after the renders", () => {
     const spec = filmJson("demo", 1);
     json(join(film.dir, "film.json"), { ...spec, formats: { "9x16": spec.formats["9x16"] } });
     await doer.render(film, stills(film));
-    assert.deepEqual(paths(film), ["styleframes/hook/16x9.png", "styleframes/turn/16x9.png"]);
-    assert.match(refusals(film)[0] ?? "", /hook in 16x9 is not in today's.*delete styleframes/);
-    obey(film);
-    assert.equal(submit(film).ok, true);
+    assert.deepEqual(await paths(film), ["styleframes/hook/16x9.png", "styleframes/turn/16x9.png"]);
+    assert.match(
+      (await refusals(film))[0] ?? "",
+      /hook in 16x9 is not in today's.*delete styleframes/,
+    );
+    await obey(film);
+    assert.equal((await submit(film)).ok, true);
   });
 
   test("refuses the passed stills of a moment the plan dropped, until deleted", async () => {
     const { film, doer } = await rendered();
     plan(film, [HOOK]);
     await doer.render(film, stills(film));
-    assert.deepEqual(paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
-    obey(film);
-    assert.equal(submit(film).ok, true);
+    assert.deepEqual(await paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
+    await obey(film);
+    assert.equal((await submit(film)).ok, true);
   });
 
   test("refuses a dropped still under the floor that has no record", async () => {
@@ -517,16 +528,16 @@ describe("submit styleframes after the renders", () => {
     rmSync(join(film.dir, ".fv/frames"), { recursive: true });
     plan(film, [HOOK]);
     await doer.render(film, stills(film));
-    assert.deepEqual(paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
+    assert.deepEqual(await paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
   });
 
   test("leaves other files of the stills folder alone", async () => {
     const { film } = await rendered();
     json(join(film.dir, ".fv/frames/.stills/.DS_Store"), "x");
-    assert.equal(submit(film).ok, true);
+    assert.equal((await submit(film)).ok, true);
     writeFileSync(join(film.dir, "styleframes/sheet.png"), "x");
     writeFileSync(join(film.dir, "styleframes/hook/notes.md"), "x");
-    assert.ok(paths(film).every((path) => !/sheet|notes/.test(path)));
+    assert.ok((await paths(film)).every((path) => !/sheet|notes/.test(path)));
   });
 
   test("refuses stills checked against other floors", async () => {
@@ -534,26 +545,26 @@ describe("submit styleframes after the renders", () => {
     const spec = filmJson("demo", 1);
     spec.formats["9x16"].floors = { textPx: 60, labelCapPx: 60 };
     json(join(film.dir, "film.json"), spec);
-    const [first] = refusals(film);
+    const [first] = await refusals(film);
     assert.match(first ?? "", /hook in 9x16 was checked against other floors/);
   });
 
   test("keeps the reader's reason and names the file at fault", async () => {
     const { film } = await rendered();
-    const fault = () => {
-      const answer = submit(film);
+    const fault = async () => {
+      const answer = await submit(film);
       assert.equal(answer.ok, false, JSON.stringify(answer));
       return answer.ok ? undefined : answer.misses[0];
     };
     plan(film, [{ ...HOOK, id: "Hook" }]);
-    assert.equal(fault()?.path, "styleframes/plan.json");
-    assert.match(fault()?.message ?? "", /moments\/0\/id: .*render styleframes$/);
+    assert.equal((await fault())?.path, "styleframes/plan.json");
+    assert.match((await fault())?.message ?? "", /moments\/0\/id: .*render styleframes$/);
     plan(film, [HOOK]);
     rmSync(join(film.dir, "beats/b1/9x16.html"));
-    assert.equal(fault()?.path, "beats/b1/9x16.html");
+    assert.equal((await fault())?.path, "beats/b1/9x16.html");
     writeFileSync(join(film.dir, "film.json"), "{");
-    assert.equal(fault()?.path, "film.json");
-    assert.match(fault()?.message ?? "", /film\.json is not JSON/);
+    assert.equal((await fault())?.path, "film.json");
+    assert.match((await fault())?.message ?? "", /film\.json is not JSON/);
   });
 
   test("refuses, never throws, on a folder for a still or a file it cannot read", async () => {
@@ -561,9 +572,20 @@ describe("submit styleframes after the renders", () => {
     const still = join(film.dir, "styleframes/hook/9x16.png");
     rmSync(still);
     mkdirSync(still);
-    assert.match(refusals(film).join("\n"), /hook in 9x16 .*folder where its still goes/);
+    const folder = await refusals(film);
+    assert.equal(folder.length, 1);
+    assert.match(folder[0] ?? "", /hook in 9x16 .*folder where its still goes; delete it, then/);
+    // Nothing draws a file outside every beat, so it is not read.
     writeFileSync(join(film.dir, "locked"), "x", { mode: 0 });
-    assert.deepEqual(paths(film), ["locked"]);
+    assert.deepEqual(await refusals(film), folder);
+    writeFileSync(join(film.dir, "beats/b2/locked"), "x", { mode: 0 });
+    assert.deepEqual(await paths(film), ["styleframes/hook/9x16.png", "beats/b2/locked"]);
+    const [first, unread] = await refusals(film);
+    assert.equal(first, folder[0]);
+    assert.match(
+      unread ?? "",
+      /beats\/b2\/locked'; fix it, then run framevise render styleframes$/,
+    );
   });
 
   test("refuses while a retry runs, and after the engine stops under it", async () => {
@@ -572,9 +594,9 @@ describe("submit styleframes after the renders", () => {
     writeFileSync(join(root, "hold"), "");
     const early = await doer.render(film, { ...stills(film), maxMs: 1 });
     assert.equal(early.status, "pending");
-    assert.deepEqual(named(film), all);
+    assert.deepEqual(await named(film), all);
     await doer.close();
-    assert.deepEqual(named(restarted(film)), all);
+    assert.deepEqual(await named(restarted(film)), all);
   });
 
   test("refuses a still whose queued render failed after an earlier one passed it", async () => {
@@ -589,14 +611,14 @@ describe("submit styleframes after the renders", () => {
     writeFileSync(join(root, "fail"), "4");
     rmSync(join(root, "hold"));
     assert.equal((await queued).status, "failed");
-    assert.deepEqual(named(film), ["hook/9x16"]);
+    assert.deepEqual(await named(film), ["hook/9x16"]);
   });
 
   test("refuses a still recorded for another frame of the same picture", async () => {
     const { film } = await rendered();
     const record = join(film.dir, ".fv/frames/.stills/turn/9x16.json");
     json(record, { ...JSON.parse(readFileSync(record, "utf8")), frame: 3 });
-    assert.deepEqual(named(film), ["turn/9x16"]);
+    assert.deepEqual(await named(film), ["turn/9x16"]);
   });
 
   test("counts a dropped still whatever the case of its name", async () => {
@@ -607,39 +629,39 @@ describe("submit styleframes after the renders", () => {
     const spec = filmJson("demo", 1);
     json(join(film.dir, "film.json"), { ...spec, formats: { "9x16": spec.formats["9x16"] } });
     await doer.render(film, stills(film));
-    assert.deepEqual(paths(film), ["styleframes/hook/16x9.PNG"]);
+    assert.deepEqual(await paths(film), ["styleframes/hook/16x9.PNG"]);
   });
 
   test("asks for a folder spelled in another case, never for the planned still", async () => {
     const film = makeFilm("demo");
     mkdirSync(join(film.dir, "styleframes/Hook"));
     await work().render(film, stills(film));
-    const misses = refusals(film);
+    const misses = await refusals(film);
     assert.match(misses[0] ?? "", /styleframes\/Hook differs from moment hook.*rename or delete/);
     assert.doesNotMatch(misses.join("\n"), /delete styleframes/);
   });
 
   test("answers in the spec's shape, naming only a file it knows", async () => {
     const { film } = await rendered();
-    const misses = () => {
-      const answer = SubmitResponse.parse(submit(film));
+    const misses = async () => {
+      const answer = SubmitResponse.parse(await submit(film));
       return answer.ok ? [] : answer.misses;
     };
     mkdirSync(join(film.dir, "styleframes/a\\b"));
     writeFileSync(join(film.dir, "styleframes/a\\b/9x16.png"), "x");
-    const odd = misses().find((m) => m.message.includes("a\\b"));
+    const odd = (await misses()).find((m) => m.message.includes("a\\b"));
     assert.ok(odd && odd.path === undefined, JSON.stringify(odd));
     writeFileSync(join(film.dir, "manifest.jsonl"), "{nope");
-    assert.equal(misses()[0]?.path, "manifest.jsonl");
+    assert.equal((await misses())[0]?.path, "manifest.jsonl");
     rmSync(join(film.dir, "manifest.jsonl"));
     plan(film, [{ ...HOOK, t: 9 }]);
-    assert.equal(misses()[0]?.path, "styleframes/plan.json");
+    assert.equal((await misses())[0]?.path, "styleframes/plan.json");
   });
 
   test("says what is wrong with a plan it cannot read", async () => {
     const { film } = await rendered();
     writeFileSync(join(film.dir, "styleframes", "plan.json"), "{");
-    assert.match(refusals(film)[0] ?? "", /plan\.json.*render styleframes$/);
+    assert.match((await refusals(film))[0] ?? "", /plan\.json.*render styleframes$/);
   });
 });
 
@@ -662,11 +684,10 @@ describe("render a beat", () => {
     writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>edited</html>");
     await render();
     assert.equal(renders().length, 2);
-    writeFileSync(join(film.dir, "shared.css"), "body {}");
+    writeFileSync(join(film.dir, "beats/b1/shared.css"), "body {}");
     await render();
     assert.equal(renders().length, 3);
-    // An asset this beat's composition may borrow from another beat's folder.
-    writeFileSync(join(film.dir, "beats/b2/logo.svg"), "<svg></svg>");
+    writeFileSync(join(film.dir, "beats/b1/logo.svg"), "<svg></svg>");
     await render();
     assert.equal(renders().length, 4);
     json(join(film.dir, "film.json"), filmJson("demo", 1, { runners: { hyperframes: "0.10.49" } }));
@@ -1578,4 +1599,370 @@ describe("a render in a film with links", () => {
     assert.deepEqual(mine(), before);
     assert.deepEqual(renders(), []);
   });
+});
+
+describe("frames are kept until something in the composition's own folder changes", () => {
+  const put = (dir: string, path: string, text = "1") => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+
+  /** Renders the target again and returns how often the CLI has run so far. */
+  function runs(film: Film, target: string, extra: { format?: Id } = {}) {
+    const doer = work();
+    return async () => {
+      const response = await doer.render(film, request(film, target, extra));
+      assert.equal(response.status, "done", JSON.stringify(response));
+      return renders().length;
+    };
+  }
+
+  test("a changed sound, note, decision, plan or .DS_Store redraws nothing", async () => {
+    const { film } = windowed("");
+    const files = [
+      "sound/mix.wav",
+      "sound/music/track.wav",
+      "notes/mine.md",
+      "decisions/mine.json",
+      ".DS_Store",
+      "assets/.DS_Store",
+    ];
+    for (const file of files) put(film.dir, file);
+    const again = runs(film, "film");
+    assert.equal(await again(), 1);
+    for (const file of files) put(film.dir, file, "2");
+    json(join(film.dir, "styleframes/plan.json"), {
+      moments: [{ id: "hook", beat: "film", t: 0.5, why: "moved" }],
+    });
+    assert.equal(await again(), 1);
+    for (const file of files) rmSync(join(film.dir, file));
+    assert.equal(await again(), 1);
+    put(film.dir, "assets/sound/a.png");
+    assert.equal(await again(), 2, "only the film's own sound folder is left out");
+  });
+
+  test("a left-out file or folder that a link draws from redraws", async () => {
+    const { film } = windowed("");
+    put(film.dir, "notes/a.png");
+    put(film.dir, "sound/art/b.png");
+    mkdirSync(join(film.dir, "assets"));
+    symlinkSync("../notes/a.png", join(film.dir, "assets/a.png"));
+    symlinkSync("../sound/art", join(film.dir, "assets/art"));
+    const again = runs(film, "film");
+    assert.equal(await again(), 1);
+    put(film.dir, "notes/a.png", "2");
+    assert.equal(await again(), 2);
+    put(film.dir, "sound/art/b.png", "2");
+    assert.equal(await again(), 3);
+  });
+
+  test("a sound changed while the film renders does not fail it", async () => {
+    const { film } = windowed("");
+    put(film.dir, "sound/mix.wav");
+    writeFileSync(join(root, "hold"), "");
+    const answer = work().render(film, request(film, "film"));
+    await until(() => renders().length === 1);
+    put(film.dir, "sound/mix.wav", "2");
+    rmSync(join(root, "hold"));
+    assert.equal((await answer).status, "done");
+  });
+
+  test("a beat redraws for its own folder and settings, and for nothing outside it", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    const again = runs(film, "b1", { format: "9x16" });
+    assert.equal(await again(), 1);
+    for (const path of ["shared.css", "beats/b2/logo.svg", "sound/mix.wav", "beats/b1/.DS_Store"]) {
+      put(film.dir, path);
+    }
+    assert.equal(await again(), 1);
+    // In a beat's folder a name is only a name.
+    put(film.dir, "beats/b1/sound/hit.wav");
+    assert.equal(await again(), 2);
+    put(film.dir, "beats/b1/notes/data.json");
+    assert.equal(await again(), 3);
+    const spec = filmJson("demo", 1) as ReturnType<typeof filmJson> & { intendedBlack?: object[] };
+    const edit = (change: () => void) => {
+      change();
+      json(join(film.dir, "film.json"), spec);
+    };
+    edit(() => (spec.title = "another title"));
+    assert.equal(await again(), 3);
+    edit(() => (spec.formats["9x16"].w = 271));
+    assert.equal(await again(), 4);
+    edit(() => (spec.fps = 25));
+    assert.equal(await again(), 5);
+    edit(() => (spec.intendedBlack = [{ from: 0, to: 0.5 }]));
+    assert.equal(await again(), 6);
+  });
+
+  test("a composition folder's link pointed at a folder like it redraws", async () => {
+    const { film, draw } = windowed("comp");
+    draw("<html>1</html>", art.text);
+    renameSync(join(film.dir, "comp"), join(film.dir, "a"));
+    mkdirSync(join(film.dir, "b"));
+    for (const file of ["vertical.html", "vertical.html.png"]) {
+      writeFileSync(join(film.dir, "b", file), readFileSync(join(film.dir, "a", file)));
+    }
+    symlinkSync("a", join(film.dir, "comp"));
+    const again = runs(film, "film");
+    assert.equal(await again(), 1);
+    unlinkSync(join(film.dir, "comp"));
+    symlinkSync("b", join(film.dir, "comp"));
+    assert.equal(await again(), 2);
+  });
+
+  const naming: Record<string, Record<string, string>> = {
+    "a sound in the page": { "vertical.html": '<audio src="sound/mix.wav">' },
+    "a note its script fetches": {
+      "vertical.html": '<script src="js/a.js"></script>',
+      "js/a.js": 'fetch("notes/n1.json")',
+    },
+    "a decision its stylesheet's stylesheet draws": {
+      "vertical.html": '<link rel=stylesheet href="css/a.css">',
+      "css/a.css": '@import "b.css";',
+      "css/b.css": "a { background: url(../decisions/x.png) }",
+    },
+    "the plan": { "vertical.html": "<script>fetch('./styleframes/plan.json')</script>" },
+    "the manifest": { "vertical.html": '<a href="/manifest.jsonl">' },
+  };
+  for (const [what, files] of Object.entries(naming)) {
+    test(`a composition that names ${what} is refused by name`, async () => {
+      const { film } = windowed("");
+      for (const [path, text] of Object.entries(files)) put(film.dir, path, text);
+      await assert.rejects(
+        work().render(film, request(film, "film")),
+        refused("validation", /names .*(sound|notes|decisions|styleframes|manifest).*never drawn/),
+      );
+      assert.deepEqual(renders(), []);
+    });
+  }
+
+  test("names that only look like a never-drawn file are drawn", async () => {
+    const { film } = windowed("");
+    put(
+      film.dir,
+      "vertical.html",
+      '<img src="assets/sound/a.png"><img src="my-notes/a.png"><p>sound/vision, the notes</p>',
+    );
+    assert.equal(await runs(film, "film")(), 1);
+  });
+
+  test("hashing a large film does not hold up the engine", async () => {
+    const { film } = windowed("");
+    writeFileSync(join(film.dir, "capture.mov"), "");
+    truncateSync(join(film.dir, "capture.mov"), 500_000_000);
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    try {
+      // Refused for disk, after the film is hashed: nothing but the hashing runs meanwhile.
+      await assert.rejects(
+        work({ freeDiskGb: () => 9 }).render(film, request(film, "film")),
+        refused("budget", /free disk/),
+      );
+    } finally {
+      clearInterval(timer);
+    }
+    assert.ok(ticks > 5, `the timer ran ${ticks} times`);
+  });
+
+  test("an engine killed halfway keeps no frame of what was edited since", async () => {
+    // 130 frames: two chunks. The stand-in holds the second one.
+    const film = makeFilm("long", { seconds: 130 / 30, at: "beat" });
+    mkdirSync(join(root, "crash"));
+    const held = 'flag("--start") !== "0" && existsSync(join(here, "hold"))';
+    writeFileSync(
+      join(root, "crash/fake.mjs"),
+      FAKE.replace('existsSync(join(here, "hold"))', held),
+    );
+    writeFileSync(join(root, "crash/hold"), "");
+    const src = new URL("../../src/", import.meta.url).href;
+    writeFileSync(
+      join(root, "engine.mjs"),
+      `const { createWork } = await import("${src}api/work.ts");
+      const { openJournal } = await import("${src}journal/index.ts");
+      const [dir, db, fake] = process.argv.slice(2);
+      const work = createWork({ journal: openJournal(db), log: () => {}, totalMemGb: 16,
+        hyperframes: { cli: () => [process.execPath, fake] }, freeDiskGb: () => 100,
+        headroom: { read: async () => ({ load: 0, freePct: 100 }) } });
+      const film = { slug: "long", dir, process: { checkJob() {} } };
+      await work.render(film, { film: dir, target: "b1", format: "9x16" });`,
+    );
+    const args = [film.dir, join(root, "other.db"), join(root, "crash/fake.mjs")];
+    let exited = () => {};
+    const gone = new Promise<void>((done) => {
+      exited = done;
+    });
+    const argv = [join(root, "engine.mjs"), ...args];
+    const engine = execFile(process.execPath, argv, () => exited());
+    const frames = join(film.dir, ".fv/frames/b1/9x16.noindex");
+    try {
+      await until(() => existsSync(join(frames, "frame_000119.png")));
+      engine.kill("SIGKILL");
+      await gone;
+      paint(film.dir, "b1", art.small, "9x16");
+      const done = await work().render(film, request(film, "b1", { format: "9x16" }));
+      assert.equal(done.status, "done", JSON.stringify(done));
+      for (const frame of ["frame_000000.png", "frame_000129.png"]) {
+        assert.deepEqual(readFileSync(join(frames, frame)), readFileSync(art.small), frame);
+      }
+    } finally {
+      rmSync(join(root, "crash/hold"), { force: true });
+    }
+  });
+
+  /** A one-composition film at the pinned version, `body` in its picture, in `folder`. */
+  function realFilm(id: string, root9x16: string, body: string) {
+    const film = makeFilm(id);
+    const { beats: _, ...shared } = filmJson(id, 1);
+    json(join(film.dir, "film.json"), {
+      ...shared,
+      formats: { "9x16": shared.formats["9x16"] },
+      composition: { roots: { "9x16": root9x16 }, windows: [{ id: "film", from: 0, to: 0.1 }] },
+    });
+    put(
+      film.dir,
+      root9x16,
+      composition(FORMATS["9x16"], 44)
+        .replace('data-duration="1"', 'data-duration="1" data-no-timeline')
+        .replace("HELLO THERE</div>", `</div>${body}`),
+    );
+    return film;
+  }
+
+  const at = (x: number, y: number) =>
+    `style="position:absolute;left:${x}px;top:${y}px;width:90px;height:120px"`;
+
+  /** Renders the film with the real CLI; returns the colour at each point of its first frame. */
+  async function drawnColours(film: Film, points: [number, number][]) {
+    const doer = work({ hyperframes: {} });
+    for (;;) {
+      const answer = await doer.render(film, request(film, "film"));
+      if (answer.status === "pending") continue;
+      assert.equal(answer.status, "done", JSON.stringify(answer));
+      break;
+    }
+    const frame = join(film.dir, ".fv/frames/film/9x16.noindex/frame_000000.png");
+    return Promise.all(points.map(([x, y]) => colourAt(frame, x, y)));
+  }
+
+  async function colourAt(frame: string, x: number, y: number): Promise<string> {
+    const raw = `${frame}.${x}-${y}.rgb`;
+    const crop = `crop=8:8:${x + 40}:${y + 50},scale=1:1`;
+    await ffmpeg(["-i", frame, "-vf", crop, "-f", "rawvideo", "-pix_fmt", "rgb24", "-y", raw]);
+    const [r = 0, g = 0, b = 0] = readFileSync(raw);
+    if (r > 180 && g > 180 && b > 180) return "background";
+    return r > b ? "red" : "blue";
+  }
+
+  /** A second of one colour at `path`, encoded by `codec`. */
+  async function video(path: string, colour: string, codec: string[]) {
+    mkdirSync(dirname(path), { recursive: true });
+    const source = `color=c=${colour}:s=128x128:r=30:d=1`;
+    await ffmpeg(["-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", ...codec, "-y", path]);
+  }
+
+  test(
+    "the real CLI redraws a video changed where its cache would not see it",
+    { timeout: 600_000, skip: offline },
+    (t) =>
+      onGpu(t, async () => {
+        const clip = (src: string, x: number, track: number) =>
+          `<video muted playsinline data-start="0" data-duration="1" data-track-index="${track}"
+            src="${src}" ${at(x, 0)}></video>`;
+        const film = realFilm(
+          "cached",
+          "vertical.html",
+          clip("v/list.m3u8", 0, 0) + clip("v/same.avi", 180, 1),
+        );
+        const segment = join(film.dir, "v/s0.ts");
+        const same = join(film.dir, "v/same.avi");
+        const draw = async (colour: string) => {
+          await video(segment, colour, ["-c:v", "libx264", "-f", "mpegts"]);
+          await video(same, colour, ["-c:v", "rawvideo"]);
+          // The same size and time as before: only the bytes differ.
+          utimesSync(same, 1_000_000_000, 1_000_000_000);
+        };
+        put(
+          film.dir,
+          "v/list.m3u8",
+          "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\ns0.ts\n#EXT-X-ENDLIST\n",
+        );
+        const points: [number, number][] = [
+          [0, 0],
+          [180, 0],
+        ];
+        await draw("red");
+        assert.deepEqual(await drawnColours(film, points), ["red", "red"]);
+        const size = statSync(same).size;
+        await draw("blue");
+        assert.equal(statSync(same).size, size);
+        assert.deepEqual(await drawnColours(film, points), ["blue", "blue"]);
+      }),
+  );
+
+  // Run this at each HyperFrames upgrade: frames are kept for the composition's folder alone.
+  test(
+    "the real CLI draws nothing from outside the project folder, whatever the user's settings",
+    { timeout: 600_000, skip: offline },
+    (t) =>
+      onGpu(t, async () => {
+        const body =
+          `<link rel=stylesheet href="../other/s.css"><img src="../other/i.png" ${at(0, 0)}>` +
+          `<div class=b ${at(180, 0)}></div>`;
+        const film = realFilm("outside", "comp/vertical.html", body);
+        // A film that is one composition, with a folder link that leaves it.
+        const linking = realFilm("linking", "vertical.html", `<img src="out/i.png" ${at(90, 0)}>`);
+        const linked = join(root, "linked");
+        mkdirSync(linked);
+        mkdirSync(join(film.dir, "other"));
+        const paint = (path: string, colour: string) => {
+          const source = `color=c=${colour}:s=90x120`;
+          return ffmpeg(["-f", "lavfi", "-i", source, "-frames:v", "1", "-y", path]);
+        };
+        await paint(join(film.dir, "other/i.png"), "red");
+        await paint(join(linked, "i.png"), "red");
+        put(film.dir, "other/s.css", ".b{background:red}");
+        symlinkSync(linked, join(linking.dir, "out"));
+
+        const settings = process.env.HYPERFRAMES_CONFIG_DIR;
+        process.env.HYPERFRAMES_CONFIG_DIR = join(root, "settings");
+        try {
+          // The user once let these projects draw outside files; HyperFrames remembers that.
+          const direct = (project: string, out: string, flags: string[]) =>
+            new Promise<void>((resolve, reject) =>
+              execFile(
+                "bunx",
+                [
+                  ...[`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, "render"],
+                  ...[project, "--composition", "vertical.html", ...flags],
+                  ...["--format", "png-sequence", "--fps", "30", "--start", "0", "--end", "0.1"],
+                  ...["--workers", "1", "--no-browser-gpu", "--output", join(root, out)],
+                ],
+                { env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1" } },
+                (error) => (error ? reject(error) : resolve()),
+              ),
+            );
+          for (const [name, project, x] of [
+            ["borrow", join(film.dir, "comp"), 0],
+            ["link", linking.dir, 90],
+          ] as const) {
+            await direct(project, `${name}-first`, ["--include-outside-files"]);
+            await direct(project, `${name}-remembered`, []);
+            const control = join(root, `${name}-remembered/frame_000001.png`);
+            assert.equal(await colourAt(control, x, 0), "red", "the settings no longer allow it");
+          }
+          const borrowed: [number, number][] = [
+            [0, 0],
+            [180, 0],
+          ];
+          assert.deepEqual(await drawnColours(film, borrowed), ["background", "background"]);
+          assert.deepEqual(await drawnColours(linking, [[90, 0]]), ["background"]);
+          await paint(join(linked, "i.png"), "blue");
+          assert.deepEqual(await drawnColours(linking, [[90, 0]]), ["background"]);
+        } finally {
+          if (settings === undefined) delete process.env.HYPERFRAMES_CONFIG_DIR;
+          else process.env.HYPERFRAMES_CONFIG_DIR = settings;
+        }
+      }),
+  );
 });
