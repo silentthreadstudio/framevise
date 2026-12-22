@@ -140,3 +140,13 @@ test("a seek that is never confirmed does not lose what was asked for meanwhile"
   expect(sought.at(-1)).toBe(40.5 / 30);
   expect(transport.current()).toMatchObject({ wanted: 40, shown: undefined });
 });
+
+test("reading the file's frame count keeps the frame already on screen", () => {
+  const { video, sought, present } = fake();
+  const transport = createTransport(30);
+  transport.attach(video);
+  present(0);
+  transport.attach(video, 300);
+  expect(transport.current()).toMatchObject({ shown: 0, frames: 300 });
+  expect(sought).toHaveLength(1);
+});

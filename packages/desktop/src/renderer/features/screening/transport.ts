@@ -52,6 +52,8 @@ export function createTransport(film: number): Transport {
   /** The frame of the seek under way. */
   let pending: number | undefined;
   let detach: (() => void) | undefined;
+  /** The frame count read from the file, once it has been. */
+  let counted: number | undefined;
   const listeners = new Set<() => void>();
 
   const set = (next: Partial<Position>) => {
@@ -67,8 +69,17 @@ export function createTransport(film: number): Transport {
   };
 
   const attach = (next: Video | undefined, frames?: number, rate = film) => {
-    detach?.();
+    counted = frames;
     fps = rate;
+    // The same picture, now that more is known of it. Seeking to where it already is can
+    // present nothing, so what is on screen is kept.
+    if (next && next === video) {
+      if (frames === undefined) return;
+      set({ frames });
+      if (position.wanted > clamp(position.wanted)) go(position.wanted);
+      return;
+    }
+    detach?.();
     detach = undefined;
     video = next;
     pending = undefined;
@@ -109,7 +120,7 @@ export function createTransport(film: number): Transport {
       }, UNCONFIRMED_MS);
     };
     const onReady = () => {
-      const total = frames ?? Math.round(next.duration * fps);
+      const total = counted ?? Math.round(next.duration * fps);
       set({ frames: Number.isFinite(total) ? total : 0 });
       set({ wanted: clamp(position.wanted) });
       seek(position.wanted);

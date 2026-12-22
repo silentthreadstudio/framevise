@@ -40,6 +40,8 @@ module.exports = async ({ app, win }) => {
       "!document.querySelector('.keys').textContent.includes('one frame')",
       "no step keys",
     );
+    // The first seek and the one retry it may make are over.
+    await pause(1200);
     const at = await js(`${video}.currentTime`);
     await press("ArrowRight");
     await press("End");
