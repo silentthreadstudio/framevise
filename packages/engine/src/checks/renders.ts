@@ -2,7 +2,8 @@
  * The checks run on rendered files: length (AC5: every format holds the film's frames at its
  * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
  * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
- * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels) and
+ * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels, and
+ * nearly still for at most 40 % of the film) and
  * blank (no pure-white frame, and no pure-black one outside the film's intended black).
  */
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
@@ -15,6 +16,7 @@ import {
   loudness,
   MOTION_RATE,
   MOTION_SIDE,
+  type Motion,
   motion,
   nearStills,
   probe,
@@ -289,15 +291,22 @@ export const MOTION_FLOOR = 20;
 export const MOTION_CHANGE = 2;
 export const MOTION_SHARE = 0.0029;
 export const MAX_NEAR_STILL_SECONDS = 1;
+/** The most of a film that may be nearly still, declared holds included (D90). */
+export const MAX_STILL_SHARE = 0.4;
 
 /**
  * No nearly still stretch over a second in any format, outside the spans the film declares as
  * intended still. A stretch over a second that the declared spans cover, all but a frame, passes
  * with each span's reason; any other fails whole, naming spans that cover only part of it; a
  * format with no failure passes, naming its longest stretch not covered.
+ *
+ * Each format also gets one finding on the share of the file that is nearly still, every stretch
+ * summed, at most `MAX_STILL_SHARE`: stretches of a second or less count, and so do declared
+ * ones, since a declaration excuses a long stretch and never the total (D90). `share: false`
+ * leaves it out, for a file that is not a whole film (one beat's render).
  */
 export async function checkMotion(
-  input: { files: FormatFiles; film?: Pick<Film, "intendedStill"> },
+  input: { files: FormatFiles; film?: Pick<Film, "intendedStill">; share?: boolean },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const declared = input.film?.intendedStill ?? [];
@@ -346,8 +355,33 @@ export async function checkMotion(
             : ""),
       });
     }
+    if (input.share !== false) {
+      findings.push({
+        ...stillShare(
+          m,
+          judged.map((j) => j.s),
+        ),
+        subject: file,
+        format,
+      });
+    }
   }
   return report("motion", findings);
+}
+
+/** The nearly still stretches, summed, as a share of the picture's time. */
+function stillShare(m: Motion, stretches: readonly Still[]): Pick<Finding, "ok" | "message"> {
+  const [first, last] = [m.at[0], m.at.at(-1)];
+  if (first === undefined || last === undefined) {
+    return { ok: null, message: "one frame: no share of a film to judge" };
+  }
+  const total = last - first + 2 / m.fps;
+  const still = stretches.reduce((t, s) => t + s.end - s.start, 0);
+  const share = still / total;
+  return {
+    ok: share <= MAX_STILL_SHARE + 1e-9,
+    message: `nearly still for ${fixed(share * 100, 1)} % of the film (${fixed(still)} of ${fixed(total)} s in ${stretches.length} stretches, declared ones included; at most ${MAX_STILL_SHARE * 100} %)`,
+  };
 }
 
 /**

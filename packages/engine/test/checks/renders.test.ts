@@ -346,11 +346,15 @@ describe("checkMotion", () => {
   const MOVING = { w: 160, h: 90, fps: 30 };
   const LIMITS =
     "quiet when no area changes by 20 of 255, or under 0.29 % of the frame by over 2, per 1/30 s at a 72 px short side; at most 1 s";
+  // The suite under this judges the rule on one stretch, so it asks for no still-share finding.
+  const stretches = (input: Parameters<typeof checkMotion>[0]) =>
+    checkMotion({ ...input, share: false });
   /** Each finding as `[ok, message]`. */
   const told = async (file: string, film?: Pick<Film, "intendedStill">) =>
-    (await checkMotion({ files: { "16x9": file }, ...(film ? { film } : {}) })).findings.map(
-      (f) => [f.ok, f.message],
-    );
+    (await stretches({ files: { "16x9": file }, ...(film ? { film } : {}) })).findings.map((f) => [
+      f.ok,
+      f.message,
+    ]);
 
   test("fails a slow pan that freeze passes, naming the span and its limits", {
     timeout: 60_000,
@@ -372,7 +376,7 @@ describe("checkMotion", () => {
       seconds: 1,
       stillSeconds: (fps + 1) / fps,
     });
-    const r = await checkMotion({ files: { "16x9": exact, "9x16": longer } });
+    const r = await stretches({ files: { "16x9": exact, "9x16": longer } });
     assert.deepEqual(
       r.findings.map((f) => [f.format, f.ok]),
       [
@@ -389,7 +393,7 @@ describe("checkMotion", () => {
 
   test("passes moving picture", { timeout: 60_000 }, async () => {
     const moving = await video(at("m-moving.mp4"), { ...MOVING, frames: 90 });
-    const r = await checkMotion({ files: { "16x9": moving } });
+    const r = await stretches({ files: { "16x9": moving } });
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
 
@@ -399,7 +403,7 @@ describe("checkMotion", () => {
   test("passes at 60 fps the pan it passes at 30 fps", { timeout: 60_000 }, async () => {
     const at60 = await pan(at("pan-60.mp4"), { ...MOVING, fps: 60, window: 1400, seconds: 3 });
     const at30 = await pan(at("pan-30.mp4"), { ...MOVING, window: 1400, seconds: 3, step: 2 });
-    const r = await checkMotion({ files: { "16x9": at60, "9x16": at30 } });
+    const r = await stretches({ files: { "16x9": at60, "9x16": at30 } });
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
 
@@ -461,7 +465,7 @@ describe("checkMotion", () => {
             `,drawbox=x=${10 + (k % 10) * (size + 2)}:y=${60 + Math.floor(k / 10) * (size + 2)}:w=${size}:h=${size}:color=white:t=fill:enable='gte(t\\,${(0.2 * k).toFixed(1)})'`,
         ).join(""),
       });
-    const r = await checkMotion({ files: { "16x9": await typed(40), "9x16": await typed(16) } });
+    const r = await stretches({ files: { "16x9": await typed(40), "9x16": await typed(16) } });
     assert.deepEqual(
       r.findings.map((f) => [f.format, f.ok]),
       [
@@ -534,8 +538,8 @@ describe("checkMotion", () => {
       after: ",fade=t=out:st=0:d=2",
     });
     const declared = [{ from: 0, to: 2, reason: "fade to black" }];
-    assert.equal((await checkMotion({ files: { "16x9": fade } })).ok, false);
-    const r = await checkMotion({ files: { "16x9": fade }, film: { intendedStill: declared } });
+    assert.equal((await stretches({ files: { "16x9": fade } })).ok, false);
+    const r = await stretches({ files: { "16x9": fade }, film: { intendedStill: declared } });
     assert.ok(r.ok, JSON.stringify(r.findings));
     assert.match(
       r.findings[0]?.message ?? "",
@@ -609,5 +613,70 @@ describe("checkMotion", () => {
     const [frozen] = (await checkFreeze({ files: { "16x9": varying } })).findings;
     assert.match(String(still?.[1]), /^nearly still from 1\.000 s to 3\.000 s/);
     assert.match(frozen?.message ?? "", /^holds still from 1\.000 s to 3\.000 s/);
+  });
+});
+
+// D90: what is nearly still adds up, however it is cut up and whatever the film declares.
+describe("checkMotion's still share", () => {
+  const SIZE = { w: 160, h: 90, seconds: 4 };
+  const shares = (r: Awaited<ReturnType<typeof checkMotion>>) =>
+    r.findings.filter((f) => f.message.includes("% of the film"));
+
+  test("fails a clip still for 0.9 s of every second, which passes the 1 s rule", {
+    timeout: 60_000,
+  }, async () => {
+    const file = at("nine-tenths.mp4");
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `color=c=black:s=${SIZE.w}x${SIZE.h}:r=30:d=${SIZE.seconds}`],
+      "-vf",
+      "format=gray,geq=lum='if(lt(mod(N\\,30)\\,27)\\,40\\,if(eq(mod(N\\,30)\\,28)\\,100\\,200))'",
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", file],
+    ]);
+    const r = await checkMotion({ files: { "16x9": file } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message.replace(/ \(quiet when.*/, "")]),
+      [
+        [true, "no nearly still stretch over 1 s"],
+        [
+          false,
+          "nearly still for 90.0 % of the film (3.60 of 4.00 s in 4 stretches, declared ones included; at most 40 %)",
+        ],
+      ],
+    );
+  });
+
+  test("fails a clip the film declares still from start to end", {
+    timeout: 60_000,
+  }, async () => {
+    const still = await heldStill(at("share-still.mp4"), SIZE);
+    const film = { intendedStill: [{ from: 0, to: SIZE.seconds, reason: "held" }] };
+    const r = await checkMotion({ files: { "16x9": still }, film });
+    assert.deepEqual(
+      r.findings.map((f) => f.ok),
+      [true, true, false],
+    );
+    assert.match(shares(r)[0]?.message ?? "", /^nearly still for 100\.0 % of the film/);
+  });
+
+  test("passes a declared opening hold under the cap, one share per format", {
+    timeout: 60_000,
+  }, async () => {
+    const hold = await openingHold(at("share-hold.mp4"), {
+      w: 160,
+      h: 90,
+      fps: 30,
+      holdSeconds: 1.2,
+      seconds: 2.8,
+    });
+    const film = { intendedStill: [{ from: 0, to: 1.2, reason: "title" }] };
+    const r = await checkMotion({ files: { "16x9": hold, "9x16": hold }, film });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.deepEqual(
+      shares(r).map((f) => [f.format, f.ok, /for ([\d.]+) %/.exec(f.message)?.[1]]),
+      [
+        ["16x9", true, "30.0"],
+        ["9x16", true, "30.0"],
+      ],
+    );
   });
 });
