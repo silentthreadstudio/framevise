@@ -1,5 +1,5 @@
 export const BRIEF: readonly string[] = [
-  "Load the fv-styleframes skill first. On this step you also write compositions and window lengths.",
+  "Besides styleframes/, write the compositions and the window lengths in film.json.",
   "Stills are frames of the film from its own compositions, in the look of stylesheet.md.",
   "Pick 3 to 5 moments that carry the film, the hardest one among them, in styleframes/plan.json.",
   "Design each format on its own; never crop or scale one from another.",

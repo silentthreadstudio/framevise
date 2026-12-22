@@ -1,6 +1,6 @@
 /** The stage graphs: a new film's one graph, in film mode, and the unchanged lab import graph. */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
@@ -34,6 +34,14 @@ describe("stageGraph", () => {
       }
       assert.ok(skillShips(skill ?? ""), `${id}: no skills/${skill}`);
       assert.ok(existsSync(join(REPO, "agents", `${agent}.md`)), `${id}: no agents/${agent}.md`);
+    }
+  });
+
+  test("the art director preloads no skill, so each of its steps loads only its own", () => {
+    const agent = readFileSync(join(REPO, "agents", "fv-art-director.md"), "utf8");
+    assert.doesNotMatch(agent, /^skills:/m);
+    for (const { agent: name, skill } of stageGraph().stages) {
+      if (name === "fv-art-director") assert.ok(agent.includes(`\`${skill}\``), skill);
     }
   });
 

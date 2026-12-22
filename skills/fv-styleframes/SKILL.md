@@ -12,8 +12,7 @@ A still is one frame of the film as it will look. The owner judges the whole fil
 pictures, so a placeholder, a diagram of the idea or a mock-up is a failed step.
 
 On this step you write `styleframes/plan.json`, the compositions, and in `film.json` the window
-lengths, the composition roots and any format you add. This holds even if your role is described as
-writing only the look. Do not change the approved sentence, bar, medium, limits or look. If one of
+lengths, the composition roots and any format you add. Do not change the approved sentence, bar, medium, limits or look. If one of
 them must change, say which and why, and stop.
 
 Read `stylesheet.md`, the picked option in `concept.json` (its `carrier`, `bar`, `medium`, `limits`
