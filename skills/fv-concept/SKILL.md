@@ -81,9 +81,11 @@ together once more; a clash there is the same one question.
    [the concept critic](references/critic.md) and the film folder, and no opinion of yours. If you
    cannot launch one, answer its questions yourself.
 2. Rewrite or drop each option that fails, and replace one of each `same` pair. Run the critic once
-   more. After that, edit wording only, not technique, tension, medium or `drivenBy`.
-3. If you keep an option that still fails or is in a `same` pair, add to its paragraph:
-   `Flagged: <question>: <reason>`. Never soften it. Tell the owner each flag with the gate url.
+   more. After that, edit wording only: not technique, tension, carrier, grammar, medium or
+   `drivenBy`.
+3. Drop an option that fails the second run or is still in a `same` pair, or keep it and add to its
+   paragraph: `Flagged: <question>: <reason>`. Never soften it. With the gate url, tell the owner
+   which options you dropped or flagged.
 
 ## Submit
 

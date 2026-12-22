@@ -23,10 +23,12 @@ proof. "Probably" is a fail. One fail fails the option. You may fail them all.
    Proof: name the file, run, recording or source that moves the picture, and check it is there.
    With "none", say what replaces it, and check the film never presents that as real.
    Fail: made-up numbers, screens or quotes; a missing source; a research note as the thing.
-5. **Only this subject.** Would the film still work if only its words changed?
-   Proof: take the nearest subject that could fit, keep `tension`, `carrier` and `grammar`, and name
-   the facts, place or stakes of this subject that change what is seen.
-   Fail: only the words change. A shared mechanism, such as a queue, is no fault.
+5. **Only this subject.** Could the same film be made about any other subject?
+   Proof: say what the viewer understands about this subject at the end, and name the part of the
+   picture that shows it happening.
+   Fail: the picture would serve any subject with a number or a mood, such as a total that climbs.
+   A film that shows a real mechanism passes, even if its shapes are plain or a near subject shares
+   the mechanism.
 6. **Whose subject.** Is the user's subject kept? Given only references or a technique, is it new?
    Proof: quote `idea.md` beside the option's subject.
    Fail: swapped, or taken unasked from the user's brand or past films.
