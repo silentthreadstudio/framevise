@@ -141,18 +141,49 @@ describe("the cues build route", () => {
       },
     ));
 
-  test("refuses a chain of cues too long to follow", () => {
-    const cues: Beat["cues"] = { c19999: { t: 0 } };
-    for (let i = 0; i < 19999; i++) cues[`c${i}`] = { mark: `beat:b2.cue:c${i + 1}` };
-    // In key order, so the first one resolved is the far end of the chain.
-    const ordered = Object.fromEntries(
-      Array.from({ length: 20000 }, (_, i) => [`c${i}`, cues[`c${i}`]]),
+  test("refuses a chain of cues too long to follow, naming the file and the cue", () => {
+    const cues = Object.fromEntries(
+      Array.from({ length: 20_000 }, (_, i) => [
+        `c${i}`,
+        i < 19_999 ? { mark: `beat:b2.cue:c${i + 1}` } : { t: 0 },
+      ]),
     );
     return refused(
-      (h) => authored(h.film, { cues: ordered as Beat["cues"] }),
-      (e) => assert.match(said(e), /chain of cues timed from one another is too long/),
+      (h) => authored(h.film, { cues }),
+      (e) => assert.match(said(e), /beats\/b2\/beat\.json\/cues\/c\d+ \(long-chain\)/),
     );
   });
+
+  test("names the beat file that exists when a beat's dir is its own", () =>
+    refused(
+      (h) => {
+        const spec = film([beatRef("b1", 1), beatRef("b2", 1)], {
+          formats: ["16x9"],
+          driver: { kind: "authored" },
+        });
+        spec.beats[1] = { id: "b2", dur: 1, dir: "scenes/open/" };
+        authored(h.film, {}, spec);
+        mkdirSync(join(h.film, "scenes/open"), { recursive: true });
+        const own = { ...beat("b2", { cues: { late: { mark: "beat:b1.cue:gone" } } }) };
+        writeFileSync(
+          join(h.film, "scenes/open/beat.json"),
+          JSON.stringify({ ...own, roots: ROOTS }),
+        );
+      },
+      (e) => {
+        assert.match(said(e), /scenes\/open\/beat\.json\/cues\/late \(unknown-mark\)/);
+        assert.doesNotMatch(said(e), /beats\/b2/);
+      },
+    ));
+
+  test("refuses a name too long to repeat before the film is validated", () =>
+    refused(
+      (h) => authored(h.film, { cues: { ["n".repeat(100_000)]: [{ t: 0 }, { t: 0 }] } }),
+      (e) => {
+        assert.match(said(e), /beats\/b2\/beat\.json\/cues\/n{40}… \(long-name\)/);
+        assert.ok(said(e).length < 1000, `${said(e).length} characters`);
+      },
+    ));
 
   test("tells a film that is one composition that it has no beats", () =>
     refused(
