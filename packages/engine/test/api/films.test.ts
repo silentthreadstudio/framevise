@@ -7,12 +7,16 @@ import { execFile } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -421,4 +425,83 @@ describe("a film.json that cannot be reached", () => {
     assert.equal(logged.length, 1);
     assert.match(logged[0] ?? "", /bad\?\? did not load/);
   });
+});
+
+describe("a film.json that failed", () => {
+  const registered = () => {
+    const dir = join(tmp, "bad");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "film.json"), "{");
+    writeRegistry([{ dir, definition: stageGraph() }], tmp);
+    return { dir, at: join(dir, "film.json"), served: films(join(tmp, "films.json")) };
+  };
+
+  test("is not read again while the file is the same", () => {
+    const { dir, served } = registered();
+    const refusal = (): unknown => {
+      try {
+        served.byDir(dir);
+      } catch (e) {
+        return e;
+      }
+    };
+    const first = refusal();
+    assert.ok(first instanceof RefusalError);
+    // The very refusal of the first read: a new read would make a new one.
+    assert.equal(refusal(), first);
+  });
+
+  for (const [name, spoil, repair] of [
+    ["rewritten", () => {}, (at: string) => writeFileSync(at, '{"id":"mended"}')],
+    [
+      "rewritten at the same size and modification time",
+      (at: string) => {
+        writeFileSync(at, '{"id":"mendex"]');
+        utimesSync(at, 1, 1);
+      },
+      (at: string) => {
+        writeFileSync(at, '{"id":"mended"}');
+        utimesSync(at, 1, 1);
+      },
+    ],
+    [
+      "allowed to be read again",
+      (at: string) => {
+        writeFileSync(at, '{"id":"mended"}');
+        chmodSync(at, 0o000);
+      },
+      (at: string) => chmodSync(at, 0o600),
+    ],
+    [
+      "no longer hard-linked",
+      (at: string) => {
+        writeFileSync(at, '{"id":"mended"}');
+        linkSync(at, `${at}.other`);
+      },
+      (at: string) => unlinkSync(`${at}.other`),
+    ],
+    [
+      "a link whose folder is brought into the film",
+      (at: string) => {
+        const out = join(tmp, "out");
+        mkdirSync(out);
+        writeFileSync(join(out, "film.json"), '{"id":"mended"}');
+        rmSync(at);
+        symlinkSync(out, join(at, "..", "sub"));
+        symlinkSync("sub/film.json", at);
+      },
+      (at: string) => {
+        rmSync(join(at, "..", "sub"));
+        renameSync(join(tmp, "out"), join(at, "..", "sub"));
+      },
+    ],
+  ] as const) {
+    test(`opens at the next look once it is ${name}`, () => {
+      const { dir, at, served } = registered();
+      spoil(at);
+      assert.throws(() => served.byDir(dir), RefusalError);
+      repair(at);
+      assert.equal(served.byDir(dir).slug, "mended");
+    });
+  }
 });

@@ -5,8 +5,8 @@
  * it. Each film gets exactly one process (and so one gates instance), because gate waits are woken
  * in memory by that instance's writes.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
@@ -46,16 +46,39 @@ export interface FilmsOptions {
 export function openFilms({ journal, registry, onProjectionError, log }: FilmsOptions): Films {
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
+  /** What `film.json` gave each folder that has not loaded, while it is the same file. */
+  const slugs = new Map<string, { stamp: string; slug: string | RefusalError }>();
   /** What the log was last told of each folder that did not load. */
   const told = new Map<string, string>();
 
   const notFound = (message: string) => new RefusalError({ error: "not_found", message });
 
+  /** `readSlug`, not reading again a file that has not changed since it was read. */
+  const slugAt = (dir: string): string => {
+    // Taken before the read: a file written during it is read again next time.
+    const stamp = stampOf(join(dir, "film.json"));
+    let kept = slugs.get(dir);
+    if (!kept || kept.stamp !== stamp) {
+      let slug: string | RefusalError;
+      try {
+        // Cut: no id over 127 characters loads, and a huge one is not held.
+        slug = readSlug(dir).slice(0, 128);
+      } catch (e) {
+        if (!(e instanceof RefusalError) || PASSING.test(e.message)) throw e;
+        slug = e;
+      }
+      kept = { stamp: stamp ?? "", slug };
+      if (stamp) slugs.set(dir, kept);
+    }
+    if (typeof kept.slug !== "string") throw kept.slug;
+    return kept.slug;
+  };
+
   /** Loads a registered folder once: reads its slug and opens its one process. */
   const load = (dir: string, stored: unknown): Film => {
     const known = byDir.get(dir);
     if (known) return known;
-    const slug = readSlug(dir);
+    const slug = slugAt(dir);
     const other = bySlug.get(slug);
     if (other) {
       throw new RefusalError({
@@ -98,6 +121,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
     };
     byDir.set(dir, film);
     bySlug.set(slug, film);
+    slugs.delete(dir);
     return film;
   };
 
@@ -138,6 +162,23 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
 function realpathOf(path: string): string | undefined {
   try {
     return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A refusal that may pass with the file as it is: a permission, a race, a full descriptor table. */
+const PASSING = /cannot be read|may not be read|changed while|does not exist/;
+
+/**
+ * Which file `path` leads to and as it is now: where it is, its inode, size and times. The change
+ * time moves with its permissions and hard links too. Undefined when there is nothing to stamp.
+ */
+function stampOf(path: string): string | undefined {
+  try {
+    const real = realpathSync.native(path);
+    const s = statSync(real, { bigint: true });
+    return [real, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join("\0");
   } catch {
     return undefined;
   }
