@@ -868,7 +868,11 @@ const UP_TO_A_BREAK = /^[\s\S]*["'`()<>?#\r\n]/;
 async function namesInFile(top: string, file: string): Promise<string[]> {
   const source = openSource(top, file);
   if ("why" in source) {
-    const why = fileFault(statSync(file)) ?? source.why;
+    const stat = statSync(file);
+    const why =
+      stat.isFile() && stat.nlink > 1
+        ? "has other hard links; copy it into the film's assets/ folder and name the copy"
+        : (fileFault(stat) ?? source.why);
     throw refuse(`${relative(top, file)} ${why}`);
   }
   const names = new Set<string>();
@@ -935,12 +939,13 @@ async function refuseNeverDrawn(dir: string, unit: Unit, named: Named): Promise<
     const names = named.get(key) ?? (await namesInFile(top, file));
     named.set(key, names);
     const by = relative(top, file);
-    const refuseStill = (name: string) =>
+    /** `to` is where the name leads, by its path in the film. */
+    const refuseStill = (name: string, to: string) =>
       refuse(
         `${by} names ${name}, in styleframes/, where the engine writes the film's stills: a ` +
-          "composition draws no picture or video from there; copy the picture to another folder, " +
-          "such as assets/, and name that, or remove the mention. The copy does not follow later " +
-          "changes to the still",
+          "composition draws no picture or video from there; copy the file to another folder, " +
+          "such as assets/, and name that, or remove the mention" +
+          (ANY_STILL.test(to) ? ". The copy does not follow later changes to the still" : ""),
       );
     for (const [i, name] of names.entries()) {
       if (i % 200 === 199) await turn();
@@ -960,15 +965,17 @@ async function refuseNeverDrawn(dir: string, unit: Unit, named: Named): Promise<
             `${by} names ${name}, which is never drawn; copy what it needs elsewhere, or remove the mention`,
           );
         }
-        if (IN_STILLS.test(to)) throw refuseStill(name);
+        if (IN_STILLS.test(to)) throw refuseStill(name, to);
         // `film.json` is the film's own description: it names the sound it mixes.
         if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;
         seen.add(found);
         queue.push(found);
       }
-      if (!there && places.some((place) => IN_STILLS.test(relative(top, wouldBe(place))))) {
-        throw refuseStill(name);
-      }
+      if (there) continue;
+      const to = places
+        .map((place) => relative(top, wouldBe(place)))
+        .find((path) => IN_STILLS.test(path));
+      if (to !== undefined) throw refuseStill(name, to);
     }
   }
 }

@@ -2265,7 +2265,7 @@ describe("frames are kept until something in the composition's own folder change
             work().render(film, request(film, target)),
             refused(
               "validation",
-              /names .*styleframes\/hook\/9x16\.png.*copy the picture.*does not follow later changes/,
+              /names .*styleframes\/hook\/9x16\.png.*copy the file.*does not follow later changes/,
             ),
           );
         }
@@ -2290,7 +2290,7 @@ describe("frames are kept until something in the composition's own folder change
       const asked = () =>
         assert.rejects(
           work().render(film, request(film, "film")),
-          refused("validation", /names .*copy the picture/),
+          refused("validation", /names .*copy the file/),
         );
       await asked();
       put(film.dir, "styleframes/hook/9x16.png");
@@ -2336,7 +2336,10 @@ describe("frames are kept until something in the composition's own folder change
       put(film.dir, "vertical.html", `<img src="${name}">`);
       await assert.rejects(
         work().render(film, request(film, "film")),
-        refused("validation", /names styleframes\/ref.*copy the picture to another folder/),
+        refused(
+          "validation",
+          /names styleframes\/ref.*copy the file to another folder.*remove the mention$/,
+        ),
       );
     });
   }
@@ -2367,7 +2370,7 @@ describe("frames are kept until something in the composition's own folder change
     put(film.dir, "vertical.html", '<script src="styleframes/kit.js"></script>');
     await assert.rejects(
       work().render(film, request(film, "film")),
-      refused("validation", /kit\.js names styleframes\/hook\/9x16\.png.*copy the picture/),
+      refused("validation", /kit\.js names styleframes\/hook\/9x16\.png.*copy the file/),
     );
   });
 
@@ -2378,7 +2381,7 @@ describe("frames are kept until something in the composition's own folder change
     put(film.dir, "vertical.html", '<script src="a.js"></script>');
     await assert.rejects(
       work().render(film, request(film, "film")),
-      refused("validation", /a\.js has other hard links/),
+      refused("validation", /a\.js has other hard links; copy it into the film's assets\/ folder/),
     );
   });
 
