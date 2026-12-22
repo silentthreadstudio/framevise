@@ -4,7 +4,7 @@
  */
 import { type GateOption, ROOM_TEXT_MAX, type RoomGate, type Verdict } from "@framevise/spec";
 import type { ReactNode } from "react";
-import type { Draft, Earlier, Update } from "./draft.ts";
+import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
 import type { Readiness } from "./model.ts";
 
 export interface DecisionProps {
@@ -16,6 +16,8 @@ export interface DecisionProps {
   canPutBack(word: Earlier): boolean;
   onPutBack(word: Earlier): void;
   onShowOpen(): void;
+  /** Where a kept note's region is, in words. */
+  where(note: DraftNote): string | undefined;
   /** What scrolls with the decision, above the verdicts. */
   children?: ReactNode;
   /** Files that cannot be shown or checked here, which the owner must say they have seen. */
@@ -87,12 +89,7 @@ export function Decision(props: DecisionProps) {
                     <strong>
                       {note.moment} · {note.format}
                     </strong>
-                    {note.region && (
-                      <span className="muted">
-                        {" "}
-                        {`at ${note.region.x}, ${note.region.y}, ${note.region.w} × ${note.region.h}`}
-                      </span>
-                    )}
+                    {note.region && <span className="muted"> {props.where(note)}</span>}
                   </p>
                   <p>{note.text}</p>
                   <button

@@ -10,6 +10,7 @@ import {
   type Material,
   named,
   readiness,
+  regionWords,
   setAside,
   tickKey,
   toLookAt,
@@ -219,5 +220,20 @@ describe("a file that cannot be checked here", () => {
     const ticked = tickKey("1", ["a"]);
     expect(tickKey("2", ["a"])).not.toBe(ticked);
     expect(tickKey("1", ["a", "b"])).not.toBe(ticked);
+  });
+});
+
+describe("a region in words", () => {
+  test("says which part of the still and how much of it", () => {
+    const size = { w: 1000, h: 500 };
+    expect(regionWords({ x: 20, y: 10, w: 300, h: 100 }, size)).toBe(
+      "top left, 30% wide, 20% tall",
+    );
+    expect(regionWords({ x: 400, y: 200, w: 200, h: 100 }, size)).toBe(
+      "centre, 20% wide, 20% tall",
+    );
+    expect(regionWords({ x: 990, y: 490, w: 1, h: 1 }, size)).toBe(
+      "bottom right, 1% wide, 1% tall",
+    );
   });
 });

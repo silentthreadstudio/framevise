@@ -160,6 +160,27 @@ function flaw(
   return `${count(missing, "planned still")} ${missing === 1 ? "was" : "were"} not submitted.`;
 }
 
+/** Where a region is, in words: "top left, 30% wide, 20% tall". */
+export function regionWords(box: Box, size: Size): string {
+  const third = (middle: number, of: number) =>
+    Math.max(0, Math.min(2, Math.floor((middle / of) * 3)));
+  const row = ["top", "middle", "bottom"][third(box.y + box.h / 2, size.h)];
+  const column = ["left", "centre", "right"][third(box.x + box.w / 2, size.w)];
+  const place = row === "middle" && column === "centre" ? "centre" : `${row} ${column}`;
+  const share = (part: number, of: number) => Math.max(1, Math.round((part / of) * 100));
+  return `${place}, ${share(box.w, size.w)}% wide, ${share(box.h, size.h)}% tall`;
+}
+
+/** A format's size in source pixels: the film's, or the still's own without film.json. */
+export function formatSize(
+  submission: RoomSubmission | undefined,
+  shape: FilmShape | undefined,
+  format: string,
+): Size | undefined {
+  const still = submission?.moments?.flatMap((m) => m.stills).find((s) => s.format === format);
+  return shape?.formats[format] ?? (still && { w: still.width, h: still.height });
+}
+
 export interface Size {
   w: number;
   h: number;

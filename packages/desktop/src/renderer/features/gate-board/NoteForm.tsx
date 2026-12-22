@@ -1,7 +1,7 @@
 /** A note on a still while it is open: its words and its region. */
 import { type Box, ROOM_TEXT_MAX } from "@framevise/spec";
 import type { OpenNote } from "./draft.ts";
-import { boxProblem, type Size } from "./model.ts";
+import { boxProblem, regionWords, type Size } from "./model.ts";
 
 /** The longest note on a still: room is left for the moment's name in front of it. */
 const NOTE_MAX = ROOM_TEXT_MAX - 140;
@@ -87,6 +87,7 @@ export function NoteForm(props: {
         <p className="muted">film.json could not be read, so a note here takes no region.</p>
       )}
       {problem && <p className="notice bad">{problem}</p>}
+      {size && region && !problem && <p className="muted">Marked: {regionWords(region, size)}</p>}
       <div className="row">
         <button type="submit" className="secondary" disabled={!ready}>
           Keep note

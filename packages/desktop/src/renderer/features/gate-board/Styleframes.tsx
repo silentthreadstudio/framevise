@@ -7,7 +7,6 @@ import type { CSSProperties } from "react";
 import type { DraftNote, OpenNote } from "./draft.ts";
 import type { Source } from "./Files.tsx";
 import type { FilmShape } from "./film-json.ts";
-import type { Size } from "./model.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
 import { Still } from "./Still.tsx";
 
@@ -91,10 +90,6 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
     onOpen(undefined);
     opener?.focus();
   };
-  const sizeOf = (format: FormatId): Size | undefined =>
-    shape?.formats[format] ??
-    moment.stills.filter((s) => s.format === format).map((s) => ({ w: s.width, h: s.height }))[0];
-
   return (
     <section className="moment" id={momentId(moment.id)} tabIndex={-1} aria-label={moment.id}>
       <header>
@@ -114,16 +109,18 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
               </p>
             );
           }
-          const size = sizeOf(format) ?? { w: still.width, h: still.height };
+          const size = shape?.formats[format] ?? { w: still.width, h: still.height };
           const marks = [
-            ...notes.flatMap(({ where, id, state }) =>
+            ...notes.flatMap(({ where, id, state, text }) =>
               state !== "closed" && where.format === format && where.time === time && where.region
-                ? [{ key: id, box: where.region, old: true }]
+                ? [{ key: id, box: where.region, old: true, text }]
                 : [],
             ),
             ...drafts
               .filter((d) => d.moment === moment.id && d.format === format)
-              .flatMap((d) => (d.region ? [{ key: d.key, box: d.region, old: false }] : [])),
+              .flatMap((d) =>
+                d.region ? [{ key: d.key, box: d.region, old: false, text: d.text }] : [],
+              ),
           ];
           return (
             <figure

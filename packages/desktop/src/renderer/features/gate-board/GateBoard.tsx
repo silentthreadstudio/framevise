@@ -1,5 +1,5 @@
 /** One gate: what was submitted, large and first, and beside it the decision. */
-import type { RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
+import type { Box, RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Connection,
@@ -15,9 +15,11 @@ import { useLoads } from "./loads.ts";
 import {
   filesToRead,
   filmOf,
+  formatSize,
   formatsOf,
   named,
   readiness,
+  regionWords,
   setAside,
   tickKey,
   toLookAt,
@@ -257,6 +259,12 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     }
   };
 
+  /** A region in words, in the pixels of its format. */
+  const wordsFor = (format: string | undefined, region: Box | undefined) => {
+    const size = format ? formatSize(submission, known, format) : undefined;
+    return region && size && regionWords(region, size);
+  };
+
   const jump = (id: string) => {
     const target = document.getElementById(id);
     target?.scrollIntoView({ block: "start" });
@@ -289,6 +297,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           reopened={reopened > 0 && pending}
           lastAsked={lastAsked?.note}
           notes={openNotes}
+          where={(note) => wordsFor(note.where.format, note.where.region)}
           failed={failed}
           onRetry={props.onRetry}
           submission={submission}
@@ -357,6 +366,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             update((d) => putBack(d, word.key, moment && filmTime(known, moment)));
           }}
           onShowOpen={focusNote}
+          where={(note) => wordsFor(note.format, note.region)}
         >
           <OnThisPage entries={entries} onJump={jump} />
         </Decision>

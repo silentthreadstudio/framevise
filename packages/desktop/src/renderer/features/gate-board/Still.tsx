@@ -3,7 +3,7 @@ import type { Box, RoomMoment } from "@framevise/spec";
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
 import { FileNotice, type Source } from "./Files.tsx";
 import { useWhole } from "./loads.ts";
-import { type Size, toSource } from "./model.ts";
+import { regionWords, type Size, toSource } from "./model.ts";
 import type { Scale } from "./Styleframes.tsx";
 import { wholePicture } from "./whole.ts";
 
@@ -11,6 +11,7 @@ export interface Mark {
   key: string;
   box: Box;
   old: boolean;
+  text: string;
 }
 
 const percent = (box: Box, { w, h }: Size): CSSProperties => ({
@@ -84,7 +85,7 @@ export function Still(props: {
           <img
             crossOrigin="anonymous"
             src={url}
-            alt={`${moment.id}, ${still.format}. ${moment.why}`}
+            alt={`${moment.id} still, ${still.format}`}
             draggable={false}
             onLoad={onShown}
             onError={onFailed}
@@ -128,6 +129,17 @@ export function Still(props: {
           </div>
         </div>
       </div>
+      {/* The regions are pixels on the still; this is the same in words. */}
+      {marks.length > 0 && (
+        <ul className="sr-only">
+          {marks.map((mark) => (
+            <li key={mark.key}>
+              {mark.old ? "Note on the film" : "Your note"}, {regionWords(mark.box, size)}:{" "}
+              {mark.text}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

@@ -89,6 +89,24 @@ describe("the styleframes board", () => {
     expect(html.match(/<img /g)).toHaveLength(12);
   });
 
+  test("describes each format's still apart and says where a note's region is", () => {
+    const where = { time: undefined, format: "16x9", region: { x: 0, y: 0, w: 576, h: 216 } };
+    const note = { id: "n1", text: "The sky.", state: "open" as const, where };
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, notes: [note] as RoomFilmResponse["notes"] }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+    expect(html).toContain('alt="m1 still, 16x9"');
+    expect(html).toContain('alt="m1 still, 9x16"');
+    expect(html).toContain("top left, 30% wide, 20% tall");
+  });
+
   test("offers the options and holds both verdicts until the stills are on screen", () => {
     const html = board();
     expect(html).toContain("Warm paper");

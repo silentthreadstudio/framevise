@@ -8,6 +8,8 @@ export function Notices(props: {
   reopened: boolean;
   lastAsked: string | undefined;
   notes: readonly Note[];
+  /** Where a note's region is, in words. */
+  where(note: Note): string | undefined;
   failed: boolean;
   onRetry: (() => void) | undefined;
   submission: RoomSubmission | undefined;
@@ -47,6 +49,7 @@ export function Notices(props: {
               <li key={note.id}>
                 {note.where.format && <span className="muted">{note.where.format} · </span>}
                 {note.text} <span className="muted">({note.state})</span>
+                {note.where.region && <span className="muted">, {props.where(note)}</span>}
               </li>
             ))}
           </ul>
