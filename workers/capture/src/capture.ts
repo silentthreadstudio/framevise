@@ -190,7 +190,8 @@ export async function capture(
       });
       await road.greet(context);
       site = await serve(context, app, tape.editor.file, road, {
-        onCall: (call) => take?.event("request", call),
+        onCall: (call) => take?.event("request", call).id,
+        onEnd: (request, end) => take?.end(request, end),
         onSave(text) {
           saved = join(savedDir, tape.editor.file);
           mkdirSync(dirname(saved), { recursive: true });
@@ -235,9 +236,17 @@ export async function capture(
     }
 
     // A web worker sends in real time: whatever it has on the way is given a moment to arrive.
-    await run("end", () => new Promise((done) => setTimeout(done, 500)));
+    // Then what was asked for after the last frame is waited for, so that its end is logged.
+    await run("end", async () => {
+      await new Promise((done) => setTimeout(done, 500));
+      await t.settle();
+    });
 
-    const events = [...t.events].sort((a, b) => a.t - b.t);
+    // A frame shows its ends together, listed last: whether an answer came before or after a
+    // timer's request in that frame is a matter of real time. Among themselves they keep the
+    // order they arrived in.
+    const last = (kind: string) => (kind === "end" ? 1 : 0);
+    const events = [...t.events].sort((a, b) => a.frame - b.frame || last(a.kind) - last(b.kind));
     writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
     writeFileSync(paths.events, `${JSON.stringify(events, null, 1)}\n`);
     writeFileSync(paths.marks, `${JSON.stringify(marks, null, 1)}\n`);

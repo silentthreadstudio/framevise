@@ -185,6 +185,12 @@ describe("the debounce tape", { skip }, () => {
     );
     assert.deepEqual(urls(events.slice(save)), ["/find?q=united"]);
     assert.equal(new Set(events.map((e) => e.id)).size, events.length);
+    const logged = events as { id: string; kind: string; request?: string; status?: number }[];
+    const ends = logged.filter((e) => e.kind === "end");
+    assert.deepEqual(
+      ends.map((e) => [e.request, e.status]),
+      logged.filter((e) => e.kind === "request").map((e) => [e.id, 200]),
+    );
 
     assert.deepEqual(
       readFileSync(output.saved ?? ""),
@@ -365,6 +371,111 @@ describe("requests the routes never see", { skip }, () => {
   });
 });
 
+/** One request of each way to end, all sent by one click. */
+const ENDS = `q.onclick = () => {
+  const ask = (url, init) => fetch(url, init).catch(() => {});
+  ask("/slow");
+  ask("/fast");
+  const now = new AbortController();
+  ask("/never?now", { signal: now.signal });
+  now.abort();
+  const later = new AbortController();
+  ask("/never?later", { signal: later.signal });
+  setTimeout(() => later.abort(), 1);
+  ask("/moved");
+  ask("/moved?error", { redirect: "error" });
+  ask("/moved?manual", { redirect: "manual" });
+  const xhr = new XMLHttpRequest();
+  xhr.open("GET", "/broken");
+  xhr.send();
+};`;
+
+const ENDS_SERVER = `export const fetch = async (request) => {
+  const { pathname } = new URL(request.url);
+  const after = (ms) => new Promise((done) => setTimeout(done, ms));
+  if (pathname === "/moved") {
+    await after(100);
+    return new Response(null, { status: 302, headers: { location: "/fast?moved" } });
+  }
+  if (pathname === "/slow") await after(600);
+  if (pathname === "/never") await after(30_000);
+  return new Response("ok", { status: pathname === "/broken" ? 500 : 200 });
+};`;
+
+interface Logged {
+  id: string;
+  kind: string;
+  t: number;
+  frame: number;
+  url?: string;
+  request?: string;
+  outcome?: string;
+  status?: number;
+}
+
+describe("the end of a request", { skip }, () => {
+  test("is logged by id, at its frame, in arrival order, the same twice", async () => {
+    const { app, small } = page("ends", ENDS, click);
+    writeFileSync(join(app, "server.mjs"), ENDS_SERVER);
+    const logs: string[] = [];
+    for (let take = 0; take < 2; take++) {
+      const run = await work(app, small);
+      assert.equal(run.code, 0, JSON.stringify(run.result));
+      assert.ok(run.result?.ok);
+      logs.push(readFileSync(run.result.output.events, "utf8"));
+    }
+    assert.equal(logs[1], logs[0]);
+
+    const events = JSON.parse(logs[0] ?? "") as Logged[];
+    const requests = events.filter((e) => e.kind === "request");
+    const ends = events.filter((e) => e.kind === "end");
+    const url = (end: Logged) => requests.find((r) => r.id === end.request)?.url ?? "";
+    assert.deepEqual(Object.fromEntries(ends.map((e) => [url(e), [e.outcome, e.status]])), {
+      "/slow": ["answered", 200],
+      "/fast": ["answered", 200],
+      "/never?now": ["aborted", undefined],
+      "/never?later": ["aborted", undefined],
+      "/moved": ["answered", 200],
+      "/moved?error": ["failed", undefined],
+      "/moved?manual": ["answered", 302],
+      "/broken": ["answered", 500],
+    });
+    assert.equal(ends.length, requests.length, "one end each, a redirect's hops included");
+    const order = ends.map(url);
+    assert.ok(order.indexOf("/fast") < order.indexOf("/moved"), order.join(" "));
+    assert.equal(order.at(-1), "/slow", "sent first, answered last");
+
+    const frames = events.filter((e) => e.kind === "end").map((e) => [e.t, e.frame] as const);
+    for (const [t, frame] of frames) assert.equal(t, Math.round((frame * 1000) / small.fps) / 1000);
+    for (const end of ends) {
+      const request = requests.find((r) => r.id === end.request) as Logged;
+      assert.ok(end.frame >= request.frame && events.indexOf(end) > events.indexOf(request));
+    }
+  });
+
+  test("sent after the last frame is waited for, its frame one past the last", async () => {
+    // At one frame a second only the first frame is taken; the timer sends after it.
+    const script = `setTimeout(() => fetch("/x"), 700);`;
+    const { app, small } = page("ends-late", script, [{ do: "hold", ms: 500 }], { fps: 1 });
+    writeFileSync(
+      join(app, "server.mjs"),
+      `export const fetch = async () => {
+        await new Promise((done) => setTimeout(done, 1500));
+        return new Response("ok");
+      };`,
+    );
+    const run = await work(app, small);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.ok(run.result?.ok);
+    assert.equal(run.result.output.frameCount, 1);
+    const events = json(run.result.output.events) as Logged[];
+    assert.deepEqual(
+      events.filter((e) => e.kind === "end").map((e) => [e.request, e.status, e.frame, e.t]),
+      [["request-1", 200, 1, 1]],
+    );
+  });
+});
+
 /** Types `zz` at the end of the first line and saves. */
 const edit = [
   { do: "move", to: { editor: { line: 1 } } },
@@ -467,7 +578,11 @@ test("brackets are not coloured, matched or not", { skip }, async (t) => {
     gate.close();
   });
   const context = await browser.newContext();
-  await serve(context, app, "main.js", gate, { onCall: () => undefined, onSave: () => {} });
+  await serve(context, app, "main.js", gate, {
+    onCall: () => undefined,
+    onEnd: () => {},
+    onSave: () => {},
+  });
   const tab = await context.newPage();
   await tab.goto(`${ORIGIN}/_rig/screen.html`);
   await tab.evaluate(() => (window as unknown as { rig: Rig }).rig.open("main.js", 29));
@@ -488,7 +603,7 @@ test("the gate's port answers only the take's own browser", { skip }, async (t) 
     await browser.close();
     gate.close();
   });
-  const hooks = { onCall: () => undefined, onSave: () => {} };
+  const hooks = { onCall: () => undefined, onEnd: () => {}, onSave: () => {} };
   await serve(await browser.newContext(), app, "main.js", gate, hooks);
 
   const { port } = new URL(gate.proxy.server);

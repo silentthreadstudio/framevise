@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { sha256 } from "./measure.ts";
 import type { Point } from "./rhythm.ts";
-import type { Site } from "./site.ts";
+import type { PageEnd, Site } from "./site.ts";
 
 export interface Caret {
   x: number;
@@ -31,7 +31,7 @@ export interface TakeEvent {
   id: string;
   t: number;
   frame: number;
-  kind: "key" | "click" | "save" | "request";
+  kind: "key" | "click" | "save" | "request" | "end";
   [detail: string]: unknown;
 }
 
@@ -109,6 +109,14 @@ export class Take {
     };
     this.events.push(event);
     return event;
+  }
+
+  /**
+   * The end of the request logged as `request`, dated at the first frame that shows it: when in
+   * real time the answer came is not the same from take to take.
+   */
+  end(request: string, end: PageEnd): void {
+    this.event("end", { request, ...end }).t = this.#boundary / 1000;
   }
 
   /** Waits, in real time, until the page has every response it asked for. */

@@ -49,6 +49,17 @@ redirects and web workers included (a socket or an HTTPS request from a worker i
 While a take runs, a proxy listens on this machine's loopback address. It answers only the take's own
 browser, which carries a secret made for that take.
 
+Every `request` in `events.json` gets one `end` event: its own `id`, the `request`'s id, an `outcome`
+and the first frame that shows it, with `t` that frame's time. `answered` carries the `status` (a
+followed redirect ends at its last hop; with `redirect: "manual"` it is the redirect's own), `aborted`
+is a cancel (`AbortController`, `xhr.abort()`, or the page going away) and `failed` is any other way to
+no answer. A frame lists its ends after its other events, in the order they arrived. An end after the
+last frame has the number one past it.
+
+Each frame waits for every answer, so an answer is never seen to take time, and a page can only cancel
+a request within the step of the clock that sent it, not in a later frame. Answers that take about as
+long as each other may arrive in either order, and so differ between takes.
+
 A request a shared worker makes, or one a web worker never reads, never counts as finished: the step
 runs to its limit and the error names the address it was waiting for. Fetch from the page instead.
 
@@ -71,7 +82,7 @@ Not repeatable, and not detected:
 ## Output
 
 In `outDir`: `frames.noindex/f00000.jpg` onward; `frames.json` (mouse, caret, focus and scroll per
-frame); `events.json` (each key, click, save and request, with an id and the first frame that shows it);
+frame); `events.json` (each key, click, save, request and its end, with an id and the first frame that shows it);
 `marks.json`; `meta.json` (versions, sizes, hashes and measured cost); and `saved/<file>`. Positions are
 CSS pixels of the recorded screen; multiply by `scale` for frame pixels. The text caret of the page's own
 inputs is not drawn: draw it from the log.

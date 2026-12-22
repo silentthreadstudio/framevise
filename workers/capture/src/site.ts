@@ -41,9 +41,17 @@ export interface PageCall {
   url: string;
 }
 
+/** How a request ended. Aborted is the page's own cancel; failed is every other way to no answer. */
+export type PageEnd = { outcome: "answered"; status: number } | { outcome: "failed" | "aborted" };
+
+/** Statuses the browser follows to another address when the answer names one. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
 export interface SiteHooks {
-  /** A fetch or XHR of the film's page; the returned object takes its `status` once known. */
-  onCall(call: PageCall): Record<string, unknown> | undefined;
+  /** A fetch or XHR of the film's page leaves; returns the id it is logged under, if it is. */
+  onCall(call: PageCall): string | undefined;
+  /** The request logged under `request` has ended: called once, however many redirects it took. */
+  onEnd(request: string, end: PageEnd): void;
   onSave(text: string): void;
 }
 
@@ -97,9 +105,19 @@ export async function serve(
 ): Promise<Site> {
   const server = await startServer(app);
   const open = new Set<PageRequest>();
+  /** Logged requests that have not ended, by the hop now on the way. */
+  const logged = new Map<PageRequest, string>();
+  /** What a redirect was answered with: one the page does not follow is reported as cancelled. */
+  const redirected = new WeakMap<PageRequest, number>();
+  const ended = (request: PageRequest, end: PageEnd) => {
+    const id = logged.get(request);
+    if (id === undefined) return;
+    logged.delete(request);
+    hooks.onEnd(id, end);
+  };
 
   /** What the worker's own address says to one request. */
-  const respond = async (request: Request, logged?: Record<string, unknown>): Promise<Answer> => {
+  const respond = async (request: Request): Promise<Answer> => {
     const url = new URL(request.url);
     if (url.pathname.startsWith(RIG)) {
       const path = url.pathname.slice(RIG.length);
@@ -113,25 +131,22 @@ export async function serve(
       if (!found) return { status: 404, headers: {}, body: "" };
       return { status: 200, headers: { "content-type": found.type }, body: found.body };
     }
-    const reply = (status: number, headers: Record<string, string>, body: Buffer | string) => {
-      if (logged) logged.status = status;
-      return { status, headers, body };
-    };
     const file =
       request.method === "GET" && url.pathname !== "/server.mjs"
         ? fileIn(app, url.pathname)
         : undefined;
     if (file) {
       const type = TYPES[extname(file)] ?? "application/octet-stream";
-      return reply(200, { "content-type": type, "cache-control": "no-store" }, readFileSync(file));
+      const headers = { "content-type": type, "cache-control": "no-store" };
+      return { status: 200, headers, body: readFileSync(file) };
     }
-    if (!server) return reply(404, {}, "");
+    if (!server) return { status: 404, headers: {}, body: "" };
     const response = await server.fetch(request);
-    return reply(
-      response.status,
-      Object.fromEntries(response.headers),
-      Buffer.from(await response.arrayBuffer()),
-    );
+    return {
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    };
   };
 
   const answer = async (route: Route) => {
@@ -141,21 +156,18 @@ export async function serve(
       gate.note(request.url());
       return route.abort("blockedbyclient");
     }
-    const logged =
-      !url.pathname.startsWith(RIG) && ["fetch", "xhr"].includes(request.resourceType())
-        ? hooks.onCall({ method: request.method(), url: url.pathname + url.search })
-        : undefined;
     const body = request.postDataBuffer();
-    return route.fulfill(
-      await respond(
-        new Request(url, {
-          method: request.method(),
-          headers: await request.allHeaders(),
-          ...(body ? { body: new Uint8Array(body) } : {}),
-        }),
-        logged,
-      ),
+    const reply = await respond(
+      new Request(url, {
+        method: request.method(),
+        headers: await request.allHeaders(),
+        ...(body ? { body: new Uint8Array(body) } : {}),
+      }),
     );
+    if (REDIRECTS.has(reply.status) && reply.headers.location) {
+      redirected.set(request, reply.status);
+    }
+    return route.fulfill(reply);
   };
 
   // The gate's port is open to this machine while the take runs, so the rig, which holds the save,
@@ -170,9 +182,38 @@ export async function serve(
     // A redirect's next hop never reaches the routes, but it is announced.
     const url = new URL(request.url());
     if (/^(https?|wss?):$/.test(url.protocol) && url.origin !== ORIGIN) gate.note(request.url());
+    const from = request.redirectedFrom();
+    if (from) {
+      const id = logged.get(from);
+      logged.delete(from);
+      if (id !== undefined) logged.set(request, id);
+    } else if (
+      url.origin === ORIGIN &&
+      !url.pathname.startsWith(RIG) &&
+      ["fetch", "xhr"].includes(request.resourceType())
+    ) {
+      // Logged as it is announced: one cancelled at once never reaches the routes.
+      const id = hooks.onCall({ method: request.method(), url: url.pathname + url.search });
+      if (id !== undefined) logged.set(request, id);
+    }
   });
-  context.on("requestfinished", (request) => open.delete(request));
-  context.on("requestfailed", (request) => open.delete(request));
+  context.on("requestfinished", (request) => {
+    open.delete(request);
+    const response = request.existingResponse();
+    if (!response) return;
+    const status = response.status();
+    // A redirect that is followed ends at its last hop, announced next.
+    if (REDIRECTS.has(status) && response.headers().location) return;
+    ended(request, { outcome: "answered", status });
+  });
+  context.on("requestfailed", (request) => {
+    open.delete(request);
+    // The browser reports a redirect the page chose not to follow (`redirect: "manual"`) this way.
+    const status = redirected.get(request);
+    const cancelled = request.failure()?.errorText === "net::ERR_ABORTED";
+    if (cancelled && status !== undefined) ended(request, { outcome: "answered", status });
+    else ended(request, { outcome: cancelled ? "aborted" : "failed" });
+  });
   await context.route("**/*", (route) =>
     answer(route).catch(async (error: unknown) => {
       // A handler that throws is the film's bug: the page sees a 500 and the log says why.
