@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -160,6 +160,16 @@ describe("the check report and its queue", () => {
     assert.equal(summary.written, null);
     assert.match(summary.problem ?? "", /checks\.json cannot be written/);
     assert.equal(summary.reports.length, 1);
+  });
+
+  test("writes nothing through a critique folder that leads outside the film", async () => {
+    const dir = made("linked");
+    const outside = join(tmp.dir, "elsewhere");
+    mkdirSync(outside);
+    symlinkSync(outside, join(dir, "critique"));
+    const summary = await ask(createChecks(), dir, { kind: "length" });
+    assert.equal(summary.written, null);
+    assert.equal(existsSync(join(outside, "checks.json")), false);
   });
 
   test("refuses a run whose film changed under it", { timeout: 120_000 }, async () => {

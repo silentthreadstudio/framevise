@@ -377,6 +377,28 @@ describe("runChecks over a film folder", () => {
     }
   });
 
+  test("does not judge a render older than an edited composition, a beat's own included", {
+    timeout: 60_000,
+  }, async () => {
+    const whole = folder("edited");
+    await render(whole, DELIVERABLE, 2);
+    const beats = folder("edited-beat");
+    await render(beats, "beats/b1/renders/b1-16x9.mp4", DUR);
+    const later = new Date(Date.now() + 5000);
+    for (const dir of [whole, beats]) {
+      put(dir, "beats/b1/16x9.html", "<html>a different picture</html>");
+      utimesSync(join(dir, "beats/b1/16x9.html"), later, later);
+    }
+    assert.deepEqual(told(await run(whole, ["length"])), { length: [null] });
+    const [r] = await run(beats, ["length"]);
+    assert.deepEqual(
+      r?.findings.map((f) => f.ok),
+      [null, null],
+      JSON.stringify(r),
+    );
+    assert.match(r?.findings[0]?.message ?? "", /older than .*framevise render b1/);
+  });
+
   test("does not judge a voice stem shorter or longer than the film", async () => {
     for (const seconds of [1.5, 40]) {
       const dir = folder(`stem-${seconds}`);
