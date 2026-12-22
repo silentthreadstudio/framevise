@@ -52,6 +52,16 @@ export const SLOW = `export async function fetch(request) {
   return new Response("ok");
 }`;
 
+/** Answers as `routes` say, after a wait no two takes share. */
+export const server = (routes: string) => `const html = (body, status = 200, more = {}) =>
+  new Response(body, { status, headers: { "content-type": "text/html", ...more } });
+export async function fetch(request) {
+  await new Promise((done) => setTimeout(done, Math.random() * 300));
+  const { pathname } = new URL(request.url);
+  ${routes}
+  return new Response("ok");
+}`;
+
 export interface Logged {
   id: string;
   kind: string;

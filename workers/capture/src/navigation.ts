@@ -1,14 +1,14 @@
 /**
  * The film's page going to another document. The new one's request is held, so that neither the
  * server's speed nor the browser's decides when the old page goes: the take lets it go while its
- * clock stands still, and waits for the browser to be done before any frame or input goes on.
+ * clock stands still, and waits for it to load before any frame or input goes on.
  *
- * Nothing here guesses what the browser will do. It waits only between the browser's own word that
- * the page's frame has something under way (a navigation asked for or scheduled, a frame loading)
- * and its word that this is over, and reads afterwards whether a new document was committed: a
- * download, an answer with no content or a cancelled form commits none. The browser says each
- * before it answers any call made later.
+ * Only another document is waited for. Whatever the page does within its own document runs on the
+ * film's clock, which stands during a wait: a router's handler that waited for a timer or an answer
+ * would never end. The browser calls such a handler "loading" too, so that word is not listened to.
+ * It says a frame started towards another document before it answers any call made later.
  */
+import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import type { ClockWindow } from "./init.ts";
 
@@ -55,78 +55,43 @@ interface Told {
   storing: number;
 }
 
-/** The browser's own word about the page's frame. */
-interface Frame {
-  /** A navigation asked for and not yet taken up: a form's, until its own task runs. */
-  asked: boolean;
-  scheduled: boolean;
-  loading: boolean;
+/** How the driver tracks a frame's navigation, reached inside its process: none of it is public. */
+interface Tracker {
+  frame(id: string): { pendingDocument(): { documentId?: string } | undefined } | null | undefined;
+  frameAbortedNavigation(id: string, why: string): void;
+}
+
+interface Driver {
+  _connection: { toImpl(page: unknown): { frameManager: Tracker } };
+}
+
+/**
+ * The driver's tracker of the frame `id`. Private, so `package.json` pins one version exactly, and
+ * a take fails at its start, saying so, when that is no longer what is there.
+ */
+export function tracker(page: unknown, id: string): Tracker {
+  let frames: Tracker | undefined;
+  try {
+    frames = (page as Driver)._connection.toImpl(page).frameManager;
+  } catch {
+    // Said below, by name.
+  }
+  if (
+    typeof frames?.frameAbortedNavigation !== "function" ||
+    typeof frames.frame?.(id)?.pendingDocument !== "function"
+  ) {
+    const { version } = createRequire(import.meta.url)("playwright-core/package.json");
+    throw new Error(
+      `playwright-core ${version} has changed how it tracks a frame's navigation; ` +
+        "check Navigation.watch before moving off 1.66.1",
+    );
+  }
+  return frames;
 }
 
 /** Runs in the page: whether the document holds nothing at all. */
 const empty = () =>
   document.documentElement.outerHTML === "<html><head></head><body></body></html>";
-
-/**
- * Runs in the page: does to its animations and its caret what Playwright's screenshot does in every
- * frame it does not pass over. `__moving` puts them back.
- */
-function hold() {
-  const roots: (globalThis.Document | ShadowRoot)[] = [document];
-  for (const root of roots) {
-    for (const element of root.querySelectorAll("*")) {
-      if (element.shadowRoot) roots.push(element.shadowRoot);
-    }
-  }
-  // By script on each field, as the screenshot does: a `style-src` policy blocks a `<style>`, and one
-  // added last would take `:last-child` from the page's own.
-  const carets = new Map<HTMLElement, [string, string]>();
-  for (const root of roots) {
-    for (const field of root.querySelectorAll<HTMLElement>("input,textarea,[contenteditable]")) {
-      const { style } = field;
-      carets.set(field, [
-        style.getPropertyValue("caret-color"),
-        style.getPropertyPriority("caret-color"),
-      ]);
-      style.setProperty("caret-color", "transparent", "important");
-    }
-  }
-  const endless = new Set<Animation>();
-  const settle = () => {
-    for (const animation of roots.flatMap((root) => root.getAnimations())) {
-      if (!animation.effect || animation.playbackRate === 0 || endless.has(animation)) continue;
-      // One that follows a scroll keeps its place, a `view()` one too.
-      if (typeof ScrollTimeline !== "undefined" && animation.timeline instanceof ScrollTimeline) {
-        continue;
-      }
-      try {
-        if (Number.isFinite(Number(animation.effect.getComputedTiming().endTime))) {
-          animation.finish();
-        } else {
-          animation.cancel();
-          endless.add(animation);
-        }
-      } catch {
-        // One the browser will not finish is left, as the screenshot leaves it.
-      }
-    }
-  };
-  // What ends here can start another.
-  const starts = ["transitionrun", "animationstart"];
-  for (const root of roots) {
-    for (const event of starts) root.addEventListener(event, settle);
-  }
-  settle();
-  (window as unknown as { __moving?: () => void }).__moving = () => {
-    for (const root of roots) {
-      for (const event of starts) root.removeEventListener(event, settle);
-    }
-    for (const [field, [value, priority]] of carets) {
-      field.style.setProperty("caret-color", value, priority);
-    }
-    for (const animation of endless) animation.play();
-  };
-}
 
 const pause = () => new Promise((done) => setTimeout(done, 2));
 
@@ -141,9 +106,13 @@ export class Navigation {
   readonly #page: Page;
   readonly #look: () => Promise<Told>;
   readonly #blocked: () => string | undefined;
-  readonly #frame: Frame = { asked: false, scheduled: false, loading: false };
-  /** Counts what the browser has said the frame began. */
-  #begun = 0;
+  /** A navigation is about to begin, or to turn out to be none. */
+  #scheduled = false;
+  /** Another document is on its way, or in place and not loaded yet: a new object for each word. */
+  #leaving: { committed: boolean } | undefined;
+  /** The page's frame, and the driver's own tracker of it. */
+  readonly #id: string;
+  readonly #tracker: Tracker;
   #waiting: Waiting | undefined;
   /** The document let go, until the browser is done with it. */
   #gone: { url: string; leave: Leave | undefined; committed: boolean } | undefined;
@@ -154,15 +123,17 @@ export class Navigation {
   #refusal: string | undefined;
   /** How many of the rig's own loads of the page have had their document. */
   #loads = 0;
-  /**
-   * A navigation was asked for and the browser never started on it (a form cancelled or stopped):
-   * the driver goes on believing the frame is leaving, and passes over its clock.
-   */
-  #unheard = false;
   #stall: { what: string; since: number } | undefined;
 
-  private constructor(page: Page, look: () => Promise<Told>, blocked: () => string | undefined) {
+  private constructor(
+    page: Page,
+    id: string,
+    look: () => Promise<Told>,
+    blocked: () => string | undefined,
+  ) {
     this.#page = page;
+    this.#id = id;
+    this.#tracker = tracker(page, id);
     this.#look = look;
     this.#blocked = blocked;
   }
@@ -177,7 +148,7 @@ export class Navigation {
     await session.send("Page.resetNavigationHistory");
     const { frameTree } = await session.send("Page.getFrameTree");
     const screen = frameTree.frame.id;
-    const film = frameTree.childFrames?.[0]?.frame.id;
+    const film = frameTree.childFrames?.[0]?.frame.id ?? "";
     const look = async () => {
       const { result } = await session.send("Runtime.evaluate", {
         returnByValue: true,
@@ -190,8 +161,7 @@ export class Navigation {
       });
       return result.value as Told;
     };
-    const navigation = new Navigation(page, look, blocked);
-    const state = navigation.#frame;
+    const navigation = new Navigation(page, film, look, blocked);
     session.on("Page.frameRequestedNavigation", ({ frameId, url, disposition }) => {
       if (disposition !== "currentTab" || !/^https?:/.test(url)) return;
       if (frameId === screen) {
@@ -199,39 +169,28 @@ export class Navigation {
           `the page asked to load ${path(url)} over the whole window; remove target="_top" or ` +
           '"_parent" in app/, so that it stays in its own frame';
       }
-      if (frameId !== film) return;
-      state.asked = true;
-      navigation.#unheard = true;
-      navigation.#begun++;
     });
     // One with a delay waits on the browser's own clock, and may never come.
     session.on("Page.frameScheduledNavigation", ({ frameId, delay }) => {
-      if (frameId !== film || delay > 0) return;
-      state.asked = false;
-      state.scheduled = true;
-      navigation.#begun++;
+      if (frameId === film && delay === 0) navigation.#scheduled = true;
     });
     session.on("Page.frameClearedScheduledNavigation", ({ frameId }) => {
-      if (frameId !== film) return;
-      state.asked = false;
-      state.scheduled = false;
+      if (frameId === film) navigation.#scheduled = false;
     });
-    session.on("Page.frameStartedLoading", ({ frameId }) => {
-      if (frameId !== film) return;
-      state.asked = false;
-      state.loading = true;
-      navigation.#unheard = false;
-      navigation.#begun++;
+    // A step within the document (an anchor, `pushState`, a router's own handler) is no leaving.
+    session.on("Page.frameStartedNavigating", ({ frameId, navigationType }) => {
+      if (frameId !== film || /sameDocument/i.test(navigationType)) return;
+      navigation.#leaving = { committed: false };
     });
     session.on("Page.frameStoppedLoading", ({ frameId }) => {
-      if (frameId !== film) return;
-      state.loading = false;
+      if (frameId === film) navigation.#leaving = undefined;
     });
     session.on("Network.responseReceived", ({ frameId, type, response }) => {
       if (frameId === film && type === "Document") navigation.#status = response.status;
     });
     session.on("Page.frameNavigated", ({ frame }) => {
       if (frame.id !== film) return;
+      navigation.#leaving = { committed: true };
       if (navigation.#gone) navigation.#gone.committed = true;
       // Nothing was held for one of these. The rest of a `blob:` address differs in every take, and
       // of a `data:` one is the whole document.
@@ -277,21 +236,13 @@ export class Navigation {
     return told;
   }
 
-  get #underway(): boolean {
-    const { asked, scheduled, loading } = this.#frame;
-    return asked || scheduled || loading || this.#waiting !== undefined;
-  }
-
   /**
-   * Moves the page's clock with `clock`. A navigation asked for on the way, or before, can make the
-   * driver return early from the page's frame or pass over it. Its timers up to the film's time are
-   * then seen through here, whenever its new document comes.
+   * Moves the page's clock with `clock`. A navigation asked for on the way can make the driver
+   * return early from the page's frame: its timers up to the film's time are seen through here.
    */
   async run(clock: () => Promise<void>): Promise<void> {
-    const before = this.#begun;
     await clock();
     const { ticks } = await this.#told();
-    if (before === this.#begun && !this.#underway && !this.#unheard) return;
     await this.#ask(async (to) => {
       const page = window as unknown as ClockWindow;
       // The run the driver started there, if it did; a timer of the page's that threw is its own.
@@ -299,21 +250,6 @@ export class Navigation {
       const left = to - performance.now();
       if (left > 0) await page.__pwClock?.controller.runFor(left);
     }, ticks);
-  }
-
-  /**
-   * Takes a frame with `shot`. After a navigation the browser never started on, the driver believes
-   * the frame is leaving, and its screenshot passes over the animations there, which then run in
-   * real time: they are settled here.
-   */
-  async still<T>(shot: () => Promise<T>): Promise<T> {
-    if (!this.#unheard) return shot();
-    await this.#ask(hold);
-    try {
-      return await shot();
-    } finally {
-      await this.#ask(() => (window as unknown as { __moving?: () => void }).__moving?.());
-    }
   }
 
   /** Holds the answer to the page's request for a document until the take lets it go. */
@@ -359,19 +295,21 @@ export class Navigation {
         parked = 0;
         continue;
       }
-      const { asked, scheduled, loading } = this.#frame;
-      if (asked && !scheduled && !loading) {
-        await this.#takenUp();
-        continue;
-      }
-      if (scheduled || loading) {
+      if (await this.#undecided()) continue;
+      // A document in place has arrived once it is complete: a page that routes as it boots keeps
+      // "loading" open. Read only from one in place, and believed only if no other came meanwhile,
+      // or the old page's answer would be taken for the new one's.
+      const going = this.#leaving;
+      const at = going?.committed ? await this.#ask(() => document.readyState) : undefined;
+      if (at === "complete" && this.#leaving === going) this.#leaving = undefined;
+      if (this.#scheduled || this.#leaving) {
         // A load that waits on an answer the film has not reached is as far as it can go.
-        const stuck = loading && (await this.#ask(() => document.readyState)) === "interactive";
+        const stuck = this.#leaving === going && at === "interactive";
         parked = stuck && this.film?.answer() === "parked" ? parked + 1 : 0;
         if (parked < 3) {
-          const at = this.#gone?.url;
+          const url = this.#gone?.url;
           await this.#wait(
-            at ? `the page at ${at} to finish loading` : "the browser to finish a navigation",
+            url ? `the page at ${url} to finish loading` : "the browser to finish a navigation",
           );
           continue;
         }
@@ -417,10 +355,18 @@ export class Navigation {
   }
 
   /**
-   * A form's navigation is asked for before the task that carries it out, which the page may stop.
-   * A task of the page's own, posted now, runs after it: by then it was taken up or never will be.
+   * A form's navigation is announced before the task that carries it out, and a page may cancel or
+   * stop it. The driver is never told, goes on believing the frame is leaving, and from then on
+   * passes over it in `clock.runFor` and in a screenshot's settling of animations and caret. A task
+   * of the page's own, posted now, runs after the browser's: a navigation not begun by then never
+   * will be, and the driver is told that it was aborted, as it tells itself for a failed request.
    */
-  async #takenUp(): Promise<void> {
+  async #undecided(): Promise<boolean> {
+    const asked = () => {
+      const pending = this.#tracker.frame(this.#id)?.pendingDocument();
+      return pending && !pending.documentId && !this.#scheduled && !this.#leaving && !this.#waiting;
+    };
+    if (!asked()) return false;
     await this.#ask(async () => {
       for (let i = 0; i < 3; i++) {
         await new Promise((done) => {
@@ -431,10 +377,8 @@ export class Navigation {
       }
     });
     await this.#told();
-    const { asked, scheduled, loading } = this.#frame;
-    if (asked && !scheduled && !loading && !this.#waiting) {
-      this.#frame.asked = false;
-    }
+    if (asked()) this.#tracker.frameAbortedNavigation(this.#id, "the page stopped it");
+    return true;
   }
 
   /** Runs `read` in the page's document; undefined between two documents. */

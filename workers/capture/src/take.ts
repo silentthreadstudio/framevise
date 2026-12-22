@@ -254,23 +254,31 @@ export class Take implements Film {
    * The log as written. The browser announces requests, and answers come, in an order that is not
    * the same from take to take, so the order within a frame comes from what is logged: requests
    * that leave on one frame, and ends a frame shows, are listed by method, address, outcome and
-   * status, and numbered in that order. A frame lists its ends after its other events. A request
+   * status, and numbered in that order. A request is never moved past a `navigate` event: what the
+   * old page sent stays before that line, and what the new one sent after it. A frame lists its ends after its other events. A request
    * sent after the last frame, or never heard of again, is open, one frame past the last. A
    * request's time, like an end's, is its frame's.
    */
   log(): TakeEvent[] {
+    let pages = 0;
     const requests = this.events
-      .filter((event) => event.kind === "request")
-      .map((event) => {
+      .flatMap((event) => {
+        if (event.kind === "navigate") pages++;
+        return event.kind === "request" ? [{ event, page: pages }] : [];
+      })
+      .map(({ event, page }) => {
         const known = event.frame < this.frame ? this.#ends.get(event.id) : undefined;
         const { frame, end } = known ?? { frame: this.frame, end: { outcome: "open" } };
         const status = "status" in end ? end.status : 0;
         const key = [String(event.method), String(event.url), end.outcome, status];
-        return { event, frame, end, key };
+        return { event, page, frame, end, key };
       })
       // Where the four match, the frame of the end still tells two requests apart.
       .sort((a, b) =>
-        byKey([a.event.frame, ...a.key, a.frame], [b.event.frame, ...b.key, b.frame]),
+        byKey(
+          [a.event.frame, a.page, ...a.key, a.frame],
+          [b.event.frame, b.page, ...b.key, b.frame],
+        ),
       );
     const ends = requests
       .map(({ frame, end, key }, i) => {
@@ -366,8 +374,7 @@ export class Take implements Film {
     await this.settle(true);
     const state = await this.state();
     const started = performance.now();
-    const shot = () => this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
-    const image = await (this.navigation ? this.navigation.still(shot) : shot());
+    const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
     this.screenshotMs += performance.now() - started;
     writeFileSync(join(this.folder, `f${String(this.frame).padStart(5, "0")}.jpg`), image);
     this.frameHashes.push(sha256(image));

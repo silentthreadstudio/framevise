@@ -100,7 +100,8 @@ and the first frame that shows it, with `t` that frame's time.
 | `open`     | was sent after the last frame, answered since or not; its frame is one past the last  |
 
 Requests that leave on one frame, and a frame's ends (after its other events), are listed by method,
-address, outcome and status: the order they were sent in within a frame is not recorded. A request
+address, outcome and status: the order they were sent in within a frame is not recorded, save that a
+request stays on its own side of a `navigate` event. A request
 may so be listed before the key or click that sent it: match it to its cause by `t`, not by position.
 
 A request's `t`, like an end's, is its frame's time. After the last frame no answer is given, so a
@@ -132,7 +133,8 @@ or `about:blank` document has one too, with no `status`, and `blob:` or `data:` 
 The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation
 the page cancels or handles itself, a step back that moves only a frame inside it or goes past its first
 page, and an answer the browser does not show as a page: a download, a PDF, a CSV or zip file, or one
-with no content.
+with no content. What the page does within its document runs on the film's clock like the rest of its
+code: a router's `intercept()` handler may wait for a timer, a frame or an answer.
 
 The page's history begins with its first document, as in a new tab, so `history.length` is 1 there.
 
@@ -168,11 +170,14 @@ pause runs to the step limit.
 
 Not supported, as before this recorder could change pages:
 
-- A `javascript:` address that gives back a string, which replaces the document, fails the take.
+- A `javascript:` address that gives back a string, which replaces the document, is not followed as a
+  navigation: it has no `navigate` event, and a take can fail on it.
 - A page that calls `window.stop()` while it loads runs to the step limit.
 
 Not repeatable, and not detected:
 
+- A view transition ends on the browser's own clock: what the page does once it has `finished` may land
+  a frame apart.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
