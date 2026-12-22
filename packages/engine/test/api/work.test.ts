@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe } from "node:test";
+import { afterEach, beforeEach, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse } from "@framevise/spec";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
@@ -28,6 +28,7 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
+import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 
@@ -37,7 +38,8 @@ type Id = keyof typeof FORMATS;
 /**
  * Draws frames from `<composition>.png`, logs each render, and waits while `hold` is there. While it
  * works it keeps what the pinned CLI keeps: a transaction folder beside the output, the sound in
- * it, and locks and `.tmp` files in the project's `.hyperframes/`.
+ * it, and locks and `.tmp` files in the project's `.hyperframes/`. Like the CLI on an `index.html`
+ * film, it also leaves history files there, rewritten by every run.
  */
 const FAKE = `
 import { appendFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
@@ -60,6 +62,9 @@ const scratch = [
 for (const file of scratch) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, String(process.pid));
+}
+for (const name of ["history-clock", "history-turn.json", "video-state.json.invalid-x"]) {
+  writeFileSync(join(state, name), String(Math.random()));
 }
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
 const until = Date.now() + 20000;
@@ -605,8 +610,8 @@ describe("any change to what draws a frame is drawn again", () => {
     assert.equal(ran, 2);
   });
 
-  test("a dot file edited, one beside the CLI's state among them", async () => {
-    for (const path of [".tokens", ".hyperframes/project.json"]) {
+  test("a dot file of the film edited, hyperframes.json among them", async () => {
+    for (const path of [".tokens", "assets/.hidden", "hyperframes.json"]) {
       rmSync(join(root, "renders.log"), { force: true });
       const ran = await runsAfter(
         (dir) => put(dir, path),
@@ -614,6 +619,41 @@ describe("any change to what draws a frame is drawn again", () => {
       );
       assert.equal(ran, 2, path);
     }
+  });
+
+  test("a file under .hyperframes/ that a composition can draw from", async () => {
+    for (const file of [
+      "prepared-assets/gif/a.webm",
+      "requests/a.png",
+      "studio-motion.json",
+      "studio-manual-edits.json",
+    ]) {
+      rmSync(join(root, "renders.log"), { force: true });
+      const path = `.hyperframes/${file}`;
+      const ran = await runsAfter(
+        (dir) => put(dir, path),
+        (dir) => put(dir, path, "2"),
+      );
+      assert.equal(ran, 2, path);
+    }
+  });
+
+  test("the rest of .hyperframes/ is the CLI's own state", async () => {
+    const files = [
+      "history-clock-probe",
+      "history-turn.json",
+      "project.lock",
+      "project.json",
+      "artifacts/checks/a.json",
+      "prepared-assets/downloads/a.png",
+    ].map((file) => `.hyperframes/${file}`);
+    const ran = await runsAfter(
+      () => {},
+      (dir) => {
+        for (const path of files) put(dir, path);
+      },
+    );
+    assert.equal(ran, 1);
   });
 
   test("a file deleted", async () => {
@@ -775,55 +815,187 @@ const composition = ([w, h]: readonly [number, number], size: number) => `<!doct
 </html>
 `;
 
+/**
+ * Holds one slot of the owner's lab GPU lock around a test's real renders (D69). Where the slots
+ * stay busy the test is skipped, and says so.
+ */
+async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void> {
+  let release: () => void;
+  try {
+    release = await holdGpu({ waitMs: 120_000 });
+  } catch (e) {
+    t.skip(`not rendered: ${(e as Error).message}`);
+    return;
+  }
+  try {
+    await renders();
+  } finally {
+    release();
+  }
+}
+
+const offline = reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)";
+
 describe("render with the real CLI", () => {
-  test("renders 2 moments in 2 formats from the film's own compositions", {
-    timeout: 300_000,
-    skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
-  }, async () => {
-    const film = makeFilm("real");
-    // One root at the film's root and one beside the stills: both are projects the CLI writes in.
-    const roots = { "9x16": "styleframes/vertical.html", "16x9": "wide.html" };
-    // The shape `framevise new` makes: one composition with a window, at the film's root.
-    const { beats: _, ...shared } = filmJson("real", 1);
+  test(
+    "renders 2 moments in 2 formats from the film's own compositions",
+    {
+      timeout: 300_000,
+      skip: offline,
+    },
+    (t) =>
+      onGpu(t, async () => {
+        const film = makeFilm("real");
+        // One root at the film's root and one beside the stills: both are projects the CLI writes in.
+        const roots = { "9x16": "styleframes/vertical.html", "16x9": "wide.html" };
+        // The shape `framevise new` makes: one composition with a window, at the film's root.
+        const { beats: _, ...shared } = filmJson("real", 1);
+        json(join(film.dir, "film.json"), {
+          ...shared,
+          composition: { roots, windows: [{ id: "film", from: 0, to: 1 }] },
+        });
+        for (const [format, file] of Object.entries(roots)) {
+          writeFileSync(join(film.dir, file), composition(FORMATS[format as Id], 44));
+        }
+        json(join(film.dir, "styleframes", "plan.json"), {
+          moments: [
+            { id: "first", beat: "film", t: 0, why: "the opening" },
+            { id: "half", beat: "film", t: 0.5, why: "the middle" },
+          ],
+        });
+        const doer = work({ hyperframes: {} });
+        const render = async (format?: Id) => {
+          for (;;) {
+            const extra = format ? { format } : {};
+            const answer = await doer.render(film, request(film, "styleframes", extra));
+            if (answer.status !== "pending") return answer;
+          }
+        };
+        const made = await render();
+        assert.equal(made.status, "done", JSON.stringify(made));
+        const stills = ["first/9x16", "half/9x16", "first/16x9", "half/16x9"].map(
+          (still) => `styleframes/${still}.png`,
+        );
+        assert.deepEqual(
+          readManifest(film.dir).map((r) => r.files[0]?.path),
+          stills,
+        );
+
+        // Nothing the CLI wrote into the project counts as a change: the frames are not made again.
+        const frame = join(film.dir, ".fv/frames/film/9x16.noindex/frame_000000.png");
+        const rendered = statSync(frame).mtimeMs;
+        assert.equal((await render()).status, "done");
+        assert.equal(statSync(frame).mtimeMs, rendered);
+
+        writeFileSync(join(film.dir, roots["9x16"]), composition(FORMATS["9x16"], 18));
+        assert.match(
+          failed(await render("9x16"))[0] ?? "",
+          /^moment first in 9x16: .*floor is 24 px/,
+        );
+        assert.notEqual(statSync(frame).mtimeMs, rendered);
+      }),
+  );
+
+  /**
+   * A film whose composition is `index.html`, for which the CLI keeps a history of the project,
+   * with `media` beside it, as long as `seconds`.
+   */
+  async function indexFilm(media?: "voice.wav" | "clip.mp4", seconds = 1) {
+    const { film } = windowed("");
+    const spec = filmJson("windowed", seconds);
+    const { beats: _, ...shared } = spec;
     json(join(film.dir, "film.json"), {
       ...shared,
-      composition: { roots, windows: [{ id: "film", from: 0, to: 1 }] },
+      formats: { "9x16": spec.formats["9x16"] },
+      composition: {
+        roots: { "9x16": "index.html" },
+        windows: [{ id: "film", from: 0, to: seconds }],
+      },
     });
-    for (const [format, file] of Object.entries(roots)) {
-      writeFileSync(join(film.dir, file), composition(FORMATS[format as Id], 44));
+    const timed = `data-start="0" data-duration="${seconds}"`;
+    let tag = "";
+    if (media === "voice.wav") {
+      await ffmpeg(["-f", "lavfi", "-i", `sine=d=${seconds}`, join(film.dir, media)]);
+      tag = `<audio id="a" ${timed} data-track-index="1" src="${media}"></audio>`;
     }
-    json(join(film.dir, "styleframes", "plan.json"), {
-      moments: [
-        { id: "first", beat: "film", t: 0, why: "the opening" },
-        { id: "half", beat: "film", t: 0.5, why: "the middle" },
-      ],
-    });
+    if (media === "clip.mp4") {
+      const source = `testsrc=s=128x128:r=30:d=${seconds}`;
+      await ffmpeg(["-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", join(film.dir, media)]);
+      tag = `<video id="v" muted playsinline ${timed} data-track-index="0" src="${media}"></video>`;
+    }
+    writeFileSync(
+      join(film.dir, "index.html"),
+      composition(FORMATS["9x16"], 44)
+        .replace('data-duration="1"', `data-duration="${seconds}"`)
+        .replace("</div>\n    </div>", `</div>${tag}\n    </div>`),
+    );
+    return film;
+  }
+
+  /** Renders the film with the real CLI, asked every `maxMs`; returns every answer in order. */
+  async function answers(film: Film, maxMs?: number): Promise<RenderResponse[]> {
     const doer = work({ hyperframes: {} });
-    const render = async (format?: Id) => {
-      for (;;) {
-        const extra = format ? { format } : {};
-        const answer = await doer.render(film, request(film, "styleframes", extra));
-        if (answer.status !== "pending") return answer;
-      }
-    };
-    const made = await render();
-    assert.equal(made.status, "done", JSON.stringify(made));
-    const stills = ["first/9x16", "half/9x16", "first/16x9", "half/16x9"].map(
-      (still) => `styleframes/${still}.png`,
-    );
-    assert.deepEqual(
-      readManifest(film.dir).map((r) => r.files[0]?.path),
-      stills,
-    );
+    const all: RenderResponse[] = [];
+    do {
+      all.push(await doer.render(film, request(film, "film", maxMs ? { maxMs } : {})));
+    } while (all.at(-1)?.status === "pending");
+    return all;
+  }
 
-    // Nothing the CLI wrote into the project counts as a change: the frames are not made again.
-    const frame = join(film.dir, ".fv/frames/film/9x16.noindex/frame_000000.png");
-    const rendered = statSync(frame).mtimeMs;
-    assert.equal((await render()).status, "done");
-    assert.equal(statSync(frame).mtimeMs, rendered);
+  for (const media of ["voice.wav", "clip.mp4"] as const) {
+    test(
+      `an index.html film with ${media} is done on its first render`,
+      {
+        timeout: 300_000,
+        skip: offline,
+      },
+      (t) =>
+        onGpu(t, async () => {
+          const last = (await answers(await indexFilm(media))).at(-1);
+          assert.equal(last?.status, "done", JSON.stringify(last));
+        }),
+    );
+  }
 
-    writeFileSync(join(film.dir, roots["9x16"]), composition(FORMATS["9x16"], 18));
-    assert.match(failed(await render("9x16"))[0] ?? "", /^moment first in 9x16: .*floor is 24 px/);
-    assert.notEqual(statSync(frame).mtimeMs, rendered);
-  });
+  test(
+    "an index.html film renders while a HyperFrames history turn is open",
+    {
+      timeout: 300_000,
+      skip: offline,
+    },
+    (t) =>
+      onGpu(t, async () => {
+        const film = await indexFilm();
+        const begin = ["history", "begin", "--who", "test", "--label", "an edit"];
+        await new Promise<void>((resolve, reject) =>
+          execFile(
+            "bunx",
+            [`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, ...begin],
+            { cwd: film.dir, env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1" } },
+            (error) => (error ? reject(error) : resolve()),
+          ),
+        );
+        assert.ok(existsSync(join(film.dir, ".hyperframes/history-turn.json")), "no turn is open");
+        const last = (await answers(film)).at(-1);
+        assert.equal(last?.status, "done", JSON.stringify(last));
+      }),
+  );
+
+  test(
+    "a longer index.html film polled while it renders keeps one job",
+    {
+      timeout: 300_000,
+      skip: offline,
+    },
+    (t) =>
+      onGpu(t, async () => {
+        const all = await answers(await indexFilm("voice.wav", 10), 500);
+        const last = all.at(-1);
+        assert.equal(last?.status, "done", JSON.stringify(last));
+        const jobs = all.flatMap((a) => (a.status === "pending" ? [a.job] : []));
+        assert.ok(jobs.length > 1, "polled while it rendered");
+        assert.deepEqual([...new Set(jobs)], [journal.jobs("windowed")[0]?.id]);
+        assert.equal(journal.jobs("windowed").length, 1);
+      }),
+  );
 });

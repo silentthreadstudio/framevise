@@ -414,16 +414,18 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
   });
 }
 
-/**
- * Folders the engine's renders work in, never walked: the frame cache, and the lock folders the
- * HyperFrames CLI it runs keeps in a project. What is in them comes and goes during a render.
- */
-const RENDER_FOLDERS =
-  /^\.fv\/frames$|(?:^|\/)\.hyperframes\/(?:video-state-lock|render-outputs-lock)$/;
+/** The engine's frame cache, never walked: what is in it comes and goes during a render. */
+const FRAMES = ".fv/frames";
 
-/** The files that CLI keeps beside them in `.hyperframes/`, the `.tmp` ones only while it writes. */
-const RENDER_FILES =
-  /(?:^|\/)\.hyperframes\/(?:video-state\.json(?:\.bak)?|history-id|render-outputs\.json|[^/]+\.tmp)$/;
+/**
+ * `.hyperframes/` is the HyperFrames CLI's own state folder, which its renders rewrite, so nothing
+ * under it enters the film's hash but what the pinned CLI (0.10.52) lets a composition draw or play
+ * from it, and no render writes: its two studio JSON files, `prepared-assets/` (but `downloads/`,
+ * which it refuses) and `requests/`.
+ */
+const STATE = /(?:^|\/)\.hyperframes\/(.+)$/;
+const SERVED =
+  /^(?:studio-(?:motion|manual-edits)\.json$|(?:prepared-assets(?!\/downloads(?:\/|$))|requests)(?:\/|$))/;
 
 /** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
 const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;
@@ -433,9 +435,9 @@ type Written = (path: string, digest: () => string) => boolean;
 
 /**
  * Whether the engine itself writes `path` of the film, told by the file's own name and never by
- * the folder it is in: the manifest, its projection of the journal's gates and notes,
- * `RENDER_FILES`, the stills the render asking is about to write (`own`), and a recorded still for
- * as long as it holds its recorded bytes.
+ * the folder it is in: the manifest, its projection of the journal's gates and notes, the stills
+ * the render asking is about to write (`own`), and a recorded still for as long as it holds its
+ * recorded bytes.
  */
 function engineWritten(journal: Journal, { slug, dir }: Film, own: Set<string>): Written {
   const written = new Set([MANIFEST, ...own]);
@@ -448,10 +450,7 @@ function engineWritten(journal: Journal, { slug, dir }: Film, own: Set<string>):
     if (!row.id.startsWith("styleframe-")) continue;
     for (const { path, sha256 } of row.files) if (STILL.test(path)) stills.set(path, sha256);
   }
-  return (path, digest) =>
-    written.has(path) ||
-    RENDER_FILES.test(path) ||
-    (stills.has(path) && stills.get(path) === digest());
+  return (path, digest) => written.has(path) || (stills.has(path) && stills.get(path) === digest());
 }
 
 /** A file's SHA-256, read in chunks: a recording may be larger than a buffer can hold. */
@@ -471,10 +470,10 @@ function fileDigest(path: string): string {
 }
 
 /**
- * A hash of every file and link in the film folder but the files the engine writes and what is in
- * `RENDER_FOLDERS`. A file counts
- * with its inode and times as well as its bytes, so an edit later undone still changes the hash,
- * and a link with where it points. `digests` keeps each file's digest until the file is touched.
+ * A hash of every file and link in the film folder but the files the engine writes, `FRAMES` and
+ * the CLI's own state (`STATE`). A file counts with its inode and times as well as its bytes, so an
+ * edit later undone still changes the hash, and a link with where it points. `digests` keeps each
+ * file's digest until the file is touched.
  */
 function filmHash(dir: string, written: Written, digests: Map<string, string>): string {
   const hash = createHash("sha256");
@@ -494,6 +493,8 @@ function filmHash(dir: string, written: Written, digests: Map<string, string>): 
   const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder)).sort()) {
       const path = folder ? `${folder}/${name}` : name;
+      const state = STATE.exec(path)?.[1];
+      if (state !== undefined && !SERVED.test(state)) continue;
       const full = join(root, path);
       const entry = lstatSync(full, { bigint: true, throwIfNoEntry: false });
       if (entry?.isSymbolicLink()) {
@@ -503,7 +504,7 @@ function filmHash(dir: string, written: Written, digests: Map<string, string>): 
         const target = statSync(full, { bigint: true, throwIfNoEntry: false });
         if (target?.isFile() && !inside(root, realpathSync(full))) addFile(path, full, target);
       } else if (entry?.isDirectory()) {
-        if (!RENDER_FOLDERS.test(path)) walk(path);
+        if (path !== FRAMES) walk(path);
       } else if (entry?.isFile()) {
         addFile(path, full, entry);
       }
