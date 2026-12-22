@@ -2,7 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bootTimeMs, footprintOf, median, pidsInside, sha256File } from "./lib.ts";
+import {
+  bootTimeMs,
+  footprintOf,
+  loudStarts,
+  median,
+  newPicturesPerSecond,
+  percentile,
+  pidsInside,
+  sha256File,
+  shareOver,
+  sweep,
+} from "./lib.ts";
 
 const APP = "/Applications/Framevise.app";
 
@@ -71,6 +82,56 @@ describe("median", () => {
 
   test("refuses an empty list", () => {
     expect(() => median([])).toThrow();
+  });
+});
+
+describe("percentile", () => {
+  test("takes the nearest rank, whatever the order", () => {
+    const values = Array.from({ length: 20 }, (_, i) => 20 - i);
+    expect(percentile(values, 95)).toBe(19);
+    expect(percentile(values, 50)).toBe(10);
+    expect(percentile([7], 95)).toBe(7);
+  });
+
+  test("refuses an empty list", () => {
+    expect(() => percentile([], 95)).toThrow();
+  });
+});
+
+describe("shareOver", () => {
+  test("counts only the values above the limit", () => {
+    expect(shareOver([16.7, 16.7, 33.4, 50], 16.7)).toBe(0.5);
+  });
+
+  test("refuses an empty list", () => {
+    expect(() => shareOver([], 1)).toThrow();
+  });
+});
+
+describe("newPicturesPerSecond", () => {
+  test("does not count a picture presented again", () => {
+    expect(newPicturesPerSecond([0, 0, 1, 2, 2, 1], 2000)).toBe(2);
+    expect(newPicturesPerSecond([], 1000)).toBe(0);
+  });
+});
+
+describe("sweep", () => {
+  test("goes to the end and back once a period", () => {
+    expect([0, 1000, 2000, 3000, 4000].map((ms) => sweep(ms, 4000))).toEqual([0, 0.5, 1, 0.5, 0]);
+  });
+});
+
+describe("loudStarts", () => {
+  // Ten samples a second would not hold a 50 ms block: 200 gives ten samples a block.
+  const second = (value: number) => new Array<number>(200).fill(value);
+
+  test("gives the half seconds from which the sound holds", () => {
+    const samples = Int16Array.from([...second(0), ...second(-9000), ...second(0)]);
+    expect(loudStarts(samples, 200)).toEqual([1, 1.5]);
+  });
+
+  test("gives nothing for silence", () => {
+    expect(loudStarts(Int16Array.from(second(0)), 200)).toEqual([]);
   });
 });
 

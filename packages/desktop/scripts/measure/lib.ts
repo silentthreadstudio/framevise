@@ -67,6 +67,54 @@ export function bootTimeMs(sysctl: string): number {
   return Number(m[1]) * 1000 + Math.floor(Number(m[2]) / 1000);
 }
 
+/** The nearest-rank percentile: `p` from 0 to 100. */
+export function percentile(values: readonly number[], p: number): number {
+  if (values.length === 0) throw new Error("percentile of no values");
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = Math.ceil((p / 100) * sorted.length);
+  return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1] as number;
+}
+
+/** The share of `values` above `limit`, from 0 to 1. */
+export function shareOver(values: readonly number[], limit: number): number {
+  if (values.length === 0) throw new Error("share of no values");
+  return values.filter((v) => v > limit).length / values.length;
+}
+
+/** New pictures a second: a picture presented again, at the same media time, is not a new one. */
+export function newPicturesPerSecond(mediaTimes: readonly number[], ms: number): number {
+  const fresh = mediaTimes.filter((t, i) => i === 0 || t !== mediaTimes[i - 1]).length;
+  return (fresh * 1000) / ms;
+}
+
+/** Where a scripted drag is after `ms`, from 0 to 1 and back again, once every `period` ms. */
+export function sweep(ms: number, period: number): number {
+  const phase = (ms % period) / period;
+  return phase <= 0.5 ? phase * 2 : 2 - phase * 2;
+}
+
+/**
+ * The half seconds of a sound at which playing is heard at once: every 50 ms from there on, for
+ * `span` seconds, has a sample above `threshold`.
+ */
+export function loudStarts(
+  samples: Int16Array,
+  rate: number,
+  span = 0.5,
+  threshold = 600,
+): number[] {
+  const block = Math.round(rate / 20);
+  const blocks = Math.round(span * 20);
+  const loud = Array.from({ length: Math.floor(samples.length / block) }, (_, i) =>
+    samples.subarray(i * block, (i + 1) * block).some((v) => Math.abs(v) > threshold),
+  );
+  const starts: number[] = [];
+  for (let i = 0; i + blocks <= loud.length; i += 10) {
+    if (loud.slice(i, i + blocks).every(Boolean)) starts.push(i / 20);
+  }
+  return starts;
+}
+
 /** The SHA-256 of a file, as `shasum -a 256` prints it. */
 export function sha256File(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
