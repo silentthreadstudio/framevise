@@ -16,8 +16,8 @@
  * unreadable retry fails the job (D56). A clip in a composition is drawn from PNG frames that
  * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes. Those frames are
  * large: a job is refused before it draws only where the disk cannot even hold the frames it must
- * write, and a disk that fills up while it draws fails it in one sentence. Local work: 0 credits
- * (A19).
+ * write, is stopped while it draws once the free disk falls under a margin, and fails in one
+ * sentence where the disk filled up all the same. Local work: 0 credits (A19).
  */
 import {
   constants,
@@ -71,8 +71,12 @@ const CACHE_PREFIX = "framevise-extract-";
  */
 const NO_CACHE_LIMIT_MB = String(Number.MAX_SAFE_INTEGER);
 
-/** Left free for what a job writes over the least its frames take, and for the rest of the Mac. */
+/**
+ * Left free for the rest of the Mac: a job starts only with room over it, and is stopped under it.
+ */
 export const DISK_MARGIN_GB = 2;
+/** How often a drawing job looks at the free disk; extraction writes well under the margin in it. */
+const WATCH_MS = 2_000;
 /**
  * No finished 1080p frame takes less as PNG. A clip's extracted frames are far larger, but how
  * many there are is not known without reading the composition, so they are left out: a job they
@@ -159,6 +163,8 @@ export interface HyperframesOptions {
   rename?: (from: string, to: string) => void;
   /** The free space, in GB, on the volume of a folder; read from the system by default. */
   freeDiskGb?: (dir: string) => number;
+  /** How often a drawing job reads it, in milliseconds; 2000 by default. */
+  watchMs?: number;
 }
 
 /** The chunk folders' place in the engine home; `.noindex` keeps Spotlight off the frames. */
@@ -173,7 +179,15 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
   const base = options.scratch ?? tmpdir();
   const move = options.rename ?? renameSync;
-  const free = options.freeDiskGb ?? freeGb;
+  const readFree = options.freeDiskGb ?? freeGb;
+  /** The free disk to the tenth a sentence shows, or undefined where it cannot be read. */
+  const free = (dir: string): number | undefined => {
+    try {
+      return Math.floor(readFree(dir) * 10) / 10;
+    } catch {
+      return undefined;
+    }
+  };
   discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
@@ -196,9 +210,10 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         .filter((chunk) => !rendered(folder, chunk))
         .reduce((frames, chunk) => frames + chunk.end - chunk.start, 0);
       // The cache, the chunks and the finished frames may each be on a volume of their own.
+      const volumes = [tmpdir(), base, folder];
       if (undrawn > 0) {
         mkdirSync(base, { recursive: true, mode: 0o700 });
-        askRoom(free, [tmpdir(), base, folder], undrawn);
+        askRoom(free, volumes, undrawn);
       }
       const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
       const env = {
@@ -207,21 +222,49 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
         HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
       };
-      /** Refuses a link that has arrived on the way to the frames or the project. */
+      /** Aborts, with the reason, once a volume the job writes to is short of the margin. */
+      const short = new AbortController();
+      const look = () => {
+        for (const dir of volumes) {
+          const has = free(dir);
+          if (has === undefined || has >= DISK_MARGIN_GB) continue;
+          short.abort(
+            new Error(
+              `this render was stopped with ${has.toFixed(1)} GB of free disk left on the volume ` +
+                `of ${dir}: the clip or the film needs more, so free some space and render again`,
+            ),
+          );
+          return;
+        }
+      };
+      let watch: ReturnType<typeof setInterval> | undefined;
+      const exec: RunContext["exec"] = (argv, spawned) =>
+        ctx.exec(argv, { ...spawned, signal: short.signal });
+      /**
+       * Refuses a link that has arrived on the way to the frames or the project, and starts the
+       * watch when the job's first turn comes: a job still waiting writes nothing.
+       */
       const beforeStart = () => {
         own("");
         askProject(input);
+        if (watch !== undefined) return;
+        look();
+        watch = setInterval(look, options.watchMs ?? WATCH_MS);
+        watch.unref();
       };
       const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
-        const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
+        const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
           env,
           beforeStart,
           onLine: (line) => stdout.push(line),
         });
+        // A stopped process says nothing of why, and may even have exited 0.
+        short.signal.throwIfAborted();
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
         const files = written(out, chunk);
-        const why = await blank(out, files, input, chunk, ctx);
+        const why = await blank(out, files, input, chunk, exec);
+        short.signal.throwIfAborted();
         if (why === undefined) place(own, move, out, files, chunk);
         return why;
       };
@@ -250,6 +293,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         const { code } = e as NodeJS.ErrnoException;
         throw code === "ENOSPC" || code === "EDQUOT" ? new Error(DISK_FULL) : e;
       } finally {
+        clearInterval(watch);
         discard(cache);
       }
       const output: HyperframesOutput = { folder, frames: input.to - input.from };
@@ -292,12 +336,12 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
 }
 
 /** Refuses a job whose frames cannot fit on one of the volumes of `dirs`, before it draws. */
-function askRoom(free: (dir: string) => number, dirs: string[], frames: number): void {
+function askRoom(free: (dir: string) => number | undefined, dirs: string[], frames: number): void {
   // To the tenth the sentence shows, so what it says is there is never what it says is needed.
   const needs = Math.ceil((DISK_MARGIN_GB + (frames * LEAST_FRAME_BYTES) / 1e9) * 10) / 10;
   for (const dir of dirs) {
-    const has = Math.floor(free(dir) * 10) / 10;
-    if (has >= needs) continue;
+    const has = free(dir);
+    if (has === undefined || has >= needs) continue;
     throw new Error(
       `this render needs at least ${needs.toFixed(1)} GB of free disk and there is ` +
         `${has.toFixed(1)} GB on the volume of ${dir}: free some space and render again`,
@@ -360,14 +404,14 @@ async function blank(
   files: string[],
   input: HyperframesInput,
   chunk: Chunk,
-  ctx: RunContext,
+  exec: RunContext["exec"],
 ): Promise<string | undefined> {
   let found: Blanks;
   try {
     found = await blanks(
       join(out, "frame_%06d.png"),
       { start: Number(/\d+/.exec(files[0] ?? "")?.[0]), frames: files.length },
-      (argv, options) => ctx.exec(argv, options),
+      exec,
     );
   } catch (e) {
     // A frame ffmpeg could not decode (a write that died) is skipped or ends the read, or, as the

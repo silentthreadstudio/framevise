@@ -12,6 +12,11 @@ export interface RunOptions extends SpawnOptions {
    * between. A throw starts nothing and fails the job with its message.
    */
   beforeStart?: () => void;
+  /**
+   * Aborting it stops the process as a cancel does, and once aborted starts none. The job is not
+   * cancelled by it: it goes on, and ends as its runner says.
+   */
+  signal?: AbortSignal;
 }
 
 export interface RunContext {

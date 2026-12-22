@@ -659,6 +659,59 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("a runner's own signal stops its process and starts no more, and the runner ends the job", async () => {
+      const stop = new AbortController();
+      const exits: Exit[] = [];
+      const halting: Runner = {
+        ...rawHeavy,
+        kind: "fake.halting",
+        run: async (_, ctx) => {
+          for (const label of ["halted", "after"]) {
+            exits.push(await ctx.exec(sleeper(10_000, label), { signal: stop.signal }));
+          }
+          throw new Error("short of disk");
+        },
+      };
+      const s = setup(spawn, { runners: [halting] });
+      try {
+        const job = s.scheduler.submit({ film: FILM, kind: "fake.halting", input: {} });
+        const { pid } = await s.rec.ready("halted");
+        stop.abort();
+        const { job: ended } = await job.done;
+        assert.deepEqual([ended.status, ended.reason], ["failed", "short of disk"]);
+        assert.ok(await gone(pid), "the process outlived the stop");
+        assert.equal(exits[1]?.error, "cancelled");
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["halted"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("a job cancelled as its runner's signal stops it reads as cancelled", async () => {
+      const stop = new AbortController();
+      const halting: Runner = {
+        ...rawHeavy,
+        kind: "fake.halting",
+        run: async (_, ctx) => {
+          await ctx.exec(sleeper(10_000, "both"), { signal: stop.signal });
+          throw new Error("short of disk");
+        },
+      };
+      const s = setup(spawn, { runners: [halting] });
+      try {
+        const job = s.scheduler.submit({ film: FILM, kind: "fake.halting", input: {} });
+        await s.rec.ready("both");
+        stop.abort();
+        job.cancel();
+        assert.equal((await job.done).job.status, "cancelled");
+      } finally {
+        await s.teardown();
+      }
+    });
+
     test("close cancels every job and stops its process", async () => {
       const s = setup(spawn);
       try {

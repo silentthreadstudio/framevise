@@ -301,7 +301,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   };
 
   const exec = async (job: LiveJob, argv: readonly string[], runOptions: RunOptions = {}) => {
-    const { beforeStart, ...spawnOptions } = runOptions;
+    const { beforeStart, signal, ...spawnOptions } = runOptions;
     if (job.abort.signal.aborted) return CANCELLED;
     // The ticket was taken at submit and goes when the job ends, so a late process finds none. A
     // runner's leftover timer may call this with no catch: answer with an exit, never a rejection.
@@ -326,6 +326,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (!(await admitted)) return CANCELLED;
 
     let proc: Proc | undefined;
+    const halt = () => {
+      if (proc) stop(job, proc);
+    };
     try {
       if (job.record.status === "queued") write(job, { status: "running" });
       try {
@@ -335,11 +338,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         cancel(job);
         return { ...CANCELLED, error: job.failure };
       }
+      // The runner's own stop, which may have come while the job waited for its turn.
+      if (signal?.aborted) return CANCELLED;
       proc = spawn(argv, spawnOptions);
+      signal?.addEventListener("abort", halt, { once: true });
       job.procs.add(proc);
       if (job.abort.signal.aborted) stop(job, proc);
       return await proc.exited;
     } finally {
+      signal?.removeEventListener("abort", halt);
       // Whatever threw, the slot goes back, but never while the process still lives.
       if (proc) {
         await proc.exited;

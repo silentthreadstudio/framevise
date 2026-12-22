@@ -95,6 +95,7 @@ async function withRunner(
     }>,
     ran: { argv: string[]; env: Record<string, string | undefined> }[],
   ) => Promise<void>,
+  gpuSlots = 1,
 ): Promise<void> {
   const { path, cleanup } = tempJournal();
   const journal = openJournal(path);
@@ -102,7 +103,7 @@ async function withRunner(
   const scheduler = createScheduler({
     journal,
     runners: [hyperframesRunner(options)],
-    machine: { memBudgetGb: 11 },
+    machine: { memBudgetGb: 11, gpuSlots },
     spawn: (argv, spawned) => {
       ran.push({ argv: [...argv], env: spawned?.env ?? {} });
       return spawn(argv, spawned);
@@ -256,6 +257,109 @@ describe("a job and its disk", () => {
       assert.match(reason, FULL);
       assert.deepEqual(drawn(frames), []);
     });
+  });
+
+  /**
+   * Draws up to frame `from`, then leaves a frame cut short and a file in the cache, marks each
+   * render in `drawing` and waits to be stopped.
+   */
+  const holding = (from: number) =>
+    standIn(`
+if (Number(args[args.indexOf("--start") + 1]) >= ${from / 30}) {
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(out + "/frame_000001.png", "cut short");
+  fs.writeFileSync(cache + "/half", "");
+  fs.appendFileSync(import.meta.dirname + "/drawing", cache + "\\n");
+  setInterval(() => {}, 1000);
+  await new Promise(() => {});
+}
+process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args], { stdio: "inherit" }).status);
+`);
+  const held = (at: string): string[] =>
+    existsSync(join(at, "drawing"))
+      ? readFileSync(join(at, "drawing"), "utf8").trim().split("\n")
+      : [];
+
+  test("is stopped as the free disk falls under the margin, and only whole chunks stay", async () => {
+    const stub = holding(3);
+    const frames = join(folder(), "16x9.noindex");
+    const freeDiskGb = () => (held(stub.at).length > 0 ? 1.44 : 50);
+    await withRunner({ cli: stub.cli, freeDiskGb, watchMs: 5 }, async (render) => {
+      const { status, reason } = await render({ project: at, frames, chunkFrames: 3 });
+      assert.equal(status, "failed");
+      assert.equal(
+        reason,
+        `this render was stopped with 1.4 GB of free disk left on the volume of ${tmpdir()}: ` +
+          "the clip or the film needs more, so free some space and render again",
+      );
+    });
+    assert.deepEqual(drawn(frames), [0, 1, 2].map(frameFile));
+    assert.deepEqual(
+      readdirSync(frames).filter((f) => f.startsWith(".chunk-")),
+      [],
+    );
+    assert.equal(existsSync(held(stub.at)[0] as string), false);
+  });
+
+  test("is stopped with every other job that is drawing", async () => {
+    const stub = holding(0);
+    const freeDiskGb = () => (held(stub.at).length === 2 ? 1 : 50);
+    await withRunner(
+      { cli: stub.cli, freeDiskGb, watchMs: 5 },
+      async (render) => {
+        const both = await Promise.all([render({ project: at }), render({ project: at })]);
+        for (const { status, reason, frames } of both) {
+          assert.equal(status, "failed", reason);
+          assert.match(reason, /^this render was stopped with 1\.0 GB /);
+          assert.deepEqual(drawn(frames), []);
+        }
+      },
+      2,
+    );
+    assert.deepEqual(held(stub.at).filter(existsSync), []);
+  });
+
+  test("starts no process when the disk has run short by the time its turn comes", async () => {
+    let reads = 0;
+    // The three reads before drawing find room, those at its turn none.
+    const freeDiskGb = () => (++reads > 3 ? 1 : 50);
+    await withRunner({ ...fake, freeDiskGb }, async (render, ran) => {
+      const { status, reason } = await render({ project: at });
+      assert.equal(status, "failed");
+      assert.match(reason, /^this render was stopped with 1\.0 GB /);
+      assert.deepEqual(ran, []);
+    });
+  });
+
+  test("goes on where the free disk never falls, or cannot be read", async () => {
+    const unread = () => {
+      throw new Error("statfs failed");
+    };
+    for (const read of [() => 2, unread]) {
+      // The CLI ends only once the watch has read the disk three times while it was drawing.
+      const stub = standIn(`
+fs.writeFileSync(import.meta.dirname + "/drawing", "");
+while (!fs.existsSync(import.meta.dirname + "/looked")) await new Promise((go) => setTimeout(go, 5));
+process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args], { stdio: "inherit" }).status);
+`);
+      let reads = 0;
+      let looks = 0;
+      const freeDiskGb = () => {
+        if (existsSync(join(stub.at, "drawing")) && ++looks === 9) {
+          writeFileSync(join(stub.at, "looked"), "");
+        }
+        // Over the pre-check's 2.1 first, then just at the margin.
+        return ++reads <= 3 ? 50 : read();
+      };
+      await withRunner({ cli: stub.cli, freeDiskGb, watchMs: 5 }, async (render) => {
+        const { status, reason, frames } = await render({ project: at });
+        assert.equal(status, "done", reason);
+        assert.equal(drawn(frames).length, 6);
+      });
+      const ended = looks;
+      await new Promise((go) => setTimeout(go, 50));
+      assert.equal(looks, ended, "the watch outlived its job");
+    }
   });
 
   test("frames drawn before clips were extracted as PNG are drawn again", async () => {
