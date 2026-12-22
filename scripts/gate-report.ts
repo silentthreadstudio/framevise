@@ -38,7 +38,8 @@ const TAG = /<(\/?)(testsuite|testcase|skipped)\b((?:\s+[\w:-]+="[^"]*")*)\s*(\/
 function attributes(text: string): Record<string, string> {
   const found: Record<string, string> = {};
   for (const m of text.matchAll(/([\w:-]+)="([^"]*)"/g)) {
-    if (m[1]) found[m[1]] = decode(m[2] ?? "");
+    // node writes a quote as `&amp;quot;`, so one decoding leaves `&quot;`.
+    if (m[1]) found[m[1]] = decode(m[2] ?? "").replaceAll("&quot;", '"');
   }
   return found;
 }
@@ -89,24 +90,35 @@ export function merge(earlier: Case[], later: Case[]): Case[] {
   return [...earlier.filter((c) => !again.has(key(c))), ...later];
 }
 
+/** The one value `of` gives for the cases with this name, if they agree on one. */
+function agreed(cases: Case[], name: string, of: (c: Case) => string): string | undefined {
+  const found = new Set(cases.filter((c) => c.name === name).map(of));
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 /**
- * The skipped tests of every runner. bun reports no reason, so a skip of its takes the reason node gave
- * for the same test, where node skipped it too.
+ * The skipped tests of every runner, each runner filling in what the other lacks for the same test:
+ * bun reports no reason, so its skip takes node's; node names the file that calls `test`, which for a
+ * wrapped `test` is the helper, so its skip takes bun's file.
  */
 export function skipsOf(runs: { runner: string; cases: Case[] }[]): Skip[] {
-  const nodeReasons = new Map<string, string>();
-  for (const run of runs) {
-    if (run.runner !== "node") continue;
-    for (const c of run.cases) if (c.skipped) nodeReasons.set(key(c), c.skipped);
-  }
+  const skippedBy = (name: string) =>
+    runs
+      .filter((r) => r.runner === name)
+      .flatMap((r) => r.cases.filter((c) => c.skipped !== undefined));
+  const [bun, node] = [skippedBy("bun"), skippedBy("node")];
+  const exact = new Map(node.map((c) => [key(c), c.skipped]));
   return runs.flatMap(({ runner, cases }) =>
     cases.flatMap((c) => {
       if (c.skipped === undefined) return [];
-      const reason =
-        c.skipped ||
-        (runner === "bun" ? nodeReasons.get(key(c)) : undefined) ||
-        `${runner} gives no reason: see the test`;
-      return [{ runner, file: c.file, name: c.name, reason }];
+      let { file, skipped: reason } = c;
+      if (runner === "bun")
+        reason ||= exact.get(key(c)) || agreed(node, c.name, (n) => n.skipped ?? "") || "";
+      if (runner === "node" && file.includes("/helpers/"))
+        file = agreed(bun, c.name, (b) => b.file) ?? file;
+      return [
+        { runner, file, name: c.name, reason: reason || `${runner} gives no reason: see the test` },
+      ];
     }),
   );
 }

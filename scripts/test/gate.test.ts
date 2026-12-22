@@ -12,7 +12,7 @@ const NODE = `<?xml version="1.0" encoding="utf-8"?>
 		<testcase name="reason &lt;x> &amp; y" classname="test" file="/repo/a.test.ts">
 			<skipped type="skipped" message="because&#10;of &amp; that"/>
 		</testcase>
-		<testcase name="ran" classname="test" file="/repo/a.test.ts"/>
+		<testcase name="says &amp;quot;ran&amp;quot;" classname="test" file="/repo/a.test.ts"/>
 		<testcase name="later" classname="test" file="/repo/a.test.ts">
 			<skipped type="todo" message="soon"/>
 		</testcase>
@@ -45,7 +45,7 @@ describe("readCases", () => {
   test("reads node's suites, reasons, todos and paths from the root", () => {
     expect(readCases(NODE, "/repo")).toEqual([
       { file: "a.test.ts", name: "group > reason <x> & y", skipped: "because\nof & that" },
-      { file: "a.test.ts", name: "group > ran" },
+      { file: "a.test.ts", name: 'group > says "ran"' },
       { file: "a.test.ts", name: "group > later", skipped: "todo: soon" },
       { file: "a.test.ts", name: "bare", skipped: "" },
     ]);
@@ -89,6 +89,24 @@ describe("the closing lines", () => {
     expect(skips.filter((s) => s.runner === "bun").map((s) => s.reason)).toEqual([
       "because\nof & that",
       "bun gives no reason: see the test",
+    ]);
+  });
+
+  // node names the file that calls `test`: for a wrapped one, the helper.
+  test("join a wrapped test's two runs by name: bun gets the reason, node the file", () => {
+    const name = "suite > wrapped";
+
+    const joined = skipsOf([
+      { runner: "bun", cases: [{ file: "pkg/test/real.test.ts", name, skipped: "" }] },
+      {
+        runner: "node",
+        cases: [{ file: "pkg/test/helpers/deadline.ts", name, skipped: "no lab" }],
+      },
+    ]);
+
+    expect(joined.map((s) => [s.file, s.reason])).toEqual([
+      ["pkg/test/real.test.ts", "no lab"],
+      ["pkg/test/real.test.ts", "no lab"],
     ]);
   });
 
