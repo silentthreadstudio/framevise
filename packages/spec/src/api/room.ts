@@ -69,6 +69,8 @@ export const RoomSubmission = z.strictObject({
   moments: z.array(RoomMoment).optional(),
   /** Where the stage expects `concept.json`: its options that say what a critic said. */
   critics: z.array(ConceptCritic.extend({ id: Slug })).optional(),
+  /** Set where the stage expects `concept.json` and it does not parse. */
+  criticsUnreadable: z.literal(true).optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 

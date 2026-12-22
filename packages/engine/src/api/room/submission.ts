@@ -45,8 +45,8 @@ export function readSubmission(dir: string, stage: Stage): RoomSubmission {
   if (!root) return { files: [], truncated: false };
   const listing = listFiles(root, stage.expects);
   const moments = stage.id === "styleframes" ? readMoments(root) : undefined;
-  const critics = stage.expects.includes("concept.json") ? readCritics(root) : undefined;
-  return { ...listing, ...(moments ? { moments } : {}), ...(critics ? { critics } : {}) };
+  const critics = stage.expects.includes("concept.json") ? readCritics(root) : {};
+  return { ...listing, ...(moments ? { moments } : {}), ...critics };
 }
 
 /** The files at and under `expects`, sorted by path, at most `SUBMISSION_FILES_MAX` of them. */
@@ -104,20 +104,23 @@ function listFiles(
   };
 }
 
-/** What `concept.json` says a critic said of each option, or undefined when it says nothing. */
-function readCritics(root: string): RoomSubmission["critics"] {
+/**
+ * What `concept.json` says a critic said of each option: nothing for one that names no critic, and
+ * `criticsUnreadable` when the file does not parse.
+ */
+function readCritics(root: string): Pick<RoomSubmission, "critics" | "criticsUnreadable"> {
   let raw: unknown;
   try {
     raw = readFilmJson(root, "concept.json");
   } catch {
-    return undefined;
+    return { criticsUnreadable: true };
   }
   const concept = Concept.safeParse(raw);
-  if (!concept.success) return undefined;
+  if (!concept.success) return { criticsUnreadable: true };
   const critics = concept.data.options.flatMap(({ id, critic }) =>
     critic ? [{ id, ...critic }] : [],
   );
-  return critics.length > 0 ? critics : undefined;
+  return critics.length > 0 ? { critics } : {};
 }
 
 /** The plan's moments with their stills, or undefined when there is no plan that reads. */

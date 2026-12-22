@@ -76,6 +76,7 @@ export function Decision(props: DecisionProps) {
           <Options
             options={options}
             critics={gate.submission?.critics}
+            unreadable={gate.submission?.criticsUnreadable}
             draft={draft}
             onDraft={onDraft}
           />
@@ -221,17 +222,29 @@ function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionP
 
 type Critics = RoomSubmission["critics"];
 
-/** What the critic said against an option, and that its author judged it. A pass says nothing. */
+/**
+ * What the critic said against an option, and that its author judged it. A pass says nothing, so an
+ * option left out where others were judged says that it was.
+ */
 function Judged({ id, critics }: { id: string; critics: Critics }) {
-  const critic = critics?.find((c) => c.id === id);
-  if (!critic) return null;
+  if (!critics) return null;
+  const critic = critics.find((c) => c.id === id);
+  if (!critic) {
+    return (
+      <>
+        {" "}
+        <br />
+        No critic's word on this option.
+      </>
+    );
+  }
   return (
     <>
       {critic.failed.map(({ question, why }) => (
         <Fragment key={`${question} ${why}`}>
           {" "}
           <br />
-          Flagged, {question}: {why}
+          <strong style={{ fontWeight: 600 }}>Flagged, {question}:</strong> {why}
         </Fragment>
       ))}
       {critic.by === "author" && (
@@ -245,15 +258,27 @@ function Judged({ id, critics }: { id: string; critics: Critics }) {
   );
 }
 
+const UNREAD_ID = "critics-unreadable";
+
+function Unreadable() {
+  return (
+    <p className="notice" id={UNREAD_ID}>
+      The critic's word on these options cannot be read: concept.json does not parse.
+    </p>
+  );
+}
+
 function Options(props: {
   options: readonly GateOption[];
   critics: Critics;
+  unreadable: boolean | undefined;
   draft: Draft;
   onDraft: Update;
 }) {
   return (
-    <fieldset className="options">
+    <fieldset className="options" aria-describedby={props.unreadable ? UNREAD_ID : undefined}>
       <legend>Pick one</legend>
+      {props.unreadable && <Unreadable />}
       {props.options.map(({ id, line }) => (
         <label key={id}>
           <input
@@ -288,6 +313,7 @@ function Decided({ gate }: { gate: RoomGate }) {
       </p>
       <p className="muted">{when(at)}</p>
       {note && <p className="said">{note}</p>}
+      {options.length > 0 && gate.submission?.criticsUnreadable && <Unreadable />}
       {options.length > 0 && (
         <ul className="offered">
           {options.map(({ id, line }) => (

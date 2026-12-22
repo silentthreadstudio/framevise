@@ -61,6 +61,10 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
     submission?.moments,
     submission?.truncated,
     submission?.files.filter((f) => !aside.has(f.path)).map((f) => [f.path, f.bytes]),
+    // Added only when there is something to add, so other gates keep their stamps.
+    ...(submission?.critics || submission?.criticsUnreadable
+      ? [submission.critics ?? "unreadable"]
+      : []),
   ]);
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;

@@ -203,6 +203,7 @@ describe("what the critic said of a concept", () => {
   const concept = (
     gate: RoomFilmResponse["gates"][number]["gate"],
     said?: typeof critics,
+    unreadable?: true,
   ): string =>
     renderToStaticMarkup(
       <BoardView
@@ -213,7 +214,12 @@ describe("what the critic said of a concept", () => {
             {
               gate,
               options,
-              submission: { files: [], truncated: false, ...(said ? { critics: said } : {}) },
+              submission: {
+                files: [],
+                truncated: false,
+                ...(said ? { critics: said } : {}),
+                ...(unreadable ? { criticsUnreadable: unreadable } : {}),
+              },
             },
           ],
         }}
@@ -237,6 +243,32 @@ describe("what the critic said of a concept", () => {
       "alone Made alone Judged by its author, not a separate critic.",
     ]);
     expect(concept(pending, critics)).not.toContain('disabled="" name="pick"');
+  });
+
+  test("says so of an option left out where others were judged", () => {
+    const html = concept(pending, critics.slice(0, 1));
+    expect(rows(html, "label")).toEqual([
+      "sound It passes",
+      "weak It is flagged No critic&#x27;s word on this option.",
+      "alone Made alone No critic&#x27;s word on this option.",
+    ]);
+  });
+
+  test("sets only the flag's own words in semibold", () => {
+    expect(concept(pending, critics)).toContain(
+      '<strong style="font-weight:600">Flagged, tension:</strong> both can be had',
+    );
+  });
+
+  test("says once that the critic's word cannot be read, pending and decided", () => {
+    const decision = { verdict: "approve" as const, pick: "weak", at: "2026-01-05T10:20:30Z" };
+    for (const gate of [pending, { ...pending, status: "decided" as const, decision }]) {
+      const html = concept(gate, undefined, true);
+      expect(html.match(/cannot be read/g)).toHaveLength(1);
+      expect(html).not.toContain("No critic");
+    }
+    expect(concept(pending, undefined, true)).toContain('aria-describedby="critics-unreadable"');
+    expect(concept(pending)).not.toContain("cannot be read");
   });
 
   test("says it again beside the recorded pick", () => {

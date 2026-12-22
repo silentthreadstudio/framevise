@@ -132,9 +132,12 @@ test("gives what concept.json says of each option, where the stage expects it", 
     ]);
     assert.equal(readSubmission(film, stage("look", "stylesheet.md")).critics, undefined);
     write(old);
-    assert.equal("critics" in readSubmission(film, concept), false);
-    put(film, "concept.json", "broken");
-    assert.equal(readSubmission(film, concept).critics, undefined);
+    const unjudged = readSubmission(film, concept);
+    assert.equal("critics" in unjudged || "criticsUnreadable" in unjudged, false);
+    for (const broken of ["{ broken", '{"options": []}']) {
+      put(film, "concept.json", broken);
+      assert.equal(RoomSubmission.parse(readSubmission(film, concept)).criticsUnreadable, true);
+    }
   }));
 
 test("lists nothing of a film folder that has become a link", () =>

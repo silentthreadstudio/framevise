@@ -61,6 +61,20 @@ describe("the stamp of what is on screen", () => {
     for (const other of others) expect(stampOf(other, "f.concept")).not.toBe(first);
     expect(stampOf(gate("Cut paper"), "f.concept")).toBe(first);
   });
+
+  test("changes with what the critic said, at the same file size", () => {
+    const said = (by: "author" | "critic", why: string) => {
+      const detail = gate("Cut paper");
+      const submission = detail.gates[0]?.submission;
+      if (!submission) throw new Error("no fixture");
+      submission.critics = [{ id: "paper", by, failed: [{ question: "real", why }] }];
+      return stampOf(detail, "f.concept");
+    };
+    const unread = gate("Cut paper");
+    if (unread.gates[0]?.submission) unread.gates[0].submission.criticsUnreadable = true;
+    const stamps = [first, said("author", "aaa"), said("critic", "aaa"), said("author", "bbb")];
+    expect(new Set([...stamps, stampOf(unread, "f.concept")]).size).toBe(5);
+  });
 });
 
 describe("a draft", () => {
