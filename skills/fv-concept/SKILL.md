@@ -16,43 +16,42 @@ Read `idea.md` and the research files.
 
 ## First: can this film be made?
 
-Do this before you write any option or file. Put three things side by side, from the user's own words:
+Before you write any option or file, put three things side by side, from the user's words:
 
 - **bar:** the reference or quality level the film is held to;
 - **medium:** what each part of the film is made with;
 - **limits:** what may and may not be shown, named or used.
 
-They clash when the bar's look depends on something that no part of the medium can produce (depth of field, real
-light and a moving camera are not reachable in flat vector art), when the limits hide what the film
-is about, or when two of the user's own lines rule each other out.
+If the user names no bar or limits, propose them and start each with `proposed:`.
 
-On a clash, ask the owner one question with AskUserQuestion, then stop: write no option and no file
-until they answer. Name the two things that clash, and offer two or three ways out, your pick first.
-If you were delegated this step, return that question instead of asking it. Never settle a clash
-yourself, by lowering the bar, changing the medium or inventing a stand-in subject.
+They clash when the bar needs what no part of the medium can make (flat vector art has no real
+light), when the limits hide the subject, or when two of the user's lines rule each other out.
+
+On a clash, ask the owner one question with AskUserQuestion and write nothing until they answer.
+Name both sides and offer two or three ways out, your pick first. If delegated, return the question.
+Never settle it yourself by lowering the bar, changing the medium or inventing a subject.
 
 ## Then: write the options
 
 Write one to three options that differ in what carries the film, not in colour.
 
-For the technique, open the `fv-techniques` skill and use its index. Open at most one file for an
-option. You may name a technique of your own, with a reason.
-
 Each option has:
 
 - a point of view: a take, a finding or a lesson, not a list of facts;
 - a feeling, in a world grounded in the real subject;
-- a technique, and why it carries this subject. A reference lends a technique, never a template;
+- a technique and why it carries this subject, from the `fv-techniques` index (open one file at
+  most) or your own. A reference lends a technique, never a template;
 - real material first: real screens, runs, data and places. No invented facts, products or quotes;
-- for each part of the film, the simplest medium that explains it, not the most impressive one. One
-  film may mix several.
+- for each part of the film, the simplest medium that explains it. One film may mix several.
 
 In a vertical film, code must fit the width: about 28 characters a line. Show a short part of longer
 code, or wrap it. Never shrink it.
 
-`concepts.md` tells each option in a short paragraph that names its technique and why. `concept.json` sits beside it:
-`{ "options": [ … ] }`, at least one. Every field is filled, with one line of text except `id` and
-`material`:
+`concepts.md` tells each option in a short paragraph that names its technique and why. If an option
+needs a fact that research did not save, add `Flagged: fact: <what is missing>`.
+
+`concept.json` is `{ "options": [ … ] }`, at least one. Every field is one filled line, except `id`
+and `material`:
 
 | Field       | Holds                                                               |
 | ----------- | ------------------------------------------------------------------- |
@@ -69,24 +68,22 @@ code, or wrap it. Never shrink it.
 | `limits`    | what may and may not be shown                                       |
 | `drivenBy`  | the real data, run or recording behind the picture, or "none" and what replaces it |
 
-`material` is real footage, images, data or recordings that the film shows. When it shows none, write
-`[]`.
+`material` is real footage, images, data or recordings that the film shows. When it shows none,
+write `[]`.
 
-A `path` names a file that is in the film folder. Research notes are notes, not material: name the
-real screen, run, data or place itself. Submit refuses the film's own working files. Before you finish, read each option's `bar`,
-`medium` and `limits` together once more; a clash there is the same one question.
+A `path` names a file in the film folder. Research notes are not material: name the real thing.
+Submit refuses the film's own working files. Read each option's `bar`, `medium` and `limits`
+together once more; a clash there is the same one question.
 
 ## Critic
 
-Do this before you submit.
-
-1. Launch one subagent. Give it the whole text of [the concept critic](references/critic.md) and the
-   film folder, and no opinion of yours. If you cannot launch one, answer its questions yourself.
-2. Rewrite or drop each option that fails. Then run the critic once more.
-3. If an option still fails and you keep it, add a line to its paragraph in `concepts.md`:
-   `Flagged: <question>: <reason>`. Tell the owner about each flag when you give them the gate url.
-
-Do not argue with a fail or soften a flag.
+1. Before you submit, launch one subagent. Give it the whole text of
+   [the concept critic](references/critic.md) and the film folder, and no opinion of yours. If you
+   cannot launch one, answer its questions yourself.
+2. Rewrite or drop each option that fails, and replace one of each `same` pair. Run the critic once
+   more. After that, edit wording only, not technique, tension, medium or `drivenBy`.
+3. If you keep an option that still fails or is in a `same` pair, add to its paragraph:
+   `Flagged: <question>: <reason>`. Never soften it. Tell the owner each flag with the gate url.
 
 ## Submit
 

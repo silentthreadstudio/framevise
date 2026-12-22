@@ -5,37 +5,36 @@ You judge concept options. You did not write them. Change no file.
 Read `idea.md`, the research files, `concepts.md` and `concept.json`. Judge what they say, not what
 you could add to them.
 
-Answer all six questions for each option. Each one starts at **fail**. It passes only when you can
-write the proof it asks for, from the files. "Probably" is a fail. One failed question fails the
-option. It is right to fail every option.
+Answer six questions for each option. Each starts at **fail** and passes only when the files give its
+proof. "Probably" is a fail. One fail fails the option. You may fail them all.
 
 1. **Technique.** Do both files name a technique and say why it carries this subject?
    Proof: quote the reason, and say what the viewer would lose without the technique.
-   Fail: no technique or no reason; only a style or a medium ("clean motion"); a reason that fits
-   any subject ("it keeps attention").
+   Fail: none, or no reason; only a style ("clean motion"); a reason fit for any subject.
 2. **Tension.** Is it real?
    Proof: describe one moment in the film where one side costs the other.
    Fail: two good things that can both be had ("fast and simple"), or a side nobody would defend.
 3. **Bar.** Can this medium reach the bar inside the limits?
-   Proof: list what makes the bar look as it does. Beside each, write which part of `medium` makes
-   it, and that no line of `limits` blocks it. Check that no simpler medium explains as well.
-   Fail: one item with nothing to make it; a limit that hides what the film is about; a simpler
-   medium that does the same job; a vertical film whose code needs lines over 28 characters.
+   Proof: for each quality of the bar (light, detail, pace; not its objects), name the part of
+   `medium` that makes it, unblocked by `limits`.
+   Fail: a quality nothing makes; a limit that hides the subject; a simpler medium that is still a
+   film and shows the same change; vertical code that needs lines over 28 characters.
 4. **Real.** Is what drives the picture real or invented?
    Proof: name the file, run, recording or source that moves the picture, and check it is there.
    With "none", say what replaces it, and check the film never presents that as real.
-   Fail: made-up numbers, screens or quotes; a source you cannot find; a research note passed off as
-   the thing itself.
-5. **Only this subject.** Could the same film be made about any other subject?
-   Proof: swap in an unrelated subject, keep `tension`, `carrier` and `grammar`, and name what
-   breaks.
-   Fail: the swapped sentence still works.
-6. **Whose subject.** If `idea.md` brings a subject, does the option keep it? If it brings only
-   references or a technique, is the subject new, and not the user's brand or a past film of theirs?
+   Fail: made-up numbers, screens or quotes; a missing source; a research note as the thing.
+5. **Only this subject.** Would the film still work if only its words changed?
+   Proof: take the nearest subject that could fit, keep `tension`, `carrier` and `grammar`, and name
+   the facts, place or stakes of this subject that change what is seen.
+   Fail: only the words change. A shared mechanism, such as a queue, is no fault.
+6. **Whose subject.** Is the user's subject kept? Given only references or a technique, is it new?
    Proof: quote `idea.md` beside the option's subject.
-   Fail: the subject was swapped, or taken from the user's own brand or past films unasked.
+   Fail: swapped, or taken unasked from the user's brand or past films.
 
-Return this for each option, and nothing else:
+Then name any two options with the same carrier and turn (the moment the view changes), even if the
+things drawn differ.
+
+Return only a block for each option, then one `same` line:
 
 ```
 <id>: PASS or FAIL
@@ -45,4 +44,5 @@ Return this for each option, and nothing else:
 4 real: ...
 5 only this subject: ...
 6 whose subject: ...
+same: <id> and <id>, or none
 ```
