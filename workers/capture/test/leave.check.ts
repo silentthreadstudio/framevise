@@ -29,7 +29,7 @@ const why = async (files: Record<string, string>, more = {}) =>
     (error: Error) => error.message,
   );
 
-describe("back and forward through the Navigation API", { skip, concurrency: 2 }, () => {
+describe("back and forward through the Navigation API", { skip }, () => {
   for (const [name, call] of [
     ["back()", "navigation.back()"],
     [
@@ -118,7 +118,7 @@ onpageshow = (e) => ${say("e.persisted")};
   });
 });
 
-describe("a link to what the browser does not show", { skip, concurrency: 3 }, () => {
+describe("a link to what the browser does not show", { skip }, () => {
   const files = { "doc.pdf": "%PDF-1.4\n%%EOF\n", "a.zip": "PK", "a.csv": "a,b" };
   for (const name of Object.keys(files)) {
     test(`to ${name} in app/ leaves the page in place`, async () => {
@@ -162,7 +162,7 @@ describe("a link to what the browser does not show", { skip, concurrency: 3 }, (
   });
 });
 
-describe("a navigation that is stopped or half made", { skip, concurrency: 3 }, () => {
+describe("a navigation that is stopped or half made", { skip }, () => {
   const form = `<form id="f" method="post" action="two.html"></form>`;
   const cancel = `<script>navigation.addEventListener("navigate", (e) => e.preventDefault());</script>`;
   const cases: [string, string][] = [
@@ -208,7 +208,7 @@ describe("a navigation that is stopped or half made", { skip, concurrency: 3 }, 
   });
 });
 
-describe("a new window", { skip, concurrency: 3 }, () => {
+describe("a new window", { skip }, () => {
   test("asked for by a script is not opened, is logged, and the take goes on", async () => {
     const script = button(
       `const a = window.open("two.html");
@@ -273,7 +273,7 @@ describe("a new window", { skip, concurrency: 3 }, () => {
   });
 });
 
-describe("a document that no request brings", { skip, concurrency: 3 }, () => {
+describe("a document that no request brings", { skip }, () => {
   for (const [url, to] of [
     ["blob:", `URL.createObjectURL(new Blob(["<p>blob"], { type: "text/html" }))`],
     ["data:", `"data:text/html,<p>data"`],
@@ -301,7 +301,7 @@ describe("a page that goes on after its database answers", { skip }, () => {
   });
 });
 
-describe("what the new page was answered with", { skip, concurrency: 3 }, () => {
+describe("what the new page was answered with", { skip }, () => {
   test("is the status of its navigate event, and a page with a body is filmed", async () => {
     const run = await recorded({
       "index.html": html(link("/nope")),

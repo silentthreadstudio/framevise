@@ -115,7 +115,9 @@ export async function record(folder: string, steps: TapeStep[], more: Partial<Ta
 }
 
 /**
- * Takes over a server that answers when it likes, two at a time: they must all be one take.
+ * Takes over a server that answers when it likes: they must all be one take. One after another, as
+ * the files of checks run side by side already: more browsers at once than the machine has cores
+ * push a step past its limit.
  */
 export async function same(
   files: Record<string, string>,
@@ -126,7 +128,7 @@ export async function same(
   const folder = app(files);
   const takes: Awaited<ReturnType<typeof record>>[] = [];
   while (takes.length < count) {
-    takes.push(...(await Promise.all([record(folder, steps, more), record(folder, steps, more)])));
+    takes.push(await record(folder, steps, more));
   }
   const [first] = takes as [(typeof takes)[number]];
   for (const next of takes) assert.deepEqual(next.hashes, first.hashes);
@@ -135,3 +137,22 @@ export async function same(
 }
 
 export const say = (value: string) => `fetch("/r?" + encodeURIComponent(JSON.stringify(${value})))`;
+
+export const TAKES = 8;
+export const hold = (ms: number): TapeStep => ({ do: "hold", ms });
+export const enter = (text: string): TapeStep => ({ do: "type", text: `${text}\n` });
+export const visit = [...click("#go"), hold(600)];
+export const BLACK = html("two", "#000");
+export const link = (href: string, more = "") => `<a id="go" href="${href}" ${more}>go</a>`;
+export const button = (on: string, more = "") =>
+  `<button id="go">go</button>${more}<script>go.onclick = async () => { ${on} };</script>`;
+/** Says `what` and repaints: a frame shows that the page went on. */
+export const done = (what: string) => `document.body.style.background = "#247"; ${say(what)}`;
+
+export const recorded = (
+  files: Record<string, string>,
+  steps: TapeStep[] = visit,
+  more: Partial<Tape> = {},
+) => same({ "two.html": BLACK, "server.mjs": server(""), ...files }, steps, more, TAKES);
+
+export const DATA = `if (pathname === "/data") return new Response("data");`;

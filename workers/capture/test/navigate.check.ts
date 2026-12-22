@@ -18,7 +18,7 @@ q.oninput = () => ${say("q.value")};
   "#000",
 );
 
-describe("a page that goes to another", { skip, concurrency: 2 }, () => {
+describe("a page that goes to another", { skip }, () => {
   const ways: [string, string, string][] = [
     ["a link", `<a id="go" href="two.html">go</a>`, "/two.html"],
     [
@@ -229,7 +229,7 @@ ${say("String(localStorage.leak)")};
   });
 });
 
-describe("a page that would leave the take", { skip, concurrency: 3 }, () => {
+describe("a page that would leave the take", { skip }, () => {
   const refused = async (body: string) => {
     const folder = app({ "index.html": html(body), "two.html": TWO });
     return record(folder, click("#go")).then(
@@ -252,7 +252,7 @@ describe("a page that would leave the take", { skip, concurrency: 3 }, () => {
 
   test("for another site in a new window is always refused in the same words", async () => {
     const body = `<a id="go" href="https://example.com/x" target="_blank">go</a>`;
-    const said = await Promise.all([refused(body), refused(body), refused(body)]);
+    const said = [await refused(body), await refused(body), await refused(body)];
     assert.match(said[0] ?? "", /^step 3 \(click\): the page opened a new window for \/x; /);
     assert.equal(new Set(said).size, 1);
   });
