@@ -122,6 +122,9 @@ uv run --project workers/audio align --in job.json --out result.json
 `speak` turns script lines into a Kokoro take (`take.wav`, 24 kHz mono). `align` finds the words of any audio
 in its text, a Kokoro take or a recording of your own voice.
 
+Both make their file whole or not at all, and never write over one: a folder that holds `take.wav` or
+`words.json` is refused.
+
 ### Install
 
 Both need Apple silicon, macOS 15 or later, and their own optional group. Nothing is installed or downloaded
@@ -139,17 +142,35 @@ For aligning alone, use `--group aligning`. The models go to `<engine home>/mode
 espeak and its wrappers are GPL and are never installed: `exclude-dependencies` in `pyproject.toml` keeps them
 out, and a test reads the lockfile.
 
+The worker pins Python 3.12 (`.python-version`), which `misaki` needs. On a machine without it, `uv` downloads
+it, or stops with an error if downloads are off.
+
 ### Words Kokoro cannot say
 
-Without espeak, misaki drops what it does not know. So `speak` checks every word first: one that would be
-silent, or said only in part, fails the job by name. `fv_audio/spoken.json` gives common code and tool names a
-spoken form (words, or `/phonemes/`). For any other, add it there or write it in the script as it is said.
-A script is read as plain text: misaki's `[word](/phonemes/)` markup does nothing.
+Without espeak, misaki drops what it does not know. So `speak` checks every word before it loads the model,
+and names every one it cannot say at once: one that would be silent or said only in part, an amount with a
+letter after it (`$1.5M`), a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`).
+`fv_audio/spoken.json` gives common code and tool names a spoken form. For any other, give one in the job's
+`spoken`, or write the word in the script as it is said. A script is read as plain text: misaki's
+`[word](/phonemes/)` markup does nothing.
+
+`spoken` maps a script word to words to say instead, or to `/phonemes/` in misaki's US alphabet. A key is one
+word, matched without case and without its outer punctuation, and it wins over the table. `align` takes it
+too, so that the aligner is told the words. `words.json` always keeps the script's word.
+
+These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
+as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a
+script of marks only.
 
 ### Limits and memory
 
 - One `align` job takes 120 s of audio at most. For longer audio, cut at a pause and give each part its own job,
-  with its `window` and the lines said inside it.
+  with its `window`, the lines said inside it and its own `outDir`. Each part's ids start at `w0` again, so
+  renumber them when you join the parts.
+- Split a script that will run over two minutes before `speak`, so that each take can be aligned in one job.
+- `align` cannot tell that the text is not what was said: a wrong text can give times and no error. It does
+  refuse silent audio (nothing above -60 dBFS), and words placed after the audio ends.
+- A sound file is an audio or video file, not a playlist, and ffmpeg has 60 s to decode it.
 - Peak memory of one job (macOS "peak memory footprint", Apple silicon, 16 GB):
 
 | Job                                            | Peak   |
@@ -171,6 +192,7 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
     "lines": ["A cache is a bet."],
     "voice": "af_heart",
     "speed": 1,
+    "spoken": { "Medellín": "Med a yin" },
     "outDir": "voice/take-1"
   }
 }

@@ -7,6 +7,7 @@
  * model and its revision are pinned in the worker, so no job names one.
  */
 import { z } from "zod";
+import { ownKeys } from "../film/common.ts";
 
 /** The script's lines, spoken in order; none may be blank. */
 const Lines = z.array(z.string().regex(/\S/)).min(1);
@@ -15,11 +16,19 @@ const Lines = z.array(z.string().regex(/\S/)).min(1);
 export const KokoroVoice = z.string().regex(/^[ab][fm]_[a-z]+$/);
 export type KokoroVoice = z.infer<typeof KokoroVoice>;
 
+/**
+ * Spoken forms for words Kokoro cannot say: a script word to the words to say instead, or to
+ * `/phonemes/` in misaki's US alphabet. A key is one word, matched without case and without its outer
+ * punctuation; it wins over the worker's own table, and one that no line holds is ignored.
+ */
+const Spoken = ownKeys(z.record(z.string().regex(/^(?!__proto__$)\S+$/), z.string().regex(/\S/)));
+
 export const SpeakInput = z.strictObject({
   lines: Lines,
   voice: KokoroVoice,
   /** How fast to speak; 1 when absent. */
   speed: z.number().min(0.5).max(2).optional(),
+  spoken: Spoken.optional(),
   /** The folder `take.wav` goes to. */
   outDir: z.string().min(1),
 });
@@ -36,6 +45,8 @@ export const AlignInput = z.strictObject({
   lines: Lines,
   /** Where to look; the whole file when absent. Word times stay file seconds. */
   window: AudioWindow.optional(),
+  /** As for `speak`; the aligner is told the words, and keeps the script's word for `/phonemes/`. */
+  spoken: Spoken.optional(),
   /** The folder `words.json` goes to. */
   outDir: z.string().min(1),
 });

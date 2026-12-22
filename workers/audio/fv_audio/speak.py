@@ -1,14 +1,16 @@
 """The speak task: `uv run --project workers/audio speak --in job.json --out result.json`. Script lines to
 a Kokoro take (take.wav, 24 kHz mono). Every word is checked before the model is loaded, so a script
-with a word Kokoro would skip makes no take. An existing take is never written over."""
+with a word Kokoro would skip makes no take. take.wav is made whole or not at all, and an existing one
+is never written over."""
 
 import contextlib
+import json
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import models, phonemes, task
+from . import models, phonemes, spoken, task
 from .audio_io import write_wav
 from .groups import require
 from .mix import JobError, _num, _obj, _path, progress
@@ -24,11 +26,12 @@ class SpeakJob:
     voice: str
     speed: float
     out_dir: Path
+    spoken: dict[str, str]
 
 
 def parse_job(inp: object, base: Path) -> SpeakJob:
     """Reads the speak task's `input`. A relative outDir resolves against `base` (the job file's folder)."""
-    o = _obj(inp, "input", ("lines", "voice", "speed", "outDir"))
+    o = _obj(inp, "input", ("lines", "voice", "speed", "spoken", "outDir"))
     voice = o.get("voice")
     if not isinstance(voice, str) or not re.fullmatch(VOICE, voice):
         raise JobError("input.voice must be a Kokoro English voice, such as af_heart")
@@ -37,6 +40,7 @@ def parse_job(inp: object, base: Path) -> SpeakJob:
         voice=voice,
         speed=_num(o, "speed", "input", 1.0, lo=SPEED[0], hi=SPEED[1]),
         out_dir=task.out_dir(_path(o, "outDir", "input", base)),
+        spoken=task.spoken(o),
     )
 
 
@@ -53,7 +57,10 @@ def run(job: SpeakJob) -> dict:
     progress(0.0, "reading the script")
     with contextlib.redirect_stdout(sys.stderr):  # stdout carries progress lines only
         english = phonemes.g2p(british=job.voice.startswith("b"))
-        pieces = [p for line in job.lines for p in phonemes.chunks(phonemes.words(english, line))]
+        film, bad = spoken.film(job.spoken)
+        vocab = json.loads((folder / "config.json").read_text(encoding="utf-8")).get("vocab")
+        said = phonemes.script(english, job.lines, film, vocab, bad)
+        pieces = [p for line in said for p in phonemes.chunks(line)]
     progress(0.2, "loading the voice")
     with contextlib.redirect_stdout(sys.stderr):
         import mlx.core as mx
@@ -72,7 +79,7 @@ def run(job: SpeakJob) -> dict:
             out = model(ps, voice[len(ps) - 1], job.speed, return_output=True)
             audio.append(np.array(out.audio, np.float64).reshape(-1))
         progress(0.3 + 0.7 * (i + 1) / len(pieces), "speaking")
-    write_wav(take, np.concatenate(audio), RATE)
+    task.create(take, lambda part: write_wav(part, np.concatenate(audio), RATE), "a take")
     return {"take": str(take), "model": models.KOKORO.repo, "revision": models.KOKORO.revision}
 
 

@@ -18,7 +18,7 @@ SKIPPED = (
     "postgres redis json yaml toml html css jsx tsx javascript webpack vite eslint debounce memoize webhook "
     "api cli sdk url uri http https oauth jwt uuid localhost iterator tuple dict vec impl nullable framevise "
     "hyperframes kokoro mlx ffmpeg kubernetes dockerfile github gitlab upsert hashmap params args kwargs "
-    "stderr printf println useDebounce"
+    "stderr printf println useDebounce config café naïve node.js"
 ).split()
 
 
@@ -52,13 +52,13 @@ def test_the_tables_form_keeps_the_words_punctuation_and_ignores_case(english):
         ("Open tmux now", "tmux"),
         ("It is useReducerzz here", "useReducerzz"),
         ("Then a => b", "=>"),
-        ("One — two", "—"),
+        ("Then ?! again", "?!"),
         ("Set x=1 here", "x=1"),
         ("Write C# today", "C#"),
         ("Run it with --force", "--force"),
         ("Look in ~/docs today", "~/docs"),
         ("It costs $ much", "$"),
-        ("A café opens", "café"),
+        ("Ask Müller", "Müller"),
         ("Ship it 🚀", "🚀"),
         ("An empty [] list", "[]"),
         ("[kubectl](/kjˈub/) now", "[kubectl](/kjˈub/)"),
@@ -68,7 +68,7 @@ def test_a_word_that_would_be_silent_or_partly_said_fails_by_name(english, line,
     with pytest.raises(JobError) as e:
         phonemes.words(english, line)
     assert repr(word) in str(e.value)
-    assert "spoken.json" in str(e.value)
+    assert "input.spoken" in str(e.value) and "spoken.json" not in str(e.value)
 
 
 @pytest.mark.parametrize("line", ["useState() returns [a, b];", "It costs $5.", 'She said "yes" (twice)...', "Use `map` and/or a snake_case name."])
@@ -94,3 +94,74 @@ def test_a_sentence_over_the_models_limit_is_cut_between_words(english):
     pieces = phonemes.chunks(said)
     assert len(pieces) > 1 and all(len(p) <= phonemes.CHUNK for p in pieces)
     assert " ".join(pieces) == " ".join(ps for _, ps in said)
+
+
+@pytest.mark.parametrize(
+    "line, word",
+    [
+        ("It raised $1.5M in May.", "$1.5M"),
+        ("A $5k prize.", "$5k"),
+        ("Use half, 1/2, of it.", "1/2,"),
+        ("Version v2.1 is out.", "v2.1"),
+        ("The .NET runtime.", ".NET"),
+        ("Call Array.map here.", "Array.map"),
+        ("Open 192.168.1.1 now.", "192.168.1.1"),
+        ("Release 1.0.0 today.", "1.0.0"),
+        ("She is 5'6\" tall.", "5'6\""),
+        ("A half \ud800 pair", "\ud800"),
+    ],
+)
+def test_what_misaki_reads_wrongly_or_cannot_split_fails_by_name(english, line, word):
+    with pytest.raises(JobError) as e:
+        phonemes.words(english, line)
+    assert f"the word {word!r}" in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Pi is 3.14, e.g. in the U.S. today.", "It costs $5.50.", "A Ph.D. at 9 a.m. sharp.", "Wait ... what?"],
+)
+def test_a_dot_that_is_said_or_never_is_is_not_refused(english, line):
+    assert [w for w, _ in phonemes.words(english, line)] == line.split()
+
+
+def test_every_word_that_cannot_be_said_is_named_at_once_in_script_order(english):
+    film, bad = spoken.film({"Zzyzx": "qqzzk"})
+    with pytest.raises(JobError) as e:
+        phonemes.script(english, ["Run tmux on .NET now.", "Then tmux and zzyzx, or 5'6\"."], film, None, bad)
+    message = str(e.value)
+    named = ["'tmux'", "'.NET'", "'qqzzk' of 'zzyzx,'", "5\\'6"]
+    assert [message.index(n) for n in named] == sorted(message.index(n) for n in named)
+    assert message.count("'tmux'") == 1
+
+
+def test_the_jobs_spoken_forms_win_over_the_table_and_keep_the_scripts_word(english):
+    film, bad = spoken.film({"medellín": "Med a yin", "NGINX.": "/nˈu/", "5'6": "five foot six", "v2.1": "version two one"})
+    assert not bad
+    said = dict(phonemes.script(english, ["(Medellín), nginx, 5'6\" v2.1"], film)[0])
+    assert list(said) == ["(Medellín),", "nginx,", "5'6\"", "v2.1"]
+    assert said["(Medellín),"].startswith("(mˈɛd") and said["(Medellín),"].endswith("),")
+    assert said["nginx,"] == "nˈu,"
+
+
+@pytest.mark.parametrize("form", ["/zzz§/", "/", "//", "--", "Wikipedia"])
+def test_a_spoken_form_that_cannot_be_said_is_refused(english, form):
+    with pytest.raises(JobError, match="cannot be said"):
+        phonemes.script(english, ["Ashburn"], spoken.film({"Ashburn": form})[0], {"n": 1, "ˈ": 2, "u": 3})
+
+
+@pytest.mark.parametrize("mark", list(spoken.MARKS))
+def test_a_mark_standing_alone_is_a_pause(english, mark):
+    said = phonemes.words(english, f"One {mark} two")
+    assert said[1] == (mark, spoken.MARKS[mark])
+
+
+@pytest.mark.parametrize("symbol", ["=>", "/", "~", "|", "<"])
+def test_any_other_symbol_still_fails(english, symbol):
+    with pytest.raises(JobError, match="would be silent"):
+        phonemes.words(english, f"One {symbol} two")
+
+
+def test_a_script_of_marks_alone_is_refused(english):
+    with pytest.raises(JobError, match="only punctuation"):
+        phonemes.script(english, ["— ...", "?"])

@@ -4,8 +4,10 @@ hold the same bounds, and tests/test_voice_jobs.py runs sample jobs through both
 
 import argparse
 import json
+import os
 import re
 import sys
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,6 +21,33 @@ def lines(o: dict) -> list[str]:
         if not isinstance(line, str) or not re.search(r"\S", line):
             raise JobError(f"input.lines[{i}] must be a line of text")
     return v
+
+
+def spoken(o: dict) -> dict[str, str]:
+    """input.spoken's shape; what its keys and values mean is checked against the script (spoken.py)."""
+    v = o.get("spoken", {})
+    if not isinstance(v, dict):
+        raise JobError("input.spoken must be an object of words and their spoken forms")
+    for key, form in v.items():
+        if not re.fullmatch(r"\S+", key) or key == "__proto__":
+            raise JobError(f"input.spoken: the key {key!r} must be one word")
+        if not isinstance(form, str) or not re.search(r"\S", form):
+            raise JobError(f"input.spoken[{key!r}] must be words or /phonemes/")
+    return v
+
+
+def create(path: Path, write: Callable[[Path], object], holds: str) -> None:
+    """Makes a new file whole or not at all, and never over one that is there: `write` fills a file
+    beside it, which is then linked into place."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
+    try:
+        write(part)
+        os.link(part, path)
+    except FileExistsError:
+        raise JobError(f"{path} already holds {holds}: give this one another folder") from None
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def out_dir(path: Path) -> Path:

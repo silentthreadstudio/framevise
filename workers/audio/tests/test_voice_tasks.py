@@ -2,6 +2,8 @@
 script's words (a stand-in aligner; ffmpeg decodes real audio)."""
 
 import json
+import resource
+import signal
 import sys
 import tomllib
 import types
@@ -15,6 +17,7 @@ import fv_audio.align
 import fv_audio.audio_io
 import fv_audio.models
 import fv_audio.speak
+import fv_audio.task
 from fv_audio.audio_io import write_wav
 from fv_audio.mix import JobError
 
@@ -86,6 +89,8 @@ def test_an_existing_output_is_never_written_over(present, task, job, name):
 class Aligner:
     """Gives each token it is asked for half a second, and records what it heard."""
 
+    during = staticmethod(lambda: None)  # what happens on the machine while the model runs
+
     class aligner_processor:
         @staticmethod
         def tokenize_space_lang(text: str) -> list[str]:
@@ -93,6 +98,7 @@ class Aligner:
 
     def generate(self, audio, text, language):
         self.samples, self.text = len(audio), text
+        self.during()
         return [
             types.SimpleNamespace(start_time=i * 0.5, end_time=i * 0.5 + 0.4)
             for i in range(len(self.aligner_processor.tokenize_space_lang(text)))
@@ -105,6 +111,7 @@ def aligner(present, monkeypatch):
     write_wav(present / "a.wav", speechy(6.0))
     fake = Aligner()
     monkeypatch.setattr(fv_audio.models, "release_freed_memory", lambda: None)
+    monkeypatch.setattr(fv_audio.align, "tokenizer", lambda: fake.aligner_processor.tokenize_space_lang)
     monkeypatch.setitem(sys.modules, "mlx_audio", types.ModuleType("mlx_audio"))
     monkeypatch.setitem(sys.modules, "mlx_audio.stt", types.ModuleType("mlx_audio.stt"))
     monkeypatch.setitem(sys.modules, "mlx_audio.stt.utils", types.SimpleNamespace(load_model=lambda _folder: fake))
@@ -135,7 +142,7 @@ def test_a_window_past_the_audio_is_refused(present, aligner):
 
 def test_audio_over_the_limit_is_refused_and_a_window_of_it_is_not(present, aligner):
     write_wav(present / "long.wav", np.tile(speechy(1.0), 121))
-    with pytest.raises(JobError, match=r"121 s of audio and one job aligns 120 s at most: cut it at a pause"):
+    with pytest.raises(JobError, match=r"121 s of audio and one job aligns 120 s at most: cut it at a pause.*its own outDir"):
         fv_audio.align.run(align_job(present, audio="long.wav"))
     assert not (present / "out").exists()
     fv_audio.align.run(align_job(present, audio="long.wav", window={"from": 1, "to": 121}))
@@ -149,6 +156,123 @@ def test_the_lockfile_holds_no_gpl_espeak_and_the_approved_versions():
         assert name not in versions, name
     approved = {"mlx-audio": "0.6.13", "misaki": "0.9.4", "spacy": "3.8.21", "num2words": "0.5.14", "en-core-web-sm": "3.8.0"}
     assert {n: versions.get(n) for n in approved} == approved
+
+
+def test_words_placed_after_the_audio_fail_the_job_by_name(present, aligner):
+    # Twelve words are placed over the first 5.9 s; the window holds 2 s of them.
+    lines = ["a b c d e f g h i j k l"]
+    with pytest.raises(JobError, match=r"'e' was placed at 3\.40 s, after the audio given ends at 3\.00 s"):
+        fv_audio.align.run(align_job(present, lines=lines, window={"from": 1, "to": 3}))
+    assert not (present / "out").exists()
+
+
+def test_a_word_a_step_past_the_end_is_kept_at_the_end(present, aligner):
+    out = fv_audio.align.run(align_job(present, window={"from": 0, "to": 0.85}))
+    assert json.loads(Path(out["words"]).read_text())[1]["end"] == 0.85
+
+
+def test_marks_alone_keep_their_entry_with_no_length_and_are_not_heard(present, aligner):
+    out = fv_audio.align.run(align_job(present, lines=["— one - two ...", "three ?"], window={"from": 1, "to": 5}))
+    assert aligner.text == "one two three"
+    words = json.loads(Path(out["words"]).read_text())
+    assert [(w["id"], w["text"], w["start"], w["end"]) for w in words] == [
+        ("w0", "—", 1.0, 1.0),
+        ("w1", "one", 1.0, 1.4),
+        ("w2", "-", 1.4, 1.4),
+        ("w3", "two", 1.5, 1.9),
+        ("w4", "...", 1.9, 1.9),
+        ("w5", "three", 2.0, 2.4),
+        ("w6", "?", 2.4, 2.4),
+    ]
+
+
+def test_align_refuses_a_script_of_marks_alone(present, aligner):
+    with pytest.raises(JobError, match="only punctuation"):
+        fv_audio.align.run(align_job(present, lines=["— ..."]))
+
+
+def test_align_hears_the_jobs_words_and_names_every_word_with_none_at_once(present, aligner):
+    spoken = {"Medellín": "Med a yin", "=>": "gives", "nginx": "engine ex"}
+    fv_audio.align.run(align_job(present, lines=["Medellín => nginx."], spoken=spoken))
+    assert aligner.text == "Med a yin gives engine ex"
+    with pytest.raises(JobError) as e:
+        fv_audio.align.run(align_job(present, lines=["a ~ b |", "~ c"], spoken={"c": "!!"}, outDir="more"))
+    message = str(e.value)
+    assert message.index("'~'") < message.index("'|'") < message.index("'c'") and message.count("'~'") == 1
+    assert "input.spoken" in message
+
+
+@pytest.mark.parametrize("spoken", [{"Go": "go", "go.": "goh"}, {"—": "dash"}, {"-": "minus"}])
+def test_an_unusable_spoken_key_is_refused(present, aligner, spoken):
+    with pytest.raises(JobError, match="of input.spoken"):
+        fv_audio.align.run(align_job(present, spoken=spoken))
+
+
+def test_silent_audio_is_refused(present, aligner):
+    write_wav(present / "quiet.wav", np.zeros(48000))
+    with pytest.raises(JobError, match="is silent"):
+        fv_audio.align.run(align_job(present, audio="quiet.wav"))
+    assert not (present / "out").exists()
+
+
+def test_a_lone_surrogate_leaves_no_file_behind(present, aligner):
+    with pytest.raises(JobError, match="broken character"):
+        fv_audio.align.run(align_job(present, lines=["one a\ud800b two"]))
+    assert not (present / "out").exists()
+    fv_audio.align.run(align_job(present))  # the folder is still free
+
+
+def test_words_that_appear_while_the_model_runs_are_not_written_over(present, aligner):
+    def someone_else():
+        (present / "out").mkdir()
+        (present / "out" / "words.json").write_text("someone else's")
+
+    aligner.during = someone_else
+    with pytest.raises(JobError, match="already holds words"):
+        fv_audio.align.run(align_job(present))
+    assert [p.name for p in (present / "out").iterdir()] == ["words.json"]
+    assert (present / "out" / "words.json").read_text() == "someone else's"
+
+
+@pytest.fixture
+def small_disk():
+    """Writing past 2000 bytes of any file fails, as a full disk does."""
+    previous = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+    def fill_it():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (2000, hard))
+
+    yield fill_it
+    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    signal.signal(signal.SIGXFSZ, previous)
+
+
+def test_a_full_disk_leaves_no_half_of_words_json(present, aligner, small_disk):
+    write_wav(present / "long.wav", speechy(40.0))
+    aligner.during = small_disk
+    with pytest.raises(OSError):
+        fv_audio.align.run(align_job(present, audio="long.wav", lines=["word " * 60]))
+    assert list((present / "out").iterdir()) == []
+
+
+def test_a_full_disk_leaves_no_half_of_a_take(tmp_path, small_disk):
+    small_disk()
+    with pytest.raises(OSError):
+        fv_audio.task.create(tmp_path / "take.wav", lambda part: write_wav(part, np.zeros(24000), 24000), "a take")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_speak_never_writes_over_a_take_that_appears_while_it_runs(tmp_path):
+    take = tmp_path / "take.wav"
+
+    def write(part):
+        part.write_text("mine")
+        take.write_text("theirs")
+
+    with pytest.raises(JobError, match="already holds a take"):
+        fv_audio.task.create(take, write, "a take")
+    assert take.read_text() == "theirs" and list(tmp_path.iterdir()) == [take]
 
 
 @pytest.mark.parametrize("ref, linked", [("evil.T", False), ("sub/evil.T", True)])

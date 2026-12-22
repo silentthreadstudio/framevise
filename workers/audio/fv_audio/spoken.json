@@ -66,5 +66,9 @@
   "args": "/ˈɑɹɡz/",
   "kwargs": "/kˈAdˌʌbᵊljuˌɑɹɡz/",
   "printf": "print F",
-  "println": "print line"
+  "println": "print line",
+  "config": "/kˈɑnfɪɡ/",
+  "café": "cafe",
+  "naïve": "naive",
+  "node.js": "node JS"
 }
