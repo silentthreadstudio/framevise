@@ -119,13 +119,22 @@ on a thread of its own, so a call that never returns still meets the step limit.
 ## Repeatable takes
 
 The page's clock stands still except between frames, it loads at the same date every time, and the page's
-`Math.random` is seeded by the tape. CSS animations and transitions are not on that clock, so each
-screenshot finishes them: animate from a timer or `requestAnimationFrame` if it must be seen.
+`Math.random` is seeded by the tape.
+
+`performance.now()` reads 1000 as the page loads, in every take, and the first frame is 500 ms later. It
+and the `requestAnimationFrame` timestamp (the multiples of 16 on the same clock, so the first is 1008)
+move only with that clock. Inner frames read the same clock whenever they are made, and a page loaded
+again after a save goes on from where it was, not from 1000. `performance.timeOrigin` is 12:00 UTC on
+1 January 2026, and adding `performance.now()` to it gives 599 s less than `Date.now()`.
+
+CSS animations and transitions are not on that clock, so each screenshot finishes them: animate from a
+timer or `requestAnimationFrame` if it must be seen.
 
 Not repeatable, and not detected:
 
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
-- A web worker in the page runs on the real clock, with its own unseeded `Math.random`.
+- A web worker in the page runs on the real clock (`performance.now()` and `Date` too), with its own
+  unseeded `Math.random`.
 - Requests due together that the [order of answers](#how-long-an-answer-takes) cannot tell apart land
   in the order the server finished them. These are identical requests (method, address and body)
   that carry no number, as from web workers or as a sandboxed frame's asynchronous XHRs, and

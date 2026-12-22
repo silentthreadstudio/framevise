@@ -1353,3 +1353,106 @@ describe("a worker's request that never finishes", { skip, concurrency: 3 }, () 
     });
   }
 });
+
+describe("the page's own clock", { skip, concurrency: 3 }, () => {
+  /** What one take's page sent to `/r?`, in order. */
+  const told = (run: Awaited<ReturnType<typeof work>>) => {
+    assert.ok(run.result?.ok, JSON.stringify(run.result));
+    const events = json(run.result.output.events) as { url?: string }[];
+    return events.flatMap(({ url }) =>
+      url?.startsWith("/r?") ? [JSON.parse(decodeURIComponent(url.slice(3)))] : [],
+    );
+  };
+  const report = [...click, { do: "hold", ms: 300 }];
+  /** Two takes at once, which must give the same frames. */
+  const twice = async (name: string, script: string) => {
+    const { app, small } = page(name, script, report);
+    const takes = await Promise.all([work(app, small), work(app, small)]);
+    const [first, second] = takes.map(
+      (run) => run.result?.ok && json(join(run.dir, "out/meta.json")).hashes.frames,
+    );
+    const said = takes.map(told);
+    assert.equal(first, second);
+    return said[0] ?? [];
+  };
+
+  test("performance.now() and the frame timestamp start at 1000 in every take", async () => {
+    const said = await twice(
+      "clock-writes",
+      `const out = document.body.appendChild(document.createElement("pre"));
+       const load = performance.now();
+       let first;
+       const draw = (at) => {
+         first ??= at;
+         out.textContent = [load, performance.now(), at].join(" ");
+         requestAnimationFrame(draw);
+       };
+       requestAnimationFrame(draw);
+       q.onclick = () => fetch("/r?" + JSON.stringify([load, first]));`,
+    );
+    assert.deepEqual(said, [[1000, 1008]]);
+  });
+
+  test("a frame callback racing a 5 ms timer wins the same races in every take", async () => {
+    const [won] = await twice(
+      "clock-race",
+      `const out = document.body.appendChild(document.createElement("pre"));
+       setInterval(() => {
+         let won;
+         const by = (name) => { if (!won) out.textContent += (won = name); };
+         setTimeout(() => by("t"), 5);
+         requestAnimationFrame(() => by("f"));
+       }, 37);
+       q.onclick = () => fetch("/r?" + JSON.stringify(out.textContent));`,
+    );
+    // Races start at 1037, 1074, 1111 and 1148; a frame callback waits for a multiple of 16.
+    assert.match(won, /^fttf/);
+  });
+
+  test("inner frames made at any moment, and after a save, read the page's clock", async () => {
+    // `Date.now() - performance.now()` is one number in every document, whenever it was made.
+    const { app, small } = page(
+      "clock-frames",
+      `const apart = (w) => w.Date.now() - w.performance.now();
+       const frame = (set = () => {}) => {
+         const f = document.createElement("iframe");
+         set(f);
+         document.body.append(f);
+         return f;
+       };
+       const made = () => [
+         frame(),
+         frame((f) => (f.srcdoc = "x")),
+         frame((f) => (f.src = "inner.html")),
+       ];
+       const load = [performance.now(), performance.timeOrigin, Date.now()];
+       const early = made();
+       const blank = early[0].contentWindow.performance.now();
+       q.onclick = () => {
+         const late = made();
+         early[2].src = "inner.html?again";
+         setTimeout(() => {
+           const inner = [...early, ...late].map((f) => apart(f.contentWindow));
+           fetch("/r?" + JSON.stringify({ load, blank, apart: [apart(window), ...inner] }));
+         }, 200);
+       };`,
+      [
+        ...click,
+        { do: "move", to: { editor: { line: 1, column: 1 } } },
+        { do: "click" },
+        { do: "press", key: "ControlOrMeta+s" },
+        ...click,
+      ],
+    );
+    writeFileSync(join(app, "inner.html"), "<p>inner</p>");
+    const [before, after] = told(await work(app, small));
+    const epoch = Date.parse("2026-01-01T12:00:00Z");
+    // The date the page loads at, and `timeOrigin`, are what they were before the clock had a start.
+    assert.deepEqual(before.load, [1000, epoch, epoch + 600_000]);
+    assert.equal(before.blank, 1000);
+    const same = Array(7).fill(epoch + 599_000);
+    assert.deepEqual(before.apart, same);
+    assert.deepEqual(after.apart, same);
+    assert.ok(after.load[0] > 1000, "a page loaded again goes on from where the clock was");
+  });
+});

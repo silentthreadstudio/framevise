@@ -22,6 +22,8 @@ const version = (name: string): string =>
 
 /** The page's date at the first frame is this plus ten minutes and the warm-up: the same always. */
 const EPOCH = Date.parse("2026-01-01T12:00:00Z");
+/** What the page's `performance.now()` reads as it loads, in every take. */
+const CLOCK_START_MS = 1000;
 /** D89: the smallest capital a phone shows well, on a frame 1080 wide. */
 export const MIN_CAP_PX = 40;
 /** Generous: a 60 s hold at full scale on a busy machine still fits. */
@@ -218,7 +220,13 @@ export async function capture(
       });
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
-      await page.clock.install({ time: EPOCH });
+      // Never `clock.install`: it lets the clock run on real time until it is paused, and every
+      // document made later adds that real time to its `performance.now()`. Paused by its first
+      // call, the clock moves only when told to. The first pause sets `performance.timeOrigin`;
+      // the second sets the date the page loads at.
+      await page.clock.pauseAt(EPOCH);
+      await page.clock.runFor(CLOCK_START_MS);
+      await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await page.evaluate(
@@ -232,8 +240,6 @@ export async function capture(
             `${MIN_CAP_PX} is the least`,
         );
       }
-      // Time stands still from here: the page loads at the same instant on every take.
-      await page.clock.pauseAt(EPOCH + 600_000);
       await page.evaluate(() => (window as unknown as { rig: Rig }).rig.load());
       await page.clock.runFor(500);
       const mouse: [number, number] = [tape.viewport.width * 0.8, tape.viewport.height * 0.9];
