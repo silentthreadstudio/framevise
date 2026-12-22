@@ -7,15 +7,21 @@ from pathlib import Path
 import numpy as np
 
 SR = 48000  # every bus runs at 48 kHz; the K-weighting coefficients in loudness.py assume it
+LOAD_SECONDS = 60  # the longest ffmpeg may take to decode one file
+# The containers a sound file may be. A playlist (hls, concat, dash) names other files or addresses and
+# can keep ffmpeg waiting for ever, so it is not one.
+FORMATS = "wav,w64,aiff,caf,au,flac,mp3,ogg,aac,ac3,eac3,amr,asf,mov,matroska,mpeg,mpegts,avi"
 
 
 class AudioError(Exception):
     """A sound file could not be read or written, or ffmpeg failed."""
 
 
-def _ffmpeg(args: list[str], data: bytes | None = None) -> bytes:
+def _ffmpeg(args: list[str], data: bytes | None = None, seconds: float | None = None) -> bytes:
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", *args], input=data, capture_output=True)
+        r = subprocess.run(["ffmpeg", "-v", "error", *args], input=data, capture_output=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        raise AudioError(f"ffmpeg did not finish in {seconds:g} s and was stopped") from None
     except FileNotFoundError:
         raise AudioError("ffmpeg is not on the PATH") from None
     if r.returncode != 0:
@@ -24,10 +30,16 @@ def _ffmpeg(args: list[str], data: bytes | None = None) -> bytes:
 
 
 def load(path: Path, channels: int = 1, rate: int = SR) -> np.ndarray:
-    """Any file ffmpeg reads, as float64 at `rate`: shape (n,) for mono, (n, channels) otherwise."""
+    """An audio or video file (FORMATS) as float64 at `rate`: shape (n,) for mono, (n, channels) otherwise."""
     if not path.is_file():
         raise AudioError(f"no such sound file: {path}")
-    raw = _ffmpeg(["-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"])
+    args = ["-format_whitelist", FORMATS, "-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"]
+    try:
+        raw = _ffmpeg(args, seconds=LOAD_SECONDS)
+    except AudioError as e:
+        if "not on whitelist" not in str(e):
+            raise
+        raise AudioError(f"{path} is not an audio file that can be read here (a playlist is not one)") from None
     x = np.frombuffer(raw, np.float32).astype(np.float64)
     return x.reshape(-1, channels) if channels > 1 else x
 

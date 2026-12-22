@@ -12,6 +12,7 @@ import pytest
 from conftest import speechy
 
 import fv_audio.align
+import fv_audio.audio_io
 import fv_audio.models
 import fv_audio.speak
 from fv_audio.audio_io import write_wav
@@ -148,3 +149,43 @@ def test_the_lockfile_holds_no_gpl_espeak_and_the_approved_versions():
         assert name not in versions, name
     approved = {"mlx-audio": "0.6.13", "misaki": "0.9.4", "spacy": "3.8.21", "num2words": "0.5.14", "en-core-web-sm": "3.8.0"}
     assert {n: versions.get(n) for n in approved} == approved
+
+
+@pytest.mark.parametrize("ref, linked", [("evil.T", False), ("sub/evil.T", True)])
+def test_code_behind_an_escaped_key_or_a_linked_folder_is_refused(present, ref, linked):
+    folder = fill("aligning")
+    if linked:
+        (present / "outside").mkdir()
+        (present / "outside" / "evil.py").write_text("")
+        (folder / "sub").symlink_to(present / "outside")
+    (folder / "tokenizer_config.json").write_text('{"auto\\u005fmap": {"AutoTokenizer": ["%s", null]}}' % ref)
+    with pytest.raises(JobError, match="run its own code"):
+        fv_audio.models.installed("aligning")
+
+
+@pytest.mark.parametrize("name, text", [("a/linked", None), ("x.PY", ""), ("broken.json", "{")])
+def test_a_folder_that_cannot_be_checked_is_refused(present, name, text):
+    path = fill("aligning") / name
+    path.parent.mkdir(exist_ok=True)
+    if text is None:
+        path.symlink_to(present)
+    else:
+        path.write_text(text)
+    with pytest.raises(JobError, match="run its own code"):
+        fv_audio.models.installed("aligning")
+
+
+def test_a_playlist_is_not_audio(tmp_path):
+    write_wav(tmp_path / "seg.wav", speechy(1.0))
+    playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nseg.wav\n"  # no end marker: ffmpeg waits
+    for name in ("p.m3u8", "p.wav"):
+        (tmp_path / name).write_text(playlist)
+        with pytest.raises(fv_audio.audio_io.AudioError):
+            fv_audio.audio_io.load(tmp_path / name)
+
+
+def test_ffmpeg_is_stopped_at_the_time_limit(tmp_path, monkeypatch):
+    write_wav(tmp_path / "a.wav", speechy(1.0))
+    monkeypatch.setattr(fv_audio.audio_io, "LOAD_SECONDS", 0.001)
+    with pytest.raises(fv_audio.audio_io.AudioError, match="did not finish in 0.001 s"):
+        fv_audio.audio_io.load(tmp_path / "a.wav")

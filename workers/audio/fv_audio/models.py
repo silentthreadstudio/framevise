@@ -5,6 +5,7 @@ user's default (packages/engine/src/client/paths.ts). Speaking and aligning neve
 `fetch-models speaking` or `fetch-models aligning` does, when the user runs it."""
 
 import argparse
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -62,6 +63,28 @@ ALIGNER = Model(
 MODELS = {"speaking": KOKORO, "aligning": ALIGNER}
 
 
+def _could_run(folder: Path) -> Path | None:
+    """The first thing in a model folder that could run code, or that cannot be checked for it."""
+    for root, dirs, files in os.walk(folder):
+        for path in (Path(root) / name for name in dirs):
+            if path.is_symlink():  # what is behind it is not walked
+                return path
+        for path in (Path(root) / name for name in files):
+            suffix = path.suffix.lower()  # the Mac's file system ignores case
+            if suffix == ".py":
+                return path
+            if suffix == ".json":
+                keys: set[str] = set()
+                try:
+                    # Parsed, not searched: a key may be written with escapes.
+                    json.loads(path.read_text(encoding="utf-8"), object_hook=lambda o: keys.update(o) or o)
+                except (OSError, ValueError, RecursionError):
+                    return path
+                if "auto_map" in keys:
+                    return path
+    return None
+
+
 def installed(group: str) -> Path:
     """The group's model folder, complete and holding nothing that could run; a JobError otherwise."""
     model = MODELS[group]
@@ -72,12 +95,10 @@ def installed(group: str) -> Path:
             f"to download it ({model.megabytes} MB)"
         )
     # mlx-audio loads the aligner's tokenizer with trust_remote_code=True. That runs a model folder's own
-    # Python only when a JSON file maps a class to it, so a folder with either is refused.
-    code = next(folder.rglob("*.py"), None) or next(
-        (p for p in folder.glob("*.json") if '"auto_map"' in p.read_text(encoding="utf-8")), None
-    )
+    # Python only when a JSON file maps a class to it, so a folder with either, or a linked folder, is refused.
+    code = _could_run(folder)
     if code is not None:
-        raise JobError(f"the model folder {folder} asks to run its own code ({code.name}): delete it and fetch again")
+        raise JobError(f"the model folder {folder} may run its own code ({code.name}): delete it and fetch again")
     return folder
 
 
