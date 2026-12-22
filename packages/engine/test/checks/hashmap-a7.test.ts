@@ -5,12 +5,25 @@
  * verifier's round-3 probes): floors flags only text under half the floor (the ticket's "No."),
  * onsets times effects against their beats' picture cues and finds none late, freeze passes and
  * still catches a frozen second seeded into the footage. Determinism is reported only.
- * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
+ * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder. The suites after it
+ * need no lab: how `lab.ts` imports it.
  */
 import assert from "node:assert/strict";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import {
   checkDeterminism,
   DETERMINISM_SECONDS,
@@ -27,7 +40,7 @@ import { frames } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { effects, FORMATS, hashmap, IMPORTED, LAB, master, present, ROOTS, skip } from "./lab.ts";
+import { effects, FORMATS, hashmap, imported, LAB, master, present, ROOTS, skip } from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-a7-");
 after(tmp.cleanup);
@@ -161,13 +174,13 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     const pin = (dir: string) => readFilm(dir).film.runners.hyperframes;
     // A copy of the imported film with its pin changed: the film the check reads follows it.
     const copy = join(tmp.dir, "repinned");
-    cpSync(IMPORTED, copy, { recursive: true });
+    cpSync(imported(), copy, { recursive: true });
     const path = join(copy, "film.json");
     const json = JSON.parse(readFileSync(path, "utf8"));
     json.runners.hyperframes = "0.10.99";
     writeFileSync(path, JSON.stringify(json));
     assert.equal(hashmap(copy).film.runners.hyperframes, "0.10.99");
-    assert.equal(hashmap().film.runners.hyperframes, pin(IMPORTED));
+    assert.equal(hashmap().film.runners.hyperframes, pin(imported()));
   });
 
   test("determinism: 2 s rendered twice plus a cold start, two beats", {
@@ -217,5 +230,145 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
       journal.close();
       cleanup();
     }
+  });
+});
+
+const LAB_TS = new URL("./lab.ts", import.meta.url).href;
+
+/** Stands in for the importer: writes part of a film, logs `<pid> <folder>`, then ends as told. */
+const STUB = `
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+export async function importHashmap({ to }) {
+  mkdirSync(to, { recursive: true });
+  writeFileSync(to + "/half", "half an import");
+  appendFileSync(process.env.STUB_LOG, process.pid + " " + to + "\\n");
+  if (process.env.STUB === "hangs") await new Promise((r) => setTimeout(r, 60_000));
+  if (process.env.STUB === "fails") throw new Error("the stub refuses");
+}
+`;
+
+/**
+ * A lab just present enough for `lab.ts`, and a temp folder of its own for the test processes run
+ * against it, so their sweeps never reach another run's folders.
+ */
+function fakeLab(name: string) {
+  const root = join(tmp.dir, name);
+  const temp = join(root, "temp");
+  for (const dir of ["film", "narration"]) mkdirSync(join(root, "lab", dir), { recursive: true });
+  mkdirSync(temp);
+  writeFileSync(join(root, "lab", "film", "edl.md"), "30 fps\n");
+  writeFileSync(join(root, "lab", "narration", "E-words.json"), "[]");
+  writeFileSync(join(root, "stub.mjs"), STUB);
+  const log = join(root, "stub.log");
+  const env = { ...process.env, FV_HASHMAP_LAB: join(root, "lab"), TMPDIR: temp, STUB_LOG: log };
+  /** The argv of a test process that runs `body` with `lab.ts` as `lab`. */
+  const argv = (body: string) => [
+    "-e",
+    `import(${JSON.stringify(LAB_TS)}).then((lab) => { ${body} })`,
+  ];
+  return {
+    temp,
+    env,
+    argv,
+    stub: JSON.stringify(pathToFileURL(join(root, "stub.mjs")).href),
+    imports: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : []),
+    /** Runs `body` in a test process to its end and returns what it printed. */
+    run(body: string, stub = "") {
+      const r = spawnSync(process.execPath, argv(body), {
+        env: { ...env, STUB: stub },
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    },
+  };
+}
+
+describe("the hash map lab import (stub lab)", () => {
+  test("runs on first use, once per process, and its folder goes with the process", () => {
+    const lab = fakeLab("once");
+    const out = lab.run(`
+      console.log("loaded " + require("node:fs").readdirSync(process.env.TMPDIR).length);
+      console.log(lab.imported(${lab.stub}) === lab.imported(${lab.stub}));
+    `);
+    assert.equal(out, "loaded 0\ntrue\n");
+    assert.equal(lab.imports().length, 1);
+    assert.deepEqual(readdirSync(lab.temp), []);
+  });
+
+  test("a failed import fails what reads the film, once, not what only loads it", () => {
+    const lab = fakeLab("fails");
+    const out = lab.run(
+      `
+      for (let i = 0; i < 2; i++) {
+        try { lab.imported(${lab.stub}); } catch (e) { console.log(e.message.split("\\n")[0]); }
+      }
+      const h = lab.hashmap();
+      console.log("built");
+      try { h.film; } catch (e) { console.log("read: " + e.message.includes("the stub refuses")); }
+    `,
+      "fails",
+    );
+    assert.match(out, /^(importing the lab failed \(exit 1\).*\n){2}built\nread: true\n$/);
+    assert.equal(lab.imports().length, 1);
+    assert.deepEqual(readdirSync(lab.temp), []);
+  });
+
+  test("the real importer's refusal reaches the film's reader", () => {
+    const lab = fakeLab("refused");
+    const out = lab.run(`
+      const h = lab.hashmap();
+      console.log("built");
+      try { h.film; } catch (e) { console.log(e.message); }
+    `);
+    assert.match(out, /^built\nimporting the lab failed[\s\S]*is not the hash map lab/);
+  });
+
+  test("a runner killed mid-import leaves its folder, and the next import sweeps it", async () => {
+    const lab = fakeLab("killed");
+    const runner = spawn(process.execPath, lab.argv(`lab.imported(${lab.stub});`), {
+      env: { ...lab.env, STUB: "hangs" },
+      stdio: "ignore",
+    });
+    const events = runner as unknown as { on(event: "exit", listener: () => void): void };
+    const exited = new Promise<void>((done) => events.on("exit", done));
+    let orphan = 0;
+    try {
+      const until = performance.now() + 30_000;
+      while (lab.imports().length === 0 && performance.now() < until) await sleep(20);
+      const [pid, to = ""] = (lab.imports()[0] ?? "").split(" ");
+      orphan = Number(pid);
+      assert.ok(orphan > 0, "the import started");
+      runner.kill("SIGKILL");
+      await exited;
+      assert.ok(existsSync(join(to, "half")), "the killed runner left its half import");
+      lab.run(`lab.imported(${lab.stub});`);
+      assert.equal(existsSync(dirname(to)), false);
+      assert.deepEqual(readdirSync(lab.temp), []);
+    } finally {
+      runner.kill("SIGKILL");
+      // The importer outlives its killed runner; it is this test's to end.
+      if (orphan > 0) process.kill(orphan, "SIGKILL");
+    }
+  });
+
+  test("the sweep keeps a running process's folder, and a young one that names none", () => {
+    const lab = fakeLab("sweep");
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    const folder = (name: string) => {
+      mkdirSync(join(lab.temp, `fv-hashmap-film-${name}`, "hashmap"), { recursive: true });
+      return `fv-hashmap-film-${name}`;
+    };
+    const live = folder(`${process.pid}-Ab12cd`);
+    const young = folder("Ab12cd");
+    folder(`${gone}-Ab12cd`);
+    const old = join(lab.temp, folder("Ef34gh"));
+    const past = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    utimesSync(old, past, past);
+    // The live folder is as old: age alone never takes a folder whose process runs.
+    utimesSync(join(lab.temp, live), past, past);
+    lab.run(`lab.imported(${lab.stub});`);
+    assert.deepEqual(readdirSync(lab.temp).sort(), [live, young].sort());
   });
 });

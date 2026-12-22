@@ -5,14 +5,23 @@
  * `sfx.json`, the voice stem from the take `narration/E-local.mp3`. The lab suites skip unless
  * FV_HASHMAP_LAB points at its `projects/hashmap` folder.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec";
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
-import { importHashmap, readFilm } from "../../src/film/index.ts";
+import { readFilm } from "../../src/film/index.ts";
 import { localExec, run } from "../../src/media/exec.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
 import { beat, film } from "../cues/film.ts";
@@ -28,18 +37,78 @@ export const skip = present
   ? false
   : "set FV_HASHMAP_LAB to the lab's projects/hashmap folder to run the hash map checks";
 
+/** What an import's temp folder is called, before the pid of the test process that made it. */
+const PREFIX = "fv-hashmap-film-";
+/** A folder naming no process (made before the pid was in the name) is stale at this age. */
+const UNNAMED_STALE_MS = 24 * 60 * 60 * 1000;
+/** The most an import may take: it blocks the test process, so no test deadline can end it. */
+const IMPORT_MS = 300_000;
+const IMPORTER = new URL("../../src/film/index.ts", import.meta.url).href;
+
+/** Whether a process has this pid; one this user may not signal (EPERM) still runs. */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code !== "ESRCH";
+  }
+}
+
 /**
- * The lab imported once into a temp folder, as `framevise import` writes it. The film's pin
- * (`film.runners`) is read from that folder's film.json, never typed here: the lab's own beats pin
- * HyperFrames 0.10.49, which is the masters' version only (D44), and the importer seeds the pin a
- * film renders at. The folder is removed when the process ends.
+ * Removes the import folders a killed test process left behind. A folder is stale when the process
+ * its name gives is gone; while it runs the folder is left alone, whatever its age (a reused pid
+ * only keeps a folder longer). A folder naming no process goes only once a day old, far longer
+ * than a test run.
  */
-export const IMPORTED = present
-  ? join(mkdtempSync(join(tmpdir(), "fv-hashmap-film-")), "hashmap")
-  : "";
-if (present) {
-  process.once("exit", () => rmSync(dirname(IMPORTED), { recursive: true, force: true }));
-  await importHashmap({ from: LAB, to: IMPORTED });
+function sweep(): void {
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith(PREFIX)) continue;
+    const path = join(tmpdir(), name);
+    try {
+      const pid = /^(\d+)-/.exec(name.slice(PREFIX.length))?.[1];
+      const stale = pid
+        ? !running(Number(pid))
+        : Date.now() - statSync(path).mtimeMs > UNNAMED_STALE_MS;
+      if (stale) rmSync(path, { recursive: true, force: true });
+    } catch {
+      // Another sweep took it, or an orphaned import still writes into it: the next one tries again.
+    }
+  }
+}
+
+let once: { dir: string } | { failed: Error } | undefined;
+
+/**
+ * The lab imported into a temp folder, as `framevise import` writes it: on the first call, once
+ * per process, and a failure is thrown again by every later call. The import is async and
+ * `hashmap()` is not, so it runs in a child process. The folder is removed when this process ends,
+ * or by a later import's `sweep` if it was killed. `importer` is the module whose `importHashmap`
+ * does the work; only the tests of this function pass another.
+ */
+export function imported(importer = IMPORTER): string {
+  once ??= runImport(importer);
+  if ("failed" in once) throw once.failed;
+  return once.dir;
+}
+
+function runImport(importer: string): { dir: string } | { failed: Error } {
+  sweep();
+  const root = mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
+  const remove = () => rmSync(root, { recursive: true, force: true });
+  process.once("exit", remove);
+  const dir = join(root, "hashmap");
+  const folders = JSON.stringify({ from: LAB, to: dir });
+  const code = `import(${JSON.stringify(importer)}).then((m) => m.importHashmap(${folders}))`;
+  const child = spawnSync(process.execPath, ["-e", code], {
+    encoding: "utf8",
+    timeout: IMPORT_MS,
+    killSignal: "SIGKILL",
+  });
+  if (child.status === 0) return { dir };
+  remove();
+  const how = child.error?.message ?? child.signal ?? `exit ${child.status}`;
+  return { failed: new Error(`importing the lab failed (${how}): ${child.stderr?.trim()}`) };
 }
 
 export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
@@ -90,9 +159,22 @@ export interface Hashmap {
 /**
  * The film from the edit list: every trigger a picture cue (`{t}`) at its published time, and
  * its runner pins read (`readFilm`) from the film.json in `pinned`, the imported folder unless a
- * test passes another film folder.
+ * test passes another film folder. The pin is never typed here: the lab's own beats pin
+ * HyperFrames 0.10.49, the masters' version only (D44), and the importer seeds the pin a film
+ * renders at. When the import fails, the film returned throws that failure as soon as it is read,
+ * so a suite that builds it up front fails only the tests that use it.
  */
-export function hashmap(pinned = IMPORTED): Hashmap {
+export function hashmap(pinned?: string): Hashmap {
+  let folder: string;
+  try {
+    folder = pinned ?? imported();
+  } catch (e) {
+    return new Proxy({} as Hashmap, {
+      get() {
+        throw e;
+      },
+    });
+  }
   const text = readFileSync(EDL, "utf8");
   const fps = Number(/(\d+) fps/.exec(text)?.[1]);
   const lines = text.split("\n");
@@ -142,7 +224,7 @@ export function hashmap(pinned = IMPORTED): Hashmap {
   const f = film(refs, {
     fps: fps as 30,
     formats: FORMATS,
-    runners: readFilm(pinned).film.runners,
+    runners: readFilm(folder).film.runners,
   });
   f.id = "hashmap";
   f.formats = {
