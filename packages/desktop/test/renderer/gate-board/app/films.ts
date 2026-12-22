@@ -35,7 +35,7 @@ const definition = {
     stage("research", ["research/"]),
     stage("concept", ["concepts.md"]),
     stage("look", ["stylesheet.md"]),
-    stage("styleframes", ["styleframes/"]),
+    stage("styleframes", ["styleframes/plan.json", "styleframes/quay/"]),
   ],
 };
 const FILMS = ["concept-film", "bin-film", "still-film", "cut-film"];
