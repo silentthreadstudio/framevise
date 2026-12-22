@@ -31,9 +31,9 @@ const WALK_MAX = 20_000;
 
 /**
  * How long the walks and stills of one film's answer may take together; what is left then is cut,
- * and the answer says so. 500 ordinary files took up to 149 ms on Node and 65 on Bun on an
- * 8-core Mac at a load of 8, and up to 256 and 112 at a load of 17; one of 40 took 423 at 16.
- * A limit for each gate either cut such a list or added up over the gates.
+ * and the answer says so. It keeps the answer about a hostile folder under a second. It must stay
+ * well over what the longest list shown takes on a busy machine, since the app approves no cut
+ * list.
  */
 const ANSWER_MS = 500;
 

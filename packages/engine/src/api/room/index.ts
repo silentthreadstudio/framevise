@@ -117,12 +117,12 @@ export function createRoom(options: RoomOptions): Handler {
       jobs: journal.jobs(film.slug),
     };
     // The gate that waits is walked first, so no other gate's folders spend its time.
-    const waiting = gates.toSorted(
+    const byUrgency = gates.toSorted(
       (a, b) => Number(b.gate.status === "pending") - Number(a.gate.status === "pending"),
     );
     const read = await readSubmissions(
       film.dir,
-      waiting.flatMap(({ latest }) => latest ?? []),
+      byUrgency.flatMap(({ latest }) => latest ?? []),
     );
     return {
       ...answer,
