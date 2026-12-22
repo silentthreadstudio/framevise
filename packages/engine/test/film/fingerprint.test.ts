@@ -109,6 +109,38 @@ describe("the film's fingerprint", () => {
     assert.notEqual(print(dir), named);
   });
 
+  test("counts a picture drawn under a backup name, and a folder so named", () => {
+    for (const [path, src] of [
+      ["bg.png~", "bg.png~"],
+      ["bg~", "../../bg~"],
+      ["#bg.png#", "%23bg.png%23"],
+      ["art~/bg.png", "../../art~/bg.png"],
+      ["#art#/bg.png", "../../%23art%23/bg.png"],
+    ] as const) {
+      const dir = folder(`backup-${path.replaceAll("/", "-")}`);
+      put(dir, "beats/b1/16x9.html", `<img src="${src}">`);
+      put(dir, path, "red");
+      const before = filmState(dir);
+      put(dir, path, "blue");
+      assert.notEqual(print(dir), before.fingerprint, path);
+      assert.equal(filmState(dir).newest?.path, path);
+    }
+  });
+
+  test("counts a backup file once a file of the film names it, through another backup too", () => {
+    const dir = folder("backup-named");
+    put(dir, "art/logo.png~", "red");
+    put(dir, "lib.js~", 'load("art/logo.png~")');
+    const unnamed = print(dir);
+    put(dir, "art/logo.png~", "blue");
+    assert.equal(print(dir), unnamed, "nothing names it");
+    put(dir, "beats/b1/16x9.html", '<script src="../../lib.js~"></script>');
+    const named = print(dir);
+    put(dir, "art/logo.png~", "green");
+    assert.notEqual(print(dir), named);
+    assert.equal(filmState(dir).newest?.path, "art/logo.png~");
+  });
+
   test("counts a folder named renders that framevise does not write to", () => {
     const dir = folder("own-renders");
     for (const path of ["art/renders/hero.png", "beats/b2/renders/a.png", "renders/b.png"]) {

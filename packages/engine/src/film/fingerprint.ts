@@ -34,10 +34,15 @@ const LEFT_OUT = [
   /^notes\/[^/]+\.json$/, // the engine's record of the notes
   /^\.fv$/, // the frames of renders
   /(^|\/)\.git(\/|$)/, // version control's record of the film, not the film
-  /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|#[^/]*#|[^/]*~)$/, // an editor's swap and backup files
+  /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/, // an editor's swap files, which have dot names
   // HyperFrames' own state, but the files the pinned CLI lets a composition draw or play.
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
 ];
+/**
+ * An editor's backup file. A renderer draws one like any other file, so it is left out only while
+ * no file of the film names it. A folder so named counts as every folder does.
+ */
+const BACKUP = /(^|\/)(#[^/]*#|[^/]*~)$/;
 /** Files that are no input of a render, so never what makes one out of date. */
 const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
 /** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
@@ -131,6 +136,49 @@ function names(file: string, folder: "styleframes" | "critique"): boolean {
   );
 }
 
+/**
+ * A file's text as a name in it may be read, raw and with its URL escapes undone; undefined when it
+ * may not be read, and so may name anything.
+ */
+function spelled(file: string): string | undefined {
+  return allowed(
+    () => {
+      const raw = readFileSync(file, "utf8");
+      const plain = raw.replace(/(%[0-9a-f]{2})+/gi, (escapes) => {
+        try {
+          return decodeURIComponent(escapes);
+        } catch {
+          return escapes;
+        }
+      });
+      return `${raw}\n${plain}`.normalize("NFC").toLowerCase();
+    },
+    () => undefined,
+  );
+}
+
+/**
+ * The backups a file of `sources` names, or that one so named does, in the order they came. Names
+ * are matched in any letter case, as a volume that ignores it would draw them.
+ */
+function namedBackups<T extends { path: string; full: string }>(
+  backups: readonly T[],
+  sources: readonly string[],
+): T[] {
+  if (backups.length === 0) return [];
+  const texts = sources.map(spelled);
+  const found = new Set<T>();
+  for (let i = 0; i < texts.length; i++) {
+    for (const backup of backups) {
+      const name = posix.basename(backup.path).normalize("NFC").toLowerCase();
+      if (found.has(backup) || !(texts[i]?.includes(name) ?? true)) continue;
+      found.add(backup);
+      texts.push(spelled(backup.full));
+    }
+  }
+  return backups.filter((b) => found.has(b));
+}
+
 /** A file's digest, kept in `digests` for as long as it keeps its size, times and inode. */
 export function fileDigest(path: string, digests: Map<string, string> = new Map()): string {
   const key = `${path}\0${identity(statSync(path, { bigint: true }))}`;
@@ -154,6 +202,7 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
   const stills: [string, BigIntStats][] = [];
   const reviews: [string, BigIntStats][] = [];
   const drawing: string[] = [];
+  const backups: { path: string; full: string; file: BigIntStats; entry?: BigIntStats }[] = [];
   const aged = (path: string, s: BigIntStats) => {
     if (STYLEFRAMES.test(path)) stills.push([path, s]);
     else if (!NOT_AN_INPUT.test(path) && !MADE.has(path)) {
@@ -196,6 +245,11 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         link === undefined
           ? entry
           : allowed(() => statSync(full, { bigint: true, throwIfNoEntry: false }), closed(entry));
+      if (!renders && target?.isFile() && BACKUP.test(path)) {
+        const through = link === undefined ? {} : { entry };
+        backups.push({ path, full, file: target, ...through });
+        continue;
+      }
       if (link !== undefined && !renders) {
         add(`${path} ->`, link);
         aged(path, entry);
@@ -221,6 +275,21 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
     }
   };
   walk("", false, new Set());
+  const sources = drawing.map((path) => join(root, path));
+  for (const { path, full, file, entry } of namedBackups(backups, sources)) {
+    if (entry) {
+      add(`${path} ->`, readlinkSync(full));
+      aged(path, entry);
+    }
+    add(
+      path,
+      allowed(
+        () => fileDigest(full, digests),
+        () => `unreadable ${identity(file)}`,
+      ),
+    );
+    aged(path, file);
+  }
   const drawn = (folder: "styleframes" | "critique") =>
     drawing.some((path) => names(join(root, path), folder));
   if (reviews.length > 0 && drawn("critique")) {
