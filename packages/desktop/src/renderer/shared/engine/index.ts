@@ -4,5 +4,5 @@ export {
   createConnection,
   type EventStream,
 } from "./connection.ts";
-export { createRoomClient, type RoomClient } from "./room.ts";
+export { createRoomClient, NO_ANSWER, type RoomClient } from "./room.ts";
 export { type Resource, useConnection, useResource } from "./use.ts";

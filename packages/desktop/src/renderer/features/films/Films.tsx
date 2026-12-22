@@ -1,7 +1,12 @@
 /** The films the engine knows: where each one is, what waits on the owner and what is running. */
 import type { Job, RoomFilmSummary } from "@framevise/spec";
-import { useEffect, useRef } from "react";
-import { type Connection, useConnection, useResource } from "../../shared/engine/index.ts";
+import { useEffect, useRef, useState } from "react";
+import {
+  type Connection,
+  NO_ANSWER,
+  useConnection,
+  useResource,
+} from "../../shared/engine/index.ts";
 
 export function Films({
   connection,
@@ -11,15 +16,24 @@ export function Films({
   onOpen: (gateId: string) => void;
 }) {
   const state = useConnection(connection);
+  /** How often the owner asked again: each time the list is read afresh. */
+  const [tries, setTries] = useState(0);
   const { data, error } = useResource(
     connection,
-    "films",
+    `films#${tries}`,
     (client) => client.films(),
     () => true,
   );
   const heading = useRef<HTMLHeadingElement>(null);
   // Coming back from a gate takes away what had focus.
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const trying = tries > 0 && !data && !error;
+  const offered = state.status === "online" && (error === NO_ANSWER || trying);
+  // The button leaves once the list is here.
+  useEffect(() => {
+    if (offered || (document.activeElement && document.activeElement !== document.body)) return;
+    heading.current?.focus({ preventScroll: true });
+  }, [offered]);
   return (
     <main className="films">
       <h1 ref={heading} tabIndex={-1}>
@@ -32,6 +46,16 @@ export function Films({
         </p>
       )}
       {error && <p className="notice bad">Could not list the films: {error}</p>}
+      {offered && (
+        <button
+          type="button"
+          className="again"
+          aria-disabled={trying || undefined}
+          onClick={trying ? undefined : () => setTries((n) => n + 1)}
+        >
+          Try again
+        </button>
+      )}
       {data ? (
         <FilmList films={data} onOpen={onOpen} />
       ) : (

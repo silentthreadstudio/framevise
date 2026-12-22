@@ -17,6 +17,8 @@ export const TEXT_BYTES_MAX = 2_000_000;
 /** A read that has not answered by now is not going to. */
 export const READ_MS = 30_000;
 
+export const NO_ANSWER = "the engine did not answer";
+
 export interface FilmText {
   text: string;
   /** The file is longer than `text`. */
@@ -55,7 +57,7 @@ export function createRoomClient(
     try {
       response = await fetcher(url, init);
     } catch {
-      throw new Error("the engine did not answer");
+      throw new Error(NO_ANSWER);
     }
     if (response.ok) return response;
     const refusal = ApiError.safeParse(await response.json().catch(() => undefined));
@@ -72,7 +74,7 @@ export function createRoomClient(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error("the engine did not answer"));
+        reject(new Error(NO_ANSWER));
         abort.abort();
       }, readMs);
     });

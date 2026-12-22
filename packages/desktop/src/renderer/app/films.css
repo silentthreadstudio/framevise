@@ -40,6 +40,10 @@
   background: var(--surface);
 }
 
+.again {
+  justify-self: start;
+}
+
 .film-job {
   color: var(--muted);
 }
