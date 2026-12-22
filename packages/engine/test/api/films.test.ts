@@ -228,6 +228,34 @@ describe("the graph a registered film is loaded with", () => {
   });
 });
 
+describe("submit at the styleframes step", () => {
+  /** A film registered with `definition`, every stage before styleframes passed. */
+  function atStyleframes(definition: ProcessDefinition, folder: string) {
+    const home = join(tmp, "home");
+    const dir = join(tmp, "promo");
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "promo" }));
+    writeFileSync(join(dir, folder, "still.png"), "x");
+    writeRegistry([{ dir, definition }], home);
+    const old = processOf(journal, dir, definition);
+    for (const id of STEPS.slice(0, STEPS.indexOf("styleframes"))) pass(old, id);
+    return films(join(home, "films.json")).byDir(dir);
+  }
+
+  test("refuses a new film's stills that no render made", () => {
+    const { process } = atStyleframes(stageGraph(), "styleframes");
+    const answer = process.submit("styleframes");
+    assert.equal(answer.ok, false, JSON.stringify(answer));
+  });
+
+  test("takes an imported film's own stills, its graph as stored", () => {
+    const stored: ProcessDefinition = { ...importedDefinition(), mode: "film" };
+    const film = atStyleframes(stored, "research/styleframes");
+    assert.deepEqual(film.definition, stored);
+    assert.equal(film.process.submit("styleframes").ok, true);
+  });
+});
+
 const MAIN = join(import.meta.dirname, "..", "..", "..", "cli", "src", "main.ts");
 
 /** Runs the real `framevise` in the film folder, on the engine of `home`, which it starts. */

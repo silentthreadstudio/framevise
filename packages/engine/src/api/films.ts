@@ -15,6 +15,7 @@ import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
+import { stillMisses } from "./work.ts";
 
 export interface Film {
   /** The film's slug, from its `film.json` `id`. */
@@ -67,7 +68,12 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
       dir,
       definition,
       onProjectionError,
-      checkOutputs: (stage) => checkOutputs(dir, stage),
+      checkOutputs: (stage) => {
+        const misses = checkOutputs(dir, stage);
+        // A new film's stills are the engine's own renders; an imported film's are the lab's.
+        if (misses.length > 0 || !stage.expects.includes("styleframes/")) return misses;
+        return stillMisses(journal, film);
+      },
       briefFor,
     });
     const film: Film = {

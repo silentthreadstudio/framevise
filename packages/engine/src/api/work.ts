@@ -7,11 +7,15 @@
  * Frames are cached in `.fv/frames/<beat>/<format>.noindex` with a hash of everything that changes
  * the picture; when the hash differs the folder is cleared and the frames rendered again. A render
  * during which the film changes is answered as failed, and its frames are not kept.
+ *
+ * `.fv/frames/.stills/<moment>/<format>.json` records what each still passed its floor as; it is
+ * emptied when a render of the still is asked for, and `stillMisses` reads it at submit.
  */
 import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -108,6 +112,8 @@ interface Unit {
 interface Asked {
   files: string;
   now: () => string;
+  /** The hash of what a unit is drawn from: frames stamped with it match the film. */
+  picture: (unit: Unit) => string;
 }
 
 /** A render running or finished but not yet answered. */
@@ -185,12 +191,13 @@ export function createWork({
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
     const frames = filmTarget(film.dir, folder);
     const stamp = filmTarget(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
-    const hash = contentHash(film.dir, spec, part, format, asked.files);
+    const hash = asked.picture(unit);
     if (readText(stamp) !== hash) {
       rmSync(frames, { recursive: true, force: true });
       mkdirSync(dirname(stamp), { recursive: true });
       writeFileSync(stamp, hash);
     }
+    if (moment) markStill(film.dir, moment.id, format);
     const black = blackFrames(spec, part.offset);
     const input: HyperframesInput = {
       project,
@@ -233,10 +240,17 @@ export function createWork({
       path: still.path,
       floors: still.message,
     });
-    if (!still.ok) render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
+    if (!still.ok) {
+      render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
+      return;
+    }
+    const sha256 = fileDigest(join(frames, frameFile(unit.from)));
+    markStill(film.dir, moment.id, format, { ...drawn(unit), picture: hash, sha256 });
   };
 
   const start = (film: Film, spec: FilmSpec, units: Unit[], asked: Asked): Render => {
+    // From here until it passes again, a still asked for is not one to show the owner.
+    for (const u of units) if (u.moment) markStill(film.dir, u.moment.id, u.format);
     const render: Render = {
       film: film.slug,
       total: units.length,
@@ -291,16 +305,12 @@ export function createWork({
       const spec = readFilm(film.dir).film;
       const units = plan(film.dir, spec, request);
       // The hash in the key: a render asked for after an edit is a new one, never the old answer.
-      const own = new Set(
-        units.flatMap((u) => (u.moment ? [`styleframes/${u.moment.id}/${u.format}.png`] : [])),
-      );
-      const now = () => filmHash(film.dir, engineWritten(journal, film, own), digests);
-      const files = now();
+      const asked = askedOf(journal, film, spec, units, digests);
       const key = JSON.stringify([
         film.dir,
         request.target,
         request.format ?? null,
-        units.map((u) => [u.moment, u.from, contentHash(film.dir, spec, u.part, u.format, files)]),
+        units.map((u) => [u.moment, u.from, asked.picture(u)]),
       ]);
       let render = renders.get(key);
       if (!render) {
@@ -308,7 +318,7 @@ export function createWork({
         for (const [other, r] of renders) {
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
-        render = start(film, spec, units, { files, now });
+        render = start(film, spec, units, asked);
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -325,6 +335,105 @@ export function createWork({
     },
     close: () => scheduler.close(),
   };
+}
+
+/** The film as a render of `units` sees it now. */
+function askedOf(
+  journal: Journal,
+  film: Film,
+  spec: FilmSpec,
+  units: Unit[],
+  digests: Map<string, string>,
+): Asked {
+  const own = new Set(units.flatMap((u) => (u.moment ? [stillPath(u.moment.id, u.format)] : [])));
+  const now = () => filmHash(film.dir, engineWritten(journal, film, own), digests);
+  const files = now();
+  const picture = ({ part, format }: Unit) => contentHash(film.dir, spec, part, format, files);
+  return { files, now, picture };
+}
+
+const stillPath = (moment: string, format: string) => `styleframes/${moment}/${format}.png`;
+
+/** Which frame a unit's still is: the plan can move a moment without changing any picture. */
+const drawn = ({ part, from }: Unit) => ({ beat: part.id, frame: from });
+
+/** What a still passed as; empty while its last render has not passed. */
+type Passed = Partial<{ beat: string; frame: number; picture: string; sha256: string }>;
+
+function markStill(dir: string, moment: string, format: string, passed: Passed = {}): void {
+  const file = filmTarget(dir, `${STILLS}/${moment}/${format}.json`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(passed));
+}
+
+/** The record of a still, or undefined when no render of it was ever asked for. */
+function readStill(dir: string, moment: string, format: string): Passed | undefined {
+  const text = readText(join(dir, STILLS, moment, `${format}.json`));
+  if (text === undefined) return undefined;
+  try {
+    return (JSON.parse(text) as Passed | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Why the still of `unit` is not one to show the owner, or undefined when it is. */
+function stillFault(dir: string, unit: Unit, moment: string, asked: Asked): string | undefined {
+  const passed = readStill(dir, moment, unit.format);
+  if (!passed) return "was never made";
+  if (!passed.sha256) return "failed its last render, or that render has not finished";
+  const { beat, frame } = drawn(unit);
+  const path = join(dir, stillPath(moment, unit.format));
+  const kept =
+    passed.beat === beat &&
+    passed.frame === frame &&
+    passed.picture === asked.picture(unit) &&
+    existsSync(path) &&
+    fileDigest(path) === passed.sha256;
+  return kept ? undefined : "no longer matches the film";
+}
+
+/**
+ * What keeps a film's stills from being submitted: each moment of the plan, in each format, without
+ * a passing still of the film as it is now, and each refused still the plan no longer names.
+ */
+export function stillMisses(journal: Journal, film: Film): Miss[] {
+  const { dir } = film;
+  const again = "run framevise render styleframes";
+  try {
+    const spec = readFilm(dir).film;
+    const units = plan(dir, spec, { film: dir, target: "styleframes" });
+    const asked = askedOf(journal, film, spec, units, new Map());
+    const planned = new Set<string>();
+    const misses = units.flatMap((unit): Miss[] => {
+      const { format, moment } = unit;
+      if (!moment) return [];
+      const path = stillPath(moment.id, format);
+      planned.add(path);
+      const why = stillFault(dir, unit, moment.id, asked);
+      return why ? [{ path, message: `moment ${moment.id} in ${format} ${why}; ${again}` }] : [];
+    });
+    return [...misses, ...droppedMisses(dir, planned)];
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    return [{ path: "styleframes/plan.json", message: `${e.message}; fix it, then ${again}` }];
+  }
+}
+
+/** Stills that never passed, left on disk after the plan or the film dropped them. */
+function droppedMisses(dir: string, planned: Set<string>): Miss[] {
+  const names = (folder: string) =>
+    existsSync(join(dir, folder)) ? readdirSync(join(dir, folder)).sort() : [];
+  return names(STILLS).flatMap((moment) =>
+    names(`${STILLS}/${moment}`).flatMap((file): Miss[] => {
+      const format = file.replace(/\.json$/, "");
+      const path = stillPath(moment, format);
+      if (planned.has(path) || !existsSync(join(dir, path))) return [];
+      if (readStill(dir, moment, format)?.sha256) return [];
+      const why = "is not in the plan and never passed";
+      return [{ path, message: `moment ${moment} in ${format} ${why}; delete ${path}` }];
+    }),
+  );
 }
 
 /** The film's beats, or its windows, as parts a job can render. */
@@ -434,6 +543,8 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
 
 /** The engine's frame cache, never walked: what is in it comes and goes during a render. */
 const FRAMES = ".fv/frames";
+/** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
+const STILLS = `${FRAMES}/.stills`;
 
 /**
  * `.hyperframes/` is the HyperFrames CLI's own state folder, which its renders rewrite, so nothing

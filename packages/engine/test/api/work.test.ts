@@ -67,6 +67,7 @@ for (const file of scratch) {
 for (const name of ["history-clock", "history-turn.json", "video-state.json.invalid-x"]) {
   writeFileSync(join(state, name), String(Math.random()));
 }
+if (existsSync(join(here, "fail"))) process.exit(1);
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
 const until = Date.now() + 20000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
@@ -351,6 +352,155 @@ describe("render styleframes", () => {
       refused("validation", /moment late is at 1 s, past the end of b1/),
     );
     assert.deepEqual(renders(), []);
+  });
+});
+
+describe("submit styleframes after the renders", () => {
+  const stills = (film: Film, format?: Id) =>
+    request(film, "styleframes", format ? { format } : {});
+  const submit = (film: Film) => film.process.submit("styleframes");
+  const all = ["hook/9x16", "turn/9x16", "hook/16x9", "turn/16x9"];
+
+  /** The messages of a refused submit. */
+  function refusals(film: Film): string[] {
+    const answer = submit(film);
+    assert.equal(answer.ok, false, JSON.stringify(answer));
+    return answer.ok ? [] : answer.misses.map((m) => m.message);
+  }
+  const named = (film: Film) =>
+    refusals(film).map((m) => /^moment (\S+) in (\S+) /.exec(m)?.slice(1).join("/"));
+
+  /** The film as an engine started now loads it. */
+  const restarted = (film: Film) =>
+    openFilms({
+      journal,
+      registry: join(root, "home-demo", "films.json"),
+      onProjectionError: () => {},
+      log: () => {},
+    }).byDir(film.dir);
+
+  async function rendered() {
+    const film = makeFilm("demo");
+    const doer = work();
+    const response = await doer.render(film, stills(film));
+    assert.equal(response.status, "done", JSON.stringify(response));
+    return { film, doer };
+  }
+
+  /** Drops the cached frames, so the next render runs the CLI again. */
+  const redraw = (film: Film) => {
+    for (const beat of ["b1", "b2"]) {
+      rmSync(join(film.dir, ".fv/frames", beat), { recursive: true });
+    }
+  };
+
+  test("takes a complete set that passed, after a restart too", async () => {
+    const { film } = await rendered();
+    assert.deepEqual(submit(restarted(film)), { ok: true, gate: "styleframes" });
+  });
+
+  test("takes a set made one format at a time", async () => {
+    const film = makeFilm("demo");
+    const doer = work();
+    await doer.render(film, stills(film, "9x16"));
+    await doer.render(film, stills(film, "16x9"));
+    assert.equal(submit(film).ok, true);
+  });
+
+  test("names a still under the floor and the command, after a restart too", async () => {
+    const film = makeFilm("demo");
+    paint(film.dir, "b2", art.small, "9x16");
+    await work().render(film, stills(film));
+    for (const loaded of [film, restarted(film)]) {
+      const [miss, ...more] = refusals(loaded);
+      assert.deepEqual(more, []);
+      assert.match(miss ?? "", /^moment turn in 9x16 failed its last render.*render styleframes$/);
+    }
+    assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
+  });
+
+  test("names every still of a film never rendered", () => {
+    const film = makeFilm("demo");
+    mkdirSync(join(film.dir, "styleframes"), { recursive: true });
+    assert.deepEqual(named(film), all);
+    assert.match(refusals(film)[0] ?? "", /was never made/);
+  });
+
+  test("refuses older good stills after a render of them failed", async () => {
+    const { film, doer } = await rendered();
+    redraw(film);
+    writeFileSync(join(root, "fail"), "");
+    assert.equal((await doer.render(film, stills(film))).status, "failed");
+    assert.ok(existsSync(join(film.dir, "styleframes/hook/9x16.png")));
+    assert.deepEqual(named(film), all);
+  });
+
+  test("names only the still replaced by hand", async () => {
+    const { film } = await rendered();
+    writeFileSync(join(film.dir, "styleframes/turn/16x9.png"), readFileSync(art.small));
+    const [miss, ...more] = refusals(film);
+    assert.deepEqual(more, []);
+    assert.match(miss ?? "", /^moment turn in 16x9 no longer matches the film/);
+  });
+
+  test("refuses every still once a composition changed", async () => {
+    const { film } = await rendered();
+    writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>2</html>");
+    assert.deepEqual(named(film), all);
+    assert.match(refusals(film)[0] ?? "", /no longer matches the film/);
+  });
+
+  test("names a moment and a format the film gained after the stills", async () => {
+    const film = makeFilm("demo");
+    const spec = filmJson("demo", 1);
+    const tall = { "9x16": spec.formats["9x16"] };
+    json(join(film.dir, "film.json"), { ...spec, formats: tall });
+    await work().render(film, stills(film));
+    json(join(film.dir, "film.json"), spec);
+    json(join(film.dir, "styleframes", "plan.json"), {
+      moments: ["hook", "more"].map((id) => ({ id, beat: "b1", t: 0, why: "a moment" })),
+    });
+    const misses = refusals(film).join("\n");
+    assert.match(misses, /moment more in 9x16 was never made/);
+    assert.match(misses, /moment hook in 16x9 was never made/);
+    assert.match(misses, /moment more in 16x9 was never made/);
+  });
+
+  test("refuses a failed still left on disk by a moment dropped from the plan", async () => {
+    const film = makeFilm("demo");
+    paint(film.dir, "b2", art.small, "9x16");
+    const doer = work();
+    await doer.render(film, stills(film));
+    json(join(film.dir, "styleframes", "plan.json"), {
+      moments: [{ id: "hook", beat: "b1", t: 0, why: "the opening" }],
+    });
+    await doer.render(film, stills(film));
+    const [miss, ...more] = refusals(film);
+    assert.deepEqual(more, []);
+    assert.match(
+      miss ?? "",
+      /turn in 9x16 is not in the plan.*delete styleframes\/turn\/9x16\.png/,
+    );
+    rmSync(join(film.dir, "styleframes/turn/9x16.png"));
+    await doer.render(film, stills(film));
+    assert.equal(submit(film).ok, true);
+  });
+
+  test("refuses while a retry runs, and after the engine stops under it", async () => {
+    const { film, doer } = await rendered();
+    redraw(film);
+    writeFileSync(join(root, "hold"), "");
+    const early = await doer.render(film, { ...stills(film), maxMs: 1 });
+    assert.equal(early.status, "pending");
+    assert.deepEqual(named(film), all);
+    await doer.close();
+    assert.deepEqual(named(restarted(film)), all);
+  });
+
+  test("says what is wrong with a plan it cannot read", async () => {
+    const { film } = await rendered();
+    writeFileSync(join(film.dir, "styleframes", "plan.json"), "{");
+    assert.match(refusals(film)[0] ?? "", /plan\.json.*render styleframes$/);
   });
 });
 
