@@ -185,6 +185,17 @@ test("lowestFloor takes the smallest floor the format declares", () => {
   );
 });
 
+test("lowestFloor never goes under 40 px on a 1080 px short side, scaled to the format", () => {
+  const tiny = { textPx: 12, labelCapPx: 54 };
+  assert.equal(lowestFloor({ ...smallFormat(1080, 1920), floors: tiny }), 40);
+  assert.equal(lowestFloor({ ...smallFormat(1920, 1080), floors: tiny }), 40);
+  assert.equal(lowestFloor({ ...smallFormat(2160, 3840), floors: tiny }), 80);
+  assert.equal(lowestFloor({ ...smallFormat(W, H), floors: { textPx: 4, labelCapPx: 54 } }), 10);
+  // The hash map's floors stand as declared.
+  const hashmap = { textPx: 40, labelCapPx: 54, codePx: 50 };
+  assert.equal(lowestFloor({ ...smallFormat(1080, 1920), floors: hashmap }), 40);
+});
+
 describe("checkFloors", () => {
   /** A one-second video of a frame. */
   async function film(name: string, paint: (c: ReturnType<typeof canvas>) => void) {
@@ -265,5 +276,20 @@ describe("checkFloors", () => {
       r.findings[0]?.message ?? "",
       /no cap on screen at .*: x-height 16 px allows a cap of 20-25\.6 px, -14\.4 px at most/,
     );
+  });
+
+  test("judges a declared 12 px floor at 40, and says so", async () => {
+    const floors = { textPx: 12, labelCapPx: 54 };
+    const format = { ...smallFormat(1080, 1920), floors };
+    const declared = beatFilm({ a: 1 }, { "16x9": format });
+    const large = await film("over-minimum", (c) => c.caps(20, 100, 48, 4));
+    const small = await film("under-minimum", (c) => c.caps(20, 100, 20, 5));
+    const said = /the floor is 40 px cap \(the format declares 12 px; never under 40 px on a 1080/;
+    const passed = await checkFloors({ film: declared, files: { "16x9": large } });
+    assert.ok(passed.ok, JSON.stringify(passed.findings));
+    assert.match(passed.findings[0]?.message ?? "", said);
+    const failed = await checkFloors({ film: declared, files: { "16x9": small } });
+    assert.equal(failed.ok, false);
+    assert.match(failed.findings[0]?.message ?? "", said);
   });
 });

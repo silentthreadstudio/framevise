@@ -29,7 +29,7 @@
  *   sits in its clearance, unframed numerals with no counter ("17", "7"), a lone round or wide
  *   capital (O, M, W), and one-character code tokens set apart by spaces.
  */
-import type { BeatFilm, Format } from "@framevise/spec";
+import type { Film, Format } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
 import type { FormatFiles } from "./renders.ts";
@@ -53,6 +53,12 @@ export interface TextLine {
   /** For a line with no cap on screen, the cap its x-height allows at the declared ratios. */
   capRange?: [number, number];
 }
+
+/**
+ * The least cap height any text is held to, px on a frame whose short side is 1080, scaled to the
+ * format (D89): a film may ask for more, never less.
+ */
+export const MIN_TEXT_CAP_PX = 40;
 
 /** How far ink sits from the background's luma (0-255) to count as ink. */
 const INK_CONTRAST = 64;
@@ -390,10 +396,25 @@ function glyphMarks(ink: Uint8Array, w: number, h: number): Ink {
   return { w, h, owner, marks, frames };
 }
 
-/** The lowest floor a format declares, px. */
-export function lowestFloor(format: Format): number {
+/** The smallest floor the format declares, px. */
+function declaredFloor(format: Format): number {
   const { textPx, labelCapPx, codePx } = format.floors;
   return Math.min(textPx, labelCapPx, codePx ?? Number.POSITIVE_INFINITY);
+}
+
+const minimumFloor = (format: Format) =>
+  round((MIN_TEXT_CAP_PX * Math.min(format.w, format.h)) / 1080);
+
+/** The floor a format's text is held to, px: what it declares, never under the minimum. */
+export function lowestFloor(format: Format): number {
+  return Math.max(minimumFloor(format), declaredFloor(format));
+}
+
+/** The floor as a finding names it, saying when the minimum stands over what was declared. */
+function floorNamed(format: Format): string {
+  const floor = `the floor is ${lowestFloor(format)} px cap`;
+  if (declaredFloor(format) >= minimumFloor(format)) return floor;
+  return `${floor} (the format declares ${declaredFloor(format)} px; never under ${MIN_TEXT_CAP_PX} px on a 1080 px short side)`;
 }
 
 /** The most cap a line can have: its measured cap, or the top of its allowed range. */
@@ -415,7 +436,7 @@ function described(l: TextLine, floor: number): string {
  * cap on screen, the most cap its x-height allows) is more than the tolerance under the floor.
  */
 export async function checkFloors(
-  input: { film: BeatFilm; files: FormatFiles; every?: number },
+  input: { film: Pick<Film, "formats">; files: FormatFiles; every?: number },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
@@ -453,7 +474,7 @@ export async function checkFloors(
           ok: false,
           subject: `frame ${frame}`,
           format,
-          message: `${under.map((l) => described(l, floor)).join("; ")}; the floor is ${floor} px cap`,
+          message: `${under.map((l) => described(l, floor)).join("; ")}; ${floorNamed(spec)}`,
         });
       }
     } finally {
@@ -466,7 +487,7 @@ export async function checkFloors(
         ok: true,
         subject: file,
         format,
-        message: `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; the floor is ${floor} px cap`,
+        message: `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${floorNamed(spec)}`,
       });
     }
   }
