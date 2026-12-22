@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import { RoomFilmResponse, RoomFilmsResponse, UNOPENED_MAX } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
 import { toy } from "../../process/toy.ts";
-import { LISTENS, pause, withRoom } from "./helpers.ts";
+import { LISTENS, withRoom } from "./helpers.ts";
 import { makePipe, neverWaits } from "./pipe.ts";
 
 const boardStage = {
@@ -127,23 +127,27 @@ for (const { name, listen } of LISTENS) {
         // The app's own steps: show the board, then read it again before deciding, and compare.
         const stamp = (film: RoomFilmResponse) => JSON.stringify(film.gates[0]?.submission);
         const still = join(boards, "m000/16x9.png");
-        // The still must change while the page's read is past it and still running, so it is tried
-        // at moments spread over the time one read takes.
-        const begun = performance.now();
-        await get();
-        const whole = performance.now() - begun;
-        let tried = 0;
-        for (let tenth = 1; tenth <= 8; tenth++) {
-          writeFileSync(still, png(16));
-          const shown = stamp(await get());
-          const page = get();
-          await pause((whole * tenth) / 10);
-          writeFileSync(still, Buffer.concat([png(16), Buffer.alloc(100)]));
-          const before = stamp(await get());
-          assert.notEqual(before, shown, "what changed is not approved");
-          if (stamp(await page) === shown) tried++;
+        const shown = stamp(await get());
+        // The still changes, and the decision's read is asked for, by an event of the page's read:
+        // its hundredth look at the clock, when the walk is past the first still and far from done.
+        const real = performance.now;
+        let looks = 0;
+        let decision: ReturnType<typeof get> | undefined;
+        // Never late, and jumping back and forth so the walk gives way all along.
+        performance.now = () => {
+          if (++looks === 100) {
+            writeFileSync(still, Buffer.concat([png(16), Buffer.alloc(100)]));
+            decision = get();
+          }
+          return (looks % 2) * 30;
+        };
+        try {
+          assert.equal(stamp(await get()), shown, "the page's read had passed the still");
+          assert.ok(decision, "the still changed while the page was reading");
+          assert.notEqual(stamp(await decision), shown, "what changed is not approved");
+        } finally {
+          performance.now = real;
         }
-        assert.ok(tried > 0, "a page's read had passed the still before it changed");
       }));
 
     test("lists an id held twice, and no more unopened films than the cap", () =>

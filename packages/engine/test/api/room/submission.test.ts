@@ -431,20 +431,29 @@ function held(fail = false) {
   });
   gate.catch(() => {});
   const opened: Awaited<ReturnType<typeof opendir>>[] = [];
+  /** Resolves once a read of the names has ended, which closes its folder. */
+  let end = () => {};
+  const closed = new Promise<void>((resolve) => {
+    end = resolve;
+  });
   const openFolder = async (path: string) => {
     const dir = await opendir(path);
     opened.push(dir);
     return (async function* () {
       try {
-        await gate;
-      } catch (e) {
-        await dir.close();
-        throw e;
+        try {
+          await gate;
+        } catch (e) {
+          await dir.close();
+          throw e;
+        }
+        yield* dir;
+      } finally {
+        end();
       }
-      yield* dir;
     })();
   };
-  return { openFolder, opened, release: () => release() };
+  return { openFolder, opened, closed, release: () => release() };
 }
 
 for (const fail of [false, true]) {
@@ -464,7 +473,9 @@ for (const fail of [false, true]) {
         });
         assert.deepEqual(got, { files: [], truncated: true });
         slow.release();
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await slow.closed;
+        // A rejection nobody handled is told of on a later turn of the loop.
+        await new Promise((resolve) => setTimeout(resolve, 0));
         assert.deepEqual(unhandled, []);
         assert.equal(slow.opened.length, 1);
         await assert.rejects(async () => slow.opened[0]?.read(), { code: "ERR_DIR_CLOSED" });
