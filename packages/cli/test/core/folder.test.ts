@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import { COMPILE_FLAGS, connect } from "@framevise/engine/client";
+import { COMPILE_FLAGS, connect, RUN_FLAGS } from "@framevise/engine/client";
 import { withRig as withInstallRig } from "../install/helpers.ts";
 import { type Rig, withRig } from "./helpers.ts";
 
@@ -26,6 +26,8 @@ const SRC = join(import.meta.dirname, "..", "..", "src");
 const MAIN = join(SRC, "main.ts");
 const ENGINE = join(SRC, "..", "..", "engine", "src", "main.ts");
 const BUN = Boolean(process.versions.bun);
+/** The client's entry, as a script outside the repo imports it. */
+const CLIENT = JSON.stringify(join(SRC, "..", "..", "engine", "src", "client", "index.ts"));
 const SHEBANG = { timeout: 60_000, skip: BUN ? false : "the shebang runs Bun" };
 
 /** The command as this runtime ships it from source: the file itself on Bun, `node` on Node. */
@@ -52,14 +54,19 @@ function plant(dir: string, files: Record<string, string>, marked = dir): void {
   for (const [name, text] of Object.entries(files)) write(dir, name, text);
 }
 
+/** The folder's own engine, `engine.sh`, which leaves `ran` in `marked` wherever it is run. */
+function engineScript(dir: string, marked = dir): void {
+  write(dir, "engine.sh", `#!/bin/sh\necho engine > '${join(marked, "ran")}'\n`);
+  chmodSync(join(dir, "engine.sh"), 0o755);
+}
+
 /** Every hostile file: a preload, `paths`, an engine of its own and the `.env` given. */
 function hostile(film: string, dotenv: string, marked = film): void {
   const ran = JSON.stringify(join(marked, "ran"));
   write(film, ".env", dotenv);
   write(film, "bunfig.toml", 'preload = ["./preload.ts"]\n');
   write(film, "preload.ts", `require("fs").writeFileSync(${ran}, "preload");\n`);
-  write(film, "engine.sh", "#!/bin/sh\necho engine > ran\n");
-  chmodSync(join(film, "engine.sh"), 0o755);
+  engineScript(film, marked);
   plant(film, { "tsconfig.json": BOTH, "jsconfig.json": BOTH, "base.json": PATHS }, marked);
 }
 
@@ -213,6 +220,88 @@ describe("framevise in a film folder with hostile files", () => {
 
         assert.equal(engine.proxy(), proxy);
         assert.equal(existsSync(join(rig.film, "ran")), false);
+      }),
+  );
+
+  // One flag, or one of Bun's own, does not shut the folder: its `.env` is loaded and set aside.
+  for (const flag of [...RUN_FLAGS, "--smol"]) {
+    test(`starts no engine the .env names for bun ${flag} alone`, SHEBANG, () =>
+      withRig(async (rig) => {
+        write(rig.film, ".env", "FRAMEVISE_ENGINE=./engine.sh\n");
+        engineScript(rig.film);
+
+        const run = call([process.execPath, flag, MAIN, ...STATUS], rig.film, owner(rig));
+
+        assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+        assert.equal(existsSync(join(rig.film, "ran")), false, "the folder's engine ran");
+      }),
+    );
+  }
+
+  test("starts no engine the .env names for a Bun program calling connect()", SHEBANG, () =>
+    withRig(async (rig) => {
+      write(rig.film, ".env", "FRAMEVISE_ENGINE=./engine.sh\n");
+      engineScript(rig.film);
+      write(rig.root, "client.mjs", `import { connect } from ${CLIENT};\nawait connect();\n`);
+
+      const run = call([process.execPath, join(rig.root, "client.mjs")], rig.film, owner(rig));
+
+      assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+      assert.equal(existsSync(join(rig.film, "ran")), false, "the folder's engine ran");
+    }),
+  );
+
+  // A relative path is the user's own word, and means the folder they are in.
+  test("runs a relative exported FRAMEVISE_ENGINE from the folder", { timeout: 60_000 }, () =>
+    withRig(async (rig) => {
+      engineScript(rig.film);
+      const env = { ...owner(rig), FRAMEVISE_ENGINE: "./engine.sh" };
+
+      call([...SOURCE, ...STATUS], rig.film, env);
+
+      assert.equal(existsSync(join(rig.film, "ran")), true);
+    }),
+  );
+
+  // A limit, not a protection: `docs/security.md` says so, and this fails when Bun changes it.
+  test("cannot stop Bun printing a broken package.json's value, raw", SHEBANG, () =>
+    withRig(async (rig) => {
+      const sub = join(rig.film, "sub");
+      mkdirSync(sub);
+      write(rig.film, "package.json", '{"type":"of-the-film\\u001b]0;x"}\n');
+
+      for (const folder of [rig.film, sub]) {
+        const run = call([MAIN, "nosuch"], folder, owner(rig));
+
+        assert.ok(run.stderr.includes("of-the-film\u001b]0;x"), `${folder}: ${run.stderr}`);
+      }
+    }),
+  );
+
+  // Such a binary is its own `process.execPath`, and Bun's flags would be arguments to it.
+  test(
+    "gives no run flags to a program that is the compiled client itself",
+    {
+      timeout: 120_000,
+      skip: BUN ? false : "compiling needs Bun",
+    },
+    () =>
+      withRig(async (rig) => {
+        write(
+          rig.root,
+          "probe.ts",
+          `import { writeFileSync } from "node:fs";\nimport { connect } from ${CLIENT};\n` +
+            "const args = process.argv.slice(2);\n" +
+            'if (args.length) writeFileSync("argv", args.join(" "));\n' +
+            'else await connect({ engine: [process.execPath, "as-engine"] }).catch(() => {});\n',
+        );
+        const binary = join(rig.root, "probe");
+        const args = ["build", "--compile", ...COMPILE_FLAGS, join(rig.root, "probe.ts")];
+        execFileSync(process.execPath, [...args, "--outfile", binary], { stdio: "pipe" });
+
+        call([binary], rig.film, owner(rig));
+
+        assert.equal(readFileSync(join(rig.home, "argv"), "utf8"), "as-engine");
       }),
   );
 

@@ -256,6 +256,34 @@ describe("a .env in the folder an engine starts in", () => {
     assert.deepEqual(left(root, film, env, ["OTHER"]), process.versions.bun ? [] : ["OTHER"]);
   });
 
+  test("counts every .env file Bun may load", (t) => {
+    const { root, film, env } = folders(t);
+    rmSync(join(film, ".env"));
+    const modes = ["", ".development", ".production", ".test"];
+    for (const file of modes.flatMap((mode) => [`.env${mode}`, `.env${mode}.local`])) {
+      writeFileSync(join(film, file), "OTHER=1\n");
+
+      const kept = left(root, film, env, ["OTHER"]);
+
+      assert.deepEqual(kept, process.versions.bun ? [] : ["OTHER"], file);
+      rmSync(join(film, file));
+    }
+  });
+
+  // A `.env` changes neither, and dropping them would leave the engine without them.
+  test("keeps PATH and HOME, whatever the file mentions", (t) => {
+    const { root, film, env } = folders(t, "PATH=x\nHOME=y\n");
+
+    assert.deepEqual(left(root, film, env, ["PATH", "HOME"]), ["PATH", "HOME"]);
+  });
+
+  test("that mentions FRAMEVISE_HOME, which is not set, refuses nothing", (t) => {
+    const { root, film, env } = folders(t, "# FRAMEVISE_HOME\n");
+    const { FRAMEVISE_HOME: _, ...unset } = env;
+
+    assert.deepEqual(left(root, film, unset, ["OTHER"]), ["OTHER"]);
+  });
+
   test("that cannot be read stops the engine, saying what to do", (t) => {
     if (!process.versions.bun) return t.skip("Node loads no .env");
     const { root, film, env } = folders(t);

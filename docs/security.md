@@ -77,44 +77,47 @@ chmod 600 ~/Library/Application\ Support/framevise/secrets.env
 
 Put nothing after a value: no comment, `;`, `,`, `\` or stray quote or backtick. Such a value is refused.
 
-**A `.env` in a film's folder is not read for settings.** framevise runs on Bun or as a binary built with
-it, and Bun loads the `.env` files of the folder it starts in (`.env`, `.env.local`, `.env.development` and
-the like) by itself. So the engine drops every variable whose name appears anywhere in such a file, `PATH`
-and `HOME` aside: provider keys and voice ids, but also proxies and the rest. A mention counts, in a comment
-or a value too, and so does a variable you exported yourself.
-
-- The engine says what it dropped, and for which file: in `engine.log` in the engine home when framevise
-  started it for you, else in the terminal. It names only settings it knows, such as the provider keys, the
-  proxy, TLS and Node settings, `LANG` and `TMPDIR`, and counts the rest, since a word in the file may be a
-  secret. No value is printed.
-- A file that mentions `FRAMEVISE_HOME` while it is set stops the engine from starting, and so does a file
-  that cannot be read. The message names the file.
-- A named pipe, or anything else that is not a file or a link to one, is left alone: Bun loads nothing from
-  it.
-
-An engine that framevise starts for you runs in the engine home.
-
 **The `framevise` command takes nothing from four files of the folder you run it in:** `.env` (and
 `.env.local` and the like), `bunfig.toml`, `tsconfig.json` and `jsconfig.json`, there or in a parent folder.
 Any of them could otherwise let a film folder run its own code or move framevise's settings. Run from source,
 the command's first line turns them off; compiled, the flags it is built with do. Node reads none of them. So
 what is in your environment is yours: a `.env` that names a setting changes nothing, and framevise says
-nothing about it. To set `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your
-shell.
+nothing about it.
 
-That promise is about those four files. From source, Bun itself still reads the folder's `package.json`, and
-may print a line of it, as it is written, before framevise starts. If you hand Bun an `--env-file` yourself,
-in `BUN_OPTIONS` say, framevise sets aside what the folder's `.env` names, and says so.
+To set `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your shell. Give
+`FRAMEVISE_ENGINE` an absolute path: a relative one means the file of that name in whatever folder you run
+framevise in.
 
-**`framevise install` and `framevise update` do read the project's `.fv/` folder.** `profile.json` holds the
-saved answers, such as the model and whether the Stop hook is on, and `install.json` records what was
-installed. A project you were given brings its `.fv/` with it, and so chooses those answers. Read it before
-you install or update in a folder you don't trust.
+That promise is about those four files. From source, Bun itself still reads `package.json`, in that folder
+and in its parents, before framevise starts. Of a malformed one it may print a value, control characters and
+all, which your terminal acts on. It runs nothing and changes no setting, and framevise cannot stop it.
+
+**`install`, `install --check`, `update` and `uninstall` do read the project's `.fv/` folder.**
+`profile.json` holds the saved answers, such as the model and whether the Stop hook is on. `install.json`
+records what was installed, and `uninstall` removes what it records. A project you were given brings its
+`.fv/` with it. Read it before you run one of these in a folder you don't trust.
 
 **Run it as `framevise`, not through Bun.** `bun run` and `bun <path to main.ts>` skip that first line, so
 the folder's `bunfig.toml` or `tsconfig.json` can run code before framevise's own, and nothing in framevise
-can stop it. Run that way, a variable the folder's `.env` names is set aside and framevise says so, as the
-engine does.
+can stop it.
+
+**Where Bun may have loaded a `.env`, framevise drops what it names.** This is about two folders: the one you
+run `bun <path to main.ts>` in (or a Bun program of your own, or with an `--env-file` handed to Bun, in
+`BUN_OPTIONS` say), and the one you start an engine in by hand. Bun loads the `.env` files there (`.env`,
+`.env.local`, `.env.development` and the like) by itself, so framevise drops every variable whose name
+appears anywhere in them, `PATH` and `HOME` aside: provider keys and voice ids, but also proxies and the
+rest. A mention counts, in a comment or a value too, and so does a variable you exported yourself.
+
+- It says what it dropped, and for which file: in the terminal, or in `engine.log` in the engine home when a
+  program started the engine for you. It names only settings it knows, such as the provider keys, the proxy,
+  TLS and Node settings, `LANG` and `TMPDIR`, and counts the rest, since a word in the file may be a secret.
+  No value is printed.
+- A file that mentions `FRAMEVISE_HOME` while it is set stops framevise from starting, and so does a file
+  that cannot be read. The message names the file.
+- A named pipe, or anything else that is not a file or a link to one, is left alone: Bun loads nothing from
+  it.
+
+An engine that framevise starts for you runs in the engine home, not in your film's folder.
 
 This covers how framevise starts, not a film's own code. `framevise install` also runs `claude --version` or
 `opencode --version` in the folder you call it from; what those programs read there is up to them.
