@@ -23,11 +23,11 @@ def _ffmpeg(args: list[str], data: bytes | None = None) -> bytes:
     return r.stdout
 
 
-def load(path: Path, channels: int = 1) -> np.ndarray:
-    """Any file ffmpeg reads, as float64 at 48 kHz: shape (n,) for mono, (n, channels) otherwise."""
+def load(path: Path, channels: int = 1, rate: int = SR) -> np.ndarray:
+    """Any file ffmpeg reads, as float64 at `rate`: shape (n,) for mono, (n, channels) otherwise."""
     if not path.is_file():
         raise AudioError(f"no such sound file: {path}")
-    raw = _ffmpeg(["-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"])
+    raw = _ffmpeg(["-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"])
     x = np.frombuffer(raw, np.float32).astype(np.float64)
     return x.reshape(-1, channels) if channels > 1 else x
 
@@ -54,13 +54,13 @@ def pcm24(x: np.ndarray) -> np.ndarray:
     return np.clip(np.round(x * PCM24_FULL), -(2**23), PCM24_FULL).astype("<i4")
 
 
-def write_wav(path: Path, x: np.ndarray) -> None:
-    """Writes a 48 kHz, 24-bit PCM WAV of pcm24(x)."""
+def write_wav(path: Path, x: np.ndarray, rate: int = SR) -> None:
+    """Writes a 24-bit PCM WAV of pcm24(x) at `rate`."""
     x = x if x.ndim == 2 else x[:, None]
     q = pcm24(x)
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(x.shape[1])
         w.setsampwidth(3)
-        w.setframerate(SR)
+        w.setframerate(rate)
         w.writeframes(np.frombuffer(q.tobytes(), np.uint8).reshape(-1, 4)[:, :3].tobytes())

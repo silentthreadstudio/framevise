@@ -15,4 +15,7 @@ def require(task: str, group: str) -> None:
     """Fails the job when any of the group's modules is absent. Nothing is imported or fetched."""
     missing = [m for m in GROUPS[group] if importlib.util.find_spec(m) is None]
     if missing:
-        raise JobError(f"{task} needs the {group} install group, which is not installed (missing: {', '.join(missing)})")
+        raise JobError(
+            f"{task} needs the {group} install group, which is not installed (missing: {', '.join(missing)}): "
+            f"run `uv sync --project workers/audio --inexact --group {group}`"
+        )

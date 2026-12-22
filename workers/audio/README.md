@@ -119,9 +119,45 @@ uv run --project workers/audio speak --in job.json --out result.json
 uv run --project workers/audio align --in job.json --out result.json
 ```
 
-`speak` turns script lines into a Kokoro take. `align` finds the words of any audio in its text, a Kokoro
-take or a recording of your own voice. **Neither works yet:** both check the job, look for their
-install group, and end in an error result. No package or model for them is declared, installed or fetched.
+`speak` turns script lines into a Kokoro take (`take.wav`, 24 kHz mono). `align` finds the words of any audio
+in its text, a Kokoro take or a recording of your own voice.
+
+### Install
+
+Both need Apple silicon, macOS 15 or later, and their own optional group. Nothing is installed or downloaded
+unless you ask:
+
+```sh
+uv sync --project workers/audio --inexact --group speaking    # holds the aligning set too
+uv run --project workers/audio fetch-models speaking          # Kokoro, 342 MB
+uv run --project workers/audio fetch-models aligning          # Qwen3-ForcedAligner, 1277 MB
+```
+
+For aligning alone, use `--group aligning`. The models go to `<engine home>/models`, at the revisions pinned in
+`fv_audio/models.py`. A job with a missing group or model fails and names the command.
+
+espeak and its wrappers are GPL and are never installed: `exclude-dependencies` in `pyproject.toml` keeps them
+out, and a test reads the lockfile.
+
+### Words Kokoro cannot say
+
+Without espeak, misaki drops what it does not know. So `speak` checks every word first: one that would be
+silent, or said only in part, fails the job by name. `fv_audio/spoken.json` gives common code and tool names a
+spoken form (words, or `/phonemes/`). For any other, add it there or write it in the script as it is said.
+A script is read as plain text: misaki's `[word](/phonemes/)` markup does nothing.
+
+### Limits and memory
+
+- One `align` job takes 120 s of audio at most. For longer audio, cut at a pause and give each part its own job,
+  with its `window` and the lines said inside it.
+- Peak memory of one job (macOS "peak memory footprint", Apple silicon, 16 GB):
+
+| Job                                            | Peak   |
+| ---------------------------------------------- | ------ |
+| `speak`, 20 words or a 940-character paragraph | 2.8 GB |
+| `speak`, its longest single chunk              | 3.6 GB |
+| `align`, 8 s of audio                          | 2.5 GB |
+| `align`, 116 s of audio                        | 3.9 GB |
 
 The jobs and results are typed in `packages/spec`: `SpeakJob`, `SpeakResult`, `AlignJob` and `AlignResult`,
 with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/src/workers/voice.ts).

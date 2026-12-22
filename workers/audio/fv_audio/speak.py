@@ -1,18 +1,21 @@
 """The speak task: `uv run --project workers/audio speak --in job.json --out result.json`. Script lines to
-a Kokoro take. The job is checked and the speaking group looked for; the voice itself is
-not built yet."""
+a Kokoro take (take.wav, 24 kHz mono). Every word is checked before the model is loaded, so a script
+with a word Kokoro would skip makes no take. An existing take is never written over."""
 
+import contextlib
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import task
+from . import models, phonemes, task
+from .audio_io import write_wav
 from .groups import require
-from .mix import JobError, _num, _obj, _path
+from .mix import JobError, _num, _obj, _path, progress
 
 VOICE = r"[ab][fm]_[a-z]+"  # Kokoro's English voices: American or British, female or male
 SPEED = (0.5, 2.0)
+RATE = 24000  # Kokoro's sample rate
 
 
 @dataclass(frozen=True)
@@ -39,7 +42,38 @@ def parse_job(inp: object, base: Path) -> SpeakJob:
 
 def run(job: SpeakJob) -> dict:
     require("speak", "speaking")
-    raise JobError("speak is not built yet")
+    take = job.out_dir / "take.wav"
+    if take.exists():
+        raise JobError(f"{take} already holds a take: give this one another folder")
+    folder = models.installed("speaking")
+    pack = folder / "voices" / f"{job.voice}.safetensors"
+    if not pack.is_file():
+        raise JobError(f"no such Kokoro voice: {job.voice}")
+    models.offline()
+    progress(0.0, "reading the script")
+    with contextlib.redirect_stdout(sys.stderr):  # stdout carries progress lines only
+        english = phonemes.g2p(british=job.voice.startswith("b"))
+        pieces = [p for line in job.lines for p in phonemes.chunks(phonemes.words(english, line))]
+    progress(0.2, "loading the voice")
+    with contextlib.redirect_stdout(sys.stderr):
+        import mlx.core as mx
+        import numpy as np
+        from mlx_audio.tts.utils import load_model
+
+        models.release_freed_memory()
+        model = load_model(folder, model_type="kokoro")
+        voice = mx.load(str(pack))["voice"]
+        audio = []
+    for i, ps in enumerate(pieces):
+        unread = sorted({c for c in ps if c not in model.vocab})
+        if unread:
+            raise JobError(f"Kokoro cannot read the sounds {''.join(unread)!r}: check the spoken forms of this script")
+        with contextlib.redirect_stdout(sys.stderr):
+            out = model(ps, voice[len(ps) - 1], job.speed, return_output=True)
+            audio.append(np.array(out.audio, np.float64).reshape(-1))
+        progress(0.3 + 0.7 * (i + 1) / len(pieces), "speaking")
+    write_wav(take, np.concatenate(audio), RATE)
+    return {"take": str(take), "model": models.KOKORO.repo, "revision": models.KOKORO.revision}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -49,7 +49,8 @@ def test_a_missing_group_is_an_error_result_naming_it_and_what_is_missing(tmp_pa
 
 def test_align_does_not_ask_for_the_speaking_group(tmp_path, monkeypatch):
     installed(monkeypatch, "mlx", "mlx_audio")
-    assert call(tmp_path, "align", job("align"))[1]["error"] == "align is not built yet"
+    monkeypatch.setenv("FRAMEVISE_HOME", str(tmp_path / "home"))
+    assert "fetch-models aligning" in call(tmp_path, "align", job("align"))[1]["error"]
     assert "missing: misaki, spacy, num2words, en_core_web_sm" in call(tmp_path, "speak", job("speak"))[1]["error"]
 
 
