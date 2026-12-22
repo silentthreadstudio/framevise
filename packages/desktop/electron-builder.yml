@@ -12,6 +12,10 @@ files:
   - dist/renderer/**
   - package.json
   - "!node_modules/**"
+# The fonts are bundled into dist/renderer; their licence travels beside the app.
+extraResources:
+  - from: src/renderer/shared/ui/fonts/OFL.txt
+    to: fonts/OFL.txt
 npmRebuild: false
 publish: null
 mac:

@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import type { FrameviseBridge } from "../../preload/bridge.ts";
 import { createConnection } from "../shared/engine/index.ts";
+import { addFonts } from "../shared/ui/fonts/faces.ts";
 import { App } from "./App.tsx";
 import { createRoute } from "./route.ts";
 
@@ -10,6 +11,8 @@ declare global {
     framevise: FrameviseBridge;
   }
 }
+
+addFonts(document.fonts);
 
 // Subscribed before React renders: main sends a waiting deep link as soon as the page has loaded.
 const route = createRoute(window.framevise, window);
