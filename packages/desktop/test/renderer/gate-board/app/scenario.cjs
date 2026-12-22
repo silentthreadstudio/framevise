@@ -107,6 +107,12 @@ module.exports = async ({ electron, app, win }) => {
   await until("document.activeElement.id === 'verdict'", "focus on the verdict");
   await expect("document.title === 'Review concept · concept-film · framevise'", "the title");
 
+  // The next gate waiting is offered and opens only when asked for.
+  await until("document.querySelector('.next-up button')", "offered what comes next");
+  await expect("location.hash === '#gate/concept-film.concept'", "stayed on the decided gate");
+  await click("document.querySelector('.next-up button')");
+  await until("location.hash === '#gate/bin-film.research'", "went on to the next one");
+
   // Focus is never left on the page's body.
   await click(button("All films"));
   await until("document.activeElement.textContent === 'Films'", "focus on the films heading");

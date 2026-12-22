@@ -24,6 +24,7 @@ import {
   tickKey,
   toLookAt,
 } from "./model.ts";
+import { NextUp, type Waiter } from "./NextUp.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { Notices } from "./Notices.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
@@ -44,7 +45,12 @@ function useRatio(): number {
   return ratio;
 }
 
-export function GateBoard({ gateId, connection }: { gateId: string; connection: Connection }) {
+export function GateBoard(props: {
+  gateId: string;
+  connection: Connection;
+  onOpen(gateId: string | null): void;
+}) {
+  const { gateId, connection } = props;
   const film = filmOf(gateId);
   const state = useConnection(connection);
   const client = state.status === "looking" ? undefined : state.client;
@@ -62,6 +68,16 @@ export function GateBoard({ gateId, connection }: { gateId: string; connection: 
     gateId,
     async (engine) => readFilmShape((await engine.text(film, "film.json")).text),
     (event) => event.film === film && event.type === "gate",
+  );
+  // Where the owner can go on to once this one is decided.
+  const films = useResource(
+    connection,
+    "films",
+    (engine) => engine.films(),
+    () => true,
+  );
+  const waiting = films.data?.flatMap(({ film, gate }) =>
+    gate && gate.gate_id !== gateId ? [{ film, stage: gate.stage, gateId: gate.gate_id }] : [],
   );
   /** Counts the times this gate opened again while on screen, and the times the owner retried. */
   const [again, setAgain] = useState({ reopened: 0, retried: 0 });
@@ -100,6 +116,8 @@ export function GateBoard({ gateId, connection }: { gateId: string; connection: 
       shape={shape.data ?? (shape.error ? "unreadable" : "loading")}
       version={`${epoch.current}.${again.reopened}.${again.retried}`}
       reopened={again.reopened}
+      onOpen={props.onOpen}
+      {...(waiting ? { waiting } : {})}
       onRetry={() => {
         detail.reload();
         setAgain((a) => ({ ...a, retried: a.retried + 1 }));
@@ -136,6 +154,9 @@ export interface BoardViewProps {
   reopened?: number;
   stale?: string;
   onRetry?: () => void;
+  /** The other gates waiting on the owner, once the films are listed. */
+  waiting?: readonly Waiter[];
+  onOpen?: (gateId: string | null) => void;
 }
 
 export function BoardView(props: BoardViewProps) {
@@ -368,6 +389,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           onShowOpen={focusNote}
           where={(note) => wordsFor(note.format, note.region)}
         >
+          {!pending && props.onOpen && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
           <OnThisPage entries={entries} onJump={jump} />
         </Decision>
       </aside>

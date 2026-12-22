@@ -26,7 +26,7 @@ export function App({ route, connection }: { route: Route; connection: Connectio
       {gateId === null ? (
         <Films connection={connection} onOpen={route.open} />
       ) : (
-        <GateBoard key={gateId} gateId={gateId} connection={connection} />
+        <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
       )}
     </div>
   );

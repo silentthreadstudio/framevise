@@ -1,0 +1,33 @@
+/** After a decision: the next gate waiting on the owner. It is offered, never opened by itself. */
+import { count } from "./model.ts";
+
+export interface Waiter {
+  film: string;
+  stage: string;
+  gateId: string;
+}
+
+export function NextUp(props: {
+  waiting: readonly Waiter[] | undefined;
+  onOpen(gateId: string | null): void;
+}) {
+  const { waiting, onOpen } = props;
+  if (!waiting) return null;
+  const [next] = [...waiting].sort((a, b) => a.film.localeCompare(b.film));
+  return (
+    <div className="next-up">
+      <h3>
+        {next ? `${count(waiting.length, "review")} still waiting` : "Nothing else waits on you"}
+      </h3>
+      {next ? (
+        <button type="button" className="primary" onClick={() => onOpen(next.gateId)}>
+          Next: review {next.stage} of {next.film}
+        </button>
+      ) : (
+        <button type="button" onClick={() => onOpen(null)}>
+          Back to all films
+        </button>
+      )}
+    </div>
+  );
+}

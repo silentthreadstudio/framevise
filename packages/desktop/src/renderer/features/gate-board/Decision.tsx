@@ -228,6 +228,10 @@ function Options(props: { options: readonly GateOption[]; draft: Draft; onDraft:
   );
 }
 
+/** The day and the minute: a second says nothing to the owner. */
+const when = (at: string) =>
+  new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 function Decided({ gate }: { gate: RoomGate }) {
   const { gate: row, options = [] } = gate;
   if (row.status !== "decided") return null;
@@ -237,7 +241,7 @@ function Decided({ gate }: { gate: RoomGate }) {
       <p className="verdict" id={VERDICT_ID} tabIndex={-1} data-verdict={verdict}>
         {verdict === "approve" ? "Approved" : "Changes asked"}
       </p>
-      <p className="muted">{new Date(at).toLocaleString()}</p>
+      <p className="muted">{when(at)}</p>
       {note && <p className="said">{note}</p>}
       {options.length > 0 && (
         <ul className="offered">
@@ -249,7 +253,7 @@ function Decided({ gate }: { gate: RoomGate }) {
           ))}
         </ul>
       )}
-      <p className="muted">The files shown are the ones on disk now.</p>
+      <p className="muted on-disk">The files shown are the ones on disk now.</p>
     </div>
   );
 }

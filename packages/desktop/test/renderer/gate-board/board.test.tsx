@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
 import { Markdown } from "../../../src/renderer/features/gate-board/Markdown.tsx";
+import { NextUp } from "../../../src/renderer/features/gate-board/NextUp.tsx";
 import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
 
 const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" });
@@ -122,6 +123,22 @@ describe("the styleframes board", () => {
   });
 });
 
+describe("what comes after a decision", () => {
+  const offer = (waiting: Parameters<typeof NextUp>[0]["waiting"]) =>
+    renderToStaticMarkup(<NextUp waiting={waiting} onOpen={() => {}} />);
+
+  test("offers the next gate waiting, or the way back", () => {
+    const html = offer([
+      { film: "kites", stage: "look", gateId: "kites.look" },
+      { film: "boats", stage: "concept", gateId: "boats.concept" },
+    ]);
+    expect(html).toContain("2 reviews still waiting");
+    expect(html).toContain("Next: review concept of boats");
+    expect(offer([])).toContain("Back to all films");
+    expect(offer(undefined)).toBe("");
+  });
+});
+
 describe("a decided gate", () => {
   test("shows the verdict where focus can go, and offers no form", () => {
     const [row] = detail.gates;
@@ -141,6 +158,7 @@ describe("a decided gate", () => {
     expect(html).toMatch(/id="verdict" tabindex="-1"[^>]*>Approved</);
     expect(html).toContain("Yes.");
     expect(html).not.toContain("<form");
+    expect(html).not.toMatch(/\d{1,2}:\d\d:\d\d/);
   });
 });
 

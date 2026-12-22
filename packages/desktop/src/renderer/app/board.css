@@ -176,6 +176,22 @@
   padding: 4px 8px;
 }
 
+.decided {
+  display: grid;
+  gap: 8px;
+}
+
+.on-disk {
+  margin-top: 8px;
+}
+
+.next-up {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+
 .verdict {
   font-size: 18px;
   font-weight: 600;
