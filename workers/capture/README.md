@@ -60,8 +60,10 @@ the next:
   has read.
 - Answers due together land by the frame they are due on, then in the order the page sent the
   requests, whatever their addresses; so a server that takes longer over one does not move it
-  behind the next. The page and the frames inside it that share its origin have one count (a page
-  that sets `top.__sent`, or writes the recorder's own `Accept` value, can change its own order).
+  behind the next. The page and the frames inside it that share its origin have one count. A page
+  that sets `top.__sent` can change its own order. Writing the recorder's own `Accept` value changes
+  a page's order only when the `Accept` is also too long to add to, in `no-cors` mode, or from a
+  sandboxed frame's XHR.
 - On one frame, after those come a sandboxed frame's `fetch` calls, by the count each such frame keeps for itself,
   then by method, address and body.
 - Last on a frame come the requests that carry no number: a web worker's, a sandboxed frame's asynchronous
@@ -130,8 +132,9 @@ Not repeatable, and not detected:
   identical `fetch` calls from two sandboxed frames that have the same number in their own counts.
 - Two frames that share the page's origin and send at the same moment may be counted in either order.
 - The take waits for the page itself to read an answer, not for a frame inside it (sandboxed or
-  not), a web worker or a `no-cors` `fetch` that carries no number. What such an answer draws can
-  show a frame later, whether it is timed or not.
+  not), a web worker or a `no-cors` `fetch` that carries no number. What a frame or worker draws from
+  an answer can show one or more frames later (up to 10 in a probe), with its logged end moving too,
+  whether the answer is timed or not.
 - Takes have been compared on one machine only. Another operating system, processor or browser build may
   draw text differently.
 
