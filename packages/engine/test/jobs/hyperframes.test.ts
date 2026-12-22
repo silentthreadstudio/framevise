@@ -646,6 +646,19 @@ describe("each render job's own folders", () => {
     }
   });
 
+  test("the extraction cache of a job stopped with its engine is removed", async () => {
+    const { s, seen, teardown } = noting();
+    try {
+      const job = s.render({ project: join(s.dir, "held") });
+      while (seen().length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+      await s.scheduler.close();
+      await job.done;
+      assert.equal(existsSync(seen()[0]?.[0] as string), false);
+    } finally {
+      await teardown();
+    }
+  });
+
   test("a job refused for its chunk size leaves no extraction cache", async () => {
     const { s, seen, teardown } = noting();
     const mine = () =>

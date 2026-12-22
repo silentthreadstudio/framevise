@@ -1,18 +1,19 @@
 /**
  * Clips in a composition (DEBT-130): the pinned CLI draws a `<video>`'s exact pixels, frames drawn
- * before that are drawn again, and clips too long for HyperFrames' cache are refused by name before
- * anything is drawn. Every clip is made here. The refusals run the fake CLI, with real ffmpeg; the
- * pixels are checked with the real CLI under the GPU lock.
+ * before that are drawn again, its cache clean-up takes nothing from a job, and a job that cannot
+ * fit on the disk, or fills it, fails in one sentence. Every clip is made here. The disk cases run
+ * stand-ins for the CLI; the pixels and the clean-up are checked with the real CLI under the GPU
+ * lock.
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,23 +85,6 @@ function project(body: string): string {
   return at;
 }
 
-/** The sizes of the PNG frames ffmpeg makes of a second of `file` at 30 fps, as extracted. */
-function sizes(file: string, ...first: string[]): number[] {
-  const out = folder();
-  const filters = [
-    "fps=30:round=up",
-    ...first,
-    "setparams=color_primaries=bt709:color_trc=iec61966-2-1",
-  ];
-  const png = ["-vf", filters.join(","), "-compression_level", "1", join(out, "%03d.png")];
-  ffmpeg(["-i", file, "-t", "1", ...png]);
-  return readdirSync(out)
-    .sort()
-    .map((f) => statSync(join(out, f)).size);
-}
-
-const total = (bytes: number[]) => bytes.reduce((a, b) => a + b, 0);
-
 async function withRunner(
   options: HyperframesOptions,
   body: (
@@ -153,114 +137,124 @@ async function withRunner(
 const fake = { cli: () => [process.execPath, FAKE_CLI] };
 const draws = <T extends { argv: string[] }>(ran: T[]) =>
   ran.filter((r) => r.argv.includes("render"));
-const decodes = (ran: { argv: string[] }[]) => ran.filter((r) => r.argv.includes("framecrc"));
+const drawn = (frames: string) =>
+  readdirSync(frames)
+    .filter((f) => f.startsWith("frame_"))
+    .sort();
 
-describe("a clip too long for HyperFrames' cache", () => {
+/** A stand-in CLI: `lines`, run with the CLI's arguments as `args` and its `--output` as `out`. */
+function standIn(lines: string): { at: string; cli: () => string[] } {
+  const at = folder();
+  const file = join(at, "cli.mjs");
+  writeFileSync(
+    file,
+    `import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+const args = process.argv.slice(2);
+const out = args[args.indexOf("--output") + 1];
+const env = process.env;
+const cache = env.HYPERFRAMES_EXTRACT_CACHE_DIR;
+${lines}`,
+  );
+  return { at, cli: () => [process.execPath, file] };
+}
+
+/** What the pinned CLI printed with a volume full under its cache, and under its output. */
+const EXTRACTING = {
+  message: "Render failed",
+  hint: "ENOSPC: no space left on device, extracting the frames of 1 video source(s)",
+};
+const OUTPUT = { message: "Low disk space", hint: "0.0 GB free at /Volumes/full" };
+const FULL = /^the disk filled up during this render: free some space and render again$/;
+
+/** Fails as on a full disk from the frame at `--start` on, a frame cut short behind it. */
+const filling = (from: number, envelope: object | string) =>
+  standIn(`
+if (Number(args[args.indexOf("--start") + 1]) >= ${from / 30}) {
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(out + "/frame_000001.png", "cut short");
+  fs.writeFileSync(cache + "/half", "");
+  fs.writeFileSync(import.meta.dirname + "/cache", cache);
+  ${
+    typeof envelope === "string"
+      ? `process.stderr.write(${JSON.stringify(`${envelope}\n`)});`
+      : `console.log(${JSON.stringify(JSON.stringify({ ok: false, error: envelope }))});`
+  }
+  process.exit(1);
+}
+process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args], { stdio: "inherit" }).status);
+`);
+
+describe("a job and its disk", () => {
   const at = project(video("a.mp4"));
-  const bytes = sizes(join(at, "a.mp4"));
-  const twelve = total(bytes.slice(0, 12));
 
-  test("is refused by name before anything is drawn, with the length that fits", async () => {
-    await withRunner({ ...fake, cacheBytes: twelve }, async (render, ran) => {
-      const { status, reason } = await render({ project: at });
-      assert.equal(status, "failed");
-      assert.match(
-        reason,
-        /^the clip a\.mp4 in index\.html is too long for HyperFrames' \S+ GiB frame cache: 1\.0 s of it would be drawn and 0\.4 s fit \(96x64, \S+ MiB a frame at 30 fps\); shorten it, or share its length between beats$/,
+  test("is refused before drawing where its frames cannot fit, with what it needs and has", async () => {
+    // The cache's volume, the chunks' and the frame folder's, each short in turn.
+    const scratch = folder();
+    const film = folder();
+    const frames = join(film, "16x9.noindex");
+    for (const short of [tmpdir(), scratch, frames]) {
+      const options = { ...fake, scratch, freeDiskGb: (dir: string) => (dir === short ? 2 : 50) };
+      await withRunner(options, async (render, ran) => {
+        const { status, reason } = await render({ project: at, frames });
+        assert.equal(status, "failed");
+        assert.equal(
+          reason,
+          "this render needs at least 2.1 GB of free disk and there is 2.0 GB on the volume of " +
+            `${short}: free some space and render again`,
+        );
+        assert.deepEqual(draws(ran), []);
+      });
+    }
+  });
+
+  test("is drawn where they might fit, and frames already drawn need no room", async () => {
+    const frames = join(folder(), "16x9.noindex");
+    await withRunner({ ...fake, freeDiskGb: () => 2.1 }, async (render) => {
+      const { status, reason } = await render({ project: at, frames });
+      assert.equal(status, "done", reason);
+    });
+    await withRunner({ ...fake, freeDiskGb: () => 0 }, async (render) => {
+      const { status, reason } = await render({ project: at, frames });
+      assert.equal(status, "done", reason);
+    });
+  });
+
+  test("that fills up fails in one sentence, and only whole chunks stay", async () => {
+    const said = [EXTRACTING, OUTPUT, "av_interleaved_write_frame(): No space left on device"];
+    for (const envelope of said) {
+      const full = filling(3, envelope);
+      const frames = join(folder(), "16x9.noindex");
+      await withRunner(full, async (render) => {
+        const { status, reason } = await render({ project: at, frames, chunkFrames: 3 });
+        assert.equal(status, "failed");
+        assert.match(reason, FULL);
+      });
+      assert.deepEqual(drawn(frames), [0, 1, 2].map(frameFile));
+      assert.deepEqual(
+        readdirSync(frames).filter((f) => f.startsWith(".chunk-")),
+        [],
       );
-      assert.deepEqual(draws(ran), []);
-    });
+      assert.equal(existsSync(readFileSync(join(full.at, "cache"), "utf8")), false);
+      // With room again, the chunk that was cut short is drawn.
+      await withRunner(fake, async (render, ran) => {
+        const { status, reason } = await render({ project: at, frames, chunkFrames: 3 });
+        assert.equal(status, "done", reason);
+        assert.equal(draws(ran).length, 1);
+      });
+      assert.equal(drawn(frames).length, 6);
+    }
   });
 
-  test("is drawn when its frames just fit, and the CLI is told that size", async () => {
-    await withRunner({ ...fake, cacheBytes: total(bytes) }, async (render, ran) => {
-      const { status, reason } = await render({ project: at });
-      assert.equal(status, "done", reason);
-      const [drawn] = draws(ran);
-      assert.equal(Number(drawn?.env.HYPERFRAMES_EXTRACT_CACHE_MAX_MB) * 1024 ** 2, total(bytes));
-      assert.equal(drawn?.argv[drawn.argv.indexOf("--video-frame-format") + 1], "png");
-    });
-    await withRunner({ ...fake, cacheBytes: total(bytes) - 1 }, async (render) => {
-      assert.equal((await render({ project: at })).status, "failed");
-    });
-  });
-
-  test("is not decoded where it could not reach the limit uncompressed", async () => {
-    await withRunner(fake, async (render, ran) => {
-      const { status, reason } = await render({ project: at });
-      assert.equal(status, "done", reason);
-      assert.deepEqual(decodes(ran), []);
-      assert.equal(draws(ran)[0]?.env.HYPERFRAMES_EXTRACT_CACHE_MAX_MB, "2048");
-    });
-  });
-
-  test("counts only the stretch that is drawn, and a stretch used twice once", async () => {
-    const trimmed = video("a.mp4", 'data-duration="0.4" data-media-start="0.5"');
-    const short = project(`${trimmed}${trimmed}`);
-    const stretch = total(sizes(join(short, "a.mp4")).slice(15, 27));
-    await withRunner({ ...fake, cacheBytes: stretch + 2000 }, async (render) => {
-      const { status, reason } = await render({ project: short });
-      assert.equal(status, "done", reason);
-    });
-  });
-
-  test("is found in a sub-composition and a <source>, after the clips that share the cache", async () => {
-    const at = project(
-      `${video("a.mp4")}<div data-composition-id="in" data-composition-src="parts/in.html"></div>` +
-        `<!-- <video src="gone.mp4"></video> -->`,
-    );
-    clip(join(at, "parts", "b.mp4"), 24);
-    composition(
-      join(at, "parts", "in.html"),
-      `<video muted data-start="0" data-duration="1"><source src="b.mp4"></video>`,
-    );
-    await withRunner({ ...fake, cacheBytes: total(bytes) + 100 }, async (render, ran) => {
-      const { reason } = await render({ project: at });
-      assert.match(reason, /^the clip b\.mp4 in parts\/in\.html is too long .* and 0\.0 s fit /);
-      assert.match(reason, /after the clips before it/);
-      assert.deepEqual(draws(ran), []);
-    });
-  });
-
-  test("is not read when it lies outside the project or cannot be read", async () => {
-    const at = project(`${video("../out.mp4")}${video("gone.mp4")}${video("text.mp4")}`);
-    clip(join(at, "..", "out.mp4"), 30);
-    writeFileSync(join(at, "text.mp4"), "not a video");
-    await withRunner({ ...fake, cacheBytes: 1 }, async (render, ran) => {
-      const { status, reason } = await render({ project: at });
-      assert.equal(status, "done", reason);
-      assert.deepEqual(decodes(ran), []);
-    });
-  });
-
-  test("weighs a file once, and again only when it changes", async () => {
-    const at = project(video("a.mp4"));
-    await withRunner({ ...fake, cacheBytes: twelve }, async (render, ran) => {
-      const reads = () => ran.filter((r) => /^ff(mpeg|probe)$/.test(r.argv[0] ?? "")).length;
-      const first = await render({ project: at });
-      assert.equal(first.status, "failed");
-      const weighed = reads();
-      assert.equal(decodes(ran).length, 1);
-      assert.equal((await render({ project: at })).reason, first.reason);
-      assert.equal(reads(), weighed, "an unchanged file was read again");
-      clip(join(at, "a.mp4"), 24);
-      assert.equal((await render({ project: at })).status, "failed");
-      assert.equal(decodes(ran).length, 2, "a changed file was not weighed again");
-    });
-  });
-
-  test("weighs a clip with tall pixels at the size it is extracted", async () => {
-    const at = project(video("a.mp4"));
-    const file = join(at, "wide.mp4");
-    ffmpeg(["-i", join(at, "a.mp4"), "-vf", "setsar=2", "-pix_fmt", "yuv420p", file]);
-    composition(join(at, "index.html"), video("wide.mp4"));
-    const wide = total(sizes(file, "scale=trunc(iw*sar/2)*2:ih", "setsar=1"));
-    await withRunner({ ...fake, cacheBytes: wide - 1 }, async (render) => {
-      assert.match((await render({ project: at })).reason, /\(192x64, /);
-    });
-    await withRunner({ ...fake, cacheBytes: wide }, async (render) => {
-      const { status, reason } = await render({ project: at });
-      assert.equal(status, "done", reason);
+  test("that fills up as the engine places the frames fails in the same sentence", async () => {
+    const rename = () => {
+      throw Object.assign(new Error("ENOSPC: no space left on device, rename"), { code: "ENOSPC" });
+    };
+    await withRunner({ ...fake, rename }, async (render) => {
+      const { status, reason, frames } = await render({ project: at });
+      assert.equal(status, "failed");
+      assert.match(reason, FULL);
+      assert.deepEqual(drawn(frames), []);
     });
   });
 
@@ -297,32 +291,6 @@ function rgb(input: string): Buffer[] {
   );
 }
 
-/** The bytes of the frames the real CLI extracts of a composition's clips. */
-function extracted(at: string): number {
-  const cache = folder();
-  execFileSync(
-    "bunx",
-    [
-      ...[`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, "render", at, "--format", "png-sequence"],
-      ...["--fps", "30", "--start", "0", "--end", "0.1", "--workers", "1", "--no-browser-gpu"],
-      ...["--video-frame-format", "png", "--output", join(folder(), "out")],
-    ],
-    {
-      stdio: "ignore",
-      timeout: 240_000,
-      env: {
-        ...process.env,
-        HYPERFRAMES_NO_TELEMETRY: "1",
-        DO_NOT_TRACK: "1",
-        HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
-      },
-    },
-  );
-  return readdirSync(cache, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".png"))
-    .reduce((sum, f) => sum + statSync(join(cache, f)).size, 0);
-}
-
 /** Runs `renders` in one slot of the GPU lock, or skips the test when the slots stay busy. */
 async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void> {
   let release: () => void;
@@ -344,64 +312,47 @@ const real = {
   skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
 };
 
+/**
+ * The real CLI, with a complete cache entry no render holds planted in the job's cache: two hours
+ * idle and 3 GiB (sparse, so no disk is used). Notes after each chunk whether it is still there.
+ */
+const planting = (limit: "the engine's" | "the CLI's own") =>
+  standIn(`
+const old = cache + "/hfcache-v10-0000000000000000";
+const kept = import.meta.dirname + "/kept";
+if (!fs.existsSync(kept)) {
+  fs.mkdirSync(old, { recursive: true });
+  const frame = fs.openSync(old + "/frame_00001.png", "w");
+  fs.ftruncateSync(frame, 3 * 1024 ** 3);
+  fs.closeSync(frame);
+  fs.writeFileSync(old + "/.hf-complete", "");
+  const then = new Date(Date.now() - 2 * 3600 * 1000);
+  for (const path of [old + "/.hf-complete", old]) fs.utimesSync(path, then, then);
+}
+${limit === "the CLI's own" ? "delete env.HYPERFRAMES_EXTRACT_CACHE_MAX_MB;" : ""}
+const cli = ["hyperframes@${DEFAULT_HYPERFRAMES_VERSION}", ...args];
+const done = spawnSync("bunx", cli, { stdio: "inherit", env });
+fs.appendFileSync(kept, fs.existsSync(old) + "\\n");
+process.exit(done.status ?? 1);
+`);
+
 test(
-  `weighs a clip as the frames ${DEFAULT_HYPERFRAMES_VERSION} extracts of it, to the byte`,
+  `${DEFAULT_HYPERFRAMES_VERSION} removes nothing from a job's cache, however old and large`,
   real,
   async (t) => {
-    // Untagged and 24 fps, trimmed between two of its frames and placed between two of the
-    // film's; pixels that are not square; played twice as fast; 10 bits a channel; frames unevenly
-    // timed; and a WebM with alpha.
-    const h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
-    const one = 'data-duration="1"';
-    const cases: {
-      fps?: number;
-      filter?: string;
-      encode?: string[];
-      name?: string;
-      attributes: string;
-      at?: string;
-    }[] = [
-      { fps: 24, attributes: 'data-duration="1" data-media-start="0.4"' },
-      { fps: 24, attributes: 'data-duration="0.8" data-media-start="0.7"', at: "0.11" },
-      { filter: "setsar=4/3", attributes: one },
-      { attributes: 'data-duration="0.6" data-playback-rate="2"' },
-      { encode: ["-c:v", "libx264", "-pix_fmt", "yuv420p10le"], attributes: one },
-      {
-        filter: "select='lt(n\\,12)+not(mod(n\\,3))'",
-        encode: [...h264, "-fps_mode", "vfr"],
-        attributes: one,
-      },
-      {
-        filter: "format=yuva420p",
-        encode: ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p"],
-        name: "a.webm",
-        attributes: one,
-      },
-    ];
+    const at = project(video("a.mp4"));
     await onGpu(t, async () => {
-      for (const c of cases) {
-        const { fps = 30, filter = "null", encode = h264, name = "a.mp4", at: start = "0" } = c;
-        const { attributes } = c;
-        const at = join(folder(), "p");
-        mkdirSync(at);
-        ffmpeg([
-          ...["-f", "lavfi", "-i", `testsrc2=s=160x90:r=${fps}:d=2`, "-vf", filter],
-          ...[...encode, join(at, name)],
-        ]);
-        const body = video(name, attributes).replace('data-start="0"', `data-start="${start}"`);
-        composition(join(at, "index.html"), body);
-        const bytes = extracted(at);
-        assert.ok(bytes > 0);
-        for (const [cacheBytes, expected] of [
-          [bytes, "done"],
-          [bytes - 1, "failed"],
-        ] as const) {
-          await withRunner({ ...fake, cacheBytes }, async (render) => {
-            const { status, reason } = await render({ project: at });
-            const what = `${name} ${filter} ${attributes} at ${start}, ${bytes} bytes`;
-            assert.equal(status, expected, `${what}: ${reason}`);
-          });
-        }
+      for (const [limit, kept] of [
+        ["the engine's", "true\ntrue\n"],
+        // The same job left at the CLI's 2 GiB loses it, so the entry is one clean-up takes.
+        ["the CLI's own", "false\nfalse\n"],
+      ] as const) {
+        const cli = planting(limit);
+        await withRunner(cli, async (render) => {
+          const { status, reason } = await render({ project: at, to: 30, chunkFrames: 15 });
+          assert.equal(status, "done", reason);
+        });
+        assert.equal(readFileSync(join(cli.at, "kept"), "utf8"), kept, limit);
       }
     });
   },

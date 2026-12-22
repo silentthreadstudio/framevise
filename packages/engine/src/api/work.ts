@@ -33,7 +33,6 @@ import {
   readSync,
   realpathSync,
   rmSync,
-  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -61,6 +60,7 @@ import type { Headroom } from "../jobs/headroom.ts";
 import {
   CLIP_FRAME_FORMAT,
   frameFile,
+  freeGb,
   HYPERFRAMES_KIND,
   type HyperframesInput,
   type HyperframesOptions,
@@ -1240,9 +1240,4 @@ function readText(path: string): string | undefined {
   } finally {
     closeSync(fd);
   }
-}
-
-function freeGb(dir: string): number {
-  const s = statfsSync(dir);
-  return (s.bavail * s.bsize) / 1e9;
 }
