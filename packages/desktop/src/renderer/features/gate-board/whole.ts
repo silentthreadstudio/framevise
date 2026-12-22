@@ -218,7 +218,10 @@ function stated(b: Uint8Array, at: number): { frames?: number; bytes?: number } 
   return flags & 2 ? { ...counted, bytes: data.getUint32(tag + (flags & 1 ? 12 : 8)) } : counted;
 }
 
-/** MP3 (layer III): frame after frame, the last one whole, and no fewer than it states. */
+/**
+ * MP3 (layer III): frame after frame, the last one whole, and no fewer than it states. One that
+ * states no length may be cut between two frames with nothing to show it, so it is not checked.
+ */
 function mp3(b: Uint8Array): Wholeness {
   let at = 0;
   if (text(b, 0, 3) === "ID3") {
@@ -230,11 +233,12 @@ function mp3(b: Uint8Array): Wholeness {
   let frames = 0;
   // Writers differ on whether the header's own frame is counted, so one fewer is let be.
   const fewer = () => !says.bytes && frames < (says.frames ?? 0);
+  const ends = () => (frames > 0 && (says.bytes || says.frames) ? "whole" : "unchecked");
   while (at < b.length) {
     if (text(b, at, 3) === "TAG") {
       if (at + 128 > b.length) return "short";
       if (fewer()) return "short";
-      return frames > 0 && at + 128 === b.length ? "whole" : "unchecked";
+      return at + 128 === b.length ? ends() : "unchecked";
     }
     const [first, second = 0, third = 0] = [b[at], b[at + 1], b[at + 2]];
     if (first === 0xff && b.length - at < 4) return "short";
@@ -249,7 +253,7 @@ function mp3(b: Uint8Array): Wholeness {
     frames += 1;
   }
   if (at > b.length || fewer()) return "short";
-  return frames > 0 ? "whole" : "unchecked";
+  return ends();
 }
 
 export async function wholeMedia(read: ReadRange, size: number): Promise<Wholeness> {

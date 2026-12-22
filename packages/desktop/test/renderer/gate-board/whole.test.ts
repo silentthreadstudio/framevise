@@ -74,7 +74,6 @@ describe("a sound or a video", () => {
     expect(await media(wav.subarray(0, 30))).toBe("short");
     // Two frames of 128 kbit/s at 44.1 kHz: 417 bytes each.
     const frame = bytes([0xff, 0xfb, 0x90, 0], new Uint8Array(413));
-    expect(await media(bytes(frame, frame))).toBe("whole");
     expect(await media(bytes(frame, frame.subarray(0, 100)))).toBe("short");
   });
 
@@ -180,6 +179,24 @@ describe("an MP3 that states its length", () => {
     expect(await media(whole)).toBe("whole");
     expect(await media(whole.subarray(0, 417 * 2))).toBe("short");
     expect(await media(bytes(info(1, 3), frame, frame))).toBe("whole");
+  });
+});
+
+describe("an MP3 that states no length", () => {
+  const frame = bytes([0xff, 0xfb, 0x90, 0], new Uint8Array(413));
+
+  test("cannot be checked, since a cut between frames leaves no trace", async () => {
+    const tag = bytes("TAG", new Uint8Array(125));
+    expect(await media(bytes(frame, frame))).toBe("unchecked");
+    expect(await media(bytes(frame, frame, tag))).toBe("unchecked");
+    // Cut inside a frame it is still provably short.
+    expect(await media(bytes(frame, frame.subarray(0, 100)))).toBe("short");
+  });
+
+  test("includes a header that counts nothing, as a writer to a pipe leaves it", async () => {
+    const first = new Uint8Array(frame);
+    first.set(bytes("Info", u32(3), u32(0), u32(0)), 36);
+    expect(await media(bytes(first, frame))).toBe("unchecked");
   });
 });
 
