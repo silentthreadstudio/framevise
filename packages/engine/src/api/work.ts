@@ -9,9 +9,12 @@
  */
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   statfsSync,
@@ -45,6 +48,7 @@ import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
+import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { filmTarget, saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film } from "./films.ts";
@@ -160,7 +164,8 @@ export function createWork({
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
     const frames = filmTarget(film.dir, folder);
     const stamp = filmTarget(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
-    const hash = contentHash(film.dir, spec, part, format);
+    const files = filmHash(film.dir, engineWritten(journal, film));
+    const hash = contentHash(film.dir, spec, part, format, files);
     if (readText(stamp) !== hash) {
       rmSync(frames, { recursive: true, force: true });
       mkdirSync(dirname(stamp), { recursive: true });
@@ -263,18 +268,12 @@ export function createWork({
       const spec = readFilm(film.dir).film;
       const units = plan(film.dir, spec, request);
       // The hash in the key: a render asked for after an edit is a new one, never the old answer.
-      const hashes = new Map<string, string>();
-      const hashOf = ({ part, format }: Unit) => {
-        const id = `${part.id}/${format}`;
-        const hash = hashes.get(id) ?? contentHash(film.dir, spec, part, format);
-        hashes.set(id, hash);
-        return hash;
-      };
+      const files = filmHash(film.dir, engineWritten(journal, film));
       const key = JSON.stringify([
         film.dir,
         request.target,
         request.format ?? null,
-        units.map((u) => [u.moment, u.from, hashOf(u)]),
+        units.map((u) => [u.moment, u.from, contentHash(film.dir, spec, u.part, u.format, files)]),
       ]);
       let render = renders.get(key);
       if (!render) {
@@ -389,49 +388,54 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
 }
 
 /**
- * Top folders and files no composition draws from: study references, the engine's own outputs, what
- * it records and stills already rendered.
+ * Files the engine's own renders write: cached frames, their stamps, and what the HyperFrames CLI
+ * it runs keeps in a project.
  */
-const OUTPUTS = new Set([
-  // Study only, never in a film.
-  "references",
-  "styleframes",
-  "film",
-  "critique",
-  "package",
-  "publish",
-  "decisions",
-  "notes",
-  "manifest.jsonl",
-]);
-/** Folders skipped at any depth: what tools write beside a composition. */
-const SKIPPED = new Set(["node_modules", "renders", "snapshots"]);
+const RENDER_FILES =
+  /^\.fv\/frames\/[^/]+\/(?:[^/]+\.inputs|[^/]+\.noindex\/(?:\.chunk-\d+\/)?(?:frame_\d+\.png|\.render\.json))$|(?:^|\/)\.hyperframes\/(?:video-state\.json(?:\.bak)?|history-id|video-state-lock|render-outputs\.json)$/;
 
 /**
- * A hash of everything that changes a part's picture in a format: the format, fps, the pinned
- * HyperFrames version, the composition, and every file of the film it can use, which is all of
- * them but the outputs above and the other beats' folders.
+ * Whether the engine itself writes `path` of the film, told by the file's own name and never by
+ * the folder it is in: the manifest, the stills it recorded there, its projection of the journal's
+ * gates and notes, and `RENDER_FILES`. Anything else may change the picture.
  */
-function contentHash(dir: string, spec: FilmSpec, part: Part, format: FormatId): string {
+function engineWritten(journal: Journal, { slug, dir }: Film): (path: string) => boolean {
+  const written = new Set([MANIFEST]);
+  for (const gate of journal.gates(slug)) {
+    written.add(`decisions/${gate.gate_id.slice(slug.length + 1)}.json`);
+  }
+  for (const note of journal.notes(slug)) written.add(`notes/${note.id}.json`);
+  for (const row of readManifest(dir)) {
+    if (!row.id.startsWith("styleframe-")) continue;
+    for (const file of row.files) written.add(file.path);
+  }
+  return (path) => written.has(path) || RENDER_FILES.test(path);
+}
+
+/** A file's SHA-256, read in chunks: a recording may be larger than a buffer can hold. */
+function fileDigest(path: string): string {
   const hash = createHash("sha256");
-  const add = (value: unknown) => hash.update(`${JSON.stringify(value)}\n`);
-  add([format, spec.fps, spec.runners.hyperframes, part.roots[format]]);
-  // Another beat's folder is left out, unless this part's composition lies in it.
-  const others = new Set(
-    "beats" in spec
-      ? spec.beats
-          .map((b) => b.dir.replace(/\/$/, ""))
-          .filter((d) => d !== part.dir?.replace(/\/$/, ""))
-          .filter((d) => !part.roots[format]?.startsWith(`${d}/`))
-      : [],
-  );
+  const chunk = Buffer.allocUnsafe(1 << 20);
+  const fd = openSync(path, "r");
+  try {
+    for (;;) {
+      const read = readSync(fd, chunk, 0, chunk.length, null);
+      if (read === 0) return hash.digest("hex");
+      hash.update(chunk.subarray(0, read));
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A hash of every file in the film folder but those the engine writes. */
+function filmHash(dir: string, written: (path: string) => boolean): string {
+  const hash = createHash("sha256");
   const root = realpathSync(dir);
-  const seen = new Set<string>();
+  const seen = new Set([root]);
   const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder)).sort()) {
       const path = folder ? `${folder}/${name}` : name;
-      if (name.startsWith(".") || SKIPPED.has(name)) continue;
-      if ((!folder && OUTPUTS.has(name)) || others.has(path)) continue;
       const full = join(root, path);
       const stat = statSync(full, { throwIfNoEntry: false });
       if (stat?.isDirectory()) {
@@ -440,13 +444,32 @@ function contentHash(dir: string, spec: FilmSpec, part: Part, format: FormatId):
         if (seen.has(real) || !inside(root, real)) continue;
         seen.add(real);
         walk(path);
-      } else if (stat?.isFile()) {
-        add([path, createHash("sha256").update(readFileSync(full)).digest("hex")]);
+      } else if (stat?.isFile() && !written(path)) {
+        hash.update(`${JSON.stringify([path, fileDigest(full)])}\n`);
       }
     }
   };
   walk("");
   return hash.digest("hex");
+}
+
+/**
+ * A hash of everything that changes a part's picture in a format: the format, fps, the pinned
+ * HyperFrames version, the composition wherever it lies, and the film's files (`filmHash`), which
+ * hold whatever it can use, another beat's assets among them.
+ */
+function contentHash(
+  dir: string,
+  spec: FilmSpec,
+  part: Part,
+  format: FormatId,
+  files: string,
+): string {
+  const root = part.roots[format] ?? "";
+  const inputs = [format, spec.fps, spec.runners.hyperframes, root, fileDigest(join(dir, root))];
+  return createHash("sha256")
+    .update(JSON.stringify([...inputs, files]))
+    .digest("hex");
 }
 
 function readText(path: string): string | undefined {

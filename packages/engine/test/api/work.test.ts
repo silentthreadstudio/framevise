@@ -6,7 +6,15 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse } from "@framevise/spec";
@@ -318,7 +326,7 @@ describe("render styleframes", () => {
 });
 
 describe("render a beat", () => {
-  test("keeps its frames until the composition, an asset or the pin changes", async () => {
+  test("keeps its frames until a file of the film or the pin changes", async () => {
     const film = makeFilm("demo", { at: "beat" });
     const doer = work();
     const render = async () => {
@@ -331,9 +339,6 @@ describe("render a beat", () => {
       { beat: "b1", format: "9x16", path: ".fv/frames/b1/9x16.noindex", frames: 30 },
     ]);
     await render();
-    // Another beat's edit is not this beat's.
-    writeFileSync(join(film.dir, "beats/b2/9x16.html"), "<html>b2 edited</html>");
-    await render();
     assert.equal(renders().length, 1);
 
     writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>edited</html>");
@@ -342,9 +347,13 @@ describe("render a beat", () => {
     writeFileSync(join(film.dir, "shared.css"), "body {}");
     await render();
     assert.equal(renders().length, 3);
-    json(join(film.dir, "film.json"), filmJson("demo", 1, { runners: { hyperframes: "0.10.49" } }));
+    // An asset this beat's composition may borrow from another beat's folder.
+    writeFileSync(join(film.dir, "beats/b2/logo.svg"), "<svg></svg>");
     await render();
     assert.equal(renders().length, 4);
+    json(join(film.dir, "film.json"), filmJson("demo", 1, { runners: { hyperframes: "0.10.49" } }));
+    await render();
+    assert.equal(renders().length, 5);
   });
 
   test("answers pending with the job, and the same request waits on it", async () => {
@@ -381,6 +390,101 @@ describe("render a beat", () => {
       renders().map((line) => line.includes("/long/")),
       [true, true, false],
     );
+  });
+});
+
+/** A one-composition film whose composition is `<folder>/vertical.html`, with one moment. */
+function windowed(folder: string) {
+  const film = makeFilm("windowed");
+  const { beats: _, ...shared } = filmJson("windowed", 1);
+  const path = join(folder, "vertical.html");
+  json(join(film.dir, "film.json"), {
+    ...shared,
+    formats: { "9x16": shared.formats["9x16"] },
+    composition: { roots: { "9x16": path }, windows: [{ id: "film", from: 0, to: 1 }] },
+  });
+  json(join(film.dir, "styleframes", "plan.json"), {
+    moments: [{ id: "hook", beat: "film", t: 0, why: "the opening" }],
+  });
+  const draw = (html: string, picture: string) => {
+    mkdirSync(join(film.dir, folder), { recursive: true });
+    writeFileSync(join(film.dir, path), html);
+    writeFileSync(join(film.dir, `${path}.png`), readFileSync(picture));
+  };
+  draw("<html>1</html>", art.text);
+  return { film, draw };
+}
+
+describe("an edited composition is drawn again wherever its root lies", () => {
+  const folders = [
+    "",
+    "comp",
+    "styleframes",
+    "styleframes/comp",
+    "styleframes/hook",
+    "film",
+    "critique",
+    "package",
+    "publish",
+    "decisions",
+    "notes",
+    "references",
+    "renders",
+    "snapshots",
+    "node_modules",
+    ".drafts",
+    "beats/b1",
+  ];
+  for (const folder of folders) {
+    test(`root in '${folder}'`, async () => {
+      const { film, draw } = windowed(folder);
+      const doer = work();
+      const render = () => doer.render(film, request(film, "styleframes"));
+      assert.equal((await render()).status, "done");
+      // What the engine writes is not an edit: the still, its row, a decision, the CLI's state.
+      json(join(film.dir, "decisions", "research.json"), {});
+      for (const file of ["video-state.json", "history-id", "render-outputs.json"]) {
+        json(join(film.dir, folder, ".hyperframes", file), Math.random());
+      }
+      assert.equal((await render()).status, "done");
+      assert.equal(renders().length, 1);
+
+      draw("<html>2</html>", art.small);
+      assert.match(failed(await render())[0] ?? "", /the floor is 24 px cap/);
+      assert.equal(renders().length, 2);
+    });
+  }
+
+  test("a beat kept in film/", async () => {
+    const film = makeFilm("moved", { at: "beat" });
+    const spec = filmJson("moved", 1);
+    json(join(film.dir, "film.json"), { ...spec, beats: [{ id: "b1", dur: 1, dir: "film/b1" }] });
+    const roots = { "9x16": "film/b1/9x16.html", "16x9": "film/b1/16x9.html" };
+    json(join(film.dir, "film/b1/beat.json"), {
+      id: "b1",
+      triggers: {},
+      cues: {},
+      sfx: [],
+      roots,
+    });
+    for (const path of Object.values(roots)) {
+      writeFileSync(join(film.dir, path), "a");
+      writeFileSync(join(film.dir, `${path}.png`), readFileSync(art.text));
+    }
+    const doer = work();
+    await doer.render(film, request(film, "b1", { format: "9x16" }));
+    writeFileSync(join(film.dir, roots["9x16"]), "b");
+    await doer.render(film, request(film, "b1", { format: "9x16" }));
+    assert.equal(renders().length, 2);
+  });
+
+  test("a file over 2 GiB in the film is hashed, not read whole", async () => {
+    const { film } = windowed("");
+    const big = join(film.dir, "capture.mov");
+    writeFileSync(big, "");
+    truncateSync(big, 2_300_000_000);
+    const response = await work().render(film, request(film, "styleframes"));
+    assert.equal(response.status, "done", JSON.stringify(response));
   });
 });
 
@@ -427,7 +531,8 @@ describe("render with the real CLI", () => {
     skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
   }, async () => {
     const film = makeFilm("real");
-    const roots = { "9x16": "vertical.html", "16x9": "wide.html" };
+    // One root at the film's root and one beside the stills: both are projects the CLI writes in.
+    const roots = { "9x16": "styleframes/vertical.html", "16x9": "wide.html" };
     // The shape `framevise new` makes: one composition with a window, at the film's root.
     const { beats: _, ...shared } = filmJson("real", 1);
     json(join(film.dir, "film.json"), {
@@ -467,7 +572,7 @@ describe("render with the real CLI", () => {
     assert.equal((await render()).status, "done");
     assert.equal(statSync(frame).mtimeMs, rendered);
 
-    writeFileSync(join(film.dir, "vertical.html"), composition(FORMATS["9x16"], 18));
+    writeFileSync(join(film.dir, roots["9x16"]), composition(FORMATS["9x16"], 18));
     assert.match(failed(await render("9x16"))[0] ?? "", /^moment first in 9x16: .*floor is 24 px/);
     assert.notEqual(statSync(frame).mtimeMs, rendered);
   });
