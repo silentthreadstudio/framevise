@@ -1,5 +1,6 @@
 /** The films the engine knows: where each one is, what waits on the owner and what is running. */
 import type { Job, RoomFilmSummary } from "@framevise/spec";
+import { useEffect, useRef } from "react";
 import { type Connection, useConnection, useResource } from "../../shared/engine/index.ts";
 
 export function Films({
@@ -16,9 +17,14 @@ export function Films({
     (client) => client.films(),
     () => true,
   );
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Coming back from a gate takes away what had focus.
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   return (
     <main className="films">
-      <h1>Films</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Films
+      </h1>
       {state.status === "offline" && (
         <p className="notice">
           The engine is not running. Any framevise command starts it, and this page connects by

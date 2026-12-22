@@ -28,6 +28,7 @@ export interface DecisionProps {
 }
 
 export const DECISION_ID = "decision";
+export const VERDICT_ID = "verdict";
 
 export function Decision(props: DecisionProps) {
   const { gate, draft, readiness, onDraft } = props;
@@ -38,7 +39,9 @@ export function Decision(props: DecisionProps) {
         {row.status === "decided" ? (
           <Decided gate={gate} />
         ) : (
-          <p>This gate was skipped in lab mode. There is nothing to decide.</p>
+          <p id={VERDICT_ID} tabIndex={-1}>
+            This gate was skipped in lab mode. There is nothing to decide.
+          </p>
         )}
         <EarlierWords {...props} />
         {props.children}
@@ -233,8 +236,8 @@ function Decided({ gate }: { gate: RoomGate }) {
   if (row.status !== "decided") return null;
   const { verdict, note, pick, at } = row.decision;
   return (
-    <div className="decided" role="status">
-      <p className="verdict" data-verdict={verdict}>
+    <div className="decided">
+      <p className="verdict" id={VERDICT_ID} tabIndex={-1} data-verdict={verdict}>
         {verdict === "approve" ? "Approved" : "Changes asked"}
       </p>
       <p className="muted">{new Date(at).toLocaleString()}</p>

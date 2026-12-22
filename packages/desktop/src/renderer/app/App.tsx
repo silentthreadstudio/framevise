@@ -1,5 +1,5 @@
 /** The app shell: the bar with the way back and the engine's state, over the films or one gate. */
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { type Connection, type ConnectionState, useConnection } from "../shared/engine/index.ts";
@@ -8,6 +8,9 @@ import type { Route } from "./route.ts";
 export function App({ route, connection }: { route: Route; connection: Connection }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const state = useConnection(connection);
+  useEffect(() => {
+    document.title = titleOf(gateId);
+  }, [gateId]);
 
   return (
     <div className="shell">
@@ -27,6 +30,13 @@ export function App({ route, connection }: { route: Route; connection: Connectio
       )}
     </div>
   );
+}
+
+/** Which screen is up, for the window and for who switches between windows. */
+export function titleOf(gateId: string | null): string {
+  if (gateId === null) return "Films · framevise";
+  const [film, ...stage] = gateId.split(".");
+  return `Review ${stage.join(".")} · ${film} · framevise`;
 }
 
 const STATES = {

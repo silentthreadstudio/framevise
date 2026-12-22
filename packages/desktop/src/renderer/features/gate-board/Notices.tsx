@@ -16,13 +16,24 @@ export function Notices(props: {
   const { submission, notes } = props;
   return (
     <>
-      {!props.online && (
-        <p className="notice bad">The engine stopped. This page connects again by itself.</p>
-      )}
-      {props.stale && <p className="notice bad">Could not read the gate again: {props.stale}</p>}
-      {props.reopened && (
-        <p className="notice">This gate was opened again. What you see has been loaded again.</p>
-      )}
+      {/* There before it has anything to say, so what appears in it is announced. */}
+      <div className="notices" role="status" aria-atomic="false">
+        {!props.online && (
+          <p className="notice bad">The engine stopped. This page connects again by itself.</p>
+        )}
+        {props.stale && <p className="notice bad">Could not read the gate again: {props.stale}</p>}
+        {props.reopened && (
+          <p className="notice">This gate was opened again. What you see has been loaded again.</p>
+        )}
+        {props.failed && (
+          <p className="notice bad">
+            Some files are not all there or did not load.{" "}
+            <button type="button" className="quiet" onClick={props.onRetry}>
+              Load again
+            </button>
+          </p>
+        )}
+      </div>
       {props.lastAsked && (
         <p className="notice">
           <strong>Last time you asked:</strong> {props.lastAsked}
@@ -40,14 +51,6 @@ export function Notices(props: {
             ))}
           </ul>
         </details>
-      )}
-      {props.failed && (
-        <p className="notice bad">
-          Some files are not all there or did not load.{" "}
-          <button type="button" className="quiet" onClick={props.onRetry}>
-            Load again
-          </button>
-        </p>
       )}
       {submission?.truncated && (
         <p className="notice bad">

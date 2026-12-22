@@ -104,6 +104,19 @@ module.exports = async ({ electron, app, win }) => {
   const [last] = journal("concept-film", "concept").slice(-1);
   if (last.pick !== "ledger" || last.note) throw new Error(JSON.stringify(last));
 
+  await until("document.activeElement.id === 'verdict'", "focus on the verdict");
+  await expect("document.title === 'Review concept · concept-film · framevise'", "the title");
+
+  // Focus is never left on the page's body.
+  await click(button("All films"));
+  await until("document.activeElement.textContent === 'Films'", "focus on the films heading");
+  await expect("document.title === 'Films · framevise'", "the films title");
+  app.emit("open-url", { preventDefault() {} }, "framevise://gate/nobody.research");
+  await until(
+    "document.activeElement.textContent === 'Nothing to review here'",
+    "focus on a gate that is not there",
+  );
+
   // An open still note holds up both verdicts and survives leaving the gate.
   const stills = `document.querySelectorAll('.still img').length === 2 && ${loaded}`;
   await go("still-film.styleframes", stills);

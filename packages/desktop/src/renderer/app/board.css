@@ -12,6 +12,16 @@
   padding: 20px;
 }
 
+.notices {
+  display: grid;
+  gap: 12px;
+}
+
+/* Empty, it takes no room and no gap, yet stays for what comes. */
+.notices:empty {
+  position: absolute;
+}
+
 .board-waiting {
   display: grid;
   gap: 12px;

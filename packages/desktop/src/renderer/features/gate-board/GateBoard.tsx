@@ -1,13 +1,13 @@
 /** One gate: what was submitted, large and first, and beside it the decision. */
 import type { RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Connection,
   type RoomClient,
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision } from "./Decision.tsx";
+import { DECISION_ID, Decision, VERDICT_ID } from "./Decision.tsx";
 import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts";
 import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
@@ -75,11 +75,18 @@ export function GateBoard({ gateId, connection }: { gateId: string; connection: 
 
   if (!detail.data || !client) {
     return (
-      <Waiting
-        gateId={gateId}
-        {...(detail.error ? { error: detail.error } : {})}
-        offline={state.status === "offline"}
-      />
+      <Waiting gateId={gateId} {...(detail.error ? { title: "Nothing to review here" } : {})}>
+        {detail.error ? (
+          <p className="notice bad">Could not open this gate: {detail.error}</p>
+        ) : state.status === "offline" ? (
+          <p className="notice">
+            The engine is not running. Any framevise command starts it, and this page connects by
+            itself.
+          </p>
+        ) : (
+          <p className="muted">Loading.</p>
+        )}
+      </Waiting>
     );
   }
   return (
@@ -100,20 +107,18 @@ export function GateBoard({ gateId, connection }: { gateId: string; connection: 
   );
 }
 
-function Waiting({ gateId, error, offline }: { gateId: string; error?: string; offline: boolean }) {
+/** A gate that is not on screen yet, or cannot be. */
+function Waiting(props: { gateId: string; title?: string; children: ReactNode }) {
+  const film = filmOf(props.gateId);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   return (
     <main className="board-waiting">
-      <h1>Gate {gateId}</h1>
-      {error ? (
-        <p className="notice bad">Could not open this gate: {error}</p>
-      ) : offline ? (
-        <p className="notice">
-          The engine is not running. Any framevise command starts it, and this page connects by
-          itself.
-        </p>
-      ) : (
-        <p className="muted">Loading.</p>
-      )}
+      <p className="muted">{film}</p>
+      <h1 ref={heading} tabIndex={-1}>
+        {props.title ?? `Review ${props.gateId.slice(film.length + 1)}`}
+      </h1>
+      <div role="status">{props.children}</div>
     </main>
   );
 }
@@ -136,10 +141,11 @@ export function BoardView(props: BoardViewProps) {
   const row = detail.gates.find((g) => g.gate.gate_id === gateId);
   if (!row) {
     return (
-      <main className="board-waiting">
-        <h1>Gate {gateId}</h1>
-        <p className="notice bad">The engine knows no gate by this id on the film {detail.film}.</p>
-      </main>
+      <Waiting gateId={gateId} title="Nothing to review here">
+        <p className="notice bad">
+          The film {detail.film} has no gate called {gateId.slice(detail.film.length + 1)}.
+        </p>
+      </Waiting>
     );
   }
   return <Board {...props} row={row} />;
@@ -180,6 +186,16 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, []);
+  const decidable = row.gate.status === "pending";
+  const wasDecidable = useRef(decidable);
+  // The form leaves with the focus in it: the verdict takes it, and is read out once.
+  useEffect(() => {
+    if (wasDecidable.current === decidable) return;
+    wasDecidable.current = decidable;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (!decidable) document.getElementById(VERDICT_ID)?.focus();
+    else if (lost) heading.current?.focus({ preventScroll: true });
+  }, [decidable]);
 
   const styleframes = row.gate.stage === "styleframes";
   const known = typeof shape === "string" ? undefined : shape;
@@ -232,6 +248,12 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     } finally {
       busy.current = false;
       setSending(false);
+      // The pressed button was disabled while sending, so focus fell off the page.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) {
+          document.getElementById(DECISION_ID)?.focus({ preventScroll: true });
+        }
+      });
     }
   };
 

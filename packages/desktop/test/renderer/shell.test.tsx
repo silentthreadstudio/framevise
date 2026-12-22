@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { App } from "../../src/renderer/app/App.tsx";
+import { App, titleOf } from "../../src/renderer/app/App.tsx";
 import { createRoute } from "../../src/renderer/app/route.ts";
 import { createConnection } from "../../src/renderer/shared/engine/index.ts";
 
@@ -37,7 +37,7 @@ describe("the app shell", () => {
   test("opens on the films when no link named a gate", () => {
     const html = shell(harness());
     expect(html).toContain("framevise");
-    expect(html).toContain("<h1>Films</h1>");
+    expect(html).toContain('<h1 tabindex="-1">Films</h1>');
     expect(html).toContain("Looking for the engine");
   });
 
@@ -47,7 +47,14 @@ describe("the app shell", () => {
     first.send("tide-clock.styleframes");
     expect(first.page.location.hash).toBe("#gate/tide-clock.styleframes");
     // The reloaded page has a new bridge listener and the same address.
-    expect(shell(harness(first.page.location.hash))).toContain("Gate tide-clock.styleframes");
+    const html = shell(harness(first.page.location.hash));
+    expect(html).toContain("tide-clock");
+    expect(html).toContain("Review styleframes</h1>");
+  });
+
+  test("names the screen in the window's title", () => {
+    expect(titleOf(null)).toBe("Films · framevise");
+    expect(titleOf("tide-clock.styleframes")).toBe("Review styleframes · tide-clock · framevise");
   });
 
   test("tells subscribers about each routed gate until they leave", () => {

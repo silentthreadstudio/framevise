@@ -97,6 +97,28 @@ describe("the styleframes board", () => {
   });
 });
 
+describe("a decided gate", () => {
+  test("shows the verdict where focus can go, and offers no form", () => {
+    const [row] = detail.gates;
+    if (!row) throw new Error("no fixture");
+    const decision = { verdict: "approve" as const, note: "Yes.", at: "2026-01-05T10:20:30Z" };
+    const gate = { gate_id: "tide.styleframes", stage: "styleframes", status: "decided" as const };
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, gates: [{ ...row, gate: { ...gate, decision } }] }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+    expect(html).toMatch(/id="verdict" tabindex="-1"[^>]*>Approved</);
+    expect(html).toContain("Yes.");
+    expect(html).not.toContain("<form");
+  });
+});
+
 describe("the films list", () => {
   const films: RoomFilmSummary[] = [
     { film: "quiet", mode: "film", stage: "look", gate: null, job: null },
