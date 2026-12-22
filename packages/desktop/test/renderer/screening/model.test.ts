@@ -1,0 +1,208 @@
+import { describe, expect, test } from "bun:test";
+import type { RoomFile, RoomSubmission } from "@framevise/spec";
+import type { Load } from "../../../src/renderer/features/gate-board/model.ts";
+import { command } from "../../../src/renderer/features/screening/keys.ts";
+import { readScreening } from "../../../src/renderer/features/screening/load.ts";
+import {
+  type Film,
+  type Material,
+  programme,
+  readiness,
+  screenedGate,
+  timecode,
+} from "../../../src/renderer/features/screening/model.ts";
+import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
+import { fileSize } from "../../../src/renderer/shared/engine/size.ts";
+
+const film: Film = {
+  fps: 30,
+  formats: { "16x9": { w: 1920, h: 1080 }, "9x16": { w: 1080, h: 1920 } },
+};
+const formats = ["16x9", "9x16"] as const;
+const video = (path: string): RoomFile => ({ path, kind: "video", bytes: 10 });
+const submission = (...files: RoomFile[]): RoomSubmission => ({ files, truncated: false });
+const takes = [
+  { id: "paper", line: "Slow." },
+  { id: "take-paper", line: "Quick." },
+];
+
+test("the rough-cut, beat and film gates are watched, and no other", () => {
+  expect(["a.animatic", "a.beat", "a.film"].map(screenedGate)).toEqual([
+    "animatic",
+    "beat",
+    "film",
+  ]);
+  expect(["a.styleframes", "a.voice", "a.package", "beat.concept"].map(screenedGate)).toEqual(
+    Array(4).fill(undefined),
+  );
+});
+
+describe("what is watched", () => {
+  test("a beat's renders, by beat; other pictures are named apart", () => {
+    const p = programme(
+      "beat",
+      "tide",
+      submission(
+        video("beats/b1/renders/b1-16x9.mp4"),
+        video("beats/b1/renders/b1-9x16.mp4"),
+        video("beats/b1/renders/old-16x9.mp4"),
+        video("beats/b1/footage.mp4"),
+        { path: "beats/b1/beat.json", kind: "document", bytes: 2 },
+      ),
+      formats,
+    );
+    expect(p.parts.map((x) => [x.id, Object.keys(x.files)])).toEqual([["b1", ["16x9", "9x16"]]]);
+    expect(p.aside.map((f) => f.path)).toEqual([
+      "beats/b1/renders/old-16x9.mp4",
+      "beats/b1/footage.mp4",
+    ]);
+  });
+
+  test("the film gate plays the film's own renders only", () => {
+    const p = programme(
+      "film",
+      "tide",
+      submission(video("film/renders/tide-9x16.mp4"), video("film/renders/draft-16x9.mp4")),
+      formats,
+    );
+    expect(p.parts.map((x) => Object.keys(x.files))).toEqual([["9x16"]]);
+    expect(p.aside).toHaveLength(1);
+  });
+
+  test("a take is matched by its name, the longest id first", () => {
+    const p = programme(
+      "animatic",
+      "tide",
+      submission(
+        video("film/animatic/tide-paper-16x9.mp4"),
+        video("film/animatic/take-paper/9x16.mp4"),
+      ),
+      formats,
+      takes,
+    );
+    expect(p.parts.map((x) => [x.option, Object.keys(x.files)])).toEqual([
+      ["paper", ["16x9"]],
+      ["take-paper", ["9x16"]],
+    ]);
+    expect(p.unmatched).toEqual([]);
+  });
+
+  test("takes that are sound alone sit beside the one cut; a take with nothing is named", () => {
+    const p = programme(
+      "animatic",
+      "tide",
+      submission(video("film/animatic/tide-16x9.mp4"), {
+        path: "film/animatic/paper.wav",
+        kind: "audio",
+        bytes: 3,
+      }),
+      formats,
+      takes,
+    );
+    expect(p.parts.map((x) => x.label)).toEqual(["Rough cut"]);
+    expect(p.sounds.map((s) => s.option)).toEqual(["paper"]);
+    expect(p.unmatched).toEqual(["take-paper"]);
+  });
+});
+
+describe("when Approve is possible", () => {
+  const files = formats.map((f) => video(`film/renders/tide-${f}.mp4`));
+  const material = (change: Partial<Material> = {}): Material => ({
+    online: true,
+    film,
+    truncated: false,
+    programme: programme("film", "tide", submission(...files), formats),
+    loads: new Map(files.map((f) => [f.path, "ready" as Load])),
+    seen: new Map(),
+    seenOutside: false,
+    unpicked: false,
+    ...change,
+  });
+  const second = files[1]?.path ?? "";
+  const with_ = (load: Load) => material({ loads: new Map([...material().loads, [second, load]]) });
+
+  test("once every declared format has loaded, and not before", () => {
+    expect(readiness(material())).toEqual({});
+    expect(readiness(with_("loading"))).toEqual({ all: "Loading 1 file." });
+    for (const load of ["short", "failed", "unshown", "unchecked"] as const) {
+      expect(readiness(with_(load)).approve).toBeDefined();
+    }
+  });
+
+  test("a format with no file, a list cut short and no file at all hold it up", () => {
+    const one = programme("film", "tide", submission(files[0] as RoomFile), formats);
+    expect(readiness(material({ programme: one })).approve).toBe("No file for 9x16.");
+    expect(readiness(material({ truncated: true })).approve).toContain("cut short");
+    const none = programme("film", "tide", submission(), formats);
+    expect(readiness(material({ programme: none })).approve).toContain("no film to watch");
+    expect(readiness(material({ film: "unreadable" })).approve).toContain("film.json");
+  });
+
+  test("a file of another rate or shape than film.json's holds it up", () => {
+    const seen = (part: object) => material({ seen: new Map([[second, part]]) });
+    const facts = { frames: 75, rate: 25, sound: true };
+    expect(readiness(seen({ facts })).approve).toContain("25 fps");
+    expect(readiness(seen({ size: { w: 1920, h: 1080 } })).approve).toContain("shape");
+    expect(readiness(seen({ size: { w: 360, h: 640 }, facts: { ...facts, rate: 30 } }))).toEqual(
+      {},
+    );
+  });
+
+  test("unshown after Load again may be ticked; a pick is owed", () => {
+    const unshown = with_("unshown");
+    const retried = new Set([second]);
+    expect(readiness({ ...unshown, retried }).approve).toContain("tick the box");
+    expect(readiness({ ...unshown, retried, seenOutside: true })).toEqual({});
+    expect(readiness(material({ unpicked: true })).approve).toBe("Pick a take to approve.");
+  });
+});
+
+test("timecode counts hours, minutes, seconds and frames", () => {
+  expect(timecode(0, 30)).toBe("00:00:00:00");
+  expect(timecode(137, 30)).toBe("00:00:04:17");
+  expect(timecode(25 * 3661 + 3, 25)).toBe("01:01:01:03");
+});
+
+test("keys are the player's unless the focused control needs them", () => {
+  const press = (key: string, tag = "body", type?: string, shift = false) =>
+    command({ key, shift, chord: false, tag, ...(type ? { type } : {}) });
+  expect(press(" ")).toEqual({ do: "toggle" });
+  expect(press("ArrowLeft", "input", "range", true)).toEqual({ do: "step", by: -1, second: true });
+  expect(press(" ", "button")).toBeUndefined();
+  expect(press("ArrowLeft", "input", "radio")).toBeUndefined();
+  for (const key of [" ", "ArrowLeft", "m", "f"]) expect(press(key, "textarea")).toBeUndefined();
+  expect(command({ key: "f", shift: false, chord: true, tag: "body" })).toBeUndefined();
+});
+
+test("a file's size is asked with one byte, and a missing file has none", async () => {
+  const answer = (status: number, range?: string) => async () =>
+    new Response("x", { status, headers: range ? { "content-range": range } : {} });
+  expect(await fileSize("u", answer(206, "bytes 0-0/1234"))).toBe(1234);
+  expect(await fileSize("u", answer(416, "bytes */0"))).toBe(0);
+  expect(await fileSize("u", answer(404))).toBeUndefined();
+  await expect(fileSize("u", answer(500))).rejects.toThrow("500");
+});
+
+test("the film gate reads its renders from the declared formats", async () => {
+  const gate = { gate_id: "tide.film", stage: "film", status: "pending" as const };
+  const client = {
+    film: async () => ({
+      film: "tide",
+      mode: "film" as const,
+      stage: "film",
+      gates: [{ gate, submission: { files: [], truncated: false } }],
+      decisions: [],
+      notes: [],
+      jobs: [],
+    }),
+    text: async () => ({ text: JSON.stringify({ fps: 25, formats: film.formats }), cut: false }),
+    mediaUrl: (_: string, path: string) => path,
+  } as unknown as RoomClient;
+  const size = async (url: string) => (url.includes("16x9") ? 7 : undefined);
+  const read = await readScreening(client, "tide", "tide.film", "film", size);
+  expect(read.film).toMatchObject({ fps: 25 });
+  expect(read.detail.gates[0]?.submission?.files.map((f) => f.path)).toEqual([
+    "film.json",
+    "film/renders/tide-16x9.mp4",
+  ]);
+});
