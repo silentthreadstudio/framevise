@@ -1,19 +1,38 @@
 /**
- * `framevise engine serve`: the engine process. Clients start it on demand (autostart); the CLI
- * runs it as `framevise engine serve`, and the desktop app starts the compiled binary:
+ * The engine process. Clients start it on demand (autostart). Its one argument is `serve`, given to
+ * this file or to the compiled binary, which loads no `.env` or `bunfig.toml` of the folder it
+ * starts in when built with:
  *
- *   bun build --compile packages/engine/src/main.ts --outfile dist/framevise-engine
+ *   bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
+ *     packages/engine/src/main.ts --outfile dist/framevise-engine
  *
- * Prints the engine's info as one JSON line once it answers, and stops cleanly on SIGTERM or
- * SIGINT. Exits 1 when another engine already holds the engine home, and 2 on a usage error.
+ * Takes nothing that a `.env` in the folder it is started in names (`dropDotenv`), and works from
+ * the engine home, so that no program it starts loads one either. Prints the engine's info as one
+ * JSON line once it answers, and stops cleanly on SIGTERM or SIGINT. Exits 1 when another engine
+ * already holds the engine home or that `.env` names `FRAMEVISE_HOME`, and 2 on a usage error.
  */
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { JournalBusyError, serve } from "./api/index.ts";
+import { dropDotenv } from "./client/autostart.ts";
+import { engineHome } from "./client/paths.ts";
 
 const [command] = process.argv.slice(2);
 if (command !== "serve") {
-  console.error("usage: framevise engine serve");
+  console.error("usage: framevise-engine serve");
   process.exit(2);
 }
+
+try {
+  dropDotenv(process.env);
+} catch (e) {
+  console.error(`framevise engine: ${(e as Error).message}`);
+  process.exit(1);
+}
+const home = resolve(engineHome());
+mkdirSync(home, { recursive: true, mode: 0o700 });
+if (process.env.FRAMEVISE_HOME) process.env.FRAMEVISE_HOME = home;
+process.chdir(home);
 
 try {
   const engine = await serve();

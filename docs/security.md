@@ -75,6 +75,16 @@ The file must be readable by you only:
 chmod 600 ~/Library/Application\ Support/framevise/secrets.env
 ```
 
+**A `.env` in a film's folder is not read for settings.** framevise runs on Bun or as a binary built with
+it, and Bun loads the `.env` files of the folder it starts in (`.env`, `.env.local`, `.env.development` and
+the like) by itself. So the engine drops every variable such a file names, `PATH` and `HOME` aside: provider
+keys and voice ids, but also proxies and the rest. It does so even for a variable you exported too. A file
+that names `FRAMEVISE_HOME` stops the engine from starting, with a message naming the file. An engine that
+framevise starts for you runs in the engine home.
+
+This covers the engine, not a film's own code, and not the `framevise` command: run in a film's folder, Bun
+still loads that folder's `.env` and `bunfig.toml` into the command itself, and `bunfig.toml` can run code.
+
 **A key exported in your shell is not passed on.** macOS lets any program you run read the start-up
 environment of your other programs (`ps eww`). So when framevise starts the engine for you, it leaves the
 provider keys out of the engine's environment, and the engine does not see one you only exported.

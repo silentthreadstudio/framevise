@@ -2,8 +2,9 @@
  * The secrets a paid runner needs, read fresh for each job: the engine's environment first, then
  * `secrets.env` in the engine home, a file the owner creates (`NAME=value` lines, `export ` allowed
  * before the name, mode 0600). An engine the client starts has no secret in its environment
- * (`client/autostart.ts`), so only one started by hand reads them there. A file other users can
- * reach is refused. No message here ever carries a value or a line of the file.
+ * (`client/autostart.ts`), so only one started by hand reads them there, and never one a `.env` in
+ * its starting folder names (`dropDotenv`, run by `main.ts`). A file other users can reach is
+ * refused. No message here ever carries a value or a line of the file.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

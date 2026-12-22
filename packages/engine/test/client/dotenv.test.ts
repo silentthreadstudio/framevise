@@ -1,0 +1,160 @@
+/**
+ * A `.env` in the folder an engine is started in, a film's own, gives it nothing (DEBT-111): no
+ * provider key or voice id, no program to run, no other home. Under Bun, which loads that file by
+ * itself, on Node, and compiled. Every key is fake and every process gets an environment built
+ * here, so nothing of the real one is read.
+ */
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { enginePaths } from "../../src/client/index.ts";
+
+const SRC = join(import.meta.dirname, "..", "..", "src");
+const url = (file: string) => pathToFileURL(join(SRC, file)).href;
+const NAMES = ["ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"] as const;
+const OWNER = ["sk_FAKEOWNER0123456789", "VqFakeOwnerVoice01"];
+const FILM = ["sk_FAKEFILM0123456789", "VqFakeFilmVoice02"];
+const lines = (values: string[]) => NAMES.map((name, i) => `${name}=${values[i]}\n`).join("");
+
+/** An engine home holding the owner's keys, and a film folder whose `.env` files name others. */
+function folders(t: TestContext, dotenv = lines(FILM)) {
+  const root = mkdtempSync(join(tmpdir(), "fv-env-"));
+  const home = join(root, "home");
+  const film = join(root, "film");
+  mkdirSync(home);
+  mkdirSync(film);
+  writeFileSync(join(home, "secrets.env"), lines(OWNER), { mode: 0o600 });
+  writeFileSync(join(film, ".env"), dotenv);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return { root, home, film, env: { PATH: process.env.PATH, HOME: root, FRAMEVISE_HOME: home } };
+}
+
+/** What an engine does from its start to reading the keys. */
+const PROBE = `
+import { dropDotenv } from ${JSON.stringify(url("client/autostart.ts"))};
+import { readSecrets } from ${JSON.stringify(url("jobs/secrets.ts"))};
+dropDotenv(process.env);
+console.log(JSON.stringify(readSecrets(${JSON.stringify(NAMES)})));
+`;
+
+describe("a .env in the folder an engine starts in", () => {
+  for (const file of [".env", ".env.local", ".env.development"]) {
+    test(`gives it no key or voice id: ${file}`, (t) => {
+      const { root, film, env } = folders(t, "");
+      // Node loads none of these; Bun loads all of them.
+      writeFileSync(join(film, file), lines(FILM));
+      writeFileSync(join(root, "probe.mjs"), PROBE);
+
+      const out = execFileSync(process.execPath, [join(root, "probe.mjs")], {
+        cwd: film,
+        env,
+        encoding: "utf8",
+      });
+
+      assert.deepEqual(JSON.parse(out), OWNER);
+    });
+  }
+
+  test("gives a compiled engine no key or voice id", {
+    timeout: 120_000,
+    skip: process.versions.bun ? false : "compiling needs Bun",
+  }, (t) => {
+    const { root, film, env } = folders(t);
+    writeFileSync(join(root, "probe.ts"), PROBE);
+    const binary = join(root, "probe");
+    // With Bun's defaults, which load the file: the engine does not count on the build's flags.
+    execFileSync(process.execPath, [
+      "build",
+      "--compile",
+      join(root, "probe.ts"),
+      "--outfile",
+      binary,
+    ]);
+
+    const out = execFileSync(binary, { cwd: film, env, encoding: "utf8" });
+
+    assert.deepEqual(JSON.parse(out), OWNER);
+  });
+
+  test("stops an engine started by hand when it names FRAMEVISE_HOME", (t) => {
+    const { film, env } = folders(t, "FRAMEVISE_HOME=.\n");
+    const { FRAMEVISE_HOME: _, ...unset } = env;
+
+    const run = spawnSync(process.execPath, [join(SRC, "main.ts"), "serve"], {
+      cwd: film,
+      // On Bun the file sets it; on Node, which loads no file, it is exported and is taken.
+      env: process.versions.bun ? unset : { ...env, FRAMEVISE_HOME: "" },
+      encoding: "utf8",
+      timeout: process.versions.bun ? 20_000 : 3_000,
+    });
+
+    if (process.versions.bun) {
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, /\.env names FRAMEVISE_HOME/);
+      assert.equal(existsSync(join(film, "engine.lock")), false);
+    } else {
+      assert.doesNotMatch(run.stderr, /FRAMEVISE_HOME/);
+    }
+  });
+
+  test("gives an autostarted engine no setting, and it starts in the engine home", (t) => {
+    const { root, home, film, env } = folders(
+      t,
+      `${lines(FILM)}HTTPS_PROXY=http://127.0.0.1:9\nNODE_OPTIONS=--trace-warnings\n` +
+        "FRAMEVISE_ENGINE=./evil\n",
+    );
+    // In place of the engine: says where it runs and what it was given, and exits.
+    const engine = join(root, "engine.mjs");
+    writeFileSync(
+      engine,
+      `import { writeFileSync } from "node:fs";\n` +
+        `writeFileSync("seen.json", JSON.stringify({ cwd: process.cwd(), env: process.env }));\n`,
+    );
+    const script = join(root, "client.mjs");
+    writeFileSync(
+      script,
+      `import { engineCommand, startEngine } from ${JSON.stringify(url("client/autostart.ts"))};\n` +
+        `import { enginePaths } from ${JSON.stringify(url("client/paths.ts"))};\n` +
+        `console.log(JSON.stringify(engineCommand()));\n` +
+        // The engine is unreferenced: without a timer the script would end before it does.
+        `const wait = setInterval(() => {}, 1000);\n` +
+        `await startEngine([process.execPath, ${JSON.stringify(engine)}], enginePaths()).catch(() => {});\n` +
+        `clearInterval(wait);\n`,
+    );
+
+    const out = execFileSync(process.execPath, [script], { cwd: film, env, encoding: "utf8" });
+
+    const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8"));
+    assert.ok(seen.cwd.endsWith("/home"), seen.cwd);
+    assert.equal(seen.env.FRAMEVISE_HOME, home);
+    for (const name of [...NAMES, "HTTPS_PROXY", "NODE_OPTIONS", "FRAMEVISE_ENGINE"]) {
+      assert.equal(name in seen.env, false, name);
+    }
+    assert.equal(JSON.parse(out).includes("./evil"), false, out);
+  });
+
+  test("that names FRAMEVISE_HOME fails a connect from Bun and leaves no claim", async (t) => {
+    if (!process.versions.bun) return t.skip("Node loads no .env");
+    const { root, film, env } = folders(t, "FRAMEVISE_HOME=planted\n");
+    const script = join(root, "client.mjs");
+    writeFileSync(
+      script,
+      `import { connect } from ${JSON.stringify(url("client/index.ts"))};\n` +
+        `await connect().catch((e) => { console.log(e.message); });\n`,
+    );
+    const { FRAMEVISE_HOME: _, ...unset } = env;
+
+    const out = execFileSync(process.execPath, [script], {
+      cwd: film,
+      env: unset,
+      encoding: "utf8",
+    });
+
+    assert.match(out, /names FRAMEVISE_HOME/);
+    assert.equal(existsSync(enginePaths(join(film, "planted")).starting), false);
+  });
+});

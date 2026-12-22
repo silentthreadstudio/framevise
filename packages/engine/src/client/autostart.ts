@@ -1,15 +1,19 @@
 /**
- * Autostart (ADR 001): when no engine answers, the client starts `framevise engine serve`
- * detached, its output going to `engine.log` in the engine home, and waits until it answers. Of
+ * Autostart (ADR 001): when no engine answers, the client starts the engine's `serve` detached in
+ * the engine home, its output going to `engine.log` there, and waits until it answers. Of
  * clients starting at once, only the one that creates `engine.starting` starts an engine; the
  * others wait for it. Should two engines start anyway, the journal takes one writer and the
  * second exits.
  *
  * `ps eww` shows a process's start-up environment to every program of the same user, a film's own
  * code included, so the engine is started without the secrets; it reads them from `secrets.env`.
+ *
+ * Bun, and so a compiled engine, loads the `.env` files of the folder it starts in by itself, and a
+ * film's folder is not the owner's word: `dropDotenv` takes what they name back out.
  */
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EnginePaths } from "./paths.ts";
 
@@ -23,12 +27,63 @@ export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
  */
 export const SECRET_NAMES: readonly string[] = [ELEVENLABS_KEY, ELEVENLABS_VOICE];
 
+/** Every file Bun may load by itself, whatever `NODE_ENV` says. */
+const ENV_FILES = ["", ".development", ".production", ".test"].flatMap((mode) => [
+  `.env${mode}`,
+  `.env${mode}.local`,
+]);
+
+/** A `.env` never changes a variable that is already set, as these two always are. */
+const KEPT = new Set(["PATH", "HOME"]);
+
+/**
+ * The words in the working folder's `.env` files, each with the file holding it; none on Node,
+ * which loads no `.env` by itself. The files are not parsed as Bun parses them: a name anywhere in
+ * one counts.
+ */
+function dotenvNames(): Map<string, string> {
+  const names = new Map<string, string>();
+  if (!process.versions.bun) return names;
+  for (const file of ENV_FILES) {
+    const path = join(process.cwd(), file);
+    let text: string;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch (e) {
+      const { code } = e as NodeJS.ErrnoException;
+      if (code === "ENOENT" || code === "EISDIR") continue;
+      throw e;
+    }
+    for (const name of text.split(/[^A-Za-z0-9_]+/)) names.set(name, path);
+  }
+  return names;
+}
+
+/**
+ * Deletes from `env` every variable that a `.env` file in the working folder names: a key, a
+ * program to run, a proxy, anything. A file's value cannot be told from an exported one. Throws for
+ * `FRAMEVISE_HOME`, which without it would silently be another folder.
+ */
+export function dropDotenv(env: NodeJS.ProcessEnv): void {
+  const names = dotenvNames();
+  const home = names.get("FRAMEVISE_HOME");
+  if (home && env.FRAMEVISE_HOME) {
+    throw new Error(
+      `${home} names FRAMEVISE_HOME, which framevise does not take from a .env: take it out of ` +
+        "the file, or run from another folder",
+    );
+  }
+  for (const name of names.keys()) if (!KEPT.has(name)) delete env[name];
+}
+
 /**
  * The command that starts the engine: `FRAMEVISE_ENGINE` (the compiled binary) when set, else
  * this runtime running the engine's `main.ts`.
  */
 export function engineCommand(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (env.FRAMEVISE_ENGINE) return [env.FRAMEVISE_ENGINE, "serve"];
+  if (env.FRAMEVISE_ENGINE && !dotenvNames().has("FRAMEVISE_ENGINE")) {
+    return [env.FRAMEVISE_ENGINE, "serve"];
+  }
   return [process.execPath, fileURLToPath(new URL("../main.ts", import.meta.url)), "serve"];
 }
 
@@ -71,16 +126,28 @@ export class EngineExitedError extends Error {
  * Starts the engine detached from this process, so it outlives the client. Returns a promise
  * that rejects with `EngineExitedError` if the command could not start or once it exits; an
  * engine that answers keeps running, so the caller stops listening by then. The engine gets this
- * process's environment without `SECRET_NAMES`.
+ * process's environment without `SECRET_NAMES` and without what `dropDotenv` takes, and starts in
+ * the engine home, so it loads no film's `.env` or `bunfig.toml`.
  */
 export function startEngine(argv: readonly string[], paths: EnginePaths): Promise<never> {
-  const [command = "", ...args] = argv;
+  const [program = "", ...args] = argv;
+  // A relative path means this folder, not the engine home the engine starts in.
+  const command = program.includes("/") ? resolve(program) : program;
+  const home = resolve(paths.home);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  try {
+    dropDotenv(env);
+  } catch (e) {
+    // Rejected, not thrown, so that the client gives up its claim to start the engine.
+    return Promise.reject(e);
+  }
+  env.FRAMEVISE_HOME = home;
+  for (const name of SECRET_NAMES) delete env[name];
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const log = openSync(paths.log, "a", 0o600);
-  const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: paths.home };
-  for (const name of SECRET_NAMES) delete env[name];
   try {
     const child = spawn(command, args, {
+      cwd: home,
       detached: true,
       stdio: ["ignore", log, log],
       env,
