@@ -63,6 +63,8 @@ test("check exits 0 with nothing to judge, 4 on a failure and 2 on a bad call", 
     for (const args of [
       ["check", "sync", "motion"],
       ["check", "--format", "4x3"],
+      // A format there is, which this film does not have.
+      ["check", "--format", "1x1"],
     ]) {
       const bad = await framevise([...args, "--json"], film, home);
       assert.equal(bad.code, 2, `${args.join(" ")}: ${bad.stdout}`);

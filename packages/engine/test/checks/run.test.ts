@@ -19,7 +19,7 @@ import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Beat, BeatFilm } from "@framevise/spec";
 import type { CheckKind, CheckReport } from "../../src/checks/report.ts";
-import { CHECK_KINDS, runChecks } from "../../src/checks/run.ts";
+import { CHECK_KINDS, FLOORS_SOURCE, runChecks } from "../../src/checks/run.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
@@ -443,6 +443,163 @@ describe("runChecks over a film folder", () => {
     }
     chmodSync(join(dir, DELIVERABLE), 0o600);
     chmodSync(join(dir, "secret.txt"), 0o600);
+  });
+
+  /** The onsets findings of one effect on a cue, its file made by `source` (lavfi). */
+  async function onsetsOf(
+    name: string,
+    source: string,
+    filter: string,
+    sfx: { in?: number; dur?: number; gainDb?: number } = {},
+  ) {
+    const beats = BEATS();
+    const effect = { id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, ...sfx };
+    beats.b2 = beat("b2", {
+      cues: { land: { t: 0.5 } },
+      sfx: [{ ...effect, kind: "action", what: "lands" }],
+    });
+    const dir = folder(name, theFilm(), beats);
+    putCues(dir);
+    mkdirSync(join(dir, "sound"), { recursive: true });
+    await ffmpeg([...["-f", "lavfi", "-i", source, "-af", filter], join(dir, "sound/tick.wav")]);
+    put(dir, "manifest.jsonl", row(dir, "tick", "sound/tick.wav"));
+    const [r] = await run(dir, ["onsets"]);
+    return r as CheckReport;
+  }
+
+  test("fails an effect whose played span holds no sound, naming effect, file and span", {
+    timeout: 60_000,
+  }, async () => {
+    const CLICK = "sine=f=2000:r=48000:d=0.1";
+    const cases: [string, string, string, Parameters<typeof onsetsOf>[3], RegExp][] = [
+      ["silent", "anullsrc=r=48000:cl=mono:d=0.3", "anull", {}, /from 0 s to its end/],
+      ["faint", CLICK, "volume=-85dB", {}, /no sound above -60 dBFS/],
+      ["before", CLICK, "adelay=600,apad=whole_dur=1.5", { dur: 0.3 }, /from 0 s to 0.3 s/],
+      ["after", CLICK, "adelay=600,apad=whole_dur=1.5", { in: 0.8, dur: 0.3 }, /0.8 s to 1.1 s/],
+      ["past", CLICK, "adelay=40", { in: 5 }, /from 5 s to its end/],
+      ["muted", CLICK, "adelay=40", { gainDb: -100 }, /cannot be heard: .*gainDb is -100/],
+    ];
+    for (const [name, source, filter, sfx, said] of cases) {
+      const r = await onsetsOf(`quiet-${name}`, source, filter, sfx);
+      assert.deepEqual(
+        r.findings.map((f) => [f.ok, f.subject]),
+        [[false, 'b2 effect "on"']],
+        `${name}: ${JSON.stringify(r.findings)}`,
+      );
+      assert.match(r.findings[0]?.message ?? "", said, name);
+      assert.match(r.findings[0]?.message ?? "", /sound\/tick\.wav/, name);
+    }
+    const [f] = (await onsetsOf("quiet-not", CLICK, "adelay=40", { gainDb: -24 })).findings;
+    assert.equal(f?.ok, true, f?.message);
+  });
+
+  test("fails a file that holds more than one stream of what a check reads", {
+    timeout: 120_000,
+  }, async () => {
+    const dir = folder("streams");
+    await render(dir, "film/one.mp4", 2);
+    const one = join(dir, "film/one.mp4");
+    mkdirSync(join(dir, "film/renders"), { recursive: true });
+    // Two sound streams, the second far louder and the one a player plays.
+    await ffmpeg([
+      ...["-i", one, "-f", "lavfi", "-i", "sine=f=997:r=48000:d=2,volume=17dB"],
+      ...["-map", "0:v", "-map", "0:a", "-map", "1:a", "-c:v", "copy", "-c:a", "aac"],
+      ...["-disposition:a:0", "0", "-disposition:a:1", "default", join(dir, DELIVERABLE)],
+    ]);
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=2"],
+      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2", "-map", "0", "-map", "1"],
+      ...["-c:a", "flac", "-f", "matroska", join(dir, "sound/stems/voice.wav")],
+    ]);
+    for (const r of await run(dir, ["loudness", "voice-cuts", "word-cuts"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [false],
+        `${r.kind}: ${JSON.stringify(r.findings)}`,
+      );
+      assert.match(r.findings[0]?.message ?? "", /holds 2 sound streams/, r.kind);
+    }
+    await ffmpeg([
+      ...["-i", one, "-map", "0:v", "-map", "0:v", "-map", "0:a", "-c", "copy"],
+      join(dir, DELIVERABLE),
+    ]);
+    for (const r of await run(dir, ["length", "blank", "freeze", "motion", "floors"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [false],
+        `${r.kind}: ${JSON.stringify(r.findings)}`,
+      );
+      assert.match(r.findings[0]?.message ?? "", /holds 2 picture streams/, r.kind);
+    }
+  });
+
+  test("judges no voice cut on a silent stem, and no transition that is all black", {
+    timeout: 60_000,
+  }, async () => {
+    const f = theFilm((x) => {
+      x.intendedBlack = [{ from: 1, to: 1.5 }];
+      (x.beats[1] as BeatFilm["beats"][number]).transitionIn = {
+        kind: "device",
+        device: "wipe",
+        dur: 0.5,
+      } as BeatFilm["beats"][number]["transitionIn"];
+    });
+    const dir = folder("nothing-there", f);
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=2"],
+      join(dir, "sound/stems/voice.wav"),
+    ]);
+    await render(dir, DELIVERABLE, 2);
+    const [cuts, fades] = await run(dir, ["voice-cuts", "fade-boxes"]);
+    assert.deepEqual(
+      cuts?.findings.map((x) => x.ok),
+      [null],
+    );
+    assert.match(cuts?.findings[0]?.message ?? "", /holds no sound above -40 dBFS/);
+    assert.deepEqual(
+      fades?.findings.map((x) => x.ok),
+      [null],
+      JSON.stringify(fades),
+    );
+    assert.match(fades?.findings[0]?.message ?? "", /intended black: none to judge/);
+  });
+
+  test("says what to do with a file that was cut short", async () => {
+    const dir = folder("cut-short");
+    await render(dir, DELIVERABLE, 2);
+    const file = join(dir, DELIVERABLE);
+    const bytes = readFileSync(file);
+    writeFileSync(file, bytes.subarray(0, bytes.length >> 1));
+    for (const r of await run(dir, ["length", "loudness"])) {
+      assert.equal(r.findings[0]?.ok, false, r.kind);
+      assert.match(r.findings[0]?.message ?? "", /render or make it again/, r.kind);
+    }
+  });
+
+  test("holds the judging code to what CHECKS_VERSION was made for", () => {
+    const src = join(import.meta.dirname, "../../src");
+    const hash = (paths: string[]) => {
+      const all = createHash("sha256");
+      for (const path of paths) all.update(readFileSync(join(src, path)));
+      return all.digest("hex").slice(0, 16);
+    };
+    assert.equal(
+      hash(["checks/floors.ts"]),
+      FLOORS_SOURCE,
+      "floors.ts changed: put its new hash in FLOORS_SOURCE (checks/run.ts)",
+    );
+    const judging = [
+      ...["checks/cues.ts", "checks/fades.ts", "checks/onsets.ts", "checks/renders.ts"],
+      ...["checks/report.ts", "checks/run.ts", "checks/voice.ts", "checks/words.ts"],
+      ...["cues/build.ts", "cues/voice.ts", "media/measure.ts", "media/mix.ts"],
+    ];
+    assert.equal(
+      hash(judging),
+      "912b1f910667496a",
+      "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
+    );
   });
 
   test("does not judge a render older than the film's files", { timeout: 60_000 }, async () => {

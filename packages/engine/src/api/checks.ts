@@ -147,7 +147,7 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
     const { format } = request;
     if (format && !Object.hasOwn(film.formats, format)) {
       throw new RefusalError({
-        error: "validation",
+        error: "bad_request",
         message: `the film has no format ${format}; it has ${Object.keys(film.formats).join(", ")}`,
       });
     }

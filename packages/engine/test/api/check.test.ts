@@ -92,7 +92,12 @@ describe("the check route", () => {
         return true;
       });
       await assert.rejects(engine.check({ film: h.film, run: "nothing" }), /no check run/);
-      await assert.rejects(engine.check({ film: h.film, format: "1x1" }), /no format 1x1/);
+      await assert.rejects(engine.check({ film: h.film, format: "1x1" }), (e) => {
+        assert.ok(e instanceof EngineError);
+        assert.equal(e.body.error, "bad_request");
+        assert.match(e.body.message ?? "", /no format 1x1/);
+        return true;
+      });
       assert.equal(existsSync(join(h.film, "critique")), false);
     }));
 

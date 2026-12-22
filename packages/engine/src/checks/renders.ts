@@ -418,7 +418,8 @@ export async function checkBlank(
     const found = await blanks(file, {}, exec);
     const stray = found.black.filter((f) => !intended(f));
     findings.push({
-      ok: found.white.length === 0 && stray.length === 0,
+      // With no frame there is nothing to count blank.
+      ok: found.frames === 0 ? null : found.white.length === 0 && stray.length === 0,
       subject: file,
       format,
       message:

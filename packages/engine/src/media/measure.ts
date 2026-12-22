@@ -23,6 +23,9 @@ export interface Probe {
   duration: number;
   video?: { frames: number; w: number; h: number; fps: number };
   audio?: { sampleRate: number; channels: number };
+  /** How many picture or sound streams the file holds, set only when there is more than one. */
+  pictureStreams?: number;
+  soundStreams?: number;
 }
 
 /**
@@ -61,6 +64,10 @@ export async function probe(file: string, exec: Exec = localExec): Promise<Probe
     };
   }
   if (a) out.audio = { sampleRate: Number(a.sample_rate), channels: Number(a.channels) };
+  const pictures = streams.filter((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  const sounds = streams.filter((s) => s.codec_type === "audio");
+  if (pictures.length > 1) out.pictureStreams = pictures.length;
+  if (sounds.length > 1) out.soundStreams = sounds.length;
   return out;
 }
 
@@ -118,7 +125,7 @@ export async function wholePicture(file: string, exec: Exec = localExec): Promis
       throw new ShortReadError(file, read.length, v.frames, first);
     }
     if (said) {
-      const message = `${file} does not decode cleanly, so its picture is not the one encoded; ffmpeg: ${said}`;
+      const message = `${file} does not decode cleanly, so its picture is not the one encoded: render it again; ffmpeg: ${said}`;
       throw new ShortReadError(file, read.length, v.frames, undefined, message);
     }
     decodedWhole.add(key);
@@ -152,7 +159,7 @@ export async function wholeSound(file: string, exec: Exec = localExec): Promise<
   const said = lines.find((line) => line.startsWith("[")) ?? lines[0];
   if (exit.code !== 0 || said) {
     throw new DecodeError(
-      `${file} does not decode cleanly, so its sound is not the one encoded; ffmpeg: ${said || `exit ${exit.code}`}`,
+      `${file} does not decode cleanly, so its sound is not the one encoded: encode it again, or replace it; ffmpeg: ${said || `exit ${exit.code}`}`,
     );
   }
   soundWhole.add(key);
@@ -533,7 +540,7 @@ export class ShortReadError extends Error {
   readonly expected: number;
   constructor(file: string, read: number, expected: number, first?: number, message?: string) {
     const where = first === undefined ? "" : `; frame ${first} is the first that cannot be read`;
-    super(message ?? `${file}: read ${read} of ${expected} frames${where}`);
+    super(message ?? `${file}: read ${read} of ${expected} frames${where}: render it again`);
     this.read = read;
     this.expected = expected;
   }
@@ -927,13 +934,13 @@ export async function imageDiff(a: string, b: string, exec: Exec = localExec): P
 /** The rate sounds are decoded at, as the audio worker mixes. */
 export const SAMPLE_RATE = 48_000;
 /** How long after first reaching half its maximum a sound's attack peak is looked for, seconds. */
-const ATTACK_WINDOW = 0.01;
+export const ATTACK_WINDOW = 0.01;
 /** A sound's onset: its first sample at 3 % of its peak (-30 dB), as the builders trimmed. */
 export const ONSET_LEVEL = 0.03;
 /** A sound's first hit: its first sample at a quarter of its peak, then the top of that attack. */
-const HIT_LEVEL = 0.25;
+export const HIT_LEVEL = 0.25;
 /** A sound hits hard (a transient) when its first hit tops out this soon after its onset, s. */
-const HARD_RISE = 0.02;
+export const HARD_RISE = 0.02;
 
 /**
  * Seconds from `start` (into the file) to the sound's attack peak, mixed to mono, within `dur`
@@ -1137,6 +1144,18 @@ export async function quietest(
   return best as Level;
 }
 
+/**
+ * The highest sample of a span of a file's first sound stream, mixed to mono, dBFS; -Infinity when
+ * the span is silent or holds no sample (one past the end).
+ */
+export async function spanPeak(
+  file: string,
+  opts: { start?: number; dur?: number | null } = {},
+  exec: Exec = localExec,
+): Promise<number> {
+  return 20 * Math.log10(loudest(await pcm(file, opts, 1, exec, true)).level);
+}
+
 /** A span of a file's first sound stream, mixed to mono at `SAMPLE_RATE`. */
 function mono(
   file: string,
@@ -1152,6 +1171,7 @@ async function pcm(
   opts: { start?: number; dur?: number | null },
   channels: number,
   exec: Exec,
+  mayBeEmpty = false,
 ): Promise<Float32Array> {
   const dir = mkdtempSync(join(tmpdir(), "fv-peak-"));
   try {
@@ -1178,7 +1198,7 @@ async function pcm(
     const samples = new Float32Array(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
     );
-    if (samples.length === 0) throw new Error(`${file} has no sound in that span`);
+    if (samples.length === 0 && !mayBeEmpty) throw new Error(`${file} has no sound in that span`);
     return samples;
   } finally {
     rmSync(dir, { recursive: true, force: true });

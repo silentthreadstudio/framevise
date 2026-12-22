@@ -33,16 +33,19 @@ import {
   type StillSpan,
   voiceSource,
 } from "@framevise/spec";
-import { buildCues, type CueTable } from "../cues/index.ts";
+import { buildCues, type CueTable, toFrame } from "../cues/index.ts";
 import { inside } from "../film/confine.ts";
 import { DELIVERABLE_RENDERS, type FilmState, filmState, unreadable } from "../film/fingerprint.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import {
+  ATTACK_WINDOW,
   BLANK_TOLERANCE,
   CUT_WINDOW,
   DecodeError,
+  HARD_RISE,
+  HIT_LEVEL,
   LEVEL_BLOCK,
   MOTION_RATE,
   MOTION_SIDE,
@@ -51,6 +54,7 @@ import {
   REGION_SIDE,
   SAMPLE_RATE,
   ShortReadError,
+  spanPeak,
   wholePicture,
   wholeSound,
 } from "../media/measure.ts";
@@ -95,8 +99,24 @@ const CUES = "cues.json";
 /** How far (s) from an effect's time a picture cue may sit and be its cue: 1.5 frames at 30 fps. */
 const CUE_REACH = 0.05;
 
+/**
+ * The loudest sample an effect's played span must pass, dBFS: under it there is no sound to time.
+ * The quietest span the hash map plays peaks at -36 dBFS, and a silent or cut file at -80 or less.
+ */
+export const EFFECT_FLOOR_DBFS = -60;
+/**
+ * The same span once its `gainDb` is applied: under it nobody hears the effect. The hash map's
+ * quietest effect as mixed peaks at -55 dBFS.
+ */
+export const HEARD_FLOOR_DBFS = -80;
+/**
+ * The hash of `floors.ts`, whose limits are its own: a change to them changes `CHECKS_VERSION`
+ * through it. `run.test.ts` holds it to the file.
+ */
+export const FLOORS_SOURCE = "cd474b2db49ce78a";
+
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 1;
+const RULES = 2;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -105,6 +125,8 @@ export const CHECKS_VERSION = createHash("sha256")
   .update(
     JSON.stringify([
       RULES,
+      FLOORS_SOURCE,
+      [EFFECT_FLOOR_DBFS, HEARD_FLOOR_DBFS, HIT_LEVEL, HARD_RISE, ATTACK_WINDOW],
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
@@ -205,6 +227,23 @@ async function damaged(file: string, exec: Exec): Promise<string | undefined> {
   return undefined;
 }
 
+/** Why a file may not be judged for holding more than one stream of a sort, when it does. */
+async function manyStreams(
+  file: string,
+  sort: "picture" | "sound",
+  exec: Exec,
+): Promise<string | undefined> {
+  const p = await probe(file, exec);
+  const n = sort === "picture" ? p.pictureStreams : p.soundStreams;
+  if (n === undefined) return undefined;
+  return `holds ${n} ${sort} streams and only the first would be judged, while a player may play another: make it again with one`;
+}
+
+/** Why a file's sound may not be judged: more than one stream, or one that does not decode. */
+async function unsound(file: string, exec: Exec): Promise<string | undefined> {
+  return (await manyStreams(file, "sound", exec)) ?? (await damaged(file, exec));
+}
+
 /**
  * The finding on a render that is not older than the film's files: none. An older one is not
  * judged, naming the file that is newer and how to make the render again.
@@ -248,6 +287,8 @@ async function onPicture(
   exec: Exec,
 ): Promise<Finding[]> {
   if (!(await probe(file, exec)).video) return [{ ...failed(file, "has no picture"), format }];
+  const many = await manyStreams(file, "picture", exec);
+  if (many) return [{ ...failed(file, many), format }];
   try {
     await wholePicture(file, exec);
   } catch (e) {
@@ -378,7 +419,7 @@ const loudness: Check = async (context) => {
     if (!(await probe(found.file, exec)).audio) {
       return [unjudged(found.file, "has no sound to measure")];
     }
-    const broken = await damaged(found.file, exec);
+    const broken = await unsound(found.file, exec);
     if (broken) return [failed(found.file, broken)];
     const limits = { target, maxDbtp };
     return (await checkLoudness({ files: [found.file], limits }, exec)).findings;
@@ -419,8 +460,34 @@ const fadeBoxes: Check = async (context) => {
         out.push({ ...old, format });
         continue;
       }
+      const v = (await probe(found.file, exec)).video;
+      const many = v && (await manyStreams(found.file, "picture", exec));
+      if (many) {
+        out.push({ ...failed(path, many), format });
+        continue;
+      }
+      // A transition wholly inside intended black has no frame the check looks at.
+      const dark = (t: Transition) => {
+        const [a, b] = [toFrame(t.from, film.fps), toFrame(t.to, film.fps)];
+        const end = Math.min(b, (v?.frames ?? 0) - 1);
+        const black = (film.intendedBlack ?? []).map((s) => [
+          toFrame(s.from, film.fps),
+          toFrame(s.to, film.fps),
+        ]);
+        const inner = Array.from({ length: Math.max(0, end - a - 1) }, (_, i) => a + 1 + i);
+        return (
+          inner.length > 0 &&
+          inner.every((f) => black.some(([p, q]) => (p as number) <= f && f < (q as number)))
+        );
+      };
+      for (const t of transitions.filter(dark)) {
+        const why = `every frame from ${t.from} s to ${t.to} s is intended black: none to judge`;
+        out.push({ ...unjudged(path, why), format });
+      }
+      const lit = transitions.filter((t) => !dark(t));
+      if (lit.length === 0) continue;
       const files = { [format]: found.file };
-      out.push(...(await checkFadeBoxes({ film, files, transitions }, exec)).findings);
+      out.push(...(await checkFadeBoxes({ film, files, transitions: lit }, exec)).findings);
     }
   }
   return out;
@@ -512,9 +579,28 @@ const onsets: Check = async (context) => {
           unfit(found ? found.ok : false, found ? found.why : "has no file in the folder");
           continue;
         }
-        const broken = await damaged(found.file, exec);
+        const heard = await probe(found.file, exec);
+        const broken = heard.audio ? await unsound(found.file, exec) : `${path} has no sound`;
         if (broken) {
           unfit(false, broken);
+          continue;
+        }
+        const span = { start: sfx.in ?? 0, dur: sfx.dur ?? null };
+        const peak = await spanPeak(found.file, span, exec);
+        const to = span.dur === null ? "its end" : `${round(span.start + span.dur)} s`;
+        const played = `${path} from ${span.start} s to ${to}`;
+        if (!(peak > EFFECT_FLOOR_DBFS)) {
+          unfit(
+            false,
+            `holds no sound above ${EFFECT_FLOOR_DBFS} dBFS in the span played, ${played}: check its in and dur, or replace the file`,
+          );
+          continue;
+        }
+        if (!(peak + sfx.gainDb > HEARD_FLOOR_DBFS)) {
+          unfit(
+            false,
+            `cannot be heard: ${played} peaks at ${peak.toFixed(1)} dBFS and gainDb is ${sfx.gainDb}, which leaves it under ${HEARD_FLOOR_DBFS} dBFS`,
+          );
           continue;
         }
         const plan: MixPlan = {
@@ -572,7 +658,10 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
     if ("why" in found) return [barred(VOICE_STEM, found)];
     const old = stale(context, VOICE_STEM, found.file, "make the stem again");
     if (old) return [old];
-    const broken = await damaged(found.file, context.exec);
+    if (!(await probe(found.file, context.exec)).audio) {
+      return [unjudged(VOICE_STEM, "has no sound: make the stem again")];
+    }
+    const broken = await unsound(found.file, context.exec);
     if (broken) return [failed(VOICE_STEM, broken)];
     const [long, whole] = [(await probe(found.file, context.exec)).duration, filmSeconds(cut)];
     // A stem of another length is another film's, or an old take's: its cuts are not this one's.
@@ -604,7 +693,14 @@ const CHECKS: Record<CheckKind, Check> = {
   sync,
   "cue-range": cueRange,
   onsets,
-  "voice-cuts": onStem((film, stem, { exec }) => checkVoiceCuts({ film, stem }, exec)),
+  "voice-cuts": onStem(async (film, stem, { exec }) => {
+    // Every cut of a silent stem lands in silence, and says nothing about the voice.
+    if (!((await spanPeak(stem, {}, exec)) > SILENCE_DBFS)) {
+      const message = `holds no sound above ${SILENCE_DBFS} dBFS, so no voice to cut: make the stem again`;
+      return judged("voice-cuts", [unjudged(VOICE_STEM, message)]);
+    }
+    return checkVoiceCuts({ film, stem }, exec);
+  }),
   "word-cuts": onStem((film, stem, { folder, exec }) =>
     checkWordCuts({ film, words: folder.words, stem }, exec),
   ),
@@ -624,6 +720,14 @@ export const FORMAT_KINDS: ReadonlySet<CheckKind> = new Set([
   "fade-boxes",
   "onsets",
 ]);
+
+/** What to do when a program could not read a file. */
+const remedy = (why: string) =>
+  /^ff(probe|mpeg) failed/.test(why)
+    ? ": the file is incomplete or damaged, so render or make it again"
+    : "";
+
+const round = (t: number) => Math.round(t * 1000) / 1000;
 
 /**
  * Runs `kinds` over the film folder, one after the other. Subjects and messages name the film's
@@ -669,7 +773,7 @@ export async function runChecks(
       const why = e instanceof Error ? e.message : String(e);
       findings = unreadable(e)
         ? [unjudged((e as NodeJS.ErrnoException).path ?? kind, `cannot be read: ${why}`)]
-        : [failed(kind, `the check could not run: ${why}`)];
+        : [failed(kind, `the check could not run: ${why}${remedy(why)}`)];
     }
     if (findings.length === 0) findings = [unjudged(folder.film.id, "nothing here to judge")];
     // Ok only when all of it was judged: a run never reads as passed on what it could not see.
