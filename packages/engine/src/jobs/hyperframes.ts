@@ -13,7 +13,10 @@
  * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
  * white frames while the render
  * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
- * unreadable retry fails the job (D56). Local work: 0 credits (A19).
+ * unreadable retry fails the job (D56). A clip in a composition is drawn from PNG frames that
+ * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes; clips whose
+ * frames would not fit that cache are refused by name before anything is drawn. Local work: 0
+ * credits (A19).
  */
 import {
   constants,
@@ -23,12 +26,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative } from "../film/confine.ts";
 import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
@@ -53,6 +57,9 @@ const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
  * engine is removed when the next one starts.
  */
 const CACHE_PREFIX = "framevise-extract-";
+
+/** The size the job's cache is told to keep to: the pinned CLI's own default. */
+const CACHE_BYTES = 2 * 1024 ** 3;
 
 /** Removes a folder a process may still be writing in; what is left is never read again. */
 function discard(path: string): void {
@@ -121,6 +128,8 @@ export interface HyperframesOptions {
   scratch?: string;
   /** How a judged frame moves into the frame folder; `renameSync` by default. */
   rename?: (from: string, to: string) => void;
+  /** What one job's extracted video frames may take, in bytes; 2 GiB by default. */
+  cacheBytes?: number;
 }
 
 /** The chunk folders' place in the engine home; `.noindex` keeps Spotlight off the frames. */
@@ -135,6 +144,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
   const base = options.scratch ?? tmpdir();
   const move = options.rename ?? renameSync;
+  const cacheBytes = options.cacheBytes ?? CACHE_BYTES;
   discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
@@ -154,7 +164,12 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       }
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
-      const env = { ...childEnv(), ...NO_TELEMETRY, HYPERFRAMES_EXTRACT_CACHE_DIR: cache };
+      const env = {
+        ...childEnv(),
+        ...NO_TELEMETRY,
+        HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
+        HYPERFRAMES_EXTRACT_CACHE_MAX_MB: String(cacheBytes / 1024 ** 2),
+      };
       /** Refuses a link that has arrived on the way to the frames or the project. */
       const beforeStart = () => {
         own("");
@@ -183,6 +198,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         }
       };
       try {
+        if (!list.every((chunk) => rendered(folder, chunk))) {
+          await refuseLongClips(input, cacheBytes, ctx, beforeStart);
+        }
         for (const [i, chunk] of list.entries()) {
           if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
             const again = await render(chunk);
@@ -224,6 +242,9 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     // filter such as the hash map's boil one of two ways from launch to launch (DEBT-10), so a
     // frame would not render the same twice.
     "--no-browser-gpu",
+    // A clip's frames are extracted as PNG: the default, JPEG, moves pixels at hard edges.
+    "--video-frame-format",
+    "png",
     // Nothing from outside the project folder, whatever the user's settings allow: a frame is
     // kept for what is in that folder. The flag is hidden in the CLI's help; `work.test.ts` holds
     // it to its word with the real CLI, and is the test to run at each HyperFrames upgrade.
@@ -232,6 +253,195 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     "--output",
     out,
   ];
+}
+
+const HIDDEN = /<!--[\s\S]*?(?:-->|$)|<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const TAG = /<(\/?)([a-z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const ATTRIBUTE = /([^\s"'=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+
+/** The file `src` names inside `project`, from the composition's folder or the project's. */
+function clipFile(project: string, from: string, src: string): string | undefined {
+  if (/^[a-z][a-z0-9+.-]+:/i.test(src)) return undefined;
+  let path = src.split(/[?#]/)[0] ?? "";
+  try {
+    path = decodeURIComponent(path);
+  } catch {}
+  const bases = path.startsWith("/") ? [project] : [resolve(project, dirname(from)), project];
+  for (const base of bases) {
+    const file = join(base, path);
+    if (!existsSync(file)) continue;
+    // What leads out of the project is never drawn, so it is not read here either.
+    const inside = relative(realpathSync(project), realpathSync(file));
+    return inside === ".." || inside.startsWith(`..${sep}`) ? undefined : file;
+  }
+  return undefined;
+}
+
+/** A `<video>` a composition names in its markup. */
+interface Video {
+  /** The composition that names it, and the name it gives, for the refusal. */
+  from: string;
+  src: string;
+  file: string;
+  /** Where in the source it starts, in seconds. */
+  start: number;
+  /** Film seconds it is on screen, when the composition says. */
+  shown: number | undefined;
+  /** Source seconds per second of film. */
+  rate: number;
+}
+
+/**
+ * The videos a composition and its sub-compositions name in their markup. One a script adds is not
+ * seen here.
+ */
+function videosOf(project: string, from: string, seen = new Set<string>()): Video[] {
+  const path = clipFile(project, "index.html", from);
+  if (path === undefined || seen.has(path)) return [];
+  seen.add(path);
+  const videos: Video[] = [];
+  let total: number | undefined;
+  /** A `<video>` with no `src` of its own, waiting for a `<source>`. */
+  let open: Map<string, string> | undefined;
+  const number = (text: string | undefined) => {
+    const n = Number(text?.trim() || Number.NaN);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const add = (tag: Map<string, string>, src: string) => {
+    const file = clipFile(project, from, src);
+    if (file === undefined) return;
+    const at = number(tag.get("data-start")) ?? 0;
+    const end = number(tag.get("data-end"));
+    const bounds = [
+      number(tag.get("data-duration")) ?? (end === undefined ? undefined : end - at),
+      total === undefined ? undefined : total - at,
+    ].filter((n): n is number => n !== undefined);
+    const rate = number(tag.get("data-playback-rate")) ?? 1;
+    videos.push({
+      from,
+      src,
+      file,
+      start: Math.max(
+        0,
+        number(tag.get("data-playback-start")) ?? number(tag.get("data-media-start")) ?? 0,
+      ),
+      shown: bounds.length > 0 ? Math.min(...bounds) : undefined,
+      rate: rate > 0 ? Math.min(10, Math.max(0.1, rate)) : 1,
+    });
+  };
+  const html = readFileSync(path, "utf8").replace(HIDDEN, "");
+  for (const [, closing, name = "", rest = ""] of html.matchAll(TAG)) {
+    const tag = name.toLowerCase();
+    if (closing) {
+      if (tag === "video") open = undefined;
+      continue;
+    }
+    const attributes = new Map<string, string>();
+    for (const [, key = "", a, b, c] of rest.matchAll(ATTRIBUTE)) {
+      attributes.set(key.toLowerCase(), a ?? b ?? c ?? "");
+    }
+    if (attributes.has("data-composition-id")) total ??= number(attributes.get("data-duration"));
+    const src = attributes.get("src");
+    if (tag === "video") {
+      open = src ? undefined : attributes;
+      if (src) add(attributes, src);
+    } else if (tag === "source" && open && src) {
+      add(open, src);
+      open = undefined;
+    }
+    const inner = attributes.get("data-composition-src");
+    if (inner) videos.push(...videosOf(project, inner, seen));
+  }
+  return videos;
+}
+
+/** Local files only: a playlist must not send ffmpeg to the network. */
+const LOCAL = ["-protocol_whitelist", "file,crypto,data"];
+
+/**
+ * Refuses the clips whose extracted frames would not fit the job's cache. HyperFrames extracts all
+ * of a clip that is on screen, whatever range is drawn, and goes over its cache's size rather than
+ * say so (0.10.52), so the frames are counted here. Where the clips could not reach the limit even
+ * uncompressed, they are not decoded; else each frame is encoded as HyperFrames does and weighed.
+ */
+async function refuseLongClips(
+  input: HyperframesInput,
+  limit: number,
+  ctx: RunContext,
+  beforeStart: () => void,
+): Promise<void> {
+  const read = async (argv: string[], onLine: (line: string) => void) =>
+    (await ctx.exec(argv, { beforeStart, onLine })).code === 0;
+  const clips: (Video & { seconds: number; width: number; height: number; codec: string })[] = [];
+  // Clips of the same stretch of a file share their frames.
+  const known = new Set<string>();
+  for (const video of videosOf(input.project, input.composition ?? "index.html")) {
+    const lines: string[] = [];
+    const probed = await read(
+      [
+        ...["ffprobe", "-v", "error", ...LOCAL, "-select_streams", "v:0", "-of", "json"],
+        ...["-show_entries", "stream=codec_name,width,height:format=duration", video.file],
+      ],
+      (line) => lines.push(line),
+    );
+    // A file that cannot be read is HyperFrames' to report.
+    if (!probed) continue;
+    const found = JSON.parse(lines.join("\n")) as {
+      streams?: { codec_name?: string; width?: number; height?: number }[];
+      format?: { duration?: string };
+    };
+    const { codec_name: codec = "", width, height } = found.streams?.[0] ?? {};
+    const length = Number(found.format?.duration) - video.start;
+    if (!width || !height || !(length > 0)) continue;
+    const seconds = Math.min(length, (video.shown ?? Number.POSITIVE_INFINITY) * video.rate);
+    const key = JSON.stringify([video.file, video.start, seconds]);
+    if (!(seconds > 0) || known.has(key)) continue;
+    known.add(key);
+    clips.push({ ...video, seconds, width, height, codec });
+  }
+  // 8 bytes a pixel is the most a PNG frame holds: 16-bit colour with alpha.
+  const most = clips.reduce(
+    (sum, c) => sum + Math.ceil(c.seconds * input.fps) * c.width * c.height * 8,
+    0,
+  );
+  if (most <= limit) return;
+  let taken = 0;
+  for (const clip of clips) {
+    const before = taken;
+    let frames = 0;
+    let fit = 0;
+    // The decoder that keeps the alpha, as HyperFrames picks it.
+    const decoder = { vp8: "libvpx", vp9: "libvpx-vp9" }[clip.codec];
+    const measured = await read(
+      [
+        ...["ffmpeg", "-v", "error", ...LOCAL, ...(decoder ? ["-c:v", decoder] : [])],
+        ...["-ss", String(clip.start), "-i", clip.file, "-t", String(clip.seconds)],
+        ...["-map", "0:v:0", "-vf", `fps=${input.fps}:round=up`],
+        ...["-c:v", "png", "-compression_level", "1", "-f", "framecrc", "-"],
+      ],
+      (line) => {
+        if (line.startsWith("#")) return;
+        const bytes = Number(line.split(",")[4]);
+        if (!(bytes > 0)) return;
+        frames++;
+        taken += bytes;
+        if (taken <= limit) fit = frames;
+      },
+    );
+    if (!measured) continue;
+    if (taken <= limit) continue;
+    const length = (n: number) =>
+      `${(Math.floor((n / input.fps / clip.rate) * 10) / 10).toFixed(1)} s`;
+    const gib = `${Number((limit / 1024 ** 3).toPrecision(2))} GiB`;
+    const each = `${((taken - before) / frames / 1024 ** 2).toPrecision(2)} MiB`;
+    throw new Error(
+      `the clip ${clip.src} in ${clip.from} is too long for HyperFrames' ${gib} frame cache: ` +
+        `${length(frames)} of it would be drawn and ${length(fit)} fit ` +
+        `(${clip.width}x${clip.height}, ${each} a frame at ${input.fps} fps` +
+        `${before > 0 ? ", after the clips before it" : ""}); ` +
+        "shorten it, or share its length between beats",
+    );
+  }
 }
 
 /** `inFrames` for one job's frame folder. */
@@ -260,6 +470,8 @@ function claim(own: Own, folder: string, input: HyperframesInput): void {
     fps: input.fps,
     // Frames from before the software raster (no `raster` here) came from the GPU: render again.
     raster: "software",
+    // Nor do frames drawn from a clip's JPEG frames (no `clips` here).
+    clips: "png",
   });
   const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
