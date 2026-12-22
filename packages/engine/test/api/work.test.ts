@@ -2263,7 +2263,10 @@ describe("frames are kept until something in the composition's own folder change
         for (const target of ["film", "styleframes"]) {
           await assert.rejects(
             work().render(film, request(film, target)),
-            refused("validation", /names .*styleframes\/hook\/9x16\.png.*copy the picture/),
+            refused(
+              "validation",
+              /names .*styleframes\/hook\/9x16\.png.*copy the picture.*does not follow later changes/,
+            ),
           );
         }
       };
@@ -2324,6 +2327,48 @@ describe("frames are kept until something in the composition's own folder change
         '<script>show("notes/second"); fetch("film.json"); fetch("notes/gone.json")</script>',
     );
     assert.equal(await runs(film, "film")(), 1);
+  });
+
+  for (const name of ["styleframes/ref.svg", "styleframes/ref.JPG", "styleframes/ref/take.mp4"]) {
+    test(`a picture or video of the owner's own, ${name}, is refused`, async () => {
+      const { film } = windowed("");
+      put(film.dir, name);
+      put(film.dir, "vertical.html", `<img src="${name}">`);
+      await assert.rejects(
+        work().render(film, request(film, "film")),
+        refused("validation", /names styleframes\/ref.*copy the picture to another folder/),
+      );
+    });
+  }
+
+  for (const [what, file, page] of [
+    [
+      "a font",
+      "styleframes/type.woff2",
+      "<style>@font-face{src:url(styleframes/type.woff2)}</style>",
+    ],
+    ["a script", "styleframes/kit.js", '<script src="styleframes/kit.js"></script>'],
+    ["a stylesheet", "styleframes/kit.css", '<link rel=stylesheet href="styleframes/kit.css">'],
+  ] as const) {
+    test(`${what} kept in styleframes/ is drawn, and redraws when it changes`, async () => {
+      const { film } = windowed("");
+      put(film.dir, file);
+      put(film.dir, "vertical.html", page);
+      const again = runs(film, "film");
+      assert.equal(await again(), 1);
+      put(film.dir, file, "2");
+      assert.equal(await again(), 2);
+    });
+  }
+
+  test("a script kept in styleframes/ that names a still is refused", async () => {
+    const { film } = windowed("");
+    put(film.dir, "styleframes/kit.js", 'img.src = "styleframes/hook/9x16.png"');
+    put(film.dir, "vertical.html", '<script src="styleframes/kit.js"></script>');
+    await assert.rejects(
+      work().render(film, request(film, "film")),
+      refused("validation", /kit\.js names styleframes\/hook\/9x16\.png.*copy the picture/),
+    );
   });
 
   test("a named file with another hard link is refused, as the engine reads none", async () => {

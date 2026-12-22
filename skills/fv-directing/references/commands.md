@@ -50,8 +50,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     beat's folder, or the whole film), or its composition, size, fps, intended black or renderer pin, changes.
     In a one-composition film, audio in `sound/`, `.md` and `.json` in `notes/` and `decisions/`, the plan, what the
     engine writes and `.DS_Store` redraw nothing, and a composition that names one of them is refused, as is one that
-    names a still or anything else in `styleframes/`: copy the picture to `assets/` and name that. A render during
-    which its folder changed fails: run it again once the files are still.
+    names a picture or video in `styleframes/` (copy it to `assets/` and name that; the copy does not follow later
+    changes to the still; a font, script or stylesheet there is drawn as anywhere else). A render during which its
+    folder changed fails: run it again once the files are still.
     If a composition reads a note, record, sound or still through a path the check cannot see (built by a script, escaped,
     set by `<base>`, or listed in another kind of file such as `.txt`), the old frame is kept, even for a moving picture
     stored as one (a video in a `sound/` file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or

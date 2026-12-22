@@ -792,9 +792,10 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
  * asked for stills and what the engine writes (`ENGINE_WRITES`). A change to one redraws nothing,
  * so a composition that names one is refused; a picture or video in those folders redraws like any
- * other file. `.DS_Store` is never drawn in any project folder. Nor may such a composition name
- * anything in `styleframes/`, there yet or not: the engine writes the stills there as it draws them
- * from that composition, and leaves them out of the hash.
+ * other file. `.DS_Store` is never drawn in any project folder. Nor may such a composition name a
+ * picture or video (by its extension) in `styleframes/`, there yet or not: the engine writes the
+ * stills there as it draws them from that composition, and leaves them out of the hash. A font,
+ * script or stylesheet kept there is in the hash, and is drawn like any other.
  *
  * The limit of that check: if a composition reads a note, record, sound or still through a path it cannot
  * see (built by a script, escaped, set by `<base>`, or listed in another kind of file such as
@@ -819,8 +820,9 @@ function neverDrawn(path: string, wholeFilm: boolean): boolean {
   return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
 }
 
-/** A file in the stills folder, by its path in the film. */
-const IN_STILLS = /^styleframes\/.+\.[a-z0-9]+$/i;
+/** A picture or video in the stills folder, by its path in the film. */
+const IN_STILLS =
+  /^styleframes\/.+\.(?:a?png|jpe?g|jfif|webp|gif|avif|svg|bmp|ico|tiff?|hei[cf]|jxl|mp4|m4v|mov|webm|mkv|avi|ogv|mpe?g)$/i;
 
 /** An inline file, whose payload names nothing and can be megabytes long. */
 const DATA_URL = /\bdata:[\w.+/;=-]*,[^\s"'`()<>]*/gi;
@@ -912,7 +914,7 @@ function wouldBe(path: string, hops = 0): string {
 
 /**
  * Refuses the composition of `unit`, in a film that is one, when it, or a file it names, names a
- * never-drawn file or one in the stills folder.
+ * never-drawn file or a picture or video in the stills folder.
  * A name counts when it leads, from the file that writes it or from the project folder, to such a
  * file that exists, or, leading to no file from either, to a place in the stills folder.
  * `named` keeps each file's names until the file is touched, so asking again reads nothing.
@@ -933,8 +935,9 @@ async function refuseNeverDrawn(dir: string, unit: Unit, named: Named): Promise<
     const refuseStill = (name: string) =>
       refuse(
         `${by} names ${name}, in styleframes/, where the engine writes the film's stills: a ` +
-          "composition draws none of them; copy the picture to another folder, such as assets/, " +
-          "and name that, or remove the mention",
+          "composition draws no picture or video from there; copy the picture to another folder, " +
+          "such as assets/, and name that, or remove the mention. The copy does not follow later " +
+          "changes to the still",
       );
     for (const [i, name] of names.entries()) {
       if (i % 200 === 199) await turn();
