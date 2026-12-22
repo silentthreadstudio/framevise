@@ -1,17 +1,35 @@
 /**
- * The minimal gate page (D5): the owner approves a gate or asks for changes, with a text note,
- * until the room's gate board lands in M1. It is served on 127.0.0.1 only, separately from the
- * API, and answers nothing without the engine's per-session token (ADR 001), so another local
- * page or process cannot decide a gate. It also refuses any Host but its own loopback address (a
- * rebound DNS name), and a decision posted from another origin, since the token travels in a URL
- * that hosts print. The decision goes through the film's one process, so it wakes the clients
- * waiting on the gate. The room's origin is refused here: it is allowed on `/room/v0/*` only.
+ * The gate page: where the owner reads what a stage submitted, approves it or asks for changes,
+ * without the desktop app (D5, D108). It shows what the gate board shows, in the board's words: the
+ * film's folder, the files (documents, pictures, sound and video), the options with what the critic
+ * said beside each, and what holds an approval back. It runs no script.
+ *
+ * It is served on 127.0.0.1 only, separately from the API, and answers nothing without the engine's
+ * per-session token (ADR 001), so another local page or process cannot decide a gate. It also
+ * refuses any Host but its own loopback address (a rebound DNS name), and a decision posted from
+ * another origin, since the token travels in a URL that hosts print. The decision goes through the
+ * film's one process, so it wakes the clients waiting on the gate. The room's origin is refused
+ * here: it is allowed on `/room/v0/*` only, whose media route serves the pictures and videos, so
+ * no file outside the film is named or served. All text of a film is untrusted and is escaped.
  */
-import { timingSafeEqual } from "node:crypto";
-import { type Gate, GateDecideRequest, ROOM_ORIGIN } from "@framevise/spec";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { closeSync, readSync } from "node:fs";
+import {
+  FormatId,
+  type Gate,
+  GateDecideRequest,
+  type GateOption,
+  ROOM_ORIGIN,
+  ROOM_TEXT_MAX,
+  type RoomFile,
+  type RoomSubmission,
+} from "@framevise/spec";
+import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
-import type { Films } from "./films.ts";
+import type { Film, Films } from "./films.ts";
+import { filmRoot, openFilmFile } from "./room/media.ts";
+import { readSubmission } from "./room/submission.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
 
@@ -79,7 +97,7 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
     return site === "cross-site";
   };
   const refused = () =>
-    html(403, "Not allowed", "<p>This page needs the link the engine gave out.</p>");
+    html(403, "Not allowed", message("This page needs the link the engine gave out."));
 
   return async (request) => {
     if (!hosts().includes(request.headers.get("host") ?? "")) return refused();
@@ -91,70 +109,607 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
     const id = match?.[1] === undefined ? undefined : safeDecode(match[1]);
     const decide = match?.[2] !== undefined;
     if (id === undefined || request.method !== (decide ? "POST" : "GET")) {
-      return html(404, "Not found", "<p>No such page.</p>");
+      return html(404, "Not found", message("No such page."));
     }
     if (decide && crossOrigin(request)) return refused();
-    try {
-      const film = films.byGate(id);
-      if (decide) {
-        const body = await readBody(request, maxBody);
-        if (body === undefined) {
-          return html(413, "Too large", "<p>The note is too long for one decision.</p>");
-        }
-        const form = new URLSearchParams(body);
-        const note = form.get("note")?.trim();
-        const { verdict } = parseRecord(
-          GateDecideRequest,
-          { gate_id: id, verdict: form.get("verdict"), ...(note ? { note } : {}) },
-          "decision",
-        );
-        film.process.decide(id, verdict, note || undefined);
+    /** What the owner sent, kept on the page when it is refused. */
+    let said: Said = {};
+    let film: Film | undefined;
+    const show = async (status: number, problem?: RefusalError) => {
+      const view = film && (await look(journal, film, id));
+      if (!view) {
+        if (problem) return html(status, `Gate ${id}`, message(problem.message, problem.body.hint));
+        throw new RefusalError({ error: "not_found", message: `no gate ${id}` });
       }
-      const gate = journal.gates(film.slug).find((g) => g.gate_id === id);
-      if (!gate) throw new RefusalError({ error: "not_found", message: `no gate ${id}` });
-      return html(200, `Gate ${id}`, gateBody(gate, url.search));
+      const body = gateBody(view, { search: url.search, token, said, problem });
+      return html(status, `Review ${view.gate.stage}`, body);
+    };
+    try {
+      film = films.byGate(id);
+      if (!decide) return await show(200);
+      const body = await readBody(request, maxBody);
+      if (body === undefined) {
+        return html(413, "Too large", message("The note is too long for one decision."));
+      }
+      const form = new URLSearchParams(body);
+      const note = form.get("note")?.trim();
+      const pick = form.get("pick");
+      said = { ...(note ? { note } : {}), ...(pick ? { pick } : {}) };
+      const choice = parseRecord(
+        GateDecideRequest,
+        {
+          gate_id: id,
+          verdict: form.get("verdict"),
+          ...(note ? { note } : {}),
+          ...(pick === null ? {} : { pick }),
+        },
+        "decision",
+      );
+      const view = await look(journal, film, id);
+      if (view?.gate.status === "pending") {
+        const seen = form.get("seen");
+        // Reading the files gave way: the round they were read in must still be the round.
+        if ((seen !== null && seen !== view.stamp) || factsOf(journal, film, id) !== view.facts) {
+          // A pick and words belong to what was on screen when they were made.
+          said = note ? { earlier: note } : {};
+          throw new RefusalError({ error: "out_of_order", message: CHANGED });
+        }
+        const why =
+          choice.verdict === "changes"
+            ? note
+              ? undefined
+              : NEEDS_NOTE
+            : (view.holds[0] ??
+              (view.options.length > 0 && !choice.pick ? NEEDS_PICK : undefined) ??
+              (view.toLook.length > 0 && !form.has("looked") ? TICK_DUE : undefined));
+        if (why) throw new RefusalError({ error: "validation", message: why });
+      }
+      film.process.decide(id, choice.verdict, note || undefined, choice.pick);
+      said = {};
+      return await show(200);
     } catch (e) {
       if (!(e instanceof RefusalError)) throw e;
-      const status = refusalStatus(e.body);
-      const hint = e.body.hint ? `<p>${escapeHtml(e.body.hint)}</p>` : "";
-      return html(status, `Gate ${id}`, `<p>${escapeHtml(e.message)}</p>${hint}`);
+      try {
+        return await show(refusalStatus(e.body), e);
+      } catch (again) {
+        // The film cannot be read for the page either: the refusal alone is said.
+        if (!(again instanceof RefusalError)) throw again;
+        return html(refusalStatus(e.body), `Gate ${id}`, message(e.message, e.body.hint));
+      }
     }
   };
 }
 
-function gateBody(gate: Gate, search: string): string {
-  const head = `<p>Stage <b>${escapeHtml(gate.stage)}</b>: ${escapeHtml(gate.status)}</p>`;
-  if (gate.status === "skipped") return `${head}<p>Skipped in lab mode.</p>`;
-  if (gate.status === "decided") {
-    const note = gate.decision.note
-      ? `<blockquote>${escapeHtml(gate.decision.note)}</blockquote>`
-      : "";
-    return `${head}<p>Decided: <b>${escapeHtml(gate.decision.verdict)}</b></p>${note}`;
+// The words the desktop's gate board says for the same things.
+const CHANGED = "What was submitted changed since it was shown. Look again, then decide.";
+const NEEDS_PICK = "Pick an option to approve.";
+const NEEDS_NOTE = "To ask for changes, write what to change.";
+const TICK_DUE = "Look at what cannot be checked or shown here, then tick the box above.";
+const NO_CRITIC = "No critic's word on this option.";
+const BY_AUTHOR = "Judged by its author, not a separate critic.";
+const UNREADABLE = "The critic's word on these options cannot be read from concept.json.";
+
+interface Said {
+  note?: string;
+  pick?: string;
+  /** Words written about an earlier version: shown, and never sent by themselves. */
+  earlier?: string;
+}
+
+/** The most of one document put on the page, and of all of them together, in bytes. */
+const TEXT_MAX = 256 * 1024;
+const TEXTS_MAX = 1024 * 1024;
+
+const TEXT = /\.(md|txt|json|jsonl|csv|ya?ml|toml|css|html?|m?[jt]sx?|srt|vtt|glsl)$/i;
+type Shown = "text" | "image" | "video" | "audio" | "none";
+
+function shownAs({ path, kind }: RoomFile): Shown {
+  if (kind === "image" || kind === "video" || kind === "audio") return kind;
+  return kind === "document" || TEXT.test(path) ? "text" : "none";
+}
+
+const ORDER: Record<Shown, number> = { text: 1, image: 2, video: 3, audio: 4, none: 6 };
+/** Written documents lead; data files follow the pictures. */
+const rank = (file: RoomFile) =>
+  /\.(md|txt)$/i.test(file.path) ? 0 : /\.json$/i.test(file.path) ? 5 : ORDER[shownAs(file)];
+
+/** What the page shows of one gate, read now. */
+interface View {
+  film: Film;
+  gate: Gate;
+  options: readonly GateOption[];
+  submission: RoomSubmission;
+  /** The files to read: with a styleframe plan there are none, and its stills are what is read. */
+  files: RoomFile[];
+  /** Files in the folder that the plan does not call for. */
+  aside: RoomFile[];
+  formats: FormatId[];
+  texts: Map<string, { text: string; cut: boolean }>;
+  /** Files the page cannot show whole, which the owner says they opened another way. */
+  toLook: string[];
+  /** Why this may be sent back but not approved. */
+  holds: string[];
+  notes: string[];
+  lastAsked: string | undefined;
+  /** The journal's round when the files were read. */
+  facts: string;
+  /** Names what the page offers for decision, so a decision on an older page is refused. */
+  stamp: string;
+}
+
+/** The gate's round: its state, how often it was decided and the latest submission. */
+function factsOf(journal: Journal, film: Film, id: string): string {
+  const gate = journal.gates(film.slug).find((g) => g.gate_id === id);
+  const submitted = journal.submissions(film.slug).findLast((s) => s.stage.id === gate?.stage);
+  const decided = journal.decisions(film.slug).filter((d) => d.gate_id === id);
+  return JSON.stringify([gate?.status, decided.length, submitted?.seq]);
+}
+
+/** The gate as it stands, or undefined when the film has no such gate. */
+async function look(journal: Journal, film: Film, id: string): Promise<View | undefined> {
+  const gate = journal.gates(film.slug).find((g) => g.gate_id === id);
+  if (!gate) return undefined;
+  const facts = factsOf(journal, film, id);
+  const latest = journal.submissions(film.slug).findLast((s) => s.stage.id === gate.stage)?.stage;
+  const options = (gate.status === "decided" ? gate.decision.options : latest?.options) ?? [];
+  const decisions = journal.decisions(film.slug).filter((d) => d.gate_id === id);
+  const notes = journal
+    .notes(film.slug)
+    .filter((n) => n.state !== "closed")
+    .map((n) => `${n.where.format ? `${n.where.format}: ` : ""}${n.text}`);
+  const before = decisions.filter((d) => d.decision.verdict === "changes").at(-1)?.decision;
+  const submission = latest
+    ? await readSubmission(film.dir, latest)
+    : { files: [], truncated: false };
+
+  const { moments } = submission;
+  const stills = new Set(moments?.flatMap((m) => m.stills.map((s) => s.path)));
+  const files = moments ? [] : [...submission.files].sort((a, b) => rank(a) - rank(b));
+  const aside = moments
+    ? submission.files.filter((f) => !stills.has(f.path) && f.path !== "styleframes/plan.json")
+    : [];
+
+  const texts = new Map<string, { text: string; cut: boolean }>();
+  const root = filmRoot(film.dir);
+  let room = TEXTS_MAX;
+  const toLook: string[] = [];
+  for (const file of files) {
+    const shown = shownAs(file);
+    if (shown === "text" && root) {
+      const read = readText(root, file.path, Math.min(TEXT_MAX, room));
+      if (read) {
+        texts.set(file.path, read);
+        room -= Math.min(file.bytes, TEXT_MAX, room);
+      }
+    }
+    if (shown === "none" || (shown === "text" && texts.get(file.path)?.cut !== false)) {
+      toLook.push(file.path);
+    }
   }
-  const action = `/gate/${encodeURIComponent(gate.gate_id)}/decide${search}`;
-  return `${head}
-<form method="post" action="${escapeHtml(action)}">
-  <label for="note">Note</label>
-  <textarea id="note" name="note" rows="6"></textarea>
-  <div>
-    <button type="submit" name="verdict" value="approve">Approve</button>
-    <button type="submit" name="verdict" value="changes">Ask for changes</button>
-  </div>
+
+  const styleframes = gate.stage === "styleframes";
+  const declared = moments ? formatsIn(film.dir) : undefined;
+  const made = new Set(moments?.flatMap((m) => m.stills.map((s) => s.format)));
+  const formats = FormatId.options.filter((f) => made.has(f) || declared?.has(f));
+  const holds: string[] = [];
+  if (submission.files.length === 0) holds.push("There are no submitted files to approve.");
+  if (submission.truncated) {
+    holds.push("The list of submitted files is cut short, so some are not shown here.");
+  }
+  if (styleframes && !moments) {
+    holds.push("The styleframe plan could not be read.");
+  } else if (styleframes && moments) {
+    const missing = moments.reduce((n, m) => n + formats.length - m.stills.length, 0);
+    if (!declared) holds.push("film.json could not be read, so the formats cannot be checked.");
+    else if (missing > 0) {
+      const still = missing === 1 ? "still was" : "stills were";
+      holds.push(`${missing} planned ${still} not submitted.`);
+    }
+  }
+
+  const stamp = createHash("sha256")
+    .update(
+      JSON.stringify([
+        facts,
+        options,
+        moments,
+        submission.truncated,
+        submission.files.filter((f) => !aside.includes(f)).map((f) => [f.path, f.bytes]),
+        submission.critics,
+        submission.criticsUnreadable,
+      ]),
+    )
+    .digest("base64url");
+
+  return {
+    film,
+    gate,
+    options,
+    submission,
+    files,
+    aside,
+    formats,
+    texts,
+    toLook,
+    holds,
+    notes,
+    lastAsked: gate.status === "pending" ? before?.note : undefined,
+    facts,
+    stamp,
+  };
+}
+
+/**
+ * The formats `film.json` declares, or undefined when it cannot be read or declares none. Only
+ * they are read, as the board reads them, so a film of an older or newer shape still opens.
+ */
+function formatsIn(dir: string): Set<string> | undefined {
+  try {
+    const film = readFilmJson(dir, "film.json") as { formats?: unknown } | null;
+    const declared = Object.keys(Object(film?.formats));
+    return declared.length > 0 ? new Set(declared) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The first `max` bytes of a file of the film, under the media route's confinement. */
+function readText(root: string, path: string, max: number) {
+  const file = openFilmFile(root, path);
+  if (!file) return undefined;
+  try {
+    const bytes = Buffer.alloc(Math.min(file.size, max));
+    let read = 0;
+    while (read < bytes.length) {
+      const got = readSync(file.fd, bytes, read, bytes.length - read, read);
+      if (got === 0) break;
+      read += got;
+    }
+    return { text: bytes.toString("utf8", 0, read), cut: file.size > max };
+  } finally {
+    closeSync(file.fd);
+  }
+}
+
+interface Ask {
+  search: string;
+  token: string;
+  said: Said;
+  problem: RefusalError | undefined;
+}
+
+function gateBody(view: View, ask: Ask): string {
+  const { film, gate, submission } = view;
+  const pending = gate.status === "pending";
+  const media = (path: string) => {
+    const at = path.split("/").map((part) => encodeURIComponent(part.toWellFormed()));
+    return escapeHtml(
+      `/room/v0/media/${encodeURIComponent(film.slug)}/${at.join("/")}` +
+        `?token=${encodeURIComponent(ask.token)}`,
+    );
+  };
+  const problem = ask.problem
+    ? `<div class="notice bad" role="alert">${ICON_ERROR}<p><strong>Not decided.</strong> ${text(ask.problem.message)}</p>${
+        ask.problem.body.hint ? `<p>${text(ask.problem.body.hint)}</p>` : ""
+      }</div>`
+    : "";
+  const notices = [
+    view.lastAsked
+      ? `<p class="notice yours"><strong>Last time you asked:</strong> <span class="pre">${text(view.lastAsked)}</span></p>`
+      : "",
+    view.notes.length > 0
+      ? `<details class="notice"><summary>${count(view.notes.length, "open note")} on this film</summary><ul>${view.notes.map((n) => `<li>${text(n)}</li>`).join("")}</ul></details>`
+      : "",
+    submission.truncated
+      ? bad(`The engine lists only the first ${submission.files.length} submitted files.`)
+      : "",
+    submission.files.length === 0 && gate.status !== "skipped"
+      ? bad("No submitted files are on disk for this stage. There is nothing to approve.")
+      : "",
+    submission.planError ? bad(submission.planError) : "",
+  ].join("");
+
+  const entries = [
+    ...(submission.moments ?? []).map((m) => ({ id: `moment-${m.id}`, label: m.id, size: "" })),
+    ...view.files.map((f) => ({ id: fileId(f.path), label: f.path, size: size(f.bytes) })),
+  ];
+  const contents =
+    entries.length > 0
+      ? `<details class="contents"${entries.length <= 8 ? " open" : ""}><summary>On this page (${entries.length})</summary><ul>${entries
+          .map(
+            (e) =>
+              `<li><a href="#${escapeHtml(e.id)}"><span>${text(e.label)}</span> <span class="meta">${e.size}</span></a></li>`,
+          )
+          .join("")}</ul></details>`
+      : "";
+
+  const moments = (submission.moments ?? [])
+    .map((moment) => {
+      const stills = view.formats
+        .map((format) => {
+          const still = moment.stills.find((s) => s.format === format);
+          if (!still) {
+            return `<p class="missing">${ICON_ERROR}No ${format} still was submitted for this moment.</p>`;
+          }
+          const src = media(still.path);
+          return `<figure class="${still.width < still.height ? "tall" : "wide"}"><figcaption>${format} <span class="meta">${still.width} × ${still.height}</span></figcaption><a href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" width="${still.width}" height="${still.height}" alt="Still ${escapeHtml(moment.id)}, ${format}, full size"></a></figure>`;
+        })
+        .join("");
+      return `<section class="moment" id="moment-${escapeHtml(moment.id)}" tabindex="-1"><h2>${text(moment.id)}</h2><p class="meta">${text(moment.beat)} at ${moment.t} s</p><p class="why">${text(moment.why)}</p><div class="stills">${stills}</div></section>`;
+    })
+    .join("");
+
+  const files = view.files
+    .map((file) => {
+      const src = media(file.path);
+      const name = text(file.path);
+      const open = `<a class="open" href="${src}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${name}</span></a>`;
+      const shown = shownAs(file);
+      let body = `<p class="meta">Cannot be shown here. ${open}</p>`;
+      if (shown === "image") {
+        body = `<a class="well" href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Submitted file ${name}"></a>`;
+      } else if (shown === "video") {
+        body = `<div class="well"><video controls playsinline preload="metadata" src="${src}" aria-label="${name}"></video></div>${open}`;
+      } else if (shown === "audio") {
+        body = `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open}`;
+      } else if (shown === "text") {
+        const read = view.texts.get(file.path);
+        if (!read) body = `<p class="meta">Too long to show whole. ${open}</p>`;
+        else if (read.text === "" && !read.cut) body = '<p class="meta">The file is empty.</p>';
+        else {
+          const prose = /\.(md|txt)$/i.test(file.path);
+          const cut = read.cut ? `${bad("Only the start of this file is shown.")}${open}` : "";
+          body = `${cut}<details${prose ? " open" : ""}><summary>${prose ? "Text" : "Source"}<span class="sr-only"> of ${name}</span></summary><pre class="${prose ? "prose" : "source"}" tabindex="0">${document_(read.text)}</pre></details>`;
+        }
+      }
+      return `<section class="file" id="${fileId(file.path)}" tabindex="-1"><h2><span>${name}</span> <span class="meta">${size(file.bytes)}</span></h2>${body}</section>`;
+    })
+    .join("");
+
+  const aside =
+    view.aside.length > 0
+      ? `<section class="aside-files"><h2>Other files, not part of the approval</h2><p>You are deciding on the planned moments and formats above, and nothing else. These files are in the folder too. None of them stands in for a still.</p><ul>${view.aside
+          .map((f) => `<li>${text(f.path)} <span class="meta">${size(f.bytes)}</span></li>`)
+          .join("")}</ul></section>`
+      : "";
+
+  return `<a class="skip" href="#decision">Go to the decision</a>
+<header>
+<p class="meta">framevise · ${text(film.slug)}${film.process.mode === "lab" ? " · lab" : ""}</p>
+<h1>Review ${text(gate.stage)}</h1>
+<p class="meta">Stage <b>${text(gate.stage)}</b>: ${gate.status}</p>
+<p class="folder"><span class="meta">Film folder</span> <code>${text(film.dir)}</code></p>
+</header>
+<div class="board">
+<main>${problem}${notices}${contents}${moments}${files}${aside}</main>
+<aside id="decision" tabindex="-1" aria-labelledby="decision-title">
+<h2 id="decision-title">${pending ? "Your decision" : "Decision"}</h2>
+${decision(view, ask)}
+</aside>
+</div>`;
+}
+
+/** What the critic said against an option, and that its author judged it. */
+function judged(view: View, id: string): string {
+  const { critics } = view.submission;
+  if (!critics) return "";
+  const critic = critics.find((c) => c.id === id);
+  if (!critic) return `<span class="critic">${NO_CRITIC}</span>`;
+  const flags = critic.failed.map(
+    ({ question, why }) =>
+      `<span class="critic flag">${ICON_FLAG}<span><strong>Flagged, ${question}:</strong> ${text(why)}</span></span>`,
+  );
+  if (critic.by === "author") flags.push(`<span class="meta">${BY_AUTHOR}</span>`);
+  return flags.join("");
+}
+
+/** A judgement with no option here to stand beside is said all the same. */
+function notOffered(view: View): string {
+  const unseen = view.submission.critics?.filter(
+    (c) => (c.failed.length > 0 || c.by === "author") && !view.options.some((o) => o.id === c.id),
+  );
+  if (!unseen?.length) return "";
+  return `<div class="notice"><p>In concept.json, not offered here:</p><ul class="offered">${unseen
+    .map(({ id }) => `<li><strong>${text(id)}</strong>${judged(view, id)}</li>`)
+    .join("")}</ul></div>`;
+}
+
+function decision(view: View, ask: Ask): string {
+  const { gate, options, submission } = view;
+  const unreadable = submission.criticsUnreadable
+    ? `<p class="notice" id="unreadable">${UNREADABLE}</p>`
+    : "";
+  if (gate.status === "skipped") {
+    return "<p>This gate was skipped in lab mode. There is nothing to decide.</p>";
+  }
+  if (gate.status === "decided") {
+    const { verdict, note, pick, at } = gate.decision;
+    const when = new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    const list = options
+      .map(
+        ({ id, line }) =>
+          `<li><span><strong>${text(id)}</strong> ${text(line)}${pick === id ? ' <span class="picked">Picked</span>' : ""}</span>${judged(view, id)}</li>`,
+      )
+      .join("");
+    return `<p class="verdict ${verdict}" role="status">${verdict === "approve" ? "Approved" : "Changes asked"}</p>
+<p class="meta">Decided: <b>${verdict}</b> · ${escapeHtml(when)}</p>
+${note ? `<blockquote>${text(note)}</blockquote>` : ""}
+${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)}
+<p class="meta">The files shown are the ones on disk now.</p>`;
+  }
+
+  const action = `/gate/${encodeURIComponent(gate.gate_id)}/decide${ask.search}`;
+  const choices = options
+    .map(
+      ({ id, line }) =>
+        `<label class="option"><input type="radio" name="pick" value="${escapeHtml(id)}" required${ask.said.pick === id ? " checked" : ""}><span class="body"><span><strong>${text(id)}</strong> ${text(line)}</span>${judged(view, id)}</span></label>`,
+    )
+    .join("");
+  const look = view.toLook.length;
+  const tick = look
+    ? `<label class="check"><input type="checkbox" name="looked" required><span class="body">I have looked at ${look === 1 ? "it" : "them"}, opened another way:${view.toLook
+        .map((path) => `<code>${text(path)}</code>`)
+        .join("")}</span></label>`
+    : "";
+  const holds = view.holds.length
+    ? `<div class="notice bad" id="holds">${ICON_ERROR}${view.holds.map((h) => `<p>${text(h)}</p>`).join("")}</div>`
+    : "";
+  const earlier = ask.said.earlier
+    ? `<div class="notice yours"><h3>Written about an earlier version, not sent</h3><p class="pre">${text(ask.said.earlier)}</p></div>`
+    : "";
+  const off = view.holds.length > 0;
+  return `<form method="post" action="${escapeHtml(action)}" autocomplete="off">
+<input type="hidden" name="seen" value="${view.stamp}">
+${options.length ? `<fieldset${submission.criticsUnreadable ? ' aria-describedby="unreadable"' : ""}><legend>Pick one</legend>${unreadable}${choices}</fieldset>` : unreadable}
+${notOffered(view)}${earlier}
+<label class="field" for="note">Note</label>
+<textarea id="note" name="note" rows="5" maxlength="${ROOM_TEXT_MAX}" placeholder=" ">${ask.said.note ? `\n${text(ask.said.note)}` : ""}</textarea>
+${tick}${holds}
+<div class="verdicts">
+<button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}"${off ? " disabled" : ""}>Approve</button>
+<button type="submit" name="verdict" value="changes" formnovalidate aria-describedby="needs">Ask for changes</button>
+</div>
+<div class="meta" id="needs">${options.length && !off ? `<p class="need-pick">${NEEDS_PICK}</p>` : ""}<p class="need-note">${NEEDS_NOTE}</p></div>
 </form>`;
 }
+
+const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+
+function size(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} kB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+const fileId = (path: string) =>
+  `file-${createHash("sha256").update(path).digest("hex").slice(0, 16)}`;
+
+/** A character that reorders text is spelled out, so a name or a line reads as it is. */
+const spelled = (c: string) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`;
+
+/** A name or a line of a film, safe to put in the page. */
+const text = (value: string) =>
+  escapeHtml(value.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, spelled));
+
+/** A document's text: only what overrides the reading order is spelled out. */
+const document_ = (value: string) =>
+  // A first newline is dropped by the HTML parser, so one is given to it.
+  `\n${escapeHtml(value.replace(/[\u202a-\u202e\u2066-\u2069]/g, spelled))}`;
+
+const icon = (path: string) =>
+  `<svg class="icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${path}</svg>`;
+const ICON_ERROR = icon('<circle cx="8" cy="8" r="6.5"/><path d="M8 4.5v4M8 11.2v.3"/>');
+const ICON_FLAG = icon('<path d="M3.5 14.5v-13M3.5 2.5h9l-2 3 2 3h-9"/>');
+
+const bad = (say: string) => `<div class="notice bad">${ICON_ERROR}<p>${text(say)}</p></div>`;
+
+/** A page that holds only a sentence: a refusal of the request, not of a decision. */
+const message = (say: string, hint?: string) =>
+  `<main class="alone"><h1>framevise</h1><p>${text(say)}</p>${hint ? `<p>${text(hint)}</p>` : ""}</main>`;
+
+/** The framevise mark, the page's icon. */
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><title>framevise</title><defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2a27"/><stop offset="1" stop-color="#151413"/></linearGradient></defs><path d="M29 16L28.999 18.574L28.997 19.397L28.993 19.995L28.987 20.481L28.98 20.898L28.971 21.268L28.961 21.601L28.949 21.907L28.936 22.19L28.921 22.454L28.904 22.702L28.886 22.936L28.866 23.158L28.844 23.369L28.821 23.571L28.796 23.764L28.77 23.949L28.742 24.127L28.712 24.299L28.681 24.464L28.647 24.623L28.613 24.778L28.576 24.927L28.538 25.071L28.498 25.211L28.457 25.347L28.414 25.479L28.369 25.607L28.322 25.731L28.273 25.852L28.223 25.97L28.171 26.084L28.117 26.195L28.061 26.303L28.003 26.408L27.943 26.511L27.882 26.61L27.818 26.707L27.753 26.802L27.685 26.894L27.616 26.983L27.544 27.07L27.471 27.155L27.395 27.237L27.317 27.317L27.237 27.395L27.155 27.471L27.07 27.544L26.983 27.616L26.894 27.685L26.802 27.753L26.707 27.818L26.61 27.882L26.511 27.943L26.408 28.003L26.303 28.061L26.195 28.117L26.084 28.171L25.97 28.223L25.852 28.273L25.731 28.322L25.607 28.369L25.479 28.414L25.347 28.457L25.211 28.498L25.071 28.538L24.927 28.576L24.778 28.613L24.623 28.647L24.464 28.681L24.299 28.712L24.127 28.742L23.949 28.77L23.764 28.796L23.571 28.821L23.369 28.844L23.158 28.866L22.936 28.886L22.702 28.904L22.454 28.921L22.19 28.936L21.907 28.949L21.601 28.961L21.268 28.971L20.898 28.98L20.481 28.987L19.995 28.993L19.397 28.997L18.574 28.999L16 29L13.426 28.999L12.603 28.997L12.005 28.993L11.519 28.987L11.102 28.98L10.732 28.971L10.399 28.961L10.093 28.949L9.81 28.936L9.546 28.921L9.298 28.904L9.064 28.886L8.842 28.866L8.631 28.844L8.429 28.821L8.236 28.796L8.051 28.77L7.873 28.742L7.701 28.712L7.536 28.681L7.377 28.647L7.222 28.613L7.073 28.576L6.929 28.538L6.789 28.498L6.653 28.457L6.521 28.414L6.393 28.369L6.269 28.322L6.148 28.273L6.03 28.223L5.916 28.171L5.805 28.117L5.697 28.061L5.592 28.003L5.489 27.943L5.39 27.882L5.293 27.818L5.198 27.753L5.106 27.685L5.017 27.616L4.93 27.544L4.845 27.471L4.763 27.395L4.683 27.317L4.605 27.237L4.529 27.155L4.456 27.07L4.384 26.983L4.315 26.894L4.247 26.802L4.182 26.707L4.118 26.61L4.057 26.511L3.997 26.408L3.939 26.303L3.883 26.195L3.829 26.084L3.777 25.97L3.727 25.852L3.678 25.731L3.631 25.607L3.586 25.479L3.543 25.347L3.502 25.211L3.462 25.071L3.424 24.927L3.387 24.778L3.353 24.623L3.319 24.464L3.288 24.299L3.258 24.127L3.23 23.949L3.204 23.764L3.179 23.571L3.156 23.369L3.134 23.158L3.114 22.936L3.096 22.702L3.079 22.454L3.064 22.19L3.051 21.907L3.039 21.601L3.029 21.268L3.02 20.898L3.013 20.481L3.007 19.995L3.003 19.397L3.001 18.574L3 16L3.001 13.426L3.003 12.603L3.007 12.005L3.013 11.519L3.02 11.102L3.029 10.732L3.039 10.399L3.051 10.093L3.064 9.81L3.079 9.546L3.096 9.298L3.114 9.064L3.134 8.842L3.156 8.631L3.179 8.429L3.204 8.236L3.23 8.051L3.258 7.873L3.288 7.701L3.319 7.536L3.353 7.377L3.387 7.222L3.424 7.073L3.462 6.929L3.502 6.789L3.543 6.653L3.586 6.521L3.631 6.393L3.678 6.269L3.727 6.148L3.777 6.03L3.829 5.916L3.883 5.805L3.939 5.697L3.997 5.592L4.057 5.489L4.118 5.39L4.182 5.293L4.247 5.198L4.315 5.106L4.384 5.017L4.456 4.93L4.529 4.845L4.605 4.763L4.683 4.683L4.763 4.605L4.845 4.529L4.93 4.456L5.017 4.384L5.106 4.315L5.198 4.247L5.293 4.182L5.39 4.118L5.489 4.057L5.592 3.997L5.697 3.939L5.805 3.883L5.916 3.829L6.03 3.777L6.148 3.727L6.269 3.678L6.393 3.631L6.521 3.586L6.653 3.543L6.789 3.502L6.929 3.462L7.073 3.424L7.222 3.387L7.377 3.353L7.536 3.319L7.701 3.288L7.873 3.258L8.051 3.23L8.236 3.204L8.429 3.179L8.631 3.156L8.842 3.134L9.064 3.114L9.298 3.096L9.546 3.079L9.81 3.064L10.093 3.051L10.399 3.039L10.732 3.029L11.102 3.02L11.519 3.013L12.005 3.007L12.603 3.003L13.426 3.001L16 3L18.574 3.001L19.397 3.003L19.995 3.007L20.481 3.013L20.898 3.02L21.268 3.029L21.601 3.039L21.907 3.051L22.19 3.064L22.454 3.079L22.702 3.096L22.936 3.114L23.158 3.134L23.369 3.156L23.571 3.179L23.764 3.204L23.949 3.23L24.127 3.258L24.299 3.288L24.464 3.319L24.623 3.353L24.778 3.387L24.927 3.424L25.071 3.462L25.211 3.502L25.347 3.543L25.479 3.586L25.607 3.631L25.731 3.678L25.852 3.727L25.97 3.777L26.084 3.829L26.195 3.883L26.303 3.939L26.408 3.997L26.511 4.057L26.61 4.118L26.707 4.182L26.802 4.247L26.894 4.315L26.983 4.384L27.07 4.456L27.155 4.529L27.237 4.605L27.317 4.683L27.395 4.763L27.471 4.845L27.544 4.93L27.616 5.017L27.685 5.106L27.753 5.198L27.818 5.293L27.882 5.39L27.943 5.489L28.003 5.592L28.061 5.697L28.117 5.805L28.171 5.916L28.223 6.03L28.273 6.148L28.322 6.269L28.369 6.393L28.414 6.521L28.457 6.653L28.498 6.789L28.538 6.929L28.576 7.073L28.613 7.222L28.647 7.377L28.681 7.536L28.712 7.701L28.742 7.873L28.77 8.051L28.796 8.236L28.821 8.429L28.844 8.631L28.866 8.842L28.886 9.064L28.904 9.298L28.921 9.546L28.936 9.81L28.949 10.093L28.961 10.399L28.971 10.732L28.98 11.102L28.987 11.519L28.993 12.005L28.997 12.603L28.999 13.426Z" fill="url(#b)"/><g shape-rendering="crispEdges"><g fill="#efe7d5"><rect x="9" y="10" width="11" height="2"/><rect x="9" y="12" width="2" height="7"/><rect x="11" y="17" width="3" height="2"/><rect x="18" y="12" width="2" height="2"/></g><g fill="#ec6a48"><rect x="15" y="16" width="4" height="1"/><rect x="15" y="20" width="4" height="1"/><rect x="15" y="17" width="1" height="3"/><rect x="19" y="15" width="4" height="1"/><rect x="19" y="19" width="4" height="1"/><rect x="22" y="16" width="1" height="3"/><rect x="17" y="18" width="4" height="1"/></g></g></svg>`;
+
+// The desktop app's palette, value for value: vermilion is the decision, yellow the owner, blue
+// the agent and the critic; errors have no hue.
+const STYLE = `
+:root{color-scheme:dark;--deck:#0c0b0b;--panel:#201f1c;--raise:#2a2825;--key:#36332f;--well:#121212;--line:#33302c;--edge:#8b857b;--text:#ece8e1;--text-2:#b4aea4;--text-3:#9f998f;--stamp:#ec6a48;--on-stamp:#1b0b05;--owner:#f0c33c;--agent:#8db4e2;--focus:#fff}
+*{box-sizing:border-box}
+html{scroll-padding:16px}
+body{margin:0 auto;max-width:1280px;padding:16px;background:var(--deck);color:var(--text);font:400 16px/1.5 Geist,-apple-system,system-ui,sans-serif;overflow-wrap:anywhere}
+h1,h2,h3,p,figure,blockquote,ul{margin:0}
+h1{font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
+h2{font-size:17px;font-weight:600;line-height:1.35}
+h3{color:var(--text-2);font-size:14px;font-weight:600}
+strong,b{font-weight:600}
+a{color:var(--text);text-underline-offset:3px}
+code,pre{font-family:"Geist Mono",ui-monospace,Menlo,monospace;font-size:14px}
+header{display:grid;gap:4px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.meta{color:var(--text-2);font-size:14px}
+.folder code{display:block}
+.skip{display:inline-flex;align-items:center;min-height:44px}
+.board{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;margin-top:16px}
+main,aside,form,.file,.moment{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
+main{gap:24px}
+aside{padding:16px;border-radius:10px;background:var(--panel)}
+.alone{max-width:40rem;margin:48px auto}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[tabindex="-1"]:focus-visible{outline-offset:-2px}
+summary{min-height:44px;line-height:44px;cursor:pointer;color:var(--text-2);font-size:14px;font-weight:600}
+.contents ul{padding:0;list-style:none}
+.contents a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;border-top:1px solid var(--line)}
+.contents .meta{white-space:nowrap}
+.file>h2{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:6px;background:var(--raise);font:600 14px/1.5 "Geist Mono",ui-monospace,Menlo,monospace}
+.well{display:block;justify-self:start;max-width:100%;padding:8px;background:var(--well);border-radius:6px}
+img,video{display:block;max-width:100%;height:auto;max-height:72vh;width:auto}
+audio{width:100%;max-width:560px}
+.open{display:inline-flex;align-items:center;min-height:44px}
+pre{margin:0;padding:12px;border-radius:6px;background:var(--panel);white-space:pre-wrap;line-height:1.6;max-height:60vh;overflow:auto}
+pre.prose{font:400 16px/1.65 Geist,-apple-system,system-ui,sans-serif;max-width:72ch}
+.stills{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px}
+.stills figure{min-width:0;max-width:100%;padding:8px;background:var(--well);border-radius:6px}
+.stills .wide{flex:2 1 280px;max-width:640px}
+.stills .tall{flex:1 1 140px;max-width:260px}
+.stills img{width:100%;max-height:none}
+figcaption{padding-bottom:8px;font-weight:600}
+.why{font-size:17px}
+.missing{display:flex;align-items:center;gap:8px;flex:1 1 220px;padding:24px 16px;border:1px dashed var(--edge);border-radius:6px}
+.aside-files{display:grid;gap:8px;padding:16px;border:1px dashed var(--line);border-radius:10px;color:var(--text-2)}
+.aside-files h2{color:var(--text)}
+.aside-files ul{padding-left:20px}
+.notice{display:grid;gap:4px;padding:8px 12px;border:1px solid var(--line);border-radius:6px}
+.notice.bad{position:relative;border-left:4px solid var(--text);padding-left:38px}
+.notice.bad>.icon{position:absolute;top:12px;left:12px}
+.notice.yours{border-left:3px solid var(--owner)}
+.icon{flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+.pre,blockquote{white-space:pre-wrap}
+blockquote{padding-left:12px;border-left:3px solid var(--owner);font-weight:600}
+fieldset{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+legend{padding:0;margin-bottom:8px;color:var(--text-2);font-size:14px;font-weight:600}
+.option,.check{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.option:hover{background:var(--raise)}
+.option:has(:checked){border-color:var(--owner);box-shadow:inset 0 0 0 1px var(--owner);background:var(--key)}
+input[type=radio],input[type=checkbox]{flex:none;width:20px;height:20px;margin:2px 0 0;accent-color:var(--text)}
+input[type=radio]{accent-color:var(--owner)}
+.body,.offered li{display:grid;gap:6px;min-width:0}
+.critic{color:var(--agent);font-size:15px}
+.flag{display:flex;gap:8px}
+.flag .icon{margin-top:3px}
+.offered{display:grid;gap:12px;padding:0;list-style:none}
+.picked{color:var(--owner);font-weight:600}
+.verdict{font-size:24px;font-weight:600}
+.verdict.approve{color:var(--stamp)}
+.check code{display:block;font-weight:600}
+.field{color:var(--text-2);font-size:14px;font-weight:600;margin-bottom:-8px}
+textarea{width:100%;padding:8px;border:1px solid var(--edge);border-radius:6px;background:var(--deck);color:var(--text);font:inherit;resize:vertical}
+textarea:focus-visible{border-color:var(--owner);outline:2px solid var(--owner);outline-offset:1px}
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+button{min-height:48px;padding:8px 12px;border:0;border-radius:6px;background:linear-gradient(#3b3833,#322f2b);box-shadow:inset 0 1px 0 rgba(255,250,240,.09),0 0 0 1px var(--deck),0 1px 3px 1px rgba(0,0,0,.35);color:var(--text);font:500 16px/1.3 inherit;font-family:inherit;cursor:pointer}
+button:hover{background:linear-gradient(#47433d,#3d3a35)}
+button.primary{background:linear-gradient(#f27553,#e2603c);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 0 0 1px #6d2616,0 2px 10px rgba(236,106,72,.22);color:var(--on-stamp);font-weight:600}
+button.primary:hover{background:linear-gradient(#ff8663,#ee6b47)}
+button:active{transform:translateY(1px)}
+button:disabled{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-3);cursor:default;transform:none}
+form:has(input[name=pick]:checked) .need-pick,form:has(textarea:not(:placeholder-shown)) .need-note{display:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (min-width:900px){
+body{padding:24px}
+.skip{position:absolute;left:-999px}
+.skip:focus{position:static}
+.board{grid-template-columns:minmax(0,1fr) 380px;align-items:start}
+aside{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+}
+@media (forced-colors:active){button{border:1px solid}}
+`;
 
 function html(status: number, title: string, body: string): Response {
   const page = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>framevise · ${escapeHtml(title)}</title>
-<style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
-  textarea { display: block; width: 100%; margin: 0.25rem 0 1rem; font: inherit; }
-  button { font: inherit; padding: 0.5rem 1rem; margin-right: 0.5rem; }
-</style>
-<h1>${escapeHtml(title)}</h1>
+<title>framevise · ${text(title)}</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(MARK)}">
+<style>${STYLE}</style>
 ${body}
 </html>
 `;
@@ -163,21 +718,24 @@ ${body}
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
       // The token rides in the URL: a Referer may carry it to this origin only, never another.
       "referrer-policy": "same-origin",
+      // Pictures and videos come from the media route on this origin; `data:` is the icon.
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; " +
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     },
   });
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function safeDecode(text: string): string | undefined {
+function safeDecode(value: string): string | undefined {
   try {
-    return decodeURIComponent(text);
+    return decodeURIComponent(value);
   } catch {
     return undefined;
   }

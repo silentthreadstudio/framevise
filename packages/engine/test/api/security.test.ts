@@ -21,7 +21,13 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "../../src/api/index.ts";
 import { runtimeListen } from "../../src/api/transport/index.ts";
-import { connect, type EngineClient, EngineError, enginePaths } from "../../src/client/index.ts";
+import {
+  connect,
+  type EngineClient,
+  EngineError,
+  enginePaths,
+  writeRegistry,
+} from "../../src/client/index.ts";
 import { readLock, stopEngine, withHome } from "./helpers.ts";
 
 interface Raw {
@@ -387,7 +393,7 @@ describe("engine security", () => {
           method: "POST",
           path,
           headers: { ...FORM, ...headers },
-          body: "verdict=changes",
+          body: "verdict=changes&note=again",
         });
 
       assert.equal((await post({ origin: "http://evil.example" })).status, 403);
@@ -516,4 +522,222 @@ describe("engine security", () => {
         return true;
       });
     }));
+});
+
+/** The text of `path` of the film, its folders made. */
+function put(film: string, path: string, text: string) {
+  mkdirSync(join(film, path, ".."), { recursive: true });
+  writeFileSync(join(film, path), text);
+}
+
+/**
+ * An engine with one gate open over the files `files` puts in the film, its one stage expecting
+ * `expects` and offering `options`. In lab mode, so a submit takes the files as they are.
+ */
+function withPage(
+  stage: string,
+  expects: string[],
+  files: (film: string, root: string) => void,
+  fn: (g: {
+    film: string;
+    client: EngineClient;
+    url: URL;
+    port: number;
+    /** The page as it is now. */
+    read: () => Promise<{ status: number; text: string }>;
+    /** Posts the form with these fields. */
+    post: (fields: Record<string, string>) => Promise<{ status: number; text: string }>;
+  }) => Promise<void>,
+  options?: { id: string; line: string }[],
+) {
+  return withHome(async ({ home, film, root }) => {
+    const one = { id: stage, gate: stage, agent: "a", skill: "s", refs: [], allowedJobs: [] };
+    writeRegistry(
+      [{ dir: film, definition: { mode: "lab", stages: [{ ...one, expects }] } }],
+      home,
+    );
+    files(film, root);
+    const client = await connect({ home });
+    await client.submit({ film, step: stage, ...(options ? { options } : {}) });
+    const url = new URL((await client.gateOpen({ film, stage })).url);
+    const port = Number(url.port);
+    const read = () => raw({ port, method: "GET", path: `${url.pathname}${url.search}` });
+    const post = (fields: Record<string, string>) =>
+      raw({
+        port,
+        method: "POST",
+        path: `${url.pathname}/decide${url.search}`,
+        headers: FORM,
+        body: new URLSearchParams(fields).toString(),
+      });
+    await fn({ film, client, url, port, read, post });
+  });
+}
+
+/** The round the page's form carries. */
+const seenOn = (page: string) => /name="seen" value="([^"]+)"/.exec(page)?.[1] ?? "";
+const unescaped = (page: string) =>
+  page.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+
+describe("the gate page's submission", () => {
+  test("shows the files and the film folder, and names nothing outside the film", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film, root) => {
+        put(film, "research/notes.md", "what was found");
+        put(film, "research/shot one#1.png", "not really a png");
+        put(root, "outside/SECRET-NAME.txt", "SECRET-TEXT");
+        symlinkSync(join(root, "outside/SECRET-NAME.txt"), join(film, "research/leak.txt"));
+        symlinkSync(join(root, "outside"), join(film, "research/leak-folder"));
+      },
+      async ({ film, url, port, read }) => {
+        const page = await read();
+        assert.equal(page.status, 200);
+        const shown = unescaped(page.text);
+        assert.ok(shown.includes(film), "the film folder");
+        assert.ok(shown.includes("research/notes.md") && shown.includes("what was found"));
+        for (const word of ["SECRET", "leak"]) assert.equal(shown.includes(word), false, word);
+
+        const src = /<img[^>]* src="([^"]+)"/.exec(page.text)?.[1] ?? "";
+        assert.match(src, /^\/room\/v0\/media\/toy\/research\/shot%20one%231\.png\?token=/);
+        // As a browser asks for a picture of its own page: no Origin, same-origin.
+        const headers = { "sec-fetch-site": "same-origin" };
+        const picture = await raw({ port, method: "GET", path: unescaped(src), headers });
+        assert.equal(picture.status, 200);
+        assert.equal(picture.text, "not really a png");
+        const other = await raw({
+          port,
+          method: "GET",
+          path: unescaped(src),
+          headers: { "sec-fetch-site": "cross-site" },
+        });
+        assert.equal(other.status, 403);
+        const leak = `/room/v0/media/toy/research/leak.txt${url.search}`;
+        assert.equal((await raw({ port, method: "GET", path: leak })).status, 404);
+
+        const served = await fetch(url);
+        const policy = served.headers.get("content-security-policy") ?? "";
+        assert.match(policy, /default-src 'none'/);
+        assert.match(policy, /img-src 'self' data:; media-src 'self';/);
+        assert.equal(policy.includes("script"), false);
+        assert.match(page.text, /<link rel="icon" type="image\/svg\+xml" href="data:image/);
+      },
+    ));
+
+  test("a film's text is never markup, and a character that reorders it is spelled out", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        put(film, 'research/"><script>x.md', "</pre><form action=//evil><script>x</script>");
+        put(film, "research/b.txt", "a\u202eb");
+      },
+      async ({ read, post }) => {
+        const first = await read();
+        const refused = await post({ verdict: "approve", note: "</textarea><script>y</script>" });
+        for (const { text } of [first, refused]) {
+          assert.equal(text.includes("<script"), false);
+          assert.equal(text.match(/<form /g)?.length, 1);
+          assert.equal(text.includes("\u202e"), false);
+          assert.match(text, /a\[U\+202E\]b/);
+        }
+      },
+      [{ id: "a", line: '"><script>z</script>' }],
+    ));
+
+  test("an approval takes a pick, shows the critic's flag and records the pick", () =>
+    withPage(
+      "concept",
+      ["concept.json"],
+      (film) => {
+        const critic = { by: "critic", failed: [{ question: "bar", why: "a slide would do" }] };
+        const option = (id: string) => ({
+          ...Object.fromEntries(
+            ["tension", "carrier", "grammar", "music", "technique", "medium", "bar"]
+              .concat("limits", "drivenBy")
+              .map((field) => [field, "x"]),
+          ),
+          id,
+          sentence: `idea ${id}`,
+          material: [],
+          ...(id === "b" ? { critic } : {}),
+        });
+        put(film, "concept.json", JSON.stringify({ options: ["a", "b"].map(option) }));
+      },
+      async ({ film, read, post }) => {
+        const page = await read();
+        assert.match(unescaped(page.text), /Flagged, bar:<\/strong> a slide would do/);
+        assert.match(unescaped(page.text), /No critic's word on this option\./);
+        assert.match(page.text, /<input type="radio" name="pick" value="b" required>/);
+        const seen = seenOn(page.text);
+
+        const bare = await post({ seen, verdict: "approve" });
+        assert.equal(bare.status, 422);
+        assert.match(bare.text, /Pick an option to approve\./);
+        assert.equal((await post({ seen, verdict: "approve", pick: "c" })).status, 422);
+        assert.equal((await post({ seen, verdict: "changes", note: " " })).status, 422);
+
+        const sent = await post({ seen, verdict: "approve", pick: "b" });
+        assert.equal(sent.status, 200);
+        assert.match(sent.text, /Picked/);
+        const file = JSON.parse(readFileSync(join(film, "decisions/concept.json"), "utf8"));
+        assert.deepEqual(
+          file.decisions.map((d: { pick: string }) => d.pick),
+          ["b"],
+        );
+      },
+      [
+        { id: "a", line: "idea a" },
+        { id: "b", line: "idea b" },
+      ],
+    ));
+
+  test("a decision made on an older page is refused and its words are kept", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/subject.md", "first"),
+      async ({ film, client, read, post }) => {
+        const seen = seenOn((await read()).text);
+        writeFileSync(join(film, "research/subject.md"), "rewritten since");
+        const late = await post({ seen, verdict: "approve", note: "good as it was" });
+        assert.equal(late.status, 409);
+        assert.match(late.text, /changed since it was shown/);
+        assert.match(late.text, /earlier version, not sent<\/h3><p class="pre">good as it was/);
+        assert.equal(await gateStatus(client, film), "pending");
+        const again = await post({ seen: seenOn(late.text), verdict: "approve" });
+        assert.equal(again.status, 200);
+      },
+    ));
+
+  test("what cannot be shown is ticked for, and a missing still holds approval", async () => {
+    await withPage(
+      "research",
+      ["research/"],
+      (film) => put(film, "research/data.bin", "\0"),
+      async ({ read, post }) => {
+        const seen = seenOn((await read()).text);
+        assert.equal((await post({ seen, verdict: "approve" })).status, 422);
+        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);
+      },
+    );
+    await withPage(
+      "styleframes",
+      ["styleframes/"],
+      (film) => {
+        put(film, "film.json", JSON.stringify({ id: "toy", formats: { "9x16": {} } }));
+        const moments = [{ id: "m1", beat: "film", t: 0, why: "the door" }];
+        put(film, "styleframes/plan.json", JSON.stringify({ moments }));
+      },
+      async ({ client, film, read, post }) => {
+        const page = await read();
+        assert.match(page.text, /1 planned still was not submitted\./);
+        assert.match(page.text, /class="primary"[^>]* disabled>Approve/);
+        const sent = await post({ seen: seenOn(page.text), verdict: "approve" });
+        assert.equal(sent.status, 422);
+        assert.equal(await gateStatus(client, film), "pending");
+      },
+    );
+  });
 });
