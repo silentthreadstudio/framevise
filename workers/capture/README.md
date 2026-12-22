@@ -60,7 +60,8 @@ and the first frame that shows it, with `t` that frame's time.
 | `open`     | was sent after the last frame, answered since or not; its frame is one past the last  |
 
 Requests that leave on one frame, and a frame's ends (after its other events), are listed by method,
-address, outcome and status: the order they were sent in within a frame is not recorded.
+address, outcome and status: the order they were sent in within a frame is not recorded. A request
+may so be listed before the key or click that sent it: match it to its cause by `t`, not by position.
 
 Each frame waits for every answer, so an answer is never seen to take time, and a page can only cancel
 a request within the step of the clock that sent it, not in a later frame. A cancel and an answer that

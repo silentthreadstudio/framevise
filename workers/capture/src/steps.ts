@@ -74,7 +74,8 @@ async function find({ take }: StepContext, target: TapeTarget): Promise<Found> {
 
 async function press({ take }: StepContext, key: string, detail: object = {}) {
   await take.act(async () => {
-    // Logged first, so what the key sets off comes after it in the log.
+    // Logged first, so its `t` is no later than that of what it sets off. Its place in the file does
+    // not say: a frame's requests are listed by address, so one may come before the key that sent it.
     const event = take.event("key", { key, ...detail });
     if (key === "\n") await take.page.keyboard.press("Enter");
     else if ([...key].length === 1) await take.page.keyboard.type(key);
