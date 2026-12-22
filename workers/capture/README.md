@@ -62,8 +62,8 @@ the next:
   requests, whatever their addresses; so a server that takes longer over one does not move it
   behind the next. The page and the frames inside it that share its origin have one count. A page
   that sets `top.__sent` can change its own order. Writing the recorder's own `Accept` value changes
-  a page's order only when the `Accept` is also too long to add to, in `no-cors` mode, or from a
-  sandboxed frame's XHR.
+  a page's order only when the `Accept` is also too long to add to, in `no-cors` mode, from a
+  sandboxed frame's XHR, or on a web worker's request.
 - On one frame, after those come a sandboxed frame's `fetch` calls, by the count each such frame keeps for itself,
   then by method, address and body.
 - Last on a frame come the requests that carry no number: a web worker's, a sandboxed frame's asynchronous
@@ -133,6 +133,8 @@ timer or `requestAnimationFrame` if it must be seen.
 Not repeatable, and not detected:
 
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
+- `document.timeline.currentTime` runs on the real clock. To draw from time, use `performance.now()`
+  or the `requestAnimationFrame` timestamp.
 - A web worker in the page runs on the real clock (`performance.now()` and `Date` too), with its own
   unseeded `Math.random`.
 - Requests due together that the [order of answers](#how-long-an-answer-takes) cannot tell apart land
