@@ -55,6 +55,8 @@ describe("the transcript result", () => {
     transcript: "/clips/transcript.json",
     words: 0,
     fillers: 0,
+    unheard: [{ from: 1, to: 1.4 }],
+    soundOffset: -0.02,
     model: "mlx-community/parakeet-tdt-0.6b-v3",
     revision: "a".repeat(40),
   };
@@ -71,9 +73,11 @@ describe("the transcript result", () => {
     ["a negative count", { words: -1 }],
     ["part of a word", { fillers: 0.5 }],
     ["a revision that is not a commit", { revision: "main" }],
+    ["no list of what was unheard", { unheard: undefined }],
+    ["a stretch before the start", { unheard: [{ from: -1, to: 2 }] }],
   ] as const) {
     test(`refuses ${label}`, () => {
-      agree(TranscriptResult, resultSchema, result(change), false);
+      agree(TranscriptResult, resultSchema, JSON.parse(JSON.stringify(result(change))), false);
     });
   }
 });

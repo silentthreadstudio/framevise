@@ -29,11 +29,17 @@ def _ffmpeg(args: list[str], data: bytes | None = None, seconds: float | None = 
     return r.stdout
 
 
-def load(path: Path, channels: int = 1, rate: int = SR) -> np.ndarray:
-    """An audio or video file (FORMATS) as float64 at `rate`: shape (n,) for mono, (n, channels) otherwise."""
+def load(
+    path: Path, channels: int = 1, rate: int = SR, track: int | None = None, seconds: float | None = None
+) -> np.ndarray:
+    """An audio or video file (FORMATS) as float64 at `rate`: shape (n,) for mono, (n, channels) otherwise.
+    `track` picks an audio track by its number, else ffmpeg picks one; no more than `seconds` are read."""
     if not path.is_file():
         raise AudioError(f"no such sound file: {path}")
-    args = ["-format_whitelist", FORMATS, "-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"]
+    args = ["-format_whitelist", FORMATS, "-i", str(path)]
+    args += [] if track is None else ["-map", f"0:a:{track}"]
+    args += [] if seconds is None else ["-t", str(seconds)]
+    args += ["-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"]
     try:
         raw = _ffmpeg(args, seconds=LOAD_SECONDS)
     except AudioError as e:

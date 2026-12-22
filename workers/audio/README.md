@@ -223,7 +223,7 @@ their accents are encoded.
 | `speak`, its longest single chunk              | 3.6 GB |
 | `align`, 8 s of audio                          | 2.5 GB |
 | `align`, 116 s of audio                        | 3.9 GB |
-| `transcript`, 60 s, the most it reads at once  | 4.1 GB |
+| `transcript`, 60 s, read 20 s at most at once  | 3.1 GB |
 
 The jobs and results are typed in `packages/spec`: `SpeakJob`, `SpeakResult`, `AlignJob` and `AlignResult`,
 with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/src/workers/voice.ts).
@@ -269,9 +269,14 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
 uv run --project workers/audio transcript --in job.json --out result.json
 ```
 
-Writes a clip's words with times, marks the hesitation sounds, measures the pauses and finds one stretch of
-room tone. The speech model is NVIDIA's Parakeet TDT 0.6B v3 (credit in [NOTICES.md](NOTICES.md)), which
-reads 25 European languages, English and Spanish among them.
+Writes a clip's words with times, marks the hesitation sounds, measures the pauses, finds one stretch of
+room tone and lists where there is sound and no word. The speech model is NVIDIA's Parakeet TDT 0.6B v3
+(credit in [NOTICES.md](NOTICES.md)), which reads 25 European languages, English and Spanish among them.
+
+**The model can miss words**, fillers and whole sentences among them, above all a soft or far voice. On the
+footage lab's 8.5 minute interview it left out 3 of the 54 fillers the lab's own transcript holds, and how
+many depends on where the clip is cut. Read `unheard`, and listen, before anything is cut on the strength of
+a transcript.
 
 It needs Apple silicon, and its own optional group and model. The other tasks install and run without them,
 and nothing is downloaded unless you ask:
@@ -289,8 +294,8 @@ uv run --project workers/audio fetch-models transcribing      # Parakeet, 2509 M
 }
 ```
 
-`audio` is any audio or video file; one audio track of it is read. `outDir` gets `transcript.json`,
-never written over, with times in seconds from the start of that audio:
+`audio` is any audio or video file of 60 minutes at most; its first audio track is read. `outDir` gets
+`transcript.json`, never written over, with times in seconds from the start of that sound:
 
 ```json5
 {
@@ -299,22 +304,35 @@ never written over, with times in seconds from the start of that audio:
     { "id": "w1", "text": "uh,", "start": 0.56, "end": 0.72, "filler": true }
   ],
   "pauses": [{ "from": 0, "to": 0.29 }],
-  "roomTone": { "from": 3.1, "to": 3.62 }
+  "roomTone": { "from": 3.1, "to": 3.62 },
+  "unheard": [{ "from": 8.3, "to": 8.66 }],
+  "soundOffset": 0,
+  "noiseFloor": -52.4,
+  "voiceLevel": -22.4
 }
 ```
 
-- **No word is left out.** `filler` marks a sound of hesitation: ah, eh, em, er, erm, hmm, mm, uh, uhm, um,
-  umm. Phrases such as "you know" or "o sea" are not marked, since only reading tells a filler from a word.
-  The model can still miss a sound, so the transcript is not proof that a clip has no filler.
-- Word times come from the model in steps of 0.08 s, and a word can start and end at the same time. Cut in a
-  pause, not at a word time.
+The result carries `unheard`, `soundOffset`, `noiseFloor` and `voiceLevel` too.
+
+- The task drops no word the model gives. `filler` marks a sound of hesitation: ah, eh, em, er, erm, hm, hmm,
+  mm, uh, uhm, um, umm. Phrases such as "you know" or "o sea" are not marked, since only reading tells a
+  filler from a word.
+- A clip over 20 s is cut in its pauses, and each piece of 10 to 20 s is read alone.
+- `unheard`: after that, each stretch that sounds and has no word near it is read again alone. A word is
+  added only when two reads of it, framed differently, both give it, since on a short sound the model makes
+  words up. What is left is listed: speech the model missed, or a cough, a laugh, music or other noise. A
+  missed sound right beside a heard word may not be listed.
+- `soundOffset` is the seconds the sound starts after the picture, 0 for a sound file. Add it to a time to
+  put it on the picture's clock.
+- Word times come from the model in steps of 0.08 s, and a word can start and end at the same time. A word
+  ends with its last sound, not with the comma or full stop after it. Cut in a pause, not at a word time.
 - `pauses` are measured on the sound in 10 ms frames: 20 ms or more under the room's floor plus 8 dB. A short
-  one can fall inside a word, as before a "p" or a "t". The floor is the level that 8 % of the frames are
-  under, so in a clip with less quiet than that it is read from the speech, and `pauses` and `roomTone` then
-  hold soft speech: listen before using them.
-- `roomTone` is the longest stretch of 0.35 s or more under the floor plus 3 dB. It is absent when the clip
-  has none.
-- A silent clip is refused (nothing above -60 dBFS). A clip over 60 s is cut in its
-  pauses and read a piece of at most 60 s at a time.
+  one can fall inside a word, as before a "p" or a "t". `roomTone` is the longest stretch of 0.35 s or more
+  under the floor plus 3 dB, and is absent when the clip has none.
+- **When `voiceLevel` is under 20 dB over `noiseFloor`, `pauses` and `roomTone` are unsure** and can hold
+  soft speech. It happens in two cases: the voice is 15 dB or less over the room's noise; or it hardly ever
+  stops (under 8 % of the clip is quiet), and the floor is read from the speech itself. Soft speech in such a
+  pause is not in `unheard` either.
+- A silent clip is refused (nothing above -60 dBFS), and so is a file with no sound track.
 - The job and result are `TranscriptJob` and `TranscriptResult`, and the file is `Transcript`, in
   [`src/workers/transcript.ts`](../../packages/spec/src/workers/transcript.ts).

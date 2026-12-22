@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 from unittest import mock
 
@@ -9,6 +10,22 @@ import numpy as np
 import pytest
 
 from fv_audio.audio_io import SR, write_wav
+
+# The test files that load a real model.
+REAL_MODELS = ("test_footage_lab.py", "test_real_models.py", "test_real_transcript.py")
+
+
+def memory_pressure() -> str:
+    asked = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True)
+    return asked.stdout.strip() or "unknown"
+
+
+@pytest.fixture(autouse=True)
+def only_without_memory_pressure(request):
+    """A real model is loaded only at memory pressure level 1. Looked at before each such test: the one
+    before may have raised it."""
+    if request.path.name in REAL_MODELS and (level := memory_pressure()) != "1":
+        pytest.skip(f"memory pressure is at level {level}, not 1")
 
 
 @pytest.fixture(autouse=True)

@@ -2,6 +2,7 @@
 verdicts and files the spec's Zod schema agrees on (a stand-in model; ffmpeg decodes real audio)."""
 
 import json
+import shutil
 import subprocess
 import tomllib
 import types
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import REAL_MODELS
 
 import fv_audio.groups
 import fv_audio.models
@@ -38,28 +40,57 @@ def present(monkeypatch, tmp_path):
     return tmp_path
 
 
+# The stand-in model's words: each is a burst of one pitch, so it hears what is in the audio it is given.
+SAID = {500: " So", 700: " uh", 900: " we", 1100: " far", 1300: " aside"}
+
+
+def burst(hz: int, seconds: float = 0.4) -> np.ndarray:
+    return 0.2 * np.sin(2 * np.pi * hz * np.arange(int(seconds * RATE)) / RATE)
+
+
+def bursts(audio: np.ndarray) -> list:
+    """A token for each burst in the audio, named by its pitch."""
+    loud = transcript.levels(audio) > -30
+    out = []
+    for a, b in transcript._runs(loud, 10):
+        part = audio[a * transcript.FRAME : b * transcript.FRAME]
+        hz = np.argmax(np.abs(np.fft.rfft(part))) * RATE / len(part)
+        pitch = min(SAID, key=lambda p: abs(p - hz))
+        out.append(token(SAID[pitch], a / 100, b / 100))
+    return out
+
+
+def room(seconds: float, seed: int = 2) -> np.ndarray:
+    return noise(seconds, -55, seed=seed)
+
+
+def speech(*pitches: int) -> np.ndarray:
+    """Bursts with half a second of room before each and after the last."""
+    parts = [room(0.5)]
+    for i, hz in enumerate(pitches):
+        parts += [burst(hz), room(0.5, seed=i + 3)]
+    return np.concatenate(parts)
+
+
 @pytest.fixture
-def model(present, monkeypatch):
-    """An installed model that hears "So, uh, we" in every piece, and records the pieces it was given."""
+def installed_model(present):
     folder = fv_audio.models.PARAKEET.folder()
     folder.mkdir(parents=True)
     for name in fv_audio.models.PARAKEET.files:
         (folder / name).write_text("{}")
-    heard: list[int] = []
+
+
+@pytest.fixture
+def model(installed_model, monkeypatch):
+    """An installed stand-in model. `model.hear` may be replaced; `model.reads` holds each read's samples."""
+    stand_in = types.SimpleNamespace(hear=bursts, reads=[])
 
     def hear(audio):
-        heard.append(len(audio))
-        return [
-            token(" So", 0.1, 0.2),
-            token(",", 0.2, 0.2),
-            token(" uh", 0.3, 0.4),
-            token(",", 0.4, 0.4),
-            token(" w", 0.5, 0.6),
-            token("e", 0.6, 0.7),
-        ]
+        stand_in.reads.append(len(audio))
+        return stand_in.hear(audio)
 
     monkeypatch.setattr(transcript, "listener", lambda _folder: hear)
-    return heard
+    return stand_in
 
 
 def clip(folder: Path, x: np.ndarray) -> transcript.TranscriptJob:
@@ -79,6 +110,13 @@ def test_tokens_become_words_with_ids_and_the_fillers_are_kept_and_marked():
     ]
 
 
+def test_a_words_times_are_its_spoken_tokens_and_not_its_punctuations():
+    # The model puts a full stop in the pause after the word, and an opening mark before it.
+    tokens = [token(" ¿", 0.1, 0.2), token("y", 0.9, 1.0), token("es", 1.0, 1.2), token(".", 1.9, 2.0)]
+    (word,) = transcript.words_of([(0.0, 5.0, tokens)])
+    assert (word["text"], word["start"], word["end"]) == ("¿yes.", 0.9, 1.2)
+
+
 def test_a_pieces_words_are_on_the_clips_clock_and_none_reaches_past_its_piece():
     heard = [(0.0, 1.0, [token(" one", 0.9, 1.2)]), (1.0, 2.0, [token("two", 0.0, 0.4), token(" ", 0.5, 0.6)])]
     words = transcript.words_of(heard)
@@ -89,7 +127,7 @@ def test_a_pieces_words_are_on_the_clips_clock_and_none_reaches_past_its_piece()
     ]
 
 
-@pytest.mark.parametrize("word", ["um", "Uh,", "erm…", "Mm.", "eh?", "Hmm"])
+@pytest.mark.parametrize("word", ["um", "Uh,", "erm…", "Mm.", "eh?", "Hmm", "hm,"])
 def test_a_hesitation_is_a_filler(word):
     assert transcript.is_filler(word)
 
@@ -143,63 +181,189 @@ def test_audio_with_no_frame_of_sound_has_no_room_to_measure(x):
 # ---------------------------------------------------------------- pieces
 
 
-def test_a_clip_of_60_s_is_read_whole():
-    assert transcript.pieces(60 * RATE, []) == [(0, 60 * RATE)]
+def test_a_clip_of_20_s_is_read_whole():
+    assert transcript.pieces(20 * RATE, []) == [(0, 20 * RATE)]
 
 
 def test_a_longer_clip_is_cut_in_the_longest_pause_of_each_second_half():
     pauses = [
-        {"from": 10.0, "to": 15.0},  # longer, but in the first half
-        {"from": 40.0, "to": 40.2},
-        {"from": 50.0, "to": 51.0},
+        {"from": 2.0, "to": 7.0},  # longer, but in the first half
+        {"from": 12.0, "to": 12.2},
+        {"from": 17.0, "to": 18.0},
     ]
-    assert transcript.pieces(100 * RATE, pauses) == [(0, int(50.5 * RATE)), (int(50.5 * RATE), 100 * RATE)]
+    cut = int(17.5 * RATE)
+    assert transcript.pieces(35 * RATE, pauses) == [(0, cut), (cut, 35 * RATE)]
 
 
-@pytest.mark.parametrize("seconds", [60.001, 90.0, 120.0, 400.0])
-def test_with_no_pause_the_pieces_still_cover_the_clip_in_60_s_at_most(seconds):
+@pytest.mark.parametrize("seconds", [20.001, 21.0, 30.0, 41.0, 50.0, 62.1, 400.0])
+def test_no_piece_of_a_cut_clip_is_under_10_s_or_over_20(seconds):
     total = int(seconds * RATE)
-    got = transcript.pieces(total, [])
-    assert got[0][0] == 0 and got[-1][1] == total
-    assert all(a[1] == b[0] for a, b in zip(got, got[1:]))
-    assert all(RATE <= b - a <= 60 * RATE for a, b in got)
+    # A pause right by the end invites a short last piece: the lab clip cut at 47.9 of 50 s read as nothing.
+    for pauses in ([], [{"from": seconds - 2.2, "to": seconds - 2.0}]):
+        got = transcript.pieces(total, pauses)
+        assert got[0][0] == 0 and got[-1][1] == total
+        assert all(a[1] == b[0] for a, b in zip(got, got[1:]))
+        assert all(10 * RATE <= b - a <= 20 * RATE for a, b in got), got
+
+
+# ---------------------------------------------------------------- what the first read misses
+
+
+def test_sound_with_no_word_near_it_is_unheard():
+    pauses = [{"from": 0.0, "to": 1.0}, {"from": 1.4, "to": 3.0}, {"from": 3.6, "to": 4.0}]
+    x = np.zeros(4 * RATE)
+    word = {"start": 1.0, "end": 1.4}
+    assert transcript.unheard(x, pauses, [word]) == [{"from": 3.0, "to": 3.6}]
+    assert transcript.unheard(x, pauses, [word, {"start": 3.1, "end": 3.5}]) == []
+
+
+def test_sound_broken_by_short_quiet_is_one_stretch_and_a_click_is_none():
+    pauses = [{"from": 0.0, "to": 1.0}, {"from": 1.2, "to": 1.4}, {"from": 1.6, "to": 3.0}, {"from": 3.1, "to": 4.0}]
+    assert transcript.unheard(np.zeros(4 * RATE), pauses, []) == [{"from": 1.0, "to": 1.6}]
+
+
+def test_a_word_the_long_read_drops_is_found_by_reading_its_place_alone(model, present):
+    model.hear = lambda audio: [t for t in bursts(audio) if len(audio) < 3.8 * RATE or t.text != " far"]
+    out = transcript.run(clip(present, speech(500, 700, 1100, 900)))
+    found = json.loads(Path(out["transcript"]).read_text())
+    assert [w["text"] for w in found["words"]] == ["So", "uh", "far", "we"]
+    assert [w["id"] for w in found["words"]] == ["w0", "w1", "w2", "w3"]
+    assert found["words"][2]["start"] == pytest.approx(2.3, abs=0.02)
+    assert out["unheard"] == found["unheard"] == []
+
+
+def test_sound_that_gives_no_word_twice_is_listed_as_unheard(model, present):
+    model.hear = lambda audio: [t for t in bursts(audio) if t.text != " far"]
+    out = transcript.run(clip(present, speech(500, 1100, 900)))
+    assert out["words"] == 2
+    (gap,) = out["unheard"]
+    assert (gap["from"], gap["to"]) == pytest.approx((1.4, 1.8), abs=0.02)
+
+
+def test_a_word_only_one_framing_gives_is_not_kept_and_its_place_is_listed(model, present):
+    # Like the real model on a short sound: it says "Uh" to the bare stretch, and nothing when silence is
+    # around it.
+    def hear(audio):
+        if len(audio) > 2.5 * RATE:
+            return [t for t in bursts(audio) if t.text != " far"]
+        bare = audio[: RATE // 10].any()
+        return [t for t in bursts(audio) if t.text != " far"] + ([token(" Uh", 0.55, 0.65)] if bare else [])
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 1100, 900)))
+    assert (out["words"], out["fillers"]) == (2, 0)
+    (gap,) = out["unheard"]
+    assert gap["from"] <= 1.45 and gap["to"] >= 1.75
+
+
+@pytest.mark.parametrize(
+    "first, second, both, one",
+    [
+        ([("My", 9.96, 10.2)], [("my", 9.6, 10.16)], ["My"], []),
+        ([("hum,", 8.3, 8.4)], [("hm,", 8.3, 8.4)], [], ["hum,", "hm,"]),
+        ([("Ha", 1.0, 1.1), ("ha", 1.1, 1.2)], [], [], ["Ha", "ha"]),
+        ([("no", 1.0, 1.2)], [("no", 3.0, 3.2)], [], ["no", "no"]),
+    ],
+)
+def test_two_reads_agree_on_a_word_they_give_in_the_same_place(first, second, both, one):
+    words = lambda read: [{"text": t, "start": a, "end": b} for t, a, b in read]
+    got = transcript.agreed(words(first), words(second))
+    assert [[w["text"] for w in part] for part in got] == [both, one]
+
+
+def test_stretches_that_touch_are_one():
+    spans = [{"from": 2.0, "to": 3.0}, {"from": 0.5, "to": 1.0}, {"from": 1.0, "to": 1.5}, {"from": 2.5, "to": 2.7}]
+    assert transcript.joined(spans) == [{"from": 0.5, "to": 1.5}, {"from": 2.0, "to": 3.0}]
 
 
 # ---------------------------------------------------------------- the task
 
 
-def test_a_clip_gives_its_words_pauses_and_room_tone(model, present):
-    x = np.concatenate([noise(1.0, -20), noise(0.5, -55, seed=2), noise(1.0, -20)])
-    out = transcript.run(clip(present, x))
-    assert (out["words"], out["fillers"]) == (3, 1)
+def test_a_clip_gives_its_words_pauses_room_tone_and_levels(model, present):
+    out = transcript.run(clip(present, speech(500, 700, 900)))
+    assert (out["words"], out["fillers"], out["unheard"], out["soundOffset"]) == (3, 1, [], 0.0)
+    assert out["noiseFloor"] == pytest.approx(-55, abs=2) and out["voiceLevel"] == pytest.approx(-17, abs=1)
     assert out["revision"] == fv_audio.models.PARAKEET.revision
     found = json.loads(Path(out["transcript"]).read_text())
-    assert [w["text"] for w in found["words"]] == ["So,", "uh,", "we"]
-    assert spans(found["pauses"]) == [(1.0, 1.5)]
-    assert found["roomTone"] == {"from": 1.03, "to": 1.47}
+    assert [w["text"] for w in found["words"]] == ["So", "uh", "we"]
+    assert spans(found["pauses"])[0] == (0.0, 0.5)
+    assert found["roomTone"]["to"] - found["roomTone"]["from"] == pytest.approx(0.44, abs=0.02)
+    assert {k: found[k] for k in ("unheard", "soundOffset", "noiseFloor", "voiceLevel")} == {
+        k: out[k] for k in ("unheard", "soundOffset", "noiseFloor", "voiceLevel")
+    }
 
 
-def test_a_long_clip_is_read_in_pieces_and_a_silent_piece_is_not_read(model, present):
-    x = np.concatenate([noise(50, -20), np.zeros(70 * RATE), noise(20, -20)])
+def test_a_long_clip_is_read_in_pieces_of_20_s_and_a_silent_one_is_not_read(model, present):
+    x = np.concatenate([speech(500), noise(18, -55), np.zeros(45 * RATE), noise(18, -55), speech(900)])
     out = transcript.run(clip(present, x))
-    assert len(model) == 2 and max(model) <= 60 * RATE
+    assert max(model.reads) <= 22 * RATE
     words = json.loads(Path(out["transcript"]).read_text())["words"]
-    assert [w["id"] for w in words] == [f"w{i}" for i in range(6)]
-    assert words[0]["start"] < 1 and words[3]["start"] > 100
+    assert [(w["id"], w["text"]) for w in words] == [("w0", "So"), ("w1", "we")]
+    assert words[0]["start"] < 1 and words[1]["start"] > 80
 
 
 def test_a_silent_clip_is_refused(model, present):
     with pytest.raises(JobError, match="silent"):
         transcript.run(clip(present, np.zeros(RATE)))
-    assert not model and not (present / "out").exists()
+    assert not model.reads and not (present / "out").exists()
 
 
 def test_an_existing_transcript_is_never_written_over(model, present):
     (present / "out").mkdir()
     (present / "out" / "transcript.json").write_text("kept")
     with pytest.raises(JobError, match="already holds"):
-        transcript.run(clip(present, noise(1.0, -20)))
+        transcript.run(clip(present, speech(500)))
     assert (present / "out" / "transcript.json").read_text() == "kept"
+
+
+def ffmpeg(*args) -> None:
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
+
+
+VIDEO = ["-f", "lavfi", "-i", "testsrc=s=64x48:r=10:d=3"]
+
+
+@pytest.mark.parametrize("late", [0.0, 1.5])
+def test_a_videos_result_says_how_long_after_the_picture_its_sound_starts(model, present, late):
+    write_wav(present / "a.wav", speech(500), RATE)
+    ffmpeg(*VIDEO, "-itsoffset", late, "-i", present / "a.wav", "-c:v", "mpeg4", "-c:a", "pcm_s16le", present / "v.mov")
+    out = transcript.run(transcript.parse_job({"audio": "v.mov", "outDir": "out"}, present))
+    assert out["soundOffset"] == pytest.approx(late, abs=0.03)
+    words = json.loads(Path(out["transcript"]).read_text())["words"]
+    assert words[0]["start"] == pytest.approx(0.5, abs=0.02)  # times count from the sound
+
+
+def test_a_clip_over_the_longest_is_refused_by_name_and_is_not_read_whole(model, present, monkeypatch):
+    monkeypatch.setattr(transcript, "LONGEST", 1.0)
+    job = clip(present, noise(30, -20))
+    with pytest.raises(JobError, match=r"a\.wav is over 0\.0166667 minutes long"):
+        transcript.run(job)
+    assert len(fv_audio.audio_io.load(job.audio, rate=RATE, seconds=2.0)) == 2 * RATE
+    assert not model.reads
+
+
+def test_the_longest_clip_is_an_hour():
+    assert transcript.LONGEST == 3600
+
+
+@pytest.mark.parametrize(
+    "name, says",
+    [("nosound.mov", "has no sound: it holds no audio track"), ("broken.mp4", "cannot be read as audio or video"),
+     ("text.wav", "cannot be read as audio or video"), ("none.wav", "no such clip")],
+)
+def test_a_file_that_cannot_be_transcribed_says_why_in_plain_words(model, present, name, says):
+    ffmpeg(*VIDEO, "-c:v", "mpeg4", present / "nosound.mov")
+    (present / "broken.mp4").write_bytes((present / "nosound.mov").read_bytes()[:400])
+    (present / "text.wav").write_text("not audio")
+    with pytest.raises(JobError) as e:
+        transcript.run(transcript.parse_job({"audio": name, "outDir": "out"}, present))
+    assert says in str(e.value) and name in str(e.value) and "ff" not in str(e.value).replace(str(present), "")
+
+
+def test_stereo_in_opposite_phase_is_not_silent(model, present):
+    write_wav(present / "a.wav", np.stack([speech(500), -speech(500)], 1), RATE)
+    out = transcript.run(transcript.parse_job({"audio": "a.wav", "outDir": "out"}, present))
+    assert out["words"] == 1
 
 
 def test_a_missing_model_says_what_to_download_and_how_big_it_is(present):
@@ -223,6 +387,18 @@ def test_no_other_group_holds_the_transcribing_one():
     assert {m.repo for g, m in fv_audio.models.MODELS.items() if g != "transcribing"}.isdisjoint(
         {fv_audio.models.PARAKEET.repo}
     )
+
+
+def test_the_notices_link_both_model_pages():
+    notices = (WORKER / "NOTICES.md").read_text()
+    for owner in ("nvidia", "mlx-community"):
+        assert f"https://huggingface.co/{owner}/parakeet-tdt-0.6b-v3" in notices
+
+
+def test_every_test_that_loads_a_real_model_waits_for_memory_pressure():
+    opt_in = "os.environ.get(" + '"FV_AUDIO_MODELS")'
+    loads = {p.name for p in Path(__file__).parent.glob("test_*.py") if opt_in in p.read_text()}
+    assert loads == set(REAL_MODELS)
 
 
 # ---------------------------------------------------------------- the spec
@@ -277,13 +453,13 @@ def test_zod_and_the_worker_give_every_job_the_same_verdict(tmp_path, monkeypatc
     assert zod("TranscriptJob", [value for value, _ in CASES.values()]) == want
 
 
-@pytest.mark.parametrize("room", [0.5, 0.25], ids=["with room tone", "without"])
-def test_zod_takes_the_result_and_the_transcript_it_writes(model, present, room):
-    x = np.concatenate([noise(1.0, -20), noise(room, -55, seed=2), noise(1.0, -20)])
+@pytest.mark.parametrize("between", [0.5, 0.2], ids=["with room tone", "without"])
+def test_zod_takes_the_result_and_the_transcript_it_writes(model, present, between):
+    x = np.concatenate([burst(500, 1.0), room(between), burst(900, 1.0)])
     write_wav(present / "a.wav", x, RATE)
     result = call(present, BASE)
     assert result["ok"], result
     assert zod("TranscriptResult", [result]) == [True]
     found = json.loads((present / "out" / "transcript.json").read_text())
-    assert ("roomTone" in found) == (room == 0.5)
+    assert ("roomTone" in found) == (between == 0.5)
     assert zod("Transcript", [found]) == [True]
