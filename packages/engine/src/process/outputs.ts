@@ -5,19 +5,32 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Concept, type Miss, type Stage, TextLine, VISIBLE, validateFilm } from "@framevise/spec";
+import {
+  Concept,
+  Film,
+  filmSources,
+  type Miss,
+  type Stage,
+  TextLine,
+  VISIBLE,
+  validateFilm,
+} from "@framevise/spec";
 import { inside } from "../film/confine.ts";
 import { readFilmFile, readFilmJson } from "../film/read.ts";
+import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { checkFacts } from "../research/index.ts";
 import { RefusalError } from "./refusal.ts";
 
 type ConceptIssues = NonNullable<ReturnType<typeof Concept.safeParse>["error"]>["issues"];
 
 export function checkOutputs(dir: string, stage: Stage): Miss[] {
-  const missing = stage.expects.flatMap((path) => {
+  // The script step also asks for the files of each source the film lists.
+  const sources = stage.id === "script" ? sourceFiles(dir) : { paths: [], misses: [] };
+  const missing: Miss[] = [...new Set([...stage.expects, ...sources.paths])].flatMap((path) => {
     const why = absence(dir, path);
     return why ? [{ path, message: `${path} ${why}` }] : [];
   });
+  missing.push(...sources.misses);
   // A check that reads an output waits until every output is there.
   if (missing.length > 0) return missing;
 
@@ -30,6 +43,35 @@ export function checkOutputs(dir: string, stage: Stage): Miss[] {
     misses.push(...checkFacts(dir).map(({ file, message }) => ({ path: file, message })));
   }
   return misses;
+}
+
+/**
+ * The files each listed source brings: a voice's words and take, a recording's tape. The misses say
+ * what keeps them from being known.
+ */
+function sourceFiles(dir: string): { paths: string[]; misses: Miss[] } {
+  const paths: string[] = [];
+  const misses = filmMisses(dir);
+  if (misses.length > 0) return { paths, misses };
+  for (const source of filmSources(Film.parse(readFilmJson(dir, "film.json")))) {
+    if (source.kind === "recording") {
+      paths.push(source.tape);
+      continue;
+    }
+    paths.push(source.words);
+    try {
+      const take = readManifest(dir).find((row) => row.id === source.take);
+      if (take) paths.push(...take.files.map((file) => file.path));
+      else {
+        const message = `${MANIFEST} has no asset "${source.take}", the take of source ${source.id}`;
+        misses.push({ path: MANIFEST, message });
+      }
+    } catch (e) {
+      if (!(e instanceof RefusalError)) throw e;
+      misses.push({ path: MANIFEST, message: e.message });
+    }
+  }
+  return { paths, misses };
 }
 
 /** The film's own working files: notes about the film, not material it shows. */
@@ -81,7 +123,7 @@ function filmMisses(dir: string): Miss[] {
   const read = readJson(dir, "film.json");
   if ("miss" in read) return [read.miss];
   return validateFilm({ film: read.value })
-    .filter((issue) => issue.rule === "shape")
+    .filter((issue) => issue.rule === "shape" || issue.rule === "source")
     .map((issue) => ({
       path: "film.json",
       message: `film.json ${issue.path || "/"}: ${issue.message}`,

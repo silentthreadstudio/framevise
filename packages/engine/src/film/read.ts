@@ -6,18 +6,18 @@
  */
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { Beat, FilePath, Film, validateFilm } from "@framevise/spec";
+import { Beat, FilePath, Film, validateFilm, voiceSource } from "@framevise/spec";
 import { parseWords, type Word } from "../cues/index.ts";
 import { RefusalError } from "../process/index.ts";
 
-/** A film folder that passed `validateFilm`: the film, its beats and the voice driver's words. */
+/** A film folder that passed `validateFilm`: the film, its beats and the voice's words. */
 export interface FilmFolder {
   /** The folder's real path. */
   dir: string;
   film: Film;
   /** Each beat's `beat.json`, keyed by beat id; empty for a one-composition film. */
   beats: Record<string, Beat>;
-  /** The voice driver's words; empty for any other driver. */
+  /** The voice's words; empty for a film with no voice. */
   words: Word[];
 }
 
@@ -77,7 +77,7 @@ function optionalJson(dir: string, path: string): unknown {
 
 /**
  * Reads and validates the film at `dir`: `film.json`, each declared beat's `beat.json` and the
- * voice driver's words, checked with `validateFilm`. Any issue refuses the film, listing them all.
+ * voice's words, checked with `validateFilm`. Any issue refuses the film, listing them all.
  * Callers take what they need from the validated film, its runner pins (`film.runners`) included.
  */
 export function readFilm(dir: string): FilmFolder {
@@ -90,15 +90,15 @@ export function readFilm(dir: string): FilmFolder {
     const beat = optionalJson(root, `${beatDir.replace(/\/?$/, "/")}beat.json`);
     if (beat !== undefined) beats[id] = beat;
   }
-  const driver = (raw?.timeline as { driver?: { kind?: unknown; words?: unknown } } | undefined)
-    ?.driver;
+  const parsed = Film.safeParse(raw);
+  const voice = parsed.success ? voiceSource(parsed.data) : undefined;
   let words: Word[] = [];
-  if (driver?.kind === "voice" && typeof driver.words === "string") {
+  if (voice) {
     try {
-      words = parseWords(readFilmJson(root, driver.words));
+      words = parseWords(readFilmJson(root, voice.words));
     } catch (e) {
       if (e instanceof RefusalError) throw e;
-      throw refuse(`${driver.words}: ${e instanceof Error ? e.message : String(e)}`);
+      throw refuse(`${voice.words}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   const marks = words.flatMap((w) => [`voice:${w.id}.start`, `voice:${w.id}.end`]);

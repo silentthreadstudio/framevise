@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
-import { NO_IDEA, VOICE_DRIVER } from "../../src/commands/new/index.ts";
+import { NO_IDEA } from "../../src/commands/new/index.ts";
 import { framevise, withRig } from "../core/helpers.ts";
 
 test("new then next gives the first stage, and a second new is refused", () =>
@@ -15,7 +15,7 @@ test("new then next gives the first stage, and a second new is refused", () =>
     const made = await framevise(args, root, home);
     assert.equal(made.code, 0, made.stdout);
     const dir = join(realpathSync(root), "out", "demo");
-    assert.deepEqual(made.json, { film: "demo", dir, driver: "authored", notes: [] });
+    assert.deepEqual(made.json, { film: "demo", dir, notes: [] });
     assert.equal(readFileSync(join(dir, "idea.md"), "utf8"), words);
     const next = await framevise(["next", "--json"], dir, home);
     assert.equal(next.code, 0, next.stdout);
@@ -44,9 +44,9 @@ test("new refuses the slug of a loaded film whose folder was deleted", () =>
 
 test("new defaults to the current folder and notes what the film still needs", () =>
   withRig(async ({ root, home }) => {
-    const made = await framevise(["new", "spoken", "--driver", "voice", "--json"], root, home);
+    const made = await framevise(["new", "spoken", "--json"], root, home);
     assert.equal(made.code, 0, made.stdout);
-    assert.deepEqual((made.json as { notes: string[] }).notes, [NO_IDEA, VOICE_DRIVER]);
+    assert.deepEqual((made.json as { notes: string[] }).notes, [NO_IDEA]);
     assert.equal(readFileSync(join(root, "spoken", "idea.md"), "utf8"), "");
   }));
 
@@ -59,7 +59,7 @@ test("new refuses bad arguments with exit 2 before any engine starts", () =>
       [["new"]],
       [["new", "../up"]],
       [["new", "a\u0007b"]],
-      [["new", "demo", "--driver", "music"]],
+      [["new", "demo", "--driver", "voice"]],
       [["new", "demo", "--dir", ""]],
       [["new", "demo", "--film", root]],
       [["new", "demo", "--idea", "missing.txt"]],

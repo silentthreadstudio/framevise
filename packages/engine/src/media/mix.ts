@@ -12,6 +12,7 @@ import {
   type Beat,
   type BeatFilm,
   type FormatId,
+  voiceSource,
   WorkerResult,
 } from "@framevise/spec";
 import type { CueTable } from "../cues/index.ts";
@@ -139,8 +140,8 @@ export async function mixJob(
   exec: Exec = localExec,
 ): Promise<{ id: string; task: "mix"; input: Record<string, unknown> }> {
   const { film, table } = plan;
-  const driver = film.timeline.driver;
-  if (driver.kind !== "voice") throw new Error("the mix needs a voice driver: no other mixes yet");
+  const voice = voiceSource(film);
+  if (!voice) throw new Error("the mix needs a voice: a film without one is not mixed yet");
   const starts = beatStarts(film);
   const clips = film.beats.flatMap((b) =>
     b.voice
@@ -165,7 +166,7 @@ export async function mixJob(
       ...(mix.duck ? { duck: mix.duck } : {}),
       duration: filmSeconds(film),
       outDir: plan.outDir,
-      voice: { file: assetPath(plan, driver.take, "the voice take"), clips, words },
+      voice: { file: assetPath(plan, voice.take, "the voice take"), clips, words },
       ...(music ? { music: { file: assetPath(plan, music.asset, "the music") } } : {}),
       effects: (await placeEffects(plan, exec)).map((e) => ({
         file: e.file,

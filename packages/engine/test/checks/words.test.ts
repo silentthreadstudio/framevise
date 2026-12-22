@@ -225,11 +225,7 @@ describe("checkWordCuts", () => {
     const stem = await take("authored.wav");
     const r = await checkWordCuts({ film, words: TOUCHING, stem });
     assert.deepEqual(failed(r), [
-      [
-        stem,
-        null,
-        "the film's driver is authored, not voice: no word is placed on the film to listen for",
-      ],
+      [stem, null, "the film has no voice: no word is placed on the film to listen for"],
     ]);
   });
 

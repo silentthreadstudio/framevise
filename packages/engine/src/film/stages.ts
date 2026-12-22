@@ -6,7 +6,7 @@
  * its gates (D13), never as passed; promoting the film to film mode opens the skipped gates in
  * order. A new film's graph is in film mode, with the film folder's own paths.
  */
-import { DEFAULT_STAGES, type NewFilmDriver, ProcessDefinition, type Stage } from "@framevise/spec";
+import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
 import { HYPERFRAMES_KIND } from "../jobs/index.ts";
 
 type StageId = (typeof DEFAULT_STAGES)[number];
@@ -116,26 +116,22 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   script: { agent: "fv-director" },
 };
 
-/** The gates an authored film opens, and no others (D81). */
-const AUTHORED_GATES = new Set(["research", "concept", "look", "styleframes", "beat", "film"]);
+/** The gates a new film opens, and no others (D81). */
+const FILM_GATES = new Set(["research", "concept", "look", "styleframes", "beat", "film"]);
 
-/** The stage graph of a new film, in film mode. */
-export function stageGraph(driver: NewFilmDriver): ProcessDefinition {
+/** The stage graph of a new film, in film mode: one for every film, whatever its sources. */
+export function stageGraph(): ProcessDefinition {
   return {
     mode: "film",
     stages: DEFAULT_STAGES.map((id) => {
       const { gate, expects, ...stage } = STAGES[id];
-      const outputs = [...(FILM_EXPECTS[id] ?? expects)];
-      // The voice take's words are locked with the script.
-      if (id === "script" && driver === "voice") outputs.push("timeline/words.json");
-      const gated = gate !== undefined && (driver === "voice" || AUTHORED_GATES.has(gate));
       return {
         id,
         refs: [],
         ...stage,
         ...FILM_STAGES[id],
-        expects: outputs,
-        ...(gated ? { gate } : {}),
+        expects: [...(FILM_EXPECTS[id] ?? expects)],
+        ...(gate !== undefined && FILM_GATES.has(gate) ? { gate } : {}),
       };
     }),
   };
@@ -143,18 +139,17 @@ export function stageGraph(driver: NewFilmDriver): ProcessDefinition {
 
 /**
  * The graph a registered film runs on (D91): a film `framevise new` made follows today's
- * `stageGraph` for its driver, not the copy stored when it was made. It is known by film mode, the
- * default stage ids and `stylesheet.md` at the folder root; any other graph, an imported film's
- * among them (`research/stylesheet.md`), is the stored one.
+ * `stageGraph`, not the copy stored when it was made. It is known by film mode, the default stage
+ * ids and `stylesheet.md` at the folder root; any other graph, an imported film's among them
+ * (`research/stylesheet.md`), is the stored one. So is the graph of a film whose `voice` gate was
+ * decided (`voiceDecided`): that gate is part of its history.
  */
-export function currentDefinition(stored: unknown): unknown {
+export function currentDefinition(stored: unknown, voiceDecided: boolean): unknown {
   const parsed = ProcessDefinition.safeParse(stored);
-  if (!parsed.success || parsed.data.mode !== "film") return stored;
+  if (voiceDecided || !parsed.success || parsed.data.mode !== "film") return stored;
   const { stages } = parsed.data;
   const isNewFilm =
     stages.map((s) => s.id).join() === DEFAULT_STAGES.join() &&
     stages.some((s) => s.id === "look" && s.expects.includes("stylesheet.md"));
-  if (!isNewFilm) return stored;
-  const voiced = stages.some((s) => s.id === "script" && s.gate !== undefined);
-  return stageGraph(voiced ? "voice" : "authored");
+  return isNewFilm ? stageGraph() : stored;
 }

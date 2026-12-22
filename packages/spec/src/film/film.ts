@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   AssetId,
   Box,
+  FilePath,
   FormatId,
   FormatRoots,
   Lang,
@@ -47,14 +48,20 @@ export const World = z.strictObject({
 });
 export type World = z.infer<typeof World>;
 
-/** The timeline drivers. Types only in v0: the music and footage drivers land later. */
+/** A voice's take, its aligned words and the aligner that made them. */
+const voice = {
+  kind: z.literal("voice"),
+  take: AssetId,
+  words: Path,
+  aligner: z.strictObject({ model: z.string().min(1), stepMs: z.number().positive() }),
+};
+
+/**
+ * The old `timeline.driver` form, read for films made before `sources`; a voice driver reads as one
+ * source named `voice` (`filmSources`). Music and footage are types only.
+ */
 export const Driver = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("voice"),
-    take: AssetId,
-    words: Path,
-    aligner: z.strictObject({ model: z.string().min(1), stepMs: z.number().positive() }),
-  }),
+  z.strictObject(voice),
   z.strictObject({
     kind: z.literal("music"),
     track: AssetId,
@@ -92,6 +99,15 @@ export const Driver = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("authored") }),
 ]);
 export type Driver = z.infer<typeof Driver>;
+
+/** Something that brings its own time. Its id starts its marks, such as `voice:w12.start`. */
+export const FilmSource = z.discriminatedUnion("kind", [
+  z.strictObject({ id: Slug, ...voice }),
+  /** A screen recording, driven by a capture tape. */
+  z.strictObject({ id: Slug, kind: z.literal("recording"), tape: FilePath }),
+]);
+export type FilmSource = z.infer<typeof FilmSource>;
+export type VoiceSource = Extract<FilmSource, { kind: "voice" }>;
 
 export const BeatRef = z.strictObject({
   id: Slug,
@@ -252,7 +268,10 @@ const FilmBase = z.strictObject({
   runners: Runners,
   formats: ownKeys(z.partialRecord(FormatId, Format)),
   world: World,
-  timeline: z.strictObject({ driver: Driver }),
+  /** The old form of `sources`; a film has one of the two, or neither. */
+  timeline: z.strictObject({ driver: Driver }).optional(),
+  /** Absent or empty: the film is timed by its own beats. */
+  sources: z.array(FilmSource).optional(),
   sound: Sound,
   deliverables: z
     .strictObject({
@@ -285,3 +304,17 @@ export type WindowedFilm = z.infer<typeof WindowedFilm>;
 
 export const Film = z.union([BeatFilm, WindowedFilm]);
 export type Film = z.infer<typeof Film>;
+
+/** The film's sources, an old voice driver read as one named `voice`. */
+export function filmSources({
+  timeline,
+  sources,
+}: Pick<Film, "timeline" | "sources">): FilmSource[] {
+  if (timeline?.driver.kind === "voice") return [{ id: "voice", ...timeline.driver }];
+  return sources ?? [];
+}
+
+/** The film's voice, when it has one. */
+export function voiceSource(film: Pick<Film, "timeline" | "sources">): VoiceSource | undefined {
+  return filmSources(film).find((s): s is VoiceSource => s.kind === "voice");
+}

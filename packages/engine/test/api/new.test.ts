@@ -65,7 +65,7 @@ async function call(path: string, body: unknown) {
 }
 
 const make = (over: Record<string, unknown> = {}) =>
-  call("films/new", { slug: "demo", root, driver: "authored", ...over });
+  call("films/new", { slug: "demo", root, ...over });
 
 const registry = () => {
   const file = enginePaths(home).registry;
@@ -88,30 +88,20 @@ describe("POST /v0/films/new", () => {
     const r = await make({ idea });
     const dir = join(root, "demo");
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { film: "demo", dir, driver: "authored" });
+    assert.deepEqual(r.body, { film: "demo", dir });
     assert.deepEqual(readdirSync(dir).sort(), ["film.json", "idea.md"]);
     assert.deepEqual(readFileSync(join(dir, "idea.md")), Buffer.from(idea, "utf8"));
     const { film } = readFilm(dir);
     assert.equal(film.id, "demo");
     assert.deepEqual(Object.keys(film.formats), ["9x16"]);
-    assert.equal(film.timeline.driver.kind, "authored");
+    assert.equal(film.timeline, undefined);
+    assert.equal(film.sources, undefined);
     assert.deepEqual(
       registry().map((f) => f.dir),
       [dir],
     );
     const next = await call("next", { film: dir });
     assert.equal(next.body.stage, "research", JSON.stringify(next.body));
-  });
-
-  test("a voice film gets the voice graph and still an authored driver", async () => {
-    const r = await make({ driver: "voice" });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const dir = join(root, "demo");
-    assert.equal(readFilm(dir).film.timeline.driver.kind, "authored");
-    assert.equal(existsSync(join(dir, "timeline")), false);
-    assert.equal(readFileSync(join(dir, "idea.md"), "utf8"), "");
-    const [entry] = registry() as unknown as { definition: { stages: { gate?: string }[] } }[];
-    assert.ok(entry?.definition.stages.some((s) => s.gate === "voice"));
   });
 
   test("takes an empty folder that is there already", async () => {
@@ -165,7 +155,7 @@ describe("POST /v0/films/new", () => {
       { slug: "a\n" },
       { root: "relative" },
       { root: `${tmp}/a\u0007` },
-      { driver: "music" },
+      { driver: "voice" },
     ];
     for (const over of hostile) {
       const r = await make(over);
@@ -240,7 +230,7 @@ describe("POST /v0/films/new on the slug of a film whose folder is gone", () => 
     const dir = join(tmp, "elsewhere");
     mkdirSync(dir);
     writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "demo" }));
-    registerFilm({ dir, definition: stageGraph("authored") }, home);
+    registerFilm({ dir, definition: stageGraph() }, home);
     assert.equal(await next(dir), "research");
     rmSync(dir, { recursive: true });
     await refused({}, /held by the film registered at .*elsewhere, .*choose another slug/);

@@ -12,7 +12,7 @@ const FORMAT: Format = {
   floors: { textPx: 40, labelCapPx: 54 },
 };
 
-export const VOICE: Driver = {
+export const VOICE: Extract<Driver, { kind: "voice" }> = {
   kind: "voice",
   take: "take-1",
   words: "timeline/words.json",

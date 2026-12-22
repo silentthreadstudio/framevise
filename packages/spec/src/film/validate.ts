@@ -9,6 +9,7 @@ import {
   BeatFilm,
   type BlackSpan,
   type Film,
+  filmSources,
   type StillSpan,
   type Window,
   WindowedFilm,
@@ -21,6 +22,8 @@ export type IssueRule =
   | "format-root"
   | "undeclared-format"
   | "unknown-mark"
+  | "unknown-source"
+  | "source"
   | "window-range"
   | "window-overlap"
   | "black-range"
@@ -41,7 +44,7 @@ export interface FilmInput {
   film: unknown;
   /** Each parsed `beats/<id>/beat.json`, keyed by beat id. */
   beats?: Record<string, unknown>;
-  /** Every mark the driver emits (`voice:w12.start`, …). Beat cues are added from the beats. */
+  /** Every mark the sources emit (`voice:w12.start`, …). Beat cues are added from the beats. */
   marks?: Iterable<string>;
 }
 
@@ -94,12 +97,17 @@ export function validateFilm(input: FilmInput): Issue[] {
       ...missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared),
       ...windowIssues(film.data.composition.windows),
       ...black,
+      ...sourceIssues(film.data),
       ...stillIssues(film.data.intendedStill ?? [], end),
     ];
   }
 
   const end = film.data.beats.reduce((t, b) => t + b.dur, 0);
-  const issues: Issue[] = [...black, ...stillIssues(film.data.intendedStill ?? [], end)];
+  const issues: Issue[] = [
+    ...black,
+    ...stillIssues(film.data.intendedStill ?? [], end),
+    ...sourceIssues(film.data),
+  ];
   const declaredBeats = new Set<string>();
   const beats = new Map<string, Beat>();
   film.data.beats.forEach((ref, i) => {
@@ -135,16 +143,22 @@ export function validateFilm(input: FilmInput): Issue[] {
     return id !== undefined && declaredBeats.has(id) && !beats.has(id);
   };
 
+  /** What may start a mark: each source's id, a beat's cues and data series. */
+  const prefixes = new Set(["beat", "data", ...filmSources(film.data).map((s) => s.id)]);
   for (const [id, beat] of beats) {
     issues.push(...missingRoots(beatFile(id), "/roots", beat.roots, declared));
     issues.push(...undeclaredFormats(beatFile(id), beat, declared));
     for (const [path, time] of cueTimes(beat, declared)) {
       if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
+        const prefix = time.mark.slice(0, time.mark.indexOf(":"));
+        const sourced = prefixes.has(prefix);
         issues.push({
-          rule: "unknown-mark",
+          rule: sourced ? "unknown-mark" : "unknown-source",
           file: beatFile(id),
           path,
-          message: `"${time.mark}" names a mark the driver and the beats do not emit`,
+          message: sourced
+            ? `"${time.mark}" names a mark the sources and the beats do not emit`
+            : `"${time.mark}" starts with "${prefix}", which is no source of this film`,
         });
       }
     }
@@ -166,6 +180,34 @@ function missingRoots(
       path: `${at}/${f}`,
       message: `the film declares format ${f} but this has no root for it`,
     }));
+}
+
+/**
+ * One form or the other, and ids that keep marks apart. A voice is one, named `voice`: a beat's
+ * `voice` slice names no source, and the film has one list of words.
+ */
+function sourceIssues({ timeline, sources }: Film): Issue[] {
+  const issues: Issue[] = [];
+  const issue = (path: string, message: string) => {
+    issues.push({ rule: "source", file: FILM, path, message });
+  };
+  if (timeline && sources) {
+    issue("/sources", "a film has `sources` or the old `timeline`, never both");
+  }
+  const seen = new Set<string>();
+  let voiced = false;
+  (sources ?? []).forEach(({ id, kind }, i) => {
+    const path = `/sources/${i}/id`;
+    if (id === "beat" || id === "data") issue(path, `"${id}" is reserved, so no source takes it`);
+    if (seen.has(id)) issue(path, `source id "${id}" is used twice`);
+    seen.add(id);
+    if (kind !== "voice") return;
+    const one = "one voice is supported today, with the id voice";
+    if (voiced) issue(`/sources/${i}`, `this is a second voice: ${one}`);
+    else if (id !== "voice") issue(path, `a voice named "${id}": ${one}`);
+    voiced = true;
+  });
+  return issues;
 }
 
 /** A cue's time for a format the film does not declare would never be used. */

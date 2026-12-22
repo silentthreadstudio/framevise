@@ -59,7 +59,10 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         message: `film id ${slug} is registered twice: ${other.dir} and ${dir}`,
       });
     }
-    const definition = currentDefinition(stored);
+    const voiceDecided = journal
+      .gates(slug)
+      .some((g) => g.gate_id === `${slug}.voice` && g.status === "decided");
+    const definition = currentDefinition(stored, voiceDecided);
     const process = openProcess({
       journal,
       film: slug,

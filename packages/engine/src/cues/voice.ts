@@ -1,8 +1,8 @@
 /**
- * The voice driver (plan § 3.3): one mark per word start and end, `voice:<word id>.start|end`,
+ * The voice source (plan § 3.3): one mark per word start and end, `voice:<word id>.start|end`,
  * placed on the film through the beat whose voice slice plays that word.
  */
-import type { BeatFilm } from "@framevise/spec";
+import { type BeatFilm, voiceSource } from "@framevise/spec";
 
 /** One aligned word of the take, as `timeline/words.json` holds it; times in take seconds. */
 export interface Word {
@@ -47,12 +47,12 @@ export interface VoicePlacement {
 /**
  * Places each word where the film plays it: the beat's start, plus the slice's `at`, plus the
  * word's distance from the slice start. The film's beats follow one another, so a beat starts
- * at the sum of the lengths before it. A film driven by anything but the voice places nothing.
+ * at the sum of the lengths before it. A film with no voice places nothing.
  */
 export function placeVoice(film: BeatFilm, words: readonly Word[]): VoicePlacement {
   const marks = new Map<string, number>();
   const unplaced = new Map<string, string>();
-  if (film.timeline.driver.kind !== "voice") return { marks, unplaced };
+  if (!voiceSource(film)) return { marks, unplaced };
 
   const slices: { beat: string; s0: number; s1: number; at: number }[] = [];
   let beatStart = 0;

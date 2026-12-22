@@ -4,7 +4,7 @@
  * loudness, so a slice point in a breath or in room tone between words passes. The voice stem is
  * read only to see that it is not silent where the words say the voice speaks.
  */
-import type { BeatFilm, Hold } from "@framevise/spec";
+import { type BeatFilm, type Hold, voiceSource } from "@framevise/spec";
 import { placeVoice, type Word } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { blockLevels, LEVEL_BLOCK, loudestBlock, probe } from "../media/measure.ts";
@@ -30,7 +30,7 @@ const s = (t: number) => t.toFixed(3);
  * voice, is left out the same way. So a word with no such block is not listened for: one of no
  * length or under 10 ms (under 11 ms, where its blocks fall between whole milliseconds), or one
  * with no 10 ms outside the holds. The stem is not judged when it is not one (`refusal`), when
- * the driver is not the voice (no word can be placed), or when a word to be read starts past its
+ * the film has no voice (no word can be placed), or when a word to be read starts past its
  * end or it states no duration. As in the voice-cut check, the report is ok only when every
  * finding was judged and passed, so a film with no word timings or no voice slice is not ok.
  */
@@ -103,12 +103,8 @@ async function sounds(
   const p = await probe(stem, exec);
   const refused = refusal(p);
   if (refused) return finding(null, refused);
-  const { kind } = film.timeline.driver;
-  if (kind !== "voice") {
-    return finding(
-      null,
-      `the film's driver is ${kind}, not voice: no word is placed on the film to listen for`,
-    );
+  if (!voiceSource(film)) {
+    return finding(null, "the film has no voice: no word is placed on the film to listen for");
   }
   const { channels } = p.audio as NonNullable<typeof p.audio>;
   const { marks } = placeVoice(film, words);

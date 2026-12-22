@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { readFilm, readFilmFile } from "../../src/film/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
-import { beat, beatRef, film } from "../cues/film.ts";
+import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 
 let root: string;
 let dir: string;
@@ -128,5 +128,22 @@ describe("readFilm", () => {
       (e: unknown) =>
         e instanceof RefusalError && /missing-beat/.test(e.body.misses?.[0]?.message ?? ""),
     );
+  });
+});
+
+describe("readFilm on a film that lists its sources", () => {
+  const write = (path: string, value: unknown) => put(join(dir, path), JSON.stringify(value));
+
+  test("reads the listed voice's words from its own path", () => {
+    const { timeline: _, ...rest } = film([beatRef("b1-open", 2, { slice: [0, 1], at: 0 })], {
+      formats: ["16x9"],
+    });
+    write("film.json", { ...rest, sources: [{ id: "voice", ...VOICE, words: "takes/w.json" }] });
+    write(
+      "beats/b1-open/beat.json",
+      beat("b1-open", { triggers: { q: { mark: "voice:w0.end" } } }),
+    );
+    write("takes/w.json", [{ id: "w0", text: "queue", start: 0, end: 0.4 }]);
+    assert.equal(readFilm(dir).words[0]?.text, "queue");
   });
 });

@@ -44,13 +44,13 @@ const shared: Case<Film>[] = [
   ],
   [
     "an unknown driver kind",
-    (f) => Object.assign(f.timeline, { driver: { kind: "bogus" } }),
+    (f) => Object.assign(at(f.timeline), { driver: { kind: "bogus" } }),
     "/timeline/driver/kind",
   ],
   [
     "a voice aligner step of 0",
     (f) =>
-      Object.assign(f.timeline, {
+      Object.assign(at(f.timeline), {
         driver: {
           kind: "voice",
           take: "a",
@@ -63,7 +63,7 @@ const shared: Case<Film>[] = [
   [
     "a music meter of 4/0",
     (f) =>
-      Object.assign(f.timeline, {
+      Object.assign(at(f.timeline), {
         driver: {
           kind: "music",
           track: "t",

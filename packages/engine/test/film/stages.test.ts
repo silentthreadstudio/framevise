@@ -1,4 +1,4 @@
-/** The stage graphs: a new film's by driver, in film mode, and the unchanged lab import graph. */
+/** The stage graphs: a new film's one graph, in film mode, and the unchanged lab import graph. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
@@ -10,19 +10,17 @@ const expects = (definition: ProcessDefinition) =>
   Object.fromEntries(definition.stages.map((s) => [s.id, s.expects]));
 
 describe("stageGraph", () => {
-  test("is a valid film-mode graph of the default stages for both drivers", () => {
-    for (const driver of ["authored", "voice"] as const) {
-      const graph = ProcessDefinition.parse(stageGraph(driver));
-      assert.equal(graph.mode, "film");
-      assert.deepEqual(
-        graph.stages.map((s) => s.id),
-        [...DEFAULT_STAGES],
-      );
-    }
+  test("is a valid film-mode graph of the default stages", () => {
+    const graph = ProcessDefinition.parse(stageGraph());
+    assert.equal(graph.mode, "film");
+    assert.deepEqual(
+      graph.stages.map((s) => s.id),
+      [...DEFAULT_STAGES],
+    );
   });
 
-  test("an authored film opens exactly the gates of D81", () => {
-    assert.deepEqual(gates(stageGraph("authored")), [
+  test("opens exactly the gates of D81", () => {
+    assert.deepEqual(gates(stageGraph()), [
       "research",
       "concept",
       "look",
@@ -32,30 +30,13 @@ describe("stageGraph", () => {
     ]);
   });
 
-  test("a voice film keeps every default gate, voice on the script stage", () => {
-    const graph = stageGraph("voice");
-    assert.deepEqual(gates(graph), [
-      "research",
-      "concept",
-      "look",
-      "styleframes",
-      "voice",
-      "beat",
-      "film",
-      "package",
-      "publish",
-    ]);
-    assert.equal(graph.stages.find((s) => s.id === "script")?.gate, "voice");
-  });
-
-  test("expects the film folder's paths", () => {
-    const authored = expects(stageGraph("authored"));
-    assert.deepEqual(authored.concept, ["concepts.md", "concept.json"]);
-    assert.ok(!authored.research?.includes("checks/"));
-    assert.deepEqual(authored.look, ["stylesheet.md", "film.json"]);
-    assert.deepEqual(authored.styleframes, ["styleframes/"]);
-    assert.deepEqual(authored.script, ["script.md"]);
-    assert.deepEqual(expects(stageGraph("voice")).script, ["script.md", "timeline/words.json"]);
+  test("expects the film folder's paths, and no source's files", () => {
+    const paths = expects(stageGraph());
+    assert.deepEqual(paths.concept, ["concepts.md", "concept.json"]);
+    assert.ok(!paths.research?.includes("checks/"));
+    assert.deepEqual(paths.look, ["stylesheet.md", "film.json"]);
+    assert.deepEqual(paths.styleframes, ["styleframes/"]);
+    assert.deepEqual(paths.script, ["script.md"]);
   });
 
   test("leaves the lab import graph as it was", () => {

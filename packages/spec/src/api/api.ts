@@ -237,13 +237,6 @@ export const ImportResponse = z.strictObject({
 export type ImportResponse = z.infer<typeof ImportResponse>;
 
 /**
- * What drives a new film's timeline, which picks its stage graph: `voice` locks a voice take at a
- * gate on the script stage, `authored` has no take and no such gate.
- */
-export const NewFilmDriver = z.enum(["authored", "voice"]);
-export type NewFilmDriver = z.infer<typeof NewFilmDriver>;
-
-/**
  * The longest `idea.md` a new film takes, in characters: a request body stays under the engine's
  * limit even when JSON escapes every one of them.
  */
@@ -257,16 +250,14 @@ export const IDEA_MAX = 128 * 1024;
 export const NewFilmRequest = z.strictObject({
   slug: Slug,
   root: AbsolutePath,
-  driver: NewFilmDriver,
   idea: z.string().max(IDEA_MAX).optional(),
 });
 export type NewFilmRequest = z.infer<typeof NewFilmRequest>;
 
-/** The registered film: its slug, its folder's real path and the driver that picked its stages. */
+/** The registered film: its slug and its folder's real path. */
 export const NewFilmResponse = z.strictObject({
   film: Slug,
   dir: z.string().min(1),
-  driver: NewFilmDriver,
 });
 export type NewFilmResponse = z.infer<typeof NewFilmResponse>;
 

@@ -84,11 +84,11 @@ export const Box = z.strictObject({
 export type Box = z.infer<typeof Box>;
 
 /**
- * A named mark on the timeline: `voice:w12.start`, `music:bar9.beat1`, `footage:src2.seg14.end`,
- * `beat:b3.cue:stamp`, `data:<series>.<key>` or `capture:<tape>.<event>`. Drivers emit marks;
- * beats reference them by name; `framevise cues build` resolves them (plan § 3.3).
+ * A named mark on the timeline: a source's id and what it marks (`voice:w12.start`), a beat cue
+ * (`beat:b3.cue:stamp`) or `data:<series>.<key>`. Beats reference marks by name; `framevise cues
+ * build` resolves them (plan § 3.3). `validateFilm` refuses a prefix that is no source of the film.
  */
-export const MarkRef = z.string().regex(/^(?:voice|music|footage|beat|data|capture):\S+$/);
+export const MarkRef = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*:\S+$/);
 export type MarkRef = z.infer<typeof MarkRef>;
 
 /** A time as a mark plus an optional offset in seconds, or `t`, in beat-local seconds. */

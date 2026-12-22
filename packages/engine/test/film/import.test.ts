@@ -92,7 +92,7 @@ describe("importHashmap", () => {
     assert.equal(film.sound.mix.maxDbtp, -2.3);
     assert.deepEqual(film.sound.holds, [{ from: 2.5, to: 2.9 }]);
     assert.equal(
-      film.timeline.driver.kind === "voice" && film.timeline.driver.aligner.model,
+      film.timeline?.driver.kind === "voice" && film.timeline.driver.aligner.model,
       "forced-aligner-test",
     );
   });

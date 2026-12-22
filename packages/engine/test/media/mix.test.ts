@@ -89,6 +89,18 @@ async function plan(): Promise<MixPlan> {
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 describe("mixJob", () => {
+  test("a listed voice makes the same job as the old voice driver", async () => {
+    const p = await plan();
+    const { timeline, ...rest } = p.film;
+    const driver = timeline?.driver;
+    assert.ok(driver?.kind === "voice");
+    const film = { ...rest, sources: [{ id: "voice", ...driver }] };
+    assert.equal(
+      JSON.stringify(await mixJob("j", { ...p, film })),
+      JSON.stringify(await mixJob("j", p)),
+    );
+  });
+
   test("places the voice slices, words, effects, sections and holds on the film", async () => {
     const p = await plan();
     const job = await mixJob("job-1", p);
@@ -212,11 +224,11 @@ describe("mixJob", () => {
     }
   });
 
-  test("refuses a film with no voice driver, and an asset with no file", async () => {
+  test("refuses a film with no voice, and an asset with no file", async () => {
     const p = await plan();
     await assert.rejects(
       mixJob("j", { ...p, film: { ...p.film, timeline: { driver: { kind: "authored" } } } }),
-      /needs a voice driver/,
+      /needs a voice/,
     );
     const { click: _, ...assets } = p.assets;
     await assert.rejects(mixJob("j", { ...p, assets }), /effect "tap": asset "click" has no file/);

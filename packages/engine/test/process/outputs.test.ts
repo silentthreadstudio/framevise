@@ -4,12 +4,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import type { Miss, ProcessMode } from "@framevise/spec";
+import type { Miss, ProcessMode, Stage } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { appendAssets } from "../../src/manifest/index.ts";
 import type { Process } from "../../src/process/index.ts";
+import { checkOutputs } from "../../src/process/outputs.ts";
 
 const option = {
   id: "cold-open",
@@ -34,7 +36,6 @@ const FILM = {
   runners: { hyperframes: "0.10.52" },
   formats: {},
   world: { seed: 0, tokens: {}, text: {} },
-  timeline: { driver: { kind: "authored" } },
   composition: { roots: {}, windows: [{ id: "film", from: 0, to: 1 }] },
   sound: { mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false } },
 };
@@ -59,7 +60,7 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
   };
   put("film.json", JSON.stringify(FILM));
   put("idea.md", "Show where a request goes.");
-  writeRegistry([{ dir, definition: { ...stageGraph("authored"), mode } }], home);
+  writeRegistry([{ dir, definition: { ...stageGraph(), mode } }], home);
   const journal = openJournal(join(home, "journal.sqlite"));
   try {
     const films = openFilms({
@@ -257,4 +258,59 @@ describe("submit on a new film", () => {
       assert.equal(Object.hasOwn(rig.process.next() ?? {}, "brief"), false);
       assert.deepEqual(rig.misses("research"), []);
     }));
+});
+
+describe("the script step's source files", () => {
+  const script = stageGraph().stages.find((s) => s.id === "script") as Stage;
+  const voice = {
+    id: "voice",
+    kind: "voice",
+    take: "take-1",
+    words: "timeline/words.json",
+    aligner: { model: "m", stepMs: 80 },
+  };
+  const recording = { id: "demo", kind: "recording", tape: "tapes/demo.json" };
+
+  /** A film folder with a script and these sources; `fn` sees the paths the step misses. */
+  function listing(sources: object[], fn: (dir: string, missed: () => unknown[]) => void) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-sources-")));
+    try {
+      writeFileSync(join(dir, "film.json"), JSON.stringify({ ...FILM, sources }));
+      writeFileSync(join(dir, "script.md"), "One line.\n");
+      fn(dir, () => checkOutputs(dir, script).map((m) => m.path));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("asks for none when the film lists no source", () =>
+    listing([], (_, missed) => assert.deepEqual(missed(), [])));
+
+  test("asks for a recording's tape, and no words", () =>
+    listing([recording], (_, missed) => assert.deepEqual(missed(), ["tapes/demo.json"])));
+
+  test("asks for a voice's words and its take's manifest row and file", () =>
+    listing([voice], (dir, missed) => {
+      assert.deepEqual(missed(), ["timeline/words.json", "manifest.jsonl"]);
+      mkdirSync(join(dir, "timeline"));
+      writeFileSync(join(dir, "timeline/words.json"), "[]");
+      const row = {
+        id: "take-1",
+        kind: "audio",
+        files: [{ path: "timeline/take.mp3", sha256: "0".repeat(64) }],
+        tool: "tts",
+        capability: "voice",
+        provider: "user",
+        cost: { credits: 0 },
+        licence: { id: "own", commercial: "yes" },
+        made: { at: "2026-12-21T10:00:00Z" },
+      };
+      appendAssets(dir, [row]);
+      assert.deepEqual(missed(), ["timeline/take.mp3"]);
+      writeFileSync(join(dir, "timeline/take.mp3"), "x");
+      assert.deepEqual(missed(), []);
+    }));
+
+  test("refuses a list the film may not hold", () =>
+    listing([recording, recording], (_, missed) => assert.deepEqual(missed(), ["film.json"])));
 });

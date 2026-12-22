@@ -1,27 +1,25 @@
 /**
- * `framevise new <slug> [--idea <file>] [--driver authored|voice] [--dir <path>]`: the engine makes
+ * `framevise new <slug> [--idea <file>] [--dir <path>]`: the engine makes
  * the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) with a `film.json`
  * skeleton and `idea.md`, and registers it in film mode. The idea file is read here and its words
  * are kept as they are. The answer's notes say what the film still needs.
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { IDEA_MAX, NewFilmDriver, Slug } from "@framevise/spec";
+import { IDEA_MAX, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { UsageError } from "../../output/index.ts";
 
-const USAGE = "<slug> [--idea <file>] [--driver authored|voice] [--dir <path>] [--json]";
+const USAGE = "<slug> [--idea <file>] [--dir <path>] [--json]";
 
 export const NO_IDEA =
   "idea.md is empty: it must hold your own words about the film before research starts";
-export const VOICE_DRIVER =
-  "film.json keeps an authored driver until the script stage locks the real voice take";
 
 const newCommand: Command = {
   usage: USAGE,
-  options: { idea: { type: "string" }, driver: { type: "string" }, dir: { type: "string" } },
+  options: { idea: { type: "string" }, dir: { type: "string" } },
   run: async ({ positionals, values }) => {
     const [slug, ...extra] = positionals;
     if (slug === undefined || extra.length > 0) throw new UsageError(`framevise new ${USAGE}`);
@@ -29,8 +27,6 @@ const newCommand: Command = {
     if (!Slug.safeParse(slug).success) {
       throw new UsageError(`${quoted(slug)} is not a slug: lowercase words joined by -`);
     }
-    const driver = NewFilmDriver.safeParse(values.driver ?? "authored");
-    if (!driver.success) throw new UsageError("--driver is authored or voice");
     const dir = values.dir as string | undefined;
     if (dir === "") throw new UsageError("--dir needs a folder: pass --dir <path>");
     const root = resolve(dir ?? ".");
@@ -44,13 +40,9 @@ const newCommand: Command = {
     const film = await engine.newFilm({
       slug,
       root,
-      driver: driver.data,
       ...(idea === undefined ? {} : { idea }),
     });
-    const notes = [
-      ...(idea?.trim() ? [] : [NO_IDEA]),
-      ...(driver.data === "voice" ? [VOICE_DRIVER] : []),
-    ];
+    const notes = idea?.trim() ? [] : [NO_IDEA];
     return { body: { ...film, notes } };
   },
 };

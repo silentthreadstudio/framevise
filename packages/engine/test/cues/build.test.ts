@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Beat, SfxEvent } from "@framevise/spec";
 import { buildCues, parseWords, toFrame, type Word } from "../../src/cues/index.ts";
-import { beat, beatRef, film } from "./film.ts";
+import { beat, beatRef, film, VOICE } from "./film.ts";
 
 /**
  * Three beats: b1 plays take 0-4.4 s from 0.4 s, b2 has no voice, b3 (film 7 s) plays take
@@ -42,7 +42,16 @@ const build = (beats: Beat[], f = threeBeats()) =>
     words,
   });
 
-describe("the voice driver's marks", () => {
+describe("the voice's marks", () => {
+  test("a listed voice builds the same cue table as the old voice driver", () => {
+    const old = film([beatRef("b1", 5, { slice: [0, 4.4], at: 0.4 })]);
+    const { timeline, ...rest } = old;
+    const listed = { ...rest, sources: [{ id: "voice", ...VOICE }] };
+    const beats = [beat("b1", { triggers: { w: { mark: "voice:w0.start" } } })];
+    assert.equal(timeline?.driver.kind, "voice");
+    assert.equal(JSON.stringify(build(beats, listed)), JSON.stringify(build(beats, old)));
+  });
+
   test("places each word's start and end through the slice that plays it", () => {
     const { table } = build([]);
     assert.deepEqual(table.marks["voice:w0.start"], {
@@ -63,7 +72,7 @@ describe("the voice driver's marks", () => {
     assert.equal(build([]).table.marks["voice:w3.start"], undefined);
   });
 
-  test("a film driven by anything but the voice places no voice marks", () => {
+  test("a film with no voice places no voice marks", () => {
     const authored = film([beatRef("b1", 5, { slice: [0, 4.4], at: 0.4 })], {
       driver: { kind: "authored" },
     });

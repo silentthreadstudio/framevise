@@ -182,7 +182,6 @@ function filmJson(id: string, seconds: number, extra: object = {}) {
     runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
     formats: { "9x16": format(FORMATS["9x16"]), "16x9": format(FORMATS["16x9"]) },
     world: { seed: 0, tokens: {}, text: {} },
-    timeline: { driver: { kind: "authored" } },
     beats: ["b1", "b2"].map((beat) => ({ id: beat, dur: seconds, dir: `beats/${beat}` })),
     sound: {
       mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
@@ -219,7 +218,7 @@ function makeFilm(
       { id: "turn", beat: "b2", t: 0.5, why: "the change" },
     ],
   });
-  const graph = stageGraph("authored");
+  const graph = stageGraph();
   const stored = {
     ...graph,
     stages: graph.stages.map((s) => ({

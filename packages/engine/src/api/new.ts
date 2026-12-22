@@ -38,10 +38,10 @@ export interface NewFilmOptions {
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, driver, idea }: NewFilmRequest,
+  { slug, root, idea }: NewFilmRequest,
   { journal, films, home, log }: NewFilmOptions,
 ): NewFilmResponse {
-  refuseLongSlug(slug, driver);
+  refuseLongSlug(slug);
   const dir = filmFolder(slug, root);
   refuseTaken(slug, dir, { journal, films, home });
 
@@ -56,7 +56,7 @@ export function newFilm(
     write(dir, "idea.md", idea ?? "");
     readFilm(dir);
     try {
-      registerFilm({ dir, definition: stageGraph(driver) }, home);
+      registerFilm({ dir, definition: stageGraph() }, home);
     } catch (e) {
       throw refuse(e instanceof Error ? e.message : String(e));
     }
@@ -69,7 +69,7 @@ export function newFilm(
     }
     throw e;
   }
-  return { film: slug, dir, driver };
+  return { film: slug, dir };
 }
 
 /** The real path of `<root>/<slug>`, which must be new or an empty folder. */
@@ -101,8 +101,8 @@ function listed(folder: string): string[] {
  * Refuses a slug whose gate ids would be too long, naming it: the film would be registered and
  * never load. It also keeps the folder's name within what a volume takes.
  */
-function refuseLongSlug(slug: string, driver: NewFilmRequest["driver"]): void {
-  for (const { gate } of stageGraph(driver).stages) {
+function refuseLongSlug(slug: string): void {
+  for (const { gate } of stageGraph().stages) {
     if (!gate) continue;
     try {
       gateId(slug, gate);
@@ -194,8 +194,8 @@ function write(dir: string, name: string, text: string): void {
 
 /**
  * The `film.json` a new film starts from. It is designed 9:16 first; other formats are added on
- * request. The schema needs a beat or a window, so it has one placeholder window, and its driver
- * stays authored until the script stage locks a real take.
+ * request. The schema needs a beat or a window, so it has one placeholder window. It lists no
+ * source yet.
  */
 function skeleton(slug: string): WindowedFilm {
   return {
@@ -220,7 +220,6 @@ function skeleton(slug: string): WindowedFilm {
       },
     },
     world: { seed: 0, tokens: {}, text: {} },
-    timeline: { driver: { kind: "authored" } },
     composition: { roots: { "9x16": "vertical.html" }, windows: [{ id: "film", from: 0, to: 1 }] },
     sound: {
       mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },

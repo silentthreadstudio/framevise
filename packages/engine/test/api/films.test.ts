@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { NewFilmDriver, ProcessDefinition } from "@framevise/spec";
+import type { Gate, ProcessDefinition } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
@@ -61,8 +61,8 @@ describe("openFilms on a registry that is a symlink to nothing", () => {
 });
 
 /** The graph `framevise new` stored before today's: the old names, paths and jobs. */
-function storedBefore(driver: NewFilmDriver): ProcessDefinition {
-  const graph = stageGraph(driver);
+function storedBefore(): ProcessDefinition {
+  const graph = stageGraph();
   return {
     ...graph,
     stages: graph.stages.map((s) => ({
@@ -75,30 +75,56 @@ function storedBefore(driver: NewFilmDriver): ProcessDefinition {
   };
 }
 
+/** The old voice film's graph, or one with another gate on the script stage. */
+function gatedScript(gate: string): ProcessDefinition {
+  const graph = storedBefore();
+  return {
+    ...graph,
+    stages: graph.stages.map((s) =>
+      s.id === "script" ? { ...s, gate, expects: ["script.md", "timeline/words.json"] } : s,
+    ),
+  };
+}
+
 describe("the graph a registered film is loaded with", () => {
-  const load = (definition: ProcessDefinition) => {
+  const load = (definition: ProcessDefinition, gate?: Gate) => {
     const home = join(tmp, "home");
     const dir = join(tmp, "promo");
     mkdirSync(dir);
     writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "promo" }));
     writeRegistry([{ dir, definition }], home);
+    if (gate) journal.appendGate("promo", gate);
     return films(join(home, "films.json")).byDir(dir);
   };
 
-  test("is today's for a film new made before it, whichever its driver", () => {
-    for (const driver of ["authored", "voice"] as const) {
-      assert.deepEqual(currentDefinition(storedBefore(driver)), stageGraph(driver));
-    }
-    const film = load(storedBefore("authored"));
-    assert.deepEqual(film.definition, stageGraph("authored"));
-    assert.deepEqual(film.process.next()?.expects, stageGraph("authored").stages[0]?.expects);
+  test("is today's for a film new made before it", () => {
+    const film = load(storedBefore());
+    assert.deepEqual(film.definition, stageGraph());
+    assert.deepEqual(film.process.next()?.expects, stageGraph().stages[0]?.expects);
     assert.equal(film.process.next()?.skill, "fv-research");
+  });
+
+  for (const gate of ["voice", "animatic"]) {
+    test(`is the one graph for a film registered with a ${gate} gate on its script step`, () => {
+      assert.deepEqual(load(gatedScript(gate)).definition, stageGraph());
+    });
+  }
+
+  test("is the one graph while the voice gate is still pending", () => {
+    const gate: Gate = { gate_id: "promo.voice", stage: "script", status: "pending" };
+    assert.deepEqual(load(gatedScript("voice"), gate).definition, stageGraph());
+  });
+
+  test("is the stored one once the voice gate was decided", () => {
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate: Gate = { gate_id: "promo.voice", stage: "script", status: "decided", decision };
+    assert.deepEqual(load(gatedScript("voice"), gate).definition, gatedScript("voice"));
   });
 
   test("is the stored one for an imported film, in lab mode or promoted", () => {
     for (const mode of ["lab", "film"] as const) {
       const stored = { ...importedDefinition(), mode };
-      assert.equal(currentDefinition(stored), stored);
+      assert.equal(currentDefinition(stored, false), stored);
     }
     assert.deepEqual(load(importedDefinition()).definition, importedDefinition());
   });
@@ -107,7 +133,7 @@ describe("the graph a registered film is loaded with", () => {
     const repo = join(import.meta.dirname, "..", "..", "..", "..");
     const agents = readdirSync(join(repo, "agents")).map((f) => f.split(".")[0]);
     const skills = readdirSync(join(repo, "skills"));
-    for (const stage of stageGraph("authored").stages) {
+    for (const stage of stageGraph().stages) {
       for (const [name, shipped] of [
         [stage.agent, agents],
         [stage.skill, skills],
