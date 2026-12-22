@@ -1,19 +1,17 @@
 /**
  * The secrets a paid runner needs, read fresh for each job: the engine's environment first, then
- * `secrets.env` in the engine home, a file the owner creates (`NAME=value` lines, mode 0600). A
- * file other users can reach is refused. No message here ever carries a value or a line of the file.
+ * `secrets.env` in the engine home, a file the owner creates (`NAME=value` lines, mode 0600). An
+ * engine the client starts has no secret in its environment (`client/autostart.ts`), so only one
+ * started by hand reads them there. A file other users can reach is refused. No message here ever
+ * carries a value or a line of the file.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { engineHome } from "../client/paths.ts";
 
+export { ELEVENLABS_KEY, ELEVENLABS_VOICE, SECRET_NAMES } from "../client/autostart.ts";
+
 export const SECRETS_FILE = "secrets.env";
-
-export const ELEVENLABS_KEY = "ELEVENLABS_API_KEY";
-export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
-
-/** Every secret a runner reads: no program the engine starts is given one (`childEnv`). */
-export const SECRET_NAMES: readonly string[] = [ELEVENLABS_KEY, ELEVENLABS_VOICE];
 
 export function secretsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(engineHome(env), SECRETS_FILE);
@@ -34,8 +32,8 @@ export function readSecrets(
     }
     if (!value) {
       throw new Error(
-        `${name} is not set: set it in the engine's environment, or add a ${name}= line to ` +
-          `${path} (chmod 600)`,
+        `${name} is not set: add a ${name}= line to ${path} (chmod 600). A key exported in ` +
+          "the shell does not reach an engine that framevise starts for you",
       );
     }
     // A space or control character would fail later, in an error that quotes the value.

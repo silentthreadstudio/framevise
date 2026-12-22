@@ -55,6 +55,32 @@ The current app is a small shell: one window, no room screens yet. It:
 The window's page runs sandboxed, with context isolation on and no Node.js access. It reaches the app only
 through a narrow bridge for the features listed above. The app's own code makes no network requests.
 
+## Films and provider keys
+
+**A film's code runs as you.** When the engine renders or checks a film, the film's own code runs under your
+user account and can read any file you can read, `secrets.env` included. Only open films you trust.
+
+Provider keys, such as `ELEVENLABS_API_KEY`, go in `secrets.env` in the engine home
+(`~/Library/Application Support/framevise`, or `FRAMEVISE_HOME` when set). It holds `NAME=value` lines and
+must be readable by you only:
+
+```sh
+chmod 600 ~/Library/Application\ Support/framevise/secrets.env
+```
+
+**A key exported in your shell is not passed on.** macOS lets any program you run read the start-up
+environment of your other programs (`ps eww`). So when framevise starts the engine for you, it leaves the
+provider keys out of the engine's environment, and the engine does not see one you only exported.
+
+This does not hide a key you export:
+
+- your shell, and any command you run from it, `framevise` included, still has it in its environment;
+- an engine you start yourself, with `framevise engine serve`, keeps what you gave it and uses it;
+- an engine that was already running keeps the environment it was started with. Restart it.
+
+Leaving a key out of the environment does not protect it from a film you don't trust: that film can read
+`secrets.env`.
+
 ## Reporting a vulnerability
 
 Report it privately on GitHub: open the repository's **Security** tab and click **Report a vulnerability**.
