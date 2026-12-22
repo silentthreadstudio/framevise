@@ -5,10 +5,10 @@
  * page or process cannot decide a gate. It also refuses any Host but its own loopback address (a
  * rebound DNS name), and a decision posted from another origin, since the token travels in a URL
  * that hosts print. The decision goes through the film's one process, so it wakes the clients
- * waiting on the gate.
+ * waiting on the gate. The room's origin is refused here: it is allowed on `/room/v0/*` only.
  */
 import { timingSafeEqual } from "node:crypto";
-import { type Gate, GateDecideRequest } from "@framevise/spec";
+import { type Gate, GateDecideRequest, ROOM_ORIGIN } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Films } from "./films.ts";
@@ -30,14 +30,24 @@ export function pageUrl(origin: string, gateId: string, token: string): string {
 
 const ROUTE = /^\/gate\/([^/]+)(\/decide)?$/;
 
-export function createPage({ journal, films, token, port }: PageOptions): Handler {
-  const allowed = (given: string | null) => {
+/** The Host values the listener answers: its own loopback address, never a rebound name. */
+export function loopbackHosts(port: number): string[] {
+  return [`127.0.0.1:${port}`, `localhost:${port}`];
+}
+
+/** Whether a given token is the session's, compared in constant time. */
+export function tokenCheck(token: string): (given: string | null) => boolean {
+  return (given) => {
     if (given === null) return false;
     const a = Buffer.from(given);
     const b = Buffer.from(token);
     return a.length === b.length && timingSafeEqual(a, b);
   };
-  const hosts = () => [`127.0.0.1:${port()}`, `localhost:${port()}`];
+}
+
+export function createPage({ journal, films, token, port }: PageOptions): Handler {
+  const allowed = tokenCheck(token);
+  const hosts = () => loopbackHosts(port());
   /**
    * A decision posted from a page of another origin; absent headers (curl, old browsers) pass.
    * The page's same-origin referrer policy lets a browser send the page's real Origin on its own
@@ -56,6 +66,8 @@ export function createPage({ journal, films, token, port }: PageOptions): Handle
 
   return async (request) => {
     if (!hosts().includes(request.headers.get("host") ?? "")) return refused();
+    // The room has its own routes (room/); this page is never its to read.
+    if (request.headers.get("origin") === ROOM_ORIGIN) return refused();
     const url = new URL(request.url);
     if (!allowed(url.searchParams.get("token"))) return refused();
     const match = ROUTE.exec(url.pathname);

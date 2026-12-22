@@ -1,8 +1,8 @@
 /**
  * engine/api: the running engine (ADR 001). It takes the journal first, which admits one writer,
  * so a second engine started on the same home stops there and touches nothing. Then it opens the
- * gate page on 127.0.0.1 with a fresh session token, answers the API on the Unix socket, and
- * writes the lock file last, once it answers.
+ * gate page on 127.0.0.1 with a fresh session token, the room API beside it on the same listener,
+ * answers the API on the Unix socket, and writes the lock file last, once it answers.
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { type Journal, JournalBusyError, openJournal } from "../journal/index.ts";
 import { openFilms } from "./films.ts";
 import { createPage } from "./page.ts";
+import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
 import { createApi } from "./server.ts";
 import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
 import { createWork, type Work, type WorkOptions } from "./work.ts";
@@ -85,10 +86,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const listen = options.listen ?? runtimeListen;
   const log = options.log ?? logToStderr;
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  const journal = await takeJournal(paths);
+  const events = createEvents();
+  // Every writer goes through this one, so the room hears of every change.
+  const journal = publishing(await takeJournal(paths), events.publish);
   const listeners: Listener[] = [];
   let work: Work | undefined;
   const cleanup = async () => {
+    events.close();
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
     await work?.close();
@@ -117,9 +121,20 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       log,
     });
     let pagePort = 0;
+    const gatePage = createPage({ journal, films, token, port: () => pagePort });
+    const room = createRoom({
+      journal,
+      films,
+      events,
+      home: paths.home,
+      token,
+      port: () => pagePort,
+      log,
+    });
     const page = await listen(
       { hostname: "127.0.0.1", port: 0, maxBody: PAGE_MAX_BODY },
-      createPage({ journal, films, token, port: () => pagePort }),
+      (request) =>
+        new URL(request.url).pathname.startsWith(ROOM_PREFIX) ? room(request) : gatePage(request),
     );
     listeners.push(page);
     pagePort = page.port ?? 0;

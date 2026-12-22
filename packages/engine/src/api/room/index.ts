@@ -1,0 +1,271 @@
+/**
+ * engine/api/room: the room API (`/room/v0/*`) on the gate page's 127.0.0.1 listener. It answers
+ * the desktop room, whose origin is `ROOM_ORIGIN`, and requests with no Origin that no other site
+ * made; every one but the preflight needs the engine's session token. Nothing here logs or echoes
+ * a URL, which holds the token.
+ */
+import { randomBytes } from "node:crypto";
+import {
+  type ApiError,
+  Film as FilmSpec,
+  type GateDecideResponse,
+  type Job,
+  type Note,
+  ROOM_ORIGIN,
+  RoomDecideRequest,
+  type RoomFilmResponse,
+  type RoomFilmSummary,
+  type RoomFilmsResponse,
+  RoomNoteRequest,
+  Slug,
+} from "@framevise/spec";
+import { registeredDirs } from "../../client/registry.ts";
+import { readFilmJson } from "../../film/index.ts";
+import type { Journal } from "../../journal/index.ts";
+import { parseRecord, RefusalError } from "../../process/index.ts";
+import type { Film, Films } from "../films.ts";
+import { loopbackHosts, tokenCheck } from "../page.ts";
+import { refusalStatus } from "../status.ts";
+import type { Handler } from "../transport/index.ts";
+import type { Events } from "./events.ts";
+import { serveMedia } from "./media.ts";
+
+export { createEvents, type Events, publishing } from "./events.ts";
+
+export const ROOM_PREFIX = "/room/v0/";
+
+export interface RoomOptions {
+  journal: Journal;
+  films: Films;
+  events: Events;
+  /** The engine home, whose registry lists the films. */
+  home: string;
+  token: string;
+  /** The listener's TCP port, known once it listens. */
+  port: () => number;
+  log: (message: string) => void;
+}
+
+export function createRoom(options: RoomOptions): Handler {
+  const { journal, films, events, home, token, port, log } = options;
+  const allowed = tokenCheck(token);
+
+  /** A film by its slug; the registry resolves films by gate id, whose gate part plays no part. */
+  const bySlug = (slug: string) => {
+    if (!Slug.safeParse(slug).success) throw notFound("no such film");
+    return films.byGate(`${slug}.film`);
+  };
+
+  const list = (): RoomFilmsResponse => {
+    const found: RoomFilmSummary[] = [];
+    for (const dir of registeredDirs(home)) {
+      try {
+        const film = films.byDir(dir);
+        const jobs = journal.jobs(film.slug);
+        const job = (status: Job["status"]) => jobs.find((j) => j.status === status);
+        found.push({
+          film: film.slug,
+          mode: film.process.mode,
+          stage: currentStage(film),
+          gate: journal.gates(film.slug).find((g) => g.status === "pending") ?? null,
+          job: job("running") ?? job("queued") ?? null,
+        });
+      } catch (e) {
+        // One film that cannot load (a folder gone) does not hide the others.
+        log(`the room left out the film at ${dir}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return { films: found };
+  };
+
+  const detail = (slug: string): RoomFilmResponse => {
+    const film = bySlug(slug);
+    const submissions = journal.submissions(film.slug);
+    return {
+      film: film.slug,
+      mode: film.process.mode,
+      stage: currentStage(film),
+      gates: journal.gates(film.slug).map((gate) => {
+        const offered = submissions.findLast((s) => s.stage.id === gate.stage)?.stage.options;
+        return { gate, ...(offered ? { options: offered } : {}) };
+      }),
+      decisions: journal
+        .decisions(film.slug)
+        .map(({ gate_id, decision }) => ({ gate_id, decision })),
+      notes: journal.notes(film.slug),
+      jobs: journal.jobs(film.slug),
+    };
+  };
+
+  const decide = (gateId: string, body: unknown): GateDecideResponse => {
+    const { verdict, note, pick } = parseRecord(RoomDecideRequest, body, "decision");
+    return films.byGate(gateId).process.decide(gateId, verdict, note?.trim() || undefined, pick);
+  };
+
+  const addNote = (body: unknown): Note => {
+    const { film: slug, text, ...where } = parseRecord(RoomNoteRequest, body, "note");
+    const film = bySlug(slug);
+    checkWhere(film, where);
+    const taken = new Set(journal.notes(film.slug).map((n) => n.id));
+    let id: string;
+    do id = `n-${randomBytes(4).toString("hex")}`;
+    while (taken.has(id));
+    const kind = where.range
+      ? "range"
+      : where.time !== undefined || where.region
+        ? "frame"
+        : "text";
+    return film.process.putNote({ id, kind, where, text, state: "open" });
+  };
+
+  /** The answer to one request that passed the guards, or undefined when there is no such route. */
+  const route = async (request: Request, path: string): Promise<Response | undefined> => {
+    const [head = "", ...rest] = path.slice(ROOM_PREFIX.length).split("/");
+    if (request.method === "GET") {
+      if (head === "films" && rest.length === 0) return json(200, list());
+      if (head === "films" && rest.length === 1) return json(200, detail(decoded(rest[0])));
+      if (head === "events" && rest.length === 0) {
+        return new Response(events.stream(), {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      if (head === "media" && rest.length > 1) {
+        const [slug, ...file] = rest;
+        const found = serveMedia(bySlug(decoded(slug)).dir, file.join("/"), request);
+        if (!found) throw notFound("no such file in the film");
+        return found;
+      }
+    }
+    if (request.method === "POST") {
+      if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
+        return json(200, decide(decoded(rest[0]), await readJson(request)));
+      }
+      if (head === "notes" && rest.length === 0) {
+        return json(200, addNote(await readJson(request)));
+      }
+    }
+    return undefined;
+  };
+
+  const answer = async (request: Request): Promise<Response> => {
+    if (!loopbackHosts(port()).includes(request.headers.get("host") ?? "")) return refused();
+    const origin = request.headers.get("origin");
+    if (origin !== null && origin !== ROOM_ORIGIN) return refused();
+    if (origin === null) {
+      const site = request.headers.get("sec-fetch-site");
+      if (site !== null && site !== "none" && site !== "same-origin") return refused();
+    } else if (
+      request.method === "OPTIONS" &&
+      request.headers.has("access-control-request-method")
+    ) {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-methods": "GET, POST",
+          "access-control-allow-headers": "content-type, range",
+          "access-control-max-age": "600",
+        },
+      });
+    }
+    const url = new URL(request.url);
+    if (!allowed(url.searchParams.get("token"))) return refused();
+    try {
+      const response = await route(request, url.pathname);
+      if (response) return response;
+      throw notFound("no such route");
+    } catch (e) {
+      if (e instanceof RefusalError) return json(refusalStatus(e.body), e.body);
+      // The method only: the URL holds the token.
+      log(`a room ${request.method} failed: ${e instanceof Error ? (e.stack ?? e.message) : e}`);
+      return json(500, { error: "internal", message: "the engine failed this request" });
+    }
+  };
+
+  return async (request) => {
+    const response = await answer(request);
+    const { headers } = response;
+    headers.set("referrer-policy", "no-referrer");
+    headers.set("cache-control", "no-store");
+    headers.set("x-content-type-options", "nosniff");
+    headers.set("vary", "Origin");
+    const hostOk = loopbackHosts(port()).includes(request.headers.get("host") ?? "");
+    if (hostOk && request.headers.get("origin") === ROOM_ORIGIN) {
+      headers.set("access-control-allow-origin", ROOM_ORIGIN);
+      headers.set("access-control-expose-headers", "accept-ranges, content-length, content-range");
+    }
+    return response;
+  };
+}
+
+/** Refuses a note pinned outside the film: a time or range past its end, or a format it lacks. */
+function checkWhere(
+  film: Film,
+  { time, range, format }: Partial<Pick<RoomNoteRequest, "time" | "range" | "format" | "region">>,
+): void {
+  if (time === undefined && !range && !format) return;
+  // film.json alone holds what a note is pinned against, so a beat not yet written refuses none.
+  const spec = parseRecord(FilmSpec, readFilmJson(film.dir, "film.json"), "film.json");
+  const refuse = (message: string) => new RefusalError({ error: "validation", message });
+  if (format && !spec.formats[format]) {
+    const has = Object.keys(spec.formats).join(", ");
+    throw refuse(`the film has no format ${format}; it has ${has}`);
+  }
+  const end = duration(spec);
+  // Beat lengths are summed, so allow for their rounding.
+  const slack = 1e-6;
+  if (time !== undefined && time >= end - slack) {
+    throw refuse(`${time} s is outside the film, which is ${end} s long`);
+  }
+  if (range && range[1] > end + slack) {
+    throw refuse(`the range ends at ${range[1]} s, past the film's end at ${end} s`);
+  }
+}
+
+/** The film's length in seconds. */
+function duration(spec: FilmSpec): number {
+  return "composition" in spec
+    ? Math.max(...spec.composition.windows.map((w) => w.to))
+    : spec.beats.reduce((sum, beat) => sum + beat.dur, 0);
+}
+
+/**
+ * The stage the film is on, or null once every stage is done. `next` answers it, or refuses naming
+ * what the current stage waits on (as `status` on the API reads it, server.ts).
+ */
+function currentStage(film: Film): string | null {
+  try {
+    return film.process.next()?.stage ?? null;
+  } catch (e) {
+    const held = e instanceof RefusalError ? e.body.expected?.gate : undefined;
+    if (held === undefined) throw e;
+    return film.definition.stages.find((s) => (s.gate ?? s.id) === held)?.id ?? null;
+  }
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  try {
+    return JSON.parse(await request.text());
+  } catch {
+    throw new RefusalError({ error: "bad_request", message: "the body is not JSON" });
+  }
+}
+
+function decoded(segment = ""): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw notFound("no such route");
+  }
+}
+
+const notFound = (message: string) => new RefusalError({ error: "not_found", message });
+
+const refused = () =>
+  json(403, { error: "bad_request", message: "not allowed" } satisfies ApiError);
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
