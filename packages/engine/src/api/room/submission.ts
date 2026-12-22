@@ -32,10 +32,17 @@ const WALK_MAX = 20_000;
 /**
  * How long the walks and stills of one film's answer may take together; what is left then is cut,
  * and the answer says so. 500 ordinary files took up to 149 ms on Node and 65 on Bun on an
- * 8-core Mac at a load of 8, and up to 256 and 112 at a load of 17.
+ * 8-core Mac at a load of 8, and up to 256 and 112 at a load of 17; one of 40 took 423 at 16.
  * A limit for each gate either cut such a list or added up over the gates.
  */
 const ANSWER_MS = 500;
+
+/**
+ * A read that waited its turn has that wait taken from this, so that wait and walk together stay
+ * under a second; it never has less than `QUEUED_MIN_MS`, which two long reads ahead leave it.
+ */
+const WHOLE_MS = 900;
+const QUEUED_MIN_MS = 250;
 
 /** How long the walk holds the engine before it gives way, and for how long it then does. */
 const SLICE_MS = 20;
@@ -63,8 +70,11 @@ interface Time {
   giveWay: () => Promise<void>;
 }
 
-function startTime({ answerMs, sliceMs, now }: Required<Limits>): Time {
-  const end = now() + answerMs;
+function startTime(
+  { answerMs, sliceMs, now }: Required<Limits>,
+  start: number,
+): Time {
+  const end = start + answerMs;
   let slice = now();
   return {
     late: () => now() > end,
@@ -97,15 +107,16 @@ const KINDS: Record<string, RoomFile["kind"]> = {
 
 type Submissions = ReadonlyMap<string, RoomSubmission>;
 
-/** The reads running now, by the folder and stages they read. */
-const running = new Map<string, Promise<Submissions>>();
+/** The reads that wait their turn, by the folder and stages they will read. */
+const waiting = new Map<string, Promise<Submissions>>();
 /** The last read in line. */
 let line: Promise<unknown> = Promise.resolve();
 
 /**
  * What each of `stages` of the film at `dir` submitted, by stage id, walked in the order given.
- * One film is read at a time, so what waits is never held for more than one slice, and requests
- * for the same stages made meanwhile share the one read.
+ * One film is read at a time, so what waits is never held for more than one slice. Requests for
+ * the same stages share the read that has not begun; never one that has, which may have passed a
+ * file written before they were made.
  */
 export function readSubmissions(
   dir: string,
@@ -113,12 +124,19 @@ export function readSubmissions(
   limits: Limits = {},
 ): Promise<Submissions> {
   const key = JSON.stringify([dir, stages]);
-  const shared = running.get(key);
-  if (shared) return shared;
-  const read = line.then(() => readAll(dir, stages, limits));
-  const done = () => running.delete(key);
+  const next = waiting.get(key);
+  if (next) return next;
+  const { answerMs = ANSWER_MS, now = () => performance.now() } = limits;
+  const asked = now();
+  const read = line.then(() => {
+    waiting.delete(key);
+    const start = now();
+    const left = Math.max(QUEUED_MIN_MS, WHOLE_MS - (start - asked));
+    return readAll(dir, stages, { ...limits, now, answerMs: Math.min(answerMs, left) }, start);
+  });
+  const done = () => {};
   line = read.then(done, done);
-  running.set(key, read);
+  waiting.set(key, read);
   return read;
 }
 
@@ -136,8 +154,9 @@ async function readAll(
   dir: string,
   stages: readonly Stage[],
   { answerMs = ANSWER_MS, sliceMs = SLICE_MS, now = () => performance.now() }: Limits,
+  start: number,
 ): Promise<Submissions> {
-  const time = startTime({ answerMs, sliceMs, now });
+  const time = startTime({ answerMs, sliceMs, now }, start);
   const read = new Map<string, RoomSubmission>();
   for (const stage of stages) {
     await time.giveWay();

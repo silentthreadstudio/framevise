@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import { RoomFilmResponse, RoomFilmsResponse, UNOPENED_MAX } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
 import { toy } from "../../process/toy.ts";
-import { LISTENS, withRoom } from "./helpers.ts";
+import { LISTENS, pause, withRoom } from "./helpers.ts";
 import { makePipe, neverWaits } from "./pipe.ts";
 
 const boardStage = {
@@ -87,6 +87,63 @@ for (const { name, listen } of LISTENS) {
           assert.doesNotMatch(line, /[\p{Cc}\p{Bidi_Control}]/u);
           assert.ok(line.length <= 300, `${line.length}`);
         }
+      }));
+
+    test("refuses the decision when a still changed while the page was reading", () =>
+      withRoom(listen, async (room) => {
+        const boards = join(room.film, "styleframes");
+        mkdirSync(boards);
+        const moments = Array.from({ length: 100 }, (_, i) => ({
+          id: `m${String(i).padStart(3, "0")}`,
+          beat: "b",
+          t: 0,
+          why: "w",
+        }));
+        writeFileSync(join(boards, "plan.json"), JSON.stringify({ moments }));
+        const png = (width: number) => {
+          const head = Buffer.alloc(24);
+          head.write("IHDR", 12, "latin1");
+          head.writeUInt32BE(width, 16);
+          head.writeUInt32BE(9, 20);
+          return head;
+        };
+        // The stills are listed as files, so the walk goes on long after it has passed the first.
+        const expects = ["styleframes/plan.json", ...moments.map(({ id }) => `styleframes/${id}/`)];
+        const stages = [{ ...boardStage, expects }];
+        writeRegistry(
+          [{ dir: room.film, definition: { ...(toy() as object), stages } }],
+          room.home,
+        );
+        for (const { id } of moments) {
+          mkdirSync(join(boards, id));
+          for (const f of ["16x9", "9x16", "1x1"]) {
+            writeFileSync(join(boards, id, `${f}.png`), png(16));
+          }
+        }
+        await room.client.submit({ film: room.film, step: "styleframes" });
+        await room.client.gateOpen({ film: room.film, stage: "styleframes" });
+        const get = async () =>
+          RoomFilmResponse.parse((await room.ask({ path: "/room/v0/films/toy" })).json());
+        // The app's own steps: show the board, then read it again before deciding, and compare.
+        const stamp = (film: RoomFilmResponse) => JSON.stringify(film.gates[0]?.submission);
+        const still = join(boards, "m000/16x9.png");
+        // The still must change while the page's read is past it and still running, so it is tried
+        // at moments spread over the time one read takes.
+        const begun = performance.now();
+        await get();
+        const whole = performance.now() - begun;
+        let tried = 0;
+        for (let tenth = 1; tenth <= 8; tenth++) {
+          writeFileSync(still, png(16));
+          const shown = stamp(await get());
+          const page = get();
+          await pause((whole * tenth) / 10);
+          writeFileSync(still, Buffer.concat([png(16), Buffer.alloc(100)]));
+          const before = stamp(await get());
+          assert.notEqual(before, shown, "what changed is not approved");
+          if (stamp(await page) === shown) tried++;
+        }
+        assert.ok(tried > 0, "a page's read had passed the still before it changed");
       }));
 
     test("lists an id held twice, and no more unopened films than the cap", () =>

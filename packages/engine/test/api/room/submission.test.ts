@@ -304,15 +304,36 @@ test("gives an answer half a second: 300 ms in it is whole, past 500 it is cut",
   withFolder(async (film) => {
     put(film, "concepts.md");
     const of = stage("concept", "concepts.md");
-    /** A clock that reads 0 as the answer starts and `later` ever after. */
+    /** A clock that reads 0 as the request is made and its read starts, `later` ever after. */
     const jumping = (later: number) => {
-      let started = false;
-      return () => {
-        if (started) return later;
-        started = true;
-        return 0;
-      };
+      let calls = 0;
+      return () => (++calls > 2 ? later : 0);
     };
     assert.equal((await read(film, of, { now: jumping(300) })).truncated, false);
     assert.equal((await read(film, of, { now: jumping(501) })).truncated, true);
+  }));
+
+test("does not hand a read that has begun to a later request", () =>
+  withFolder(async (film) => {
+    put(film, "a.md", "before");
+    const names = Array.from({ length: 20 }, (_, i) => `z${i}.md`);
+    for (const name of names) put(film, name);
+    const stages = [stage("concept", "a.md", ...names)];
+    let calls = 0;
+    let later: ReturnType<typeof readSubmissions> | undefined;
+    let joined: ReturnType<typeof readSubmissions> | undefined;
+    // The clock is read all along the walk: by the thirtieth time, a.md is behind it.
+    const now = () => {
+      if (++calls === 30) {
+        put(film, "a.md", "written while it ran");
+        later = readSubmissions(film, stages, { now: () => 0 });
+        joined = readSubmissions(film, stages, { now: () => 0 });
+      }
+      return 0;
+    };
+    const first = readSubmissions(film, stages, { now });
+    const bytes = async (of: typeof later) => (await of)?.get("concept")?.files[0]?.bytes;
+    assert.equal(await bytes(first), 6);
+    assert.equal(await bytes(later), 20);
+    assert.equal(joined, later, "two that wait share the one read");
   }));
