@@ -35,6 +35,14 @@ describe("stage briefs", () => {
     assert.match(look, /into fonts\//);
   });
 
+  test("look covers everything the film shows, places too", () => {
+    assert.match(briefFor("look").join("\n"), /each main thing.*how we know a place/);
+  });
+
+  test("styleframes fixes what fails instead of reporting it", () => {
+    assert.match(briefFor("styleframes").join("\n"), /fix what fails, don't just report it/);
+  });
+
   test("concept says what counts as material", () => {
     assert.match(briefFor("concept").join("\n"), /will show; \[\] when there are none/);
   });

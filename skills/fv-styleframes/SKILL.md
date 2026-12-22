@@ -25,8 +25,8 @@ Pick 3 to 5 moments that carry the film:
 
 - the opening frame, the one that stops a thumb;
 - the one with the look's hardest thing to draw;
-- the turn or payoff, where the viewer gets what they came for;
-- one more only if it looks clearly different from the others.
+- the turn or payoff the viewer came for;
+- one more only if it looks clearly different.
 
 ## 2. Pick the formats
 
@@ -99,12 +99,12 @@ Open each `styleframes/<moment>/<format>.png` itself, one at a time. A render th
 means the text is big enough. Ask of each one:
 
 - Is the subject the biggest thing, obvious in one second at phone size?
-- Cover the words. Is it still a picture of this subject?
+- Cover the words. Is it still a picture of this subject, or a plain shape under a headline?
 - Does it show what the words say? Can the viewer see a number it names, or see it is a detail?
 - Is each thing built from the look's parts, or a stand-in icon?
 - Does any text cross a line or a shape's edge by accident, or leave `safe.title`? Check in numbers,
   not by eye.
-- Is anything clipped, cramped, unreadable or left empty by accident?
+- Is anything clipped, overlapping, cramped, unreadable or left empty by accident?
 - Is it the look, and as good as the `bar`?
 
 Then compare them: one world, clearly different moments. Write any resized copy outside the film

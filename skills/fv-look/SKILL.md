@@ -8,9 +8,9 @@ metadata:
 
 # Look
 
-## Hold to what was approved
+## Approved
 
-Take the concept option the owner picked (`concepts.md`, `concept.json`). If unsure which, ask and
+Take the option the owner picked (`concepts.md`, `concept.json`). If unsure which, ask and
 stop.
 
 Its `sentence`, `bar`, `medium` and `limits` are fixed. If a good look needs one to change, say
@@ -20,9 +20,10 @@ which and why, write nothing and stop.
 
 - **Technique:** its name, and why it carries this subject.
 - **Palette:** each colour with its role.
-- **Drawing:** how lines and shapes are made. For what the film makes us care about (people too)
-  and its hardest thing to draw: what each is built from and must never look like. "Small bees" decides
-  nothing; "striped body in three parts, two wings, legs gripping the comb, never a dot" does.
+- **Drawing:** how lines and shapes are made. For each main thing the film shows (people and places
+  too), above all the hardest to draw: what each is built from and must never look like, and how we
+  recognise a place. "Small bees" decides nothing; "three-part striped body, two wings, legs gripping
+  comb, never a dot" does.
 - **Type:** faces, sizes, uses. Copy each font and its licence text into `fonts/`. Use only
   fonts from the owner or this machine whose licence (beside the file or in its name table) allows
   the copy; installed is not enough. Download nothing; if none will do, ask.

@@ -5,6 +5,6 @@ export const BRIEF: readonly string[] = [
   "Design each format on its own; never crop or scale one from another.",
   "Show the real subject. Invent no number, quote or interface.",
   "Render with framevise render styleframes; repeat it while pending, fix what fails.",
-  "Look at every still as a picture, against the look and the concept's bar; fix the weak ones.",
+  "Look at every still and its text against the look and the bar; fix what fails, don't just report it.",
   "Any edit after a render makes the stills stale: render all again before submit.",
 ];
