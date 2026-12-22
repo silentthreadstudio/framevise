@@ -382,3 +382,30 @@ def test_a_spoken_form_the_aligner_cannot_hear_is_named(present, aligner):
     with pytest.raises(JobError, match="the spoken form '!!' of 'c' has no sound to align") as e:
         fv_audio.align.run(align_job(present, lines=["a c"], spoken={"c": "!!"}))
     assert "write it as it is said" not in str(e.value)
+
+
+def test_an_amounts_words_keep_the_script_and_share_the_time_of_its_form(present, aligner):
+    spoken = {"$2.5 million": "two point five million dollars"}
+    out = fv_audio.align.run(align_job(present, lines=["It is $2.5 million."], spoken=spoken))
+    assert aligner.text == "It is two point five million dollars"
+    words = json.loads(Path(out["words"]).read_text())
+    assert out["count"] == 4 and [(w["id"], w["text"], w["start"], w["end"]) for w in words] == [
+        ("w0", "It", 0.0, 0.4),
+        ("w1", "is", 0.5, 0.9),
+        ("w2", "$2.5", 1.0, 1.8),
+        ("w3", "million.", 1.8, 3.4),
+    ]
+
+
+@pytest.mark.parametrize(
+    "spoken, why",
+    [
+        ({}, r"the amount '\$5\.' in the line 'Pay \$5\.' has no spoken form"),
+        ({"$5": "/fˈIv/"}, "an amount's form is the words"),
+        ({"$5": "5 USD"}, "an amount's form is the words"),
+    ],
+)
+def test_align_refuses_an_amount_without_a_form_of_words(present, aligner, spoken, why):
+    with pytest.raises(JobError, match=why):
+        fv_audio.align.run(align_job(present, lines=["Pay $5."], spoken=spoken))
+    assert not (present / "out").exists()

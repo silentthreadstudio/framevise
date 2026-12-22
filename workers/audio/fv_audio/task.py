@@ -30,8 +30,8 @@ def spoken(o: dict) -> dict[str, str]:
     if not isinstance(v, dict):
         raise JobError("input.spoken must be an object of words and their spoken forms")
     for key, form in v.items():
-        if not re.fullmatch(r"\S+", key) or key == "__proto__":
-            raise JobError(f"input.spoken: the key {key!r} must be one word")
+        if not re.fullmatch(r"\S+(?: \S+)*", key) or key == "__proto__":
+            raise JobError(f"input.spoken: the key {key!r} must be a word, or words with one space between them")
         if not isinstance(form, str) or not re.search(r"\S", form):
             raise JobError(f"input.spoken[{key!r}] must be words or /phonemes/")
     return v

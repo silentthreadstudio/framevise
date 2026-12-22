@@ -4,7 +4,8 @@ words.json is made whole or not at
 all, and an existing one is never written over.
 
 A mark standing alone (spoken.MARKS) is a word with no length, at the end of the word before it, and is
-not given to the aligner."""
+not given to the aligner. Words said as one by a spoken form (spoken.units) share the time of that form, by
+their length. As for speak, a currency amount needs a form."""
 
 import contextlib
 import json
@@ -56,10 +57,9 @@ SILENCE = 0.001  # -60 dBFS: audio with no sample above it holds no speech
 STEP = 0.08  # the aligner's time step; a word may end this far past the audio
 
 
-def heard(word: str, film: dict[str, str]) -> str:
-    """What the aligner is told a script word sounds like: its spoken words when it has them."""
-    form = spoken.lookup(word, film)
-    return spoken.nfc(word if form is None or form.startswith("/") else form)
+def heard(text: str, form: str | None) -> str:
+    """What the aligner is told a stretch of the script sounds like: its spoken words when it has them."""
+    return spoken.nfc(text if form is None or form.startswith("/") else form)
 
 
 def tokenizer():
@@ -69,41 +69,56 @@ def tokenizer():
     return ForceAlignProcessor().tokenize_space_lang
 
 
-def told(script: list[str], film: dict[str, str], keys: dict[str, str]) -> tuple[list[str], list[int]]:
-    """What the aligner hears for each script word, and how many words of its own that is. Every key of
-    input.spoken that cannot be used and every word with nothing to hear is named in one JobError; a mark
-    standing alone has none and is allowed."""
+def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[tuple[list[str], str, int]]:
+    """For each stretch of the script said as one: its words, what the aligner hears for it, and how many
+    words of its own that is. Every key of input.spoken that cannot be used, every amount with no form and
+    every word with nothing to hear is named in one JobError; a mark standing alone has none and is
+    allowed."""
     split = tokenizer()
-    said, counts, bad, plain_word = [], [], {}, False
-    for word in script:
-        form = "" if word in spoken.MARKS else heard(word, film)
-        # The aligner keeps only letters, digits and apostrophes, so one script word may be several or none.
-        n = 0 if spoken.broken(form) else len(split(form))
-        if n == 0 and word not in spoken.MARKS and spoken.nfc(word) not in bad:
-            own = spoken.lookup(word, film)
-            if spoken.broken(word):
-                why = f"the word {word!r} holds a broken character"
-            elif own is None or own.startswith("/"):
-                why = f"the word {word!r} has no sound to align"
-            else:
-                why = f"the spoken form {own!r} of {word!r} has no sound to align: change it in input.spoken"
-            bad[spoken.nfc(word)] = why
-            plain_word |= why.startswith("the word")
-        said.append(form)
-        counts.append(n)
+    stretches, bad, plain_word, amount = [], {}, False, False
+    for line in lines:
+        words = line.split()
+        line_units = spoken.units(words, film)
+        for missing in spoken.unformed(words, line_units):
+            why = spoken.no_form(missing, line)
+            bad[why], amount = why, True
+        for start, end, own in line_units:
+            text = " ".join(words[start:end])
+            money = spoken.money(text)
+            if money and own is None:
+                continue
+            fault = None if own is None else spoken.form_fault(own, money)
+            said = "" if text in spoken.MARKS else heard(text, own)
+            # The aligner keeps only letters, digits and apostrophes, so one script word may be several or none.
+            n = 0 if spoken.broken(said) else len(split(said))
+            why = None
+            if fault:
+                why = f"the spoken form {own!r} of {text!r} cannot be said: {fault}"
+            elif n == 0 and text not in spoken.MARKS:
+                if spoken.broken(text):
+                    why = f"the word {text!r} holds a broken character"
+                elif own is None or own.startswith("/"):
+                    why = f"the word {text!r} has no sound to align"
+                else:
+                    why = f"the spoken form {own!r} of {text!r} has no sound to align: change it in input.spoken"
+            if why and spoken.nfc(text) not in bad:
+                bad[spoken.nfc(text)] = why
+                plain_word |= why.startswith("the word")
+            stretches.append((words[start:end], said, n))
     if keys or bad:
-        hint = "give its spoken words in input.spoken, or write it as it is said"
-        raise spoken.refusal(keys, bad, hint if plain_word else None)
-    if not any(counts):
+        word_hint = "give its spoken words in input.spoken, or write it as it is said"
+        hints = [hint for hint, wanted in ((word_hint, plain_word), (spoken.AMOUNT_HINT, amount)) if wanted]
+        raise spoken.refusal(keys, bad, "; ".join(hints) or None)
+    if not any(n for _, _, n in stretches):
         raise JobError("the script is only punctuation: there is nothing to align")
-    return said, counts
+    return stretches
 
 
-def timed(script: list[str], counts: list[int], items: list, lasts: float, offset: float) -> list[dict]:
+def timed(stretches: list[tuple[list[str], str, int]], items: list, lasts: float, offset: float) -> list[dict]:
     """words.json: the aligner's words back on the script's, in file seconds."""
     spans: list[tuple[float, float] | None] = []
     at = 0
-    for word, n in zip(script, counts):
+    for words, _, n in stretches:
         if n == 0:
             spans.append(None)
             continue
@@ -111,17 +126,24 @@ def timed(script: list[str], counts: list[int], items: list, lasts: float, offse
         at += n
         if end > lasts + STEP:
             raise JobError(
-                f"the word {word!r} was placed at {offset + end:.2f} s, after the audio given ends at "
-                f"{offset + lasts:.2f} s: the lines hold more than is said in it"
+                f"the word {' '.join(words)!r} was placed at {offset + end:.2f} s, after the audio given ends "
+                f"at {offset + lasts:.2f} s: the lines hold more than is said in it"
             )
         spans.append((min(start, lasts), min(end, lasts)))
     before = next(s for s in spans if s is not None)[0]  # where a mark that comes first goes
-    words = []
-    for i, (word, span) in enumerate(zip(script, spans)):
+    out = []
+    for (words, _, _), span in zip(stretches, spans):
         start, end = span or (before, before)
         before = end
-        words.append({"id": f"w{i}", "text": word, "start": round(offset + start, 3), "end": round(offset + end, 3)})
-    return words
+        length, done = sum(map(len, words)), 0
+        for word in words:
+            begins = start + (end - start) * done / length
+            done += len(word)
+            ends = start + (end - start) * done / length
+            out.append(
+                {"id": f"w{len(out)}", "text": word, "start": round(offset + begins, 3), "end": round(offset + ends, 3)}
+            )
+    return out
 
 
 def run(job: AlignJob) -> dict:
@@ -146,11 +168,10 @@ def run(job: AlignJob) -> dict:
         )
     if abs(audio).max() < SILENCE:
         raise JobError(f"no sound to align: {job.audio} is silent there (nothing above -60 dBFS)")
-    script = [w for line in job.lines for w in line.split()]
     models.offline()
     progress(0.0, "reading the script")
     with contextlib.redirect_stdout(sys.stderr):
-        said, counts = told(script, *spoken.film(job.spoken))
+        stretches = told(job.lines, *spoken.film(job.spoken))
     progress(0.1, "loading the aligner")
     with contextlib.redirect_stdout(sys.stderr):
         import numpy as np
@@ -160,11 +181,12 @@ def run(job: AlignJob) -> dict:
         model = load_model(folder)
     progress(0.3, "aligning")
     with contextlib.redirect_stdout(sys.stderr):
-        text = " ".join(s for s, n in zip(said, counts) if n)
+        text = " ".join(said for _, said, n in stretches if n)
         items = list(model.generate(audio.astype(np.float32), text, language="English"))
-    if len(items) != sum(counts):
-        raise JobError(f"the aligner answered {len(items)} words for {sum(counts)}")
-    words = timed(script, counts, items, len(audio) / RATE, start)
+    count = sum(n for _, _, n in stretches)
+    if len(items) != count:
+        raise JobError(f"the aligner answered {len(items)} words for {count}")
+    words = timed(stretches, items, len(audio) / RATE, start)
     content = json.dumps(words, indent=2, ensure_ascii=False) + "\n"
     task.create(path, lambda part: part.write_text(content, encoding="utf-8"), "words")
     progress(1.0, "written")

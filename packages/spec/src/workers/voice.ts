@@ -18,10 +18,13 @@ export type KokoroVoice = z.infer<typeof KokoroVoice>;
 
 /**
  * Spoken forms for words Kokoro cannot say: a script word to the words to say instead, or to
- * `/phonemes/` in misaki's US alphabet. A key is one word, matched without case and without its outer
- * punctuation; it wins over the worker's own table, and one that no line holds is ignored.
+ * `/phonemes/` in misaki's US alphabet. A key is one word, or several as a line writes them with one
+ * space between, matched without case and without its outer punctuation; it wins over the worker's own
+ * table, and one that no line holds is ignored. Every currency amount needs one for the whole amount.
  */
-const Spoken = ownKeys(z.record(z.string().regex(/^(?!__proto__$)\S+$/), z.string().regex(/\S/)));
+const Spoken = ownKeys(
+  z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), z.string().regex(/\S/)),
+);
 
 export const SpeakInput = z.strictObject({
   lines: Lines,

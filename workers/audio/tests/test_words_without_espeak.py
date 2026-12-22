@@ -79,14 +79,9 @@ def test_a_word_that_would_be_silent_or_partly_said_fails_by_name(english, line,
     assert "input.spoken" in str(e.value) and "spoken.json" not in str(e.value)
 
 
-@pytest.mark.parametrize("line", ["useState() returns [a, b];", "It costs $5.", 'She said "yes" (twice)...', "Use `map` and/or a snake_case name."])
+@pytest.mark.parametrize("line", ["useState() returns [a, b];", 'She said "yes" (twice)...', "Use `map` and/or a snake_case name."])
 def test_punctuation_that_has_no_sound_is_not_a_skipped_word(english, line):
     assert [w for w, _ in phonemes.words(english, line)] == line.split()
-
-
-def test_a_currency_sign_is_said_by_its_name(english):
-    for line, unit in [("$5", "dˈɑləɹ"), ("£5", "pˈWnd"), ("€5", "jˈʊɹ")]:
-        assert unit in phonemes.words(english, line)[0][1]
 
 
 def test_short_sentences_share_a_chunk_and_none_is_cut(english):
@@ -107,8 +102,6 @@ def test_a_sentence_over_the_models_limit_is_cut_between_words(english):
 @pytest.mark.parametrize(
     "line, word",
     [
-        ("It raised $1.5M in May.", "$1.5M"),
-        ("A $5k prize.", "$5k"),
         ("Use half, 1/2, of it.", "1/2,"),
         ("Version v2.1 is out.", "v2.1"),
         ("The .NET runtime.", ".NET"),
@@ -127,7 +120,7 @@ def test_what_misaki_reads_wrongly_or_cannot_split_fails_by_name(english, line, 
 
 @pytest.mark.parametrize(
     "line",
-    ["Pi is 3.14, e.g. in the U.S. today.", "It costs $5.50.", "A Ph.D. at 9 a.m. sharp.", "Wait ... what?"],
+    ["Pi is 3.14, e.g. in the U.S. today.", "A Ph.D. at 9 a.m. sharp.", "Wait ... what?"],
 )
 def test_a_dot_that_is_said_or_never_is_is_not_refused(english, line):
     assert [w for w, _ in phonemes.words(english, line)] == line.split()
@@ -180,9 +173,9 @@ def test_a_script_of_marks_alone_is_refused(english):
     [
         ("C#", "C #", "the word '#' would be silent"),
         ("Foo", "this ~ that", "the word '~' would be silent"),
-        ("$2.5", "$2.5", "cannot be said safely"),
+        ("$2.5", "$2.5", "no currency sign or code"),
         ("1/2", "1/2 cup", "a fraction"),
-        ("$1.5M", "$1.5M", "cannot be said safely"),
+        ("$1.5M", "$1.5M", "no currency sign or code"),
         ("v2.1", "v 2.1 v2.1", "the word 'v2.1' would be said without its dot"),
         ("Foo", "-- ...", "it holds no word"),
     ],

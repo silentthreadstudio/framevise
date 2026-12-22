@@ -1,392 +1,443 @@
-"""Which amounts speak reads and which it refuses, in both voices. These run the real misaki, so they
+"""Currency amounts: the voice reads none itself. Each is refused without a spoken form and, with one, said
+as that form and nothing added. The tests that take `voice` run the real misaki, in both voices, so they
 need the speaking group; no model."""
 
-import importlib.util
+import re
 
 import pytest
 
 from fv_audio import phonemes, spoken
 from fv_audio.mix import JobError
 
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("misaki") is None, reason="needs the speaking install group"
-)
+# A script line, with each amount that needs a form as {what the line writes|what is said}.
+AMOUNTS = """
+{$5|five dollars}
+{$-5|minus five dollars}
+{-$5|minus five dollars}
+{−$5|minus five dollars}
+{+$5|plus five dollars}
+{~$5|about five dollars}
+({$5|five dollars})
+[{$5|five dollars}]
+"{$5|five dollars}".
+'{$5|five dollars}'
+(about {$5|five dollars})
+"{$5|five dollars},"
+It costs {$5|five dollars}.
+It costs {$5|five dollars}!
+It costs {$5|five dollars}, maybe {$6|six dollars}.
+{$5|five dollars}…
+{$5|five dollars}?!
+{$5|five dollars}, please!
+{$5's|five dollars'} worth
+{5$|five dollars}
+{5 $|five dollars}
+{$ 5|five dollars}
+{$|dollars}
+It costs {$|dollar} much
+{$$5|five dollars}
+{$5$|five dollars}
+{US$5|five US dollars}
+{C$5|five Canadian dollars}
+{A$ 5|five Australian dollars}
+{$1,000|one thousand dollars}
+{$10,00|ten dollars}
+{$0|zero dollars}
+{$1|one dollar}
+{$00|zero dollars}
+{$007|seven dollars}
+{$0.50|fifty cents}
+{$.50|fifty cents} each
+{$0.99|ninety nine cents} a month
+{$0.01|one cent}
+{$0.00|nothing}
+{$-0.50|minus fifty cents}
+{$0.50|fifty cents} per 100 calls
+{$0.99|ninety nine cents}, 2 left
+{$0.5|half a dollar}
+{€0.30|thirty cents}
+{£0.01|one penny}
+{£0.99|ninety nine pence}
+{£1.50|one pound fifty}
+{€1.50|one euro fifty}
+{$1.00|one dollar}
+{$1.05|one dollar and five cents}
+{$5.5|five dollars fifty}
+{$5.999|five dollars and ninety nine cents}
+{$5,000.50|five thousand dollars and fifty cents}
+{$999,999,999.99|almost a billion dollars}
+{$1999|nineteen ninety nine dollars}
+{$1000000000000000|a quadrillion dollars}
+{$0.50 million|half a million dollars}
+{$1,000,000 million|a trillion dollars}
+{¥5|five yen}
+{¥500|five hundred yen}
+{₹5|five rupees}
+{5¢|five cents}
+{50¢|fifty cents}
+{€1|one euro} {£5|five pounds}
+{$5|five dollars} and {$10|ten dollars} a month
+({$5|five dollars}) [{$5|five dollars}] "{$5|five dollars}".
+{$5 USD|five US dollars}
+{USD 5|five US dollars}
+{$5 US|five US} dollars
+{$5 dollars|five dollars}
+{$5 bucks|five bucks}
+{$5|five dollars} a month
+{$5 a month|five dollars a month}
+{$5/month|five dollars a month}
+{$5 / month|five dollars a month}
+{$5 /month|five dollars a month}
+{$5 per month|five dollars per month}
+{$5+|over five dollars}
+{$5+ million|over five million dollars}
+{$5%|five percent}
+{$5 % off|five dollars off}
+{$5x|five times the money}
+{$5 x 10|five dollars, ten times}
+{$5 × 10|five dollars times ten}
+{$5 + 10|five dollars plus ten}
+{$5 = 10 euros|five dollars is ten euros}
+{$5 & 10|five dollars and ten dollars}
+{$5...10|five to ten dollars}
+{$5,10|five dollars ten}
+{$5:10|five to ten}
+{$5-6|five to six dollars}.
+{$1-2|one to two dollars}
+{$5-10|five to ten dollars}
+{€5-10|five to ten euros}
+{$5-$10|five to ten dollars}
+{$5–10|five to ten dollars}
+{$5 - 10|five to ten dollars}
+{$5 – 10|five to ten dollars}
+{$5 to 10|five to ten dollars}
+{$5 to 10 dollars|five to ten dollars}
+{$5 to 10 each|five to ten dollars each}
+{$5 - 10 a month|five to ten dollars a month}
+{$5-10 million|five to ten million dollars}
+{$5–10 million|five to ten million dollars}
+{$5—10 million|five to ten million dollars}
+{$5 - 10 million|five to ten million dollars}
+{$5 – 10 million|five to ten million dollars}
+{$5-$10 million|five to ten million dollars}
+{£5-6 million|five to six million pounds}
+{£5-10 billion|five to ten billion pounds}
+{$5 to $10 million|five to ten million dollars}
+{$5 to 10 million|five to ten million dollars}
+{$5 to 10 million dollars|five to ten million dollars}
+{$5 or 10 million|five or ten million dollars}
+{$5 and 10 million|five and ten million dollars}
+{$1 to 2 billion|one to two billion dollars}
+{£5 to 6 million|five to six million pounds}
+between {$5 and 10 million|five and ten million dollars}
+from {$5 up to 10 million|five up to ten million dollars}
+{$5 or so million|five million or so dollars}
+{$5 odd million|five odd million dollars}
+{$5 point two million|five point two million dollars}
+{$5 US million|five million US dollars}
+{$5 USD million|five million US dollars}
+{$5 and a half million|five and a half million dollars}
+{$2 and a half billion|two and a half billion dollars}
+{$5 to 10m|five to ten million dollars}
+{$5 to 10M|five to ten million dollars}
+{$5 to 10k|five to ten thousand dollars}
+{$5 to 10K|five to ten thousand dollars}
+{$5 to 10bn|five to ten billion dollars}
+{£5 to 10bn|five to ten billion pounds}
+{$2 to 3tn|two to three trillion dollars}
+{$5 to 10mm|five to ten million dollars}
+{$5 to 10million|five to ten million dollars}
+{$5 to 10-million|five to ten million dollars}
+{$1 to 2-billion|one to two billion dollars}
+{$5 or 10m|five or ten million dollars}
+{$5 - 10m|five to ten million dollars}
+{$5 – 10k|five to ten thousand dollars}
+between {$5 and 10m|five and ten million dollars}
+{$5 to 10m-plus|over five to ten million dollars}
+{$5-10bn|five to ten billion dollars}
+{$100-200k|one to two hundred thousand dollars}
+{$5M-$10M|five to ten million dollars}
+{$1.5k|fifteen hundred dollars}
+{$1.5 k|fifteen hundred dollars}
+{$5k|five thousand dollars}
+{$1.5M|one point five million dollars}
+{€3bn|three billion euros}
+{€3 bn|three billion euros}
+{$3 bn|three billion dollars}
+{$2.5 million|two point five million dollars}
+({$2.5 million|two point five million dollars}).
+{$2.50 million|two and a half million dollars}
+{$2.5 million|two point five million dollars}, or {$3|three dollars}.
+{$2.5 million|two point five million dollars} and {€3 billion|three billion euros}
+{$100 million dollars|a hundred million dollars}
+a {$5 million|five million dollar} deal
+a {$5-million|five million dollar} deal
+a {$5 million-dollar|five million dollar} deal
+a {$2.5 million-dollar|two and a half million dollar} deal
+{$1 million|one million dollars}
+{$2.5 grand|two and a half grand}
+{$5 hundred thousand|five hundred thousand dollars}
+{$ million|a million dollars}
+{$ 2.5 million|two point five million dollars}
+{$5 , million|five million dollars}
+{$5. Million|five dollars. Million} dollar idea.
+{$5 (million)|five million dollars}
+{$5 "million"|five million dollars}
+{$5 [million]|five million dollars}
+{$5 `million`|five million dollars}
+({$5) million|five million dollars}
+{$5 ... million|five million dollars}
+{$5 — million|five million dollars}
+{$5 - million|five million dollars}
+{$5 -- million|five million dollars}
+{$5 _million_|five million dollars}
+{$5 **million**|five million dollars}
+{$5 *bn*|five billion dollars}
+{$5 ~million|about five million dollars}
+{$5 +million|over five million dollars}
+{$5 Million|five million dollars}
+{$5 MILLION|five million dollars}
+{$5 millions|five millions of dollars}
+{$5 million's|five million dollars'} worth
+{$5, million|five million dollars}
+{$5: million|five million dollars}
+{$5; million|five million dollars}
+{$5 mn|five million dollars}
+{$5 MN|five million dollars}
+{$5 m|five million dollars}
+{$5 M.|five million dollars}
+{$5 MM|five million dollars}
+{$5 mm|five million dollars}
+{$5 mill|five million dollars}
+{$5 mil|five million dollars}
+{$5 mio|five million dollars}
+{$5 k|five thousand dollars}
+{$5 T|five trillion dollars}
+{$5 t|five trillion dollars}
+{$5 tn|five trillion dollars}
+{$5 tril|five trillion dollars}
+{$5 Bn|five billion dollars}
+{$5 G|five thousand dollars}
+{$5 quadrillion|five quadrillion dollars}
+{$5 lakh|five hundred thousand dollars}
+{$5 crore|fifty million dollars}
+{$5 dozen|five dozen dollars}
+{$5 mln|five million dollars}
+{$5 bln|five billion dollars}
+{$5 tln|five trillion dollars}
+{$5 thou|five thousand dollars}
+{$5 lac|five hundred thousand dollars}
+{$5 bio|five billion dollars}
+{$5 MMs|five millions of dollars}
+{$5 mns|five millions of dollars}
+{$5 bns|five billions of dollars}
+{$5 half-million|five half million dollar notes}
+{$5 half-a-million|five or half a million dollars}
+{$2 multimillion-dollar|two multimillion dollar}
+{$5 hundred-strong|five hundred strong dollars}
+{$5 m/year|five million dollars a year}
+{$5 M/year|five million dollars a year}
+{$5 k/month|five thousand dollars a month}
+{$5 K/yr|five thousand dollars a year}
+{$5 mm/year|five million dollars a year}
+{$5 bn/year|five billion dollars a year}
+{$5 m-plus|over five million dollars}
+{$5 m’s|five million dollars'}
+{$5 k-a-year|five thousand dollars a year}
+{$5 G/month|five thousand dollars a month}
+{$2.5 m/year|two point five million dollars a year}
+{$2.5 M/year|two point five million dollars a year}
+{$2.5 k/month|two and a half thousand dollars a month}
+{$2.5 m-plus|over two point five million dollars}
+{$2.5 mln|two point five million dollars}
+{$2.5 MM|two point five million dollars}
+{$2.5 quadrillion|two point five quadrillion dollars}
+{$2.5 thousand million|two point five thousand million dollars}
+{$5 thousand million|five thousand million dollars}
+{£2.5 thousand million|two point five thousand million pounds}
+{$2.5 million billion|two point five million billion dollars}
+{$2.5 million million|two point five million million dollars}
+{$2.5 thousand-million|two point five thousand million dollars}
+{$2.5 million plus|over two point five million dollars}
+{$2.5 million or so|two point five million dollars or so}
+{$2.5 million and a half|two point five million dollars and a half}
+{$2.5 million|two point five million dollars} in a billion-dollar market
+{$2.5 to 10m|two point five to ten million dollars}
+{$2.5 to 3 million|two point five to three million dollars}
+{$2.5 - 3 million|two point five to three million dollars}
+{$2.5 or 3 million|two point five or three million dollars}
+{$2.5 and a half million|two point five and a half million dollars}
+{$2.5 USD million|two point five million US dollars}
+{$2.5 — million.|two point five million dollars.}
+{$2.5 million-plus|over two point five million dollars}
+{$2.5 million+|over two point five million dollars}
+{$2.5 million/year|two point five million dollars a year}
+{$2.5 million/yr.|two point five million dollars a year}
+{$2.5 billion/month|two point five billion dollars a month}
+{$2.5 million's|two point five million dollars'} worth
+{$2.5 million’s|two point five million dollars'} worth
+{$2.5 million*|two point five million dollars}
+{$2.5 million_|two point five million dollars}
+{$2.5 _million_|two point five million dollars}
+{$2.5 million/\u200byear|two point five million dollars a year}
+{$5 million/year|five million dollars a year}
+{$5 100 times|five dollars, a hundred times}
+{$100 1 day|a hundred dollars for one day}
+{$5 one|five dollar one}
+{$5 two-year plan|five dollar two-year plan}
+{$5 half|five and a half dollars}
+{$5 percent|five percent}
+{$5, 10 of them|five dollars, ten of them}
+{$5, maybe 10.|five dollars, maybe ten.}
+{$5 2nd time|five dollars the second time}
+{$5 for 10 people|five dollars for ten people}
+{$5 in 2026|five dollars in twenty twenty six}
+{$5 off 20 items|five dollars off twenty items}
+{$5 1990s|five dollars in the nineteen nineties}
+{$5 24/7|five dollars all day}
+{$5 first|five dollars first}
+{$5 a.m. run|five dollar morning run}
+{$5 K-pop|five dollar K pop} fans
+{$5 m-commerce|five dollar mobile commerce}
+{$5-a-day|five dollars a day}
+{$20-year-old|twenty year old dollar}
+{$2.5 million|two point five million dollars} in 2026
+{$2.5 million|two point five million dollars} over 3 years
+{$2.5 million|two point five million dollars} for 100 people
+{$2.5 million|two point five million dollars} and 2 offices
+{$2.5 million|two point five million dollars}, 10 times
+{$2.5 million|two point five million dollars}. 10 followed.
+{$2.5 million|two point five million dollars} since May 5
+{$2.5 million|two point five million dollars} (2026)
+{$2.5 million|two point five million dollars} — 10 more
+{$2.5 million|two point five million dollars} 2 times
+{$2.5 million|two point five million dollars}, or {$2.5|two point five dollars}.
+{$2.5 million|two point five million dollars} and {$2.5 billion|two point five billion dollars}.
+{£2.5|two pounds fifty} and {$2.5 million|two point five million dollars}
+{$2.5|two point five dollars}, {$3 million|three million dollars}
+Set {$PATH|path} a few times.
+echo {$HOME 5|home five}
+"""
 
-# A line, its spoken forms, and what is heard, written in words.
-SAID = [
-    ('$-5', {}, 'minus five dollars'),
-    ('($5)', {}, '(five dollars)'),
-    ('[$5]', {}, 'five dollars'),
-    ('"$5".', {}, '"five dollars".'),
-    ('It costs $5.', {}, 'It costs five dollars.'),
-    ('It costs $5!', {}, 'It costs five dollars!'),
-    ('It costs $5, maybe $6.', {}, 'It costs five dollars, maybe six dollars.'),
-    ('$1,000', {}, 'one thousand dollars'),
-    ('$0.50', {}, 'fifty cents'),
-    ('$1.05', {}, 'one dollar and five cents'),
-    ('$5.00', {}, 'five dollars'),
-    ('$5 and $10', {}, 'five dollars and ten dollars'),
-    ('$5 USD', {}, 'five dollars USD'),
-    ('$5 US dollars', {}, 'five dollars US dollars'),
-    ('$5 dollars', {}, 'five dollars dollars'),
-    ('$5 bucks', {}, 'five dollars bucks'),
-    ('$5 a month', {}, 'five dollars a month'),
-    ('$1', {}, 'one dollar'),
-    ('$0', {}, 'zero dollars'),
-    ('$5 £5', {}, 'five dollars five pounds'),
-    ('$5, 10 of them', {}, 'five dollars, ten of them'),
-    ('$5 half', {}, 'five dollars half'),
-    ('$5 percent', {}, 'five dollars percent'),
-    ('$5,000.50', {}, 'five thousand dollars and fifty cents'),
-    ('$1,234.56', {}, 'one thousand two hundred thirty four dollars and fifty six cents'),
-    ('$5, maybe 10.', {}, 'five dollars, maybe ten.'),
-    ('$5 in 2026', {}, 'five dollars in 2026'),
-    ('$0.99', {}, 'ninety nine cents'),
-    ('$0.05', {}, 'five cents'),
-    ('$1.01', {}, 'one dollar and one cent'),
-    ('£1.01', {}, 'one pound and one pence'),
-    ('£1.50', {}, 'one pound and fifty pence'),
-    ('£0.99', {}, 'ninety nine pence'),
-    ('€1.50', {}, 'one euro and fifty cents'),
-    ('$0.00', {}, 'zero dollars'),
-    ('$00', {}, 'zero dollars'),
-    ('$007', {}, 'seven dollars'),
-    ('$1.00', {}, 'one dollar'),
-    ('$-0', {}, 'minus zero dollars'),
-    ('$-1.50', {}, 'minus one dollar and fifty cents'),
-    ('$-1,000', {}, 'minus one thousand dollars'),
-    ('$1999', {}, 'one thousand nine hundred ninety nine dollars'),
-    ('$2000', {}, 'two thousand dollars'),
-    ('$2026', {}, 'two thousand twenty six dollars'),
-    ('$1100', {}, 'one thousand one hundred dollars'),
-    ('$12345678', {}, 'twelve million three hundred forty five thousand six hundred seventy eight dollars'),
-    ('$1000000000', {}, 'one billion dollars'),
-    ('$1000000000000000', {}, 'one quadrillion dollars'),
-    ('$999,999,999.99', {}, 'nine hundred ninety nine million nine hundred ninety nine thousand nine hundred ninety nine dollars and ninety nine cents'),
-    ('(about $5)', {}, '(about five dollars)'),
-    ('"$5,"', {}, '"five dollars,"'),
-    ("'$5'", {}, '"five dollars"'),
-    ('$5…', {}, 'five dollars…'),
-    ('$5?!', {}, 'five dollars?!'),
-    ('$5 to 10', {}, 'five dollars to ten'),
-    ('$5 - 10', {}, 'five dollars — ten'),
-    ('$5 to 10 dollars', {}, 'five dollars to ten dollars'),
-    ('$5 dozen', {}, 'five dollars dozen'),
-    ('$5 /month', {}, 'five dollars month'),
-    ('$5 per month', {}, 'five dollars per month'),
-    ('$5 x 10', {}, 'five dollars x ten'),
-    ('$5 & 10', {}, 'five dollars and ten'),
-    ('$5 % off', {}, 'five dollars percent off'),
-    ('$5 2nd time', {}, 'five dollars second time'),
-    ('$5 for 10 people', {}, 'five dollars for ten people'),
-    ('$5 off 20 items', {}, 'five dollars off twenty items'),
-    ('$5 first', {}, 'five dollars first'),
-    ('$5 a.m. run', {}, 'five dollars a.m. run'),
-    ('$2.5 million in 2026', {'$2.5': 'two point five'}, 'two point five million dollars in 2026'),
-    ('$2.5 million over 3 years', {'$2.5': 'two point five'}, 'two point five million dollars over 3 years'),
-    ('$2.5 million for 100 people', {'$2.5': 'two point five'}, 'two point five million dollars for 100 people'),
-    ('$2.5 million and 2 offices', {'$2.5': 'two point five'}, 'two point five million dollars and 2 offices'),
-    ('$2.5 million, 10 times', {'$2.5': 'two point five'}, 'two point five million dollars, 10 times'),
-    ('$2.5 million. 10 followed.', {'$2.5': 'two point five'}, 'two point five million dollars. 10 followed.'),
-    ('$2.5 million in two years', {'$2.5': 'two point five'}, 'two point five million dollars in two years'),
-    ('$2.5 million this year', {'$2.5': 'two point five'}, 'two point five million dollars this year'),
-    ('$2.5 million users', {'$2.5': 'two point five'}, 'two point five million dollars users'),
-    ('$2.5 million since May 5', {'$2.5': 'two point five'}, 'two point five million dollars since May 5'),
-    ('$2.5 million per year', {'$2.5': 'two point five'}, 'two point five million dollars per year'),
-    ('$2.5 million (2026)', {'$2.5': 'two point five'}, 'two point five million dollars (2026)'),
-    ('$2.5 million — 10 more', {'$2.5': 'two point five'}, 'two point five million dollars — 10 more'),
-    ('$2.5 million', {'$2.5': 'two point five'}, 'two point five million dollars'),
-    ('($2.5 million)', {'$2.5': 'two point five'}, '(two point five million dollars)'),
-    ('$2.5 million dollars', {'$2.5': 'two point five'}, 'two point five million dollars dollars'),
-    ('$2.5 million, or $2.5.', {'$2.5': 'two point five'}, 'two point five million dollars, or two point five.'),
-    ('$2.50 million', {'$2.50': 'two fifty'}, 'two fifty million dollars'),
-    ('$5 K-pop fans', {'$5': 'five dollars'}, 'five dollars K-pop fans'),
-    ('$5 m-commerce', {'$5': 'five dollars'}, 'five dollars m-commerce'),
-    ('$5-10', {'$5-10': 'five to ten dollars'}, 'five to ten dollars'),
-    ('€3bn', {'€3bn': 'three billion euros'}, 'three billion euros'),
-    ('$1.5k', {'$1.5k': 'fifteen hundred dollars'}, 'fifteen hundred dollars'),
-    ('$0.50', {'$0.50': 'fifty cents'}, 'fifty cents'),
-    ('$.50 each', {'$.50': 'fifty cents'}, 'fifty cents each'),
-    ('-$5', {'-$5': 'minus five dollars'}, 'minus five dollars'),
-    ('$5 100 times', {'$5': 'five dollars'}, 'five dollars 100 times'),
-    ('Set $PATH 5 times.', {'$PATH': 'path'}, 'Set path 5 times.'),
-    ('echo $HOME 5', {'$HOME': 'home'}, 'echo home 5'),
-    ('$5', {}, 'five dollars'),
-    ('€1 £5', {}, 'one euro five pounds'),
-    ('($5) [$5] "$5".', {}, '(five dollars) five dollars "five dollars".'),
-    ('$5, please!', {}, 'five dollars, please!'),
-    ('$5 and $10 a month', {}, 'five dollars and ten dollars a month'),
-    ('$5', {'$5': 'the amount I sent'}, 'the amount I sent'),
-    ('$5 2026 budget', {'$5': 'five dollars'}, 'five dollars 2026 budget'),
-    ('$5 one-time fee', {'$5': 'five dollars'}, 'five dollars one-time fee'),
-    ('$1.5M', {'$1.5M': 'one point five million dollars'}, 'one point five million dollars'),
-    ('$2.5 million and $2.5 billion.', {'$2.5': 'two point five'}, 'two point five million dollars and two point five billion dollars.'),
-    ('($2.5 million).', {'($2.5': 'two point five'}, '(two point five million dollars).'),
-    ('$2.5 billion.', {'$2.5': 'two point five'}, 'two point five billion dollars.'),
-    ('€3 thousand', {'€3': '3'}, 'three thousand euros'),
-    ('£105 trillion', {'£105': 'one hundred and five'}, 'one hundred and five trillion pounds'),
-]
 
-REFUSED = [
-    ('$5-10 million', {}),
-    ('$5–10 million', {}),
-    ('$5—10 million', {}),
-    ('$5 to $10 million', {}),
-    ('$5-$10 million', {}),
-    ('$5 - 10 million', {}),
-    ('$5-10', {}),
-    ('£5-10 billion', {}),
-    ('€5-10', {}),
-    ('-$5', {}),
-    ('−$5', {}),
-    ('-$5 million', {}),
-    ('$1,000,000 million', {}),
-    ('$10,00', {}),
-    ('$5.5', {}),
-    ('$5.999', {}),
-    ('$.50', {}),
-    ('$1.5k', {}),
-    ('$1.5 k', {}),
-    ('$5k', {}),
-    ('$1.5M', {}),
-    ('€3bn', {}),
-    ('€3 bn', {}),
-    ('$3 bn', {}),
-    ('$2.5 million', {}),
-    ('$2.5 million.', {}),
-    ('$2.5 million, or $3.', {}),
-    ('$2.5 million and €3 billion', {}),
-    ('$5/month', {}),
-    ('$5+', {}),
-    ('$5+ million', {}),
-    ('~$5', {}),
-    ('+$5', {}),
-    ('$5%', {}),
-    ('5$', {}),
-    ('5 $', {}),
-    ('$100 million dollars', {}),
-    ('a $5 million deal', {}),
-    ('a $5-million deal', {}),
-    ('$1 million', {}),
-    ('$5M-$10M', {}),
-    ('$5...10', {}),
-    ('$5,10', {}),
-    ('$5:10', {}),
-    ('$5x', {}),
-    ('$5 and a half million', {}),
-    ('$2.5 grand', {}),
-    ('$5 mn', {}),
-    ('$5 hundred thousand', {}),
-    ('$ million', {}),
-    ('$', {}),
-    ('US$5', {}),
-    ('C$5', {}),
-    ('A$ 5', {}),
-    ('$$5', {}),
-    ('$5$', {}),
-    ('$5 , million', {}),
-    ('$5. Million dollar idea.', {}),
-    ('$5 (million)', {}),
-    ('$5 "million"', {}),
-    ('$5 [million]', {}),
-    ('$5 `million`', {}),
-    ('$5 ... million', {}),
-    ('$5 - million', {}),
-    ('$5 -- million', {}),
-    ('$5 100 times', {}),
-    ('$100 1 day', {}),
-    ('$5 one', {}),
-    ('$5 two-year plan', {}),
-    ('¥5', {}),
-    ('₹5', {}),
-    ('5¢', {}),
-    ('$2.5 million-dollar deal', {'$2.5': 'two point five'}),
-    ('$5 million-dollar deal', {'$5': 'five'}),
-    ('$2.5 million', {'$2.5': 'two point five-dollar'}),
-    ('$2.5 million', {'$2.5': "two point five dollars'"}),
-    ('$2.5 million', {'$2.5': "two point five dollar's"}),
-    ('$2.5 million', {'$2.5': 'two-dollars'}),
-    ('$2.5 million', {'$2.5': 'two and a half grand'}),
-    ('$2.5 million', {'$2.5': 'two point five sterling'}),
-    ('$2.5 million', {'$2.5': 'a hundred percent'}),
-    ('$2.5 million', {'$2.5': 'one cent'}),
-    ('$2.5 million', {'$2.5': 'the amount I sent'}),
-    ('$5 k', {'$5': 'five'}),
-    ('$5 m', {'$5': 'five'}),
-    ('$5 M.', {'$5': 'five'}),
-    ('$5 tn', {'$5': 'five'}),
-    ('$5 hundred-strong', {'$5': 'five dollars'}),
-    ('$5 million', {'$5': 'five', 'million': 'million dollars'}),
-    ('$5 million', {'million': 'mil'}),
-    ('$5 million', {'$5': 'five dollars'}),
-    ('$5-10 million', {'$5-10': 'five to ten'}),
-    ('$5-10 million', {'$5-10': 'five to ten million dollars'}),
-    ('$5-10 million', {'$5-10': 'five to ten dollars'}),
-    ('$5 to $10 million', {'$10': 'ten'}),
-    ('$5 to $10 million', {'$5': 'five', '$10': 'ten'}),
-    ('$5-10 million', {'$5-10 million': 'five to ten million dollars'}),
-    ('$2.5 $3 million', {'$2.5': 'two point five', '$3': 'three'}),
-    ('$2.5, $3 million', {'$2.5': 'two point five'}),
-    ('£2.5 and $2.5 million', {'$2.5': 'two point five', '£2.5': 'two pounds fifty'}),
-    ('$ 2.5 million', {'$': 'dollars'}),
-    ('$ 2.5 million', {}),
-    ('$2.5 — million.', {'$2.5': 'two point five dollars'}),
-    ('$2.5 million, or $2.5.', {'$2.5': 'two point five dollars'}),
-    ('$2.50 million', {}),
-    ('$5-million', {}),
-    ('$5-6.', {}),
-    ('$100-200k', {}),
-    ('$5-10bn', {}),
-    ('$20-year-old', {}),
-    ('$5-a-day', {}),
-    ('£5-6 million', {}),
-    ('$1-2', {}),
-    ('$2.5 million', {'$2.5': 'twenty-five-dollars'}),
-    ('$2.5 million', {'$2.5': 'two point five Dollars'}),
-    ('$2.5 million', {'$2.5': 'two point five dollars...'}),
-    ('$2.5 million', {'$2.5': 'two point five bux'}),
-    ('$2.5 million', {'$2.5': '5$'}),
-    ('$2.5 million', {'$2.5': '/tˈudˈɑləɹz/'}),
-    ('$2.5 million', {'$2.5': 'two point five U.S.dollars'}),
-    ('$2.5 million', {'$2.5': 'two point five dollars/'}),
-    ('$2.5 million', {'$2.5': 'two point five (dollars)'}),
-    ('$5–10 million', {'$5–10': 'five to ten'}),
-    ('$5–10 million', {'$5–10': 'five to ten dollars'}),
-    ('$5-$10 million', {'$5-$10': 'five to ten'}),
-    ('-$5 million', {'-$5': 'minus five'}),
-    ('~$5 million', {'~$5': 'about five'}),
-    ('€3 bn', {'bn': 'billion'}),
-    ('€3 bn', {'€3': 'three', 'bn': 'billion'}),
-    ('€3 bn', {'bn': 'billion euros'}),
-    ('$ 2.5 million', {'$': 'about'}),
-    ("$5's worth", {}),
-    ('$5 to 10 million', {}),
-    ('$5 to 10 million dollars', {}),
-    ('$5 or 10 million', {}),
-    ('$5 and 10 million', {}),
-    ('$5 – 10 million', {}),
-    ('$1 to 2 billion', {}),
-    ('£5 to 6 million', {}),
-    ('between $5 and 10 million', {}),
-    ('from $5 up to 10 million', {}),
-    ('$5 or so million', {}),
-    ('$5 odd million', {}),
-    ('$5 point two million', {}),
-    ('$5 US million', {}),
-    ('$5 USD million', {}),
-    ('$2 and a half billion', {}),
-    ('$5 MM', {}),
-    ('$5 mm', {}),
-    ('$5 mill', {}),
-    ('$5 mio', {}),
-    ('$5 T', {}),
-    ('$5 t', {}),
-    ('$5 tril', {}),
-    ('$5 quadrillion', {}),
-    ('$5 lakh', {}),
-    ('$5 crore', {}),
-    ('$5 G', {}),
-    ('$5 MN', {}),
-    ('$5 Bn', {}),
-    ('$5 _million_', {}),
-    ('$5 **million**', {}),
-    ('$5 Million', {}),
-    ('$5 MILLION', {}),
-    ('$5 millions', {}),
-    ("$5 million's", {}),
-    ('$5 *bn*', {}),
-    ('$5 ~million', {}),
-    ('$5 +million', {}),
-    ('$5 + 10', {}),
-    ('$5 1990s', {}),
-    ('$5 24/7', {}),
-    ('$5, million', {}),
-    ('$5: million', {}),
-    ('$5; million', {}),
-    ('$5. Million', {}),
-    ('$2.5 million-plus', {'$2.5': 'two point five'}),
-    ('$2.5 million+', {'$2.5': 'two point five'}),
-    ('$2.5 million/year', {'$2.5': 'two point five'}),
-    ("$2.5 million's worth", {'$2.5': 'two point five'}),
-    ('$2.5 million/year', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 million/yr.', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 billion/month', {'$2.5': 'two point five', '$5': 'five'}),
-    ("$2.5 million's worth", {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 million’s worth', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 million*', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 million_', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 _million_', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 million/\u200byear', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$5 million/year', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 to 3 million', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 - 3 million', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 or 3 million', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 and a half million', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 USD million', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 MM', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$2.5 quadrillion', {'$2.5': 'two point five', '$5': 'five'}),
-    ('$5 million/year', {}),
-    ('$5 — million', {}),
-    ('It costs $5. Million dollar idea', {}),
-    ('$5 million', {}),
-    ('$5–10', {}),
-    ('$5-$10', {}),
-    ('$5 bn', {'bn': 'billion'}),
-    ('$5 million 2026', {'$5': 'five'}),
-    ('($5) million', {}),
-    ('$ 5', {}),
-    ('It costs $ much', {}),
-    ('¥500', {}),
-    ('($5) million', {'($5)': 'five'}),
-    ('$5 (million)', {'$5': 'five'}),
-    ('$5 "million"', {'$5': 'five'}),
-    ('$5 million', {'$5': 'five', 'million': 'mil'}),
-    ('$2.5 million 2 times', {'$2.5': 'two point five'}),
-    ('$2.5 million', {'$2.5': 'two point five dollars'}),
-    ('$2.5 million', {'$2.5': 'sterling'}),
-    ('$2.5 million', {'$2.5': '$2'}),
-    ('$5 mil', {}),
-    ('$5 MM.', {}),
-]
+def _case(row: str) -> tuple[str, dict[str, str], str]:
+    """A row as the script line, its spoken forms and the line as it should be heard."""
+    row = row.replace("\\u200b", "\u200b")
+    forms = dict(re.findall(r"\{([^|{}]*)\|([^{}]*)\}", row))
+    return (
+        re.sub(r"\{([^|{}]*)\|[^{}]*\}", r"\1", row),
+        forms,
+        re.sub(r"\{[^|{}]*\|([^{}]*)\}", r"\1", row),
+    )
 
-# Refused for another word of the line, which cannot be said.
-OTHER = [
-    ('$5 / month', {}),
-    ('$5 × 10', {}),
-    ('$5 = 10 euros', {}),
-]
+
+CASES = [_case(row) for row in AMOUNTS.strip().split("\n")]
 
 
 @pytest.fixture(scope="module", params=[False, True], ids=["american", "british"])
 def voice(request):
+    pytest.importorskip("misaki", reason="needs the speaking install group")
     return phonemes.g2p(british=request.param)
 
 
-def _heard(voice, line, forms):
-    said = " ".join(ps for _, ps in phonemes.words(voice, line, spoken.film(forms)[0]))
-    return "".join(c for c in said if c.isalpha() and c not in phonemes.STRESS)
+def _said(voice, line, forms):
+    return phonemes.words(voice, line, spoken.film(forms)[0])
 
 
-@pytest.mark.parametrize("line, forms, heard", SAID)
-def test_an_amount_is_said_right(voice, line, forms, heard):
-    assert _heard(voice, line, forms) == _heard(voice, heard, {})
+def _sounds(said):
+    return "".join(c for _, ps in said for c in ps if c.isalpha() and c not in phonemes.STRESS)
 
 
-@pytest.mark.parametrize("line, forms", REFUSED)
-def test_an_amount_not_known_to_be_said_right_is_refused_by_name(voice, line, forms):
-    with pytest.raises(JobError, match="has a currency sign and cannot be said safely") as e:
-        phonemes.words(voice, line, spoken.film(forms)[0])
-    assert "five to ten million dollars" in str(e.value) and 'a plain "million"' in str(e.value)
+@pytest.mark.parametrize("line, forms, heard", CASES)
+def test_an_amount_with_no_form_is_refused_with_its_line(voice, line, forms, heard):
+    with pytest.raises(JobError, match="has no spoken form") as e:
+        _said(voice, line, {})
+    assert f"in the line {line!r}" in str(e.value) and spoken.AMOUNT_HINT in str(e.value)
 
 
-@pytest.mark.parametrize("line, forms", OTHER)
-def test_a_line_with_a_word_that_cannot_be_said_is_still_refused(voice, line, forms):
-    with pytest.raises(JobError):
-        phonemes.words(voice, line, spoken.film(forms)[0])
+@pytest.mark.parametrize("line, forms, heard", CASES)
+def test_an_amount_with_a_form_is_said_as_the_form_and_nothing_added(voice, line, forms, heard):
+    said = _said(voice, line, forms)
+    assert " ".join(text for text, _ in said) == " ".join(line.split())
+    assert _sounds(said) == _sounds(_said(voice, heard, {}))
 
 
-@pytest.mark.parametrize("word", sorted(phonemes.SHORT_SCALES | set(phonemes.SCALES)))
-def test_an_amount_before_a_scale_is_refused_even_with_a_form_for_the_scale(voice, word):
-    if word not in ("thousand", "million", "billion", "trillion"):
-        with pytest.raises(JobError, match="has a currency sign"):
-            phonemes.words(voice, f"$5 {word}", spoken.film({word: "million"})[0])
+@pytest.mark.parametrize(
+    "written",
+    [
+        *("$ £ € ¥ ₹ ¢ ₩ ₽ ₺ ₿ ＄ ￥ ￡ ￠ ﹩ ₨ ﷼ ƒ₣ $5 5$ US$5 R$5 HK$5".split()),
+        *("USD usd Usd EUR GBP JPY CNY RMB INR CHF CAD AUD BTC USDC kr Kr Rs rs zł".split()),
+        *("USD5 5USD 5usd USD/month USD-pegged (USD) **EUR** <b>GBP</b> ＵＳＤ U\u200bSD 10kr Rs500 RS-232".split()),
+        *("&euro;5EUR \\$5 `$5` <$5> $\u200b5".split()),
+    ],
+)
+def test_what_counts_as_currency(written):
+    assert spoken.money(written)
+
+
+@pytest.mark.parametrize(
+    "written",
+    "5 10m 50p 99c 1080p dollars euros cents bucks TRY try PHP RUB ALL top cup Rust krispy 100% #5 &amp;".split(),
+)
+def test_what_does_not_count_as_currency(written):
+    assert not spoken.money(written)
+
+
+@pytest.mark.parametrize(
+    "line, forms, amount",
+    [
+        ("It costs $ 5 today.", {"$": "dollars"}, "$ 5"),
+        ("It costs 5 € today.", {"€": "euros"}, "5 €"),
+        ("It costs USD 5 today.", {"USD": "US dollars"}, "USD 5"),
+        ("We raised 5 USD.", {"USD": "US dollars"}, "5 USD."),
+        ("It is $5. Million dollar idea.", {"$5 million": "five million dollars"}, "$5."),
+        ("It costs $5\nmillion", {"$5 million": "five million dollars"}, "$5"),
+        ("We price in USD.", {}, "USD."),
+    ],
+)
+def test_a_form_that_does_not_take_in_the_amount_is_no_form_for_it(voice, line, forms, amount):
+    lines = line.split("\n")
+    with pytest.raises(JobError) as e:
+        phonemes.script(voice, lines, spoken.film(forms)[0])
+    assert f"the amount {amount!r} in the line {lines[0]!r}" in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "form",
+    ["$5", "five $", "5 USD", "five usd", "10m dollars", "10 m dollars", "5 bn", "5-bn", "$5 million", "/fˈIv/"],
+)
+def test_an_amounts_form_is_words_as_they_are_said(voice, form):
+    with pytest.raises(JobError, match="an amount's form is the words") as e:
+        _said(voice, "Pay $5 now.", {"$5": form})
+    assert f"the spoken form {form!r} of '$5' cannot be said" in str(e.value)
+
+
+@pytest.mark.parametrize("form", ["5 dollars", "1,000 dollars", "2.5 million dollars", "five to 10 million dollars"])
+def test_a_form_may_hold_digits_that_are_said_as_they_are(voice, form):
+    assert _sounds(_said(voice, "$5", {"$5": form})) == _sounds(_said(voice, form, {}))
+
+
+@pytest.mark.parametrize("form", ["$5", "five USD", "/fˈIv$/"])
+def test_no_other_words_form_holds_a_currency(voice, form):
+    with pytest.raises(JobError, match="it holds a currency sign or code"):
+        _said(voice, "Pay cash now.", {"cash": form})
+
+
+def test_every_amount_is_named_once_in_one_error(voice):
+    with pytest.raises(JobError) as e:
+        phonemes.script(voice, ["Pay $5 and €6.", "Pay $5 and €6."])
+    message = str(e.value)
+    assert message.count("the amount '$5'") == message.count("the amount '€6.'") == 1
+    assert message.count(spoken.AMOUNT_HINT) == 1 and phonemes.HINT not in message
+
+
+def test_the_longest_key_wins_and_keeps_the_stretchs_punctuation(voice):
+    said = _said(voice, "(Pay $5 million).", {"$5": "five", "$5 million": "five million dollars"})
+    assert [text for text, _ in said] == ["(Pay", "$5 million)."]
+    assert said[1][1].endswith(").")
+
+
+def test_a_key_of_several_words_works_for_any_words(voice):
+    said = _said(voice, "Visit New York today.", {"new york": "the city"})
+    assert [text for text, _ in said] == ["Visit", "New York", "today."]
+    assert _sounds(said) == _sounds(_said(voice, "Visit the city today.", {}))

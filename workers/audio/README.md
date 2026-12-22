@@ -149,25 +149,42 @@ it, or stops with an error if downloads are off.
 ### Words Kokoro cannot say
 
 Without espeak, misaki drops what it does not know. So `speak` checks every word before it loads the model,
-and names every one it cannot say at once: one that would be silent or said only in part, an amount it cannot
-say safely (`$1.5M`, `$5-10`), a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`).
+and names every one it cannot say at once: one that would be silent or said only in part, a currency amount with
+no spoken form, a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`).
 `fv_audio/spoken.json` gives common code and tool names a spoken form. For any other, give one in the job's
 `spoken`, or write the word in the script as it is said. A script is read as plain text: misaki's
 `[word](/phonemes/)` markup does nothing.
 
 `spoken` maps a script word to words to say instead, or to `/phonemes/` in misaki's US alphabet. A key is one
-word, matched without case and without its outer punctuation, and it wins over the table. `align` takes it
-too, so that the aligner is told the words. `words.json` always keeps the script's word.
+word, or several as a line writes them, matched without case and without the outer punctuation, and it wins
+over the table. `align` takes it too, so that the aligner is told the words. `words.json` always keeps the
+script's words.
 
-A word with a currency sign is read only in a shape known to come out right: the sign, then a whole number with
-thousands in groups of three or none, with two decimals or none (`$5`, `$-5`, `£1,234.56`, `$0.99`), inside
-brackets, quotes or punctuation. Any other is refused unless it has a spoken form.
+### Currency amounts
 
-The four words after it on its line are also looked at. If one is a scale (it starts with `thousand`, `million`,
-`billion`, `trillion`, `quadrillion`, `mill`, `lakh`, `crore`, `hundred` or `grand`, or is `k`, `g`, `m`, `mm`,
-`mn`, `mil`, `mio`, `b`, `bn`, `bil`, `t`, `tn` or `tril`), the amount is refused, with one exception: the next word is a plain `thousand`,
-`million`, `billion` or `trillion`, and the amount has a spoken form of number words, digits, `point` and `and`
-(`two point five` for `$2.5 million`). Write anything else out in words, such as "five to ten million dollars".
+The voice reads no currency amount itself: say in `spoken` how each one is said. The key is the whole amount as
+the line writes it, sign, number, scale, range and unit together, and the value is the words to say. Those are
+said and nothing is added. `words.json` keeps the script's words, which share the form's time by their length.
+
+```json
+{
+  "$2.5 million": "two point five million dollars",
+  "$5 to 10m": "five to ten million dollars",
+  "$5/month": "five dollars a month",
+  "USD 20": "twenty US dollars",
+  "99¢": "ninety nine cents"
+}
+```
+
+- A line that holds a currency sign (`$`, `£`, `€`, `¥`, `₹`, `¢` or any other) or a code (`USD`, `EUR`, `GBP`,
+  `US$` and the like) that no key covers is refused before any audio, by `speak` and by `align`.
+- Give the whole amount. Nothing checks that a key takes in the scale or the range: with a key for `$2.5` alone,
+  the form is said and `million` is read after it.
+- A key is matched without case and without the punctuation around it, but the punctuation inside it counts:
+  `$5 million` does not match `$5. Million`. It does not run over two lines.
+- An amount's form is words as they are said: no sign, no code, no `10m` or `5 bn`, no `/phonemes/`.
+- Not seen as currency: names and letters such as `50p`, `99c`, `R 500` or `Fr 5`, and the codes that are also
+  words or names, such as `TRY`, `PHP` or `RUB`. Write those amounts in words.
 
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a
