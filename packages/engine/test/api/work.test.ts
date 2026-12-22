@@ -34,20 +34,41 @@ import { ffmpeg, scratch } from "../media/fixtures.ts";
 const FORMATS = { "9x16": [270, 480], "16x9": [480, 270] } as const;
 type Id = keyof typeof FORMATS;
 
-/** Draws frames from `<composition>.png`, logs each render, and waits while `hold` is there. */
+/**
+ * Draws frames from `<composition>.png`, logs each render, and waits while `hold` is there. While it
+ * works it keeps what the pinned CLI keeps: a transaction folder beside the output, the sound in
+ * it, and locks and `.tmp` files in the project's `.hyperframes/`.
+ */
 const FAKE = `
 import { appendFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const flag = (name) => args[args.indexOf(name) + 1];
 const here = import.meta.dirname;
+const output = flag("--output");
+const transaction = join(dirname(output), ".." + output.split("/.").pop() + ".hf-transaction-x");
+const state = join(args[1], ".hyperframes");
+const scratch = [
+  join(transaction, "owner.json"),
+  join(output, "audio.m4a"),
+  join(state, "video-state-lock", "owner.pid"),
+  join(state, "video-state-lock", "owner.pid.start.hf1.tmp"),
+  join(state, "render-outputs-lock", "owner.pid"),
+  join(state, "video-state.json.hf1.tmp"),
+];
+for (const file of scratch) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, String(process.pid));
+}
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
 const until = Date.now() + 20000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
 const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
-mkdirSync(flag("--output"), { recursive: true });
+for (const file of scratch) rmSync(file);
+rmSync(transaction, { recursive: true });
 for (let k = 1; k <= count; k++) {
   const name = "frame_" + String(k).padStart(6, "0") + ".png";
   copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
@@ -377,6 +398,28 @@ describe("render a beat", () => {
     assert.equal(journal.jobs("demo").length, 4);
   });
 
+  for (const folder of ["", "comp"]) {
+    test(`asking again while the CLI works waits on the same render, root in '${folder}'`, async () => {
+      const { film } = windowed(folder);
+      writeFileSync(join(film.dir, "voice.wav"), "sound");
+      const doer = work();
+      const render = (maxMs?: number) =>
+        doer.render(film, request(film, "film", maxMs ? { maxMs } : {}));
+      writeFileSync(join(root, "hold"), "");
+      const early = await render(1);
+      // The CLI's own files are there once it has logged its run.
+      await until(() => renders().length === 1);
+      const again = await render(1);
+      assert.deepEqual([early.status, again.status], ["pending", "pending"], JSON.stringify(again));
+      assert.ok(early.status === "pending" && again.status === "pending");
+      assert.equal(again.job, early.job);
+      rmSync(join(root, "hold"));
+      const done = await render();
+      assert.equal(done.status, "done", JSON.stringify(done));
+      assert.equal(journal.jobs("windowed").length, 1);
+    });
+  }
+
   test("keeps its place in the queue over all its chunks", async () => {
     // 130 frames: two chunks, so two processes of one job.
     const long = makeFilm("long", { seconds: 130 / 30, at: "beat" });
@@ -560,6 +603,17 @@ describe("any change to what draws a frame is drawn again", () => {
       (dir) => put(dir, "assets/.tokens"),
     );
     assert.equal(ran, 2);
+  });
+
+  test("a dot file edited, one beside the CLI's state among them", async () => {
+    for (const path of [".tokens", ".hyperframes/project.json"]) {
+      rmSync(join(root, "renders.log"), { force: true });
+      const ran = await runsAfter(
+        (dir) => put(dir, path),
+        (dir) => put(dir, path, "2"),
+      );
+      assert.equal(ran, 2, path);
+    }
   });
 
   test("a file deleted", async () => {

@@ -415,11 +415,15 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
 }
 
 /**
- * Files the engine's own renders write: cached frames, their stamps, and what the HyperFrames CLI
- * it runs keeps in a project.
+ * Folders the engine's renders work in, never walked: the frame cache, and the lock folders the
+ * HyperFrames CLI it runs keeps in a project. What is in them comes and goes during a render.
  */
+const RENDER_FOLDERS =
+  /^\.fv\/frames$|(?:^|\/)\.hyperframes\/(?:video-state-lock|render-outputs-lock)$/;
+
+/** The files that CLI keeps beside them in `.hyperframes/`, the `.tmp` ones only while it writes. */
 const RENDER_FILES =
-  /^\.fv\/frames\/[^/]+\/(?:[^/]+\.inputs|[^/]+\.noindex\/(?:\.chunk-\d+\/)?(?:frame_\d+\.png|\.render\.json))$|(?:^|\/)\.hyperframes\/(?:video-state\.json(?:\.bak)?|history-id|video-state-lock|render-outputs\.json)$/;
+  /(?:^|\/)\.hyperframes\/(?:video-state\.json(?:\.bak)?|history-id|render-outputs\.json|[^/]+\.tmp)$/;
 
 /** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
 const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;
@@ -467,7 +471,8 @@ function fileDigest(path: string): string {
 }
 
 /**
- * A hash of every file and link in the film folder but the files the engine writes. A file counts
+ * A hash of every file and link in the film folder but the files the engine writes and what is in
+ * `RENDER_FOLDERS`. A file counts
  * with its inode and times as well as its bytes, so an edit later undone still changes the hash,
  * and a link with where it points. `digests` keeps each file's digest until the file is touched.
  */
@@ -498,7 +503,7 @@ function filmHash(dir: string, written: Written, digests: Map<string, string>): 
         const target = statSync(full, { bigint: true, throwIfNoEntry: false });
         if (target?.isFile() && !inside(root, realpathSync(full))) addFile(path, full, target);
       } else if (entry?.isDirectory()) {
-        walk(path);
+        if (!RENDER_FOLDERS.test(path)) walk(path);
       } else if (entry?.isFile()) {
         addFile(path, full, entry);
       }
