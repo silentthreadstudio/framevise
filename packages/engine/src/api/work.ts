@@ -153,6 +153,8 @@ export function createWork({
   const renders = new Map<string, Render>();
   /** File digests read or being read, by path and the file's identity. */
   const digests: Digests = new Map();
+  /** The names each file of a one-composition film writes, kept as its digest is. */
+  const named: Named = new Map();
   /** Each film's last render, which the next one waits for. */
   const last = new Map<string, Promise<void>>();
 
@@ -319,7 +321,7 @@ export function createWork({
     async render(film, request) {
       film.process.checkJob(HYPERFRAMES_KIND);
       const spec = readFilm(film.dir).film;
-      const units = plan(film.dir, spec, request);
+      const units = plan(film.dir, spec, request, named);
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
       const now = askedOf(journal, film, spec, units, digests);
       // One at a time, so the units of one folder read each of its files once.
@@ -497,7 +499,7 @@ function stillMisses(journal: Journal, film: Film, lookup: Lookup, digests: Dige
   const { dir } = film;
   try {
     const spec = readFilm(dir).film;
-    const units = plan(dir, spec, { film: dir, target: "styleframes" });
+    const units = plan(dir, spec, { film: dir, target: "styleframes" }, new Map());
     const hashNow = askedOf(journal, film, spec, units, digests);
     const picture = (unit: Unit) => {
       const state = JSON.stringify(pictureInputs(dir, spec, unit.part, unit.format));
@@ -614,7 +616,7 @@ function parts(spec: FilmSpec): Part[] {
 }
 
 /** The jobs a request asks for, format by format; refused when it names what the film lacks. */
-function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
+function plan(dir: string, spec: FilmSpec, request: RenderRequest, named: Named): Unit[] {
   const declared = Object.keys(spec.formats) as FormatId[];
   if (request.format && !declared.includes(request.format)) {
     throw refuse(`the film has no format ${request.format}; it has ${declared.join(", ")}`);
@@ -653,7 +655,7 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
   // Every composition is checked before the first job starts.
   for (const unit of units) {
     const { project } = sources(dir, unit.part, unit.format);
-    refuseNeverDrawn(dir, project, unit.part.roots[unit.format] as string);
+    refuseNeverDrawn(dir, project, unit.part.roots[unit.format] as string, named);
   }
   return units;
 }
@@ -719,41 +721,91 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
   });
 }
 
+/** The files the engine writes under a fixed name: each writer takes its path from here. */
+export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json"];
+
 /**
  * In a film that is one composition the project folder is the whole film. These files in it are
- * never drawn: the mixed sound and its parts, the engine's records and notes, and the moments
- * asked for stills. A change to one redraws nothing, so a composition that names one is refused.
- * `.DS_Store` is never drawn in any project folder.
+ * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
+ * asked for stills and what the engine writes (`ENGINE_WRITES`). A change to one redraws nothing,
+ * so a composition that names one is refused; a picture or video in those folders redraws like any
+ * other file. The check reads names as written: a path a script builds at run time, or one written
+ * escaped or encoded, is not seen. `.DS_Store` is never drawn in any project folder.
  */
-const NEVER_DRAWN = /^(?:(?:sound|notes|decisions)\/|styleframes\/plan\.json$|manifest\.jsonl$)/i;
+const NEVER_DRAWN =
+  /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
 const DS_STORE = /(?:^|\/)\.DS_Store$/i;
+/** The folders that hold such files, walked through a link to them as any other folder. */
+const HOLDS_NEVER_DRAWN = /^(?:sound|notes|decisions)(?:\/|$)/i;
 
-/** One of those names written as a path: quoted, in `url(` or as a page's `src` or `href`. */
-const NAMES_NEVER_DRAWN =
-  /(?<=(?:["'`]|url\(|(?:src|href|data|poster)=)\s*(?:\.{0,2}\/)*)(?:(?:sound|notes|decisions)\/|styleframes\/plan\.json|manifest\.jsonl|\.DS_Store)[^"'`()<>\s]*/i;
+/** Whether a file, by its path in the film, is one no composition is meant to draw. */
+function neverDrawn(path: string, wholeFilm: boolean): boolean {
+  if (DS_STORE.test(path)) return true;
+  return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
+}
 
-/** A text file named in another, which may itself name files. */
-const NAMED_TEXT = /[^"'`()<>=\s?#]+\.(?:html?|css|m?js|svg)(?=["'`)?#\s])/gi;
+/** An inline file, whose payload names nothing and can be megabytes long. */
+const DATA_URL = /\bdata:[\w.+/;=-]*,[^\s"'`()<>]*/gi;
+/** What ends a word, and what ends a quoted or bracketed span, which may hold a space. */
+const WORD_BREAK = /[\s"'`()<>=,;|{}[\]?#]+/;
+const SPAN_BREAK = /["'`()<>?#\r\n]+/;
+/** The files that name others: pages, styles, scripts, drawings, data and playlists. */
+const NAMES_OTHERS = /\.(?:html?|css|[cm]?js|svg|json|gltf|m3u8|ffconcat)$/i;
+/** The endings of a name worth looking up: a file that names others, or one never drawn. */
+const WORTH_LOOKING_UP =
+  /\.(?:html?|css|[cm]?js|svg|json|jsonl|gltf|m3u8|ffconcat|md|aac|aiff?|flac|m4a|mp3|ogg|opus|wav|ds_store)$/i;
+/** No path is longer, in characters. */
+const LONGEST_NAME = 1024;
 
-/** Refuses `root` when it, or a page, style or script it names, names a never-drawn file. */
-function refuseNeverDrawn(dir: string, project: string, root: string): void {
-  if (realpathSync(project) !== realpathSync(dir)) return;
-  const queue = [join(dir, root)];
+/** The names written in a text that may be files. Splits first, so it takes linear time. */
+function namesWritten(text: string): string[] {
+  const read = text.replace(DATA_URL, " ").replaceAll("\\/", "/");
+  const words = new Set(read.split(WORD_BREAK));
+  for (const span of read.split(SPAN_BREAK)) words.add(span.trim());
+  return [...words].filter((w) => w.length <= LONGEST_NAME && WORTH_LOOKING_UP.test(w));
+}
+
+type Named = Map<string, string[]>;
+
+/** The real path of the file a path leads to, or undefined when it leads to none. */
+function realFile(path: string): string | undefined {
+  try {
+    return statSync(path).isFile() ? realpathSync(path) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Refuses `root` when it, or a file it names, names a never-drawn file. A name counts only when it
+ * leads, from the file that writes it or from the project folder, to such a file that exists.
+ * `named` keeps each file's names until the file is touched, so asking again reads nothing.
+ */
+function refuseNeverDrawn(dir: string, project: string, root: string, named: Named): void {
+  const top = realpathSync(dir);
+  if (realpathSync(project) !== top) return;
+  const queue = [realpathSync(join(dir, root))];
   const seen = new Set(queue);
   for (const file of queue) {
-    const text = readFileSync(file, "utf8");
-    const named = NAMES_NEVER_DRAWN.exec(text)?.[0];
-    if (named !== undefined) {
-      const name = relative(dir, file);
-      throw refuse(`${name} names ${named}, which is never drawn; copy what it needs elsewhere`);
-    }
-    for (const [path] of text.matchAll(NAMED_TEXT)) {
-      // A page's paths are read from the project's folder, a style's from its own.
-      for (const from of [dirname(file), project]) {
-        const found = resolve(from, path.replace(/^\//, ""));
-        if (seen.has(found) || !inside(dir, found)) continue;
-        seen.add(found);
-        if (statSync(found, { throwIfNoEntry: false })?.isFile()) queue.push(found);
+    const key = `${file}\0${identity(statSync(file, { bigint: true }))}`;
+    const names = named.get(key) ?? namesWritten(readFileSync(file, "utf8"));
+    named.set(key, names);
+    for (const name of names) {
+      // A leading `/` is the project folder to a page, and the disk's root to a file path.
+      for (const path of new Set([name, name.replace(/^\/+/, "")])) {
+        for (const from of [dirname(file), top]) {
+          const found = realFile(resolve(from, path));
+          if (found === undefined || !inside(top, found)) continue;
+          const to = relative(top, found);
+          if (neverDrawn(to, true)) {
+            const by = relative(top, file);
+            throw refuse(`${by} names ${name}, which is never drawn; copy what it needs elsewhere`);
+          }
+          // `film.json` is the film's own description: it names the sound it mixes.
+          if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;
+          seen.add(found);
+          queue.push(found);
+        }
       }
     }
   }
@@ -784,12 +836,12 @@ type Written = (path: string, digest: () => Promise<string>) => Promise<boolean>
 
 /**
  * Whether the engine itself writes `path` of the film, told by the file's own name and never by
- * the folder it is in: the manifest, its projection of the journal's gates and notes, the stills
+ * the folder it is in: `ENGINE_WRITES`, its projection of the journal's gates and notes, the stills
  * the render asking is about to write (`own`), and a recorded still for as long as it holds its
  * recorded bytes.
  */
 function engineWritten(journal: Journal, { slug, dir }: Film, own: Set<string>): Written {
-  const written = new Set([MANIFEST, ...own]);
+  const written = new Set([...ENGINE_WRITES, ...own]);
   for (const gate of journal.gates(slug)) {
     written.add(`decisions/${gate.gate_id.slice(slug.length + 1)}.json`);
   }
@@ -848,39 +900,40 @@ function projectEntries(dir: string, project: string): Entry[] {
     }
   }
   // The lists are about the film's own folders, so they are read from its root.
-  const leftOut = (path: string) => {
+  const wholeFilm = top === root;
+  const ownState = (path: string) => {
     const state = STATE.exec(path)?.[1];
-    if (state !== undefined && !SERVED.test(state)) return true;
-    return DS_STORE.test(path) || (top === root && NEVER_DRAWN.test(path));
+    return state !== undefined && !SERVED.test(state);
   };
   /** Folders walked through a link, so a loop of links ends. */
   const followed = new Set<string>();
   const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder)).sort()) {
       const path = folder ? `${folder}/${name}` : name;
-      if (leftOut(path)) continue;
+      if (ownState(path)) continue;
       const full = join(root, path);
       const entry = lstatSync(full, { bigint: true, throwIfNoEntry: false });
       if (entry?.isSymbolicLink()) {
         entries.push({ link: [path, identity(entry), "->", readlinkSync(full)] });
         // What it leads to inside the project is walked where it is. Else a file is read through
-        // the link, as is a folder that is left out where it is; a folder outside the project is
-        // drawn by nothing.
+        // the link, as is a folder that holds what is left out where it is; a folder outside the
+        // project is drawn by nothing.
         const target = statSync(full, { bigint: true, throwIfNoEntry: false });
         if (!target) continue;
         const real = realpathSync(full);
         const within = inside(top, real);
         // A still is left out by its name (`Written`), which a link to it does not have.
         const to = relative(root, real);
-        const unread = !within || leftOut(to) || STILL.test(to);
+        const unread = !within || ownState(to) || neverDrawn(to, wholeFilm) || STILL.test(to);
+        const hides = ownState(to) || (wholeFilm && HOLDS_NEVER_DRAWN.test(to));
         if (target.isFile() && unread) file(path, full, target);
-        else if (target.isDirectory() && within && leftOut(to) && !followed.has(real)) {
+        else if (target.isDirectory() && within && hides && !followed.has(real)) {
           followed.add(real);
           walk(path);
         }
       } else if (entry?.isDirectory()) {
         if (path !== FRAMES) walk(path);
-      } else if (entry?.isFile()) {
+      } else if (entry?.isFile() && !neverDrawn(path, wholeFilm)) {
         file(path, full, entry);
       }
     }

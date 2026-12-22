@@ -1643,16 +1643,16 @@ describe("frames are kept until something in the composition's own folder change
 
   test("a left-out file or folder that a link draws from redraws", async () => {
     const { film } = windowed("");
-    put(film.dir, "notes/a.png");
-    put(film.dir, "sound/art/b.png");
+    put(film.dir, "notes/a.json");
+    put(film.dir, "sound/art/b.wav");
     mkdirSync(join(film.dir, "assets"));
-    symlinkSync("../notes/a.png", join(film.dir, "assets/a.png"));
+    symlinkSync("../notes/a.json", join(film.dir, "assets/a.json"));
     symlinkSync("../sound/art", join(film.dir, "assets/art"));
     const again = runs(film, "film");
     assert.equal(await again(), 1);
-    put(film.dir, "notes/a.png", "2");
+    put(film.dir, "notes/a.json", "2");
     assert.equal(await again(), 2);
-    put(film.dir, "sound/art/b.png", "2");
+    put(film.dir, "sound/art/b.wav", "2");
     assert.equal(await again(), 3);
   });
 
@@ -1711,23 +1711,81 @@ describe("frames are kept until something in the composition's own folder change
     assert.equal(await again(), 2);
   });
 
-  const naming: Record<string, Record<string, string>> = {
-    "a sound in the page": { "vertical.html": '<audio src="sound/mix.wav">' },
-    "a note its script fetches": {
-      "vertical.html": '<script src="js/a.js"></script>',
-      "js/a.js": 'fetch("notes/n1.json")',
-    },
-    "a decision its stylesheet's stylesheet draws": {
-      "vertical.html": '<link rel=stylesheet href="css/a.css">',
-      "css/a.css": '@import "b.css";',
-      "css/b.css": "a { background: url(../decisions/x.png) }",
-    },
-    "the plan": { "vertical.html": "<script>fetch('./styleframes/plan.json')</script>" },
-    "the manifest": { "vertical.html": '<a href="/manifest.jsonl">' },
+  /** Each names a picture or video in a folder that leaves other types out. */
+  const drawn: Record<string, [string, Record<string, string>]> = {
+    "a picture named through another folder": [
+      "notes/a.png",
+      { "vertical.html": '<img src="img/../notes/a.png">' },
+    ],
+    "a picture a fetched data file names": [
+      "notes/a.png",
+      { "vertical.html": '<script>fetch("d.json")</script>', "d.json": '{"img":"notes/a.png"}' },
+    ],
+    "a video a playlist names": [
+      "sound/a.mp4",
+      {
+        "vertical.html": '<video src="p.ffconcat">',
+        "p.ffconcat": "ffconcat version 1.0\nfile sound/a.mp4\n",
+      },
+    ],
+    "a picture in decisions/": [
+      "decisions/x.png",
+      { "vertical.html": '<img src="decisions/x.png">' },
+    ],
+    "a script's text in notes/": ["notes/a.js", { "vertical.html": "<p>x</p>" }],
   };
-  for (const [what, files] of Object.entries(naming)) {
+  for (const [what, [file, files]] of Object.entries(drawn)) {
+    test(`${what} redraws when it changes`, async () => {
+      const { film } = windowed("");
+      for (const [path, text] of Object.entries({ [file]: "1", ...files })) {
+        put(film.dir, path, text);
+      }
+      const again = runs(film, "film");
+      assert.equal(await again(), 1);
+      put(film.dir, file, "2");
+      assert.equal(await again(), 2);
+    });
+  }
+
+  const naming: Record<string, [string, Record<string, string>]> = {
+    "a sound in the page": ["sound/mix.wav", { "vertical.html": '<audio src="sound/mix.wav">' }],
+    "a sound with a space in its name": [
+      "sound/my take.wav",
+      { "vertical.html": '<audio src="sound/my take.wav">' },
+    ],
+    "a sound a playlist names": [
+      "sound/a.wav",
+      {
+        "vertical.html": '<video src="p.ffconcat">',
+        "p.ffconcat": "ffconcat version 1.0\nfile sound/a.wav\n",
+      },
+    ],
+    "a note its script fetches": [
+      "notes/n1.json",
+      { "vertical.html": '<script src="js/a.js"></script>', "js/a.js": 'fetch("notes/n1.json")' },
+    ],
+    "a note a fetched data file names": [
+      "notes/facts.md",
+      { "vertical.html": '<script>fetch("d.json")</script>', "d.json": '["notes\\/facts.md"]' },
+    ],
+    "a decision its stylesheet's stylesheet draws": [
+      "decisions/x.json",
+      {
+        "vertical.html": '<link rel=stylesheet href="css/a.css">',
+        "css/a.css": '@import "b.css";',
+        "css/b.css": "a { background: url(../decisions/x.json) }",
+      },
+    ],
+    "the plan": [
+      "styleframes/plan.json",
+      { "vertical.html": "<script>fetch('./styleframes/plan.json')</script>" },
+    ],
+    "the manifest": ["manifest.jsonl", { "vertical.html": '<a href="/manifest.jsonl">' }],
+  };
+  for (const [what, [file, files]] of Object.entries(naming)) {
     test(`a composition that names ${what} is refused by name`, async () => {
       const { film } = windowed("");
+      if (file !== "styleframes/plan.json") put(film.dir, file);
       for (const [path, text] of Object.entries(files)) put(film.dir, path, text);
       await assert.rejects(
         work().render(film, request(film, "film")),
@@ -1737,14 +1795,55 @@ describe("frames are kept until something in the composition's own folder change
     });
   }
 
-  test("names that only look like a never-drawn file are drawn", async () => {
+  test("names that lead to no never-drawn file are drawn", async () => {
     const { film } = windowed("");
+    // Each of these files is one, and none is what the text beside it leads to.
+    for (const path of ["notes/a.json", "sound/mix.wav", "css/notes/a.png", "assets/sound/a.png"]) {
+      put(film.dir, path);
+    }
+    put(film.dir, "css/a.css", "a { background: url(notes/a.png) }");
     put(
       film.dir,
       "vertical.html",
-      '<img src="assets/sound/a.png"><img src="my-notes/a.png"><p>sound/vision, the notes</p>',
+      '<link rel=stylesheet href="css/a.css"><img src="assets/sound/a.png">' +
+        '<img src="my-notes/a.json"><a href="/notes/2026">x</a>' +
+        '<script>show("notes/second"); fetch("film.json"); fetch("notes/gone.json")</script>',
     );
     assert.equal(await runs(film, "film")(), 1);
+  });
+
+  test("a page with a 2 MB inline picture is read in under 5 seconds", async () => {
+    const { film } = windowed("");
+    const picture = "iVBORw0KGgoAAA+/".repeat(2 ** 17);
+    put(film.dir, "vertical.html", `<img src="data:image/png;base64,${picture}">`);
+    put(film.dir, "a.js", `const raw = "${picture.replaceAll("/", ".")}";`);
+    put(film.dir, "b.html", '<script src="a.js"></script>');
+    put(film.dir, "c.html", `<img src="data:image/png;base64,${picture}"><a href="b.html">b</a>`);
+    put(film.dir, "vertical.html", `<img src="data:,${picture}"><a href="c.html">c</a>`);
+    const again = runs(film, "film");
+    const began = performance.now();
+    assert.equal(await again(), 1);
+    assert.equal(await again(), 1);
+    const took = performance.now() - began;
+    assert.ok(took < 5000, `two requests took ${Math.round(took)} ms`);
+  });
+
+  test("the critic's checks.json, written during and after a render, redraws nothing", async () => {
+    const { film } = windowed("");
+    put(film.dir, "critique/frame.png");
+    writeFileSync(join(root, "hold"), "");
+    const answer = work().render(film, request(film, "film"));
+    await until(() => renders().length === 1);
+    put(film.dir, "critique/checks.json", "{}");
+    rmSync(join(root, "hold"));
+    assert.equal((await answer).status, "done");
+    const again = runs(film, "film");
+    assert.equal(await again(), 1);
+    put(film.dir, "critique/checks.json", '{"ran":true}');
+    assert.equal(await again(), 1);
+    // The rest of the folder is the critic's own, and may be drawn.
+    put(film.dir, "critique/frame.png", "2");
+    assert.equal(await again(), 2);
   });
 
   test("hashing a large film does not hold up the engine", async () => {
