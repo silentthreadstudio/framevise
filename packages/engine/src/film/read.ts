@@ -7,7 +7,7 @@
  * other hard link, as the media route takes it, and `film.json` and the styleframe plan no larger
  * than `RECORD_MAX_BYTES`.
  */
-import { closeSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { Beat, FilePath, Film, validateFilm, voiceSource } from "@framevise/spec";
 import { fileFault, RECORD_MAX_BYTES, readAtMost } from "../client/registry.ts";
@@ -69,6 +69,28 @@ export function readFilmFile(dir: string, path: string): Buffer {
   } finally {
     closeSync(source.fd);
   }
+}
+
+/**
+ * Why nothing could be reached at `path` of the folder `dir`, and what to do: nothing is there, the
+ * engine may not look, or a link there leads nowhere (to a missing file, or round in a circle).
+ */
+export function whyNotFound(dir: string, path: string): string {
+  const denied = (e: unknown) =>
+    ["EACCES", "EPERM"].includes(String((e as { code?: unknown }).code));
+  const forbidden = `${path} may not be read; allow the engine to read the folder and the file`;
+  const at = join(dir, path);
+  try {
+    lstatSync(at);
+  } catch (e) {
+    return denied(e) ? forbidden : `${path} is missing; put it back`;
+  }
+  try {
+    statSync(at);
+  } catch (e) {
+    if (!denied(e)) return `${path} is a link that leads nowhere; replace it with the file`;
+  }
+  return forbidden;
 }
 
 /** Why `openSource` refused the file at `real`, in the words an owner can act on. */

@@ -8,9 +8,9 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
-import { isSymlink } from "../client/registry.ts";
+import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
-import { readFilmJson } from "../film/read.ts";
+import { readFilmJson, whyNotFound } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
@@ -46,6 +46,8 @@ export interface FilmsOptions {
 export function openFilms({ journal, registry, onProjectionError, log }: FilmsOptions): Films {
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
+  /** What the log was last told of each folder that did not load. */
+  const told = new Map<string, string>();
 
   const notFound = (message: string) => new RefusalError({ error: "not_found", message });
 
@@ -65,6 +67,15 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
     }
     const openedGates = journal.gates(slug).map((g) => g.gate_id.slice(slug.length + 1));
     const definition = currentDefinition(stored, openedGates);
+    const parsed = parseRecord(ProcessDefinition, definition, "process definition");
+    // A longer id makes a gate id over its 128 characters.
+    const most = 127 - Math.max(0, ...parsed.stages.map((s) => s.gate?.length ?? 0));
+    if (slug.length > most) {
+      throw new RefusalError({
+        error: "validation",
+        message: `film.json's id is too long; give it one of ${most} characters at most`,
+      });
+    }
     const process = openProcess({
       journal,
       film: slug,
@@ -82,7 +93,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
     const film: Film = {
       slug,
       dir,
-      definition: parseRecord(ProcessDefinition, definition, "process definition"),
+      definition: parsed,
       process,
     };
     byDir.set(dir, film);
@@ -112,7 +123,9 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         try {
           load(real, entry.definition);
         } catch (e) {
-          log(`film ${real} did not load: ${e instanceof Error ? e.message : String(e)}`);
+          const line = said(`film ${real} did not load: ${e instanceof Error ? e.message : e}`);
+          if (told.get(real) !== line) log(line);
+          told.set(real, line);
         }
       }
       const film = bySlug.get(slug);
@@ -168,9 +181,13 @@ function readSlug(dir: string): string {
     raw = readFilmJson(dir, "film.json");
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
-    if (e.body.error === "not_found") throw refuse("film.json is missing; put it back");
-    const said = e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file");
-    throw refuse(said.replace(/is not JSON$/, "is not JSON; fix its syntax"));
+    if (e.body.error === "not_found") throw refuse(whyNotFound(dir, "film.json"));
+    const why = e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file");
+    throw refuse(
+      why
+        .replace(/is not JSON$/, "is not JSON; fix its syntax")
+        .replace(/cannot be read \(\w+\)$/, "$&; allow the engine to read it"),
+    );
   }
   const id = Slug.safeParse((raw as { id?: unknown } | null)?.id);
   if (id.success) return id.data;

@@ -136,6 +136,20 @@ export function isSymlink(path: string): boolean {
  */
 export const RECORD_MAX_BYTES = 1024 * 1024;
 
+/** The longest sentence about a film that is shown or logged: a film's file can be quoted in it. */
+export const SAID_MAX = 300;
+
+/**
+ * `text` fit to show or log: a folder's name, or a film's file, may hold escape codes, newlines or
+ * marks that turn the text around.
+ */
+export function printable(text: string): string {
+  return text.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "?");
+}
+
+/** A printable `text` of `SAID_MAX` characters at most. */
+export const said = (text: string) => printable(text).slice(0, SAID_MAX);
+
 /** Why what `stat` describes may not be read as a film's file, and what to do; else undefined. */
 export function fileFault(stat: Stats): string | undefined {
   if (!stat.isFile()) {
@@ -167,17 +181,32 @@ export function readAtMost(fd: number, max: number): Buffer | undefined {
 
 /**
  * The `id` in a folder's `film.json`, or why it could not be read; neither when there is no such
- * file. The open does not wait, so a named pipe there holds nobody up.
+ * file. The open does not wait, so a named pipe there holds nobody up. As `openSource` does, the
+ * path is resolved again after the open and must still reach, inside the folder, the very file
+ * opened: O_NOFOLLOW guards only the last name. `resolved` runs between the first look and the
+ * open; a test swaps a folder there.
  */
-function readId(dir: string): { id?: unknown; why?: string } {
+export function readFilmId(
+  dir: string,
+  resolved: () => void = () => {},
+): { id?: unknown; why?: string } {
   let fd: number | undefined;
   try {
     const root = realpathSync.native(dir);
-    const real = realpathSync.native(join(root, "film.json"));
-    const inside = relative(root, real);
-    if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-      return { why: "resolves outside the film folder; replace the link with a copy of the file" };
-    }
+    const path = join(root, "film.json");
+    /** The real path of `film.json`, or undefined when it leaves the folder. */
+    const reach = () => {
+      const real = realpathSync.native(path);
+      const inside = relative(root, real);
+      const out = inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+      return out ? undefined : real;
+    };
+    const outside = {
+      why: "resolves outside the film folder; replace the link with a copy of the file",
+    };
+    const real = reach();
+    if (!real) return outside;
+    resolved();
     try {
       fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (e) {
@@ -186,8 +215,13 @@ function readId(dir: string): { id?: unknown; why?: string } {
       if (why) return { why };
       throw e;
     }
-    const why = fileFault(fstatSync(fd));
+    const stat = fstatSync(fd);
+    const why = fileFault(stat);
     if (why) return { why };
+    const again = reach();
+    if (!again) return outside;
+    const now = lstatSync(again);
+    if (now.dev !== stat.dev || now.ino !== stat.ino) return { why: "changed while it was opened" };
     const bytes = readAtMost(fd, RECORD_MAX_BYTES);
     if (!bytes) return { why: "is larger than 1 MiB, the most the engine reads; make it smaller" };
     return { id: (JSON.parse(bytes.toString("utf8")) as { id?: unknown } | null)?.id };
@@ -207,8 +241,8 @@ const warnOnStderr: Warn = (message) => console.error(`framevise: ${message}`);
 
 /** The `id` in a folder's `film.json`, or undefined; a film that cannot be read is named. */
 function filmId(dir: string, warn: Warn): unknown {
-  const { id, why } = readId(dir);
-  if (why) warn(`the registered film at ${dir} has no id to read: film.json ${why}`);
+  const { id, why } = readFilmId(dir);
+  if (why) warn(said(`the registered film at ${dir} has no id to read: film.json ${why}`));
   return id;
 }
 

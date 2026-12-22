@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -366,4 +367,58 @@ describe("the sentence a film that cannot be opened is refused with", () => {
       );
     });
   }
+});
+
+describe("a film.json that cannot be reached", () => {
+  const forbidden = "film.json may not be read; allow the engine to read the folder and the file";
+  const nowhere = "film.json is a link that leads nowhere; replace it with the file";
+  for (const [name, spoil, why] of [
+    ["a link to nothing", (dir: string) => symlinkSync("gone", join(dir, "film.json")), nowhere],
+    [
+      "a link to itself",
+      (dir: string) => symlinkSync("film.json", join(dir, "film.json")),
+      nowhere,
+    ],
+    ["a folder nobody may look in", (dir: string) => chmodSync(dir, 0o000), forbidden],
+    [
+      "a file nobody may read",
+      (dir: string) => writeFileSync(join(dir, "film.json"), "{}", { mode: 0o000 }),
+      "film.json cannot be read (EACCES); allow the engine to read it",
+    ],
+    [
+      "an id too long for its gates",
+      (dir: string) =>
+        writeFileSync(join(dir, "film.json"), JSON.stringify({ id: "a".repeat(1_000_000) })),
+      "film.json's id is too long; give it one of 116 characters at most",
+    ],
+  ] as const) {
+    test(`says what is true of ${name}`, () => {
+      const dir = join(tmp, "bad");
+      mkdirSync(dir);
+      spoil(dir);
+      writeRegistry([{ dir, definition: stageGraph() }], tmp);
+      try {
+        assert.throws(
+          () => films(join(tmp, "films.json")).byDir(dir),
+          (e: unknown) => e instanceof RefusalError && e.message === why,
+        );
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    });
+  }
+
+  test("is logged once however often a gate's film is looked for", () => {
+    const dir = join(tmp, "bad\u001b\u202E");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "film.json"), "{");
+    writeRegistry([{ dir, definition: stageGraph() }], tmp);
+    const logged: string[] = [];
+    const registry = join(tmp, "films.json");
+    const log = (m: string) => logged.push(m);
+    const served = openFilms({ journal, registry, onProjectionError: quiet, log });
+    for (let i = 0; i < 3; i++) assert.throws(() => served.byGate("none.research"));
+    assert.equal(logged.length, 1);
+    assert.match(logged[0] ?? "", /bad\?\? did not load/);
+  });
 });

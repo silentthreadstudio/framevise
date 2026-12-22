@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -25,7 +26,7 @@ import {
   unregisterFilm,
   writeRegistry,
 } from "../../src/client/index.ts";
-import { isSymlink } from "../../src/client/registry.ts";
+import { isSymlink, readFilmId } from "../../src/client/registry.ts";
 import { makePipe, neverWaits } from "../api/room/pipe.ts";
 
 let tmp: string;
@@ -251,5 +252,35 @@ describe("a registered film whose id cannot be read", () => {
     const said: string[] = [];
     registeredWithId("alpha", home, (m) => said.push(m));
     assert.deepEqual(said, []);
+  });
+});
+
+describe("readFilmId while a folder is swapped under it", () => {
+  test("does not take the id of a file outside the film", () => {
+    const dir = film("swapped", "mine");
+    mkdirSync(join(dir, "sub"));
+    renameSync(join(dir, "film.json"), join(dir, "sub", "film.json"));
+    symlinkSync("sub/film.json", join(dir, "film.json"));
+    const outside = film("outside", "stolen");
+    assert.deepEqual(readFilmId(dir), { id: "mine" });
+    const got = readFilmId(dir, () => {
+      renameSync(join(dir, "sub"), join(dir, "was"));
+      symlinkSync(outside, join(dir, "sub"));
+    });
+    assert.equal(got.id, undefined);
+    assert.match(got.why ?? "", /resolves outside the film folder/);
+  });
+});
+
+describe("what the registry says of a film", () => {
+  test("holds no control character or text-direction mark, and is cut", () => {
+    const bad = join(tmp, `bad\u001b[31m\n\u202E${"x".repeat(200)}`);
+    mkdirSync(bad);
+    writeFileSync(join(bad, "film.json"), "{");
+    writeRegistry([{ dir: bad, definition }], home);
+    const said: string[] = [];
+    registeredWithId("alpha", home, (m) => said.push(m));
+    assert.doesNotMatch(said[0] ?? "", /[\p{Cc}\p{Bidi_Control}]/u);
+    assert.ok((said[0]?.length ?? 0) <= 300);
   });
 });
