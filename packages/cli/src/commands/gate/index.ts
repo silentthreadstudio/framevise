@@ -2,12 +2,15 @@
  * `framevise gate open|wait|decide`. `open` returns at once with the gate page's url (it carries
  * the page's session token: it is for the owner); `wait` holds at most `--max` seconds (45 by
  * default, the engine's cap) and answers `pending` or the decision with its notes; `decide` is the
- * owner's terminal path, and `--pick` names the option chosen among those the stage offered.
+ * owner's terminal path, and `--pick` names the option chosen among those the stage offered. To
+ * approve a gate that offers options, `decide` asks for it, printing each option with what the
+ * critic said of it.
  */
 import { Verdict } from "@framevise/spec";
 import { findFilm, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
-import { UsageError } from "../../output/index.ts";
+import { EXIT, UsageError } from "../../output/index.ts";
+import { choices, readGate } from "./offered.ts";
 
 const DEFAULT_MAX_S = 45;
 
@@ -57,6 +60,18 @@ const decide: Command = {
     const note = values.note as string | undefined;
     const pick = values.pick as string | undefined;
     const engine = await linkEngine();
+    if (parsed.data === "approve" && pick === undefined) {
+      const found = await readGate(engine, gateId);
+      if (found?.gate.status === "pending" && found.options?.length) {
+        const message =
+          `Pick an option to approve: framevise gate decide ${gateId} approve --pick <option>. ` +
+          "Nothing was decided.";
+        return {
+          body: { error: "usage", message, gate_id: gateId, ...choices(gateId, found) },
+          exit: EXIT.usage,
+        };
+      }
+    }
     return {
       body: await engine.gateDecide({
         gate_id: gateId,
