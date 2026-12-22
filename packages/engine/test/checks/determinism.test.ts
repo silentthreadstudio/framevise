@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import {
@@ -77,6 +85,7 @@ describe("checkDeterminism", () => {
     const r = await checkDeterminism({
       subjects: [{ subject: "b1 16x9", render: fake(() => ({ fill: GREY })), from: 30, to: 38 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.deepEqual(r, {
       kind: "determinism",
@@ -99,6 +108,7 @@ describe("checkDeterminism", () => {
     const r = await checkDeterminism({
       subjects: [{ subject: "b8 9x16", render: edgy, from: 30, to: 38 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.ok(r.ok, r.findings[0]?.message);
     assert.match(
@@ -114,6 +124,7 @@ describe("checkDeterminism", () => {
     const r = await checkDeterminism({
       subjects: [{ subject: "b2 16x9", render: noisy, from: 30, to: 38 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.equal(r.ok, false);
     assert.match(
@@ -130,6 +141,7 @@ describe("checkDeterminism", () => {
     const r = await checkDeterminism({
       subjects: [{ subject: "b3 16x9", render: damped, from: 0, to: 8 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.equal(r.ok, false);
     assert.match(
@@ -144,41 +156,60 @@ describe("checkDeterminism", () => {
     const r = await checkDeterminism({
       subjects: [{ subject: "b4", render: short, from: 0, to: 4 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.equal(r.ok, false);
     assert.match(r.findings[0]?.message ?? "", /missing at frames 3/);
   });
 
-  for (const given of ["film", "no film"]) {
-    test(`clears and renders nothing through a linked folder, ${given} named`, async () => {
-      const film = join(tmp.dir, `linked-${given.replace(" ", "-")}`);
-      const away = `${film}-outside`;
-      mkdirSync(join(away, "0-a"), { recursive: true });
-      writeFileSync(join(away, "0-a", "mine.txt"), "mine");
-      mkdirSync(film);
+  test("clears and renders nothing through a linked folder", async () => {
+    const film = join(tmp.dir, "linked");
+    const away = `${film}-outside`;
+    mkdirSync(join(away, "0-a"), { recursive: true });
+    writeFileSync(join(away, "0-a", "mine.txt"), "mine");
+    mkdirSync(film);
+    symlinkSync(away, join(film, "renders"));
+    let rendered = 0;
+    const render: RenderFrames = async () => {
+      rendered++;
+      throw new Error("rendered");
+    };
+    const subjects = [{ subject: "b1", render, from: 0, to: 4 }];
+    await assert.rejects(
+      checkDeterminism({ subjects, dir: join(film, "renders"), film }),
+      /renders is a link/,
+    );
+    assert.ok(existsSync(join(away, "0-a", "mine.txt")));
+    assert.equal(rendered, 0);
+  });
+
+  test("renders no further once a link has arrived, and deletes nothing through it", async () => {
+    const film = join(tmp.dir, "arrives");
+    const away = `${film}-outside`;
+    mkdirSync(join(away, "0-b"), { recursive: true });
+    writeFileSync(join(away, "0-b", "mine.txt"), "mine");
+    mkdirSync(join(film, "renders"), { recursive: true });
+    let rendered = 0;
+    const render: RenderFrames = async () => {
+      rendered++;
+      rmSync(join(film, "renders"), { recursive: true, force: true });
       symlinkSync(away, join(film, "renders"));
-      let rendered = 0;
-      const render: RenderFrames = async () => {
-        rendered++;
-        throw new Error("rendered");
-      };
-      await assert.rejects(
-        checkDeterminism({
-          subjects: [{ subject: "b1", render, from: 0, to: 4 }],
-          dir: join(film, "renders"),
-          ...(given === "film" ? { film } : {}),
-        }),
-        /renders is a link/,
-      );
-      assert.ok(existsSync(join(away, "0-a", "mine.txt")));
-      assert.equal(rendered, 0);
-    });
-  }
+      return away;
+    };
+    const subjects = [{ subject: "b1", render, from: 0, to: 4 }];
+    await assert.rejects(
+      checkDeterminism({ subjects, dir: join(film, "renders"), film }),
+      /renders is a link/,
+    );
+    assert.ok(existsSync(join(away, "0-b", "mine.txt")));
+    assert.equal(rendered, 1);
+  });
 
   test("clears the frames it rendered", async () => {
     await checkDeterminism({
       subjects: [{ subject: "b1", render: fake(() => ({ fill: GREY })), from: 0, to: 4 }],
       dir: tmp.dir,
+      film: tmp.dir,
     });
     assert.equal(existsSync(join(tmp.dir, "0-a")), false);
   });
@@ -256,6 +287,7 @@ describe("through the scheduler with the real HyperFrames CLI", {
       return await checkDeterminism({
         subjects: [{ subject: `${film} 16x9`, render, from: 0, to: 6 }],
         dir: join(tmp.dir, `renders-${film}`),
+        film: tmp.dir,
       });
     } finally {
       await scheduler.close();

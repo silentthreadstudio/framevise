@@ -9,16 +9,19 @@
  *
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
- * go to `<out>.failed-<job id>`, and the error says why, where and what it cost. Nothing is retried.
+ * go to `<out>.failed-<job id>`, or, when that cannot be written without a link, to
+ * `failed-voice/<job id>` in the engine home, and the error says why, where and what it cost.
+ * Nothing is retried.
  * Each request, its body included, has `REQUEST_TIMEOUT_MS` to finish.
  *
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
  * https://elevenlabs.io/docs/api-reference/models/list
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
-import { filmPath } from "../film/confine.ts";
+import { filmPath, filmRelative } from "../film/confine.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
@@ -95,7 +98,7 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       const folder = resolve(input.out);
       const take = join(folder, "take.mp3");
       const words = join(folder, "words.json");
-      const under = relative(resolve(input.film), folder);
+      const under = filmRelative(input.film, folder);
       if (under === "") throw new Error("give the take a folder in the film folder, not itself");
       /** Where to write `path` of the film; asked before the request, so a refusal costs nothing. */
       const own = (path: string) => filmPath(input.film, path);
@@ -146,17 +149,16 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
           charged === null
             ? `an estimated ${estimate(text, input.model)} credits (no character-cost header)`
             : `${charged} credits`;
-        let kept: string;
-        try {
-          const aside = `${under}.failed-${ctx.job}`;
-          const failed = keep((name) => own(join(aside, name)), arrived, [key, voice]);
-          kept = failed
-            ? `what arrived is kept in ${folder}.failed-${ctx.job}`
-            : "nothing arrived that could be kept";
-        } catch (failure) {
-          const { code, message } = failure as NodeJS.ErrnoException;
-          kept = `what arrived could not be kept (${code ?? message})`;
-        }
+        const aside = `${under}.failed-${ctx.job}`;
+        const home = join(engineHome(options.env), "failed-voice", ctx.job);
+        const kept = keepSomewhere(
+          [
+            [`${folder}.failed-${ctx.job}`, (name) => own(join(aside, name))],
+            [home, (name) => join(home, name)],
+          ],
+          arrived,
+          [key, voice],
+        );
         throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
       }
 
@@ -278,6 +280,24 @@ function mp3(audio: Buffer): boolean {
     audio.subarray(0, 3).toString("latin1") === "ID3" ||
     (audio[0] === 0xff && ((audio[1] ?? 0) & 0xe0) === 0xe0)
   );
+}
+
+/** A folder to keep leftovers in: how to name it, and the path of a name in it, its own for "". */
+type Place = [string, (name: string) => string];
+
+/** `keep` in the first of `places` that takes it, and what to say of it: paid audio is not lost. */
+function keepSomewhere(places: Place[], arrived: Arrived, secrets: string[]): string {
+  let why = "";
+  for (const [folder, into] of places) {
+    try {
+      if (!keep(into, arrived, secrets)) return "nothing arrived that could be kept";
+      return `what arrived is kept in ${folder}`;
+    } catch (failure) {
+      const { code, message } = failure as NodeJS.ErrnoException;
+      why = code ?? message;
+    }
+  }
+  return `what arrived could not be kept (${why})`;
 }
 
 /**

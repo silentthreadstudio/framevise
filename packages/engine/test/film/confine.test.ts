@@ -48,7 +48,7 @@ describe("filmPath", () => {
     for (const path of ["assets/out", "assets/out/mine.txt", "assets/out/new/file"]) {
       assert.throws(
         () => filmPath(film, path),
-        refused(/assets\/out is a link; .*nothing through it: replace it with a real folder$/),
+        refused(/assets\/out is a link; .*nothing through it: remove the link$/),
         path,
       );
     }
@@ -58,9 +58,16 @@ describe("filmPath", () => {
     symlinkSync(join(away, "mine.txt"), join(film, "file"));
     symlinkSync(join(root, "nowhere"), join(film, "dangling"));
     symlinkSync("loop", join(film, "loop"));
-    assert.throws(() => filmPath(film, "file"), refused(/file is a link.*with a real file$/));
+    assert.throws(() => filmPath(film, "file"), refused(/file is a link.*: remove the link$/));
     assert.throws(() => filmPath(film, "dangling"), refused(/dangling is a link/));
     assert.throws(() => filmPath(film, "loop/x"), refused(/loop is a link/));
+  });
+
+  test("gives a link itself, to delete it, only when it is the last name", () => {
+    symlinkSync(away, join(film, "assets", "out"));
+    const itself = { linkItself: true };
+    assert.equal(filmPath(film, "assets/out", itself), join(film, "assets", "out"));
+    assert.throws(() => filmPath(film, "assets/out/mine.txt", itself), refused(/out is a link/));
   });
 
   test("follows a link that stays inside the film only where the caller says so", () => {

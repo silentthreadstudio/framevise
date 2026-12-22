@@ -26,6 +26,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -349,12 +350,14 @@ function listed(folder: string): string[] {
  * is refused; a link inside it is removed, never followed.
  */
 export function discardImport({ dir, made }: Pick<HashmapImport, "dir" | "made">): void {
-  filmPath(dirname(dir), basename(dir));
+  const own = () => filmPath(dirname(dir), basename(dir));
   if (made === undefined) {
-    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+    for (const name of readdirSync(own())) {
+      rmSync(join(own(), name), { recursive: true, force: true });
+    }
     return;
   }
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(own(), { recursive: true, force: true });
   for (let up = dirname(dir); up === made || inside(made, up); up = dirname(up)) {
     try {
       rmdirSync(up);
@@ -446,10 +449,11 @@ class Importer {
    */
   async copyFrom(src: Source, path: string): Promise<string> {
     const input = createReadStream("", { fd: src.fd });
-    let to: string;
+    let output: ReturnType<typeof createWriteStream>;
     try {
-      to = filmPath(this.dir, path);
-      mkdirSync(dirname(to), { recursive: true });
+      mkdirSync(dirname(filmPath(this.dir, path)), { recursive: true });
+      // Opened here, not later by the stream, so nothing comes between the question and the open.
+      output = createWriteStream(path, { fd: openSync(filmPath(this.dir, path), "w") });
     } catch (e) {
       input.destroy();
       throw e;
@@ -463,7 +467,7 @@ class Importer {
           yield chunk;
         }
       },
-      createWriteStream(to),
+      output,
     );
     return hash.digest("hex");
   }
@@ -728,9 +732,8 @@ class Importer {
       `synth-${recipe.recipe}${tag}.wav`.replace(/\.(?=\d)/g, "_"),
     );
     const bytes = wav(synthesize(recipe, SYNTH_SEED));
-    const to = filmPath(this.dir, path);
-    mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, bytes);
+    mkdirSync(dirname(filmPath(this.dir, path)), { recursive: true });
+    writeFileSync(filmPath(this.dir, path), bytes);
     return {
       id: this.freeId(assetIdOf(path)),
       kind: "audio",
@@ -876,9 +879,8 @@ class Importer {
   }
 
   writeJson(path: string, value: unknown): void {
-    const to = filmPath(this.dir, path);
-    mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, `${JSON.stringify(value, null, 2)}\n`);
+    mkdirSync(dirname(filmPath(this.dir, path)), { recursive: true });
+    writeFileSync(filmPath(this.dir, path), `${JSON.stringify(value, null, 2)}\n`);
   }
 
   /** The lab's stages in order, each with its recorded approval, up to the first not imported. */

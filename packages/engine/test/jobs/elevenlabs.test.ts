@@ -189,6 +189,26 @@ describe("voice-elevenlabs", () => {
     assert.equal(s.seen.length, 0, "nothing was asked, so nothing is charged");
   });
 
+  test("keeps paid audio in the engine home when a link arrives while it is asked for", async (t) => {
+    const s: Awaited<ReturnType<typeof setup>> = await setup(t, {
+      speak: (text, res) => {
+        rmSync(join(s.dir, "film", "voice"), { recursive: true });
+        mkdirSync(join(s.dir, "outside"));
+        symlinkSync(join(s.dir, "outside"), join(s.dir, "film", "voice"));
+        spoken(text, res);
+      },
+    });
+    mkdirSync(join(s.dir, "film", "voice"), { recursive: true });
+    const handle = s.speak({ out: join(s.dir, "film", "voice", "take-1") });
+    const { job } = await handle.done;
+    const kept = join(s.home, "failed-voice", handle.id);
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /voice is a link; .*: remove the link; /);
+    assert.ok(job.reason?.includes(`what arrived is kept in ${kept};`), job.reason);
+    assert.deepEqual(readFileSync(join(kept, "audio.mp3")), AUDIO);
+    assert.deepEqual(readdirSync(join(s.dir, "outside")), []);
+  });
+
   test("gives the take and one word per script word, in order", async (t) => {
     const s = await setup(t);
     const { job, output } = await s.speak().done;

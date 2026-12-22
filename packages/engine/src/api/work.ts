@@ -192,12 +192,11 @@ export function createWork({
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
     const frames = filmPath(film.dir, folder);
     const inputs = `.fv/frames/${part.id}/${format}.inputs`;
-    const stamp = filmPath(film.dir, inputs);
     const hash = asked.picture(unit);
-    if (readText(stamp) !== hash) {
-      rmSync(frames, { recursive: true, force: true });
-      mkdirSync(dirname(stamp), { recursive: true });
-      writeFileSync(stamp, hash);
+    if (readText(filmPath(film.dir, inputs)) !== hash) {
+      rmSync(filmPath(film.dir, folder), { recursive: true, force: true });
+      mkdirSync(dirname(filmPath(film.dir, inputs)), { recursive: true });
+      writeFileSync(filmPath(film.dir, inputs), hash);
     }
     if (moment) markStill(film.dir, moment.id, format);
     const black = blackFrames(spec, part.offset);
@@ -209,6 +208,7 @@ export function createWork({
       from: unit.from,
       to: unit.to,
       frames,
+      film: film.dir,
       ...(black.length > 0 ? { intendedBlack: black } : {}),
     };
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
@@ -381,9 +381,9 @@ type Checked = Partial<{
 }>;
 
 function markStill(dir: string, moment: string, format: string, checked: Checked = {}): void {
-  const file = filmPath(dir, `${STILLS}/${moment}/${format}.json`);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(checked));
+  const file = `${STILLS}/${moment}/${format}.json`;
+  mkdirSync(dirname(filmPath(dir, file)), { recursive: true });
+  writeFileSync(filmPath(dir, file), JSON.stringify(checked));
 }
 
 /** The record of a still, or undefined when no render of it was ever asked for. */

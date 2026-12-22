@@ -44,19 +44,25 @@ export function project(journal: Journal, film: string, dir: string): void {
   writeFolder(dir, "notes", notes);
 }
 
-/** Makes `name`'s JSON files exactly `files`; an empty projection creates no folder. */
+/**
+ * Makes `name`'s JSON files exactly `files`; an empty projection creates no folder. A stray file or
+ * a leftover that is a link goes as a link; a link at the folder, or at a file to be written, is
+ * refused.
+ */
 function writeFolder(dir: string, name: string, files: Map<string, unknown>): void {
-  const folder = filmPath(dir, name);
-  const own = (file: string) => filmPath(dir, `${name}/${file}`);
-  if (files.size === 0 && !existsSync(folder)) return;
-  mkdirSync(folder, { recursive: true });
-  for (const file of readdirSync(folder)) {
-    if (file.endsWith(".json") && !files.has(file)) rmSync(own(file));
+  const folder = () => filmPath(dir, name);
+  const written = (file: string) => filmPath(dir, `${name}/${file}`);
+  const deleted = (file: string) => filmPath(dir, `${name}/${file}`, { linkItself: true });
+  if (files.size === 0 && !existsSync(folder())) return;
+  mkdirSync(folder(), { recursive: true });
+  for (const file of readdirSync(folder())) {
+    if (file.endsWith(".json") && !files.has(file)) rmSync(deleted(file), { force: true });
   }
   for (const [file, body] of files) {
-    const tmp = own(`.${file}.tmp`);
-    rmSync(tmp, { force: true });
-    writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o444, flag: "wx" });
-    renameSync(tmp, own(file));
+    const tmp = `.${file}.tmp`;
+    const text = `${JSON.stringify(body, null, 2)}\n`;
+    rmSync(deleted(tmp), { force: true });
+    writeFileSync(written(tmp), text, { mode: 0o444, flag: "wx" });
+    renameSync(written(tmp), written(file));
   }
 }

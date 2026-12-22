@@ -14,8 +14,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
-import { filmPath } from "../film/confine.ts";
+import { join } from "node:path";
+import { filmPath, filmRelative } from "../film/confine.ts";
 import {
   frameFile,
   HYPERFRAMES_KIND,
@@ -35,9 +35,15 @@ export const DETERMINISM_TOLERANCE = { maxDelta: 8, ssim: 0.9999 } as const;
 
 /**
  * Renders frames `[from, to)` of one composition into a new folder at `folder`, and returns the
- * folder the frames are in, named by frame number as the HyperFrames runner names them.
+ * folder the frames are in, named by frame number as the HyperFrames runner names them. `film` is
+ * the film folder `folder` lies in.
  */
-export type RenderFrames = (from: number, to: number, folder: string) => Promise<string>;
+export type RenderFrames = (
+  from: number,
+  to: number,
+  folder: string,
+  film?: string,
+) => Promise<string>;
 
 export interface DeterminismSubject {
   /** How the composition is named in the report: its beat and format. */
@@ -51,29 +57,32 @@ export interface DeterminismSubject {
 type Difference = { frame: number } & (ImageDiff | { missing: true });
 
 /**
- * Renders each subject three times into `dir` (cleared afterwards) and compares the frames. `film`
- * is the film folder `dir` lies in, when it lies in one: no link below it is then written or
- * deleted through; with none named, `dir` itself must not be a link.
+ * Renders each subject three times into `dir` (cleared afterwards), a folder in the film folder
+ * `film`, and compares the frames. No link below `film` is written or deleted through.
  */
 export async function checkDeterminism(
-  input: { subjects: readonly DeterminismSubject[]; dir: string; film?: string },
+  input: { subjects: readonly DeterminismSubject[]; dir: string; film: string },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
-  const root = input.film ?? dirname(input.dir);
-  const under = input.film === undefined ? basename(input.dir) : relative(root, input.dir);
-  const own = (folder: string) => filmPath(root, join(under, folder));
+  const own = (name: string) =>
+    filmPath(input.film, join(filmRelative(input.film, input.dir), name));
   for (const [k, s] of input.subjects.entries()) {
     const mid = s.from + Math.floor((s.to - s.from) / 2);
     const names = [`${k}-a`, `${k}-b`, `${k}-cold`];
-    const folders = names.map((name) => join(input.dir, name));
     const cleared = names.flatMap((name) => [name, `${name}.noindex`]);
-    // Before anything is rendered into them.
+    /** Renders into the folder `name`, asked about right before: a renderer may make either. */
+    const render = (from: number, name: string) => {
+      own(`${name}.noindex`);
+      own(name);
+      return s.render(from, s.to, join(input.dir, name), input.film);
+    };
+    // Before anything is rendered into any of them.
     cleared.forEach(own);
     try {
-      const a = await s.render(s.from, s.to, folders[0] as string);
-      const b = await s.render(s.from, s.to, folders[1] as string);
-      const cold = await s.render(mid, s.to, folders[2] as string);
+      const a = await render(s.from, `${k}-a`);
+      const b = await render(s.from, `${k}-b`);
+      const cold = await render(mid, `${k}-cold`);
       const rerun: Difference[] = [];
       const coldStart: Difference[] = [];
       for (let f = s.from; f < s.to; f++) {
@@ -144,12 +153,12 @@ export function hyperframesFrames(
   scheduler: Scheduler,
   job: { film: string } & Pick<HyperframesInput, "project" | "composition" | "runners" | "fps">,
 ): RenderFrames {
-  return async (from, to, folder) => {
+  return async (from, to, folder, into) => {
     const { film, ...rest } = job;
     const { job: done, output } = await scheduler.submit({
       film,
       kind: HYPERFRAMES_KIND,
-      input: { ...rest, from, to, frames: folder },
+      input: { ...rest, from, to, frames: folder, ...(into ? { film: into } : {}) },
     }).done;
     if (done.status !== "done") {
       throw new Error(

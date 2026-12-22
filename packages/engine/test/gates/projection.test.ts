@@ -160,15 +160,33 @@ describe("projection into a film with links", () => {
       assert.deepEqual(tree(join(rig.dir, "docs")), { "keep.json": "{}\n" });
     }));
 
-  for (const name of ["research.json", ".research.json.tmp"]) {
-    test(`refuses ${name} linked to a file outside, leaving that file`, () =>
+  test("refuses research.json linked to a file outside, leaving that file", () =>
+    withFilm((rig) => {
+      decidedFilm(rig);
+      const away = join(outside(rig), "important.json");
+      rmSync(join(rig.dir, "decisions", "research.json"));
+      symlinkSync(away, join(rig.dir, "decisions", "research.json"));
+      assert.throws(() => project(rig.journal, FILM, rig.dir), refusedLink("research.json"));
+      assert.equal(readFileSync(away, "utf8"), "mine\n");
+    }));
+
+  for (const [name, to] of [
+    ["stray.json", "important.json"],
+    ["stray.json", "."],
+    ["stray.json", "nowhere"],
+    [".research.json.tmp", "important.json"],
+  ] as const) {
+    test(`removes the link ${name} to ${to} outside, leaving its target, and goes on`, () =>
       withFilm((rig) => {
         decidedFilm(rig);
-        const away = join(outside(rig), "important.json");
-        rmSync(join(rig.dir, "decisions", name), { force: true });
-        symlinkSync(away, join(rig.dir, "decisions", name));
-        assert.throws(() => project(rig.journal, FILM, rig.dir), refusedLink(name));
-        assert.equal(readFileSync(away, "utf8"), "mine\n");
+        const projected = projection(rig.dir);
+        const away = outside(rig);
+        const before = tree(away);
+        symlinkSync(join(away, to), join(rig.dir, "decisions", name));
+        project(rig.journal, FILM, rig.dir);
+        assert.deepEqual(readdirSync(join(rig.dir, "decisions")), ["research.json"]);
+        assert.deepEqual(projection(rig.dir), projected);
+        assert.deepEqual(tree(away), before);
       }));
   }
 
@@ -194,7 +212,7 @@ describe("projection into a film with links", () => {
       assert.equal(errors.length, 1);
       assert.match(
         (errors[0] as Error).message,
-        /decisions is a link; framevise writes and deletes nothing through it: replace it with/,
+        /decisions is a link; framevise writes and deletes nothing through it: remove the link$/,
       );
       assert.deepEqual(tree(away), before);
     }));

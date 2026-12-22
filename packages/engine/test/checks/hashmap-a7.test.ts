@@ -225,7 +225,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
         };
       });
       // Reported only: b8-resize's second render once differed past the tolerance (frame 181).
-      reported(await checkDeterminism({ subjects, dir: join(tmp.dir, "renders") }));
+      reported(await checkDeterminism({ subjects, dir: join(tmp.dir, "renders"), film: tmp.dir }));
     } finally {
       await scheduler.close();
       journal.close();

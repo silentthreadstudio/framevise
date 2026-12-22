@@ -22,7 +22,7 @@ import {
   type Stats,
   statSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { RefusalError } from "../process/index.ts";
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -143,17 +143,25 @@ function changed(root: string, abs: string, stat: Stats): string | undefined {
  * film's own real folder (`dir` may itself be reached through a link), whether made yet or not.
  * Each name on the way that exists is looked at, the last one too, and a link is refused. With
  * `insideLinks`, for a folder handed to a renderer, a link that stays inside the film is followed.
- * Ask before anything is made or removed, and as late as can be: a program that swaps a folder for
- * a link between this check and the write already has the user's rights, and is not guarded against.
+ * With `linkItself`, for a delete, a last name that is a link is given as it is, so only the link
+ * goes and its target stays.
+ *
+ * The answer holds only until the next call: ask again right before each write, rename or delete,
+ * and after anything awaited. A program that swaps a folder for a link between the answer and that
+ * call already has the user's rights, and is not guarded against.
  */
-export function filmPath(dir: string, path: string, { insideLinks = false } = {}): string {
+export function filmPath(
+  dir: string,
+  path: string,
+  { insideLinks = false, linkItself = false } = {},
+): string {
   const root = realTarget(dir);
   const names = path.split(sep).join("/").split("/");
   if (isAbsolute(path) || names.includes("..")) {
     throw refuse(`${path} is not in the film folder ${root}, so framevise writes nothing there`);
   }
   let at = root;
-  for (const name of names) {
+  for (const [i, name] of names.entries()) {
     // `at` holds no link, so joining to it cannot leave the film.
     at = join(at, name);
     let stat: Stats;
@@ -164,9 +172,20 @@ export function filmPath(dir: string, path: string, { insideLinks = false } = {}
       if (absent(e)) continue;
       throw refuse(`${dirname(at)} cannot be searched (${String(codeOf(e))})`);
     }
-    if (stat.isSymbolicLink()) at = throughLink(root, at, insideLinks);
+    if (!stat.isSymbolicLink() || (linkItself && i === names.length - 1)) continue;
+    at = throughLink(root, at, insideLinks);
   }
   return at;
+}
+
+/**
+ * The absolute `path` as `filmPath` takes it: relative to the film folder, whether it is spelled
+ * from `dir` or from the folder's real path. One in neither starts with `..`, which is refused.
+ */
+export function filmRelative(dir: string, path: string): string {
+  const spelled = relative(resolve(dir), path);
+  const outside = spelled === ".." || spelled.startsWith(`..${sep}`);
+  return outside ? relative(realTarget(dir), path) : spelled;
 }
 
 /** Where the link at `at` leads, when it may be followed; else the refusal that names it. */
@@ -175,11 +194,9 @@ function throughLink(root: string, at: string, insideLinks: boolean): string {
   try {
     real = realpathSync.native(at);
   } catch {}
-  const within = real !== undefined && (real === root || inside(root, real));
-  if (insideLinks && real !== undefined && within) return real;
-  const what = real !== undefined && statSync(real).isFile() ? "file" : "folder";
+  if (insideLinks && real !== undefined && (real === root || inside(root, real))) return real;
   const why = insideLinks
     ? "is a link that leads outside the film, so framevise writes and deletes nothing there"
     : "is a link; framevise writes and deletes nothing through it";
-  throw refuse(`${at} ${why}: replace it with a real ${what}`);
+  throw refuse(`${at} ${why}: remove the link`);
 }

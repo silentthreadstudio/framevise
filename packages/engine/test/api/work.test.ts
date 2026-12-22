@@ -1379,6 +1379,91 @@ describe("render with the real CLI", () => {
   );
 });
 
+describe("a link that arrives after a render was asked for", () => {
+  const tree = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
+
+  /** A folder outside the film holding frames and leftovers of the owner's, named as b1's are. */
+  function theirs(): string {
+    const dir = join(root, "outside", "frames/b1/9x16.noindex");
+    mkdirSync(join(dir, ".chunk-0"), { recursive: true });
+    for (const file of ["frame_000000.png", "frame_000777.png", ".chunk-0/keep.txt"]) {
+      writeFileSync(join(dir, file), "owner's own");
+    }
+    return join(root, "outside");
+  }
+
+  /** Starts `first`, held in the renderer, and `second`, which waits its turn behind it. */
+  async function queued() {
+    const first = makeFilm("first", { at: "beat" });
+    const film = makeFilm("second", { at: "beat" });
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const ask = (of: Film) => request(of, "b1", { format: "9x16" });
+    await doer.render(first, { ...ask(first), maxMs: 1 });
+    await doer.render(film, { ...ask(film), maxMs: 1 });
+    const answer = () => {
+      rmSync(join(root, "hold"), { force: true });
+      return doer.render(film, ask(film));
+    };
+    return { film, answer };
+  }
+
+  test("a queued render touches nothing outside when .fv becomes a link", async () => {
+    const { film, answer } = await queued();
+    const away = theirs();
+    const before = tree(away);
+    rmSync(join(film.dir, ".fv"), { recursive: true });
+    symlinkSync(away, join(film.dir, ".fv"));
+    const [miss] = failed(await answer());
+    assert.match(miss ?? "", /\.fv is a link; .*: remove the link/);
+    assert.deepEqual(tree(away), before);
+    const frame = join(away, "frames/b1/9x16.noindex/frame_000000.png");
+    assert.equal(readFileSync(frame, "utf8"), "owner's own");
+    assert.equal(renders().length, 1, "the queued renderer was never started");
+  });
+
+  test("a queued renderer is not started in a beat's folder that now leads outside", async () => {
+    const { film, answer } = await queued();
+    const away = join(root, "outside");
+    renameSync(join(film.dir, "beats/b1"), away);
+    symlinkSync(away, join(film.dir, "beats/b1"));
+    const before = tree(away);
+    rmSync(join(root, "hold"));
+    // The film does not read while the beat leads outside: wait for the job, then put it back.
+    const running = () =>
+      journal.jobs(film.slug).some((j) => j.status === "queued" || j.status === "running");
+    const until = Date.now() + 10_000;
+    while (running() && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(tree(away), before);
+    assert.equal(renders().length, 1);
+    rmSync(join(film.dir, "beats/b1"));
+    renameSync(away, join(film.dir, "beats/b1"));
+    assert.match(failed(await answer())[0] ?? "", /beats\/b1 is a link that leads outside/);
+  });
+
+  test("a cache moved out and linked during a chunk takes no frame and loses none", async () => {
+    // Two chunks of one job.
+    const film = makeFilm("long", { seconds: 130 / 30, at: "beat" });
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    await doer.render(film, request(film, "b1", { format: "9x16", maxMs: 1 }));
+    const until = Date.now() + 10_000;
+    while (renders().length < 1 && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const away = join(root, "outside");
+    renameSync(join(film.dir, ".fv"), away);
+    symlinkSync(away, join(film.dir, ".fv"));
+    const before = tree(away);
+    rmSync(join(root, "hold"));
+    const [miss] = failed(await doer.render(film, request(film, "b1", { format: "9x16" })));
+    assert.match(miss ?? "", /\.fv is a link/);
+    assert.deepEqual(tree(away), before);
+  });
+});
+
 describe("a render in a film with links", () => {
   /** A folder outside the film holding the owner's own files, named as a render would name its. */
   function outside(): string {
@@ -1395,7 +1480,7 @@ describe("a render in a film with links", () => {
     const before = mine();
     const doer = work();
     const [miss] = failed(await doer.render(film, request(film, "film")));
-    assert.match(miss ?? "", /\.fv is a link; .*replace it with a real folder/);
+    assert.match(miss ?? "", /\.fv is a link; .*: remove the link/);
     // Stills are marked before any job, so asking for them is refused outright.
     await assert.rejects(
       doer.render(film, request(film, "styleframes")),

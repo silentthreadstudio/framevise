@@ -4,7 +4,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { filmPath } from "../film/confine.ts";
+import { filmPath, filmRelative } from "../film/confine.ts";
 
 export const MAX_CHUNK_FRAMES = 120;
 
@@ -30,14 +30,30 @@ export function chunks(from: number, to: number, size: number = MAX_CHUNK_FRAMES
 }
 
 /**
- * Creates a frame folder at `path` and returns where it is. The folder's name ends in `.noindex`,
- * added when `path` lacks it, so Spotlight and mediaanalysisd skip the frames mid-render. A folder
- * that is a link is refused; the folders above it are the caller's to check.
+ * The path to write or delete for `name` in the frame folder `folder` ("" is the folder itself),
+ * asked of `filmPath` for the whole way from the film folder `film` down. With no film named, only
+ * the folder and the name are looked at. Ask right before each use.
  */
-export function frameFolder(path: string): string {
+export function inFrames(
+  folder: string,
+  name: string,
+  film?: string,
+  options?: { linkItself?: boolean },
+): string {
+  const root = film ?? dirname(folder);
+  const under = film === undefined ? basename(folder) : filmRelative(film, folder);
+  return filmPath(root, join(under, name), options);
+}
+
+/**
+ * Creates a frame folder at `path` and returns where it is. The folder's name ends in `.noindex`,
+ * added when `path` lacks it, so Spotlight and mediaanalysisd skip the frames mid-render. A link is
+ * refused: at the folder, or anywhere below the film folder `film` when it is named.
+ */
+export function frameFolder(path: string, film?: string): string {
   const name = basename(path);
   const folder = name.endsWith(".noindex") ? path : join(dirname(path), `${name}.noindex`);
-  filmPath(dirname(folder), basename(folder));
+  inFrames(folder, "", film);
   mkdirSync(folder, { recursive: true });
   return folder;
 }

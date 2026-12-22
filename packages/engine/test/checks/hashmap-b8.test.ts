@@ -67,7 +67,7 @@ async function b8(pairs: number): Promise<CheckReport> {
       from,
       to: from + span,
     }));
-    const r = await checkDeterminism({ subjects, dir: join(tmp.dir, "renders") });
+    const r = await checkDeterminism({ subjects, dir: join(tmp.dir, "renders"), film: tmp.dir });
     console.log(
       `[determinism] ${r.ok ? "PASS" : "FAIL"}\n${r.findings
         .map((f) => `  ${f.ok ? "ok  " : "FAIL"} ${f.subject}: ${f.message}`)

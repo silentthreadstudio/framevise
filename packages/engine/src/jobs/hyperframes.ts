@@ -8,17 +8,30 @@
  * never rendered with two versions or two rasters. The stamp names the composition,
  * not its content: after editing a composition, the caller clears its frame folder. A chunk's
  * frames are judged in the chunk's own output folder, before any of them joins the frame folder,
- * so the check never reads another chunk's frames. A chunk whose frames come out blank (white, or
- * black outside the intended black; a GPU timeout once wrote white frames while the render
+ * so the check never reads another chunk's frames. That folder is a temporary one of the engine's,
+ * so a renderer at work writes no frame through a link that arrives in the film. A chunk whose
+ * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
+ * white frames while the render
  * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
  * unreadable retry fails the job (D56). Local work: 0 credits (A19).
  */
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
-import { filmPath } from "../film/confine.ts";
+import { filmPath, filmRelative } from "../film/confine.ts";
 import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
-import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
+import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import { childEnv } from "./proc/port.ts";
@@ -44,6 +57,11 @@ export interface HyperframesInput {
   to: number;
   /** Where the frames go; created with a `.noindex` name. */
   frames: string;
+  /**
+   * The film folder `frames` and `project` lie in, when they do: no link below it is then written
+   * or deleted through, one that arrives while the job waits or renders included.
+   */
+  film?: string;
   /** Frames per chunk, at most 120 (the default). */
   chunkFrames?: number;
   /** Film frames `[from, to)` where a black picture is intended (the film's `intendedBlack`). */
@@ -77,23 +95,39 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     async run(raw, ctx) {
       const input = parseInput(raw);
       const version = input.runners.hyperframes;
-      const folder = frameFolder(resolve(input.frames));
-      claim(folder, input);
+      const folder = frameFolder(resolve(input.frames), input.film);
+      const own: Own = (name, options) => inFrames(folder, name, input.film, options);
+      claim(own, folder, input);
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
-      const render = async (chunk: Chunk) => {
-        const out = inFrames(folder, `.chunk-${chunk.start}`);
-        rmSync(out, { recursive: true, force: true });
+      const env = { ...childEnv(), ...NO_TELEMETRY };
+      /** Refuses a link that has arrived on the way to the frames or the project. */
+      const ask = () => {
+        own("");
+        askProject(input);
+      };
+      const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env: { ...childEnv(), ...NO_TELEMETRY },
+          // Read as the process starts, once the job has waited its turn: the last moment to ask.
+          get env() {
+            ask();
+            return env;
+          },
           onLine: (line) => stdout.push(line),
         });
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
         const files = written(out, chunk);
         const why = await blank(out, files, input, chunk, ctx);
-        if (why === undefined) place(out, files, folder, chunk);
-        else rmSync(out, { recursive: true, force: true });
+        if (why === undefined) place(own, out, files, chunk);
         return why;
+      };
+      const render = async (chunk: Chunk) => {
+        const scratch = mkdtempSync(join(tmpdir(), "fv-chunk-"));
+        try {
+          return await renderIn(join(scratch, `.chunk-${chunk.start}`), chunk);
+        } finally {
+          rmSync(scratch, { recursive: true, force: true });
+        }
       };
       for (const [i, chunk] of list.entries()) {
         if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
@@ -137,9 +171,15 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
   ];
 }
 
-/** A name in the frame folder to write or delete: refused when it, or the folder, is a link. */
-function inFrames(folder: string, name: string): string {
-  return filmPath(dirname(folder), join(basename(folder), name));
+/** `inFrames` for one job's frame folder. */
+type Own = (name: string, options?: { linkItself?: boolean }) => string;
+
+/** Refuses the project folder, or its renderer state, when a link has led it out of the film. */
+function askProject({ film, project }: HyperframesInput): void {
+  if (film === undefined) return;
+  const under = filmRelative(film, resolve(project));
+  const folder = filmPath(film, under, { insideLinks: true });
+  filmPath(folder, ".hyperframes");
 }
 
 /** The file in a frame folder that says how its frames were rendered. */
@@ -149,7 +189,7 @@ export const RENDER_STAMP = ".render.json";
  * Clears the folder's frames unless its stamp matches this render, then stamps it. An edit to the
  * composition's content does not change the stamp: clearing the folder after one is the caller's.
  */
-function claim(folder: string, input: HyperframesInput): void {
+function claim(own: Own, folder: string, input: HyperframesInput): void {
   const stamp = JSON.stringify({
     project: resolve(input.project),
     version: input.runners.hyperframes,
@@ -158,14 +198,14 @@ function claim(folder: string, input: HyperframesInput): void {
     // Frames from before the software raster (no `raster` here) came from the GPU: render again.
     raster: "software",
   });
-  const path = inFrames(folder, RENDER_STAMP);
+  const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
   for (const entry of readdirSync(folder)) {
     if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-")) {
-      rmSync(inFrames(folder, entry), { recursive: true, force: true });
+      rmSync(own(entry, { linkItself: true }), { recursive: true, force: true });
     }
   }
-  writeFileSync(path, stamp);
+  writeFileSync(own(RENDER_STAMP), stamp);
 }
 
 function rendered(folder: string, chunk: Chunk): boolean {
@@ -228,12 +268,17 @@ function written(out: string, chunk: Chunk): string[] {
   return files;
 }
 
-/** Moves a chunk's judged frames to their film frame names in the frame folder. */
-function place(out: string, files: string[], folder: string, chunk: Chunk): void {
+/**
+ * Copies a chunk's judged frames to their film frame names in the frame folder, each under another
+ * name first, so a frame there is always whole. The film may be on another volume than `out`.
+ */
+function place(own: Own, out: string, files: string[], chunk: Chunk): void {
   for (const [i, file] of files.entries()) {
-    renameSync(join(out, file), inFrames(folder, frameFile(chunk.start + i)));
+    const part = `.chunk-part-${file}`;
+    rmSync(own(part, { linkItself: true }), { force: true });
+    copyFileSync(join(out, file), own(part), constants.COPYFILE_EXCL);
+    renameSync(own(part), own(frameFile(chunk.start + i)));
   }
-  rmSync(out, { recursive: true, force: true });
 }
 
 /** The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. */
@@ -262,6 +307,7 @@ const INPUT_KEYS: Record<keyof HyperframesInput, true> = {
   from: true,
   to: true,
   frames: true,
+  film: true,
   chunkFrames: true,
   intendedBlack: true,
 };
@@ -306,6 +352,7 @@ function parseInput(input: unknown): HyperframesInput {
     !whole("from") && "from",
     !(whole("to") && (i.to as number) > (i.from as number)) && "to (after from)",
     !path("frames") && "frames",
+    i.film !== undefined && !path("film") && "film",
     i.chunkFrames !== undefined && !whole("chunkFrames") && "chunkFrames",
     i.intendedBlack !== undefined && !spans(i.intendedBlack) && "intendedBlack",
   ].filter(Boolean);
