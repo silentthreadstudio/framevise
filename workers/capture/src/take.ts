@@ -160,7 +160,9 @@ export class Take {
     const events = this.events.map((event) => {
       if (event.kind !== "request") return event;
       const { event: listed } = requests[slot] as (typeof requests)[number];
-      return { ...listed, id: `request-${++slot}` };
+      // When the browser announced it is a matter of real time; its frame is not.
+      const t = Math.round((listed.frame * 1000) / this.fps) / 1000;
+      return { ...listed, t, id: `request-${++slot}` };
     });
     // A stable sort: a frame's ends stay in their order, after its other events.
     return [...events, ...ends].sort((a, b) => a.frame - b.frame);

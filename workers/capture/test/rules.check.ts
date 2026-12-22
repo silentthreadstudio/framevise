@@ -112,6 +112,21 @@ test("requests to one address are listed by method, outcome, status and frame of
   assert.deepEqual(log([...sent].reverse()), listed);
 });
 
+test("a request is logged at its frame's time, whenever it was announced", () => {
+  const none = undefined as never;
+  const take = new Take(none, none, 30, "", [0, 0]);
+  take.frame = 24;
+  for (const now of [770, 800]) {
+    take.now = now;
+    take.event("request", { method: "GET", url: "/a" });
+  }
+  take.frame = 25;
+  assert.deepEqual(
+    take.log().flatMap((e) => (e.kind === "request" ? [e.t] : [])),
+    [0.8, 0.8],
+  );
+});
+
 test("memory counts the process and what it started, nothing else", () => {
   const table = "1 0 10\n20 1 100\n30 20 7\n40 30 3\n50 1 999\n";
   assert.deepEqual(
