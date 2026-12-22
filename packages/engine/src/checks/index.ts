@@ -53,12 +53,12 @@ export {
   assetFiles,
   CHECK_KINDS,
   CHECKS_VERSION,
+  type CheckRunOptions,
   DELIVERABLES_DIR,
   EFFECT_FLOOR_DBFS,
   FLOORS_SOURCE,
   FORMAT_KINDS,
   HEARD_FLOOR_DBFS,
-  type RunOptions,
   runChecks,
   VOICE_STEM,
 } from "./run.ts";

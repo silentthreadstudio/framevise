@@ -26,10 +26,10 @@ import {
 } from "@framevise/spec";
 import { type CheckKind, type CheckReport, verdictOf } from "../checks/report.ts";
 import { assetFiles, CHECK_KINDS, CHECKS_VERSION, FORMAT_KINDS, runChecks } from "../checks/run.ts";
+import { filmPath } from "../film/confine.ts";
 import { type FilmState, fileDigest, filmState, unreadable } from "../film/fingerprint.ts";
 import { readFilm } from "../film/read.ts";
 import { withSignal } from "../media/exec.ts";
-import { filmTarget } from "../media/stills.ts";
 import { RefusalError } from "../process/index.ts";
 
 export const CHECKS_REPORT = "critique/checks.json";
@@ -130,10 +130,11 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
       return order.flatMap((name) => byName.get(name) ?? []);
     };
     try {
-      const file = filmTarget(dir, CHECKS_REPORT);
-      const summary = summarize(head, merged(stored(file)), table);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, `${JSON.stringify(summary, null, 2)}\n`);
+      // Asked before each call, so that nothing is made or written through a link.
+      const file = () => filmPath(dir, CHECKS_REPORT);
+      const summary = summarize(head, merged(stored(file())), table);
+      mkdirSync(dirname(file()), { recursive: true });
+      writeFileSync(file(), `${JSON.stringify(summary, null, 2)}\n`);
       return summary;
     } catch (e) {
       const problem = `${CHECKS_REPORT} cannot be written: ${e instanceof Error ? e.message : e}`;
@@ -291,7 +292,7 @@ function closed(file: string): string {
 function acceptedBefore(dir: string, fingerprint: string): Set<string> {
   let cells: CheckKindReport[];
   try {
-    cells = stored(filmTarget(dir, CHECKS_REPORT));
+    cells = stored(filmPath(dir, CHECKS_REPORT));
   } catch {
     return new Set();
   }

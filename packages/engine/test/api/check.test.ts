@@ -394,6 +394,23 @@ describe("the check report and its queue", () => {
     assert.equal(existsSync(join(outside, "checks.json")), false);
   });
 
+  test("writes nothing through a link that stays inside the film", async () => {
+    const folder = made("linked-folder");
+    mkdirSync(join(folder, "kept"));
+    symlinkSync("kept", join(folder, "critique"));
+    const file = made("linked-file");
+    mkdirSync(join(file, "critique"));
+    symlinkSync("../film.json", join(file, "critique/checks.json"));
+    const spec = readFileSync(join(file, "film.json"), "utf8");
+    for (const dir of [folder, file]) {
+      const summary = await ask(createChecks(), dir, { kind: "length" });
+      assert.equal(summary.written, null);
+      assert.match(summary.problem ?? "", /is a link/);
+    }
+    assert.equal(existsSync(join(folder, "kept/checks.json")), false);
+    assert.equal(readFileSync(join(file, "film.json"), "utf8"), spec);
+  });
+
   test("refuses a run whose film changed under it", { timeout: 120_000 }, async () => {
     const dir = made("changed");
     await slow(dir);

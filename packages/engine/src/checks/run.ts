@@ -138,7 +138,7 @@ export const CHECKS_VERSION = createHash("sha256")
   .digest("hex")
   .slice(0, 16);
 
-export interface RunOptions {
+export interface CheckRunOptions {
   /** One of the film's formats; all of them when absent. */
   format?: FormatId;
   /** Hears of each kind finished. */
@@ -737,7 +737,7 @@ const round = (t: number) => Math.round(t * 1000) / 1000;
 export async function runChecks(
   folder: FilmFolder,
   kinds: readonly CheckKind[],
-  options: RunOptions = {},
+  options: CheckRunOptions = {},
   exec: Exec = localExec,
 ): Promise<CheckReport[]> {
   const declared = Object.keys(folder.film.formats) as FormatId[];
