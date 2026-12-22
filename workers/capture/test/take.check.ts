@@ -391,6 +391,8 @@ const ENDS = `q.onclick = () => {
 };`;
 
 const ENDS_SERVER = `export const fetch = async (request) => {
+  // The page numbers its requests for the worker alone.
+  if (request.headers.has("x-framevise-sent")) return new Response("seen", { status: 418 });
   const { pathname } = new URL(request.url);
   const after = (ms) => new Promise((done) => setTimeout(done, ms));
   if (pathname === "/moved") {
@@ -414,7 +416,7 @@ interface Logged {
 }
 
 describe("the end of a request", { skip }, () => {
-  test("is logged by id, at its frame, in arrival order, the same twice", async () => {
+  test("is logged by id, at its frame, in the order sent, the same twice", async () => {
     const { app, small } = page("ends", ENDS, click);
     writeFileSync(join(app, "server.mjs"), ENDS_SERVER);
     const logs: string[] = [];
@@ -441,9 +443,12 @@ describe("the end of a request", { skip }, () => {
       "/broken": ["answered", 500],
     });
     assert.equal(ends.length, requests.length, "one end each, a redirect's hops included");
-    const order = ends.map(url);
-    assert.ok(order.indexOf("/fast") < order.indexOf("/moved"), order.join(" "));
-    assert.equal(order.at(-1), "/slow", "sent first, answered last");
+    // One frame shows them all: `/slow` is listed first, as it was sent, though answered last.
+    assert.equal(new Set(ends.map((e) => e.frame)).size, 1);
+    assert.deepEqual(
+      ends.map((e) => e.request),
+      requests.map((r) => r.id),
+    );
 
     const frames = events.filter((e) => e.kind === "end").map((e) => [e.t, e.frame] as const);
     for (const [t, frame] of frames) assert.equal(t, Math.round((frame * 1000) / small.fps) / 1000);
@@ -453,27 +458,129 @@ describe("the end of a request", { skip }, () => {
     }
   });
 
-  test("sent after the last frame is waited for, its frame one past the last", async () => {
-    // At one frame a second only the first frame is taken; the timer sends after it.
-    const script = `setTimeout(() => fetch("/x"), 700);`;
-    const { app, small } = page("ends-late", script, [{ do: "hold", ms: 500 }], { fps: 1 });
+  test("to a redirect the browser cannot read is that redirect's answer", async () => {
+    const { app, small } = page(
+      "badloc",
+      `q.onclick = () => fetch("/badloc").catch(() => {});`,
+      click,
+    );
     writeFileSync(
       join(app, "server.mjs"),
-      `export const fetch = async () => {
-        await new Promise((done) => setTimeout(done, 1500));
-        return new Response("ok");
-      };`,
+      `export const fetch = () =>
+        new Response(null, { status: 302, headers: { location: "http://[bad" } });`,
     );
     const run = await work(app, small);
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.ok(run.result?.ok);
-    assert.equal(run.result.output.frameCount, 1);
     const events = json(run.result.output.events) as Logged[];
     assert.deepEqual(
-      events.filter((e) => e.kind === "end").map((e) => [e.request, e.status, e.frame, e.t]),
-      [["request-1", 200, 1, 1]],
+      events.filter((e) => e.kind === "end").map((e) => [e.request, e.outcome, e.status]),
+      [["request-1", "answered", 302]],
     );
   });
+
+  test("lists a frame's ends the same when answers race, over 6 takes", async () => {
+    const script = `let c;
+      q.oninput = () => {
+        c?.abort();
+        c = new AbortController();
+        fetch("/api?q=" + q.value, { signal: c.signal }).catch(() => {});
+        fetch("/s.json?" + q.value);
+      };
+      q.onclick = () => {
+        for (let i = 0; i < 4; i++) setTimeout(() => {
+          q.value += "a";
+          q.dispatchEvent(new Event("input"));
+        }, i * 3);
+      };`;
+    const { app, small } = page("abort-previous", script, click);
+    writeFileSync(join(app, "server.mjs"), `export const fetch = () => new Response("ok");`);
+    writeFileSync(join(app, "s.json"), "1");
+    const logs = new Set<string>();
+    for (let take = 0; take < 6; take++) {
+      const run = await work(app, small);
+      assert.equal(run.code, 0, JSON.stringify(run.result));
+      assert.ok(run.result?.ok);
+      logs.add(readFileSync(run.result.output.events, "utf8"));
+    }
+    assert.equal(logs.size, 1, [...logs].join("\n"));
+    const events = JSON.parse([...logs][0] ?? "") as Logged[];
+    assert.deepEqual(
+      events.filter((e) => e.kind === "end").map((e) => e.request),
+      events.filter((e) => e.kind === "request").map((e) => e.id),
+    );
+  });
+});
+
+/**
+ * Things a page starts after the last frame: none may change when the take ends. At one frame a
+ * second only the first is taken, and the timer fires after it.
+ */
+describe("after the last frame", { skip }, () => {
+  const slow = `export const fetch = async (request) => {
+    if (new URL(request.url).pathname === "/poll") {
+      await new Promise((done) => setTimeout(done, 40_000));
+    }
+    return new Response("ok");
+  };`;
+
+  const late = async (name: string, script: string, more: object = { fps: 1 }, at = 700) => {
+    const { app, small } = page(name, `setTimeout(() => { ${script} }, ${at});`, [], {
+      limitMs: 8000,
+      ...more,
+    });
+    writeFileSync(join(app, "server.mjs"), slow);
+    const steps = [
+      { do: "hold", ms: 40 },
+      { do: "hold", ms: "fps" in more ? 500 : 1010 },
+    ];
+    const run = await work(app, { ...small, steps });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.ok(run.result?.ok);
+    const { frameCount, fps } = run.result.output;
+    const events = json(run.result.output.events) as Logged[];
+    const requests = events.filter((e) => e.kind === "request");
+    const ends = events.filter((e) => e.kind === "end");
+    assert.deepEqual(
+      ends.map((e) => [e.request, e.outcome, e.status, e.frame, e.t]),
+      requests.map((r) => [
+        r.id,
+        "open",
+        undefined,
+        frameCount,
+        Math.round((frameCount * 1000) / fps) / 1000,
+      ]),
+    );
+    return requests.length;
+  };
+
+  test("an answer that takes 40 s is not waited for, at 30 frames a second", async () => {
+    // The tape ends at 1050 ms of its own time, 500 ms after the page's; the last frame is at 1033.
+    assert.equal(await late("late-30fps", `fetch("/poll")`, {}, 1540), 1);
+  });
+
+  test("an answer that has arrived is still open", async () => {
+    assert.equal(await late("late-answered", `fetch("/x")`), 1);
+  });
+
+  for (const [name, script] of [
+    ["long-poll", `fetch("/poll")`],
+    ["xhr", `const x = new XMLHttpRequest(); x.open("GET", "/poll"); x.send();`],
+    ["eventsource", `new EventSource("/poll")`],
+    [
+      "images",
+      `new Image().src = "/poll"; document.body.append(Object.assign(new Image(), { src: "/poll?2" }));`,
+    ],
+    ["poll-again", `const again = () => fetch("/x").then(again); again();`],
+    ["reload", `location.reload()`],
+    ["navigate", `location.href = "/index.html?next"`],
+    ["navigate-slow", `location.href = "/poll"`],
+    ["busy", `window.__busy = 1`],
+  ] as const) {
+    test(`${name} does not hold the take`, async () => {
+      await late(`late-${name}`, script);
+    });
+  }
 });
 
 /** Types `zz` at the end of the first line and saves. */

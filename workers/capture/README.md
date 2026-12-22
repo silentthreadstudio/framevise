@@ -50,15 +50,25 @@ While a take runs, a proxy listens on this machine's loopback address. It answer
 browser, which carries a secret made for that take.
 
 Every `request` in `events.json` gets one `end` event: its own `id`, the `request`'s id, an `outcome`
-and the first frame that shows it, with `t` that frame's time. `answered` carries the `status` (a
-followed redirect ends at its last hop; with `redirect: "manual"` it is the redirect's own), `aborted`
-is a cancel (`AbortController`, `xhr.abort()`, or the page going away) and `failed` is any other way to
-no answer. A frame lists its ends after its other events, in the order they arrived. An end after the
-last frame has the number one past it.
+and the first frame that shows it, with `t` that frame's time.
+
+| `outcome`  | The request                                                                           |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `answered` | got a `status`: a followed redirect ends at its last hop, any other at its own        |
+| `aborted`  | was cancelled: `AbortController`, `xhr.abort()`, `xhr.timeout` or the page going away |
+| `failed`   | came to no answer any other way                                                       |
+| `open`     | was sent after the last frame, answered since or not; its frame is one past the last  |
+
+A frame lists its requests in the order the page sent them, and its ends after its other events, in
+that same order. The browser announces requests in another order, so the page's `fetch` and
+`XMLHttpRequest` number each one in an `x-framevise-sent` header, which is removed before `server.mjs`
+sees the request. A web worker's requests are not numbered: they are listed as announced.
 
 Each frame waits for every answer, so an answer is never seen to take time, and a page can only cancel
-a request within the step of the clock that sent it, not in a later frame. Answers that take about as
-long as each other may arrive in either order, and so differ between takes.
+a request within the step of the clock that sent it, not in a later frame. A cancel and an answer that
+race within one step are settled in real time: such a request may be `answered` in one take and
+`aborted` in another. So may an `xhr.timeout`, which runs on the real clock. A page that sends again
+on each answer after the last frame logs as many requests as real time allows.
 
 A request a shared worker makes, or one a web worker never reads, never counts as finished: the step
 runs to its limit and the error names the address it was waiting for. Fetch from the page instead.
