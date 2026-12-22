@@ -44,8 +44,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   same command again until `status` changes, and tell the owner how far it is. The same command waits on the same
   render; it starts no second one. `done` returns `outputs[]`; `failed` exits 4 with `misses[]`.
   - `<beat>` is a beat id, or a window id in a one-composition film. `all` renders every one. Frames go to
-    `.fv/frames/<beat>/<format>.noindex` and are rendered again when any file in the film folder or the pinned
-    renderer changed. What the engine writes itself does not count.
+    `.fv/frames/<beat>/<format>.noindex` and are rendered again when any file or link in the film folder, or the
+    pinned renderer, changed; saving a file again counts, and what the engine writes itself does not. A render
+    during which the film changed fails: run it again once the files are still.
   - `styleframes` reads `styleframes/plan.json`,
     `{"moments": [{"id": "hook", "beat": "b1-open", "t": 0.5, "why": "the opening claim"}]}`, where `t` is seconds
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in

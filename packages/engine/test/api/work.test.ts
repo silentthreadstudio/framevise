@@ -6,13 +6,16 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -485,6 +488,199 @@ describe("an edited composition is drawn again wherever its root lies", () => {
     truncateSync(big, 2_300_000_000);
     const response = await work().render(film, request(film, "styleframes"));
     assert.equal(response.status, "done", JSON.stringify(response));
+  });
+});
+
+async function until(ready: () => boolean): Promise<void> {
+  while (!ready()) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+describe("any change to what draws a frame is drawn again", () => {
+  /** Renders the one-composition film, changes it, renders again; returns how often the CLI ran. */
+  async function runsAfter(setup: (dir: string) => void, change: (dir: string) => void) {
+    const { film } = windowed("");
+    setup(film.dir);
+    const doer = work();
+    const render = () => doer.render(film, request(film, "film"));
+    assert.equal((await render()).status, "done");
+    await render();
+    assert.equal(renders().length, 1, "an unchanged film keeps its frames");
+    change(film.dir);
+    assert.equal((await render()).status, "done");
+    return renders().length;
+  }
+  const put = (dir: string, path: string, text = "1") => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  const relink = (dir: string, path: string, to: string) => {
+    unlinkSync(join(dir, path));
+    symlinkSync(to, join(dir, path));
+  };
+
+  test("a folder link pointed at another folder of the film", async () => {
+    const ran = await runsAfter(
+      (dir) => {
+        put(dir, "themes/a/t.css", "a");
+        put(dir, "themes/b/t.css", "b");
+        symlinkSync("themes/a", join(dir, "zz-theme"));
+      },
+      (dir) => relink(dir, "zz-theme", "themes/b"),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("a file link pointed at another file of the film", async () => {
+    const ran = await runsAfter(
+      (dir) => {
+        put(dir, "a.css");
+        put(dir, "b.css");
+        symlinkSync("a.css", join(dir, "theme.css"));
+      },
+      (dir) => relink(dir, "theme.css", "b.css"),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("a linked file outside the film", async () => {
+    const outside = () => join(root, "outside.css");
+    const ran = await runsAfter(
+      (dir) => {
+        writeFileSync(outside(), "1");
+        symlinkSync(outside(), join(dir, "out.css"));
+      },
+      () => writeFileSync(outside(), "2"),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("a file added, a dot file among them", async () => {
+    const ran = await runsAfter(
+      () => {},
+      (dir) => put(dir, "assets/.tokens"),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("a file deleted", async () => {
+    const ran = await runsAfter(
+      (dir) => put(dir, "base.css"),
+      (dir) => rmSync(join(dir, "base.css")),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("an asset recorded in the manifest under a still's kind of id", async () => {
+    const ran = await runsAfter(
+      (dir) => {
+        put(dir, "assets/bg.png");
+        const sha256 = createHash("sha256").update("1").digest("hex");
+        const row = {
+          id: "styleframe-bg",
+          kind: "image",
+          files: [{ path: "assets/bg.png", sha256 }],
+          tool: "hyperframes",
+          capability: "render",
+          provider: "hyperframes",
+          params: {},
+          cost: { credits: 0 },
+          licence: { id: "unknown", commercial: "unknown" },
+          made: { step: "styleframes", job: "j1", at: "2026-12-21T10:00:00Z" },
+        };
+        put(dir, "manifest.jsonl", `${JSON.stringify(row)}\n`);
+      },
+      (dir) => put(dir, "assets/bg.png", "2"),
+    );
+    assert.equal(ran, 2);
+  });
+
+  test("a recorded still replaced by hand", async () => {
+    const { film } = windowed("");
+    const doer = work();
+    await doer.render(film, request(film, "styleframes"));
+    await doer.render(film, request(film, "film"));
+    writeFileSync(join(film.dir, "styleframes/hook/9x16.png"), readFileSync(art.small));
+    await doer.render(film, request(film, "film"));
+    assert.equal(renders().length, 3);
+  });
+
+  test("stills render over ones replaced by hand", async () => {
+    const film = makeFilm("over");
+    const doer = work();
+    const render = () => doer.render(film, request(film, "styleframes", { format: "9x16" }));
+    assert.equal((await render()).status, "done");
+    for (const moment of ["hook", "turn"]) {
+      writeFileSync(join(film.dir, `styleframes/${moment}/9x16.png`), readFileSync(art.small));
+    }
+    writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>2</html>");
+    const response = await render();
+    assert.equal(response.status, "done", JSON.stringify(response));
+  });
+
+  test("edited and undone between two runs of the engine", async () => {
+    const { film, draw } = windowed("");
+    await work().render(film, request(film, "styleframes"));
+    draw("<html>2</html>", art.small);
+    draw("<html>1</html>", art.text);
+    await work().render(film, request(film, "styleframes"));
+    assert.equal(renders().length, 2);
+  });
+
+  test("edited while the render runs, and undone after it", async () => {
+    const { film, draw } = windowed("");
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const first = await doer.render(film, request(film, "styleframes", { maxMs: 300 }));
+    assert.equal(first.status, "pending");
+    await until(() => renders().length === 1);
+    draw("<html>2</html>", art.small);
+    rmSync(join(root, "hold"));
+    await until(() => journal.jobs("windowed")[0]?.status === "done");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    draw("<html>1</html>", art.text);
+    const second = await doer.render(film, request(film, "styleframes"));
+    assert.equal(second.status, "done", JSON.stringify(second));
+    assert.equal(renders().length, 2);
+  });
+
+  test("a film changed under a render fails it and keeps no still", async () => {
+    const { film, draw } = windowed("");
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const answer = doer.render(film, request(film, "styleframes"));
+    await until(() => renders().length === 1);
+    draw("<html>2</html>", art.small);
+    rmSync(join(root, "hold"));
+    assert.match(failed(await answer)[0] ?? "", /changed while/);
+    assert.ok(!existsSync(join(film.dir, "styleframes/hook/9x16.png")));
+  });
+
+  test("edited and undone while the render runs", async () => {
+    const { film, draw } = windowed("");
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const answer = doer.render(film, request(film, "styleframes"));
+    await until(() => renders().length === 1);
+    draw("<html>2</html>", art.small);
+    draw("<html>1</html>", art.text);
+    rmSync(join(root, "hold"));
+    assert.match(failed(await answer)[0] ?? "", /changed while/);
+    assert.equal((await doer.render(film, request(film, "styleframes"))).status, "done");
+    assert.equal(renders().length, 2);
+  });
+
+  test("changed while waiting behind another render", async () => {
+    const { film, draw } = windowed("");
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const ahead = doer.render(film, request(film, "film"));
+    await until(() => renders().length === 1);
+    const behind = doer.render(film, request(film, "styleframes"));
+    draw("<html>2</html>", art.small);
+    rmSync(join(root, "hold"));
+    await ahead;
+    assert.match(failed(await behind)[0] ?? "", /changed while/);
+    assert.equal(renders().length, 1, "no job for a film that is no longer the one asked about");
   });
 });
 

@@ -5,15 +5,19 @@
  * within 45 s; while it renders, the same request made again waits on it and submits nothing.
  *
  * Frames are cached in `.fv/frames/<beat>/<format>.noindex` with a hash of everything that changes
- * the picture; when the hash differs the folder is cleared and the frames rendered again.
+ * the picture; when the hash differs the folder is cleared and the frames rendered again. A render
+ * during which the film changes is answered as failed, and its frames are not kept.
  */
 import { createHash } from "node:crypto";
 import {
+  type BigIntStats,
   closeSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   readSync,
   realpathSync,
   rmSync,
@@ -100,6 +104,12 @@ interface Unit {
   moment?: { id: string; t: number };
 }
 
+/** The film's hash when a render was asked for, and how to take it again. */
+interface Asked {
+  files: string;
+  now: () => string;
+}
+
 /** A render running or finished but not yet answered. */
 interface Render {
   film: string;
@@ -136,6 +146,8 @@ export function createWork({
   });
   /** Renders not yet answered, by request and the hash of what they render. */
   const renders = new Map<string, Render>();
+  /** File digests already read, by path and the file's identity. */
+  const digests = new Map<string, string>();
   /** Each film's last render, which the next one waits for. */
   const last = new Map<string, Promise<void>>();
 
@@ -158,14 +170,22 @@ export function createWork({
   };
 
   /** Runs one unit's job, clearing frames made from other content first. */
-  const run = async (film: Film, spec: FilmSpec, unit: Unit, render: Render) => {
+  const run = async (film: Film, spec: FilmSpec, unit: Unit, render: Render, asked: Asked) => {
     const { part, format, moment } = unit;
+    const what = `${moment ? `moment ${moment.id}` : `beat ${part.id}`} in ${format}`;
+    // A render answers for the film as it was asked about, or not at all.
+    const changed = () => asked.now() !== asked.files;
+    const stale = () =>
+      new Error(
+        `${what}: the film changed while it was being rendered, so this is not kept; ` +
+          "run the command again",
+      );
+    if (changed()) throw stale();
     const { project, composition } = sources(film.dir, part, format);
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
     const frames = filmTarget(film.dir, folder);
     const stamp = filmTarget(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
-    const files = filmHash(film.dir, engineWritten(journal, film));
-    const hash = contentHash(film.dir, spec, part, format, files);
+    const hash = contentHash(film.dir, spec, part, format, asked.files);
     if (readText(stamp) !== hash) {
       rmSync(frames, { recursive: true, force: true });
       mkdirSync(dirname(stamp), { recursive: true });
@@ -185,10 +205,13 @@ export function createWork({
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
     const { job } = await handle.done;
-    const what = `${moment ? `moment ${moment.id}` : `beat ${part.id}`} in ${format}`;
+    // Frames are kept only for the film they were drawn from.
+    const edited = changed();
+    if (edited) rmSync(stamp, { force: true });
     if (job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
+    if (edited) throw stale();
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -213,7 +236,7 @@ export function createWork({
     if (!still.ok) render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
   };
 
-  const start = (film: Film, spec: FilmSpec, units: Unit[]): Render => {
+  const start = (film: Film, spec: FilmSpec, units: Unit[], asked: Asked): Render => {
     const render: Render = {
       film: film.slug,
       total: units.length,
@@ -226,7 +249,7 @@ export function createWork({
     const work = async () => {
       try {
         for (const unit of units) {
-          await run(film, spec, unit, render);
+          await run(film, spec, unit, render, asked);
           render.done++;
         }
       } catch (e) {
@@ -268,7 +291,11 @@ export function createWork({
       const spec = readFilm(film.dir).film;
       const units = plan(film.dir, spec, request);
       // The hash in the key: a render asked for after an edit is a new one, never the old answer.
-      const files = filmHash(film.dir, engineWritten(journal, film));
+      const own = new Set(
+        units.flatMap((u) => (u.moment ? [`styleframes/${u.moment.id}/${u.format}.png`] : [])),
+      );
+      const now = () => filmHash(film.dir, engineWritten(journal, film, own), digests);
+      const files = now();
       const key = JSON.stringify([
         film.dir,
         request.target,
@@ -281,7 +308,7 @@ export function createWork({
         for (const [other, r] of renders) {
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
-        render = start(film, spec, units);
+        render = start(film, spec, units, { files, now });
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -394,22 +421,33 @@ function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number
 const RENDER_FILES =
   /^\.fv\/frames\/[^/]+\/(?:[^/]+\.inputs|[^/]+\.noindex\/(?:\.chunk-\d+\/)?(?:frame_\d+\.png|\.render\.json))$|(?:^|\/)\.hyperframes\/(?:video-state\.json(?:\.bak)?|history-id|video-state-lock|render-outputs\.json)$/;
 
+/** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
+const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;
+
+/** Whether a file is left out of the film's hash; `digest` reads it, only when that decides. */
+type Written = (path: string, digest: () => string) => boolean;
+
 /**
  * Whether the engine itself writes `path` of the film, told by the file's own name and never by
- * the folder it is in: the manifest, the stills it recorded there, its projection of the journal's
- * gates and notes, and `RENDER_FILES`. Anything else may change the picture.
+ * the folder it is in: the manifest, its projection of the journal's gates and notes,
+ * `RENDER_FILES`, the stills the render asking is about to write (`own`), and a recorded still for
+ * as long as it holds its recorded bytes.
  */
-function engineWritten(journal: Journal, { slug, dir }: Film): (path: string) => boolean {
-  const written = new Set([MANIFEST]);
+function engineWritten(journal: Journal, { slug, dir }: Film, own: Set<string>): Written {
+  const written = new Set([MANIFEST, ...own]);
   for (const gate of journal.gates(slug)) {
     written.add(`decisions/${gate.gate_id.slice(slug.length + 1)}.json`);
   }
   for (const note of journal.notes(slug)) written.add(`notes/${note.id}.json`);
+  const stills = new Map<string, string>();
   for (const row of readManifest(dir)) {
     if (!row.id.startsWith("styleframe-")) continue;
-    for (const file of row.files) written.add(file.path);
+    for (const { path, sha256 } of row.files) if (STILL.test(path)) stills.set(path, sha256);
   }
-  return (path) => written.has(path) || RENDER_FILES.test(path);
+  return (path, digest) =>
+    written.has(path) ||
+    RENDER_FILES.test(path) ||
+    (stills.has(path) && stills.get(path) === digest());
 }
 
 /** A file's SHA-256, read in chunks: a recording may be larger than a buffer can hold. */
@@ -428,24 +466,41 @@ function fileDigest(path: string): string {
   }
 }
 
-/** A hash of every file in the film folder but those the engine writes. */
-function filmHash(dir: string, written: (path: string) => boolean): string {
+/**
+ * A hash of every file and link in the film folder but the files the engine writes. A file counts
+ * with its inode and times as well as its bytes, so an edit later undone still changes the hash,
+ * and a link with where it points. `digests` keeps each file's digest until the file is touched.
+ */
+function filmHash(dir: string, written: Written, digests: Map<string, string>): string {
   const hash = createHash("sha256");
+  const add = (entry: string[]) => hash.update(`${JSON.stringify(entry)}\n`);
   const root = realpathSync(dir);
-  const seen = new Set([root]);
+  const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+  const addFile = (path: string, full: string, stat: BigIntStats) => {
+    const id = identity(stat);
+    const digest = () => {
+      const key = `${full}\0${id}`;
+      const known = digests.get(key) ?? fileDigest(full);
+      digests.set(key, known);
+      return known;
+    };
+    if (!written(path, digest)) add([path, id, digest()]);
+  };
   const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder)).sort()) {
       const path = folder ? `${folder}/${name}` : name;
       const full = join(root, path);
-      const stat = statSync(full, { throwIfNoEntry: false });
-      if (stat?.isDirectory()) {
-        const real = realpathSync(full);
-        // A link out of the film is not walked (it may lead anywhere), and no folder twice.
-        if (seen.has(real) || !inside(root, real)) continue;
-        seen.add(real);
+      const entry = lstatSync(full, { bigint: true, throwIfNoEntry: false });
+      if (entry?.isSymbolicLink()) {
+        add([path, identity(entry), "->", readlinkSync(full)]);
+        // What it leads to inside the film is walked where it is. A folder outside is not walked
+        // (it may lead anywhere); a file outside is read through the link.
+        const target = statSync(full, { bigint: true, throwIfNoEntry: false });
+        if (target?.isFile() && !inside(root, realpathSync(full))) addFile(path, full, target);
+      } else if (entry?.isDirectory()) {
         walk(path);
-      } else if (stat?.isFile() && !written(path)) {
-        hash.update(`${JSON.stringify([path, fileDigest(full)])}\n`);
+      } else if (entry?.isFile()) {
+        addFile(path, full, entry);
       }
     }
   };
