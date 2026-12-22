@@ -4,6 +4,7 @@ const fields = Object.keys(Measurement.shape).join(", ");
 
 export const BRIEF: readonly string[] = [
   "Start from idea.md, the user's own words. Keep their subject.",
+  "Given a picture, link or film as a reference: note it in research/references.md, as fv-research says.",
   "Find how the subject really works, and what real data, run or recording could drive the picture.",
   "Find what is proven to work for this audience, not only facts about the subject.",
   "Never invent or estimate a number, fact or quote. Unknown is an answer (D57).",

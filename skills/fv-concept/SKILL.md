@@ -8,7 +8,8 @@ metadata:
 
 # Concept
 
-Read `idea.md` and the research files.
+Read `idea.md` and the research files, `research/references.md` among them. If the user gave a
+picture, link or film that has no note there, write one first, as `fv-research` says.
 
 - If `idea.md` brings a subject, keep it, and keep the user's words.
 - If it brings only references or a technique, propose fresh subjects where the technique means
