@@ -39,15 +39,21 @@ did-not-run	step	<step>	-	-	<reason>
 gate: passed; did not run: 3 tests, 0 steps
 ```
 
+A focused test (`only`) fails the gate, and so does a node test file that calls `process.exit(0)`. SIGINT or
+SIGTERM to the gate stops what it is running and ends with the same lines, with `FAILED`.
+
 What the gate fetches, each at its locked version and once per machine (later runs use the cache):
 
 - **On macOS, the Electron binary** (about 115 MB), by Electron's own installer, which checks its checksum. The
-  desktop app's built test runs it hidden, with no window and no Dock icon; it also needs `ffmpeg`.
+  desktop app's built tests run a copy of it, with no window and no Dock icon; they also need `ffmpeg`.
 - **On Apple silicon, the audio worker's speaking group** (see [workers/audio](workers/audio/README.md)).
 
 What this adds to a run, measured on an Apple silicon Mac that was busy with other work: the desktop app's
-built test about 12 s; the speaking group and its tests 25 to 65 s; the Electron step 2 to 6 s on a new
+built tests 2 to 3 minutes; the speaking group and its tests 25 to 65 s; the Electron step 2 to 6 s on a new
 checkout (unpacking) and 0.1 s after. The first download of each comes on top.
+
+Offline, once a first run has filled the caches, run it as `UV_OFFLINE=1 bun run gate`: without it uv asks for
+one of the audio worker's packages by URL and the step fails.
 
 It never downloads a model. The two tests that load one run when the engine home already holds both (set
 `FV_AUDIO_MODELS` to use another folder) and memory pressure is at level 1. The capture tests need the headless
@@ -55,7 +61,7 @@ browser, which `bun run --cwd workers/capture browser` fetches.
 
 A clean Linux machine needs Bun, Node, uv and `ffmpeg`, and network access for the first install. uv fetches the
 Python the audio worker pins when the machine has none. For the capture tests, also fetch the headless browser
-and install the system libraries it needs. The desktop app test and the speaking group are for macOS, so the
+and install the system libraries it needs. The desktop app tests and the speaking group are for macOS, so the
 gate lists them as not run there.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
