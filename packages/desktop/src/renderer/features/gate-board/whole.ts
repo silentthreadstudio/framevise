@@ -137,6 +137,7 @@ const BOXES = new Set([
 /** MP4, M4A and MOV: the boxes add up to the file, and the index and the data are both there. */
 async function boxes(read: ReadRange, size: number): Promise<Wholeness> {
   const found = new Set<string>();
+  let index: [number, number] | undefined;
   const both = () => found.has("moov") && found.has("mdat");
   let at = 0;
   while (at + 8 <= size) {
@@ -148,10 +149,24 @@ async function boxes(read: ReadRange, size: number): Promise<Wholeness> {
     if (length < 8 || (at + length > size && both() && !BOXES.has(type))) break;
     if (at + length > size) return "short";
     found.add(type);
+    if (type === "moov") index = [at, at + length];
     at += length;
   }
   if (!both()) return "short";
-  return at === size ? "whole" : "unchecked";
+  if (at === size) return "whole";
+  if (size - at >= 16 || !index) return "unchecked";
+  // A fragmented file goes on box after box, so part of a box header at its end is a cut.
+  const tail = await read(at, size);
+  const complete = tail.length >= 8 && view(tail).getUint32(0) !== 1;
+  const type = text(tail, 4, 4);
+  if (complete || ![...BOXES].some((box) => box.startsWith(type))) return "unchecked";
+  const fragmented = found.has("moof") || (await holds(read, index, "mvex"));
+  return fragmented ? "short" : "unchecked";
+}
+
+async function holds(read: ReadRange, [from, to]: [number, number], box: string): Promise<boolean> {
+  const bytes = await read(from, to);
+  return new TextDecoder("latin1").decode(bytes).includes(box);
 }
 
 /** WebM: the segment's stated length fits. A stream that states none cannot be checked. */
@@ -189,16 +204,36 @@ const RATES: Record<string, number[]> = {
   two: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
 };
 
-/** MP3 (layer III): frame after frame, the last one whole. */
+/** What the first frame of an MP3 (an Info or Xing header) says the stream holds, if it says. */
+function stated(b: Uint8Array, at: number): { frames?: number; bytes?: number } {
+  const mpeg1 = (((b[at + 1] ?? 0) >> 3) & 3) === 3;
+  const mono = (b[at + 3] ?? 0) >> 6 === 3;
+  const side = mpeg1 ? (mono ? 17 : 32) : mono ? 9 : 17;
+  // A checksum moves the header two bytes on in some writers.
+  const tag = [at + 4 + side, at + 6 + side].find((i) => /^(Info|Xing)$/.test(text(b, i, 4)));
+  if (b[at] !== 0xff || tag === undefined || tag + 16 > b.length) return {};
+  const data = view(b);
+  const flags = data.getUint32(tag + 4);
+  const counted = flags & 1 ? { frames: data.getUint32(tag + 8) } : {};
+  return flags & 2 ? { ...counted, bytes: data.getUint32(tag + (flags & 1 ? 12 : 8)) } : counted;
+}
+
+/** MP3 (layer III): frame after frame, the last one whole, and no fewer than it states. */
 function mp3(b: Uint8Array): Wholeness {
   let at = 0;
   if (text(b, 0, 3) === "ID3") {
     at = 10 + [6, 7, 8, 9].reduce((n, i) => n * 128 + (b[i] ?? 0), 0);
   }
+  const says = stated(b, at);
+  // Its own length runs from the first frame; a cut between two frames shows only against it.
+  if (says.bytes && at + says.bytes > b.length) return "short";
   let frames = 0;
+  // Writers differ on whether the header's own frame is counted, so one fewer is let be.
+  const fewer = () => !says.bytes && frames < (says.frames ?? 0);
   while (at < b.length) {
     if (text(b, at, 3) === "TAG") {
       if (at + 128 > b.length) return "short";
+      if (fewer()) return "short";
       return frames > 0 && at + 128 === b.length ? "whole" : "unchecked";
     }
     const [first, second = 0, third = 0] = [b[at], b[at + 1], b[at + 2]];
@@ -213,7 +248,7 @@ function mp3(b: Uint8Array): Wholeness {
     at += Math.floor(((version === 3 ? 144 : 72) * rate * 1000) / hertz) + ((third >> 1) & 1);
     frames += 1;
   }
-  if (at > b.length) return "short";
+  if (at > b.length || fewer()) return "short";
   return frames > 0 ? "whole" : "unchecked";
 }
 

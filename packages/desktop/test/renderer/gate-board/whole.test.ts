@@ -110,3 +110,58 @@ describe("a check and an element together", () => {
     expect(settled("failed", true)).toBe("failed");
   });
 });
+
+describe("an MP3 that states its length", () => {
+  const frame = bytes([0xff, 0xfb, 0x90, 0], new Uint8Array(413));
+  /** The first frame of a stream, saying what follows: `flags` 1 counts frames, 2 bytes. */
+  const info = (flags: number, ...values: number[]) => {
+    const first = new Uint8Array(frame);
+    first.set(bytes("Info", u32(flags), ...values.map(u32)), 36);
+    return first;
+  };
+
+  test("is short when cut between two frames", async () => {
+    const whole = bytes(info(3, 3, 417 * 4), frame, frame, frame);
+    expect(await media(whole)).toBe("whole");
+    expect(await media(whole.subarray(0, 417 * 3))).toBe("short");
+    // A tag after it, and bytes after it, do not make up for what is missing.
+    const tag = bytes("TAG", new Uint8Array(125));
+    expect(await media(bytes(whole, tag))).toBe("whole");
+    expect(await media(bytes(info(2, 417 * 4), frame, tag))).toBe("short");
+  });
+
+  test("is held to its frame count where it states no bytes", async () => {
+    const whole = bytes(info(1, 3), frame, frame, frame);
+    expect(await media(whole)).toBe("whole");
+    expect(await media(whole.subarray(0, 417 * 2))).toBe("short");
+    expect(await media(bytes(info(1, 3), frame, frame))).toBe("whole");
+  });
+});
+
+describe("a fragmented MP4 cut inside a box header", () => {
+  const box = (type: string, body: number | Uint8Array) => {
+    const inside = typeof body === "number" ? new Uint8Array(body) : body;
+    return bytes(u32(8 + inside.length), type, inside);
+  };
+  const head = bytes(box("ftyp", 8), box("moov", 40), box("mdat", 100));
+  const fragment = bytes(box("moof", 24), box("mdat", 60));
+
+  test("is short, however much of the header is there", async () => {
+    const whole = bytes(head, fragment, fragment);
+    expect(await media(whole)).toBe("whole");
+    for (let part = 1; part < 8; part++) {
+      expect(await media(whole.subarray(0, head.length + fragment.length + part))).toBe("short");
+    }
+  });
+
+  test("is short before its first fragment too, by what its index says", async () => {
+    const moov = box("moov", box("mvex", 32));
+    const cut = bytes(box("ftyp", 8), moov, box("mdat", 100), box("moof", 24).subarray(0, 6));
+    expect(await media(cut)).toBe("short");
+  });
+
+  test("is not what a few stray bytes after an ordinary file are", async () => {
+    expect(await media(bytes(head, new Uint8Array(6)))).toBe("unchecked");
+    expect(await media(bytes(head, fragment, "APETAGEX"))).toBe("unchecked");
+  });
+});
