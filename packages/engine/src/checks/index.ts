@@ -45,3 +45,4 @@ export {
   report,
 } from "./report.ts";
 export { checkVoiceCuts, SILENCE_DBFS } from "./voice.ts";
+export { checkWordCuts, WORD_TOLERANCE } from "./words.ts";

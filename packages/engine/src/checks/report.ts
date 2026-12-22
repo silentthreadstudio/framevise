@@ -20,6 +20,8 @@ export type CheckKind =
   | "motion"
   /** A beat boundary whose voice is not silent around the cut (lab round 7 § 3). */
   | "voice-cuts"
+  /** A voice slice point inside a word of the aligner's, or a voice stem silent under one. */
+  | "word-cuts"
   /** A region that turns into a flat dark or light box during a transition (lab round 7 § 5). */
   | "fade-boxes";
 

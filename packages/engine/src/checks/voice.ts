@@ -5,9 +5,9 @@
  */
 import type { BeatFilm } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
-import { CUT_WINDOW, LEVEL_BLOCK, levelAround, probe } from "../media/measure.ts";
+import { CUT_WINDOW, LEVEL_BLOCK, levelAround, type Probe, probe } from "../media/measure.ts";
 import { beatStarts } from "../media/mix.ts";
-import { type CheckReport, type Finding, report } from "./report.ts";
+import { type CheckKind, type CheckReport, type Finding, report } from "./report.ts";
 
 /**
  * The loudest a cut's window may be, dBFS of a `LEVEL_BLOCK` RMS on the loudest channel: between
@@ -19,14 +19,29 @@ import { type CheckReport, type Finding, report } from "./report.ts";
  */
 export const SILENCE_DBFS = -40;
 
-const dbfs = (d: number) => (Number.isFinite(d) ? d.toFixed(1) : "-inf");
+export const dbfs = (d: number) => (Number.isFinite(d) ? d.toFixed(1) : "-inf");
+
+/** Why a probed file is not a voice stem these checks can read, or undefined. */
+export function refusal(p: Probe): string | undefined {
+  if (p.video) return "has a picture: a render, not the voice stem, which is all the check reads";
+  return p.audio ? undefined : "has no sound";
+}
+
+/**
+ * Why second `at` of the stem cannot be read, or undefined: it is past the stem's end, or the
+ * header states no duration (a file written through a pipe), so the end is not known.
+ */
+export function unread(duration: number, at: number): string | undefined {
+  if (!(duration > 0)) return "states no duration";
+  return at > duration ? `past the end of the voice stem (${duration.toFixed(3)} s)` : undefined;
+}
 
 /**
  * Every beat boundary of the film on its voice stem: the loudest 10 ms within ± `CUT_WINDOW` of
  * the cut, at most `SILENCE_DBFS`. Each boundary is a finding naming the beat the cut opens and
  * its film time. It reads the voice stem only: a mix puts music and effects at the cuts, which
  * fails them all, so a file with a picture (a render, not a stem) is not judged. Neither is a
- * boundary past the stem's end. The report is ok only when every cut was judged and passed: unlike
+ * boundary past the stem's end, or any in a stem whose header states no duration. The report is ok only when every cut was judged and passed: unlike
  * other checks, a finding not judged is not ok, so a wrong or short file is never read as a pass.
  * A caller tells it from a failure by its findings. A film of one beat has no cut, so nothing is
  * left unjudged: it passes, with a finding that says so.
@@ -37,12 +52,8 @@ export async function checkVoiceCuts(
 ): Promise<CheckReport> {
   const { stem } = input;
   const p = await probe(stem, exec);
-  const refused = p.video
-    ? "has a picture: a render, not the voice stem, which is all the check reads"
-    : p.audio
-      ? undefined
-      : "has no sound";
-  if (refused) return judged([{ ok: null, subject: stem, message: refused }]);
+  const refused = refusal(p);
+  if (refused) return judged("voice-cuts", [{ ok: null, subject: stem, message: refused }]);
   const { channels } = p.audio as NonNullable<typeof p.audio>;
   const starts = beatStarts(input.film);
   const limits = `${LEVEL_BLOCK * 1000} ms RMS within ± ${CUT_WINDOW * 1000} ms; at most ${SILENCE_DBFS} dBFS`;
@@ -51,12 +62,9 @@ export async function checkVoiceCuts(
     if (i === 0) continue;
     const at = starts.get(b.id) ?? 0;
     const subject = `cut into ${b.id} at ${at.toFixed(3)} s`;
-    if (at > p.duration) {
-      findings.push({
-        ok: null,
-        subject,
-        message: `${stem}: past the end of the voice stem (${p.duration.toFixed(3)} s)`,
-      });
+    const why = unread(p.duration, at);
+    if (why) {
+      findings.push({ ok: null, subject, message: `${stem}: ${why}` });
       continue;
     }
     const level = await levelAround(stem, { at, channels }, exec);
@@ -69,10 +77,10 @@ export async function checkVoiceCuts(
   if (findings.length === 0) {
     findings.push({ ok: true, subject: stem, message: "one beat: no cut to judge" });
   }
-  return judged(findings);
+  return judged("voice-cuts", findings);
 }
 
-/** The check's report, ok only when every finding was judged and passed. */
-function judged(findings: Finding[]): CheckReport {
-  return { ...report("voice-cuts", findings), ok: findings.every((f) => f.ok === true) };
+/** A voice check's report, ok only when every finding was judged and passed. */
+export function judged(kind: CheckKind, findings: Finding[]): CheckReport {
+  return { ...report(kind, findings), ok: findings.every((f) => f.ok === true) };
 }

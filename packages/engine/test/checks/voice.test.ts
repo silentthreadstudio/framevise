@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
@@ -219,6 +220,20 @@ describe("checkVoiceCuts", () => {
       ],
     );
     assert.match(r.findings[2]?.message ?? "", /past the end of the voice stem \(3\.000 s\)$/);
+  });
+
+  test("says a stem states no duration, instead of a cut past its end", {
+    timeout: 60_000,
+  }, async () => {
+    const args = ["-v", "error", "-i", await voice("piped-src.wav"), "-f", "flac", "pipe:1"];
+    const stem = at("piped.flac");
+    writeFileSync(stem, execFileSync("ffmpeg", args, { timeout: 30_000 }));
+    const r = await checkVoiceCuts({ film: beatFilm({ a: 0.8, b: 2.2 }), stem });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[null, `${stem}: states no duration`]],
+    );
+    assert.equal(r.ok, false);
   });
 
   test("passes a film of one beat, saying it has no cut", { timeout: 60_000 }, async () => {
