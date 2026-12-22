@@ -81,9 +81,11 @@ export function badStep(steps: readonly unknown[]): string | undefined {
 
 /** Why a tape's `answerMs` is refused, naming the first bad address; undefined when it parses. */
 export function badAnswer(answers: unknown): string | undefined {
-  // Anything but a table of them is left to the job's own schema.
-  if (typeof answers !== "object" || Array.isArray(answers)) return undefined;
-  for (const [url, ms] of Object.entries(answers ?? {})) {
+  if (answers === undefined) return undefined;
+  if (typeof answers !== "object" || answers === null || Array.isArray(answers)) {
+    return 'answerMs: write it as addresses and their milliseconds, as {"/find?q=c": 900}';
+  }
+  for (const [url, ms] of Object.entries(answers)) {
     if (Tape.shape.answerMs.safeParse({ [url]: ms }).success) continue;
     const why = url.startsWith("/")
       ? `${JSON.stringify(ms)} is not a whole number of milliseconds from 1 to 60000`

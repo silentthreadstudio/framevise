@@ -41,6 +41,15 @@ describe("a tape's answer times", () => {
     );
   });
 
+  test("anything but a table of addresses is refused in a sentence", () => {
+    for (const answers of [5, "900", null, ["/a"]]) {
+      assert.equal(
+        badAnswer(answers),
+        'answerMs: write it as addresses and their milliseconds, as {"/find?q=c": 900}',
+      );
+    }
+  });
+
   test("good times, and no times, are not refused", () => {
     assert.equal(badAnswer({ "/find?q=c": 900 }), undefined);
     assert.equal(badAnswer(undefined), undefined);

@@ -781,7 +781,7 @@ describe("an answer that takes film time", { skip, concurrency: 2 }, () => {
       "a request that never came",
       "",
       { answerMs: { "/find?q=z": 100 } },
-      /^answerMs "\/find\?q=z": the page never sent this request/,
+      /^answerMs "\/find\?q=z": the page never sent this request; write the address as events\.json/,
     ],
     [
       "an answer due after the last frame",

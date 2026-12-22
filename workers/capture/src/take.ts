@@ -174,7 +174,7 @@ export class Take {
       const sent = this.events.filter((e) => e.kind === "request" && e.url === url);
       if (sent.length === 0) {
         return (
-          `${name}: the page never sent this request ` +
+          `${name}: the page never sent this request; write the address as events.json does ` +
           "(one sent while the page loads is not logged and cannot be timed)"
         );
       }
