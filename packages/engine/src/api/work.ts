@@ -8,7 +8,9 @@
  * (`pictureHash`): HyperFrames is told to draw nothing from outside a composition's project folder,
  * so that folder and the render's settings are all of it. When the hash differs the folder is
  * cleared and the frames rendered again. A render during which the picture changes is answered as
- * failed, and its frames are not kept.
+ * failed, and its frames are not kept: the stamp beside them holds the hash only once a job is done
+ * and the picture is found unchanged after it, so every other way out, a kill among them, leaves
+ * frames that are drawn again.
  *
  * `.fv/frames/.stills/<moment>/<format>.json` records how each still's last check went: the picture
  * and floors it was checked against, and whether it passed. It is emptied when a render of the still
@@ -79,6 +81,8 @@ export interface WorkOptions {
   totalMemGb?: number;
   /** Free disk on the volume holding `dir`, GB; measured when absent. */
   freeDiskGb?: (dir: string) => number;
+  /** Told after each listing of a folder a render hashes; a test moves the film there. */
+  onListed?: () => void;
 }
 
 export interface Work {
@@ -188,7 +192,15 @@ export function createWork({
     const what = `${moment ? `moment ${moment.id}` : `beat ${part.id}`} in ${format}`;
     // A render answers for the picture as it was asked about, or not at all.
     const hash = asked.picture(unit);
-    const changed = async () => (await asked.now(unit)) !== hash;
+    // A folder that would not hold still long enough to be hashed has changed.
+    const changed = async () => {
+      try {
+        return (await asked.now(unit)) !== hash;
+      } catch (e) {
+        if (e instanceof Moved) return true;
+        throw e;
+      }
+    };
     const stale = () =>
       new Error(
         `${what}: the film changed while it was being rendered, so this is not kept; ` +
@@ -198,13 +210,14 @@ export function createWork({
     const { project, composition } = sources(film.dir, part, format);
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
     const frames = filmPath(film.dir, folder);
-    const inputs = `.fv/frames/${part.id}/${format}.inputs`;
-    if (!framesMatch(filmPath(film.dir, inputs), hash)) {
+    // Asked again before each use: a link may have arrived since the last one.
+    const stamp = () => filmPath(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
+    if (!framesMatch(stamp(), hash)) {
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
-      mkdirSync(dirname(filmPath(film.dir, inputs)), { recursive: true });
-      writeFileSync(filmPath(film.dir, inputs), hash);
     }
+    mkdirSync(dirname(stamp()), { recursive: true });
+    writeFileSync(stamp(), UNVERIFIED);
     if (moment) markStill(film.dir, moment.id, format);
     const black = blackFrames(spec, part.offset);
     const input: HyperframesInput = {
@@ -221,20 +234,13 @@ export function createWork({
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
     const { job } = await handle.done;
-    // Frames are kept only for the picture they were drawn from.
-    let unread: unknown;
-    const edited = await changed().catch((e: unknown) => {
-      unread = e;
-      return true;
-    });
-    // Asked again: the render took its time.
-    if (edited) rmSync(filmPath(film.dir, inputs), { force: true });
-    // Why the job failed says more than what reading the film now says, a link it refused among it.
     if (job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
-    if (unread !== undefined) throw unread;
-    if (edited) throw stale();
+    // Frames are kept only for the picture they were drawn from.
+    if (await changed()) throw stale();
+    // A stamp removed while the job ran stays removed, and the frames are drawn again.
+    if (readText(stamp()) === UNVERIFIED) writeFileSync(stamp(), hash);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -324,7 +330,7 @@ export function createWork({
       const spec = readFilm(film.dir).film;
       const units = plan(film.dir, spec, request, named);
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
-      const now = askedOf(journal, film, spec, units, digests);
+      const now = askedOf(journal, film, spec, units, digests, options.onListed);
       // One at a time, so the units of one folder read each of its files once.
       const pictures = new Map<Unit, string>();
       for (const unit of units) pictures.set(unit, await now(unit));
@@ -367,10 +373,13 @@ function askedOf(
   spec: FilmSpec,
   units: Unit[],
   digests: Digests,
+  onListed: (() => void) | undefined,
 ): Asked["now"] {
   const own = ownStills(units);
-  return async ({ part, format }) =>
-    pictureHash(film.dir, spec, part, format, engineWritten(journal, film, own), digests);
+  return async ({ part, format }) => {
+    const written = engineWritten(journal, film, own);
+    return pictureHash(film.dir, spec, part, format, written, digests, onListed);
+  };
 }
 
 const stillPath = (moment: string, format: string) => `styleframes/${moment}/${format}.png`;
@@ -1037,15 +1046,21 @@ async function pictureHash(
   format: FormatId,
   written: Written,
   digests: Digests,
+  onListed: (() => void) | undefined,
 ): Promise<string> {
   for (let pass = 1; ; pass++) {
     try {
-      return await hashInputs(pictureInputs(dir, spec, part, format), written, digests);
+      const inputs = pictureInputs(dir, spec, part, format);
+      onListed?.();
+      return await hashInputs(inputs, written, digests);
     } catch (e) {
       if (!(e instanceof Moved) || pass === PASSES) throw e;
     }
   }
 }
+
+/** What a frame folder's stamp says from before its job until its frames are verified. */
+const UNVERIFIED = "rendering";
 
 /**
  * Whether the frames a folder keeps still match the film: the stamp beside them holds the

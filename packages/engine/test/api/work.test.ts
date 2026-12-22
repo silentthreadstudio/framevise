@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -476,6 +477,46 @@ describe("submit styleframes after the renders", () => {
       "styleframes/turn/16x9.png",
     ]);
     assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
+  });
+
+  test("journals no stills of a folder swapped in and back at any point of the hashing", async () => {
+    const { film } = await rendered();
+    const at = (path: string) => join(film.dir, path);
+    // b2 now holds an edited, unrendered page; the folder that was rendered waits beside it.
+    renameSync(at("beats/b2"), at("rendered"));
+    mkdirSync(at("beats/b2"));
+    for (const name of ["beat.json", "9x16.html", "16x9.html", "9x16.html.png", "16x9.html.png"]) {
+      writeFileSync(at(`beats/b2/${name}`), readFileSync(at(`rendered/${name}`)));
+    }
+    writeFileSync(at("beats/b2/9x16.html"), "<html>edited</html>");
+    writeFileSync(at("beats/b2/16x9.html"), "<html>edited</html>");
+    const swapIn = () => {
+      renameSync(at("beats/b2"), at("edited"));
+      renameSync(at("rendered"), at("beats/b2"));
+    };
+    const swapBack = () => {
+      renameSync(at("beats/b2"), at("rendered"));
+      renameSync(at("edited"), at("beats/b2"));
+    };
+    // The submit lists the edited folder, reads with the rendered one in its place, and is given
+    // the edited one back after its first hash, its second, and so on until it reads no more.
+    for (let back = 1; ; back++) {
+      let reads = 0;
+      const loaded = restarted(film, () => {
+        if (++reads === back) swapBack();
+      });
+      const answer = submit(loaded);
+      swapIn();
+      const got = await answer;
+      // It read less than that: the rendered folder was in place all along.
+      if (reads < back) {
+        swapBack();
+        assert.ok(back > 4, `only ${reads} reads`);
+        break;
+      }
+      assert.equal(got.ok, false, `swapped back after read ${back}`);
+      assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
+    }
   });
 
   test("refuses a submit the owner sent back while it was hashing", async () => {
@@ -1224,6 +1265,129 @@ describe("no composition is kept in the renderer's state folder", () => {
       refused("validation", /\.hyperframes is a link.*make it a folder/),
     );
     assert.deepEqual(renders(), []);
+  });
+});
+
+describe("no way out of a render leaves frames vouched for unless they were verified", () => {
+  const stampOf = (film: Film) => readText(join(film.dir, ".fv/frames/b1/9x16.inputs"));
+  const vouched = (film: Film) => /^[0-9a-f]{64}$/.test(stampOf(film) ?? "");
+  const one = (film: Film) => request(film, "b1", { format: "9x16" });
+  const readText = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined);
+
+  /** A render of beat b1 held in the CLI, its frames not yet drawn. */
+  async function held(options: WorkOptions = {}) {
+    const film = makeFilm("demo", { at: "beat" });
+    const doer = work(options);
+    writeFileSync(join(root, "hold"), "");
+    const answer = doer.render(film, one(film));
+    await until(() => renders().length === 1);
+    const release = () => rmSync(join(root, "hold"));
+    return { film, doer, answer, release };
+  }
+
+  /** Asks again, which must draw again, and answers done. */
+  async function drawnAgain(film: Film, doer = work()) {
+    const before = renders().length;
+    const response = await doer.render(film, one(film));
+    assert.equal(response.status, "done", JSON.stringify(response));
+    assert.equal(renders().length, before + 1);
+    assert.ok(vouched(film));
+  }
+
+  test("a job still running has no stamp a killed engine could leave behind", async () => {
+    const { film, answer, release } = await held();
+    assert.ok(!vouched(film), stampOf(film));
+    release();
+    assert.equal((await answer).status, "done");
+    assert.ok(vouched(film));
+  });
+
+  test("a job that fails after some frames are drawn", async () => {
+    const film = makeFilm("demo", { at: "beat", seconds: 5 });
+    const doer = work();
+    writeFileSync(join(root, "fail"), "1");
+    assert.match(failed(await doer.render(film, one(film)))[0] ?? "", /failed/);
+    assert.ok(existsSync(join(film.dir, ".fv/frames/b1/9x16.noindex/frame_000000.png")));
+    assert.ok(!vouched(film), stampOf(film));
+    rmSync(join(root, "fail"));
+    assert.equal((await doer.render(film, one(film))).status, "done");
+    assert.equal(renders().length, 3, "both chunks are drawn again");
+  });
+
+  test("a job cancelled by the engine closing", async () => {
+    const { film, doer, release } = await held();
+    await doer.close();
+    release();
+    assert.ok(!vouched(film), stampOf(film));
+    await drawnAgain(film);
+  });
+
+  test("a folder that will not hold still to be hashed after the job", async () => {
+    let moving = false;
+    let count = 0;
+    let extra = "";
+    const { film, doer, answer, release } = await held({
+      onListed: () => {
+        if (!moving) return;
+        writeFileSync(`${extra}.new`, `${++count}`);
+        renameSync(`${extra}.new`, extra);
+      },
+    });
+    // A picture the page draws is there during the render, rewritten under every last hash.
+    extra = join(film.dir, "beats/b1/extra.png");
+    writeFileSync(extra, "0");
+    moving = true;
+    release();
+    assert.match(failed(await answer)[0] ?? "", /changed while it was being rendered/);
+    assert.ok(count >= 6, `${count}`);
+    assert.ok(!vouched(film), stampOf(film));
+    // With the picture gone the folder is as it was asked about; its frames are not.
+    moving = false;
+    rmSync(extra);
+    await drawnAgain(film, doer);
+  });
+
+  test("a file that cannot be read after the job", async () => {
+    const { film, doer, answer, release } = await held();
+    const locked = join(film.dir, "beats/b1/locked");
+    writeFileSync(locked, "x", { mode: 0 });
+    release();
+    assert.match(failed(await answer)[0] ?? "", /EACCES/);
+    assert.ok(!vouched(film), stampOf(film));
+    rmSync(locked);
+    await drawnAgain(film, doer);
+  });
+
+  test("a composition refused after the job", async () => {
+    const { film, doer, answer, release } = await held();
+    const root9x16 = join(film.dir, "beats/b1/9x16.html");
+    renameSync(root9x16, `${root9x16}.away`);
+    release();
+    assert.match(failed(await answer)[0] ?? "", /9x16\.html/);
+    assert.ok(!vouched(film), stampOf(film));
+    renameSync(`${root9x16}.away`, root9x16);
+    await drawnAgain(film, doer);
+  });
+
+  test("a stamp that cannot be written after the job", async () => {
+    const { film, doer, answer, release } = await held();
+    const stamp = join(film.dir, ".fv/frames/b1/9x16.inputs");
+    chmodSync(stamp, 0o444);
+    release();
+    assert.match(failed(await answer)[0] ?? "", /EACCES/);
+    assert.ok(!vouched(film), stampOf(film));
+    chmodSync(stamp, 0o644);
+    await drawnAgain(film, doer);
+  });
+
+  test("a still that cannot be saved keeps its verified frame, and no passing record", async () => {
+    const film = makeFilm("demo");
+    mkdirSync(join(film.dir, "styleframes/hook/9x16.png"), { recursive: true });
+    const response = await work().render(film, request(film, "styleframes", { format: "9x16" }));
+    assert.equal(response.status, "failed");
+    assert.ok(vouched(film), stampOf(film));
+    const record = readText(join(film.dir, ".fv/frames/.stills/hook/9x16.json"));
+    assert.equal(record, "{}");
   });
 });
 
