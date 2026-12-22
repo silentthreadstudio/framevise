@@ -10,6 +10,8 @@
 import { rmSync } from "node:fs";
 import {
   ApiError,
+  type CheckRequest,
+  CheckResponse,
   EngineInfo,
   type GateDecideRequest,
   GateDecideResponse,
@@ -136,6 +138,8 @@ export interface EngineClient {
   status(request: StatusRequest): Promise<StatusResponse>;
   /** Renders beats or styleframe stills; `pending` means make the same request again. */
   render(request: RenderRequest): Promise<RenderResponse>;
+  /** Runs the film's checks; `pending` means ask again with the run it names. */
+  check(request: CheckRequest): Promise<CheckResponse>;
   /** Imports a lab folder into a new film folder, registered and journaled by the engine. */
   import(request: ImportRequest): Promise<ImportResponse>;
   /** Makes a film folder with its skeleton, registered in film mode. */
@@ -232,5 +236,6 @@ export function clientOn(paths: EnginePaths): EngineClient {
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
     status: async (request) => StatusResponse.parse(await post("status", request)),
     render: async (request) => RenderResponse.parse(await post("render", request)),
+    check: async (request) => CheckResponse.parse(await post("check", request)),
   };
 }

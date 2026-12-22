@@ -67,6 +67,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
     `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
+- `{{profile.cli.name}} check [kind|all] [--format <id>] --json`: runs the mechanical checks over what is in the
+  film folder (`all` by default; an unknown kind exits 2 and lists the kinds). It waits until they are done, which
+  takes minutes on a finished film. Returns `{verdict, passed, failed, notJudged, written, reports[]}`, each report
+  and finding with a `verdict` of `passed`, `failed` or `not judged`, and writes the same to
+  `critique/checks.json`. Exit 4 when a finding failed, else 0. A `not judged` finding is not a pass: it names what
+  was missing or what this command does not judge, so say so to the owner.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns

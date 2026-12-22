@@ -316,6 +316,75 @@ export const RenderResponse = z.discriminatedUnion("status", [
 ]);
 export type RenderResponse = z.infer<typeof RenderResponse>;
 
+/** The longest one `check` call is held before it answers `pending`, ms. */
+export const CHECK_WAIT_MS = 45_000;
+
+/**
+ * `framevise check [kind|all]`: the mechanical checks over the film folder. The engine owns the
+ * list of kinds and refuses one it does not know.
+ */
+export const CheckRequest = FilmScoped.extend({
+  /** One check's kind, or `all`, which is the default. */
+  kind: z.string().min(1).optional(),
+  /** One of the film's formats; all of them when absent. */
+  format: FormatId.optional(),
+  /** The run a `pending` answer named; without it a new run starts. */
+  run: z.string().min(1).optional(),
+  /** The longest the engine holds the request, at most `CHECK_WAIT_MS`, which is the default. */
+  maxMs: z.int().positive().optional(),
+});
+export type CheckRequest = z.infer<typeof CheckRequest>;
+
+/** `not judged`: there was nothing to judge it against, which is never a pass. */
+export const CheckVerdict = z.enum(["passed", "failed", "not judged"]);
+export type CheckVerdict = z.infer<typeof CheckVerdict>;
+
+/** One thing a check looked at; `ok` is null when it was not judged. */
+export const CheckFinding = z.strictObject({
+  verdict: CheckVerdict,
+  ok: z.boolean().nullable(),
+  subject: z.string(),
+  message: z.string(),
+  format: FormatId.optional(),
+  note: z.string().optional(),
+});
+export type CheckFinding = z.infer<typeof CheckFinding>;
+
+/** What a finished check run found, also written to `critique/checks.json`. */
+export const CheckSummary = z.strictObject({
+  film: Slug,
+  verdict: CheckVerdict,
+  /** Findings by verdict; only `failed` ones fail the command. */
+  passed: z.int().nonnegative(),
+  failed: z.int().nonnegative(),
+  notJudged: z.int().nonnegative(),
+  /** The report's path in the film folder. */
+  written: Path,
+  reports: z.array(
+    z.strictObject({
+      kind: z.string().min(1),
+      verdict: CheckVerdict,
+      /** Every finding judged and passed. */
+      ok: z.boolean(),
+      findings: z.array(CheckFinding),
+    }),
+  ),
+});
+export type CheckSummary = z.infer<typeof CheckSummary>;
+
+/** `pending`: ask again with `run`; `done`: the summary. */
+export const CheckResponse = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("pending"),
+    run: z.string().min(1),
+    /** Kinds finished, of `total`. */
+    done: z.int().nonnegative(),
+    total: z.int().positive(),
+  }),
+  CheckSummary.extend({ status: z.literal("done") }),
+]);
+export type CheckResponse = z.infer<typeof CheckResponse>;
+
 export const StatusRequest = FilmScoped;
 export type StatusRequest = z.infer<typeof StatusRequest>;
 

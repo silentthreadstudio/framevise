@@ -4,6 +4,7 @@
  * journal see it (T4 verify N4). A refusal answers with its `ApiError` body as is.
  */
 import {
+  CheckRequest,
   type EngineInfo,
   GateDecideRequest,
   GateOpenRequest,
@@ -21,6 +22,7 @@ import {
 } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import { createChecks } from "./checks.ts";
 import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
 import { newFilm } from "./new.ts";
@@ -44,6 +46,7 @@ export interface ApiOptions {
 
 export function createApi(options: ApiOptions): Handler {
   const { info, journal, films, work, home, page, log } = options;
+  const checks = createChecks();
   const routes: Record<string, (body: unknown) => unknown> = {
     next: (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
@@ -70,6 +73,10 @@ export function createApi(options: ApiOptions): Handler {
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     "films/new": (body): NewFilmResponse =>
       newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
+    check: (body) => {
+      const request = parseRecord(CheckRequest, body, "request");
+      return checks.check(films.byDir(request.film).dir, request);
+    },
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
       const f = films.byDir(film);
