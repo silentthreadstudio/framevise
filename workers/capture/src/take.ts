@@ -163,6 +163,10 @@ export class Take implements Film {
     };
   }
 
+  replaced(url: string): void {
+    this.event("navigate", { method: "GET", url });
+  }
+
   opened(url: string): void {
     this.event("open", { url: url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url });
   }
@@ -362,7 +366,8 @@ export class Take implements Film {
     await this.settle(true);
     const state = await this.state();
     const started = performance.now();
-    const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
+    const shot = () => this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
+    const image = await (this.navigation ? this.navigation.still(shot) : shot());
     this.screenshotMs += performance.now() - started;
     writeFileSync(join(this.folder, `f${String(this.frame).padStart(5, "0")}.jpg`), image);
     this.frameHashes.push(sha256(image));

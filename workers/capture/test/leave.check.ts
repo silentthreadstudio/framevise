@@ -234,6 +234,40 @@ describe("a new window", { skip, concurrency: 3 }, () => {
     assert.deepEqual(opened, ["/two.html", "https://example.com/share"]);
   });
 
+  // Each is also a property of the window, which `in window.frames` took for a frame of the page.
+  test("that a script names like a property of the window is not opened either", async () => {
+    const names = ["print", "status", "history", "find", "name"];
+    const script = button(
+      `const given = ${JSON.stringify(names)}.map((n) => window.open("two.html", n));
+       ${say("given")};`,
+    );
+    const run = await recorded({ "index.html": html(script) });
+    assert.deepEqual(run.said, [names.map(() => null)]);
+    const opened = run.events.filter((e) => e.kind === "open").map((e) => e.url);
+    assert.deepEqual(
+      opened,
+      names.map(() => "/two.html"),
+    );
+  });
+
+  test("that a script names after a frame of the page goes to that frame", async () => {
+    const frames = `<iframe name="print" hidden></iframe><iframe src="in.html" hidden></iframe>`;
+    const script = button(
+      `${say(`["print", "deep"].map((n) => window.open("two.html", n) !== null)`)};`,
+      frames,
+    );
+    const run = await recorded({
+      "index.html": html(script),
+      "in.html": `<iframe name="deep"></iframe>`,
+    });
+    assert.deepEqual(run.said, [[true, true]]);
+    assert.deepEqual(run.navigations, []);
+    assert.deepEqual(
+      run.events.filter((e) => e.kind === "open"),
+      [],
+    );
+  });
+
   test("that a script names _self is the page's own navigation", async () => {
     const run = await recorded({
       "index.html": html(button(`window.open("two.html", "_self")`)),
@@ -247,6 +281,56 @@ describe("a new window", { skip, concurrency: 3 }, () => {
       assert.deepEqual(run.navigations, [], href);
     }
   });
+});
+
+// The driver passes over the frame's animations after one of these, and they ran on real time.
+describe("after a form post the page cancels", { skip }, () => {
+  const styles = `<style>@keyframes s{to{transform:rotate(360deg)}}
+#sp{width:80px;height:80px;background:linear-gradient(#a22,#247);animation:s .7s linear infinite}
+#tr{width:40px;height:40px;background:#fa0;transition:width 2s linear}
+input{caret-color:red}</style><div id="sp"></div><div id="tr"></div>`;
+  const move = `document.getElementById("tr").style.width = "300px"`;
+  const form = (inside: string) => `<form action="two.html" method="post">${inside}</form>`;
+  const long = { do: "hold", ms: 900 } as TapeStep;
+
+  /** Takes of `page` must be one, and show what `control`, which the driver settles itself, shows. */
+  const asIfNot = async (page: string, control: string, steps: TapeStep[]) => {
+    const run = await recorded({ "index.html": html(page + styles) }, steps, MANY);
+    const plain = await recorded({ "index.html": html(control + styles) }, steps);
+    assert.deepEqual(run.navigations, []);
+    assert.equal(run.hashes.frames, plain.hashes.frames);
+  };
+
+  test("in a navigate handler, animations and the caret are shown as ever", async () => {
+    const page = (handler: string) =>
+      `${form(`<input id="a" name="a">`)}<script>${handler}</script>`;
+    await asIfNot(
+      page(`navigation.addEventListener("navigate", (e) => { e.preventDefault(); ${move}; })`),
+      page(`onsubmit = (e) => { e.preventDefault(); ${move}; }`),
+      [...click("#a"), { do: "type", text: "ab\n" }, long],
+    );
+  });
+
+  test("with window.stop(), animations are shown as ever", async () => {
+    const page = (on: string) => form("") + button(`${on}; ${move}`);
+    await asIfNot(page(`document.querySelector("form").submit(); window.stop()`), page(""), [
+      ...click("#go"),
+      long,
+    ]);
+  });
+});
+
+describe("a document that no request brings", { skip, concurrency: 3 }, () => {
+  for (const [url, to] of [
+    ["blob:", `URL.createObjectURL(new Blob(["<p>blob"], { type: "text/html" }))`],
+    ["data:", `"data:text/html,<p>data"`],
+    ["about:blank", `"about:blank"`],
+  ] as const) {
+    test(`at ${url} has a navigate event`, async () => {
+      const run = await recorded({ "index.html": html(button(`location.href = ${to}`)) });
+      assert.deepEqual(run.navigations, [["GET", url]]);
+    });
+  }
 });
 
 describe("a page that goes on after its database answers", { skip }, () => {

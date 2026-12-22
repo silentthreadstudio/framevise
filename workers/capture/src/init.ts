@@ -48,11 +48,34 @@ export function prepareDocument([seed, marker]: [number, string]): void {
   // tells it, and the rig's screen is told the address for the log.
   if (window.parent !== window) {
     const { open } = window;
+    // Whether a frame of the page has this name. Only its frame elements are asked: `in
+    // window.frames` also finds `print`, `status` and every other property of the window.
+    const framed = (within: Window, name: string): boolean => {
+      try {
+        const frames = within.document.querySelectorAll<HTMLIFrameElement>("iframe, frame");
+        return Array.from(frames).some((element) => {
+          const inner = element.contentWindow;
+          if (!inner) return false;
+          let own = element.getAttribute("name");
+          try {
+            own = inner.name;
+          } catch {
+            // Another origin: the element's attribute is what there is to go by.
+          }
+          return own === name || framed(inner, name);
+        });
+      } catch {
+        return false;
+      }
+    };
     window.open = (url, target, features) => {
       const name = String(target ?? "");
+      // The film's page is the frame under the rig's screen.
+      let film: Window = window;
+      while (film.parent !== window.top) film = film.parent;
       const here =
         ["_self", "_parent", "_top"].includes(name) ||
-        (name !== "" && (name === window.name || name in window.frames));
+        (name !== "" && (name === window.name || framed(film, name) || framed(window, name)));
       if (here) return open.call(window, url, target, features);
       try {
         const { href, protocol } = new URL(String(url ?? ""), document.baseURI);

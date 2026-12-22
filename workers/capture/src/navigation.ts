@@ -25,6 +25,8 @@ export interface Film {
   leaving(method: string, url: string): Leave;
   /** The new document has loaded. */
   arrived(): Promise<void>;
+  /** A document the site did not answer with (`blob:`, `data:`, `about:blank`) is in place. */
+  replaced(url: string): void;
   /** A script of the page asked for a new window and was given none. */
   opened(url: string): void;
   /** Gives a page that waits for an answer to finish loading the one due, if there is one. */
@@ -65,6 +67,52 @@ interface Frame {
 const empty = () =>
   document.documentElement.outerHTML === "<html><head></head><body></body></html>";
 
+/**
+ * Runs in the page: does to its animations and its caret what Playwright's screenshot does in every
+ * frame it does not pass over. `__moving` puts them back.
+ */
+function hold() {
+  const roots: (globalThis.Document | ShadowRoot)[] = [document];
+  for (const root of roots) {
+    for (const element of root.querySelectorAll("*")) {
+      if (element.shadowRoot) roots.push(element.shadowRoot);
+    }
+  }
+  const endless = new Set<Animation>();
+  const settle = () => {
+    for (const animation of roots.flatMap((root) => root.getAnimations())) {
+      if (!animation.effect || animation.playbackRate === 0 || endless.has(animation)) continue;
+      try {
+        if (Number.isFinite(Number(animation.effect.getComputedTiming().endTime))) {
+          animation.finish();
+        } else {
+          animation.cancel();
+          endless.add(animation);
+        }
+      } catch {
+        // One the browser will not finish is left, as the screenshot leaves it.
+      }
+    }
+  };
+  // What ends here can start another.
+  const starts = ["transitionrun", "animationstart"];
+  const styles = roots.map((root) => {
+    for (const event of starts) root.addEventListener(event, settle);
+    const style = document.createElement("style");
+    style.textContent = "*:not(#capture-caret) { caret-color: transparent !important; }";
+    (root instanceof Document ? root.documentElement : root).append(style);
+    return style;
+  });
+  settle();
+  (window as unknown as { __moving?: () => void }).__moving = () => {
+    for (const root of roots) {
+      for (const event of starts) root.removeEventListener(event, settle);
+    }
+    for (const style of styles) style.remove();
+    for (const animation of endless) animation.play();
+  };
+}
+
 const pause = () => new Promise((done) => setTimeout(done, 2));
 
 const path = (url: string) => {
@@ -84,6 +132,8 @@ export class Navigation {
   #waiting: Waiting | undefined;
   /** The document let go, until the browser is done with it. */
   #gone: { url: string; leave: Leave | undefined; committed: boolean } | undefined;
+  /** Documents put in place without a request, not yet told of. */
+  readonly #replaced: string[] = [];
   /** The status of the last document the frame was answered with. */
   #status = 0;
   #refusal: string | undefined;
@@ -166,7 +216,14 @@ export class Navigation {
       if (frameId === film && type === "Document") navigation.#status = response.status;
     });
     session.on("Page.frameNavigated", ({ frame }) => {
-      if (frame.id === film && navigation.#gone) navigation.#gone.committed = true;
+      if (frame.id !== film) return;
+      if (navigation.#gone) navigation.#gone.committed = true;
+      // Nothing was held for one of these. The rest of a `blob:` address differs in every take, and
+      // of a `data:` one is the whole document.
+      const [scheme] = /^(blob|data|about):/.exec(frame.url) ?? [];
+      if (scheme && navigation.film) {
+        navigation.#replaced.push(scheme === "about:" ? frame.url : scheme);
+      }
     });
     session.on("Page.windowOpen", ({ url }) => {
       // A link or a form: a script's own `window.open` never gets this far (`init.ts`). Mail and
@@ -227,6 +284,21 @@ export class Navigation {
       const left = to - performance.now();
       if (left > 0) await page.__pwClock?.controller.runFor(left);
     }, ticks);
+  }
+
+  /**
+   * Takes a frame with `shot`. After a navigation the browser never started on, the driver believes
+   * the frame is leaving, and its screenshot passes over the animations there, which then run in
+   * real time: they are settled here.
+   */
+  async still<T>(shot: () => Promise<T>): Promise<T> {
+    if (!this.#unheard) return shot();
+    await this.#ask(hold);
+    try {
+      return await shot();
+    } finally {
+      await this.#ask(() => (window as unknown as { __moving?: () => void }).__moving?.());
+    }
   }
 
   /** Holds the answer to the page's request for a document until the take lets it go. */
@@ -305,6 +377,12 @@ export class Navigation {
           await this.film?.arrived();
           continue;
         }
+      }
+      const replaced = this.#replaced.shift();
+      if (replaced) {
+        this.film?.replaced(replaced);
+        await this.film?.arrived();
+        continue;
       }
       if (!finished) {
         await this.#wait("the rig to load the page");

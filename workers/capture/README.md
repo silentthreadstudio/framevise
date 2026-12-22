@@ -126,7 +126,8 @@ This holds for a link, `location` set by a script, `location.reload()`, a form, 
 `<meta>` refresh of no delay, and back and forward by `history` or `navigation`. A page that sends the
 visitor on at once is followed to where it stops. `events.json` gets one `navigate` event for each new
 document, with its `method`, its `url` (path and query), the answer's `status`, `t` and the first frame
-that shows it. Those made while the first page loads are followed and not logged.
+that shows it. Those made while the first page loads are followed and not logged. A `blob:`, `data:`
+or `about:blank` document has one too, with no `status`, and `blob:` or `data:` alone as its `url`.
 
 The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation
 the page cancels or handles itself, a step back that moves only a frame inside it or goes past its first
@@ -162,7 +163,13 @@ CSS animations and transitions are not on that clock, so each screenshot finishe
 timer or `requestAnimationFrame` if it must be seen.
 
 The film's page's IndexedDB work is waited for after each input and before each frame, since it
-answers in real time and a page often goes on once it has.
+answers in real time and a page often goes on once it has. A page that asks it again and again with no
+pause runs to the step limit.
+
+Not supported, as before this recorder could change pages:
+
+- A `javascript:` address that gives back a string, which replaces the document, fails the take.
+- A page that calls `window.stop()` while it loads runs to the step limit.
 
 Not repeatable, and not detected:
 
