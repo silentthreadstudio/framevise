@@ -1,7 +1,8 @@
 /** React's view of the connection, and of something read over it. */
 import type { RoomEvent } from "@framevise/spec";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Connection, ConnectionState } from "./connection.ts";
+import { oneAtATime } from "./reader.ts";
 import type { RoomClient } from "./room.ts";
 
 export function useConnection(connection: Connection): ConnectionState {
@@ -15,7 +16,7 @@ export interface Resource<T> {
 
 /**
  * What `load` answers for `key`, read again on each new connection and on each event it `concerns`.
- * The last answer stays while the next one is on its way; a late older answer is dropped.
+ * The last answer stays while the next one is on its way.
  */
 export function useResource<T>(
   connection: Connection,
@@ -26,27 +27,31 @@ export function useResource<T>(
   const state = useConnection(connection);
   const epoch = state.status === "online" ? state.epoch : 0;
   const [held, setHeld] = useState<Resource<T> & { key: string }>({ key });
-  const latest = useRef(0);
+  // A new connection or key starts afresh: a read still under way there is never answered for it.
+  const reads = useMemo(() => ({ key, epoch, ask: oneAtATime() }), [key, epoch]);
+  const current = useRef(reads);
+  current.current = reads;
   const read = useRef<() => void>(() => {});
 
   read.current = () => {
-    const now = connection.current();
-    if (now.status !== "online") return;
-    const mine = ++latest.current;
-    load(now.client).then(
-      (data) => mine === latest.current && setHeld({ key, data }),
-      (error: unknown) => {
-        if (mine !== latest.current) return;
+    const mine = current.current;
+    mine.ask(async () => {
+      const now = connection.current();
+      if (now.status !== "online") return;
+      try {
+        const data = await load(now.client);
+        if (current.current === mine) setHeld({ key, data });
+      } catch (error) {
+        if (current.current !== mine) return;
         const message = error instanceof Error ? error.message : String(error);
         setHeld((last) => ({ ...(last.key === key ? last : {}), key, error: message }));
-      },
-    );
+      }
+    });
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another key is another read
   useEffect(() => {
-    if (epoch) read.current();
-  }, [key, epoch]);
+    if (reads.epoch) read.current();
+  }, [reads]);
   const filter = useRef(concerns);
   filter.current = concerns;
   useEffect(
