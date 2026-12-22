@@ -1,4 +1,4 @@
-{{! version: 0.1.1 }}
+{{! version: 0.1.2 }}
 {{! The loop rules every session loads (D26), rendered at install with the profile. }}
 # framevise loop
 
@@ -6,13 +6,16 @@ This project makes films with framevise. The film folder and the engine's journa
 any session can pick up where the last one stopped. For film work, follow this loop:
 
 1. Run `{{profile.cli.name}} next --json`. It returns the step: `step`, `stage`, `agent`, `skill`, `refs`,
-   `inputs` and `expects`. If it returns `null`, every stage is done: run
+   `inputs` and `expects`, and a `brief` when the stage has rules of its own. If it returns `null`, every stage is done: run
    `{{profile.cli.name}} status --json`, report the film's state to the owner and stop. Never look for more
    work.
 2. Load the skill the step names (`fv-…`) before you work. If it names an agent, delegate the step to
    that agent.
-3. Do the step. Write only what `expects` lists.
-4. Run `{{profile.cli.name}} submit <step> --json`. If it reports misses, fix them and submit again.
+3. Do the step, following `brief`. Write only what `expects` lists. When you run
+   `{{profile.cli.name}} render`, run the same command again while its `status` is `pending`.
+4. Run `{{profile.cli.name}} submit <step> --json`. It checks the `expects` paths, `film.json`,
+   `concept.json`, `idea.md` and a source for every number. If it reports misses, fix them and submit
+   again.
 5. When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json`. Give the owner the
    `url`, then run `{{profile.cli.name}} gate wait <gate_id> --json` again while `status` is `pending`.
    Each wait returns within 45 seconds.

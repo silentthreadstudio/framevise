@@ -13,6 +13,7 @@ import { openFilms } from "./films.ts";
 import { createPage } from "./page.ts";
 import { createApi } from "./server.ts";
 import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
+import { createWork, type Work, type WorkOptions } from "./work.ts";
 
 export { JournalBusyError };
 
@@ -29,6 +30,8 @@ export interface ServeOptions {
   listen?: Listen;
   /** Where the engine logs; defaults to stderr. */
   log?: (message: string) => void;
+  /** How renders run: the HyperFrames CLI and the machine; the real ones when absent. */
+  work?: WorkOptions;
 }
 
 export interface Engine {
@@ -84,8 +87,11 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const journal = await takeJournal(paths);
   const listeners: Listener[] = [];
+  let work: Work | undefined;
   const cleanup = async () => {
     await Promise.all(listeners.map((l) => l.stop()));
+    // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
+    await work?.close();
     journal.close();
     rmSync(paths.socket, { force: true });
     rmSync(paths.token, { force: true });
@@ -117,10 +123,12 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     );
     listeners.push(page);
     pagePort = page.port ?? 0;
+    work = createWork({ journal, log, ...options.work });
     const api = createApi({
       info,
       journal,
       films,
+      work,
       home: paths.home,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,

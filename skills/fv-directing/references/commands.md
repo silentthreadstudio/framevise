@@ -23,12 +23,33 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   driver picks the stages: `authored` (the default) or `voice`, which adds a voice gate. Either way `film.json`
   keeps an authored driver until the script stage locks the real take. `new` takes `--dir`, never `--film`.
 - `{{profile.cli.name}} next --json`: the next step, as
-  `{step, stage, agent, skill, refs[], inputs, expects, allowedJobs[], parallel?}`.
+  `{step, stage, agent, skill, refs[], inputs, expects, allowedJobs[], parallel?, brief?}`. `brief` holds the
+  stage's own rules, one per line; follow them. A stage with none has no `brief`.
 - `{{profile.cli.name}} submit <step> --json`: checks the step's outputs. Returns `ok`, a list of misses, or the
-  gate to open next.
+  gate to open next. Each miss names what to fix, and nothing is recorded until there are none. In a new film it
+  checks:
+  - every path in `expects` is there (a trailing `/` means a folder);
+  - `film.json` has the shape of a film;
+  - `concept.json` has every field of every option, and each `material` path is a file the film shows, not one of
+    its working files;
+  - `idea.md` has words in it, before research;
+  - every number in `script.md` and `world.text` has a source, a measurement or a `notAClaim` reason in
+    `research/facts.json`.
 - `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
+- `{{profile.cli.name}} render <beat|all|styleframes> [--format <id>] --json`: renders from the film's own
+  compositions, one format after the other (`--format` picks one). Only the styleframes, beat and build steps
+  allow it. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
+  same command again until `status` changes, and tell the owner how far it is. The same command waits on the same
+  render; it starts no second one. `done` returns `outputs[]`; `failed` exits 4 with `misses[]`.
+  - `<beat>` is a beat id, or a window id in a one-composition film. `all` renders every one. Frames go to
+    `.fv/frames/<beat>/<format>.noindex` and are rendered again only when what draws them changed.
+  - `styleframes` reads `styleframes/plan.json`,
+    `{"moments": [{"id": "hook", "beat": "b1-open", "t": 0.5, "why": "the opening claim"}]}`, where `t` is seconds
+    from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
+    `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
+    ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns

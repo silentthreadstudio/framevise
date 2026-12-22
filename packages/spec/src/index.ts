@@ -8,6 +8,7 @@ export * from "./film/asset.ts";
 export * from "./film/beat.ts";
 export * from "./film/common.ts";
 export * from "./film/film.ts";
+export * from "./film/styleframes.ts";
 export * from "./film/validate.ts";
 export * from "./install/install.ts";
 export * from "./jobs/jobs.ts";

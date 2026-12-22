@@ -83,7 +83,7 @@ metadata:
   version: 1.0.0
 ---
 
-A framevise film is not a command. Run \`{{profile.cli.name}} render all\`, then:
+A framevise film is not a command. Run \`{{profile.cli.name}} frobnicate all\`, then:
 
 \`\`\`
 {{profile.cli.name}} gate shut g1
@@ -93,8 +93,8 @@ A framevise film is not a command. Run \`{{profile.cli.name}} render all\`, then
     const writes = plan("claude", profiles.plain, source({ "skills/fv-test/SKILL.md": skill }));
     const path = ".claude/skills/fv-test/SKILL.md";
     assert.deepEqual(unknownCommands(writes).sort(), [
+      `${path}: framevise frobnicate`,
       `${path}: framevise gate shut`,
-      `${path}: framevise render`,
     ]);
   });
 
@@ -108,18 +108,18 @@ metadata:
 
 A lone \` tick.
 
-Then \`{{profile.cli.name}} render\`.
+Then \`{{profile.cli.name}} frobnicate\`.
 
 - another lone \` tick
-- then \`{{profile.cli.name}} check\`, and a span that wraps: \`{{profile.cli.name}} mix
+- then \`{{profile.cli.name}} defragment\`, and a span that wraps: \`{{profile.cli.name}} transmogrify
   --all\`
 `;
     const writes = plan("claude", profiles.plain, source({ "skills/fv-test/SKILL.md": skill }));
     const path = ".claude/skills/fv-test/SKILL.md";
     assert.deepEqual(unknownCommands(writes).sort(), [
-      `${path}: framevise check`,
-      `${path}: framevise mix`,
-      `${path}: framevise render`,
+      `${path}: framevise defragment`,
+      `${path}: framevise frobnicate`,
+      `${path}: framevise transmogrify`,
     ]);
   });
 });

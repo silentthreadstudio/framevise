@@ -1,0 +1,463 @@
+/**
+ * The film work the engine does itself, through the job scheduler: beat renders and styleframe
+ * stills. One render request runs its jobs one after the other, format by format (D69), and a
+ * film's requests run one at a time, so two never write the same frames. A request is answered
+ * within 45 s; while it renders, the same request made again waits on it and submits nothing.
+ *
+ * Frames are cached in `.fv/frames/<beat>/<format>.noindex` with a hash of everything that changes
+ * the picture; when the hash differs the folder is cleared and the frames rendered again.
+ */
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { totalmem } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import {
+  type Film as FilmSpec,
+  type FormatId,
+  type Miss,
+  RENDER_WAIT_MS,
+  type RenderOutput,
+  type RenderRequest,
+  type RenderResponse,
+  StyleframePlan,
+} from "@framevise/spec";
+import { toFrame } from "../cues/index.ts";
+import { inside } from "../film/confine.ts";
+import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
+import type { Headroom } from "../jobs/headroom.ts";
+import {
+  frameFile,
+  HYPERFRAMES_KIND,
+  type HyperframesInput,
+  type HyperframesOptions,
+  hyperframesRunner,
+} from "../jobs/hyperframes.ts";
+import { PEAKS } from "../jobs/peaks.ts";
+import type { Spawn } from "../jobs/proc/index.ts";
+import { createScheduler } from "../jobs/scheduler.ts";
+import type { Journal } from "../journal/index.ts";
+import { filmTarget, saveStill } from "../media/stills.ts";
+import { parseRecord, RefusalError } from "../process/index.ts";
+import type { Film } from "./films.ts";
+
+/**
+ * Memory left to the owner and the system, GB (GiB). Renders get the rest of the machine: 11 GB on
+ * a 16 GB Mac, the measured setup.
+ */
+export const OWNER_RESERVE_GB = 5;
+/** No render starts with less free disk than this, GB: frames fill a volume fast. */
+export const MIN_FREE_DISK_GB = 10;
+
+export interface WorkOptions {
+  /** The HyperFrames CLI; the real one when absent. */
+  hyperframes?: HyperframesOptions;
+  spawn?: Spawn;
+  headroom?: Partial<Headroom>;
+  /** The machine's memory, GB; measured when absent. */
+  totalMemGb?: number;
+  /** Free disk on the volume holding `dir`, GB; measured when absent. */
+  freeDiskGb?: (dir: string) => number;
+}
+
+export interface Work {
+  render(film: Film, request: RenderRequest): Promise<RenderResponse>;
+  /** Cancels every job and waits for its processes to exit. */
+  close(): Promise<void>;
+}
+
+/** A beat or a window: what one render job can cover. */
+interface Part {
+  id: string;
+  /** The folder a beat keeps its composition in; a window has none. */
+  dir?: string;
+  roots: Partial<Record<FormatId, string>>;
+  /** The number of its first frame in its composition, and how many it holds. */
+  first: number;
+  count: number;
+  /** The film frame its composition's frame 0 falls on. */
+  offset: number;
+}
+
+/** One job: a part in one format, whole or one moment's frame of it. */
+interface Unit {
+  part: Part;
+  format: FormatId;
+  from: number;
+  to: number;
+  moment?: { id: string; t: number };
+}
+
+/** A render running or finished but not yet answered. */
+interface Render {
+  film: string;
+  total: number;
+  done: number;
+  job?: string;
+  outputs: RenderOutput[];
+  misses: Miss[];
+  settled: boolean;
+  finished: Promise<void>;
+}
+
+const refuse = (message: string, error: "validation" | "budget" = "validation") =>
+  new RefusalError({ error, message });
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function createWork({
+  journal,
+  log,
+  ...options
+}: WorkOptions & { journal: Journal; log: (message: string) => void }): Work {
+  const totalGb = options.totalMemGb ?? totalmem() / 2 ** 30;
+  const budgetGb = totalGb - OWNER_RESERVE_GB;
+  const freeDiskGb = options.freeDiskGb ?? freeGb;
+  const scheduler = createScheduler({
+    journal,
+    log,
+    runners: [hyperframesRunner(options.hyperframes)],
+    // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
+    machine: { memBudgetGb: Math.max(budgetGb, Number.MIN_VALUE), gpuSlots: 1 },
+    ...(options.spawn ? { spawn: options.spawn } : {}),
+    ...(options.headroom ? { headroom: options.headroom } : {}),
+  });
+  /** Renders not yet answered, by request and the hash of what they render. */
+  const renders = new Map<string, Render>();
+  /** Each film's last render, which the next one waits for. */
+  const last = new Map<string, Promise<void>>();
+
+  const ensureFits = (dir: string) => {
+    const needs = PEAKS.hyperframes.memGb;
+    if (budgetGb < needs) {
+      throw refuse(
+        `a render needs ${needs} GB of memory and this machine has ${totalGb.toFixed(1)} GB, ` +
+          `${Math.max(0, budgetGb).toFixed(1)} GB after the ${OWNER_RESERVE_GB} GB left to the system`,
+        "budget",
+      );
+    }
+    const free = freeDiskGb(dir);
+    if (free < MIN_FREE_DISK_GB) {
+      throw refuse(
+        `a render needs ${MIN_FREE_DISK_GB} GB of free disk and there is ${free.toFixed(1)} GB`,
+        "budget",
+      );
+    }
+  };
+
+  /** Runs one unit's job, clearing frames made from other content first. */
+  const run = async (film: Film, spec: FilmSpec, unit: Unit, render: Render) => {
+    const { part, format, moment } = unit;
+    const { project, composition } = sources(film.dir, part, format);
+    const folder = `.fv/frames/${part.id}/${format}.noindex`;
+    const frames = filmTarget(film.dir, folder);
+    const stamp = filmTarget(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
+    const hash = contentHash(film.dir, spec, part, format);
+    if (readText(stamp) !== hash) {
+      rmSync(frames, { recursive: true, force: true });
+      mkdirSync(dirname(stamp), { recursive: true });
+      writeFileSync(stamp, hash);
+    }
+    const black = blackFrames(spec, part.offset);
+    const input: HyperframesInput = {
+      project,
+      composition,
+      runners: spec.runners,
+      fps: spec.fps,
+      from: unit.from,
+      to: unit.to,
+      frames,
+      ...(black.length > 0 ? { intendedBlack: black } : {}),
+    };
+    const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
+    render.job = handle.id;
+    const { job } = await handle.done;
+    const what = `${moment ? `moment ${moment.id}` : `beat ${part.id}`} in ${format}`;
+    if (job.status !== "done") {
+      throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
+    }
+    if (!moment) {
+      render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
+      return;
+    }
+    const still = await saveStill({
+      dir: film.dir,
+      film: spec,
+      moment: moment.id,
+      beat: part.id,
+      t: moment.t,
+      format,
+      frame: join(frames, frameFile(unit.from)),
+      job: handle.id,
+    });
+    render.outputs.push({
+      beat: part.id,
+      format,
+      moment: moment.id,
+      path: still.path,
+      floors: still.message,
+    });
+    if (!still.ok) render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
+  };
+
+  const start = (film: Film, spec: FilmSpec, units: Unit[]): Render => {
+    const render: Render = {
+      film: film.slug,
+      total: units.length,
+      done: 0,
+      outputs: [],
+      misses: [],
+      settled: false,
+      finished: Promise.resolve(),
+    };
+    const work = async () => {
+      try {
+        for (const unit of units) {
+          await run(film, spec, unit, render);
+          render.done++;
+        }
+      } catch (e) {
+        // A job that failed ends the render: the ones after it would fail the same way.
+        render.misses.push({ message: messageOf(e) });
+      } finally {
+        render.settled = true;
+      }
+    };
+    const before = last.get(film.slug);
+    render.finished = before ? before.then(work) : work();
+    last.set(film.slug, render.finished);
+    return render;
+  };
+
+  const answer = (render: Render): RenderResponse => {
+    const { done, total, outputs, misses } = render;
+    if (render.settled) {
+      return misses.length > 0
+        ? { status: "failed", misses, outputs }
+        : { status: "done", outputs };
+    }
+    const job = journal.jobs(render.film).find((j) => j.id === render.job);
+    const running = job?.status === "queued" || job?.status === "running" ? job : undefined;
+    const reason = render.job ? running?.reason : "waiting behind another render of this film";
+    return {
+      status: "pending",
+      ...(render.job ? { job: render.job } : {}),
+      ...(reason ? { reason } : {}),
+      done,
+      total,
+      progress: Math.min(1, (done + (running?.progress ?? 0)) / total),
+    };
+  };
+
+  return {
+    async render(film, request) {
+      film.process.checkJob(HYPERFRAMES_KIND);
+      const spec = readFilm(film.dir).film;
+      const units = plan(film.dir, spec, request);
+      // The hash in the key: a render asked for after an edit is a new one, never the old answer.
+      const hashes = new Map<string, string>();
+      const hashOf = ({ part, format }: Unit) => {
+        const id = `${part.id}/${format}`;
+        const hash = hashes.get(id) ?? contentHash(film.dir, spec, part, format);
+        hashes.set(id, hash);
+        return hash;
+      };
+      const key = JSON.stringify([
+        film.dir,
+        request.target,
+        request.format ?? null,
+        units.map((u) => [u.moment, u.from, hashOf(u)]),
+      ]);
+      let render = renders.get(key);
+      if (!render) {
+        ensureFits(film.dir);
+        for (const [other, r] of renders) {
+          if (r.film === film.slug && r.settled) renders.delete(other);
+        }
+        render = start(film, spec, units);
+        renders.set(key, render);
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        render.finished,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.min(request.maxMs ?? RENDER_WAIT_MS, RENDER_WAIT_MS));
+        }),
+      ]);
+      clearTimeout(timer);
+      const response = answer(render);
+      if (response.status !== "pending") renders.delete(key);
+      return response;
+    },
+    close: () => scheduler.close(),
+  };
+}
+
+/** The film's beats, or its windows, as parts a job can render. */
+function parts(spec: FilmSpec): Part[] {
+  if ("composition" in spec) {
+    return spec.composition.windows.map((w) => {
+      const first = toFrame(w.from, spec.fps);
+      const count = toFrame(w.to, spec.fps) - first;
+      return { id: w.id, roots: spec.composition.roots, first, count, offset: 0 };
+    });
+  }
+  let start = 0;
+  return spec.beats.map((beat) => {
+    const offset = toFrame(start, spec.fps);
+    start += beat.dur;
+    const count = toFrame(beat.dur, spec.fps);
+    return { id: beat.id, dir: beat.dir, roots: {}, first: 0, count, offset };
+  });
+}
+
+/** The jobs a request asks for, format by format; refused when it names what the film lacks. */
+function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
+  const declared = Object.keys(spec.formats) as FormatId[];
+  if (request.format && !declared.includes(request.format)) {
+    throw refuse(`the film has no format ${request.format}; it has ${declared.join(", ")}`);
+  }
+  const formats = request.format ? [request.format] : declared;
+  const all = parts(spec).map((part) =>
+    "composition" in spec ? part : { ...part, roots: beatRoots(dir, part) },
+  );
+  const find = (id: string, what: string) => {
+    const part = all.find((p) => p.id === id);
+    if (part) return part;
+    throw refuse(
+      `${what} names no beat or window ${id}; there are ${all.map((p) => p.id).join(", ")}`,
+    );
+  };
+
+  let wanted: Omit<Unit, "format">[];
+  if (request.target === "styleframes") {
+    const raw = readFilmJson(dir, "styleframes/plan.json");
+    const { moments } = parseRecord(StyleframePlan, raw, "styleframes/plan.json");
+    wanted = moments.map(({ id, beat, t }) => {
+      const part = find(beat, `moment ${id}`);
+      const at = toFrame(t, spec.fps);
+      if (at >= part.count) {
+        throw refuse(`moment ${id} is at ${t} s, past the end of ${beat}`);
+      }
+      const from = part.first + at;
+      return { part, from, to: from + 1, moment: { id, t } };
+    });
+  } else {
+    const chosen = request.target === "all" ? all : [find(request.target, "render")];
+    wanted = chosen.map((part) => ({ part, from: part.first, to: part.first + part.count }));
+  }
+  const units = formats.flatMap((format) => wanted.map((unit) => ({ ...unit, format })));
+  // Every composition is checked before the first job starts.
+  for (const unit of units) sources(dir, unit.part, unit.format);
+  return units;
+}
+
+/** A beat's roots, from its `beat.json`, which `readFilm` has validated. */
+function beatRoots(dir: string, part: Part): Part["roots"] {
+  const file = `${part.dir?.replace(/\/?$/, "/")}beat.json`;
+  return (readFilmJson(dir, file) as { roots: Part["roots"] }).roots;
+}
+
+/**
+ * The HyperFrames project and composition of a part in a format: a beat's own folder when its root
+ * lies in it, else the root's folder. The root must be a file inside the film folder.
+ */
+function sources(dir: string, part: Part, format: FormatId) {
+  const root = part.roots[format];
+  if (!root) throw refuse(`${part.id} has no root for ${format}`);
+  readFilmFile(dir, root);
+  const own = part.dir && inside(join(dir, part.dir), join(dir, root)) ? part.dir : undefined;
+  const project = join(dir, own ?? dirname(root));
+  return { project, composition: own ? relative(project, join(dir, root)) : basename(root) };
+}
+
+/** The film's intended black as frames of a composition that starts at film frame `offset`. */
+function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number }[] {
+  return (spec.intendedBlack ?? []).flatMap((s) => {
+    const from = Math.max(0, toFrame(s.from, spec.fps) - offset);
+    const to = toFrame(s.to, spec.fps) - offset;
+    return to > from ? [{ from, to }] : [];
+  });
+}
+
+/**
+ * Top folders and files no composition draws from: study references, the engine's own outputs, what
+ * it records and stills already rendered.
+ */
+const OUTPUTS = new Set([
+  // Study only, never in a film.
+  "references",
+  "styleframes",
+  "film",
+  "critique",
+  "package",
+  "publish",
+  "decisions",
+  "notes",
+  "manifest.jsonl",
+]);
+/** Folders skipped at any depth: what tools write beside a composition. */
+const SKIPPED = new Set(["node_modules", "renders", "snapshots"]);
+
+/**
+ * A hash of everything that changes a part's picture in a format: the format, fps, the pinned
+ * HyperFrames version, the composition, and every file of the film it can use, which is all of
+ * them but the outputs above and the other beats' folders.
+ */
+function contentHash(dir: string, spec: FilmSpec, part: Part, format: FormatId): string {
+  const hash = createHash("sha256");
+  const add = (value: unknown) => hash.update(`${JSON.stringify(value)}\n`);
+  add([format, spec.fps, spec.runners.hyperframes, part.roots[format]]);
+  // Another beat's folder is left out, unless this part's composition lies in it.
+  const others = new Set(
+    "beats" in spec
+      ? spec.beats
+          .map((b) => b.dir.replace(/\/$/, ""))
+          .filter((d) => d !== part.dir?.replace(/\/$/, ""))
+          .filter((d) => !part.roots[format]?.startsWith(`${d}/`))
+      : [],
+  );
+  const root = realpathSync(dir);
+  const seen = new Set<string>();
+  const walk = (folder: string) => {
+    for (const name of readdirSync(join(root, folder)).sort()) {
+      const path = folder ? `${folder}/${name}` : name;
+      if (name.startsWith(".") || SKIPPED.has(name)) continue;
+      if ((!folder && OUTPUTS.has(name)) || others.has(path)) continue;
+      const full = join(root, path);
+      const stat = statSync(full, { throwIfNoEntry: false });
+      if (stat?.isDirectory()) {
+        const real = realpathSync(full);
+        // A link out of the film is not walked (it may lead anywhere), and no folder twice.
+        if (seen.has(real) || !inside(root, real)) continue;
+        seen.add(real);
+        walk(path);
+      } else if (stat?.isFile()) {
+        add([path, createHash("sha256").update(readFileSync(full)).digest("hex")]);
+      }
+    }
+  };
+  walk("");
+  return hash.digest("hex");
+}
+
+function readText(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function freeGb(dir: string): number {
+  const s = statfsSync(dir);
+  return (s.bavail * s.bsize) / 1e9;
+}

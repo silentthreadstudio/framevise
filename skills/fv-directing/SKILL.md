@@ -3,7 +3,7 @@ name: fv-directing
 description: Runs a framevise film one step at a time. It asks the engine for the next step, does the step with the named skill or agent, submits it, opens the owner's gate and polls until the owner decides. Use when the user wants to make, continue or resume a film, asks what the next step is, or mentions a gate, a submit, a refusal or the owner's notes. Not for changing framevise itself or for one-off media work outside a film.
 license: Apache-2.0
 metadata:
-  version: 0.1.0
+  version: 0.1.1
 ---
 
 # Directing a framevise film
@@ -18,12 +18,15 @@ result back. The owner decides at each gate. These rules hold for the whole sess
 ## The loop
 
 1. **Ask.** Run `{{profile.cli.name}} next --json`. The step names its `stage`, the `skill` to load, the
-   `agent` to delegate to, the `refs` to read, the `inputs`, and the files it `expects`.
+   `agent` to delegate to, the `refs` to read, the `inputs`, and the files it `expects`. Its `brief`, when
+   there is one, is the stage's own rules.
 2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage.
-3. **Do.** Do the step yourself, or delegate it to the named agent with the step id, `refs` and
-   `expects`. Write only what `expects` lists.
-4. **Submit.** Run `{{profile.cli.name}} submit <step> --json`. It checks the files, the schema and the
-   hashes. On misses, fix each one and submit again.
+3. **Do.** Do the step yourself, or delegate it to the named agent with the step id, `refs`, `expects` and
+   `brief`. Write only what `expects` lists. To render, run `{{profile.cli.name}} render` and run the same
+   command again while its `status` is `pending`.
+4. **Submit.** Run `{{profile.cli.name}} submit <step> --json`. It checks that the `expects` paths are there,
+   the shape of `film.json` and `concept.json`, the words in `idea.md`, and a source or a measurement for every
+   number in the script and on screen. On misses, fix each one and submit again.
 5. **Gate.** When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json` and give the
    owner the `url`. Then run `{{profile.cli.name}} gate wait <gate_id> --json` again while `status` is
    `pending`. Each wait returns within 45 seconds, inside both hosts' shell timeouts.
@@ -40,8 +43,8 @@ The exit codes and the JSON each command returns are in
 
 ## Delegating a step
 
-A subagent cannot reach the owner, so it does the work and returns. Give it the step id, the `refs`
-and the `expects`. When it returns, check its files against `expects`, then submit from the main
+A subagent cannot reach the owner, so it does the work and returns. Give it the step id, the `refs`,
+the `expects` and the `brief`. When it returns, check its files against `expects`, then submit from the main
 session.
 
 ## Talking to the owner

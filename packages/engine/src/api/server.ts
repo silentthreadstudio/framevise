@@ -14,6 +14,7 @@ import {
   NewFilmRequest,
   type NewFilmResponse,
   NextRequest,
+  RenderRequest,
   StatusRequest,
   type StatusResponse,
   SubmitRequest,
@@ -26,11 +27,14 @@ import { newFilm } from "./new.ts";
 import { pageUrl } from "./page.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
+import type { Work } from "./work.ts";
 
 export interface ApiOptions {
   info: EngineInfo;
   journal: Journal;
   films: Films;
+  /** The renders, which go through the scheduler; without it there is no `render` route. */
+  work?: Work;
   /** The engine home: a new or imported film joins its registry. */
   home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
@@ -38,7 +42,8 @@ export interface ApiOptions {
   log: (message: string) => void;
 }
 
-export function createApi({ info, journal, films, home, page, log }: ApiOptions): Handler {
+export function createApi(options: ApiOptions): Handler {
+  const { info, journal, films, work, home, page, log } = options;
   const routes: Record<string, (body: unknown) => unknown> = {
     next: (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
@@ -78,6 +83,13 @@ export function createApi({ info, journal, films, home, page, log }: ApiOptions)
       };
     },
   };
+
+  if (work) {
+    routes.render = (body) => {
+      const request = parseRecord(RenderRequest, body, "request");
+      return work.render(films.byDir(request.film), request);
+    };
+  }
 
   return async (request) => {
     const path = new URL(request.url).pathname;

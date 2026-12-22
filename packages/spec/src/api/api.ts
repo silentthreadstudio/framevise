@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { Box, FormatId, Path, Slug } from "../film/common.ts";
-import { Job } from "../jobs/jobs.ts";
+import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
 
 export const PROTOCOL = 0;
@@ -269,6 +269,61 @@ export const NewFilmResponse = z.strictObject({
   driver: NewFilmDriver,
 });
 export type NewFilmResponse = z.infer<typeof NewFilmResponse>;
+
+/** The longest one `render` call is held before it answers `pending`, ms. */
+export const RENDER_WAIT_MS = 45_000;
+
+/**
+ * `framevise render <beat|all|styleframes>`: renders through the scheduler, one format after the
+ * other. The same request made again while it runs waits on that render and starts no second one.
+ */
+export const RenderRequest = FilmScoped.extend({
+  /** `all`, `styleframes`, or the id of one beat or window. */
+  target: Slug,
+  /** One of the film's formats; all of them when absent. */
+  format: FormatId.optional(),
+  /** The longest the engine holds the request, at most `RENDER_WAIT_MS`, which is the default. */
+  maxMs: z.int().positive().optional(),
+});
+export type RenderRequest = z.infer<typeof RenderRequest>;
+
+/** One thing rendered: a beat's frame folder, or one moment's still, in one format. */
+export const RenderOutput = z.strictObject({
+  beat: Slug,
+  format: FormatId,
+  /** Present on a styleframe. */
+  moment: Slug.optional(),
+  /** The still, or the frame folder. */
+  path: Path,
+  /** How many frames the folder holds; absent on a styleframe. */
+  frames: z.int().positive().optional(),
+  /** What the text floor check measured on a still. */
+  floors: z.string().min(1).optional(),
+});
+export type RenderOutput = z.infer<typeof RenderOutput>;
+
+/** `pending` while it renders; `done`, or `failed` with every miss, once. */
+export const RenderResponse = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("pending"),
+    /** The job rendering now; absent while the render waits behind another of this film. */
+    job: JobId.optional(),
+    /** Why that job waits, when it does. */
+    reason: z.string().optional(),
+    /** Beats or stills finished, of `total`. */
+    done: z.int().nonnegative(),
+    total: z.int().positive(),
+    /** From 0 to 1, the running job's share included. */
+    progress: z.number().min(0).max(1),
+  }),
+  z.strictObject({ status: z.literal("done"), outputs: z.array(RenderOutput) }),
+  z.strictObject({
+    status: z.literal("failed"),
+    misses: z.array(Miss).min(1),
+    outputs: z.array(RenderOutput),
+  }),
+]);
+export type RenderResponse = z.infer<typeof RenderResponse>;
 
 export const StatusRequest = FilmScoped;
 export type StatusRequest = z.infer<typeof StatusRequest>;

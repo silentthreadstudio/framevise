@@ -1,0 +1,474 @@
+/**
+ * Renders through the scheduler, with a stand-in for the HyperFrames CLI that draws each frame as
+ * the PNG kept beside the composition (`<composition>.png`), on a film cut from two beats. The last
+ * case renders a one-composition film with the real CLI at the pinned version, and is skipped when
+ * bunx cannot reach it (offline).
+ */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe } from "node:test";
+import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse } from "@framevise/spec";
+import { type Film, openFilms } from "../../src/api/films.ts";
+import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
+import { writeRegistry } from "../../src/client/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
+import { type Journal, openJournal } from "../../src/journal/index.ts";
+import { readManifest } from "../../src/manifest/index.ts";
+import { RefusalError } from "../../src/process/index.ts";
+import { test } from "../helpers/deadline.ts";
+import { ffmpeg, scratch } from "../media/fixtures.ts";
+
+const FORMATS = { "9x16": [270, 480], "16x9": [480, 270] } as const;
+type Id = keyof typeof FORMATS;
+
+/** Draws frames from `<composition>.png`, logs each render, and waits while `hold` is there. */
+const FAKE = `
+import { appendFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+const args = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+const here = import.meta.dirname;
+appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
+const until = Date.now() + 20000;
+while (existsSync(join(here, "hold")) && Date.now() < until) {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
+mkdirSync(flag("--output"), { recursive: true });
+for (let k = 1; k <= count; k++) {
+  const name = "frame_" + String(k).padStart(6, "0") + ".png";
+  copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
+}
+`;
+
+const tmp = scratch("fv-work-");
+let art: { text: string; small: string; black: string };
+
+/** A grey PNG, black, or with four E's `cap` px tall. */
+async function picture(name: string, size: readonly [number, number], cap: number | "black") {
+  const file = join(tmp.dir, name);
+  const boxes: string[] = [];
+  if (cap !== "black") {
+    const stroke = Math.max(2, Math.round(cap / 7));
+    const wide = Math.round(cap * 0.6);
+    for (let k = 0; k < 4; k++) {
+      const x = 20 + k * (wide + Math.round(cap / 4));
+      const bars = [0, Math.round(cap / 2) - 1, cap - stroke].map((y) => [
+        x,
+        100 + y,
+        wide,
+        stroke,
+      ]);
+      for (const [bx, by, w, h] of [[x, 100, stroke, cap], ...bars]) {
+        boxes.push(`,drawbox=x=${bx}:y=${by}:w=${w}:h=${h}:color=black:t=fill`);
+      }
+    }
+  }
+  const color = cap === "black" ? "black" : "0xe6dcc8";
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `color=c=${color}:s=${size[0]}x${size[1]}`],
+    ...["-vf", `format=rgb24${boxes.join("")}`, "-frames:v", "1", file],
+  ]);
+  return file;
+}
+
+let root: string;
+let journal: Journal;
+let open: Work[] = [];
+let nth = 0;
+
+beforeEach(async () => {
+  root = join(tmp.dir, `case-${++nth}`);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "fake.mjs"), FAKE);
+  journal = openJournal(join(root, "journal.db"));
+  art ??= {
+    text: await picture("text.png", [270, 480], 24),
+    small: await picture("small.png", [270, 480], 18),
+    black: await picture("black.png", [270, 480], "black"),
+  };
+});
+afterEach(async () => {
+  rmSync(join(root, "hold"), { force: true });
+  await Promise.all(open.map((w) => w.close()));
+  open = [];
+  journal.close();
+});
+process.on("exit", tmp.cleanup);
+
+function work(options: WorkOptions = {}): Work {
+  const made = createWork({
+    journal,
+    log: () => {},
+    hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")] },
+    headroom: { read: async () => ({ load: 0, freePct: 100 }) },
+    totalMemGb: 16,
+    freeDiskGb: () => 100,
+    ...options,
+  });
+  open.push(made);
+  return made;
+}
+
+const json = (file: string, value: unknown) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(value));
+};
+
+/** Puts `picture` beside every composition of the beat. */
+function paint(dir: string, beat: string, picture: string, format?: Id): void {
+  for (const id of format ? [format] : (Object.keys(FORMATS) as Id[])) {
+    writeFileSync(join(dir, "beats", beat, `${id}.html.png`), readFileSync(picture));
+  }
+}
+
+function filmJson(id: string, seconds: number, extra: object = {}) {
+  const format = ([w, h]: readonly [number, number]) => ({
+    w,
+    h,
+    safe: {
+      title: { x: 0, y: 0, w, h },
+      action: { x: 0, y: 0, w, h },
+      captions: { x: 0, y: 0, w, h },
+    },
+    floors: { textPx: 24, labelCapPx: 24 },
+  });
+  return {
+    $schema: "film.v0.json",
+    specVersion: 0,
+    id,
+    title: id,
+    fps: 30,
+    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    formats: { "9x16": format(FORMATS["9x16"]), "16x9": format(FORMATS["16x9"]) },
+    world: { seed: 0, tokens: {}, text: {} },
+    timeline: { driver: { kind: "authored" } },
+    beats: ["b1", "b2"].map((beat) => ({ id: beat, dur: seconds, dir: `beats/${beat}` })),
+    sound: {
+      mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
+    },
+    ...extra,
+  };
+}
+
+/**
+ * A film registered with the graph `framevise new` stored before today's, its gates before `at`
+ * approved, with a plan of two moments.
+ */
+function makeFilm(
+  id: string,
+  { seconds = 1, at = "styleframes", extra = {} as object } = {},
+): Film {
+  const dir = join(root, id);
+  json(join(dir, "film.json"), filmJson(id, seconds, extra));
+  for (const beat of ["b1", "b2"]) {
+    const roots = { "9x16": `beats/${beat}/9x16.html`, "16x9": `beats/${beat}/16x9.html` };
+    json(join(dir, "beats", beat, "beat.json"), {
+      id: beat,
+      triggers: {},
+      cues: {},
+      sfx: [],
+      roots,
+    });
+    for (const file of Object.values(roots)) writeFileSync(join(dir, file), "<html></html>");
+    paint(dir, beat, art.text);
+  }
+  json(join(dir, "styleframes", "plan.json"), {
+    moments: [
+      { id: "hook", beat: "b1", t: 0, why: "the opening" },
+      { id: "turn", beat: "b2", t: 0.5, why: "the change" },
+    ],
+  });
+  const graph = stageGraph("authored");
+  const stored = {
+    ...graph,
+    stages: graph.stages.map((s) => ({
+      ...s,
+      allowedJobs: s.id === "styleframes" ? [] : s.allowedJobs,
+    })),
+  };
+  const home = join(root, `home-${id}`);
+  writeRegistry([{ dir, definition: stored }], home);
+  const films = openFilms({
+    journal,
+    registry: join(home, "films.json"),
+    onProjectionError: () => {},
+    log: () => {},
+  });
+  const film = films.byDir(dir);
+  for (const stage of film.definition.stages) {
+    if (stage.id === at) break;
+    journal.appendStage(id, stage);
+    if (!stage.gate) continue;
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate = { gate_id: `${id}.${stage.gate}`, stage: stage.id };
+    journal.appendGate(id, { ...gate, status: "decided", decision });
+  }
+  return film;
+}
+
+const renders = () => {
+  const log = join(root, "renders.log");
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+};
+
+const request = (
+  film: Film,
+  target: string,
+  extra: { format?: Id | "1x1"; maxMs?: number } = {},
+) => ({
+  film: film.dir,
+  target,
+  ...extra,
+});
+
+function failed(response: RenderResponse): string[] {
+  assert.equal(response.status, "failed", JSON.stringify(response));
+  return response.status === "failed" ? response.misses.map((m) => m.message) : [];
+}
+
+const refused = (error: string, message: RegExp) => (e: unknown) =>
+  e instanceof RefusalError && e.body.error === error && message.test(e.message);
+
+describe("render styleframes", () => {
+  test("renders each moment in each format, one format after the other, with rows", async () => {
+    const film = makeFilm("demo");
+    const response = await work().render(film, request(film, "styleframes"));
+    assert.equal(response.status, "done", JSON.stringify(response));
+    if (response.status !== "done") return;
+    const paths = [
+      "styleframes/hook/9x16.png",
+      "styleframes/turn/9x16.png",
+      "styleframes/hook/16x9.png",
+      "styleframes/turn/16x9.png",
+    ];
+    assert.deepEqual(
+      response.outputs.map((o) => o.path),
+      paths,
+    );
+    for (const path of paths) assert.ok(existsSync(join(film.dir, path)), path);
+    assert.deepEqual(
+      readManifest(film.dir).map((r) => r.files[0]?.path),
+      paths,
+    );
+    // The moment 0.5 s into b2 is its frame 15.
+    assert.ok(existsSync(join(film.dir, ".fv/frames/b2/9x16.noindex/frame_000015.png")));
+    assert.deepEqual(
+      journal.jobs("demo").map((j) => j.status),
+      ["done", "done", "done", "done"],
+    );
+  });
+
+  test("fails a still under the floor, naming its moment and format", async () => {
+    const film = makeFilm("demo");
+    paint(film.dir, "b2", art.small, "9x16");
+    const response = await work().render(film, request(film, "styleframes", { format: "9x16" }));
+    const [miss, ...more] = failed(response);
+    assert.deepEqual(more, []);
+    assert.match(miss ?? "", /^moment turn in 9x16: .*18 px cap.*the floor is 24 px cap/);
+    assert.equal(renders().length, 2);
+  });
+
+  test("takes intended black as frames of the beat, and fails black outside it", async () => {
+    // b2 starts at 1 s, so the fade at 1.4-1.6 s holds its frame 15.
+    const intendedBlack = [{ from: 1.4, to: 1.6 }];
+    const film = makeFilm("faded", { extra: { intendedBlack } });
+    paint(film.dir, "b2", art.black);
+    const made = await work().render(film, request(film, "styleframes", { format: "9x16" }));
+    assert.doesNotMatch(JSON.stringify(made), /blank/);
+    assert.equal(renders().length, 2);
+
+    const stray = makeFilm("stray");
+    paint(stray.dir, "b2", art.black);
+    const response = await work().render(stray, request(stray, "styleframes", { format: "9x16" }));
+    assert.match(failed(response)[0] ?? "", /moment turn in 9x16: .*blank twice: black/);
+  });
+
+  test("refuses a step that does not allow the job, before anything runs", async () => {
+    const film = makeFilm("early", { at: "look" });
+    await assert.rejects(
+      work().render(film, request(film, "styleframes")),
+      refused("out_of_order", /step look does not allow job kind hyperframes/),
+    );
+    assert.deepEqual(renders(), []);
+  });
+
+  test("refuses a moment past its beat, an unknown beat and an unknown format", async () => {
+    const film = makeFilm("demo");
+    const doer = work();
+    await assert.rejects(
+      doer.render(film, request(film, "b9")),
+      refused("validation", /b9; there are b1, b2/),
+    );
+    await assert.rejects(
+      doer.render(film, request(film, "all", { format: "1x1" })),
+      refused("validation", /no format 1x1/),
+    );
+    json(join(film.dir, "styleframes", "plan.json"), {
+      moments: [{ id: "late", beat: "b1", t: 1, why: "past the end" }],
+    });
+    await assert.rejects(
+      doer.render(film, request(film, "styleframes")),
+      refused("validation", /moment late is at 1 s, past the end of b1/),
+    );
+    assert.deepEqual(renders(), []);
+  });
+});
+
+describe("render a beat", () => {
+  test("keeps its frames until the composition, an asset or the pin changes", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    const doer = work();
+    const render = async () => {
+      const response = await doer.render(film, request(film, "b1", { format: "9x16" }));
+      assert.equal(response.status, "done", JSON.stringify(response));
+      return response;
+    };
+    const first = await render();
+    assert.deepEqual(first.status === "done" && first.outputs, [
+      { beat: "b1", format: "9x16", path: ".fv/frames/b1/9x16.noindex", frames: 30 },
+    ]);
+    await render();
+    // Another beat's edit is not this beat's.
+    writeFileSync(join(film.dir, "beats/b2/9x16.html"), "<html>b2 edited</html>");
+    await render();
+    assert.equal(renders().length, 1);
+
+    writeFileSync(join(film.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    await render();
+    assert.equal(renders().length, 2);
+    writeFileSync(join(film.dir, "shared.css"), "body {}");
+    await render();
+    assert.equal(renders().length, 3);
+    json(join(film.dir, "film.json"), filmJson("demo", 1, { runners: { hyperframes: "0.10.49" } }));
+    await render();
+    assert.equal(renders().length, 4);
+  });
+
+  test("answers pending with the job, and the same request waits on it", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const early = await doer.render(film, request(film, "all", { maxMs: 1 }));
+    assert.equal(early.status, "pending", JSON.stringify(early));
+    if (early.status !== "pending") return;
+    assert.equal(early.job, journal.jobs("demo")[0]?.id);
+    assert.deepEqual([early.done, early.total, early.progress], [0, 4, 0]);
+    const again = await doer.render(film, request(film, "all", { maxMs: 1 }));
+    assert.equal(again.status === "pending" && again.job, early.job);
+    assert.equal(journal.jobs("demo").length, 1);
+    rmSync(join(root, "hold"));
+    const done = await doer.render(film, request(film, "all"));
+    assert.equal(done.status, "done", JSON.stringify(done));
+    assert.equal(journal.jobs("demo").length, 4);
+  });
+
+  test("keeps its place in the queue over all its chunks", async () => {
+    // 130 frames: two chunks, so two processes of one job.
+    const long = makeFilm("long", { seconds: 130 / 30, at: "beat" });
+    const short = makeFilm("short", { at: "beat" });
+    const doer = work();
+    writeFileSync(join(root, "hold"), "");
+    const first = await doer.render(long, request(long, "b1", { format: "9x16", maxMs: 1 }));
+    const second = await doer.render(short, request(short, "b1", { format: "9x16", maxMs: 1 }));
+    assert.deepEqual([first.status, second.status], ["pending", "pending"]);
+    rmSync(join(root, "hold"));
+    await doer.render(long, request(long, "b1", { format: "9x16" }));
+    await doer.render(short, request(short, "b1", { format: "9x16" }));
+    assert.deepEqual(
+      renders().map((line) => line.includes("/long/")),
+      [true, true, false],
+    );
+  });
+});
+
+describe("what a render needs of the machine", () => {
+  test("refuses before starting on too little memory or disk", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    await assert.rejects(
+      work({ totalMemGb: 5.5 }).render(film, request(film, "all")),
+      refused("budget", /needs 1 GB of memory and this machine has 5\.5 GB, 0\.5 GB after/),
+    );
+    await assert.rejects(
+      work({ freeDiskGb: () => 9 }).render(film, request(film, "all")),
+      refused("budget", /needs 10 GB of free disk and there is 9\.0 GB/),
+    );
+    assert.deepEqual(renders(), []);
+  });
+});
+
+const reachable = await new Promise<boolean>((resolve) =>
+  execFile(
+    "bunx",
+    [`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, "--version"],
+    { timeout: 120_000 },
+    (error, out) => resolve(!error && out.trim() === DEFAULT_HYPERFRAMES_VERSION),
+  ),
+);
+
+const composition = ([w, h]: readonly [number, number], size: number) => `<!doctype html>
+<html lang="en">
+  <body style="margin: 0">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="1"
+      data-width="${w}" data-height="${h}"
+      style="position: absolute; inset: 0; background: #f0ead8">
+      <div style="position: absolute; left: 20px; top: 60px; color: #111;
+        font: bold ${size}px sans-serif">HELLO THERE</div>
+    </div>
+  </body>
+</html>
+`;
+
+describe("render with the real CLI", () => {
+  test("renders 2 moments in 2 formats from the film's own compositions", {
+    timeout: 300_000,
+    skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
+  }, async () => {
+    const film = makeFilm("real");
+    const roots = { "9x16": "vertical.html", "16x9": "wide.html" };
+    // The shape `framevise new` makes: one composition with a window, at the film's root.
+    const { beats: _, ...shared } = filmJson("real", 1);
+    json(join(film.dir, "film.json"), {
+      ...shared,
+      composition: { roots, windows: [{ id: "film", from: 0, to: 1 }] },
+    });
+    for (const [format, file] of Object.entries(roots)) {
+      writeFileSync(join(film.dir, file), composition(FORMATS[format as Id], 44));
+    }
+    json(join(film.dir, "styleframes", "plan.json"), {
+      moments: [
+        { id: "first", beat: "film", t: 0, why: "the opening" },
+        { id: "half", beat: "film", t: 0.5, why: "the middle" },
+      ],
+    });
+    const doer = work({ hyperframes: {} });
+    const render = async (format?: Id) => {
+      for (;;) {
+        const extra = format ? { format } : {};
+        const answer = await doer.render(film, request(film, "styleframes", extra));
+        if (answer.status !== "pending") return answer;
+      }
+    };
+    const made = await render();
+    assert.equal(made.status, "done", JSON.stringify(made));
+    const stills = ["first/9x16", "half/9x16", "first/16x9", "half/16x9"].map(
+      (still) => `styleframes/${still}.png`,
+    );
+    assert.deepEqual(
+      readManifest(film.dir).map((r) => r.files[0]?.path),
+      stills,
+    );
+
+    // Nothing the CLI wrote into the project counts as a change: the frames are not made again.
+    const frame = join(film.dir, ".fv/frames/film/9x16.noindex/frame_000000.png");
+    const rendered = statSync(frame).mtimeMs;
+    assert.equal((await render()).status, "done");
+    assert.equal(statSync(frame).mtimeMs, rendered);
+
+    writeFileSync(join(film.dir, "vertical.html"), composition(FORMATS["9x16"], 18));
+    assert.match(failed(await render("9x16"))[0] ?? "", /^moment first in 9x16: .*floor is 24 px/);
+    assert.notEqual(statSync(frame).mtimeMs, rendered);
+  });
+});
