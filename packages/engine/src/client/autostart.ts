@@ -37,6 +37,51 @@ const ENV_FILES = ["", ".development", ".production", ".test"].flatMap((mode) =>
 const KEPT = new Set(["PATH", "HOME"]);
 
 /**
+ * The only dropped variables said by name, matched exactly. Any other word of a `.env` may be a
+ * secret standing where a name belongs (an unclosed quote, a `VALUE=` line), and Bun makes a
+ * variable of it, so the rest are only counted.
+ */
+const SAID = new Set([
+  ...SECRET_NAMES,
+  "FRAMEVISE_ENGINE",
+  ...["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"].flatMap((n) => [n, n.toLowerCase()]),
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_USE_ENV_PROXY",
+  "NODE_USE_SYSTEM_CA",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "NODE_ENV",
+  "NODE_DEBUG",
+  "NODE_NO_WARNINGS",
+  "BUN_OPTIONS",
+  "HYPERFRAMES_NO_TELEMETRY",
+  "HYPERFRAMES_CACHE_DIR",
+  "HYPERFRAMES_CONFIG_DIR",
+  "HYPERFRAMES_FFMPEG_PATH",
+  "HYPERFRAMES_FFPROBE_PATH",
+  "HYPERFRAMES_PYTHON",
+  "HYPERFRAMES_WHISPER_PATH",
+  "PRODUCER_BROWSER_GPU_MODE",
+  "PRODUCER_FORCE_SCREENSHOT",
+  "PRODUCER_HEADLESS_SHELL_PATH",
+  "PUPPETEER_EXECUTABLE_PATH",
+  "DO_NOT_TRACK",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TZ",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "SHELL",
+  "USER",
+  "LOGNAME",
+]);
+
+/**
  * The words in the working folder's `.env` files, each with the files holding it; none on Node,
  * which loads no `.env` by itself. The files are not parsed as Bun parses them: a name anywhere in
  * one counts, with or without the `-` and `.` a name may hold. Only a regular file or a link to one
@@ -69,8 +114,9 @@ function dotenvNames(): Map<string, string[]> {
 /**
  * Deletes from `env` every variable that a `.env` file in the working folder names: a key, a
  * program to run, a proxy, anything. A file's value cannot be told from an exported one. Returns a
- * line saying which were deleted and for which file, never a value; nothing when none was. Throws
- * for `FRAMEVISE_HOME`, which without it would silently be another folder.
+ * line naming those in `SAID`, counting the others and naming the files, so that it never holds a
+ * value and stays short; nothing when none was deleted. Throws for `FRAMEVISE_HOME`, which without
+ * it would silently be another folder.
  */
 export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
   const names = dotenvNames();
@@ -81,16 +127,24 @@ export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
         "of the file, or run from another folder",
     );
   }
-  const dropped = new Map<string, string[]>();
+  const said: string[] = [];
+  const files = new Set<string>();
+  let others = 0;
   for (const [name, paths] of names) {
-    if (KEPT.has(name) || env[name] === undefined) continue;
+    // Own only: every object also has a `constructor` and a `toString`.
+    if (KEPT.has(name) || !Object.hasOwn(env, name)) continue;
     delete env[name];
-    const files = paths.join(" and ");
-    dropped.set(files, [...(dropped.get(files) ?? []), name]);
+    if (SAID.has(name)) said.push(name);
+    else others++;
+    for (const path of paths) files.add(path);
   }
-  if (dropped.size === 0) return undefined;
-  const each = [...dropped].map(([files, list]) => `${list.join(", ")} (named in ${files})`);
-  return `dropped, since a .env gives framevise no setting: ${each.join("; ")}`;
+  if (files.size === 0) return undefined;
+  const count = `${others} ${said.length ? "other" : "variable"}${others === 1 ? "" : "s"}`;
+  const what = [said.join(", "), others ? count : ""].filter(Boolean).join(" and ");
+  return (
+    `dropped, since a .env gives framevise no setting: ${what} ` +
+    `(named in ${[...files].join(" and ")})`
+  );
 }
 
 /**

@@ -83,8 +83,10 @@ the like) by itself. So the engine drops every variable whose name appears anywh
 and `HOME` aside: provider keys and voice ids, but also proxies and the rest. A mention counts, in a comment
 or a value too, and so does a variable you exported yourself.
 
-- The engine says which variables it dropped, and for which file, by name only: in `engine.log` in the
-  engine home when framevise started it for you, else in the terminal.
+- The engine says what it dropped, and for which file: in `engine.log` in the engine home when framevise
+  started it for you, else in the terminal. It names only settings it knows, such as the provider keys, the
+  proxy, TLS and Node settings, `LANG` and `TMPDIR`, and counts the rest, since a word in the file may be a
+  secret. No value is printed.
 - A file that mentions `FRAMEVISE_HOME` while it is set stops the engine from starting, and so does a file
   that cannot be read. The message names the file.
 - A named pipe, or anything else that is not a file or a link to one, is left alone: Bun loads nothing from
