@@ -2,7 +2,7 @@
  * Runs in every document before its own scripts, after the fake clock is installed. Playwright
  * sends the function's source to the browser, so it uses nothing from outside itself.
  */
-export function prepareDocument({ seed, sentHeader }: { seed: number; sentHeader: string }): void {
+export function prepareDocument(seed: number): void {
   // Monaco reads one performance entry per key, and the faked clock keeps none.
   const performance = window.performance;
   const entries = performance.getEntriesByName?.bind(performance);
@@ -33,22 +33,11 @@ export function prepareDocument({ seed, sentHeader }: { seed: number; sentHeader
     };
     channel.port2.postMessage(0);
   };
-  // The browser announces requests in an order of its own, so each says when the page sent it.
-  // The count is the top document's: a page that reloads goes on from where it was.
-  const counter = (window.top ?? window) as unknown as { __sent?: number };
-  const nextSent = () => {
-    counter.__sent = (counter.__sent ?? 0) + 1;
-    return String(counter.__sent);
-  };
-
   const realFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     page.__busy += 1;
     try {
-      // What `fetch` itself makes of its arguments, before the header is added.
-      const request = new Request(input, init);
-      request.headers.set(sentHeader, nextSent());
-      const response = await realFetch(request);
+      const response = await realFetch(input, init);
       // The whole body first, so the page reads it at once however loaded the machine is.
       await response.clone().arrayBuffer();
       done();
@@ -62,11 +51,6 @@ export function prepareDocument({ seed, sentHeader }: { seed: number; sentHeader
   XMLHttpRequest.prototype.send = function (body) {
     page.__busy += 1;
     this.addEventListener("loadend", done, { once: true });
-    try {
-      this.setRequestHeader(sentHeader, nextSent());
-    } catch {
-      // Not open, or already sent: `send` says so itself.
-    }
     return send.call(this, body);
   };
 }

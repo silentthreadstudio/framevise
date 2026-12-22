@@ -9,6 +9,7 @@ import { copyApp, overlaps } from "../src/folders.ts";
 import { tree } from "../src/measure.ts";
 import { along, keyGap, seeded } from "../src/rhythm.ts";
 import { fileIn } from "../src/site.ts";
+import { Take } from "../src/take.ts";
 
 describe("a tape's steps", () => {
   test("an unknown step is named by its number", () => {
@@ -41,6 +42,32 @@ describe("rhythm", () => {
     assert.deepEqual(along([0, 0], [100, 50], 0), [0, 0]);
     assert.deepEqual(along([0, 0], [100, 50], 1).map(Math.round), [100, 50]);
   });
+});
+
+test("the log is the same whatever order requests are announced and answered in", () => {
+  const log = (urls: string[]) => {
+    const none = undefined as never;
+    const take = new Take(none, none, 30, "", [0, 0]);
+    const ids = urls.map((url) => [url, take.event("request", { method: "GET", url }).id] as const);
+    for (const [url, id] of ids.reverse()) {
+      take.end(id, url === "/a" ? { outcome: "aborted" } : { outcome: "answered", status: 200 });
+    }
+    take.frame = 1;
+    return take.log();
+  };
+  const once = log(["/b", "/a", "/c"]);
+  assert.deepEqual(log(["/c", "/b", "/a"]), once);
+  assert.deepEqual(
+    once.map((e) => [e.id, e.url ?? e.request]),
+    [
+      ["request-1", "/a"],
+      ["request-2", "/b"],
+      ["request-3", "/c"],
+      ["end-1", "request-1"],
+      ["end-2", "request-2"],
+      ["end-3", "request-3"],
+    ],
+  );
 });
 
 test("memory counts the process and what it started, nothing else", () => {

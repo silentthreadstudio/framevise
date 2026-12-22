@@ -12,7 +12,7 @@ import { type Gate, openGate } from "./gate.ts";
 import { prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
 import { seeded } from "./rhythm.ts";
-import { fileIn, ORIGIN, PACKAGES, SENT_HEADER, type Site, serve } from "./site.ts";
+import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
 import { type Mark, runStep, type StepContext } from "./steps.ts";
 import { type Rig, round, Take } from "./take.ts";
 
@@ -190,7 +190,7 @@ export async function capture(
       });
       await road.greet(context);
       site = await serve(context, app, tape.editor.file, road, {
-        onCall: (call) => take?.request(call),
+        onCall: (call) => take?.event("request", call).id,
         onEnd: (request, end) => take?.end(request, end),
         onSave(text) {
           saved = join(savedDir, tape.editor.file);
@@ -202,7 +202,7 @@ export async function capture(
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.clock.install({ time: EPOCH });
-      await context.addInitScript(prepareDocument, { seed: tape.seed, sentHeader: SENT_HEADER });
+      await context.addInitScript(prepareDocument, tape.seed);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await page.evaluate(
         ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),

@@ -391,8 +391,6 @@ const ENDS = `q.onclick = () => {
 };`;
 
 const ENDS_SERVER = `export const fetch = async (request) => {
-  // The page numbers its requests for the worker alone.
-  if (request.headers.has("x-framevise-sent")) return new Response("seen", { status: 418 });
   const { pathname } = new URL(request.url);
   const after = (ms) => new Promise((done) => setTimeout(done, ms));
   if (pathname === "/moved") {
@@ -416,7 +414,7 @@ interface Logged {
 }
 
 describe("the end of a request", { skip }, () => {
-  test("is logged by id, at its frame, in the order sent, the same twice", async () => {
+  test("is logged by id, at its frame, the same twice", async () => {
     const { app, small } = page("ends", ENDS, click);
     writeFileSync(join(app, "server.mjs"), ENDS_SERVER);
     const logs: string[] = [];
@@ -443,7 +441,7 @@ describe("the end of a request", { skip }, () => {
       "/broken": ["answered", 500],
     });
     assert.equal(ends.length, requests.length, "one end each, a redirect's hops included");
-    // One frame shows them all: `/slow` is listed first, as it was sent, though answered last.
+    // One frame shows them all, so how long each answer took does not order them.
     assert.equal(new Set(ends.map((e) => e.frame)).size, 1);
     assert.deepEqual(
       ends.map((e) => e.request),
@@ -478,38 +476,210 @@ describe("the end of a request", { skip }, () => {
       [["request-1", "answered", 302]],
     );
   });
+});
 
-  test("lists a frame's ends the same when answers race, over 6 takes", async () => {
-    const script = `let c;
-      q.oninput = () => {
-        c?.abort();
-        c = new AbortController();
-        fetch("/api?q=" + q.value, { signal: c.signal }).catch(() => {});
-        fetch("/s.json?" + q.value);
-      };
-      q.onclick = () => {
-        for (let i = 0; i < 4; i++) setTimeout(() => {
-          q.value += "a";
-          q.dispatchEvent(new Event("input"));
-        }, i * 3);
-      };`;
-    const { app, small } = page("abort-previous", script, click);
-    writeFileSync(join(app, "server.mjs"), `export const fetch = () => new Response("ok");`);
-    writeFileSync(join(app, "s.json"), "1");
-    const logs = new Set<string>();
-    for (let take = 0; take < 6; take++) {
+/**
+ * Pages whose requests the browser announces, or answers, in an order of its own. `/late` answers
+ * late, so that a timer's cancel always wins: which of the two wins a close race is not repeatable.
+ */
+const LETTERS = ["a", "b", "c", "d", "e", "f"];
+/** Six files to fetch, `long` numbers in every other one. */
+const jsonFiles = (long: number) =>
+  Object.fromEntries(LETTERS.map((n, i) => [`${n}.json`, i % 2 ? "1" : `[${"1,".repeat(long)}1]`]));
+const all = (path: string) => `for (const n of "abcdef") fetch(${path});`;
+const RACING: [name: string, onclick: string, files: Record<string, string>][] = [
+  ["large and small files", all(`"/" + n + ".json"`), jsonFiles(200_000)],
+  ["small files", all(`"/" + n + ".json"`), jsonFiles(0)],
+  ["server answers", all(`"/api/" + n`), {}],
+  ["a file beside a server answer", `fetch("/api/x"); fetch("/a.json");`, jsonFiles(0)],
+  [
+    "quick cancels",
+    `for (let i = 0; i < 6; i++) {
+      const c = new AbortController();
+      fetch("/late?" + i, { signal: c.signal }).catch(() => {});
+      setTimeout(() => c.abort(), i);
+    }`,
+    jsonFiles(0),
+  ],
+  [
+    "each request cancelling the one before",
+    `let c, v = "";
+    for (let i = 0; i < 4; i++) setTimeout(() => {
+      v += "a";
+      c?.abort();
+      c = new AbortController();
+      fetch("/late?q=" + v, { signal: c.signal }).catch(() => {});
+      fetch("/a.json?" + v);
+    }, i * 3);`,
+    jsonFiles(0),
+  ],
+  [
+    "fetch, XHR and cancels",
+    `for (let i = 0; i < 4; i++) {
+      const c = new AbortController();
+      fetch("/a.json?c" + i, { signal: c.signal }).catch(() => {});
+      c.abort();
+      fetch("/b.json?" + i);
+      const x = new XMLHttpRequest();
+      x.open("GET", "/c.json?" + i);
+      x.send();
+    }`,
+    jsonFiles(300_000),
+  ],
+  [
+    "no-cors beside cors",
+    `for (let i = 0; i < 4; i++) {
+      fetch("/a.json?n" + i, { mode: "no-cors" });
+      fetch("/b.json?" + i);
+      fetch("/c.json?" + i, { mode: "no-cors" });
+    }`,
+    jsonFiles(300_000),
+  ],
+  [
+    "a sandboxed frame beside the page",
+    `const f = document.createElement("iframe");
+    f.sandbox = "allow-scripts";
+    f.srcdoc = "<script>for (let i = 0; i < 4; i++) { const x = new XMLHttpRequest();" +
+      "x.open('GET', 'http://capture.localhost/a.json?s' + i); x.send(); }</script>";
+    document.body.append(f);
+    for (let i = 0; i < 4; i++) fetch("/b.json?" + i);`,
+    jsonFiles(300_000),
+  ],
+];
+
+describe("one log over 6 takes", { skip }, () => {
+  for (const [i, [name, onclick, files]] of RACING.entries()) {
+    test(name, async () => {
+      const { app, small } = page(`racing-${i}`, `q.onclick = () => { ${onclick} };`, click);
+      writeFileSync(
+        join(app, "server.mjs"),
+        `export const fetch = async (r) => {
+          if (new URL(r.url).pathname === "/late") await new Promise((d) => setTimeout(d, 1500));
+          return new Response("ok");
+        };`,
+      );
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(app, file), text);
+      const logs = new Set<string>();
+      for (let take = 0; take < 6; take++) {
+        const run = await work(app, small);
+        assert.equal(run.code, 0, JSON.stringify(run.result));
+        assert.ok(run.result?.ok);
+        logs.add(readFileSync(run.result.output.events, "utf8"));
+      }
+      assert.equal(logs.size, 1, [...logs].join("\n"));
+    });
+  }
+});
+
+/** The page tells what it saw as errors of its own, which the take records in `meta.json`. */
+const SAY = `const say = (...v) => queueMicrotask(() => { throw new Error("R " + v.join(" ")); });
+const show = (p, n = "") =>
+  p.then((r) => r.text()).then((t) => say(n, "ok", t), (e) => say(n, "ERR", e.name, e.message));`;
+
+/** Answers with what reached it: the method, the page's own header names and the body. */
+const ECHO = `export const fetch = async (r) => {
+  const own = /^(user-agent|sec-|accept-|referer|origin|proxy|connection|host|pragma|cache)/;
+  const names = [...r.headers.keys()].filter((n) => !own.test(n)).sort();
+  return new Response([r.method, names.join(","), await r.text()].join(" "));
+};`;
+
+const REFUSED = "R  ERR TypeError Failed to execute 'fetch' on 'Window': ";
+const OK = "R  ok GET accept ";
+
+/** What each page sees without a recorder's hand in it, as on main. */
+const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] = [
+  [
+    "a class of its own called Request",
+    `class Request { constructor(title) { this.title = title; } }`,
+    `show(fetch("/x"))`,
+    [OK],
+  ],
+  [
+    "a function of its own called Request",
+    `function Request(title) { return { title }; }`,
+    `show(fetch("/x"))`,
+    [OK],
+  ],
+  [
+    "a fetch from a sandboxed frame",
+    "",
+    `const f = document.createElement("iframe");
+    f.sandbox = "allow-scripts";
+    onmessage = (e) => say("frame:", e.data);
+    f.srcdoc = "<script>fetch('http://capture.localhost/x').then(r => r.text()).then(" +
+      "t => parent.postMessage('ok ' + t, '*'), e => parent.postMessage('ERR ' + e.name, '*'))<\\/script>";
+    document.body.append(f);`,
+    ["R frame: ok GET accept "],
+  ],
+  [
+    "a patched setRequestHeader",
+    "",
+    `const set = XMLHttpRequest.prototype.setRequestHeader;
+    const sent = [];
+    XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+      sent.push(k + "=" + v);
+      return set.call(this, k, v);
+    };
+    const x = new XMLHttpRequest();
+    x.open("GET", "/x");
+    x.setRequestHeader("a", "1");
+    x.onload = () => say("headers", sent.join(";"));
+    x.send();`,
+    ["R headers a=1"],
+  ],
+  [
+    "a wrapped Request",
+    "",
+    `let built = 0;
+    const Real = window.Request;
+    window.Request = class extends Real { constructor(...a) { super(...a); built++; } };
+    show(fetch("/x")).then(() => say("built", built));`,
+    [OK, "R built 0"],
+  ],
+  [
+    "the error of an address it cannot read",
+    "",
+    `show(fetch("http://[bad"))`,
+    [`${REFUSED}Failed to parse URL from http://[bad`],
+  ],
+  [
+    "the error of a GET with a body",
+    "",
+    `show(fetch("/x", { body: "a" }))`,
+    [`${REFUSED}Request with GET/HEAD method cannot have body.`],
+  ],
+  [
+    "the error of a bad header name",
+    "",
+    `show(fetch("/x", { headers: { "a b": "1" } }))`,
+    [`${REFUSED}Invalid name`],
+  ],
+  [
+    "the error of a used Request",
+    "",
+    `const r = new Request("/x", { method: "POST", body: "a" });
+    show(fetch(r), "one").then(() => show(fetch(r), "two"));`,
+    [
+      "R one ok POST accept,content-type a",
+      "R two ERR TypeError Failed to execute 'fetch' on 'Window': Cannot construct a Request " +
+        "with a Request object that has already been used.",
+    ],
+  ],
+];
+
+describe("a page sees what it would unrecorded", { skip }, () => {
+  for (const [i, [name, top, onclick, seen]] of UNTOUCHED.entries()) {
+    test(name, async () => {
+      const script = `${SAY}\n${top}\nq.onclick = () => { ${onclick} };`;
+      const { app, small } = page(`untouched-${i}`, script, click);
+      writeFileSync(join(app, "server.mjs"), ECHO);
       const run = await work(app, small);
       assert.equal(run.code, 0, JSON.stringify(run.result));
       assert.ok(run.result?.ok);
-      logs.add(readFileSync(run.result.output.events, "utf8"));
-    }
-    assert.equal(logs.size, 1, [...logs].join("\n"));
-    const events = JSON.parse([...logs][0] ?? "") as Logged[];
-    assert.deepEqual(
-      events.filter((e) => e.kind === "end").map((e) => e.request),
-      events.filter((e) => e.kind === "request").map((e) => e.id),
-    );
-  });
+      const errors = json(run.result.output.meta).pageErrors as string[];
+      assert.deepEqual([...errors].sort(), [...seen].sort());
+    });
+  }
 });
 
 /**

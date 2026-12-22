@@ -59,10 +59,8 @@ and the first frame that shows it, with `t` that frame's time.
 | `failed`   | came to no answer any other way                                                       |
 | `open`     | was sent after the last frame, answered since or not; its frame is one past the last  |
 
-A frame lists its requests in the order the page sent them, and its ends after its other events, in
-that same order. The browser announces requests in another order, so the page's `fetch` and
-`XMLHttpRequest` number each one in an `x-framevise-sent` header, which is removed before `server.mjs`
-sees the request. A web worker's requests are not numbered: they are listed as announced.
+Requests that leave on one frame, and a frame's ends (after its other events), are listed by method,
+address, outcome and status: the order they were sent in within a frame is not recorded.
 
 Each frame waits for every answer, so an answer is never seen to take time, and a page can only cancel
 a request within the step of the clock that sent it, not in a later frame. A cancel and an answer that

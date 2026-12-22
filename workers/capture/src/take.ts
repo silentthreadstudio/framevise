@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { sha256 } from "./measure.ts";
 import type { Point } from "./rhythm.ts";
-import type { PageCall, PageEnd, Site } from "./site.ts";
+import type { PageEnd, Site } from "./site.ts";
 
 export interface Caret {
   x: number;
@@ -38,6 +38,12 @@ export interface TakeEvent {
 export const round = (value: number) => Math.round(value * 100) / 100;
 export const roundBox = <T extends object>(box: T) =>
   Object.fromEntries(Object.entries(box).map(([k, v]) => [k, round(v as number)])) as T;
+
+/** Orders two keys of the same shape, part by part, the same on every machine. */
+function byKey(a: (string | number)[], b: (string | number)[]): number {
+  const i = a.findIndex((part, n) => part !== b[n]);
+  return i < 0 ? 0 : (a[i] as string | number) < (b[i] as string | number) ? -1 : 1;
+}
 
 /** Runs in the film's page: what has the focus, and where the caret is in a one-line field. */
 function pageState() {
@@ -78,8 +84,6 @@ export class Take {
   screenshotMs = 0;
   #boundary = 0;
   readonly #counts = new Map<string, number>();
-  /** When the page sent each request that says so, by its id. */
-  readonly #sent = new Map<string, number>();
   /** How each request that has ended did, and the first frame that shows it, by its id. */
   readonly #ends = new Map<string, { frame: number; end: PageEnd }>();
   readonly page: Page;
@@ -115,52 +119,50 @@ export class Take {
     return event;
   }
 
-  /** A request has been announced: returns the id it goes by until the log is written. */
-  request({ sent, ...call }: PageCall): string {
-    const { id } = this.event("request", call);
-    if (sent !== undefined) this.#sent.set(id, sent);
-    return id;
-  }
-
   /** The request logged as `request` has ended: the next frame taken is the first to show it. */
   end(request: string, end: PageEnd): void {
     this.#ends.set(request, { frame: this.frame, end });
   }
 
   /**
-   * The log as written. A frame's requests are listed, and numbered, in the order the page sent
-   * them, and each gets one end, dated at the frame that shows it. A frame lists its ends after its
-   * other events, in the order of their requests: the browser announces requests, and answers come,
-   * in an order that is not the same from take to take. A request sent after the last frame, or
-   * never heard of again, is open, one frame past the last.
+   * The log as written. The browser announces requests, and answers come, in an order that is not
+   * the same from take to take, so the order within a frame comes from what is logged: requests
+   * that leave on one frame, and ends a frame shows, are listed by method, address, outcome and
+   * status, and numbered in that order. A frame lists its ends after its other events. A request
+   * sent after the last frame, or never heard of again, is open, one frame past the last.
    */
   log(): TakeEvent[] {
-    const announced = this.events.filter((event) => event.kind === "request");
-    const sent = (event: TakeEvent) => this.#sent.get(event.id) ?? 0;
-    const numbered = announced
-      .filter((event) => this.#sent.has(event.id))
-      .sort((a, b) => a.frame - b.frame || sent(a) - sent(b));
-    // A web worker's request says nothing of when it was sent: it stays where it was announced.
-    let next = 0;
-    const requests = announced.map((event) =>
-      this.#sent.has(event.id) ? (numbered[next++] as TakeEvent) : event,
-    );
-    const ends = requests
-      .map(({ id, frame: left }, i) => {
-        const known = left < this.frame ? this.#ends.get(id) : undefined;
+    const requests = this.events
+      .filter((event) => event.kind === "request")
+      .map((event) => {
+        const known = event.frame < this.frame ? this.#ends.get(event.id) : undefined;
         const { frame, end } = known ?? { frame: this.frame, end: { outcome: "open" } };
-        const t = Math.round((frame * 1000) / this.fps) / 1000;
-        return { ...end, request: `request-${i + 1}`, t, frame, kind: "end" as const };
+        const status = "status" in end ? end.status : 0;
+        const key = [String(event.method), String(event.url), end.outcome, status];
+        return { event, frame, end, key };
       })
-      .sort((a, b) => a.frame - b.frame)
-      .map((end, i) => ({ ...end, id: `end-${i + 1}` }));
+      // Where the four match, the frame of the end still tells two requests apart.
+      .sort((a, b) =>
+        byKey(
+          [a.event.frame, ...a.key, a.frame, a.event.t],
+          [b.event.frame, ...b.key, b.frame, b.event.t],
+        ),
+      );
+    const ends = requests
+      .map(({ frame, end, key }, i) => {
+        const t = Math.round((frame * 1000) / this.fps) / 1000;
+        const line = { ...end, request: `request-${i + 1}`, t, frame, kind: "end" as const };
+        return { key: [frame, ...key], line };
+      })
+      .sort((a, b) => byKey(a.key, b.key))
+      .map(({ line }, i) => ({ ...line, id: `end-${i + 1}` }));
     let slot = 0;
-    const events = this.events.map((event) =>
-      event.kind === "request"
-        ? { ...(requests[slot] as TakeEvent), id: `request-${++slot}` }
-        : event,
-    );
-    // Both sorts are stable: ends keep their requests' order, after the frame's other events.
+    const events = this.events.map((event) => {
+      if (event.kind !== "request") return event;
+      const { event: listed } = requests[slot] as (typeof requests)[number];
+      return { ...listed, id: `request-${++slot}` };
+    });
+    // A stable sort: a frame's ends stay in their order, after its other events.
     return [...events, ...ends].sort((a, b) => a.frame - b.frame);
   }
 

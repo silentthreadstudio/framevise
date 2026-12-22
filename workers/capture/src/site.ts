@@ -35,15 +35,10 @@ const TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 
-/** Where the page's script numbers each fetch and XHR in send order. The film never gets it. */
-export const SENT_HEADER = "x-framevise-sent";
-
 export interface PageCall {
   method: string;
   /** Path and query: the origin is always the worker's. */
   url: string;
-  /** Its place among the requests the page has sent; a web worker's has none. */
-  sent?: number;
 }
 
 /** How a request ended. Aborted is the page's own cancel; failed is every other way to no answer. */
@@ -136,7 +131,6 @@ export async function serve(
       if (!found) return { status: 404, headers: {}, body: "" };
       return { status: 200, headers: { "content-type": found.type }, body: found.body };
     }
-    request.headers.delete(SENT_HEADER);
     const file =
       request.method === "GET" && url.pathname !== "/server.mjs"
         ? fileIn(app, url.pathname)
@@ -199,12 +193,7 @@ export async function serve(
       ["fetch", "xhr"].includes(request.resourceType())
     ) {
       // Logged as it is announced: one cancelled at once never reaches the routes.
-      const sent = request.headers()[SENT_HEADER];
-      const id = hooks.onCall({
-        method: request.method(),
-        url: url.pathname + url.search,
-        ...(sent ? { sent: Number(sent) } : {}),
-      });
+      const id = hooks.onCall({ method: request.method(), url: url.pathname + url.search });
       if (id !== undefined) logged.set(request, id);
     }
   });
