@@ -299,6 +299,30 @@ describe("blanks", () => {
   });
 });
 
+describe("frames picked one by one", () => {
+  const made = async (name: string, frames: number) => {
+    const file = at(name);
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `testsrc2=s=64x36:r=30`, "-frames:v", String(frames)],
+      ...["-c:v", "libx264", "-bf", "0", file],
+    ]);
+    return file;
+  };
+
+  test("decodes any number of frames picked one by one", { timeout: 60_000 }, async () => {
+    const file = await made("many.mp4", 500);
+    const every2nd = Array.from({ length: 250 }, (_, i) => i * 2);
+    const decoded = await frames(file, every2nd);
+    try {
+      assert.equal(decoded.read(498).length, 64 * 36 * 3);
+    } finally {
+      decoded.close();
+    }
+    assert.equal((await regionFrames(file, every2nd)).frames.size, 250);
+    assert.equal((await ssim(file, file, every2nd)).length, 250);
+  });
+});
+
 describe("frames and joins", () => {
   test("decodes the frames asked for as RGB", async () => {
     const file = await video(at("f.mp4"), { ...SMALL, frames: 30 });

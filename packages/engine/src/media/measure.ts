@@ -523,7 +523,11 @@ export async function frames(
   };
 }
 
-/** The `select` expression that keeps exactly these frame numbers (ascending), run by run. */
+/**
+ * The `select` expression that keeps exactly these frame numbers (ascending), run by run. The
+ * terms are added in pairs of pairs: ffmpeg refuses an expression nested over 100 deep, which a
+ * plain sum of 101 terms is.
+ */
 function selectExpr(list: readonly number[]): string {
   const runs: string[] = [];
   for (let i = 0; i < list.length; ) {
@@ -532,7 +536,13 @@ function selectExpr(list: readonly number[]): string {
     runs.push(j === i ? `eq(n\\,${list[i]})` : `between(n\\,${list[i]}\\,${list[j]})`);
     i = j + 1;
   }
-  return runs.join("+");
+  return sum(runs);
+}
+
+function sum(terms: readonly string[]): string {
+  if (terms.length <= 2) return terms.join("+");
+  const half = Math.ceil(terms.length / 2);
+  return `(${sum(terms.slice(0, half))})+(${sum(terms.slice(half))})`;
 }
 
 /**
