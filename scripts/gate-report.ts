@@ -128,7 +128,7 @@ const field = (text: string) => text.replace(/[\t\r\n]+/g, " ");
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /**
- * The gate's last lines. Each thing that did not run is one line of five tab-separated fields:
+ * The gate's last lines. Each thing that did not run is one line of six tab-separated fields:
  * `did-not-run`, then `test`, the runner, the file, the name and the reason, or `step`, the step, `-`,
  * `-` and the reason. The verdict follows.
  */
