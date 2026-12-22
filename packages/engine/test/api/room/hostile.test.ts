@@ -193,7 +193,7 @@ for (const { name, listen } of LISTENS) {
           room.home,
         );
         const fields =
-          "sentence tension carrier grammar music technique medium bar limits drivenBy";
+          "sentence feeling tension carrier grammar music technique medium bar limits drivenBy";
         const option = Object.fromEntries(fields.split(" ").map((f) => [f, "x"]));
         const critic = { by: "critic", failed: [] };
         writeFileSync(

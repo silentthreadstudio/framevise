@@ -11,7 +11,10 @@ export const ConceptMaterial = z
   });
 export type ConceptMaterial = z.infer<typeof ConceptMaterial>;
 
-/** The six questions of `skills/fv-concept/references/critic.md` and its `same` line, by its names. */
+/**
+ * The questions of `skills/fv-concept/references/critic.md` and its `same` line, by its names.
+ * `feeling` is a flag for the owner and fails no option.
+ */
 export const CRITIC_QUESTIONS = [
   "technique",
   "tension",
@@ -19,6 +22,7 @@ export const CRITIC_QUESTIONS = [
   "real",
   "only this subject",
   "whose subject",
+  "feeling",
   "same",
 ] as const;
 
@@ -38,6 +42,8 @@ export type ConceptCritic = z.infer<typeof ConceptCritic>;
 export const ConceptOption = z.strictObject({
   id: Slug,
   sentence: TextLine,
+  /** What the viewer should feel. Required at submit, absent in a concept approved before. */
+  feeling: TextLine.optional(),
   tension: TextLine,
   carrier: TextLine,
   grammar: TextLine,

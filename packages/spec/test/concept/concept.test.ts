@@ -54,6 +54,14 @@ describe("Concept", () => {
     }
   });
 
+  test("takes an option with a one-line feeling, and an older one with none", () => {
+    assert.ok(ok({ options: [option] }));
+    assert.ok(ok({ options: [{ ...option, feeling: "relief" }] }));
+    for (const feeling of ["", "  ", "one\ntwo", 3]) {
+      assert.equal(ok({ options: [{ ...option, feeling }] }), false, String(feeling));
+    }
+  });
+
   test("takes an empty material list, and each item with a path or a url", () => {
     assert.ok(ok({ options: [{ ...option, material: [] }] }));
     for (const material of [

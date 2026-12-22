@@ -22,6 +22,7 @@ proof. "Probably" is a fail. One fail fails the option. You may fail them all.
 4. **Real.** Is what drives the picture real or invented?
    Proof: name the file, run, recording or source that moves the picture, and check it is there.
    With "none", say what replaces it, and check the film never presents that as real.
+   Fiction the user asked for passes when the files say it is fiction.
    Fail: made-up numbers, screens or quotes; a missing source; a research note as the thing.
 5. **Only this subject.** Could the same film be made about any other subject?
    Proof: say what the viewer understands about this subject at the end, and name the part of the
@@ -32,6 +33,13 @@ proof. "Probably" is a fail. One fail fails the option. You may fail them all.
 6. **Whose subject.** Is the user's subject kept? Given only references or a technique, is it new?
    Proof: quote `idea.md` beside the option's subject.
    Fail: swapped, or taken unasked from the user's brand or past films.
+
+Then one more, which is not pass or fail:
+
+7. **Feeling.** Which part of the film does not serve the option's `feeling`, and what would you cut
+   first? Name the part, say what it does to the feeling, and name the cut, in one line of at most
+   300 characters. "none" is a full answer. Judge the part against this option's own feeling, never
+   against a kind of film. It never changes PASS or FAIL.
 
 Then name any two options with the same carrier and turn (the moment the view changes), even if the
 things drawn differ.
@@ -46,5 +54,6 @@ Return only a block for each option, then one `same` line:
 4 real: ...
 5 only this subject: ...
 6 whose subject: ...
+7 feeling: none, or the part and what to cut first
 same: <id> and <id>, or none
 ```

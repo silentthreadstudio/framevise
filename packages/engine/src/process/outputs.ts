@@ -148,7 +148,11 @@ function conceptMisses(dir: string, offered: readonly GateOption[] | undefined):
   if (!Array.isArray(options)) return misses;
   options.forEach((option: unknown, i) => {
     const name = `${path} ${fieldName(read.value, ["options", i])}`;
-    misses.push(...criticMisses(path, name, option), ...materialMisses(dir, path, name, option));
+    misses.push(
+      ...feelingMisses(path, name, option),
+      ...criticMisses(path, name, option),
+      ...materialMisses(dir, path, name, option),
+    );
   });
   return offered ? [...misses, ...offeredMisses(path, options, offered)] : misses;
 }
@@ -167,6 +171,17 @@ function criticMisses(path: string, name: string, option: unknown): Miss[] {
     return [];
   }
   return [{ path, message: `${name}, field critic: is missing: add ${CRITIC_SHAPE}` }];
+}
+
+/** The schema takes an older option without a feeling; a submitted one says it. */
+function feelingMisses(path: string, name: string, option: unknown): Miss[] {
+  if (typeof option !== "object" || option === null || valueAt(option, ["feeling"]) !== undefined) {
+    return [];
+  }
+  const message =
+    `${name}, field feeling: is missing: add "feeling": one plain sentence, on one line, ` +
+    "on what the viewer should feel";
+  return [{ path, message }];
 }
 
 function materialMisses(dir: string, path: string, name: string, option: unknown): Miss[] {

@@ -3,7 +3,7 @@ name: fv-concept
 description: Writes a framevise film's concept options as concepts.md and concept.json, after checking that the bar, the medium and the limits can hold together. Use on the concept step, or when the owner asks to rework a concept. It has a critic judge each option before the gate. Not for research, the look or the script.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # Concept
@@ -38,10 +38,13 @@ Write one to three options that differ in what carries the film, not in colour.
 Each option has:
 
 - a point of view: a take, a finding or a lesson, not a list of facts;
-- a feeling, in a world grounded in the real subject;
+- a feeling: what the viewer should feel, in one plain sentence. Any feeling; none is preferred;
+- a world grounded in the real subject;
+- what stays on screen, what changes it, and why. "Nothing stays, because …" is a full answer;
 - a technique and why it carries this subject, from the `fv-techniques` index (open one file at
   most) or your own. A reference lends a technique, never a template;
-- real material first: real screens, runs, data and places. No invented facts, products or quotes;
+- real material first: real screens, runs, data and places. No invented facts, products or quotes,
+  unless the user asks for fiction: then `concepts.md` and `limits` say it is fiction;
 - for each part of the film, the simplest medium that explains it. One film may mix several.
 
 In a vertical film, code must fit about 28 characters a line: show a short part or wrap it, never
@@ -51,14 +54,15 @@ shrink it.
 needs a fact that research did not save, add `Flagged: fact: <what is missing>`.
 
 `concept.json` is `{ "options": [ … ] }`, at least one. Every field is one filled line, except `id`,
-`material` and `critic` (below):
+`material` and `critic` (below). `feeling` is required in new options:
 
 | Field       | Holds                                                               |
 | ----------- | ------------------------------------------------------------------- |
 | `id`        | the option's id: lowercase words joined by `-`                      |
 | `sentence`  | the film in one sentence                                            |
+| `feeling`   | what the viewer should feel, in one plain sentence                  |
 | `tension`   | the two things that pull against each other                         |
-| `carrier`   | the element that carries the film                                   |
+| `carrier`   | what stays, what changes it, and why; or "nothing stays, because …" |
 | `grammar`   | how one beat becomes the next, and the pace                         |
 | `music`     | the plan, or "none" and why                                         |
 | `material`  | a list of `{ "what", "path" }` or `{ "what", "url" }`: the real material used |
@@ -86,6 +90,9 @@ together; a clash there gets the same question.
    option `critic`: `{ "by", "failed" }`. `by`: `critic`, or `author` if you answered. `failed`:
    the last run's `{ "question", "why" }` per failure, `question` by name, `[]` on a pass. Never
    soften it. With the gate url, tell the owner what you dropped or flagged.
+4. When the critic names a part under `feeling`, add `{ "question": "feeling", "why" }` to that
+   option's `failed`, on a passing option too. It is a flag for the owner, not a failure: never drop
+   or rewrite an option for it. The owner decides whether to cut.
 
 ## Submit
 

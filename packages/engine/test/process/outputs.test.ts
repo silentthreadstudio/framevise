@@ -16,6 +16,7 @@ import { checkOutputs } from "../../src/process/outputs.ts";
 const option = {
   id: "cold-open",
   sentence: "One request, followed to the edge and back.",
+  feeling: "The viewer feels how far a click travels.",
   tension: "it feels instant, it travels far",
   carrier: "one packet",
   grammar: "each beat starts where the packet lands",
@@ -301,7 +302,7 @@ describe("submit on a new film", () => {
   test("approves a concept submitted before critics and offers were asked for", () =>
     withFilm("film", (rig) => {
       toConcept(rig);
-      const { critic: _, ...old } = option;
+      const { critic: _, feeling: __, ...old } = option;
       concept(rig, old);
       rig.journalled("concept");
       assert.equal(rig.process.next()?.step, "look");
@@ -333,6 +334,32 @@ describe("submit on a new film", () => {
       for (const message of messages.slice(0, 3)) {
         assert.match(message, /"by".*"failed".*"question", "why".*at most 300/);
       }
+    }));
+
+  test("asks each submitted option for its feeling, and says what to write", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { feeling: _, ...without } = option;
+      concept(rig, without);
+      assert.deepEqual(
+        rig.misses("concept").map((m) => m.message),
+        [
+          'concept.json option cold-open, field feeling: is missing: add "feeling": one plain ' +
+            "sentence, on one line, on what the viewer should feel",
+        ],
+      );
+      concept(rig, { ...option, feeling: " " });
+      assert.match(rig.misses("concept")[0]?.message ?? "", /field feeling: must have a visible/);
+      concept(rig, option);
+      assert.deepEqual(rig.misses("concept"), []);
+    }));
+
+  test("takes an option its critic flagged for the feeling", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const failed = [{ question: "feeling", why: "the tour of the logs; cut it first" }];
+      concept(rig, { ...option, critic: { by: "critic", failed } });
+      assert.deepEqual(rig.misses("concept"), []);
     }));
 
   test("takes an empty material list, not a missing one", () =>
