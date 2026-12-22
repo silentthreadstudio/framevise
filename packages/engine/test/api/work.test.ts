@@ -429,6 +429,31 @@ describe("submit styleframes after the renders", () => {
     assert.equal(sha256, createHash("sha256").update(still).digest("hex"));
   });
 
+  test("refuses a still recorded before clips were extracted as PNG", async () => {
+    const { film } = await rendered();
+    const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+    /** The picture hash of b1 in 9x16, from the settings given. */
+    const picture = (settings: unknown[]) => {
+      const lines = [settings];
+      for (const name of readdirSync(join(film.dir, "beats/b1")).sort()) {
+        if (name === ".hyperframes") continue;
+        const path = join(film.dir, "beats/b1", name);
+        const s = statSync(path, { bigint: true });
+        const id = `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+        lines.push([`beats/b1/${name}`, id, sha(path)]);
+      }
+      const text = lines.map((line) => `${JSON.stringify(line)}\n`).join("");
+      return createHash("sha256").update(text).digest("hex");
+    };
+    const before = ["9x16", 270, 480, 30, [], DEFAULT_HYPERFRAMES_VERSION, "beats/b1", "9x16.html"];
+    const file = join(film.dir, ".fv/frames/.stills/hook/9x16.json");
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    // The same still, so the hash rebuilt here is the engine's own, but for the format.
+    assert.equal(record.picture, picture([...before, "png"]));
+    writeFileSync(file, JSON.stringify({ ...record, picture: picture(before) }));
+    assert.deepEqual(await named(film), ["hook/9x16"]);
+  });
+
   test("keeps a one-composition still until its page names a left-out file", async () => {
     const { film, draw } = windowed("");
     await work().render(film, stills(film));

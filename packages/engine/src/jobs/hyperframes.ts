@@ -43,6 +43,11 @@ import { childEnv } from "./proc/port.ts";
 import type { RunContext, Runner } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
+/**
+ * What a clip's frames are extracted as; the CLI's default, JPEG, moves pixels at hard edges. Part
+ * of what a frame is known by, in the folder's stamp here and in the engine's picture hash.
+ */
+export const CLIP_FRAME_FORMAT = "png";
 /** The version a new film pins, from the spec (one source); films keep their own pin. */
 export { DEFAULT_HYPERFRAMES_VERSION };
 
@@ -242,9 +247,8 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     // filter such as the hash map's boil one of two ways from launch to launch (DEBT-10), so a
     // frame would not render the same twice.
     "--no-browser-gpu",
-    // A clip's frames are extracted as PNG: the default, JPEG, moves pixels at hard edges.
     "--video-frame-format",
-    "png",
+    CLIP_FRAME_FORMAT,
     // Nothing from outside the project folder, whatever the user's settings allow: a frame is
     // kept for what is in that folder. The flag is hidden in the CLI's help; `work.test.ts` holds
     // it to its word with the real CLI, and is the test to run at each HyperFrames upgrade.
@@ -471,7 +475,7 @@ function claim(own: Own, folder: string, input: HyperframesInput): void {
     // Frames from before the software raster (no `raster` here) came from the GPU: render again.
     raster: "software",
     // Nor do frames drawn from a clip's JPEG frames (no `clips` here).
-    clips: "png",
+    clips: CLIP_FRAME_FORMAT,
   });
   const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;

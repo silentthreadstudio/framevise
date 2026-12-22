@@ -59,6 +59,7 @@ import { filmPath, inside, openSource } from "../film/confine.ts";
 import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
+  CLIP_FRAME_FORMAT,
   frameFile,
   HYPERFRAMES_KIND,
   type HyperframesInput,
@@ -1145,7 +1146,10 @@ function pictureInputs(dir: string, spec: FilmSpec, part: Part, format: FormatId
   const black = blackFrames(spec, part.offset);
   const served = relative(dir, project);
   return {
-    settings: [format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
+    settings: [
+      ...[format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
+      CLIP_FRAME_FORMAT,
+    ],
     entries: projectEntries(dir, project, left),
   };
 }
