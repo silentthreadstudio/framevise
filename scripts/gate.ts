@@ -97,10 +97,9 @@ function nodeTests(folder: string, script: string, name: string) {
       `--test-reporter=junit --test-reporter-destination=${JSON.stringify(report)}`;
     if (!command.includes("node --test "))
       throw new Failed(`${folder} ${script} runs no node --test`);
-    const env = {
-      ...process.env,
-      PATH: `${join(cwd, "node_modules/.bin")}${delimiter}${process.env.PATH}`,
-    };
+    // The workspace's tools and the root's (tsc), as `bun run` would find them.
+    const bins = [join(cwd, "node_modules/.bin"), join(ROOT, "node_modules/.bin")];
+    const env = { ...process.env, PATH: [...bins, process.env.PATH].join(delimiter) };
     run(command.replace("node --test ", `node --test ${flags} `), [], { cwd, env, shell: true });
   });
 }
