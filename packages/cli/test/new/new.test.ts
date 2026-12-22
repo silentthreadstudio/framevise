@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
 import { NO_IDEA } from "../../src/commands/new/index.ts";
 import { framevise, withRig } from "../core/helpers.ts";
+import { test } from "../spawning.ts";
 
 test("new then next gives the first stage, and a second new is refused", () =>
   withRig(async ({ root, home }) => {

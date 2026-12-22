@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
 import { framevise, withRig } from "../core/helpers.ts";
+import { test } from "../spawning.ts";
 
 type Json = Record<string, unknown>;
 

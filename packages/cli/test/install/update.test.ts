@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { sha256 } from "@framevise/hosts";
 import { InstallProfile, InstallRecord } from "@framevise/spec";
 import { check, install, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
+import { test } from "../spawning.ts";
 import { type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
 
 const claude = { permissions: true, stopHook: false };

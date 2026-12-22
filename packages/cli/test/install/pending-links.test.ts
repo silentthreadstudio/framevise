@@ -13,10 +13,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { removeAt } from "../../src/commands/install/sync.ts";
+import { test } from "../spawning.ts";
 import { framevise, type Rig, snapshot, withRig } from "./helpers.ts";
 
 const SKILL = ".claude/skills/fv-directing/SKILL.md";

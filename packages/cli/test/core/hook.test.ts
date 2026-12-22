@@ -5,8 +5,9 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
+import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
 const RESEARCH = `${SLUG}.research`;

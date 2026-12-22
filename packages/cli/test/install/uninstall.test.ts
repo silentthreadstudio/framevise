@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { InstallRecord } from "@framevise/spec";
 import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
+import { test } from "../spawning.ts";
 import { type Rig, read, readJson, snapshot, withRig } from "./helpers.ts";
 
 const answers = {

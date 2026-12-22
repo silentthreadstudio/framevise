@@ -6,10 +6,10 @@
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { InstallRecord } from "@framevise/spec";
 import { install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
+import { test } from "../spawning.ts";
 import { framevise, type Rig, readJson, snapshot, withRig } from "./helpers.ts";
 
 /** `~/<link>` points at `~/dotfiles/<name>`, which holds the owner's own file. */

@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { check, install, update } from "../../src/commands/install/run.ts";
+import { test } from "../spawning.ts";
 import { read, snapshot, withRig } from "./helpers.ts";
 
 const claude = { permissions: true, stopHook: false };

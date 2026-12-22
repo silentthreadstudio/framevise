@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
+import { test } from "../spawning.ts";
 import { withRig } from "./helpers.ts";
 
 const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");

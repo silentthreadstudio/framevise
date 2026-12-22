@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { connect, EngineError, enginePaths } from "@framevise/engine/client";
 import type { Note } from "@framevise/spec";
+import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
 const RESEARCH = `${SLUG}.research`;
@@ -113,50 +114,44 @@ describe("framevise loop", () => {
       );
     }));
 
-  test(
-    "a wait holding on a pending gate is woken by decide and returns the notes",
-    {
-      timeout: 60_000,
-    },
-    () =>
-      withRig(async ({ home, film }) => {
-        const note: Note = {
-          id: "n1",
-          kind: "frame",
-          where: { time: 1.5 },
-          text: "tighten the hook",
-          state: "open",
-        };
-        journalNote(home, note);
-        const run = (...args: string[]) => framevise([...args, "--json"], film, home);
-        assert.equal((await run("submit", "research")).code, 0);
-        assert.equal((await run("gate", "open", "research")).code, 0);
+  test("a wait holding on a pending gate is woken by decide and returns the notes", () =>
+    withRig(async ({ home, film }) => {
+      const note: Note = {
+        id: "n1",
+        kind: "frame",
+        where: { time: 1.5 },
+        text: "tighten the hook",
+        state: "open",
+      };
+      journalNote(home, note);
+      const run = (...args: string[]) => framevise([...args, "--json"], film, home);
+      assert.equal((await run("submit", "research")).code, 0);
+      assert.equal((await run("gate", "open", "research")).code, 0);
 
-        const started = Date.now();
-        let answered = false;
-        const waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
-          answered = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-        assert.equal(answered, false, "the wait holds while the gate is pending");
+      const started = Date.now();
+      let answered = false;
+      const waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
+        answered = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      assert.equal(answered, false, "the wait holds while the gate is pending");
 
-        const decide = await run("gate", "decide", RESEARCH, "changes", "--note", "redo the hook");
-        assert.equal(decide.code, 0, decide.stdout);
-        const wait = await waiting;
-        assert.ok(Date.now() - started < 15_000, "woken by the decision, not by --max");
-        assert.equal(wait.code, 0, wait.stdout);
-        assert.equal(wait.stdout.trim().split("\n").length, 1, "one JSON line");
-        const decided = wait.json as {
-          status: string;
-          decision: { verdict: string; note?: string };
-          notes: Note[];
-        };
-        assert.equal(decided.status, "decided");
-        assert.equal(decided.decision.verdict, "changes");
-        assert.equal(decided.decision.note, "redo the hook");
-        assert.deepEqual(decided.notes, [note]);
-      }),
-  );
+      const decide = await run("gate", "decide", RESEARCH, "changes", "--note", "redo the hook");
+      assert.equal(decide.code, 0, decide.stdout);
+      const wait = await waiting;
+      assert.ok(Date.now() - started < 15_000, "woken by the decision, not by --max");
+      assert.equal(wait.code, 0, wait.stdout);
+      assert.equal(wait.stdout.trim().split("\n").length, 1, "one JSON line");
+      const decided = wait.json as {
+        status: string;
+        decision: { verdict: string; note?: string };
+        notes: Note[];
+      };
+      assert.equal(decided.status, "decided");
+      assert.equal(decided.decision.verdict, "changes");
+      assert.equal(decided.decision.note, "redo the hook");
+      assert.deepEqual(decided.notes, [note]);
+    }));
 
   test("submit --option offers options and decide --pick records one, refusing another", () =>
     withRig(async ({ home, film }) => {

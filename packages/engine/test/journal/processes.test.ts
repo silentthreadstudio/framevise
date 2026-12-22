@@ -12,6 +12,12 @@ import { ADAPTERS, tempJournal } from "./adapters.ts";
 
 const HOLDER = join(import.meta.dirname, "children", "holder.ts");
 
+/**
+ * Each test starts a process that loads the journal, seconds on a busy machine against Bun's 5 s
+ * default.
+ */
+const LIMIT = { timeout: 60_000 };
+
 interface Holder {
   child: ChildProcess;
   /** Settles once the holder has exited and its pipes have closed, however it ended. */
@@ -56,7 +62,7 @@ function startHolder(
 for (const { name, openDb } of ADAPTERS) {
   describe(`journal across processes on ${name}`, () => {
     for (const journal of ["fresh", "migrated idle"] as const) {
-      test(`refuses this process while another holds a ${journal} journal`, async () => {
+      test(`refuses this process while another holds a ${journal} journal`, LIMIT, async () => {
         const { path, cleanup } = tempJournal();
         try {
           if (journal === "migrated idle") openJournal(path, openDb).close();
@@ -74,21 +80,25 @@ for (const { name, openDb } of ADAPTERS) {
       });
     }
 
-    test("a holder killed mid-transaction drops the lock and its uncommitted appends", async () => {
-      const { path, cleanup } = tempJournal();
-      try {
-        const holder = await startHolder(path, name, "crash", "mid");
-        holder.child.kill("SIGKILL");
-        await holder.exited;
-        const j = openJournal(path, openDb);
-        assert.deepEqual(
-          j.jobs("hashmap").map((job) => job.id),
-          ["committed"],
-        );
-        j.close();
-      } finally {
-        cleanup();
-      }
-    });
+    test(
+      "a holder killed mid-transaction drops the lock and its uncommitted appends",
+      LIMIT,
+      async () => {
+        const { path, cleanup } = tempJournal();
+        try {
+          const holder = await startHolder(path, name, "crash", "mid");
+          holder.child.kill("SIGKILL");
+          await holder.exited;
+          const j = openJournal(path, openDb);
+          assert.deepEqual(
+            j.jobs("hashmap").map((job) => job.id),
+            ["committed"],
+          );
+          j.close();
+        } finally {
+          cleanup();
+        }
+      },
+    );
   });
 }

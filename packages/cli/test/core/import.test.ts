@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
+import { test } from "../spawning.ts";
 import { framevise, withRig } from "./helpers.ts";
 
 /** The engine's made-up lab writer, reached by its path in a child process: never imported. */
