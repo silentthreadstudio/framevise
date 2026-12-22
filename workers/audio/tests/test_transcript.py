@@ -357,6 +357,76 @@ def test_two_words_on_one_moment_are_not_a_pile_and_a_piled_end_read_again_is_ke
 
 
 
+@pytest.mark.parametrize("gap", [0.0, 0.04, 0.08])
+def test_a_dropped_pile_is_listed_when_the_word_before_it_touches_it(model, present, gap):
+    def hear(audio):
+        if len(model.reads) > 1:
+            return []
+        pile = [token(f" {w}", 2.9, 2.9) for w in ("very", "happy", "then")]
+        return [token(" we", 0.6, 1.4), token(" were", 1.5, 2.9 - gap), *pile]
+
+    model.hear = hear
+    out = transcript.run(clip(present, np.concatenate([room(0.5), noise(2.5, -20)])))
+    found = json.loads(Path(out["transcript"]).read_text())
+    assert [w["text"] for w in found["words"]] == ["we", "were"]
+    assert any(u["from"] <= 2.9 <= u["to"] for u in out["unheard"]), out["unheard"]
+
+
+@pytest.mark.parametrize("gap", [0.04, 0.08])
+def test_a_dropped_pile_is_listed_when_the_word_after_it_touches_it(model, present, gap):
+    def hear(audio):
+        if len(model.reads) > 1:
+            return []
+        pile = [token(f" {w}", 1.5, 1.5) for w in ("very", "happy", "then")]
+        return [token(" we", 0.6, 1.4), *pile, token(" were", 1.5 + gap, 2.9)]
+
+    model.hear = hear
+    out = transcript.run(clip(present, np.concatenate([room(0.5), noise(2.5, -20)])))
+    assert any(u["from"] <= 1.5 <= u["to"] for u in out["unheard"]), out["unheard"]
+
+
+def test_a_dropped_pile_is_not_listed_once_a_second_read_has_a_word_on_its_moment(model, present):
+    def hear(audio):
+        if len(model.reads) > 1:
+            return bursts(audio)
+        return [token(" So", 0.5, 0.9)] + [token(f" {w}", 1.6, 1.6) for w in ("uh", "we", "far")]
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 700)))
+    assert (out["words"], out["unheard"]) == (2, [])
+
+
+@pytest.mark.parametrize("said", [("and", "we", "not"), ("Uh",)], ids=["a pile", "one word"])
+def test_words_dropped_from_the_silence_put_after_the_clip_are_listed_at_its_end(model, present, said):
+    # The long read drops "far"; the framed read of its place also says more in the silence added after it.
+    def hear(audio):
+        if len(model.reads) == 1:
+            return [t for t in bursts(audio) if t.text != " far"]
+        framed = not audio[: RATE // 10].any()
+        late = len(audio) / RATE - 0.1
+        return bursts(audio) + ([token(f" {w}", late, late) for w in said] if framed else [])
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 1100)))
+    assert out["words"] == 2
+    (gap,) = out["unheard"]
+    assert (gap["from"], gap["to"]) == pytest.approx((2.22, 2.3), abs=0.02)
+
+
+def test_a_word_only_one_read_gives_on_the_start_of_the_next_word_is_listed(model, present):
+    # The framed read of "far" also says "Uh" where "we" starts, with no length.
+    def hear(audio):
+        if len(model.reads) == 1:
+            return [t for t in bursts(audio) if t.text != " far"]
+        framed = not audio[: RATE // 10].any()
+        late = len(audio) / RATE - 1.0
+        return bursts(audio) + ([token(" Uh", late, late)] if framed else [])
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 1100, 900)))
+    assert out["words"] == 3
+    assert any(u["from"] <= 2.3 <= u["to"] for u in out["unheard"]), out["unheard"]
+
 
 # ---------------------------------------------------------------- the task
 

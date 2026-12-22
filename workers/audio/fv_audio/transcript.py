@@ -221,20 +221,33 @@ def agreed(first: list[dict], second: list[dict]) -> tuple[list[dict], list[dict
     return both, one + left
 
 
-def unpiled(words: list[dict]) -> tuple[list[dict], list[dict]]:
-    """The words without those piled on one moment, and the places of the piles. The model ends some reads
-    with a row of words, real or invented, that all carry the same time."""
-    kept, places, first = [], [], 0
+def unpiled(words: list[dict], first: float = 0.0, last: float = float("inf")) -> tuple[list[dict], list[tuple]]:
+    """The words without those piled on one moment, and each pile dropped. The model ends some reads with a
+    row of words, real or invented, that all carry the same time. `first` and `last` are the sound read."""
+    kept, dropped, head = [], [], 0
     for i in range(1, len(words) + 1):
-        if i < len(words) and words[i]["start"] == words[first]["start"]:
+        if i < len(words) and words[i]["start"] == words[head]["start"]:
             continue
-        run = words[first:i]
+        run = words[head:i]
         if len(run) >= PILE:
-            places.append(_place(run[0]["start"] - STEP, max(w["end"] for w in run) + STEP))
+            at = _moment(run[0]["start"], max(w["end"] for w in run), first, last)
+            dropped.append((at, _place(at["start"] - STEP, at["end"] + STEP)))
         else:
             kept += run
-        first = i
-    return kept, places
+        head = i
+    return kept, dropped
+
+
+def _moment(start: float, end: float, first: float, last: float) -> dict:
+    """The times of what was dropped, held inside the sound read: a word can be timed in the silence put
+    around it."""
+    return {"start": min(max(start, first), last), "end": min(max(end, first), last)}
+
+
+def _refused(word: dict, first: float, last: float) -> tuple[dict, dict]:
+    """A dropped word: its moment, and the place to list for it."""
+    at = _moment(word["start"], word["end"], first, last)
+    return at, _place(min(at["start"], last - STEP), max(at["end"], at["start"] + STEP))
 
 
 def _place(start: float, end: float) -> dict:
@@ -265,11 +278,11 @@ def _clear(word: dict, words: list[dict]) -> bool:
 
 def read_again(
     audio: np.ndarray, stretches: list[dict], words: list[dict], hear: Callable
-) -> tuple[list[dict], list[dict]]:
-    """What a second read finds in the unheard stretches: the words, marked unsure, and the places to list
-    for what it gave and did not keep. Each stretch is read with a little of the clip around it, never
-    into a word already heard, and again with silence around that; a word is kept only when both reads
-    give it, it is in no pile, and it does not repeat its neighbours."""
+) -> tuple[list[dict], list[tuple]]:
+    """What a second read finds in the unheard stretches: the words, marked unsure, and what it gave and did
+    not keep, each as its moment and the place to list. Each stretch is read with a little of the clip
+    around it, never into a word already heard, and again with silence around that; a word is kept only when
+    both reads give it, it is in no pile, and it does not repeat its neighbours."""
     known, found, doubted = list(words), [], []
     silence = np.zeros(int(FRAMING * RATE))
     for i, stretch in enumerate(stretches):
@@ -285,12 +298,12 @@ def read_again(
                 continue
             at, lasts = (first + a) / RATE, len(piece) / RATE
             with contextlib.redirect_stdout(sys.stderr):
-                alone, piled = unpiled(words_of([(at, lasts, hear(piece))]))
+                alone, piled = unpiled(words_of([(at, lasts, hear(piece))]), at, at + lasts)
                 doubted += piled
                 if not alone:
                     continue
                 tokens = hear(np.concatenate([silence, piece, silence]))
-            framed, piled = unpiled(words_of([(at - FRAMING, lasts + 2 * FRAMING, tokens)]))
+            framed, piled = unpiled(words_of([(at - FRAMING, lasts + 2 * FRAMING, tokens)]), at, at + lasts)
             doubted += piled
             both, one = agreed(alone, framed)
             new = [w for w in both if _clear(w, known)]
@@ -300,7 +313,7 @@ def read_again(
                 word["unsure"] = True
             found += new
             known += new
-            doubted += [_place(w["start"], max(w["end"], w["start"] + STEP)) for w in one if _clear(w, known)]
+            doubted += [_refused(w, at, at + lasts) for w in one if _clear(w, known)]
     return found, doubted
 
 
@@ -416,8 +429,9 @@ def run(job: TranscriptJob) -> dict:
     again, doubted = read_again(audio, unheard(audio, pauses, words), words, hear)
     words = _numbered(sorted(words + again, key=lambda w: (w["start"], w["end"])))
     floor, voice = room_floor(levels(audio)), voice_level(audio, words)
-    # A place listed for what was not kept is not unheard once a word has since filled it.
-    places = [p for p in piled + doubted if _clear({"start": p["from"], "end": p["to"]}, words)]
+    # What was not kept is listed unless a word added later is on its own moment. The place listed may
+    # reach into a word beside it.
+    places = [place for at, place in piled + doubted if _clear(at, again)]
     lasts = len(audio) * 1000 // RATE / 1000  # rounded down: no stretch ends after the clip
     about = {"unheard": joined(unheard(audio, pauses, words) + places, lasts), "soundOffset": offset}
     if floor is not None:
