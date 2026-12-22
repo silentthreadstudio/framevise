@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { opendir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -336,4 +337,100 @@ test("does not hand a read that has begun to a later request", () =>
     assert.equal(await bytes(first), 6);
     assert.equal(await bytes(later), 20);
     assert.equal(joined, later, "two that wait share the one read");
+  }));
+
+test("counts skipped names against the deadline and gives way between them", () =>
+  withFolder(async (film) => {
+    mkdirSync(join(film, "boards"));
+    let done = false;
+    let ran = false;
+    // Names that come with no wait on the disk, so only the walk itself can give way.
+    const sidecars = async () =>
+      (async function* () {
+        for (let i = 0; i < 30; i++) yield { name: `._${i}`, isDirectory: () => false };
+      })();
+    const of = stage("concept", "boards/");
+    const limits = { sliceMs: 3, openFolder: sidecars };
+    const reading = read(film, of, { ...limits, answerMs: 1_000, now: ticking() });
+    setTimeout(() => {
+      ran = !done;
+    }, 0);
+    assert.equal((await reading).truncated, false);
+    done = true;
+    assert.ok(ran, "a timer ran before the read ended");
+    assert.equal(
+      (await read(film, of, { ...limits, answerMs: 15, now: ticking() })).truncated,
+      true,
+    );
+  }));
+
+/** Opens real folders whose names are held back until `release`, and fail then if `fail`. */
+function held(fail = false) {
+  let release = () => {};
+  const gate = new Promise<void>((open, shut) => {
+    release = () => (fail ? shut(new Error("the disk is gone")) : open());
+  });
+  gate.catch(() => {});
+  const opened: Awaited<ReturnType<typeof opendir>>[] = [];
+  const openFolder = async (path: string) => {
+    const dir = await opendir(path);
+    opened.push(dir);
+    return (async function* () {
+      try {
+        await gate;
+      } catch (e) {
+        await dir.close();
+        throw e;
+      }
+      yield* dir;
+    })();
+  };
+  return { openFolder, opened, release: () => release() };
+}
+
+for (const fail of [false, true]) {
+  const how = fail ? "fails" : "comes";
+  test(`stops waiting for a folder's names at the deadline; what ${how} later harms nothing`, () =>
+    withFolder(async (film) => {
+      for (const name of ["a", "b", "c"]) put(film, `boards/${name}.png`);
+      const slow = held(fail);
+      const unhandled: unknown[] = [];
+      const note = (e: unknown) => unhandled.push(e);
+      process.on("unhandledRejection", note);
+      try {
+        const got = await read(film, stage("concept", "boards/"), {
+          answerMs: 20,
+          now: ticking(),
+          openFolder: slow.openFolder,
+        });
+        assert.deepEqual(got, { files: [], truncated: true });
+        slow.release();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.deepEqual(unhandled, []);
+        assert.equal(slow.opened.length, 1);
+        await assert.rejects(async () => slow.opened[0]?.read(), { code: "ERR_DIR_CLOSED" });
+      } finally {
+        process.off("unhandledRejection", note);
+      }
+    }));
+}
+
+test("takes the time a read waited its turn from its deadline", () =>
+  withFolder(async (film) => {
+    mkdirSync(join(film, "boards"));
+    let t = 0;
+    // Ten names, 40 ms apart: inside half a second, and past what is left after 600 ms of waiting.
+    const openFolder = async () =>
+      (async function* () {
+        for (let i = 0; i < 10; i++) {
+          t += 40;
+          yield { name: `n${i}`, isDirectory: () => false };
+        }
+      })();
+    const of = stage("concept", "boards/");
+    const limits = { now: () => t, openFolder };
+    assert.equal((await read(film, of, limits)).truncated, false);
+    const queued = read(film, of, limits);
+    t += 600;
+    assert.equal((await queued).truncated, true);
   }));

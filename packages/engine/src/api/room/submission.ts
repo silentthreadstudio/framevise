@@ -57,27 +57,53 @@ export const MOMENTS_MAX = 1_000;
 
 const PLAN = "styleframes/plan.json";
 
-/** The times and their clock; tests set them. */
+/** A folder's entries, a batch at a time. */
+type OpenFolder = (
+  path: string,
+) => Promise<AsyncIterable<{ name: string; isDirectory(): boolean }>>;
+
+/** The times and their clock, and how a folder is opened; tests set them. */
 export interface Limits {
   answerMs?: number;
   sliceMs?: number;
   now?: () => number;
+  openFolder?: OpenFolder;
 }
 
-/** The time of one answer: `late` once it is spent, and `giveWay` to whatever else waits. */
+/**
+ * The time of one answer: `late` once it is spent, `giveWay` to whatever else waits, and `until`
+ * waits for `work` no longer than there is time, leaving it to end by itself.
+ */
 interface Time {
   late: () => boolean;
   giveWay: () => Promise<void>;
+  until: (work: Promise<void>) => Promise<void>;
+  openFolder: OpenFolder;
 }
 
-function startTime(
-  { answerMs, sliceMs, now }: Required<Limits>,
-  start: number,
-): Time {
+function startTime({ answerMs, sliceMs, now, openFolder }: Required<Limits>, start: number): Time {
   const end = start + answerMs;
   let slice = now();
+  const late = () => now() > end;
   return {
-    late: () => now() > end,
+    late,
+    openFolder,
+    until: async (work) => {
+      let done = false;
+      let failure: { error: unknown } | undefined;
+      // Handled here and for good: work that fails after it was left throws at nobody.
+      const settled = work.then(
+        () => {
+          done = true;
+        },
+        (error: unknown) => {
+          done = true;
+          failure = { error };
+        },
+      );
+      while (!done && !late()) await Promise.race([settled, setTimeout(SLICE_MS)]);
+      if (failure) throw failure.error;
+    },
     giveWay: async () => {
       if (now() - slice <= sliceMs) return;
       // A timer, not a turn of the loop: a request takes several turns to be read and answered.
@@ -153,10 +179,15 @@ export async function readSubmission(
 async function readAll(
   dir: string,
   stages: readonly Stage[],
-  { answerMs = ANSWER_MS, sliceMs = SLICE_MS, now = () => performance.now() }: Limits,
+  {
+    answerMs = ANSWER_MS,
+    sliceMs = SLICE_MS,
+    now = () => performance.now(),
+    openFolder = (path) => opendir(path, { bufferSize: 1024 }),
+  }: Limits,
   start: number,
 ): Promise<Submissions> {
-  const time = startTime({ answerMs, sliceMs, now }, start);
+  const time = startTime({ answerMs, sliceMs, now, openFolder }, start);
   const read = new Map<string, RoomSubmission>();
   for (const stage of stages) {
     await time.giveWay();
@@ -282,21 +313,28 @@ function readCritics(root: string): Pick<RoomSubmission, "critics" | "criticsUnr
 const isSidecar = (name: string) => name.startsWith("._");
 
 /**
- * The names in `folder`, sorted, a folder's with the `/` its files' paths carry. They are read a
- * batch at a time, and `all` is false when there were too many, or the time ran out.
+ * The names in `folder`, sorted, a folder's with the `/` its files' paths carry. `all` is false
+ * when there were too many, or the time ran out: then the read is left to stop at its next name,
+ * which closes the folder.
  */
 async function namesIn(folder: string, time: Time): Promise<{ names: string[]; all: boolean }> {
   const names: string[] = [];
-  let all = true;
-  for await (const entry of await opendir(folder, { bufferSize: 1024 })) {
-    if (isSidecar(entry.name)) continue;
-    if (names.length === WALK_MAX || time.late()) {
-      all = false;
-      break;
+  let all = false;
+  let left = false;
+  const read = async () => {
+    for await (const entry of await time.openFolder(folder)) {
+      // Every name counts and gives way, one that is skipped too.
+      if (left || time.late()) return;
+      await time.giveWay();
+      if (left) return;
+      if (isSidecar(entry.name)) continue;
+      if (names.length === WALK_MAX) return;
+      names.push(entry.isDirectory() ? `${entry.name}/` : entry.name);
     }
-    names.push(entry.isDirectory() ? `${entry.name}/` : entry.name);
-    await time.giveWay();
-  }
+    all = true;
+  };
+  await time.until(read());
+  left = true;
   return { names: names.sort(), all };
 }
 
