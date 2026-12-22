@@ -6,14 +6,17 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -149,6 +152,10 @@ describe("the check report and its queue", () => {
     ]);
     return dir;
   };
+  const put = (dir: string, path: string, content: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  };
   const cell = (s: CheckSummary, kind: string, format?: string) =>
     s.reports.find((r) => r.kind === kind && r.format === format);
   const CHANGED = /^not judged: the film changed since /;
@@ -200,6 +207,70 @@ describe("the check report and its queue", () => {
       ["loudness", "9x16"],
     ] as const) {
       assert.match(cell(s, kind, format)?.findings[0]?.message ?? "", CHANGED, `${kind} ${format}`);
+    }
+  });
+
+  test("takes a render as current again while it and the film hold the same bytes", {
+    timeout: 300_000,
+  }, async () => {
+    const dir = await rendered("handled");
+    put(dir, "art/hero.png", "drawn");
+    put(dir, "beats/b1/16x9.html", "<img src=../../art/hero.png>");
+    const deliverable = "film/renders/toy-16x9.mp4";
+    utimesSync(join(dir, deliverable), new Date(Date.now() + 1000), new Date(Date.now() + 1000));
+    const checks = createChecks();
+    const length = async (of: string) => {
+      const s = await ask(checks, of, { kind: "length", format: "16x9" });
+      return cell(s, "length", "16x9")?.findings[0];
+    };
+    assert.equal((await length(dir))?.ok, true);
+    const later = () => new Date(Date.now() + 10_000);
+    /** Each does something to the folder and answers where the film is afterwards. */
+    const acts: [string, (of: string) => void, string?][] = [
+      // Everyday handling: each moves a time and changes no byte of the film.
+      ["touched", (of) => utimesSync(join(of, "art/hero.png"), later(), later())],
+      ["a tag, as macOS writes one", (of) => chmodSync(join(of, "film.json"), 0o644)],
+      ["a new .DS_Store in art/", (of) => put(of, "art/.DS_Store", "finder")],
+      [
+        "a swap file, a review note and git",
+        (of) => {
+          put(of, ".film.json.swp", "x");
+          put(of, "critique/review.md", "good");
+          put(of, ".git/index", "x");
+        },
+      ],
+      ["copied", (of) => cpSync(of, `${of}-copy`, { recursive: true }), "-copy"],
+    ];
+    let at = dir;
+    for (const [what, act, moved = ""] of acts) {
+      await sleep(20);
+      act(at);
+      at += moved;
+      const found = await length(at);
+      assert.equal(found?.ok, true, `${what}: ${found?.message}`);
+    }
+    // A real change behind any of them is still seen.
+    for (const [what, change] of [
+      ["a changed asset", () => put(at, "art/hero.png", "drawn anew")],
+      ["a deleted asset", () => rmSync(join(at, "art/hero.png"))],
+    ] as const) {
+      await sleep(20);
+      change();
+      utimesSync(join(at, "film.json"), later(), later());
+      const found = await length(at);
+      assert.equal(found?.ok, null, `${what}: ${found?.message}`);
+      assert.match(found?.message ?? "", /^older than /, what);
+    }
+  });
+
+  test("judges a render it never took as current by its age", async () => {
+    const dir = await rendered("never");
+    await sleep(20);
+    put(dir, "beats/b1/16x9.html", "<html>newer than the render</html>");
+    const checks = createChecks();
+    for (const _ of [1, 2]) {
+      const s = await ask(checks, dir, { kind: "length", format: "16x9" });
+      assert.match(cell(s, "length", "16x9")?.findings[0]?.message ?? "", /^older than /);
     }
   });
 

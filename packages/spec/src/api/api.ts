@@ -364,6 +364,11 @@ export const CheckKindReport = z.strictObject({
   assets: z
     .array(z.strictObject({ id: z.string().min(1), path: z.string().nullable() }))
     .optional(),
+  /**
+   * The renders and stem it took as made from the film as it was then; on the same film and with
+   * the same bytes they are current still, whatever their times say.
+   */
+  current: z.array(Path).optional(),
   verdict: CheckVerdict,
   /** Every finding judged and passed. */
   ok: z.boolean(),

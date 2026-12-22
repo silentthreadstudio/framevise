@@ -10,7 +10,8 @@
  * format. A run writes the cells it was asked for. Each cell holds the hash of the files it judged,
  * the film's fingerprint, what it read in the manifest and the version of the checks; one that no
  * longer matches reads as not judged, and the verdict is computed from the table after that, so
- * nothing judged on an older film or by other checks counts.
+ * nothing judged on an older film or by other checks counts. A render or stem a stored cell took
+ * as current on this film is current in the new run too, while its bytes are the same.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -73,13 +74,15 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
     const { signal } = run.stop;
     const declared = Object.keys(folder.film.formats) as FormatId[];
     const formats = run.format ? declared.filter((f) => f === run.format) : declared;
+    const taken = acceptedBefore(folder.dir, before.fingerprint);
+    const accepted = (path: string) => taken.has(`${path}\0${hashOf(folder.dir, path, digests)}`);
     const cells: CheckKindReport[] = [];
     for (const { kind, format } of cellsOf(kinds, formats)) {
       // Under the signal the checks' programs stop with the run, and die with the engine.
       const [r] = await withSignal(signal, () =>
-        runChecks(folder, [kind], { ...(format ? { format } : {}), signal }),
+        runChecks(folder, [kind], { ...(format ? { format } : {}), signal, accepted }),
       );
-      const { findings, ok, files = [], assets } = r as CheckReport;
+      const { findings, ok, files = [], assets, current } = r as CheckReport;
       cells.push({
         kind,
         ...(format ? { format } : {}),
@@ -87,6 +90,7 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
         fingerprint: before.fingerprint,
         version: CHECKS_VERSION,
         ...(assets ? { assets } : {}),
+        ...(current ? { current } : {}),
         verdict: verdictOf(findings),
         ok,
         files: files.map((path) => ({ path, sha256: hashOf(folder.dir, path, digests) })),
@@ -281,6 +285,23 @@ function closed(file: string): string {
   } catch {
     return "unreadable";
   }
+}
+
+/** What the stored report took as current on the film with this fingerprint, path and hash. */
+function acceptedBefore(dir: string, fingerprint: string): Set<string> {
+  let cells: CheckKindReport[];
+  try {
+    cells = stored(filmTarget(dir, CHECKS_REPORT));
+  } catch {
+    return new Set();
+  }
+  return new Set(
+    cells
+      .filter((c) => c.fingerprint === fingerprint)
+      .flatMap((c) =>
+        c.files.flatMap((f) => (c.current?.includes(f.path) ? [`${f.path}\0${f.sha256}`] : [])),
+      ),
+  );
 }
 
 /** Whether the manifest still gives each asset the cell looked up the file it gave then. */

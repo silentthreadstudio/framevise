@@ -77,7 +77,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   the film as it is and passed; `missing` lists the rest. Exit 4 when a finding in the report failed, else 0. A
   `not judged` finding is not a pass: it names what was missing, such as a render older than the film's files (make
   it again), or what this command does not judge, so say so to the owner. Do not edit the film while it runs: it is
-  refused. A newer render is not proof it was made from today's files.
+  refused. A newer render is not proof it was made from today's files. A render the report already took as current stays
+  so while it and the film hold the same bytes, so touching or copying the folder costs no new render.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns

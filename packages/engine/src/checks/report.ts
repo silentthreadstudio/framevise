@@ -51,6 +51,8 @@ export interface CheckReport {
   files?: string[];
   /** The file the manifest gave each asset it looked up; null: none. `runChecks` sets it. */
   assets?: { id: string; path: string | null }[];
+  /** The renders and stem it took as made from the film as it is. `runChecks` sets it. */
+  current?: string[];
 }
 
 export function report(kind: CheckKind, findings: Finding[]): CheckReport {

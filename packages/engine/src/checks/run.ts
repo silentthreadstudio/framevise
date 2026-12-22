@@ -16,7 +16,8 @@
  * none of the three is judged here.
  *
  * A render or stem older than any of the film's own files is not judged: it may show the film as
- * it was.
+ * it was. One already taken as current on this same film is current still, whatever its times say
+ * (`accepted`).
  * Sound that ffmpeg cannot decode without an error fails the check that reads it. A file that may
  * not be read is not judged. What a check reads in `manifest.jsonl` is listed in its report.
  * One that is newer may still have been made from something else, which nothing records yet.
@@ -122,6 +123,11 @@ export interface RunOptions {
   onReport?: (report: CheckReport) => void;
   /** Stops the run between kinds; its programs stop by the signal they run under. */
   signal?: AbortSignal;
+  /**
+   * Whether the file at a path, with the bytes it holds, was taken as made from this same film
+   * before: what its times would only guess, its content has shown.
+   */
+  accepted?: (path: string) => boolean;
 }
 
 interface Context {
@@ -134,6 +140,9 @@ interface Context {
   judged: Set<string>;
   /** The file the manifest gave each asset the kind running looked up; null: none. */
   assets: Map<string, string | null>;
+  accepted: (path: string) => boolean;
+  /** The renders and stem the kind running has taken as current. */
+  current: Set<string>;
 }
 
 type Check = (context: Context) => Promise<Finding[]>;
@@ -201,8 +210,11 @@ async function damaged(file: string, exec: Exec): Promise<string | undefined> {
  * judged, naming the file that is newer and how to make the render again.
  */
 function stale(context: Context, path: string, file: string, again: string): Finding | undefined {
-  const { newest } = context;
-  if (!newest || statSync(file).mtimeMs >= newest.at) return undefined;
+  const { newest, accepted, current } = context;
+  if (!newest || statSync(file).mtimeMs >= newest.at || accepted(path)) {
+    current.add(path);
+    return undefined;
+  }
   return unjudged(path, `older than ${newest.path}, so it may show the film as it was: ${again}`);
 }
 
@@ -640,9 +652,19 @@ export async function runChecks(
     options.signal?.throwIfAborted();
     const used = new Set<string>(read);
     const assets = new Map<string, string | null>();
+    const current = new Set<string>();
     let findings: Finding[];
     try {
-      findings = await CHECKS[kind]({ folder, formats, exec, newest, judged: used, assets });
+      findings = await CHECKS[kind]({
+        folder,
+        formats,
+        exec,
+        newest,
+        judged: used,
+        assets,
+        accepted: options.accepted ?? (() => false),
+        current,
+      });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       findings = unreadable(e)
@@ -660,6 +682,7 @@ export async function runChecks(
       ...(assets.size > 0
         ? { assets: [...assets].sort().map(([id, path]) => ({ id, path })) }
         : {}),
+      ...(current.size > 0 ? { current: [...current].sort() } : {}),
     };
     options.signal?.throwIfAborted();
     out.push(r);
