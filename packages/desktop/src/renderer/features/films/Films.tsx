@@ -7,6 +7,7 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
+import { Notice } from "../../shared/ui/index.ts";
 
 export function Films({
   connection,
@@ -40,16 +41,16 @@ export function Films({
         Films
       </h1>
       {state.status === "offline" && (
-        <p className="notice">
+        <Notice tone="bad">
           The engine is not running. Any framevise command starts it, and this page connects by
           itself.
-        </p>
+        </Notice>
       )}
       {error && (
-        <p className="notice bad">
+        <Notice tone="bad">
           Could not list the films: {error}.
           {tries > 0 && ` Tried again ${tries === 1 ? "1 time" : `${tries} times`}.`}
-        </p>
+        </Notice>
       )}
       {offered && (
         <button
@@ -91,12 +92,12 @@ export function FilmList({
   const waiting = films.filter((film) => film.gate).length;
   return (
     <>
-      <p className="waiting">
+      <p className={waiting > 0 ? "waiting yours" : "waiting"}>
         {waiting > 0 ? `${waiting} waiting on you` : "Nothing waits on you"}
       </p>
       <ul className="film-list">
         {sorted.map((film) => (
-          <li key={film.film} className="film-row">
+          <li key={film.film} className={film.gate ? "film-row yours" : "film-row"}>
             <div className="film-name">
               <h2>{film.film}</h2>
               <p className="muted">
@@ -106,11 +107,7 @@ export function FilmList({
             </div>
             <p className="film-job">{film.job && describeJob(film.job)}</p>
             {film.gate ? (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => film.gate && onOpen(film.gate.gate_id)}
-              >
+              <button type="button" onClick={() => film.gate && onOpen(film.gate.gate_id)}>
                 Review {film.gate.stage}
                 <span className="sr-only"> of {film.film}</span>
               </button>

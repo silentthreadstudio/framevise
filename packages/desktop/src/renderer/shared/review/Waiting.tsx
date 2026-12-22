@@ -24,7 +24,6 @@ export function Waiting(props: {
         {props.again && (
           <button
             type="button"
-            className="primary"
             aria-disabled={props.again.busy || undefined}
             onClick={props.again.busy ? undefined : props.again.onPress}
           >

@@ -5,6 +5,7 @@ import { FileNotice, type Source } from "../../shared/review/Files.tsx";
 import { useWhole } from "../../shared/review/loads.ts";
 import { regionWords, type Size, toSource } from "../../shared/review/model.ts";
 import { wholePicture } from "../../shared/review/whole.ts";
+import { Well } from "../../shared/ui/index.ts";
 import type { Scale } from "./Styleframes.tsx";
 
 export interface Mark {
@@ -69,7 +70,7 @@ export function Still(props: {
     <>
       <FileNotice load={media.loads.get(still.path)} />
       {/* A still wider than its column scrolls, and then takes focus to be moved by keyboard. */}
-      <div
+      <Well
         className="still-scroll"
         ref={scroller}
         {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": `${moment.id} still` } : {})}
@@ -130,7 +131,7 @@ export function Still(props: {
             )}
           </div>
         </div>
-      </div>
+      </Well>
       {/* The regions are pixels on the still; this is the same in words. */}
       {marks.length > 0 && (
         <ul className="sr-only">

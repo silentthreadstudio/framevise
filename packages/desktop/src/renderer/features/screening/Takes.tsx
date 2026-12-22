@@ -1,6 +1,7 @@
 /** The takes a rough cut offers, side by side: watch or hear each, and pick the one that goes. */
 import type { GateOption, RoomFile } from "@framevise/spec";
 import { type Source, SubmittedFile } from "../../shared/review/Files.tsx";
+import { Notice } from "../../shared/ui/index.ts";
 import type { Part } from "./model.ts";
 
 export function Takes(props: {
@@ -71,7 +72,7 @@ export function Takes(props: {
                 </p>
               )}
               {!video && audio.length === 0 && (
-                <p className="notice bad">Nothing to hear or watch for this take is here.</p>
+                <Notice tone="bad">Nothing to hear or watch for this take is here.</Notice>
               )}
             </div>
           );

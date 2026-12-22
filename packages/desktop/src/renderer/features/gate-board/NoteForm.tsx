@@ -2,6 +2,7 @@
 import { type Box, ROOM_TEXT_MAX } from "@framevise/spec";
 import type { OpenNote } from "../../shared/review/draft.ts";
 import { boxProblem, regionWords, type Size } from "../../shared/review/model.ts";
+import { Button, Notice } from "../../shared/ui/index.ts";
 
 /** The longest note on a still: room is left for the moment's name in front of it. */
 const NOTE_MAX = ROOM_TEXT_MAX - 140;
@@ -86,15 +87,15 @@ export function NoteForm(props: {
       ) : (
         <p className="muted">film.json could not be read, so a note here takes no region.</p>
       )}
-      {problem && <p className="notice bad">{problem}</p>}
+      {problem && <Notice tone="bad">{problem}</Notice>}
       {size && region && !problem && <p className="muted">Marked: {regionWords(region, size)}</p>}
       <div className="row">
         <button type="submit" className="secondary" disabled={!ready}>
           Keep note
         </button>
-        <button type="button" className="quiet" onClick={props.onCancel}>
+        <Button variant="quiet" onClick={props.onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

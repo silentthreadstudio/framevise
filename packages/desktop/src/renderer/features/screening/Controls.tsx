@@ -1,5 +1,6 @@
 /** The scrubber, play and step buttons, where the picture is, and the keys that do the same. */
 
+import { Notice } from "../../shared/ui/index.ts";
 import { timecode } from "./model.ts";
 import type { Position, Transport } from "./transport.ts";
 
@@ -79,7 +80,7 @@ export function Controls(props: {
           Mute
         </button>
       </div>
-      {props.silent && <p className="notice">This file has no sound track.</p>}
+      {props.silent && <Notice tone="bad">This file has no sound track.</Notice>}
       <p className="keys">
         <span>
           <kbd>Space</kbd> play or pause

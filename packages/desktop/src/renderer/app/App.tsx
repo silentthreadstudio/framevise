@@ -5,6 +5,7 @@ import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
 import { type Connection, type ConnectionState, useConnection } from "../shared/engine/index.ts";
+import { Button } from "../shared/ui/index.ts";
 import type { Route } from "./route.ts";
 
 export function App({ route, connection }: { route: Route; connection: Connection }) {
@@ -20,9 +21,9 @@ export function App({ route, connection }: { route: Route; connection: Connectio
       <header className="bar">
         <span className="wordmark">framevise</span>
         {gateId !== null && (
-          <button type="button" className="quiet" onClick={() => route.open(null)}>
+          <Button variant="quiet" onClick={() => route.open(null)}>
             All films
-          </button>
+          </Button>
         )}
         <EngineState state={state} />
       </header>

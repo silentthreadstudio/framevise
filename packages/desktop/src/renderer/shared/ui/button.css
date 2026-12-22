@@ -1,0 +1,72 @@
+/* Every button is at least this; `primary` is the decision and `quiet` reads as a link. */
+button {
+  min-height: var(--control);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--raise-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--time);
+}
+
+button.primary {
+  border-color: var(--stamp);
+  background: var(--stamp);
+  color: var(--on-stamp);
+  font-weight: 600;
+}
+
+button.quiet {
+  padding-inline: var(--space-2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button:disabled,
+button.primary:disabled {
+  border-style: dashed;
+  border-color: var(--edge);
+  background: transparent;
+  color: var(--text-3);
+  font-weight: 500;
+  cursor: default;
+}
+
+button:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+button:active:not(:disabled) {
+  background: var(--segment-on);
+}
+
+button.primary:hover:not(:disabled),
+button.primary:active:not(:disabled) {
+  background: var(--stamp-hover);
+}
+
+button.quiet:hover:not(:disabled) {
+  background: var(--raise);
+  color: var(--text);
+}
+
+button[aria-disabled="true"] {
+  color: var(--text-2);
+  cursor: default;
+}
+
+button[aria-disabled="true"]:hover:not(:disabled) {
+  background: var(--raise-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}

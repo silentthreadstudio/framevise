@@ -9,6 +9,7 @@ import type { DraftNote, OpenNote } from "../../shared/review/draft.ts";
 import type { Source } from "../../shared/review/Files.tsx";
 import type { FilmShape } from "../../shared/review/film-json.ts";
 import { count } from "../../shared/review/model.ts";
+import { Button, Segmented } from "../../shared/ui/index.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
 import { Still } from "./Still.tsx";
 
@@ -45,15 +46,14 @@ export function Styleframes(props: StyleframesProps) {
   return (
     <div className="styleframes">
       <div className="scale">
-        <fieldset>
-          <legend className="sr-only">Size of the stills</legend>
+        <Segmented label="Size of the stills">
           <button type="button" aria-pressed={scale === "fit"} onClick={() => onScale("fit")}>
             Fit to window
           </button>
           <button type="button" aria-pressed={scale === "true"} onClick={() => onScale("true")}>
             True pixels
           </button>
-        </fieldset>
+        </Segmented>
         <p className="muted">
           {count(moments.length, "moment")} × {count(formats.length, "format")}
           {scale === "true" && " · one still pixel per screen pixel"}
@@ -139,9 +139,8 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
                   {format} <span className="muted">{`${still.width} × ${still.height}`}</span>
                 </span>
                 {onNote && (
-                  <button
-                    type="button"
-                    className="quiet"
+                  <Button
+                    variant="quiet"
                     id={`note-${moment.id}-${format}`}
                     onClick={() => begin(format)}
                   >
@@ -150,7 +149,7 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
                       {" "}
                       on {moment.id}, {format}
                     </span>
-                  </button>
+                  </Button>
                 )}
               </figcaption>
               <Still

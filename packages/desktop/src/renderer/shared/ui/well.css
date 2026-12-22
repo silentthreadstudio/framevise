@@ -1,0 +1,10 @@
+/* Neutral and opaque, with no shadow, radius or tint: nothing here touches the picture's colour. */
+.well {
+  min-width: 0;
+  background: var(--well);
+}
+
+/* A file that did not show leaves no empty ground behind. */
+.well:has(> [hidden]) {
+  display: none;
+}

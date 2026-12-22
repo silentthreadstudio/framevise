@@ -26,6 +26,7 @@ import { Notices } from "../../shared/review/Notices.tsx";
 import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/reload.ts";
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
+import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
@@ -120,10 +121,10 @@ export function ScreeningRoom(props: ScreeningProps) {
             from the list.
           </p>
         ) : offline ? (
-          <p className="notice">
+          <Notice tone="bad">
             The engine is not running. Any framevise command starts it, and this page connects by
             itself.
-          </p>
+          </Notice>
         ) : (
           <p className="muted">Loading.</p>
         )}
@@ -473,9 +474,9 @@ export function Room(props: RoomProps) {
           <h1 ref={heading} tabIndex={-1}>
             Review {title}
           </h1>
-          <button type="button" className="quiet to-decision" onClick={() => jump(DECISION_ID)}>
+          <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
             Go to the decision
-          </button>
+          </Button>
         </header>
         <Notices
           online={online}
@@ -490,11 +491,11 @@ export function Room(props: RoomProps) {
           planUnread={false}
         />
         {reading.film === "unreadable" && (
-          <p className="notice bad">
+          <Notice tone="bad">
             {reading.silent
               ? "Nothing can be played until film.json is read."
               : "film.json could not be read, so nothing can be played."}
-          </p>
+          </Notice>
         )}
         {takes && (
           <Takes
@@ -523,8 +524,8 @@ export function Room(props: RoomProps) {
             {problems.map((problem) => (
               <li key={problem.where}>
                 <strong>{problem.where}</strong>
-                {"missing" in problem && <p className="notice bad">There is no file for this.</p>}
-                {"wrong" in problem && <p className="notice bad">{problem.wrong}</p>}
+                {"missing" in problem && <Notice tone="bad">There is no file for this.</Notice>}
+                {"wrong" in problem && <Notice tone="bad">{problem.wrong}</Notice>}
                 {"path" in problem && <FileNotice load={loads.get(problem.path)} />}
               </li>
             ))}
@@ -534,8 +535,7 @@ export function Room(props: RoomProps) {
           <section className="player" aria-label="Player">
             <div className="versions">
               {beats.length > 1 && (
-                <fieldset className="segmented">
-                  <legend className="sr-only">Beat</legend>
+                <Segmented label="Beat">
                   {beats.map((b) => (
                     <button
                       key={b.id}
@@ -546,10 +546,9 @@ export function Room(props: RoomProps) {
                       {b.label}
                     </button>
                   ))}
-                </fieldset>
+                </Segmented>
               )}
-              <fieldset className="segmented">
-                <legend className="sr-only">Format</legend>
+              <Segmented label="Format">
                 {formats.map((f) => {
                   const video = part.files[f];
                   const load = video ? (loads.get(video.path) ?? "loading") : "missing";
@@ -566,7 +565,7 @@ export function Room(props: RoomProps) {
                     </button>
                   );
                 })}
-              </fieldset>
+              </Segmented>
               <p className="facts muted">
                 {parts.length > 1 && `${part.label} · `}
                 {picture && `${picture.w} × ${picture.h} · `}
@@ -575,9 +574,7 @@ export function Room(props: RoomProps) {
               </p>
             </div>
             {/* A click on the picture is the Play button again, for the mouse. */}
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: Play, Space and K do this by keyboard */}
-            {/* biome-ignore lint/a11y/useKeyWithClickEvents: Play, Space and K do this by keyboard */}
-            <div
+            <Well
               className="screen-frame"
               data-takes={takes ? "" : undefined}
               data-settling={position.shown === undefined ? "" : undefined}
@@ -605,7 +602,7 @@ export function Room(props: RoomProps) {
               {file && loads.get(file.path) === undefined && !picture && (
                 <p className="screen-wait muted">Loading.</p>
               )}
-            </div>
+            </Well>
             <Controls
               transport={transport}
               position={position}

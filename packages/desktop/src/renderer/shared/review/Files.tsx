@@ -1,6 +1,7 @@
 /** The submitted files that are not a moment's still: documents to read, pictures, sound and video. */
 import type { RoomFile } from "@framevise/spec";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Notice, Well } from "../../shared/ui/index.ts";
 import type { RoomClient } from "../engine/index.ts";
 import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -76,16 +77,18 @@ function Picture({ file, source, url }: Shows) {
   return (
     <>
       <FileNotice load={source.loads.get(file.path)} />
-      <img
-        className="picture"
-        crossOrigin="anonymous"
-        src={url}
-        alt={`Submitted file ${named(file.path)}`}
-        onLoad={onShown}
-        onError={onFailed}
-        // Never the browser's broken-image icon: the notice says it.
-        hidden={broken}
-      />
+      <Well>
+        <img
+          className="picture"
+          crossOrigin="anonymous"
+          src={url}
+          alt={`Submitted file ${named(file.path)}`}
+          onLoad={onShown}
+          onError={onFailed}
+          // Never the browser's broken-image icon: the notice says it.
+          hidden={broken}
+        />
+      </Well>
     </>
   );
 }
@@ -93,6 +96,8 @@ function Picture({ file, source, url }: Shows) {
 function Playable({ video, file, source, url }: Shows & { video: boolean }) {
   const { client, film, revision, report } = source;
   const Tag = video ? "video" : "audio";
+  // Only a picture needs the neutral ground; sound has none to keep.
+  const Ground = video ? Well : Fragment;
   const { onShown, onFailed } = useWhole(
     async () => {
       const read = (from: number, to: number) =>
@@ -106,20 +111,22 @@ function Playable({ video, file, source, url }: Shows & { video: boolean }) {
   return (
     <>
       <FileNotice load={source.loads.get(file.path)} />
-      <Tag
-        controls
-        preload="auto"
-        crossOrigin="anonymous"
-        src={url}
-        aria-label={named(file.path)}
-        // A video whose picture cannot be decoded may still load its sound.
-        onLoadedData={(event) => {
-          const element = event.currentTarget;
-          if (element instanceof HTMLVideoElement && !element.videoWidth) onFailed();
-          else onShown();
-        }}
-        onError={onFailed}
-      />
+      <Ground>
+        <Tag
+          controls
+          preload="auto"
+          crossOrigin="anonymous"
+          src={url}
+          aria-label={named(file.path)}
+          // A video whose picture cannot be decoded may still load its sound.
+          onLoadedData={(event) => {
+            const element = event.currentTarget;
+            if (element instanceof HTMLVideoElement && !element.videoWidth) onFailed();
+            else onShown();
+          }}
+          onError={onFailed}
+        />
+      </Ground>
     </>
   );
 }
@@ -153,7 +160,7 @@ function TextFile({ file, source }: { file: RoomFile; source: Source }) {
   if (read.text === "") return <p className="muted">The file is empty.</p>;
   return (
     <>
-      {read.cut && <p className="notice bad">Only the start of this file is shown.</p>}
+      {read.cut && <Notice tone="bad">Only the start of this file is shown.</Notice>}
       {/\.(md|txt)$/i.test(file.path) ? (
         <Markdown text={read.text} />
       ) : (

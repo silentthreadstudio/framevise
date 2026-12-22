@@ -1,0 +1,12 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.field > textarea {
+  font-size: var(--type-body);
+  font-weight: 400;
+}

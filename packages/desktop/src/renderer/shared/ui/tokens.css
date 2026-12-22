@@ -1,0 +1,84 @@
+/*
+ * The only file with a colour, size, radius or time in it. Three hues carry meaning and each comes
+ * with a word: vermilion is a decision, yellow is the owner, blue is the agent. Errors and warnings
+ * are neutral. The pairs that may be used together are held to their contrast by a test.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Warm grounds, from the window up to what is selected. */
+  --win: #161514;
+  --side: #1c1b19;
+  --bar: #1e1d1b;
+  --panel: #1a1918;
+  --raise: #262422;
+  --raise-2: #302e2b;
+  --sel: #3a3732;
+  --segment-on: #4a4641;
+
+  /* A quiet line parts things; an edge says where a control is. */
+  --line: #2e2c29;
+  --line-2: #46433e;
+  --edge: #857f75;
+
+  /* Neutral, behind and beside any picture. */
+  --well: #121212;
+  --well-line: #2a2a2a;
+
+  --text: #ece8e1;
+  --text-2: #b4aea4;
+  --text-3: #928c82;
+
+  /* Paper, for documents only. */
+  --paper: #efe7d5;
+  --paper-2: #e4dac4;
+  --ink: #24201a;
+  --ink-2: #5c5448;
+
+  /* A decision. */
+  --stamp: #ec6a48;
+  --stamp-hover: #f4805f;
+  --on-stamp: #1b0b05;
+  --stamp-paper: #b8391f;
+
+  /* The owner: his notes, his pick, what waits for him. */
+  --owner: #f0c33c;
+  --on-owner: #1f1804;
+
+  /* The agent's and the critic's words. */
+  --agent: #8db4e2;
+  --agent-paper: #2e5a8a;
+
+  --focus: #ffffff;
+  /* Keeps a mark drawn on a picture readable over any colour. */
+  --mark-edge: #000000;
+
+  --font: "Geist", -apple-system, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --type-label: 11px;
+  --type-mono: 12px;
+  --type-body: 13px;
+  --type-heading: 15px;
+  --type-title: 20px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-inner: 4px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-paper: 3px;
+
+  --control-small: 24px;
+  --control: 28px;
+  --control-large: 32px;
+  --bar-height: 48px;
+  --inspector: 320px;
+
+  --time: 140ms;
+}

@@ -1,20 +1,29 @@
 /* The screening room sits in the board's two columns; only the player is its own. */
 .screening .work {
   align-content: start;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
+/* Neutral all round the picture, so nothing warm sits beside its colours. */
 .player {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-3);
+  background: var(--well);
+}
+
+/* Nothing moves beside a picture. */
+.player button {
+  transition: none;
 }
 
 .versions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .screening .side .verdicts .primary::after {
@@ -24,38 +33,19 @@
 
 .take-heard {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--type-mono);
 }
 
-.segmented {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.segmented button {
-  border-radius: 0;
-  border-left-width: 0;
-}
-
-.segmented button:first-of-type {
-  border-left-width: 1px;
-  border-radius: 6px 0 0 6px;
-}
-
-.segmented button:last-of-type {
-  border-radius: 0 6px 6px 0;
-}
-
-.segmented button[aria-pressed="true"],
 .mute[aria-pressed="true"],
 .take-watch[aria-pressed="true"] {
-  background: #3a3a3a;
+  border-color: var(--text-2);
+  background: var(--segment-on);
   font-weight: 600;
 }
 
 .segmented .state {
-  color: var(--muted);
-  font-size: 12px;
+  color: inherit;
+  font-size: var(--type-label);
   font-weight: 400;
 }
 
@@ -67,13 +57,16 @@
     [data-load="unshown"],
     [data-load="missing"]
   )
-  .state {
-  color: var(--bad);
+  .state::before {
+  content: "!" / "";
+  margin-left: var(--space-2);
+  font-weight: 600;
 }
 
 .facts {
   margin-left: auto;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: var(--type-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -83,8 +76,7 @@
   justify-self: center;
   width: min(100%, calc(max(240px, 100vh - 330px) * var(--ratio)));
   aspect-ratio: var(--ratio);
-  background: #000000;
-  outline: 1px solid var(--line);
+  outline: 1px solid var(--well-line);
   cursor: pointer;
 }
 
@@ -120,19 +112,19 @@
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
   margin: 0;
 }
 
 .controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .scrubber {
   width: 100%;
-  height: 24px;
+  height: var(--control-small);
   margin: 0;
   accent-color: var(--text);
   cursor: pointer;
@@ -146,7 +138,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .control-row .play {
@@ -158,17 +150,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 14px;
-  margin-left: 8px;
-  font:
-    13px / 1.5 ui-monospace,
-    Menlo,
-    monospace;
+  column-gap: var(--space-3);
+  margin-left: var(--space-2);
+  font-family: var(--mono);
+  font-size: var(--type-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .timecode {
-  font-size: 17px;
+  font-size: var(--type-title);
+  font-weight: 600;
 }
 
 .mute {
@@ -179,29 +170,20 @@
 .keys {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-kbd {
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  font:
-    11px / 1.6 ui-monospace,
-    Menlo,
-    monospace;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-2);
+  font-size: var(--type-label);
 }
 
 .takes legend {
+  font-size: var(--type-heading);
   font-weight: 600;
 }
 
 .take-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .take {
@@ -209,42 +191,43 @@ kbd {
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   justify-items: start;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  background: var(--panel);
 }
 
+/* His pick. */
 .take[data-picked] {
-  border-color: var(--text);
+  border-color: var(--owner);
+  box-shadow: inset 0 0 0 1px var(--owner);
 }
 
 .take-pick {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  min-height: 24px;
+  gap: var(--space-2);
+  min-height: var(--control-small);
   cursor: pointer;
 }
 
 .take .file {
   justify-self: stretch;
-  gap: 6px;
+  gap: var(--space-1);
   margin: 0;
 }
 
 .take .file > h2 {
   padding: 0;
   background: none;
-  color: var(--muted);
+  color: var(--text-2);
   font-weight: 400;
-  font-size: 12px;
 }
 
 .problems {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;

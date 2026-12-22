@@ -1,5 +1,6 @@
 /** What the owner should know before reading the submission: the engine, the round, what is amiss. */
 import type { Note, RoomSubmission } from "@framevise/spec";
+import { Notice } from "../../shared/ui/index.ts";
 import { count, PLAN_UNREAD } from "./model.ts";
 
 /** Stays on screen, and keeps the focus, while what it asked for is on its way. */
@@ -38,12 +39,12 @@ export function Notices(props: {
       {/* There before it has anything to say, so what appears in it is announced. */}
       <div className="notices" role="status" aria-atomic="false">
         {!props.online && (
-          <p className="notice bad">
+          <Notice tone="bad">
             The engine stopped. This page connects again by itself, and loads the files again then.
-          </p>
+          </Notice>
         )}
         {props.stale && (
-          <p className="notice bad">
+          <Notice tone="bad">
             Could not read the gate again: {props.stale}.{" "}
             {(props.staleReads ?? 0) > 1 && `Tried ${count(props.staleReads ?? 0, "time")}. `}
             {props.online && (
@@ -51,19 +52,19 @@ export function Notices(props: {
                 Try again
               </button>
             )}
-          </p>
+          </Notice>
         )}
         {props.reopened && (
-          <p className="notice">This gate was opened again. What you see has been loaded again.</p>
+          <Notice>This gate was opened again. What you see has been loaded again.</Notice>
         )}
       </div>
       {props.lastAsked && (
-        <p className="notice">
+        <Notice className="yours">
           <strong>Last time you asked:</strong> {props.lastAsked}
-        </p>
+        </Notice>
       )}
       {notes.length > 0 && (
-        <details className="notice">
+        <details className="notice yours">
           <summary>{count(notes.length, "open note")} on this film</summary>
           <ul>
             {notes.map((note) => (
@@ -77,16 +78,16 @@ export function Notices(props: {
         </details>
       )}
       {submission?.truncated && (
-        <p className="notice bad">
+        <Notice tone="bad">
           The engine lists only the first {submission.files.length} submitted files.
-        </p>
+        </Notice>
       )}
       {(!submission || submission.files.length === 0) && (
-        <p className="notice bad">
+        <Notice tone="bad">
           No submitted files are on disk for this stage. There is nothing to approve.
-        </p>
+        </Notice>
       )}
-      {props.planUnread && <p className="notice bad">{PLAN_UNREAD}</p>}
+      {props.planUnread && <Notice tone="bad">{PLAN_UNREAD}</Notice>}
     </>
   );
 }

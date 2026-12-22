@@ -9,7 +9,8 @@ import {
   type RoomSubmission,
   type Verdict,
 } from "@framevise/spec";
-import { Fragment, type ReactNode } from "react";
+import { type ComponentProps, Fragment, type ReactNode } from "react";
+import { Button, Field, Notice } from "../../shared/ui/index.ts";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
 import { type Hold, type Readiness, TICK_DUE } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
@@ -99,8 +100,7 @@ export function Decision(props: DecisionProps) {
         )}
         {options.length === 0 && gate.submission?.criticsUnreadable && <Unreadable />}
         <NotOffered options={options} critics={gate.submission?.critics} />
-        <label className="field">
-          Note
+        <Field label="Note">
           <textarea
             rows={4}
             maxLength={ROOM_TEXT_MAX}
@@ -110,7 +110,7 @@ export function Decision(props: DecisionProps) {
               onDraft((d) => ({ ...d, note }));
             }}
           />
-        </label>
+        </Field>
         {draft.notes.length > 0 && (
           <div>
             <h3>Notes on stills, sent with your decision</h3>
@@ -124,9 +124,8 @@ export function Decision(props: DecisionProps) {
                     {note.region && <span className="muted"> {props.where(note)}</span>}
                   </p>
                   <p>{note.text}</p>
-                  <button
-                    type="button"
-                    className="quiet"
+                  <Button
+                    variant="quiet"
                     onClick={() =>
                       onDraft((d) => ({ ...d, notes: d.notes.filter((n) => n.key !== note.key) }))
                     }
@@ -136,7 +135,7 @@ export function Decision(props: DecisionProps) {
                       {" "}
                       note on {note.moment}, {note.format}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -164,20 +163,19 @@ export function Decision(props: DecisionProps) {
       </div>
       <div className="decide-foot">
         {props.error && (
-          <p className="notice bad" role="alert">
+          <Notice tone="bad" role="alert">
             {props.error}
-          </p>
+          </Notice>
         )}
         <div className="verdicts">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            variant="decide"
             disabled={Boolean(blocked || readiness.approve || needsPick)}
             aria-describedby="why-not"
             onClick={() => props.onDecide("approve")}
           >
             Approve
-          </button>
+          </Button>
           <button
             type="button"
             className="secondary"
@@ -190,9 +188,9 @@ export function Decision(props: DecisionProps) {
         </div>
         <WhyNot {...notice} reasons={reasons}>
           {draft.open && !readiness.all && (
-            <button type="button" className="quiet" onClick={props.onShowOpen}>
+            <Button variant="quiet" onClick={props.onShowOpen}>
               Go to the open note
-            </button>
+            </Button>
           )}
         </WhyNot>
       </div>
@@ -217,12 +215,10 @@ function WhyNot(props: {
       {props.children}
       {props.reloaded && <p>Everything loaded this time.</p>}
       {(holds.length > 0 || loadAgain) && (
-        <div
-          className={[
-            // With nothing left to say, the button stands alone.
-            holds.length > 0 || loadAgain?.busy ? "notice holds" : "holds",
-            loadAgain ? "broken" : "",
-          ].join(" ")}
+        // With nothing left to say, the button stands alone.
+        <Holds
+          said={holds.length > 0 || loadAgain?.busy === true}
+          className={loadAgain ? "holds broken" : "holds"}
         >
           {loadAgain?.busy && <p>Loading the files again.</p>}
           {loadAgain && <LoadAgain {...loadAgain} />}
@@ -236,9 +232,19 @@ function WhyNot(props: {
               ))}
             </p>
           ))}
-        </div>
+        </Holds>
       )}
     </div>
+  );
+}
+
+/** The box of what holds the approval back: a notice of a fault once it has words. */
+function Holds({ said, className, children }: { said: boolean } & ComponentProps<"div">) {
+  if (!said) return <div className={className}>{children}</div>;
+  return (
+    <Notice as="div" tone="bad" className={className}>
+      {children}
+    </Notice>
   );
 }
 
@@ -259,19 +265,18 @@ function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionP
               <p className="said-before">{word.text}</p>
               <div className="row">
                 {gate.gate.status === "pending" && canPutBack(word) && (
-                  <button type="button" className="quiet" onClick={() => onPutBack(word)}>
+                  <Button variant="quiet" onClick={() => onPutBack(word)}>
                     Put it back<span className="sr-only"> ({about})</span>
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="quiet"
+                <Button
+                  variant="quiet"
                   onClick={() =>
                     onDraft((d) => ({ ...d, earlier: d.earlier.filter((e) => e.key !== word.key) }))
                   }
                 >
                   Discard<span className="sr-only"> ({about})</span>
-                </button>
+                </Button>
               </div>
             </li>
           );
@@ -305,7 +310,9 @@ function Judged({ id, critics }: { id: string; critics: Critics }) {
         <Fragment key={`${question} ${why}`}>
           {" "}
           <br />
-          <strong style={{ fontWeight: 600 }}>Flagged, {question}:</strong> {why}
+          <span className="critic">
+            <strong style={{ fontWeight: 600 }}>Flagged, {question}:</strong> {why}
+          </span>
         </Fragment>
       ))}
       {critic.by === "author" && (
@@ -323,9 +330,9 @@ const UNREAD_ID = "critics-unreadable";
 
 function Unreadable() {
   return (
-    <p className="notice" id={UNREAD_ID}>
+    <Notice tone="bad" id={UNREAD_ID}>
       The critic's word on these options cannot be read from concept.json.
-    </p>
+    </Notice>
   );
 }
 

@@ -1,72 +1,49 @@
 /* The gate board's own layout: the key pictures, their notes and the jumps down the page. */
 .jump {
   width: 100%;
-  min-height: 28px;
   border-color: transparent;
-  padding: 2px 6px;
+  background: transparent;
+  padding: 2px var(--space-2);
+  font-weight: 400;
   text-align: left;
 }
-
-/* Styleframes */
 
 .styleframes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 32px;
+  gap: var(--space-6);
 }
 
 .scale {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-
-.scale fieldset {
-  display: flex;
-}
-
-.scale button {
-  border-radius: 0;
-}
-
-.scale button:first-of-type {
-  border-radius: 6px 0 0 6px;
-}
-
-.scale button:last-of-type {
-  border-radius: 0 6px 6px 0;
-  border-left: 0;
-}
-
-.scale button[aria-pressed="true"] {
-  background: #3a3a3a;
-  font-weight: 600;
+  gap: var(--space-3);
 }
 
 .moment {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .moment header {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 12px;
+  column-gap: var(--space-3);
 }
 
 .why {
   flex-basis: 100%;
-  font-size: 16px;
+  font-size: var(--type-heading);
 }
 
 .stills {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .stills figure {
@@ -78,8 +55,8 @@
 .stills[data-scale="fit"] figure {
   flex: var(--ratio) 1 0;
   min-width: min(100%, 220px);
-  /* No taller than most of the window, and never past its own pixels. */
-  max-width: min(var(--w), calc(72vh * var(--ratio)));
+  /* No taller than most of the window, and never past its own pixels (the well's rim is added). */
+  max-width: min(calc(var(--w) + var(--space-5)), calc(72vh * var(--ratio) + var(--space-5)));
 }
 
 .stills figcaption {
@@ -88,27 +65,38 @@
   white-space: nowrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
+  gap: var(--space-2);
+  min-height: var(--control-large);
+}
+
+.stills figcaption .muted {
+  font-family: var(--mono);
+  font-size: var(--type-mono);
 }
 
 .stills figure > .notice,
 .stills figure > .file-mark {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 
 .still-scroll {
   overflow: auto;
+  padding: var(--space-3);
+}
+
+/* A still that did not show keeps its place, so its dashed box says where it was. */
+.still-scroll:has(> [data-broken]) {
+  display: block;
 }
 
 .still {
   position: relative;
-  outline: 1px solid var(--line);
+  outline: 1px solid var(--well-line);
   outline-offset: -1px;
 }
 
 .still[data-broken] {
-  outline: 1px dashed var(--control);
+  outline: 1px dashed var(--edge);
 }
 
 .still img {
@@ -132,36 +120,33 @@
   touch-action: none;
 }
 
-/* Light over dark, so a region reads on any still. */
+/* His note's place, edged in black so it reads on any still. */
 .region {
   position: absolute;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--owner);
   box-shadow:
-    0 0 0 1px #000000,
-    inset 0 0 0 1px #000000;
+    0 0 0 1px var(--mark-edge),
+    inset 0 0 0 1px var(--mark-edge);
 }
 
 .region[data-old] {
   border-style: dashed;
 }
 
-.region[data-new] {
-  border-color: var(--focus);
-}
-
 .note-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-3);
   max-width: 560px;
-  padding: 12px;
-  border: 1px solid var(--control);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: var(--space-3);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--owner);
+  border-radius: var(--radius-card);
+  background: var(--raise);
 }
 
 .note-form fieldset {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
 }

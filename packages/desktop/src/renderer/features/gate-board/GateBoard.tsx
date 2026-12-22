@@ -34,6 +34,7 @@ import { Notices } from "../../shared/review/Notices.tsx";
 import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/reload.ts";
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
+import { Button, Notice } from "../../shared/ui/index.ts";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
@@ -125,10 +126,10 @@ export function GateBoard(props: {
             the link, or pick a film from the list.
           </p>
         ) : offline ? (
-          <p className="notice">
+          <Notice tone="bad">
             The engine is not running. Any framevise command starts it, and this page connects by
             itself.
-          </p>
+          </Notice>
         ) : (
           <p className="muted">Loading.</p>
         )}
@@ -376,9 +377,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           <h1 ref={heading} tabIndex={-1}>
             Review {row.gate.stage}
           </h1>
-          <button type="button" className="quiet to-decision" onClick={() => jump(DECISION_ID)}>
+          <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
             Go to the decision
-          </button>
+          </Button>
         </header>
         <Notices
           online={online}

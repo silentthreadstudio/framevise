@@ -16,11 +16,11 @@ export function NextUp(props: {
   const [next] = [...waiting].sort((a, b) => a.film.localeCompare(b.film));
   return (
     <div className="next-up">
-      <h3>
+      <h3 className={next ? "yours" : undefined}>
         {next ? `${count(waiting.length, "review")} still waiting` : "Nothing else waits on you"}
       </h3>
       {next ? (
-        <button type="button" className="primary" onClick={() => onOpen(next.gateId)}>
+        <button type="button" onClick={() => onOpen(next.gateId)}>
           Next: review {next.stage} of {next.film}
         </button>
       ) : (
