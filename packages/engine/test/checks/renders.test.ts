@@ -618,20 +618,34 @@ describe("checkMotion", () => {
 
 // D90: what is nearly still adds up, however it is cut up and whatever the film declares.
 describe("checkMotion's still share", () => {
-  const SIZE = { w: 160, h: 90, seconds: 4 };
+  const SIZE = { w: 128, h: 72, seconds: 4 };
   const shares = (r: Awaited<ReturnType<typeof checkMotion>>) =>
     r.findings.filter((f) => f.message.includes("% of the film"));
+  /** The share printed for a clip, and whether it passed. */
+  const share = async (file: string) =>
+    shares(await checkMotion({ files: { "16x9": file } })).map((f) => [
+      f.ok,
+      /for ([\d.]+) %/.exec(f.message)?.[1],
+    ]);
+  /** A clip whose every pixel is `lum` of the frame number N and the position X, Y. */
+  async function drawn(name: string, seconds: number, lum: string): Promise<string> {
+    const file = at(name);
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `color=c=black:s=${SIZE.w}x${SIZE.h}:r=30:d=${seconds}`],
+      ...["-vf", `format=gray,geq=lum='${lum}'`],
+      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", file],
+    ]);
+    return file;
+  }
 
   test("fails a clip still for 0.9 s of every second, which passes the 1 s rule", {
     timeout: 60_000,
   }, async () => {
-    const file = at("nine-tenths.mp4");
-    await ffmpeg([
-      ...["-f", "lavfi", "-i", `color=c=black:s=${SIZE.w}x${SIZE.h}:r=30:d=${SIZE.seconds}`],
-      "-vf",
-      "format=gray,geq=lum='if(lt(mod(N\\,30)\\,27)\\,40\\,if(eq(mod(N\\,30)\\,28)\\,100\\,200))'",
-      ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", file],
-    ]);
+    const file = await drawn(
+      "nine-tenths.mp4",
+      4,
+      "if(lt(mod(N\\,30)\\,27)\\,40\\,if(eq(mod(N\\,30)\\,28)\\,100\\,200))",
+    );
     const r = await checkMotion({ files: { "16x9": file } });
     assert.deepEqual(
       r.findings.map((f) => [f.ok, f.message.replace(/ \(quiet when.*/, "")]),
@@ -639,31 +653,62 @@ describe("checkMotion's still share", () => {
         [true, "no nearly still stretch over 1 s"],
         [
           false,
-          "nearly still for 90.0 % of the film (3.60 of 4.00 s in 4 stretches, declared ones included; at most 40 %)",
+          "still for 45.7 % of the film (1.60 of 3.50 s: nothing changes by over 8 of 255 on 1 % of the picture within 0.5 s; declared holds included; at most 30 %)",
         ],
       ],
     );
   });
 
+  test("counts one held frame, and a slide where only a cursor blinks, as still throughout", {
+    timeout: 60_000,
+  }, async () => {
+    const held = await heldStill(at("share-still.mp4"), SIZE);
+    const cursor = await drawn(
+      "share-cursor.mp4",
+      4,
+      "if(between(X\\,20\\,21)*between(Y\\,30\\,31)*lt(mod(N\\,30)\\,15)\\,0\\,200)",
+    );
+    assert.deepEqual(await share(held), [[false, "100.0"]]);
+    assert.deepEqual(await share(cursor), [[false, "100.0"]]);
+  });
+
+  test("fails slides cut every second or every two", { timeout: 60_000 }, async () => {
+    const slides = (every: number) =>
+      drawn(`slides-${every}.mp4`, 8, `40+50*mod(floor(N/${every * 30})\\,4)`);
+    assert.deepEqual(await share(await slides(1)), [[false, "53.3"]]);
+    assert.deepEqual(await share(await slides(2)), [[false, "80.0"]]);
+  });
+
+  test("passes a picture drawn on threes: a held drawing is not a stop", {
+    timeout: 60_000,
+  }, async () => {
+    const file = at("on-threes.mp4");
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `testsrc2=s=${SIZE.w}x${SIZE.h}:r=10:d=4`],
+      ...["-vf", "fps=30", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", file],
+    ]);
+    assert.deepEqual(await share(file), [[true, "0.0"]]);
+  });
+
   test("fails a clip the film declares still from start to end", {
     timeout: 60_000,
   }, async () => {
-    const still = await heldStill(at("share-still.mp4"), SIZE);
+    const still = await heldStill(at("share-declared.mp4"), SIZE);
     const film = { intendedStill: [{ from: 0, to: SIZE.seconds, reason: "held" }] };
     const r = await checkMotion({ files: { "16x9": still }, film });
     assert.deepEqual(
       r.findings.map((f) => f.ok),
       [true, true, false],
     );
-    assert.match(shares(r)[0]?.message ?? "", /^nearly still for 100\.0 % of the film/);
+    assert.match(shares(r)[0]?.message ?? "", /^still for 100\.0 % of the film/);
   });
 
   test("passes a declared opening hold under the cap, one share per format", {
     timeout: 60_000,
   }, async () => {
     const hold = await openingHold(at("share-hold.mp4"), {
-      w: 160,
-      h: 90,
+      w: SIZE.w,
+      h: SIZE.h,
       fps: 30,
       holdSeconds: 1.2,
       seconds: 2.8,
@@ -674,8 +719,8 @@ describe("checkMotion's still share", () => {
     assert.deepEqual(
       shares(r).map((f) => [f.format, f.ok, /for ([\d.]+) %/.exec(f.message)?.[1]]),
       [
-        ["16x9", true, "30.0"],
-        ["9x16", true, "30.0"],
+        ["16x9", true, "20.0"],
+        ["9x16", true, "20.0"],
       ],
     );
   });

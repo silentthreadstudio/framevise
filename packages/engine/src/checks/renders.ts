@@ -3,7 +3,7 @@
  * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
  * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
  * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels, and
- * nearly still for at most 40 % of the film) and
+ * still for at most 30 % of the film) and
  * blank (no pure-white frame, and no pure-black one outside the film's intended black).
  */
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
@@ -16,12 +16,13 @@ import {
   loudness,
   MOTION_RATE,
   MOTION_SIDE,
-  type Motion,
   motion,
   nearStills,
   probe,
   type Still,
+  type StillMeasure,
   ssim,
+  stillness,
   stills,
 } from "../media/measure.ts";
 import { filmSeconds } from "../media/mix.ts";
@@ -291,8 +292,14 @@ export const MOTION_FLOOR = 20;
 export const MOTION_CHANGE = 2;
 export const MOTION_SHARE = 0.0029;
 export const MAX_NEAR_STILL_SECONDS = 1;
-/** The most of a film that may be nearly still, declared holds included (D90). */
-export const MAX_STILL_SHARE = 0.4;
+/**
+ * What the still share counts: a moment stands still when, in the next half second, no frame
+ * differs from it by over 8 of 255 on 1 % of the picture. It is what a viewer sees, where the
+ * quiet frame pairs above are not: a film drawn on twos or threes reads as moving.
+ */
+export const STILL_MEASURE: StillMeasure = { seconds: 0.5, levels: 8, area: 0.01 };
+/** The most of a film that may stand still, declared holds included (D90). */
+export const MAX_STILL_SHARE = 0.3;
 
 /**
  * No nearly still stretch over a second in any format, outside the spans the film declares as
@@ -300,9 +307,9 @@ export const MAX_STILL_SHARE = 0.4;
  * with each span's reason; any other fails whole, naming spans that cover only part of it; a
  * format with no failure passes, naming its longest stretch not covered.
  *
- * Each format also gets one finding on the share of the file that is nearly still, every stretch
- * summed, at most `MAX_STILL_SHARE`: stretches of a second or less count, and so do declared
- * ones, since a declaration excuses a long stretch and never the total (D90). `share: false`
+ * Each format also gets one finding on the share of the file that stands still (`STILL_MEASURE`),
+ * at most `MAX_STILL_SHARE`: short holds count, and so do declared ones, since a declaration
+ * excuses a long stretch and never the total (D90). `share: false`
  * leaves it out, for a file that is not a whole film (one beat's render).
  */
 export async function checkMotion(
@@ -356,31 +363,23 @@ export async function checkMotion(
       });
     }
     if (input.share !== false) {
-      findings.push({
-        ...stillShare(
-          m,
-          judged.map((j) => j.s),
-        ),
-        subject: file,
-        format,
-      });
+      findings.push({ ...(await stillShare(file, exec)), subject: file, format });
     }
   }
   return report("motion", findings);
 }
 
-/** The nearly still stretches, summed, as a share of the picture's time. */
-function stillShare(m: Motion, stretches: readonly Still[]): Pick<Finding, "ok" | "message"> {
-  const [first, last] = [m.at[0], m.at.at(-1)];
-  if (first === undefined || last === undefined) {
-    return { ok: null, message: "one frame: no share of a film to judge" };
+/** The share of the picture's moments that stand still. */
+async function stillShare(file: string, exec: Exec): Promise<Pick<Finding, "ok" | "message">> {
+  const { fps, moments, still } = await stillness(file, STILL_MEASURE, exec);
+  const { seconds, levels, area } = STILL_MEASURE;
+  if (moments === 0) {
+    return { ok: null, message: `under ${seconds} s long: no share of a film to judge` };
   }
-  const total = last - first + 2 / m.fps;
-  const still = stretches.reduce((t, s) => t + s.end - s.start, 0);
-  const share = still / total;
+  const share = still / moments;
   return {
     ok: share <= MAX_STILL_SHARE + 1e-9,
-    message: `nearly still for ${fixed(share * 100, 1)} % of the film (${fixed(still)} of ${fixed(total)} s in ${stretches.length} stretches, declared ones included; at most ${MAX_STILL_SHARE * 100} %)`,
+    message: `still for ${fixed(share * 100, 1)} % of the film (${fixed(still / fps)} of ${fixed(moments / fps)} s: nothing changes by over ${levels} of 255 on ${area * 100} % of the picture within ${seconds} s; declared holds included; at most ${MAX_STILL_SHARE * 100} %)`,
   };
 }
 

@@ -125,7 +125,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     const r = await checkMotion({ files: masters, share: false });
     assert.equal(r.findings.length, 3);
     passes(r);
-    // The masters' still share is over the cap (D90): printed for the owner, not asserted.
+    // The still share (D90) is printed for the owner.
     for (const f of (await checkMotion({ files: masters })).findings) {
       console.log(`[motion] ${f.format}: ${f.message}`);
     }
@@ -195,7 +195,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
       "9x16": join(DEBOUNCE, "debounce-9x16.mp4"),
     };
     const undeclared = await checkMotion({ files });
-    // Its still share is over the cap (D90), which this is not about.
+    // Its still share (D90) is not what this is about.
     const failed = undeclared.findings.filter(
       (f) => f.ok === false && !f.message.includes("% of the film"),
     );

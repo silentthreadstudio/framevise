@@ -4,7 +4,7 @@
  * or averaged down, where a sound peaks and how loud it is around a cut. Each runs ffprobe
  * or ffmpeg; frames and samples pass through a temporary `.noindex` folder, removed afterwards.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameFolder } from "../jobs/frames.ts";
@@ -234,6 +234,105 @@ export async function motion(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** What makes a moment stand still: nothing that can be seen comes soon after it. */
+export interface StillMeasure {
+  /** How far ahead is looked, seconds. */
+  seconds: number;
+  /** A pixel has changed when it differs by more than this, of 255. */
+  levels: number;
+  /** The share (0-1) of the picture that must have changed for something to have happened. */
+  area: number;
+}
+
+/** The moments of a picture that have `seconds` after them, and how many of those stand still. */
+export interface Stillness {
+  fps: number;
+  moments: number;
+  still: number;
+}
+
+/**
+ * A moment (a frame) stands still when no frame in the `seconds` after it differs from it by more
+ * than `levels` on at least `area` of the picture, averaged down to `MOTION_SIDE` at 16 bits. It
+ * compares across time and not frame to frame, so a drawing held for two or three frames is not a
+ * stop.
+ */
+export async function stillness(
+  file: string,
+  measure: StillMeasure,
+  exec: Exec = localExec,
+): Promise<Stillness> {
+  const v = (await probe(file, exec)).video;
+  if (!v) throw new Error(`${file} has no video stream`);
+  const short = Math.min(v.w, v.h);
+  const [w, h] = [v.w, v.h].map((side) => Math.round((side * MOTION_SIDE) / short)) as [
+    number,
+    number,
+  ];
+  const ahead = Math.max(1, Math.round(measure.seconds * v.fps));
+  const over = measure.levels * LEVEL;
+  const enough = measure.area * w * h;
+  const dir = mkdtempSync(join(tmpdir(), "fv-still-"));
+  try {
+    const raw = join(dir, "gray.raw");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      `scale=${w}:${h}:flags=area:out_range=full,format=gray16le`,
+      "-fps_mode",
+      "passthrough",
+      "-f",
+      "rawvideo",
+      raw,
+    ]);
+    // The last `ahead` + 1 frames, read one at a time: a long film is not held in memory.
+    const ring = Array.from({ length: ahead + 1 }, () => new Uint16Array(w * h));
+    const at = (frame: number) => ring[frame % ring.length] as Uint16Array;
+    const out: Stillness = { fps: v.fps, moments: 0, still: 0 };
+    const fd = openSync(raw, "r");
+    try {
+      for (let n = 0; readSync(fd, at(n)) === w * h * 2; n++) {
+        const from = n - ahead;
+        if (from < 0) continue;
+        out.moments++;
+        if (!moves(at, from, ahead, over, enough)) out.still++;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Whether any of the `ahead` frames after `from` differs from it on `enough` pixels. */
+function moves(
+  at: (frame: number) => Uint16Array,
+  from: number,
+  ahead: number,
+  over: number,
+  enough: number,
+): boolean {
+  const first = at(from);
+  for (let k = 1; k <= ahead; k++) {
+    const next = at(from + k);
+    let changed = 0;
+    for (let i = 0; i < first.length; i++) {
+      if (Math.abs((next[i] as number) - (first[i] as number)) > over && ++changed >= enough) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** Seconds to the microsecond, so a span read from ffmpeg's times prints as it is. */

@@ -36,6 +36,7 @@ export {
   MOTION_SHARE,
   type PublishedJoin,
   SSIM_FLOOR,
+  STILL_MEASURE,
 } from "./renders.ts";
 export {
   A7_CHECKS,
