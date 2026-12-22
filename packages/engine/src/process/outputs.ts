@@ -230,10 +230,12 @@ function offeredMisses(
   const flags = [...file].flatMap(([id, sentence]) =>
     sentence === undefined ? [] : [`--option '${`${id}=${sentence}`.replaceAll("'", "'\\''")}'`],
   );
-  const use = flags.length > 0 ? `; offer ${flags.join(" ")}` : "";
+  // The list comes last: whatever follows it is copied with it into the last sentence.
+  const use = flags.length > 0 ? ` Offer: ${flags.join(" ")}` : "";
   const message =
     `--option: offer every option of ${path} once, by its id and sentence ` +
-    `(${wrong.join("; ")})${use}. Remove from ${path} an option the owner should not see`;
+    `(${wrong.join("; ")}). If you take an option out of ${path}, name it to the owner with ` +
+    `the reason: never drop one in silence.${use}`;
   return [{ path, message }];
 }
 

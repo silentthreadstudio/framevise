@@ -261,8 +261,8 @@ describe("submit on a new film", () => {
         const messages = rig.misses("concept", offered ?? null).map((m) => m.message);
         assert.deepEqual(messages, [
           "--option: offer every option of concept.json once, by its id and sentence " +
-            `(${wrong}); offer ${said(option, paper)}. ` +
-            "Remove from concept.json an option the owner should not see",
+            `(${wrong}). If you take an option out of concept.json, name it to the owner with ` +
+            `the reason: never drop one in silence. Offer: ${said(option, paper)}`,
         ]);
         assert.equal(rig.process.next()?.step, "concept", "nothing was recorded");
       }));
@@ -294,7 +294,7 @@ describe("submit on a new film", () => {
       concept(rig, option, nameless);
       const messages = rig.misses("concept", null).map((m) => m.message);
       assert.equal(messages[0], "concept.json option #2, field id: is missing");
-      assert.ok(messages[1]?.includes(`offer ${said(option)}. `), messages[1]);
+      assert.ok(messages[1]?.endsWith(` Offer: ${said(option)}`), messages[1]);
       assert.doesNotMatch(messages.join(), /undefined/);
     }));
 
