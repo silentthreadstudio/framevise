@@ -111,3 +111,51 @@ not the master limiter, so they sum to the mix wherever the limiter is idle.
 
 The test `tests/test_hashmap_lab.py` re-mixes the hash map film against its approved master. It needs the
 private lab and skips unless `FV_HASHMAP_LAB` points at its `projects/hashmap` folder.
+
+## speak and align
+
+```sh
+uv run --project workers/audio speak --in job.json --out result.json
+uv run --project workers/audio align --in job.json --out result.json
+```
+
+`speak` turns script lines into a Kokoro take. `align` finds the words of any audio in its text, a Kokoro
+take or a recording of your own voice. **Neither works yet:** both check the job, look for their
+install group, and end in an error result. No package or model for them is declared, installed or fetched.
+
+The jobs and results are typed in `packages/spec`: `SpeakJob`, `SpeakResult`, `AlignJob` and `AlignResult`,
+with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/src/workers/voice.ts).
+`packages/spec/test/workers/voice.test.ts` checks these examples against them.
+
+```jsonc
+{
+  "id": "job-2",
+  "task": "speak",
+  "input": {
+    "lines": ["A cache is a bet."],
+    "voice": "af_heart",
+    "speed": 1,
+    "outDir": "voice/take-1"
+  }
+}
+```
+
+```jsonc
+{
+  "id": "job-3",
+  "task": "align",
+  "input": {
+    "audio": "me.wav",
+    "lines": ["A cache is a bet."],
+    "window": { "from": 2.5, "to": 8 },
+    "outDir": "voice/take-2"
+  }
+}
+```
+
+- `voice` is one of Kokoro's English voices (`af_`, `am_`, `bf_` or `bm_` and a name). `speed` is from 0.5 to 2,
+  1 when left out.
+- `window` is optional, in file seconds, and ends after it starts. Without it the whole file is aligned.
+- `speak` writes its take into `outDir`. `align` writes `words.json` there, in the shape the engine reads,
+  with times in file seconds.
+- The two install groups are separate: `align` never needs the speaking one.

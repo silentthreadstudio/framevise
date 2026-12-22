@@ -13,10 +13,14 @@ import { InstallProfile, InstallRecord } from "./install/install.ts";
 import { ProcessDefinition } from "./process/process.ts";
 import { ReleaseManifest } from "./release/release.ts";
 import {
+  AlignJob,
+  AlignResult,
   CaptureJob,
   CaptureResult,
   MixJob,
   MixResult,
+  SpeakJob,
+  SpeakResult,
   WorkerJob,
   WorkerProgress,
   WorkerResult,
@@ -33,6 +37,10 @@ export const JSON_SCHEMAS = {
   "worker-progress.v0.json": WorkerProgress,
   "worker-mix-job.v0.json": MixJob,
   "worker-mix-result.v0.json": MixResult,
+  "worker-speak-job.v0.json": SpeakJob,
+  "worker-speak-result.v0.json": SpeakResult,
+  "worker-align-job.v0.json": AlignJob,
+  "worker-align-result.v0.json": AlignResult,
   "worker-capture-job.v0.json": CaptureJob,
   "worker-capture-result.v0.json": CaptureResult,
   "install.v0.json": InstallRecord,

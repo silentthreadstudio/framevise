@@ -8,9 +8,11 @@ import { z } from "zod";
 import { JobId } from "../jobs/jobs.ts";
 import { CaptureInput, CaptureOutput } from "./capture.ts";
 import { MixInput, MixOutput } from "./mix.ts";
+import { AlignInput, AlignOutput, SpeakInput, SpeakOutput } from "./voice.ts";
 
 export * from "./capture.ts";
 export * from "./mix.ts";
+export * from "./voice.ts";
 
 /** job.json: what the engine asks one worker task to do. `input` belongs to the task. */
 export const WorkerJob = z.strictObject({
@@ -57,6 +59,25 @@ export const CaptureResult = z.discriminatedUnion("ok", [
   WorkerFailed,
 ]);
 export type CaptureResult = z.infer<typeof CaptureResult>;
+
+/** The audio worker's speak and align tasks. */
+export const SpeakJob = WorkerJob.extend({ task: z.literal("speak"), input: SpeakInput });
+export type SpeakJob = z.infer<typeof SpeakJob>;
+
+export const SpeakResult = z.discriminatedUnion("ok", [
+  WorkerDone.extend({ output: SpeakOutput }),
+  WorkerFailed,
+]);
+export type SpeakResult = z.infer<typeof SpeakResult>;
+
+export const AlignJob = WorkerJob.extend({ task: z.literal("align"), input: AlignInput });
+export type AlignJob = z.infer<typeof AlignJob>;
+
+export const AlignResult = z.discriminatedUnion("ok", [
+  WorkerDone.extend({ output: AlignOutput }),
+  WorkerFailed,
+]);
+export type AlignResult = z.infer<typeof AlignResult>;
 
 /** One line of stdout while the task runs. */
 export const WorkerProgress = z.strictObject({

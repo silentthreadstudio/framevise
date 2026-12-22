@@ -1,0 +1,133 @@
+"""speak and align: a group that is not installed fails the job by name, a bad job fails naming its field,
+and the hand checks give every sample job the verdict the spec's Zod schema gives (see test_parity.py)."""
+
+import copy
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import fv_audio.align
+import fv_audio.groups
+import fv_audio.speak
+
+SPEC = Path(__file__).resolve().parents[3] / "packages" / "spec" / "src" / "workers" / "workers.ts"
+TASKS = {"speak": fv_audio.speak, "align": fv_audio.align}
+BASE = {
+    "speak": {"lines": ["One two three."], "voice": "af_heart", "outDir": "out"},
+    "align": {"audio": "take.wav", "lines": ["One two three."], "outDir": "out"},
+}
+
+
+def job(task: str, **fields) -> dict:
+    return {"id": "job-1", "task": task, "input": {**copy.deepcopy(BASE[task]), **fields}}
+
+
+def call(tmp_path: Path, task: str, value: dict) -> tuple[int, dict]:
+    job_file, out = tmp_path / "job.json", tmp_path / "result.json"
+    job_file.write_text(json.dumps(value))
+    code = TASKS[task].main(["--in", str(job_file), "--out", str(out)])
+    return code, json.loads(out.read_text())
+
+
+def installed(monkeypatch, *modules: str) -> None:
+    """As if exactly `modules` of the optional ones were installed."""
+    monkeypatch.setattr(fv_audio.groups.importlib.util, "find_spec", lambda m: m if m in modules else None)
+
+
+@pytest.mark.parametrize("task, group", [("speak", "speaking"), ("align", "aligning")])
+def test_a_missing_group_is_an_error_result_naming_it_and_what_is_missing(tmp_path, monkeypatch, task, group):
+    installed(monkeypatch)
+    code, result = call(tmp_path, task, job(task))
+    assert code == 1
+    assert result["ok"] is False and result["id"] == "job-1" and result["credits"] == 0
+    assert f"{task} needs the {group} install group, which is not installed" in result["error"]
+    assert "mlx_audio" in result["error"]
+    assert not (tmp_path / "out").exists()
+
+
+def test_align_does_not_ask_for_the_speaking_group(tmp_path, monkeypatch):
+    installed(monkeypatch, "mlx", "mlx_audio")
+    assert call(tmp_path, "align", job("align"))[1]["error"] == "align is not built yet"
+    assert "missing: misaki, spacy, num2words, en_core_web_sm" in call(tmp_path, "speak", job("speak"))[1]["error"]
+
+
+def test_a_bad_job_is_refused_before_the_group_is_looked_for(tmp_path, monkeypatch):
+    installed(monkeypatch)
+    _, result = call(tmp_path, "speak", job("speak", voice="zf_xiaobei"))
+    assert "input.voice" in result["error"] and "install group" not in result["error"]
+
+
+def test_out_dir_may_not_be_a_file(tmp_path):
+    (tmp_path / "out").write_text("")
+    for task in TASKS:
+        assert "input.outDir is a file" in call(tmp_path, task, job(task))[1]["error"]
+
+
+def test_a_job_that_cannot_be_read_exits_2_with_no_result(tmp_path):
+    out = tmp_path / "result.json"
+    assert fv_audio.speak.main(["--in", str(tmp_path / "none.json"), "--out", str(out)]) == 2
+    assert not out.exists()
+
+
+# name: (task, job, whether it is valid)
+CASES = {
+    "speak": ("speak", job("speak"), True),
+    "speed at 0.5": ("speak", job("speak", speed=0.5), True),
+    "speed at 2": ("speak", job("speak", speed=2), True),
+    "speed under 0.5": ("speak", job("speak", speed=0.49), False),
+    "speed over 2": ("speak", job("speak", speed=2.01), False),
+    "speed as a boolean": ("speak", job("speak", speed=True), False),
+    "speed null": ("speak", job("speak", speed=None), False),
+    "a British male voice": ("speak", job("speak", voice="bm_george"), True),
+    "a voice of another language": ("speak", job("speak", voice="zf_xiaobei"), False),
+    "a voice that is a path": ("speak", job("speak", voice="../af_heart"), False),
+    "a voice with a trailing line feed": ("speak", job("speak", voice="af_heart\n"), False),
+    "no lines": ("speak", job("speak", lines=[]), False),
+    "a blank line": ("speak", job("speak", lines=["one", "  "]), False),
+    "a line that is not text": ("speak", job("speak", lines=[3]), False),
+    "speak with no outDir": ("speak", job("speak", outDir=""), False),
+    "speak naming a model": ("speak", job("speak", model="kokoro"), False),
+    "another task": ("speak", {**job("speak"), "task": "mix"}, False),
+    "an unknown job field": ("speak", {**job("speak"), "extra": 1}, False),
+    "align": ("align", job("align"), True),
+    "align a window": ("align", job("align", window={"from": 0, "to": 2.5}), True),
+    "an empty window": ("align", job("align", window={"from": 1, "to": 1}), False),
+    "a window that ends before it starts": ("align", job("align", window={"from": 2, "to": 1}), False),
+    "a window before 0": ("align", job("align", window={"from": -1, "to": 1}), False),
+    "a window with no end": ("align", job("align", window={"from": 1}), False),
+    "window null": ("align", job("align", window=None), False),
+    "align with no audio": ("align", job("align", audio=""), False),
+    "align with blank text": ("align", job("align", lines=[""]), False),
+    "align naming a voice": ("align", job("align", voice="af_heart"), False),
+}
+
+# Reads {task, job} pairs on stdin and prints whether that task's schema accepts each.
+ZOD_VERDICTS = """
+const spec = await import(process.argv[1]);
+const schema = { speak: spec.SpeakJob, align: spec.AlignJob };
+let text = "";
+for await (const chunk of process.stdin) text += chunk;
+console.log(JSON.stringify(JSON.parse(text).map(([t, job]) => schema[t].safeParse(job).success)));
+"""
+
+
+@pytest.fixture(scope="module")
+def zod_verdicts() -> dict[str, bool]:
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", ZOD_VERDICTS, SPEC.as_uri()],
+        input=json.dumps([[task, value] for task, value, _ in CASES.values()]),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return dict(zip(CASES, json.loads(out.stdout), strict=True))
+
+
+@pytest.mark.parametrize("case", CASES, ids=list(CASES))
+def test_zod_and_the_worker_agree(tmp_path, monkeypatch, zod_verdicts, case):
+    task, value, valid = CASES[case]
+    monkeypatch.setattr(TASKS[task], "run", lambda _job: {"stubbed": True})
+    code, result = call(tmp_path, task, value)
+    assert (zod_verdicts[case], code == 0 and result["ok"]) == (valid, valid)

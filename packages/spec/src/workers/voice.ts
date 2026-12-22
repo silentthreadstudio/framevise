@@ -1,0 +1,63 @@
+/**
+ * The audio worker's voice tasks (S5): each job's `input` and result's `output`. `speak` turns script
+ * lines into a Kokoro take; `align` finds the words of any audio in its text and writes `words.json`
+ * in the shape the engine's `parseWords` reads, with times in seconds from the start of the audio
+ * file. A word is a run of characters with no space. Each task needs its own optional install group.
+ * workers/audio holds hand checks with the same bounds, and a parity test keeps the two agreeing. The
+ * model and its revision are pinned in the worker, so no job names one.
+ */
+import { z } from "zod";
+
+/** The script's lines, spoken in order; none may be blank. */
+const Lines = z.array(z.string().regex(/\S/)).min(1);
+
+/** A Kokoro English voice, such as `af_heart`: `a` American or `b` British, `f` or `m`. */
+export const KokoroVoice = z.string().regex(/^[ab][fm]_[a-z]+$/);
+export type KokoroVoice = z.infer<typeof KokoroVoice>;
+
+export const SpeakInput = z.strictObject({
+  lines: Lines,
+  voice: KokoroVoice,
+  /** How fast to speak; 1 when absent. */
+  speed: z.number().min(0.5).max(2).optional(),
+  /** The folder `take.wav` goes to. */
+  outDir: z.string().min(1),
+});
+export type SpeakInput = z.infer<typeof SpeakInput>;
+
+/** A stretch of the audio file, in file seconds. */
+const AudioWindow = z
+  .strictObject({ from: z.number().nonnegative(), to: z.number().positive() })
+  .refine((w) => w.to > w.from, { message: "ends before it starts, or holds nothing" });
+
+export const AlignInput = z.strictObject({
+  audio: z.string().min(1),
+  /** What is said in the audio, or in its window. */
+  lines: Lines,
+  /** Where to look; the whole file when absent. Word times stay file seconds. */
+  window: AudioWindow.optional(),
+  /** The folder `words.json` goes to. */
+  outDir: z.string().min(1),
+});
+export type AlignInput = z.infer<typeof AlignInput>;
+
+/** The pinned model that made a task's output. */
+const Pinned = {
+  model: z.string().min(1),
+  revision: z.string().regex(/^[0-9a-f]{40}$/),
+};
+
+export const SpeakOutput = z.strictObject({
+  /** Absolute path of the take. */
+  take: z.string().min(1),
+  ...Pinned,
+});
+export type SpeakOutput = z.infer<typeof SpeakOutput>;
+
+export const AlignOutput = z.strictObject({
+  /** Absolute path of `words.json`. */
+  words: z.string().min(1),
+  count: z.int().positive(),
+  ...Pinned,
+});
+export type AlignOutput = z.infer<typeof AlignOutput>;

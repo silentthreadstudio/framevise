@@ -8,6 +8,8 @@ dependencies = ["numpy==2.5.5", "scipy==1.18.1"]
 
 [project.scripts]
 mix = "fv_audio.mix:main"
+speak = "fv_audio.speak:main"
+align = "fv_audio.align:main"
 
 [dependency-groups]
 dev = ["pytest==9.2.0"]
