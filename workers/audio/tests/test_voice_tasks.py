@@ -1,6 +1,7 @@
 """speak and align past their checks, with no model: what is refused, and how align's times become the
 script's words (a stand-in aligner; ffmpeg decodes real audio)."""
 
+import contextlib
 import errno
 import json
 import os
@@ -236,31 +237,31 @@ def test_words_that_appear_while_the_model_runs_are_not_written_over(present, al
     assert (present / "out" / "words.json").read_text() == "someone else's"
 
 
-@pytest.fixture
+@contextlib.contextmanager
 def small_disk():
-    """Writing past 2000 bytes of any file fails, as a full disk does."""
+    """Writing past 2000 bytes of any file fails, as a full disk does. The limit is the whole process's, so
+    hold it only around the code under test: pytest writes to its own log as soon as a test returns."""
     previous = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
-
-    def fill_it():
+    try:
         resource.setrlimit(resource.RLIMIT_FSIZE, (2000, hard))
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        signal.signal(signal.SIGXFSZ, previous)
 
-    yield fill_it
-    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
-    signal.signal(signal.SIGXFSZ, previous)
 
-
-def test_a_full_disk_leaves_no_half_of_words_json(present, aligner, small_disk):
+def test_a_full_disk_leaves_no_half_of_words_json(present, aligner):
     write_wav(present / "long.wav", speechy(40.0))
-    aligner.during = small_disk
-    with pytest.raises(OSError):
-        fv_audio.align.run(align_job(present, audio="long.wav", lines=["word " * 60]))
+    with contextlib.ExitStack() as disk:
+        aligner.during = lambda: disk.enter_context(small_disk())
+        with pytest.raises(OSError):
+            fv_audio.align.run(align_job(present, audio="long.wav", lines=["word " * 60]))
     assert list((present / "out").iterdir()) == []
 
 
-def test_a_full_disk_leaves_no_half_of_a_take(tmp_path, small_disk):
-    small_disk()
-    with pytest.raises(OSError):
+def test_a_full_disk_leaves_no_half_of_a_take(tmp_path):
+    with small_disk(), pytest.raises(OSError):
         fv_audio.task.create(tmp_path / "take.wav", lambda part: write_wav(part, np.zeros(24000), 24000), "a take")
     assert list(tmp_path.iterdir()) == []
 
