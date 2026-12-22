@@ -70,23 +70,24 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* As large as the window lets the picture and its controls be seen together. */
+/* As large as the window lets the picture and its controls be seen together, the player's own
+   padding taken off. */
 .screen-frame {
   position: relative;
   justify-self: center;
-  width: min(100%, calc(max(240px, 100vh - 330px) * var(--ratio)));
+  width: min(100%, calc(max(240px, 100vh - 330px - 2 * var(--space-3)) * var(--ratio)));
   aspect-ratio: var(--ratio);
   outline: 1px solid var(--well-line);
   cursor: pointer;
 }
 
 .screen-frame[data-takes] {
-  width: min(100%, calc(max(240px, 100vh - 460px) * var(--ratio)));
+  width: min(100%, calc(max(240px, 100vh - 460px - 2 * var(--space-3)) * var(--ratio)));
 }
 
 /* Notices above take height from the picture, so its controls stay in view. */
 .work:has(.notices .notice, .problems) .screen-frame {
-  width: min(100%, calc(max(240px, 100vh - 500px) * var(--ratio)));
+  width: min(100%, calc(max(240px, 100vh - 500px - 2 * var(--space-3)) * var(--ratio)));
 }
 
 .screen-video {
