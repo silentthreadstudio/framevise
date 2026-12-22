@@ -1411,9 +1411,11 @@ describe("the page's own clock", { skip, concurrency: 3 }, () => {
 
   test("inner frames made at any moment, and after a save, read the page's clock", async () => {
     // `Date.now() - performance.now()` is one number in every document, whenever it was made.
+    // `timeOrigin` is read before any other clock call, in the page and in each frame.
     const { app, small } = page(
       "clock-frames",
-      `const apart = (w) => w.Date.now() - w.performance.now();
+      `const origin = performance.timeOrigin;
+       const apart = (w) => [w.performance.timeOrigin, w.Date.now() - w.performance.now()];
        const frame = (set = () => {}) => {
          const f = document.createElement("iframe");
          set(f);
@@ -1425,9 +1427,10 @@ describe("the page's own clock", { skip, concurrency: 3 }, () => {
          frame((f) => (f.srcdoc = "x")),
          frame((f) => (f.src = "inner.html")),
        ];
-       const load = [performance.now(), performance.timeOrigin, Date.now()];
+       const load = [origin, performance.now(), Date.now()];
        const early = made();
-       const blank = early[0].contentWindow.performance.now();
+       const inner = early[0].contentWindow.performance;
+       const blank = [inner.timeOrigin, inner.now()];
        q.onclick = () => {
          const late = made();
          early[2].src = "inner.html?again";
@@ -1448,11 +1451,12 @@ describe("the page's own clock", { skip, concurrency: 3 }, () => {
     const [before, after] = told(await work(app, small));
     const epoch = Date.parse("2026-01-01T12:00:00Z");
     // The date the page loads at, and `timeOrigin`, are what they were before the clock had a start.
-    assert.deepEqual(before.load, [1000, epoch, epoch + 600_000]);
-    assert.equal(before.blank, 1000);
-    const same = Array(7).fill(epoch + 599_000);
+    assert.deepEqual(before.load, [epoch, 1000, epoch + 600_000]);
+    assert.deepEqual(before.blank, [epoch, 1000]);
+    const same = Array(7).fill([epoch, epoch + 599_000]);
     assert.deepEqual(before.apart, same);
     assert.deepEqual(after.apart, same);
-    assert.ok(after.load[0] > 1000, "a page loaded again goes on from where the clock was");
+    assert.equal(after.load[0], epoch);
+    assert.ok(after.load[1] > 1000, "a page loaded again goes on from where the clock was");
   });
 });

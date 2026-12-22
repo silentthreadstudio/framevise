@@ -14,6 +14,9 @@ export const MARK = "x-capture/";
 export function prepareDocument([seed, marker]: [number, string]): void {
   // Monaco reads one performance entry per key, and the faked clock keeps none.
   const performance = window.performance;
+  // A document applies the clock calls made before it at its first reading of the clock, which
+  // `timeOrigin` is not: read before that, it is -1. The calls made later are applied in turn.
+  performance.now();
   const entries = performance.getEntriesByName?.bind(performance);
   performance.getEntriesByName = (name, type) => {
     const found = entries?.(name, type);
