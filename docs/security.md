@@ -75,6 +75,8 @@ The file must be readable by you only:
 chmod 600 ~/Library/Application\ Support/framevise/secrets.env
 ```
 
+Put nothing after a value: no comment, `;` or stray quote. A value holding one is refused.
+
 **A `.env` in a film's folder is not read for settings.** framevise runs on Bun or as a binary built with
 it, and Bun loads the `.env` files of the folder it starts in (`.env`, `.env.local`, `.env.development` and
 the like) by itself. So the engine drops every variable such a file names, `PATH` and `HOME` aside: provider

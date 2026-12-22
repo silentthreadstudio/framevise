@@ -8,6 +8,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { SECRET_NAMES } from "../client/autostart.ts";
 import { engineHome } from "../client/paths.ts";
 
 export { ELEVENLABS_KEY, ELEVENLABS_VOICE, SECRET_NAMES } from "../client/autostart.ts";
@@ -23,6 +24,9 @@ export function readSecrets(
   names: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
+  // A secret left out of the list would be handed to the engine and its jobs.
+  const unlisted = names.find((name) => !SECRET_NAMES.includes(name));
+  if (unlisted) throw new Error(`${unlisted} is not in SECRET_NAMES: add it there`);
   const path = secretsPath(env);
   let file: Map<string, string> | undefined;
   const found = names.map((name) => {
@@ -42,9 +46,15 @@ export function readSecrets(
     );
   }
   return found.map((value, i) => {
-    // A space or control character would fail later, in an error that quotes the value.
-    if (!/^[\x21-\x7e]+$/.test(value)) {
-      throw new Error(`${names[i]} holds a space or a character a key cannot hold: set it again`);
+    const name = names[i] as string;
+    // A space or control character would fail later, in an error that quotes the value; a quote,
+    // `;` or `#` is left over from a pasted line and would be sent as part of the key.
+    if (!/^[\x21-\x7e]+$/.test(value) || /["';#]/.test(value)) {
+      const where = env[name]?.trim() ? "the engine's environment" : path;
+      throw new Error(
+        `${name} in ${where} holds a space, a quote, ";", "#" or another character a key cannot ` +
+          "hold: set it again, with no comment after the value",
+      );
     }
     return value;
   });
