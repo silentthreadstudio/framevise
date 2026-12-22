@@ -800,7 +800,9 @@ function refuseNeverDrawn(dir: string, project: string, root: string, named: Nam
           const to = relative(top, found);
           if (neverDrawn(to, true)) {
             const by = relative(top, file);
-            throw refuse(`${by} names ${name}, which is never drawn; copy what it needs elsewhere`);
+            throw refuse(
+              `${by} names ${name}, which is never drawn; copy what it needs elsewhere, or remove the mention`,
+            );
           }
           // `film.json` is the film's own description: it names the sound it mixes.
           if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;

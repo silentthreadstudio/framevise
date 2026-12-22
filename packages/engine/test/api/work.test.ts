@@ -1789,7 +1789,10 @@ describe("frames are kept until something in the composition's own folder change
       for (const [path, text] of Object.entries(files)) put(film.dir, path, text);
       await assert.rejects(
         work().render(film, request(film, "film")),
-        refused("validation", /names .*(sound|notes|decisions|styleframes|manifest).*never drawn/),
+        refused(
+          "validation",
+          /names .*(sound|notes|decisions|styleframes|manifest).*never drawn; .*or remove the mention/,
+        ),
       );
       assert.deepEqual(renders(), []);
     });
