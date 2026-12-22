@@ -53,13 +53,22 @@ lands on the frame where that time has passed since the frame that shows the req
 can cancel a search still on its way.
 
 The page is given answers only while its clock stands still: right after a `type` or `press` key,
-and otherwise on reaching a frame. They go one at a time, each read before the next:
+and otherwise on reaching a frame. They go one at a time, and the page reads each of its own before
+the next:
 
-- A cancel made before then always wins: one by a timer, a key or an earlier answer.
+- A cancel made before then always wins: one by a timer, a key or an earlier answer the page itself
+  has read.
 - Answers due together land by the frame they are due on, then in the order the page sent the
   requests, whatever their addresses; so a server that takes longer over one does not move it
-  behind the next. The requests of a sandboxed frame come after the page's, and those of a web
-  worker last, by method, address and body.
+  behind the next. The page and the frames inside it that share its origin have one count (a page
+  that sets `top.__sent`, or writes the recorder's own `Accept` value, can change its own order).
+- On one frame, after those come a sandboxed frame's `fetch` calls, by the count each such frame keeps for itself,
+  then by method, address and body.
+- Last on a frame come the requests that carry no number: a web worker's, a sandboxed frame's asynchronous
+  XHRs, and a `fetch` from a sandboxed frame or in `no-cors` mode whose `Accept` is too long to add
+  to (over about 100 characters). They go by method, address and body, not by when they were sent.
+
+What this order cannot settle is listed under [Repeatable takes](#repeatable-takes).
 
 A take fails, naming the address, when a time cannot be honoured: a time that is not 1 to 60000, a
 request that was never logged (one sent while the page loads is not), an answer due after the last
@@ -115,6 +124,14 @@ Not repeatable, and not detected:
 
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
 - A web worker in the page runs on the real clock, with its own unseeded `Math.random`.
+- Requests due together that the [order of answers](#how-long-an-answer-takes) cannot tell apart land
+  in the order the server finished them. These are identical requests (method, address and body)
+  that carry no number, as from web workers or as a sandboxed frame's asynchronous XHRs, and
+  identical `fetch` calls from two sandboxed frames that have the same number in their own counts.
+- Two frames that share the page's origin and send at the same moment may be counted in either order.
+- The take waits for the page itself to read an answer, not for a frame inside it (sandboxed or
+  not), a web worker or a `no-cors` `fetch` that carries no number. What such an answer draws can
+  show a frame later, whether it is timed or not.
 - Takes have been compared on one machine only. Another operating system, processor or browser build may
   draw text differently.
 
