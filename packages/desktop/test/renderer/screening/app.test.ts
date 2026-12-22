@@ -1,22 +1,21 @@
 /**
- * The built screening room in a real Electron, hidden. It runs on a Mac that has the Electron binary
- * and ffmpeg, and is skipped elsewhere. FRAMEVISE_MEASURE=1 takes the full 200 seeks a format and
+ * The built screening room in a real Electron, hidden. It needs macOS and ffmpeg, and is skipped
+ * without them; a missing Electron binary is a failure (electron-app.ts). FRAMEVISE_MEASURE=1 takes the full 200 seeks a format and
  * holds the median to 150 ms; FRAMEVISE_SHOTS=<folder> keeps a picture of each state.
  */
 import { afterAll, expect, test } from "bun:test";
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts";
 
 const DESKTOP = join(import.meta.dirname, "../../..");
-const ELECTRON = join(DESKTOP, "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron");
-const runnable =
-  process.platform === "darwin" &&
-  existsSync(ELECTRON) &&
-  spawnSync("ffmpeg", ["-version"]).status === 0;
+const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version"]).status === 0;
 
 const roots: string[] = [];
+/** One copy of Electron for every scenario. */
+const copy = mkdtempSync(join(tmpdir(), "fv-screen-app-"));
 
 afterAll(() => {
   for (const root of roots) {
@@ -27,6 +26,8 @@ afterAll(() => {
     } catch {}
     rmSync(root, { recursive: true, force: true });
   }
+  removeElectronCopy(copy);
+  rmSync(copy, { recursive: true, force: true });
 });
 
 test.skipIf(!runnable).each([
@@ -36,8 +37,9 @@ test.skipIf(!runnable).each([
   ["claims no missing files while film.json is silent", "silent-open.cjs"],
   ["keeps the player and the words over a silent re-read", "silent-reread.cjs"],
 ])(
-  "the built app %s",
+  "the built app %s (needs macOS and ffmpeg)",
   async (_, scenario) => {
+    const electron = electronWithoutDockIcon(copy);
     const root = mkdtempSync(join(tmpdir(), "fv-screen-"));
     roots.push(root);
     expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);
@@ -58,7 +60,7 @@ test.skipIf(!runnable).each([
     };
     const output = await new Promise<string>((resolve) => {
       execFile(
-        ELECTRON,
+        electron,
         [join(import.meta.dirname, "app/runner.cjs")],
         { env, timeout: 270_000, killSignal: "SIGKILL" },
         (_, stdout, stderr) => resolve(`${stdout}\n${stderr}`),
