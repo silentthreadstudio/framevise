@@ -8,12 +8,12 @@ metadata:
 
 # Styleframes
 
-A still is one frame of the film as it will look. The owner judges the whole film from these few
-pictures, so a placeholder, a diagram of the idea or a mock-up is a failed step.
+A still is one frame of the film as it will look. The owner judges the whole film from these, so a
+placeholder or a mock-up is a failed step.
 
 On this step you write `styleframes/plan.json`, the compositions, and in `film.json` the window
-lengths, the composition roots and any format you add. Do not change the approved sentence, bar, medium, limits or look. If one of
-them must change, say which and why, and stop.
+lengths, composition roots and any format you add. Do not change the approved sentence, bar, medium,
+limits or look. If one must change, say which and why, and stop.
 
 Read `stylesheet.md`, the picked option in `concept.json` (its `carrier`, `bar`, `medium`, `limits`
 and `drivenBy`), the research, and `film.json`. If `styleframes/plan.json` is already there, you are
@@ -29,8 +29,6 @@ Pick 3 to 5 moments that carry the film:
 - the turn or payoff, where the viewer gets what they came for;
 - one more only if it looks clearly different from the others.
 
-Bad: three title cards, the same layout three times, or only the easy moments.
-
 ## 2. Pick the formats
 
 Use the formats in `film.json`. Add one only when the idea, the concept or the owner asks for it: a
@@ -38,7 +36,7 @@ Use the formats in `film.json`. Add one only when the idea, the concept or the o
 its own file in `composition.roots`.
 
 Design each format on its own: move, resize and re-stage the subject for its shape. Never crop or
-scale one into another. A wide frame with a tall layout floating in the middle is a failed still.
+scale one into another.
 
 ## 3. Write the plan
 
@@ -58,8 +56,7 @@ each moment its own second (`t` 0.5, 1.5, 2.5).
 
 ## 4. Write the compositions
 
-One HTML file per format, at the path in `composition.roots`. Each element is shown by time, so no
-script is needed:
+One HTML file per format, at its `composition.roots` path. Elements show by time, with no script:
 
 ```html
 <!doctype html>
@@ -69,24 +66,24 @@ script is needed:
          data-width="1080" data-height="1920" style="position: relative; width: 1080px;
          height: 1920px; overflow: hidden; background: #101418">
       <section class="clip" data-start="0" data-duration="1" data-track-index="0"
-               style="position: absolute; inset: 0"><!-- moment 1 --></section>
-      <section class="clip" data-start="1" data-duration="1" data-track-index="0"
-               style="position: absolute; inset: 0"><!-- moment 2 --></section>
+               style="position: absolute; inset: 0"><!-- one per moment --></section>
     </div>
   </body>
 </html>
 ```
 
-`data-width` and `data-height` are the format's `w` and `h`; `data-duration` is the window's length.
+`data-width` and `data-height` are the format's `w` and `h`; the root's `data-duration` is the
+window's length. If a script writes the compositions, keep it in the film folder.
 
 - Draw the real subject: the real data, code, screen or place the research and `drivenBy` name.
   Never invent a number, a quote or an interface.
 - Use the stylesheet's colours and type. Keep every file it needs (fonts, pictures) inside the film
   folder, by relative path. Nothing from the network, no randomness, no clock.
-- The subject fills the frame. Keep text inside `safe.title` and out of `safe.captions`.
+- The subject fills the frame. Data too fine to read on a phone is shown in part and larger (fewer
+  rows, a crop off the frame), never shrunk into texture.
+- Keep text inside `safe.title` and out of `safe.captions`.
 - Every line of text, the smallest label included, needs capitals at least as tall as the format's
-  `floors`. A font size of 1.5 times the floor does it for most faces.
-- Nothing wraps or shrinks SVG text for you. At that size, check each line fits the width.
+  `floors`: a font size of about 1.5 times the floor. SVG text does not wrap; check each line fits.
 
 ## 5. Render
 
@@ -95,34 +92,37 @@ script is needed:
 - `pending`: run the same command again until it is not.
 - `failed` (exit 4): read each miss. It names the moment, the format and why. Fix the composition,
   not the floor, then render again. A frame that is all black or all white also fails.
+- A miss that points at texture, not words: report it; do not spoil the picture to pass.
 - Exit 3: the step does not allow it now. Read the `hint`.
 
 ## 6. Look at every still
 
-Open each `styleframes/<moment>/<format>.png` as a picture and really look. A render that says
-`done` only means the text is big enough. Ask of each one:
+Open each `styleframes/<moment>/<format>.png` itself, one at a time. A render that says `done` only
+means the text is big enough. Ask of each one:
 
 - Is the subject obvious in one second, at phone size? Is it the biggest thing in the frame?
-- Is anything clipped, overlapping, off its line, cramped, or touching an edge?
-- Is there a large empty area nobody designed, or a small cluster in the middle?
-- Does every label read against what is behind it?
-- Is it `stylesheet.md`'s look, or default fonts and boxes with arrows?
-- Would it stand beside the `bar` reference? Name the weakest thing and why.
+- Cover the words. Is it still a picture of this subject, or a plain shape under a headline?
+- Does it show what the words say? Can the viewer see a number it names, or see it is a detail?
+- Is anything clipped, overlapping, cramped, unreadable, or left empty by accident?
+- Is it `stylesheet.md`'s look, and would it stand beside the `bar` reference?
 
-Then put them side by side: one world, clearly different moments, each format designed for itself.
-To check small sizes or make a contact sheet, write the copies outside the film folder.
+Then compare them: one world, clearly different moments, each format designed for itself. Write any
+resized copy outside the film folder.
 
-Fix what is weak, render again and look again. Plan at least one round of fixes. Stop when you can
-name nothing you would be embarrassed to show; say what is still weak rather than hide it.
+**A still you would call weak is not finished**, nor is one that breaks the stylesheet's "Not
+this". Fix the weakest first, by changing the picture, not its spacing. If two tries do not save it,
+re-stage it or pick another moment. Report a weakness only when fixing it needs an approved thing to
+change, and name that thing.
 
 ## 7. Submit
 
 Submit refuses a still that failed, was never made or no longer matches the film. **Any** edit in
 the film folder after a render makes every still out of date, in every format. So finish all edits,
-run `render styleframes` once more without `--format`, look, and touch nothing else.
+run `render styleframes` once more without `--format`, open each still, and touch nothing else.
 
 If you removed or renamed a moment or a format, delete its old still; the miss names the file.
 
 The main session then runs `{{profile.cli.name}} submit <step> --json`. After it, renders are
 refused until the owner decides, so submit only the final set. If you were delegated this step, do
-not submit: return the moments, the formats, the still paths and what is still weak.
+not submit: return each still's path with one line, written after opening that file from the last
+render: what the eye lands on first, and its weakest part.
