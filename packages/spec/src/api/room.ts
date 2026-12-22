@@ -27,8 +27,27 @@ export const RoomFilmSummary = z.strictObject({
 });
 export type RoomFilmSummary = z.infer<typeof RoomFilmSummary>;
 
+/** The most unopened films one answer lists. */
+export const UNOPENED_MAX = 100;
+
+/** A registered film the engine could not open. */
+export const RoomUnopenedFilm = z.strictObject({
+  /** The folder's own name, never its path. */
+  name: z.string(),
+  /** One sentence: what is wrong, and what to do about it. */
+  why: z.string(),
+});
+export type RoomUnopenedFilm = z.infer<typeof RoomUnopenedFilm>;
+
 /** `GET /room/v0/films`. */
-export const RoomFilmsResponse = z.strictObject({ films: z.array(RoomFilmSummary) });
+export const RoomFilmsResponse = z.strictObject({
+  films: z.array(RoomFilmSummary),
+  /**
+   * Absent when every film opened; sorted by name, then why, in code unit order, and the first
+   * `UNOPENED_MAX` of them.
+   */
+  unopened: z.array(RoomUnopenedFilm).max(UNOPENED_MAX).optional(),
+});
 export type RoomFilmsResponse = z.infer<typeof RoomFilmsResponse>;
 
 /** The most files a submission lists; past it, `truncated` is set. */
@@ -63,7 +82,7 @@ export type RoomMoment = z.infer<typeof RoomMoment>;
  */
 export const RoomSubmission = z.strictObject({
   files: z.array(RoomFile).max(SUBMISSION_FILES_MAX),
-  /** The list is not all of them. */
+  /** The list, or the moments' stills, is not all of them. */
   truncated: z.boolean(),
   /** On the styleframes gate only, from `styleframes/plan.json`, when it reads. */
   moments: z.array(RoomMoment).optional(),
@@ -71,6 +90,11 @@ export const RoomSubmission = z.strictObject({
   critics: z.array(ConceptCritic.extend({ id: Slug })).optional(),
   /** Set where the stage expects `concept.json` and it does not parse. */
   criticsUnreadable: z.literal(true).optional(),
+  /**
+   * "the plan could not be read: …", when there is a plan and it cannot be shown; with no plan at
+   * all, both this and `moments` are absent.
+   */
+  planError: z.string().optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 

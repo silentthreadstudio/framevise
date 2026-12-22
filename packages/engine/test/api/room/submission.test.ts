@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RoomSubmission, type Stage, SUBMISSION_FILES_MAX } from "@framevise/spec";
-import { readSubmission } from "../../../src/api/room/submission.ts";
+import { MOMENTS_MAX, readSubmission } from "../../../src/api/room/submission.ts";
+import { makePipe, neverWaits } from "./pipe.ts";
 
 const stage = (id: string, ...expects: string[]): Stage => ({
   id,
@@ -26,13 +27,13 @@ const stage = (id: string, ...expects: string[]): Stage => ({
 });
 
 /** Runs `fn` with a film folder, given by its real path, and a file outside it. */
-function withFolder(fn: (film: string, root: string) => void): void {
+async function withFolder(fn: (film: string, root: string) => void | Promise<void>): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-submission-")));
   const film = join(root, "film");
   mkdirSync(film);
   writeFileSync(join(root, "secret.txt"), "outside");
   try {
-    fn(film, root);
+    await fn(film, root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -147,4 +148,84 @@ test("lists nothing of a film folder that has become a link", () =>
     renameSync(film, join(root, "moved"));
     symlinkSync(join(root, "moved"), film);
     assert.deepEqual(readSubmission(film, stage("concept", "concepts.md")).files, []);
+  }));
+
+const board = stage("styleframes", "styleframes/");
+const plan = (moments: unknown[]) => JSON.stringify({ moments });
+const moment = (i: number) => ({ id: `m${i}`, beat: "b1", t: 0, why: "w" });
+
+/** A clock that moves a millisecond each time it is read. */
+const ticking = () => {
+  let t = 0;
+  return () => t++;
+};
+
+test("stops the walk when its time is up, and says the list is cut", () =>
+  withFolder((film) => {
+    for (let i = 0; i < 20; i++) put(film, `many/${String(i).padStart(2, "0")}.txt`);
+    const cut = readSubmission(film, stage("concept", "many/"), { walkMs: 5, now: ticking() });
+    assert.equal(cut.truncated, true);
+    assert.ok(cut.files.length < 20, `${cut.files.length} files`);
+    const whole = readSubmission(film, stage("concept", "many/"), { walkMs: 50, now: ticking() });
+    assert.deepEqual([whole.files.length, whole.truncated], [20, false]);
+  }));
+
+test("stops looking for stills when their time is up, and says it is cut", () =>
+  withFolder((film) => {
+    put(film, "styleframes/plan.json", plan([moment(0), moment(1)]));
+    put(film, "styleframes/m1/16x9.png", png(16, 9));
+    const got = readSubmission(film, stage("styleframes"), { walkMs: 2, now: ticking() });
+    assert.equal(got.truncated, true);
+    assert.equal(got.moments?.length, 2);
+    assert.deepEqual(got.moments?.[1]?.stills, []);
+  }));
+
+test("tells no plan from a plan that cannot be read", () =>
+  withFolder((film, root) => {
+    const read = () => RoomSubmission.parse(readSubmission(film, board));
+    mkdirSync(join(film, "styleframes"));
+    assert.deepEqual(read(), { files: [], truncated: false });
+    const path = join(film, "styleframes/plan.json");
+    const error = (why: RegExp) => {
+      const got = read();
+      assert.equal(got.moments, undefined);
+      assert.match(got.planError ?? "", /^the plan could not be read: /);
+      assert.match(got.planError ?? "", why);
+      assert.ok(!got.planError?.includes(root), got.planError);
+      rmSync(path, { recursive: true, force: true });
+    };
+    writeFileSync(path, "broken");
+    error(/plan\.json is not JSON/);
+    writeFileSync(path, plan([{ ...moment(0), t: -1 }]));
+    error(/plan\.json moments\.0\.t: /);
+    writeFileSync(path, " ".repeat(1024 * 1024 + 1));
+    error(/is larger than 1 MiB/);
+    symlinkSync("nowhere", path);
+    error(/cannot be opened/);
+    symlinkSync(join(root, "secret.txt"), path);
+    error(/resolves outside the film folder; replace the link/);
+    mkdirSync(path);
+    error(/is not a file but a folder/);
+    linkSync(join(root, "secret.txt"), path);
+    error(/replace it with a copy/);
+  }));
+
+test("says a plan that is a named pipe cannot be read, without waiting", () =>
+  withFolder(async (film) => {
+    mkdirSync(join(film, "styleframes"));
+    const path = join(film, "styleframes/plan.json");
+    makePipe(path);
+    const got = await neverWaits(path, () => readSubmission(film, board));
+    assert.match(got.planError ?? "", /is not a file but a named pipe/);
+  }));
+
+test("takes as many moments as the cap and refuses one more before the schema", () =>
+  withFolder((film) => {
+    const moments = Array.from({ length: MOMENTS_MAX }, (_, i) => moment(i));
+    put(film, "styleframes/plan.json", plan(moments));
+    assert.equal(readSubmission(film, board).moments?.length, MOMENTS_MAX);
+    // Every id the same: the schema would say so, had it run.
+    put(film, "styleframes/plan.json", plan(Array(MOMENTS_MAX + 1).fill(moment(0))));
+    const over = readSubmission(film, board);
+    assert.match(over.planError ?? "", /has 1001 moments, more than the 1000 the board takes/);
   }));

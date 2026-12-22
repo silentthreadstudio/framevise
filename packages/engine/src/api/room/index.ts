@@ -5,6 +5,8 @@
  * a URL, which holds the token.
  */
 import { randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
+import { basename } from "node:path";
 import {
   type ApiError,
   Film as FilmSpec,
@@ -17,7 +19,9 @@ import {
   type RoomFilmSummary,
   type RoomFilmsResponse,
   RoomNoteRequest,
+  type RoomUnopenedFilm,
   Slug,
+  UNOPENED_MAX,
 } from "@framevise/spec";
 import { registeredDirs } from "../../client/registry.ts";
 import { readFilmJson } from "../../film/index.ts";
@@ -61,6 +65,7 @@ export function createRoom(options: RoomOptions): Handler {
 
   const list = (): RoomFilmsResponse => {
     const found: RoomFilmSummary[] = [];
+    const unopened: RoomUnopenedFilm[] = [];
     for (const dir of registeredDirs(home)) {
       try {
         const film = films.byDir(dir);
@@ -76,9 +81,12 @@ export function createRoom(options: RoomOptions): Handler {
       } catch (e) {
         // One film that cannot load (a folder gone) does not hide the others.
         log(`the room left out the film at ${dir}: ${e instanceof Error ? e.message : String(e)}`);
+        unopened.push({ name: basename(dir), why: whyUnopened(dir, e) });
       }
     }
-    return { films: found };
+    if (unopened.length === 0) return { films: found };
+    unopened.sort((a, b) => order(a.name, b.name) || order(a.why, b.why));
+    return { films: found, unopened: unopened.slice(0, UNOPENED_MAX) };
   };
 
   const detail = (slug: string): RoomFilmResponse => {
@@ -207,6 +215,22 @@ export function createRoom(options: RoomOptions): Handler {
     }
     return response;
   };
+}
+
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * One sentence for the owner on why the film at `dir` did not open. Only a refusal's words are
+ * passed on, with the folder's path cut to its name; anything else stays in the engine's log.
+ */
+function whyUnopened(dir: string, e: unknown): string {
+  let there = false;
+  try {
+    there = statSync(dir).isDirectory();
+  } catch {}
+  if (!there) return "the folder is gone or is no folder; put it back where it was";
+  if (!(e instanceof RefusalError)) return "it could not be opened; the engine's log says why";
+  return e.message.replaceAll(dir, basename(dir));
 }
 
 /**
