@@ -24,6 +24,7 @@ import {
   ssim,
   stills,
   wholePicture,
+  wholeSound,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
 import { test } from "../helpers/deadline.ts";
@@ -726,4 +727,24 @@ describe("levelAround and quietest", () => {
     assert.equal(media.levelAround, levelAround);
     assert.equal(media.quietest, quietest);
   });
+});
+
+test("wholeSound refuses a sound ffmpeg patches over, naming the file", async () => {
+  const file = at("sound.m4a");
+  await ffmpeg(["-f", "lavfi", "-i", "sine=f=997:r=48000:d=2", "-c:a", "aac", file]);
+  await wholeSound(file);
+  const packets = execFileSync("ffprobe", [
+    ...["-v", "error", "-show_entries", "packet=pos,size", "-of", "csv=p=0", file],
+  ])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((l) => l.split(",").map(Number) as [number, number]);
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(packets.length >> 1)) {
+    const i = pos + (size >> 1);
+    bytes[i] = (bytes[i] as number) ^ 0x5a;
+  }
+  writeFileSync(file, bytes);
+  await assert.rejects(wholeSound(file), /sound\.m4a does not decode cleanly.*ffmpeg: \[/);
 });

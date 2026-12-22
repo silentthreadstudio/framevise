@@ -127,6 +127,37 @@ export async function wholePicture(file: string, exec: Exec = localExec): Promis
   }
 }
 
+/** A sound ffmpeg cannot decode as it was encoded. */
+export class DecodeError extends Error {
+  override name = "DecodeError";
+}
+
+/** The sounds already decoded whole, by what they were then. */
+const soundWhole = new Set<string>();
+
+/**
+ * Rejects with a `DecodeError` when ffmpeg reports an error decoding the file's first sound stream:
+ * it patches over or drops what it cannot decode and exits 0, so what reads the sound would judge
+ * what is left. A file is decoded for it once for as long as it keeps its size and times.
+ */
+export async function wholeSound(file: string, exec: Exec = localExec): Promise<void> {
+  const s = statSync(file);
+  const key = JSON.stringify([file, s.size, s.mtimeMs, s.ctimeMs]);
+  if (soundWhole.has(key)) return;
+  const argv = ["ffmpeg", "-v", "error", "-i", file, "-map", "0:a:0", "-f", "null", "-"];
+  const exit = await exec(argv);
+  if (exit.error) throw new Error(`ffmpeg failed (${exit.error})`);
+  // Only the end of what it printed is kept, so its first line may be cut: a whole one opens "[".
+  const lines = exit.stderr.trim().split("\n");
+  const said = lines.find((line) => line.startsWith("[")) ?? lines[0];
+  if (exit.code !== 0 || said) {
+    throw new DecodeError(
+      `${file} does not decode cleanly, so its sound is not the one encoded; ffmpeg: ${said || `exit ${exit.code}`}`,
+    );
+  }
+  soundWhole.add(key);
+}
+
 /** How many of the picture's packets the container says not to show, as a stream copy leaves them. */
 async function markedToSkip(file: string, exec: Exec): Promise<number> {
   const { lines } = await run(exec, [
