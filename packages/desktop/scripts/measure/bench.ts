@@ -103,9 +103,9 @@ function media(options: BenchOptions, name: string): string[] {
     return out;
   };
   const tall = () => kept(need(options.tall, "--tall"), "tall.mp4");
-  const spaced = (file: string, every: number) => {
+  const spaced = (file: string, every: number, other: string[] = []) => {
     const g = Math.round(videoFacts(tall()).fps * every);
-    const encode = [...ENCODE, "-g", `${g}`, "-c:a", "copy"];
+    const encode = [...ENCODE, ...other, "-g", `${g}`, "-c:a", "copy"];
     return ffmpeg(join(dir, file), ["-i", tall(), ...encode]);
   };
   if (name === "one" || name === "three") {
@@ -116,8 +116,9 @@ function media(options: BenchOptions, name: string): string[] {
   if (name === "tall") return [tall()];
   if (name.endsWith("quarter")) return [spaced("tall-quarter.mp4", 0.25)];
   if (name.endsWith("half")) return [spaced("tall-half.mp4", 0.5)];
-  // Fifteen minutes: the half-second encode over and over, copied, so it is one long file of it.
-  const half = spaced("tall-half.mp4", 0.5);
+  // Fifteen minutes: a half-second encode over and over, copied, so it is one long file of it. At a
+  // lower quality than the master, which keeps it near 1 GB.
+  const half = spaced("long-piece.mp4", 0.5, ["-crf", "20"]);
   const list = join(dir, "long.txt");
   const times = Math.ceil(900 / videoFacts(half).seconds);
   writeFileSync(list, `file '${half}'\n`.repeat(times));
