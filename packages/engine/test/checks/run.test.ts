@@ -1,0 +1,343 @@
+/**
+ * The runner over a film folder made here: one spoken beat and one drawn beat, every file made
+ * with ffmpeg. What matters most: nothing that could not be judged is ever passed.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { after, describe } from "node:test";
+import type { Beat, BeatFilm } from "@framevise/spec";
+import type { CheckKind, CheckReport } from "../../src/checks/report.ts";
+import { CHECK_KINDS, runChecks } from "../../src/checks/run.ts";
+import { buildCues } from "../../src/cues/index.ts";
+import { readFilm } from "../../src/film/index.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
+import { test } from "../helpers/deadline.ts";
+import { ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
+
+const tmp = scratch("fv-run-");
+after(tmp.cleanup);
+
+const WORDS = [{ id: "w1", text: "hook", start: 0.2, end: 0.6 }];
+const SIZE = "160x90";
+/** Seconds of each beat. */
+const DUR = 1;
+
+/** b1 speaks "hook"; b2 is drawn, with a trigger no word could spell. */
+const BEATS = (): Record<string, Beat> => ({
+  b1: beat("b1", { triggers: { hook: { t: 0.2 } } }),
+  b2: beat("b2", { triggers: { drop: { t: 0.5 } } }),
+});
+
+function theFilm(change: (f: BeatFilm) => void = () => {}): BeatFilm {
+  const f = film([beatRef("b1", DUR, { slice: [0, 1], at: 0 }), beatRef("b2", DUR)], {
+    formats: ["16x9"],
+  });
+  f.formats = { "16x9": smallFormat(160, 90) };
+  change(f);
+  return f;
+}
+
+function put(dir: string, path: string, content: unknown): void {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  writeFileSync(
+    join(dir, path),
+    typeof content === "string" ? content : JSON.stringify(content, null, 2),
+  );
+}
+
+/** A film folder with its spec and words, and nothing made from them. */
+function folder(name: string, f: BeatFilm = theFilm(), beats = BEATS()): string {
+  const dir = join(tmp.dir, name);
+  put(dir, "film.json", f);
+  for (const [id, b] of Object.entries(beats)) put(dir, `beats/${id}/beat.json`, b);
+  put(dir, "timeline/words.json", WORDS);
+  return dir;
+}
+
+/** The cue table the folder's files give, as `cues build` writes it. */
+function putCues(dir: string): void {
+  const { film: f, beats, words } = readFilm(dir);
+  put(dir, "cues.json", buildCues({ film: f as BeatFilm, beats, words }).table);
+}
+
+/** A moving picture, `seconds` long, with a tone at about -16 LUFS unless `silent`. */
+async function render(
+  dir: string,
+  path: string,
+  seconds: number,
+  opts: { vf?: string; silent?: boolean } = {},
+): Promise<void> {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `testsrc2=s=${SIZE}:r=30:d=${seconds}`],
+    ...(opts.silent
+      ? []
+      : [
+          "-f",
+          "lavfi",
+          "-i",
+          `sine=f=997:r=48000:d=${seconds},volume=2.1dB,pan=stereo|c0=c0|c1=c0`,
+        ]),
+    ...(opts.vf ? ["-vf", opts.vf] : []),
+    ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", "-c:a", "aac", "-b:a", "192k"],
+    join(dir, path),
+  ]);
+}
+
+const DELIVERABLE = "film/renders/cue-test-16x9.mp4";
+
+const run = (dir: string, kinds: readonly CheckKind[] = CHECK_KINDS) =>
+  runChecks(readFilm(dir), kinds);
+
+const told = (reports: CheckReport[]) =>
+  Object.fromEntries(reports.map((r) => [r.kind, r.findings.map((f) => f.ok)]));
+
+describe("runChecks over a film folder", () => {
+  test("judges nothing, and passes nothing, where nothing was made", async () => {
+    const reports = await run(folder("empty"));
+    assert.deepEqual(
+      reports.map((r) => r.kind),
+      CHECK_KINDS,
+    );
+    for (const r of reports) {
+      assert.equal(r.ok, false, r.kind);
+      assert.ok(r.findings.length > 0, r.kind);
+      assert.deepEqual(
+        r.findings.filter((f) => f.ok !== null),
+        [],
+        r.kind,
+      );
+    }
+  });
+
+  test("passes a spoken beat beside a drawn one, and says what it did not judge", {
+    timeout: 120_000,
+  }, async () => {
+    const dir = folder("made");
+    await render(dir, DELIVERABLE, 2 * DUR);
+    putCues(dir);
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2"],
+      ...[
+        "-af",
+        "volume=enable='not(between(t\\,0.2\\,0.6))':volume=0",
+        join(dir, "sound/stems/voice.wav"),
+      ],
+    ]);
+    const reports = await run(dir);
+    const by = told(reports);
+    assert.deepEqual(by.sync, [true, null]);
+    assert.match(
+      reports.find((r) => r.kind === "sync")?.findings[1]?.message ?? "",
+      /plays no words/,
+    );
+    for (const kind of ["length", "loudness", "blank", "freeze", "cue-range", "voice-cuts"]) {
+      assert.deepEqual(by[kind], [true], `${kind}: ${JSON.stringify(reports)}`);
+    }
+    assert.ok(
+      by["word-cuts"]?.every((ok) => ok === true),
+      JSON.stringify(by["word-cuts"]),
+    );
+    assert.deepEqual(by.motion, [true, true]);
+    for (const kind of ["joins", "picture", "determinism", "fade-boxes", "onsets"]) {
+      assert.deepEqual(by[kind], [null], kind);
+    }
+    assert.deepEqual(
+      reports.flatMap((r) => r.findings.filter((f) => f.ok === false)),
+      [],
+    );
+    // Files are named by their path in the folder.
+    assert.equal(reports.find((r) => r.kind === "length")?.findings[0]?.subject, DELIVERABLE);
+  });
+
+  test("takes the loudness target and the share copy's from film.json", {
+    timeout: 120_000,
+  }, async () => {
+    const dir = folder(
+      "targets",
+      theFilm((f) => {
+        f.sound.mix.targetLufs = { film: -16, share: -30, short: -14 };
+      }),
+    );
+    await render(dir, DELIVERABLE, 2);
+    await render(dir, "film/renders/cue-test-16x9-share.mp4", 2);
+    const [r] = await run(dir, ["loudness"]);
+    assert.deepEqual(
+      r?.findings.map((f) => f.ok),
+      [true, false],
+      JSON.stringify(r),
+    );
+    assert.match(r?.findings[1]?.message ?? "", /\(-30 ± 0\.5\)/);
+  });
+
+  test("does not judge a silent deliverable's loudness", async () => {
+    const dir = folder("silent");
+    await render(dir, DELIVERABLE, 2, { silent: true });
+    const [r] = await run(dir, ["loudness"]);
+    assert.deepEqual(
+      r?.findings.map((f) => [f.ok, f.message]),
+      [[null, "has no sound to measure"]],
+    );
+  });
+
+  test("feeds the film's intended black and still to blank and motion", {
+    timeout: 120_000,
+  }, async () => {
+    const black = "drawbox=t=fill:color=black:enable='between(n\\,30\\,44)'";
+    const declared = folder(
+      "declared",
+      theFilm((f) => {
+        f.intendedBlack = [{ from: 1, to: 1.5 }];
+      }),
+    );
+    const undeclared = folder("undeclared");
+    for (const dir of [declared, undeclared]) await render(dir, DELIVERABLE, 2, { vf: black });
+    assert.deepEqual(told(await run(declared, ["blank"])).blank, [true]);
+    assert.deepEqual(told(await run(undeclared, ["blank"])).blank, [false]);
+
+    // 1.2 s held at the start, 2.8 s moving: 30 % still.
+    const hold = "drawbox=t=fill:color=gray:enable='lt(n\\,36)'";
+    const held = folder(
+      "held",
+      theFilm((f) => {
+        f.intendedStill = [{ from: 0, to: 1.2, reason: "title" }];
+      }),
+    );
+    const bare = folder("bare");
+    for (const dir of [held, bare]) await render(dir, DELIVERABLE, 4, { vf: hold });
+    assert.ok((await run(held, ["motion"]))[0]?.ok);
+    assert.deepEqual(told(await run(bare, ["motion"])).motion, [false, true]);
+  });
+
+  test("judges each beat's render where there is no deliverable, and no share of one", {
+    timeout: 120_000,
+  }, async () => {
+    // Black 1 s into the film, which is the start of b2's own render.
+    const dir = folder(
+      "beats",
+      theFilm((f) => {
+        f.intendedBlack = [{ from: 1, to: 1.5 }];
+      }),
+    );
+    await render(dir, "beats/b2/renders/b2-16x9.mp4", DUR, {
+      vf: "drawbox=t=fill:color=black:enable='lt(n\\,15)'",
+    });
+    const reports = await run(dir, ["length", "blank", "motion", "loudness"]);
+    assert.deepEqual(told(reports), {
+      length: [true, null],
+      blank: [true, null],
+      motion: [true, null, null],
+      loudness: [null],
+    });
+    assert.match(reports[1]?.findings[1]?.message ?? "", /1 beats have no render/);
+  });
+
+  test("does not judge by a cue table that is not what the files give now", async () => {
+    const dir = folder("stale");
+    putCues(dir);
+    put(dir, "beats/b1/beat.json", beat("b1", { triggers: { hook: { t: 0.7 } } }));
+    const reports = await run(dir, ["sync", "cue-range", "onsets"]);
+    for (const r of reports) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [null],
+        r.kind,
+      );
+      assert.match(r.findings[0]?.message ?? "", /build the cues again/);
+    }
+    putCues(dir);
+    assert.deepEqual(told(await run(dir, ["sync"])).sync, [false, null]);
+  });
+
+  test("times an effect against the picture cue it sits on", { timeout: 60_000 }, async () => {
+    const beats = BEATS();
+    beats.b2 = beat("b2", {
+      cues: { land: { t: 0.5 } },
+      sfx: [
+        { id: "on", at: { t: 0.5 }, asset: "tick", gainDb: 0, kind: "action", what: "lands" },
+        { id: "loose", at: { t: 0.9 }, asset: "tick", gainDb: 0, kind: "action", what: "loose" },
+        { id: "gone", at: { t: 0.5 }, asset: "missing", gainDb: 0, kind: "action", what: "gone" },
+      ],
+    });
+    const dir = folder("effects", theFilm(), beats);
+    putCues(dir);
+    mkdirSync(join(dir, "sound"), { recursive: true });
+    // A click 40 ms into the file: 1.2 frames after its cue.
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "sine=f=2000:r=48000:d=0.1"],
+      ...["-af", "adelay=40", join(dir, "sound/tick.wav")],
+    ]);
+    const sha256 = createHash("sha256")
+      .update(readFileSync(join(dir, "sound/tick.wav")))
+      .digest("hex");
+    put(
+      dir,
+      "manifest.jsonl",
+      `${JSON.stringify({
+        id: "tick",
+        kind: "audio",
+        files: [{ path: "sound/tick.wav", sha256 }],
+        tool: "ffmpeg",
+        capability: "sfx",
+        provider: "user",
+        cost: { credits: 0 },
+        licence: { id: "own", commercial: "yes" },
+        made: { at: "2026-01-01T00:00:00Z" },
+      })}\n`,
+    );
+    const [r] = await run(dir, ["onsets"]);
+    assert.deepEqual(
+      r?.findings.map((f) => [f.ok, f.subject.replace(/ at .*/, "")]),
+      [
+        [false, 'b2 effect "gone"'],
+        [true, 'b2 effect "on"'],
+        [null, 'b2 effect "loose"'],
+      ],
+      JSON.stringify(r),
+    );
+  });
+
+  test("passes nothing where there is nothing to look at", async () => {
+    // A sound file where the picture should be: a picture filter finds nothing wrong with it.
+    const sound = folder("sound-only", theFilm(), { b1: beat("b1", {}), b2: beat("b2", {}) });
+    mkdirSync(join(sound, "film/renders"), { recursive: true });
+    await ffmpeg([...["-f", "lavfi", "-i", "sine=f=997:d=2"], join(sound, DELIVERABLE)]);
+    for (const r of await run(sound, ["length", "blank", "freeze", "motion", "floors"])) {
+      assert.deepEqual(
+        r.findings.map((f) => [f.ok, f.message]),
+        [[false, "has no picture"]],
+        r.kind,
+      );
+    }
+    // No cue at all, and a render too short for floors to read a frame of.
+    putCues(sound);
+    assert.deepEqual(told(await run(sound, ["cue-range"]))["cue-range"], [null]);
+    const short = folder("short");
+    await render(short, DELIVERABLE, 0.3);
+    assert.deepEqual(told(await run(short, ["floors"])).floors, [null]);
+  });
+
+  test("fails a deliverable it cannot read, and one that leads outside the folder", async () => {
+    const broken = folder("broken");
+    put(broken, DELIVERABLE, "not a video");
+    for (const r of await run(broken, ["length", "blank", "loudness"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [false],
+        r.kind,
+      );
+    }
+    const outside = folder("outside");
+    writeFileSync(join(tmp.dir, "elsewhere.mp4"), "x");
+    mkdirSync(join(outside, "film/renders"), { recursive: true });
+    symlinkSync(join(tmp.dir, "elsewhere.mp4"), join(outside, DELIVERABLE));
+    const [r] = await run(outside, ["length"]);
+    assert.deepEqual(
+      r?.findings.map((f) => [f.ok, f.message]),
+      [[false, "resolves outside the film folder"]],
+    );
+  });
+});

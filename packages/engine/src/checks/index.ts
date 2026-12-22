@@ -30,6 +30,7 @@ export {
   type LoudnessLimits,
   MAX_NEAR_STILL_SECONDS,
   MAX_STILL_SECONDS,
+  MAX_STILL_SHARE,
   MOTION_CHANGE,
   MOTION_FLOOR,
   MOTION_SHARE,
@@ -43,6 +44,15 @@ export {
   type CheckReport,
   type Finding,
   report,
+  type Verdict,
+  verdictOf,
 } from "./report.ts";
+export {
+  CHECK_KINDS,
+  DELIVERABLES_DIR,
+  type RunOptions,
+  runChecks,
+  VOICE_STEM,
+} from "./run.ts";
 export { checkVoiceCuts, SILENCE_DBFS } from "./voice.ts";
 export { checkWordCuts, WORD_TOLERANCE } from "./words.ts";
