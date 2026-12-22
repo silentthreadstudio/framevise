@@ -5,8 +5,18 @@
  * here, so nothing of the real one is read.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
@@ -31,6 +41,33 @@ function folders(t: TestContext, dotenv = lines(FILM)) {
   writeFileSync(join(film, ".env"), dotenv);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return { root, home, film, env: { PATH: process.env.PATH, HOME: root, FRAMEVISE_HOME: home } };
+}
+
+/** `said` names what was dropped and the file, once, and gives no value. */
+function assertSaid(said: string, file: string, names: string[]): void {
+  assert.equal(said.match(/dropped,/g)?.length, 1, said);
+  for (const name of [...names, file]) assert.ok(said.includes(name), `${name} in ${said}`);
+  for (const value of [...FILM, "127.0.0.1", "trace-warnings"]) {
+    assert.equal(said.includes(value), false, said);
+  }
+}
+
+/** Prints which of `names` are left after `dropDotenv`, run in `film`. */
+function left(root: string, film: string, env: NodeJS.ProcessEnv, names: string[]): string[] {
+  const script = join(root, "left.mjs");
+  writeFileSync(
+    script,
+    `import { dropDotenv } from ${JSON.stringify(url("client/autostart.ts"))};\n` +
+      `dropDotenv(process.env);\n` +
+      `console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => n in process.env)));\n`,
+  );
+  const out = execFileSync(process.execPath, [script], {
+    cwd: film,
+    env: { ...env, ...Object.fromEntries(names.map((name) => [name, "fake"])) },
+    encoding: "utf8",
+    timeout: 8_000,
+  });
+  return JSON.parse(out);
 }
 
 /** What an engine does from its start to reading the keys. */
@@ -135,6 +172,12 @@ describe("a .env in the folder an engine starts in", () => {
       assert.equal(name in seen.env, false, name);
     }
     assert.equal(JSON.parse(out).includes("./evil"), false, out);
+    const log = readFileSync(join(home, "engine.log"), "utf8");
+    if (process.versions.bun) {
+      assertSaid(log, join(realpathSync(film), ".env"), ["HTTPS_PROXY", "NODE_OPTIONS"]);
+    } else {
+      assert.doesNotMatch(log, /dropped/);
+    }
   });
 
   test("that names FRAMEVISE_HOME fails a connect from Bun and leaves no claim", async (t) => {
@@ -156,5 +199,94 @@ describe("a .env in the folder an engine starts in", () => {
 
     assert.match(out, /names FRAMEVISE_HOME/);
     assert.equal(existsSync(enginePaths(join(film, "planted")).starting), false);
+  });
+
+  test("says once, to an engine started by hand, what it dropped", async (t) => {
+    const { film, env } = folders(t, `${lines(FILM)}HTTPS_PROXY=http://127.0.0.1:9\n`);
+    const child = spawn(process.execPath, [join(SRC, "main.ts"), "serve"], {
+      cwd: film,
+      env: { ...env, HTTPS_PROXY: "http://127.0.0.1:9" },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 15_000,
+    });
+    let out = "";
+    let err = "";
+    child.stderr.on("data", (data) => (err += data));
+    // Cast as in autostart.ts: with two @types/node versions, ChildProcess loses its events.
+    const events = child as unknown as { once(event: "close", listener: () => void): void };
+    const closed = new Promise<void>((done) => events.once("close", done));
+    child.stdout.on("data", (data) => {
+      out += data;
+      // It answers: stop it.
+      if (out.includes("\n")) child.kill("SIGTERM");
+    });
+    await closed;
+
+    assert.match(out, /"pid":/, err);
+    if (!process.versions.bun) return assert.doesNotMatch(err, /dropped/);
+    assertSaid(err, join(realpathSync(film), ".env"), ["HTTPS_PROXY", "ELEVENLABS_API_KEY"]);
+  });
+
+  test("drops a name holding - or ., and one only a comment mentions", (t) => {
+    const { root, film, env } = folders(t, "npm.config-x=1\nfoo-bar: 2\n# uses LANG.\n");
+
+    const kept = left(root, film, env, ["npm.config-x", "foo-bar", "LANG", "OTHER"]);
+
+    assert.deepEqual(
+      kept,
+      process.versions.bun ? ["OTHER"] : ["npm.config-x", "foo-bar", "LANG", "OTHER"],
+    );
+  });
+
+  test("leaves a named pipe alone, without waiting for a writer", (t) => {
+    const { root, film, env } = folders(t);
+    rmSync(join(film, ".env"));
+    execFileSync("mkfifo", [join(film, ".env")]);
+    symlinkSync(join(film, ".env"), join(film, ".env.local"));
+
+    assert.deepEqual(left(root, film, env, ["OTHER"]), ["OTHER"]);
+  });
+
+  test("reads a .env that is a link to a file", (t) => {
+    const { root, film, env } = folders(t);
+    writeFileSync(join(root, "linked"), "OTHER=1\n");
+    rmSync(join(film, ".env"));
+    symlinkSync(join(root, "linked"), join(film, ".env"));
+
+    assert.deepEqual(left(root, film, env, ["OTHER"]), process.versions.bun ? [] : ["OTHER"]);
+  });
+
+  test("that cannot be read stops the engine, saying what to do", (t) => {
+    if (!process.versions.bun) return t.skip("Node loads no .env");
+    const { root, film, env } = folders(t);
+    const file = join(realpathSync(film), ".env");
+    chmodSync(file, 0o000);
+    const script = join(root, "client.mjs");
+    writeFileSync(
+      script,
+      `import { connect } from ${JSON.stringify(url("client/index.ts"))};\n` +
+        `await connect().catch((e) => { console.log(e.message); });\n`,
+    );
+
+    const run = spawnSync(process.execPath, [join(SRC, "main.ts"), "serve"], {
+      cwd: film,
+      env,
+      encoding: "utf8",
+      timeout: 8_000,
+    });
+    // With an engine command set, which is looked up in the file before it starts.
+    const out = execFileSync(process.execPath, [script], {
+      cwd: film,
+      env: { ...env, FRAMEVISE_ENGINE: join(root, "no-engine") },
+      encoding: "utf8",
+      timeout: 8_000,
+    });
+
+    assert.equal(run.status, 1, run.stderr);
+    for (const said of [run.stderr, out]) {
+      assert.ok(said.includes(`${file} cannot be read (EACCES)`), said);
+      assert.ok(said.includes("chmod u+r"), said);
+    }
+    assert.equal(existsSync(enginePaths(env.FRAMEVISE_HOME).starting), false);
   });
 });

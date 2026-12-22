@@ -9,7 +9,8 @@
  * Takes nothing that a `.env` in the folder it is started in names (`dropDotenv`), and works from
  * the engine home, so that no program it starts loads one either. Prints the engine's info as one
  * JSON line once it answers, and stops cleanly on SIGTERM or SIGINT. Exits 1 when another engine
- * already holds the engine home or that `.env` names `FRAMEVISE_HOME`, and 2 on a usage error.
+ * already holds the engine home, or that `.env` names `FRAMEVISE_HOME` or cannot be read, and 2 on a
+ * usage error.
  */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,7 +25,8 @@ if (command !== "serve") {
 }
 
 try {
-  dropDotenv(process.env);
+  const dropped = dropDotenv(process.env);
+  if (dropped) console.error(`framevise engine: ${dropped}`);
 } catch (e) {
   console.error(`framevise engine: ${(e as Error).message}`);
   process.exit(1);

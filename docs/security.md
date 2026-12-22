@@ -75,14 +75,22 @@ The file must be readable by you only:
 chmod 600 ~/Library/Application\ Support/framevise/secrets.env
 ```
 
-Put nothing after a value: no comment, `;` or stray quote. A value holding one is refused.
+Put nothing after a value: no comment, `;`, `,`, `\` or stray quote or backtick. Such a value is refused.
 
 **A `.env` in a film's folder is not read for settings.** framevise runs on Bun or as a binary built with
 it, and Bun loads the `.env` files of the folder it starts in (`.env`, `.env.local`, `.env.development` and
-the like) by itself. So the engine drops every variable such a file names, `PATH` and `HOME` aside: provider
-keys and voice ids, but also proxies and the rest. It does so even for a variable you exported too. A file
-that names `FRAMEVISE_HOME` stops the engine from starting, with a message naming the file. An engine that
-framevise starts for you runs in the engine home.
+the like) by itself. So the engine drops every variable whose name appears anywhere in such a file, `PATH`
+and `HOME` aside: provider keys and voice ids, but also proxies and the rest. A mention counts, in a comment
+or a value too, and so does a variable you exported yourself.
+
+- The engine says which variables it dropped, and for which file, by name only: in `engine.log` in the
+  engine home when framevise started it for you, else in the terminal.
+- A file that mentions `FRAMEVISE_HOME` while it is set stops the engine from starting, and so does a file
+  that cannot be read. The message names the file.
+- A named pipe, or anything else that is not a file or a link to one, is left alone: Bun loads nothing from
+  it.
+
+An engine that framevise starts for you runs in the engine home.
 
 This covers the engine, not a film's own code, and not the `framevise` command: run in a film's folder, Bun
 still loads that folder's `.env` and `bunfig.toml` into the command itself, and `bunfig.toml` can run code.

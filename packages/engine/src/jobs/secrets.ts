@@ -48,8 +48,9 @@ export function readSecrets(
   return found.map((value, i) => {
     const name = names[i] as string;
     // A space or control character would fail later, in an error that quotes the value; a quote,
-    // `;` or `#` is left over from a pasted line and would be sent as part of the key.
-    if (!/^[\x21-\x7e]+$/.test(value) || /["';#]/.test(value)) {
+    // `;`, `#`, or a `,` or `\` at the end is left over from a pasted line and would be sent as
+    // part of the key.
+    if (!/^[\x21-\x7e]+$/.test(value) || /["'`;#]|[,\\]$/.test(value)) {
       const where = env[name]?.trim() ? "the engine's environment" : path;
       throw new Error(
         `${name} in ${where} holds a space, a quote, ";", "#" or another character a key cannot ` +

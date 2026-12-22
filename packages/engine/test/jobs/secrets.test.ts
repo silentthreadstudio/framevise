@@ -20,26 +20,50 @@ const PROVIDER_NAME =
 /** A variable read straight from an environment. */
 const ENV_READ = /\benv(?:\.|\?\.|\[["'`])([A-Z][A-Z0-9_]*)/g;
 
+/** `const { A, B: b } = process.env`, whatever object holds the `env`. */
+const DESTRUCTURED = /\{([^{}]*)\}\s*(?::[^=;{}]+)?=\s*(?:[\w$]+\??\.)*env\b(?![.[])/g;
+
+/** The names a source text reads that are neither a secret nor a setting. */
+function unlisted(text: string): string[] {
+  const quoted = [...text.matchAll(PROVIDER_NAME)].map(([, name = ""]) => name);
+  const read = [...text.matchAll(ENV_READ)].map(([, name = ""]) => name);
+  for (const [, list = ""] of text.matchAll(DESTRUCTURED)) {
+    for (const part of list.split(",")) {
+      const name = /^\s*["']?([A-Z][A-Z0-9_]*)\b/.exec(part)?.[1];
+      if (name) read.push(name);
+    }
+  }
+  return [
+    ...quoted.filter((name) => !SECRET_NAMES.includes(name)),
+    ...read.filter((name) => !SECRET_NAMES.includes(name) && !SETTINGS.includes(name)),
+  ];
+}
+
 test("every provider name the engine's source reads is in SECRET_NAMES", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) =>
     f.endsWith(".ts"),
   );
-  const unlisted: string[] = [];
+  const found: string[] = [];
   let quoted = 0;
   for (const file of files) {
     const text = readFileSync(join(SRC, file), "utf8");
-    for (const [, name = ""] of text.matchAll(PROVIDER_NAME)) {
-      quoted++;
-      if (!SECRET_NAMES.includes(name)) unlisted.push(`${file}: ${name}`);
-    }
-    for (const [, name = ""] of text.matchAll(ENV_READ)) {
-      if (!SECRET_NAMES.includes(name) && !SETTINGS.includes(name))
-        unlisted.push(`${file}: ${name}`);
-    }
+    quoted += [...text.matchAll(PROVIDER_NAME)].length;
+    found.push(...unlisted(text).map((name) => `${file}: ${name}`));
   }
 
   assert.ok(quoted >= SECRET_NAMES.length, "the scan finds the names that are there");
-  assert.deepEqual(unlisted, [], "add the name to SECRET_NAMES (client/autostart.ts)");
+  assert.deepEqual(found, [], "add the name to SECRET_NAMES (client/autostart.ts)");
+});
+
+test("the scan finds a name destructured from an environment", () => {
+  for (const source of [
+    "const { GOOGLE_VOICE } = process.env;",
+    'const { FRAMEVISE_HOME, GOOGLE_VOICE: voice = "a" } = options.env;',
+    "const {\n  GOOGLE_VOICE,\n  ...rest\n}: NodeJS.ProcessEnv = env;",
+  ]) {
+    assert.deepEqual(unlisted(source), ["GOOGLE_VOICE"], source);
+  }
+  assert.deepEqual(unlisted(`const { ${ELEVENLABS_KEY} } = process.env;`), []);
 });
 
 test("readSecrets refuses a name that is not in SECRET_NAMES", () => {
@@ -64,6 +88,9 @@ describe("a pasted line", () => {
     "a trailing single quote": `${ELEVENLABS_KEY}=${KEY}'`,
     "a comment with no space": `${ELEVENLABS_KEY}=${KEY}#mine`,
     "a comment after a space": `${ELEVENLABS_KEY}=${KEY} # mine`,
+    "backticks around it": `${ELEVENLABS_KEY}=\`${KEY}\``,
+    "a trailing comma": `${ELEVENLABS_KEY}=${KEY},`,
+    "a trailing backslash": `${ELEVENLABS_KEY}=${KEY}\\`,
   };
   for (const [what, line] of Object.entries(lines)) {
     test(`with ${what} is refused, naming the file and no part of the key`, (t) => {

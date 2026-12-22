@@ -12,7 +12,7 @@
  * film's folder is not the owner's word: `dropDotenv` takes what they name back out.
  */
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EnginePaths } from "./paths.ts";
@@ -37,43 +37,60 @@ const ENV_FILES = ["", ".development", ".production", ".test"].flatMap((mode) =>
 const KEPT = new Set(["PATH", "HOME"]);
 
 /**
- * The words in the working folder's `.env` files, each with the file holding it; none on Node,
+ * The words in the working folder's `.env` files, each with the files holding it; none on Node,
  * which loads no `.env` by itself. The files are not parsed as Bun parses them: a name anywhere in
- * one counts.
+ * one counts, with or without the `-` and `.` a name may hold. Only a regular file or a link to one
+ * is read: Bun loads nothing else, and opening a named pipe would wait for its writer. Throws for a
+ * file that cannot be read, since what it names is unknown.
  */
-function dotenvNames(): Map<string, string> {
-  const names = new Map<string, string>();
+function dotenvNames(): Map<string, string[]> {
+  const names = new Map<string, string[]>();
   if (!process.versions.bun) return names;
   for (const file of ENV_FILES) {
     const path = join(process.cwd(), file);
     let text: string;
     try {
+      if (!statSync(path).isFile()) continue;
       text = readFileSync(path, "utf8");
     } catch (e) {
       const { code } = e as NodeJS.ErrnoException;
-      if (code === "ENOENT" || code === "EISDIR") continue;
-      throw e;
+      if (code === "ENOENT") continue;
+      throw new Error(
+        `${path} cannot be read (${code}), so what it names is unknown: make it readable ` +
+          "(chmod u+r), remove it, or run from another folder",
+      );
     }
-    for (const name of text.split(/[^A-Za-z0-9_]+/)) names.set(name, path);
+    const words = [...text.split(/[^A-Za-z0-9_]+/), ...text.split(/[^A-Za-z0-9_.-]+/)];
+    for (const name of new Set(words)) names.set(name, [...(names.get(name) ?? []), path]);
   }
   return names;
 }
 
 /**
  * Deletes from `env` every variable that a `.env` file in the working folder names: a key, a
- * program to run, a proxy, anything. A file's value cannot be told from an exported one. Throws for
- * `FRAMEVISE_HOME`, which without it would silently be another folder.
+ * program to run, a proxy, anything. A file's value cannot be told from an exported one. Returns a
+ * line saying which were deleted and for which file, never a value; nothing when none was. Throws
+ * for `FRAMEVISE_HOME`, which without it would silently be another folder.
  */
-export function dropDotenv(env: NodeJS.ProcessEnv): void {
+export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
   const names = dotenvNames();
   const home = names.get("FRAMEVISE_HOME");
   if (home && env.FRAMEVISE_HOME) {
     throw new Error(
-      `${home} names FRAMEVISE_HOME, which framevise does not take from a .env: take it out of ` +
-        "the file, or run from another folder",
+      `${home[0]} names FRAMEVISE_HOME, which framevise does not take from a .env: take it out ` +
+        "of the file, or run from another folder",
     );
   }
-  for (const name of names.keys()) if (!KEPT.has(name)) delete env[name];
+  const dropped = new Map<string, string[]>();
+  for (const [name, paths] of names) {
+    if (KEPT.has(name) || env[name] === undefined) continue;
+    delete env[name];
+    const files = paths.join(" and ");
+    dropped.set(files, [...(dropped.get(files) ?? []), name]);
+  }
+  if (dropped.size === 0) return undefined;
+  const each = [...dropped].map(([files, list]) => `${list.join(", ")} (named in ${files})`);
+  return `dropped, since a .env gives framevise no setting: ${each.join("; ")}`;
 }
 
 /**
@@ -81,9 +98,14 @@ export function dropDotenv(env: NodeJS.ProcessEnv): void {
  * this runtime running the engine's `main.ts`.
  */
 export function engineCommand(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (env.FRAMEVISE_ENGINE && !dotenvNames().has("FRAMEVISE_ENGINE")) {
-    return [env.FRAMEVISE_ENGINE, "serve"];
+  let named = false;
+  try {
+    named = dotenvNames().has("FRAMEVISE_ENGINE");
+  } catch {
+    // An unreadable file: `startEngine` rejects for it, and a throw here would keep the claim.
+    named = true;
   }
+  if (env.FRAMEVISE_ENGINE && !named) return [env.FRAMEVISE_ENGINE, "serve"];
   return [process.execPath, fileURLToPath(new URL("../main.ts", import.meta.url)), "serve"];
 }
 
@@ -127,7 +149,8 @@ export class EngineExitedError extends Error {
  * that rejects with `EngineExitedError` if the command could not start or once it exits; an
  * engine that answers keeps running, so the caller stops listening by then. The engine gets this
  * process's environment without `SECRET_NAMES` and without what `dropDotenv` takes, and starts in
- * the engine home, so it loads no film's `.env` or `bunfig.toml`.
+ * the engine home, so it loads no film's `.env` or `bunfig.toml`. What was dropped is said in
+ * `engine.log`.
  */
 export function startEngine(argv: readonly string[], paths: EnginePaths): Promise<never> {
   const [program = "", ...args] = argv;
@@ -135,8 +158,9 @@ export function startEngine(argv: readonly string[], paths: EnginePaths): Promis
   const command = program.includes("/") ? resolve(program) : program;
   const home = resolve(paths.home);
   const env: NodeJS.ProcessEnv = { ...process.env };
+  let dropped: string | undefined;
   try {
-    dropDotenv(env);
+    dropped = dropDotenv(env);
   } catch (e) {
     // Rejected, not thrown, so that the client gives up its claim to start the engine.
     return Promise.reject(e);
@@ -145,6 +169,7 @@ export function startEngine(argv: readonly string[], paths: EnginePaths): Promis
   for (const name of SECRET_NAMES) delete env[name];
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const log = openSync(paths.log, "a", 0o600);
+  if (dropped) writeSync(log, `framevise engine: ${dropped}\n`);
   try {
     const child = spawn(command, args, {
       cwd: home,
