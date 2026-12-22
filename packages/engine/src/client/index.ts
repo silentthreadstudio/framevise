@@ -74,11 +74,14 @@ export const COMPILE_FLAGS: readonly string[] = [
 const COMPILED = import.meta.url.includes("/$bunfs/");
 
 /**
- * True when Bun was told by `RUN_FLAGS` to take nothing from the folder. A compiled binary is
- * trusted to have been built with `COMPILE_FLAGS`.
+ * True when Bun was told by `RUN_FLAGS` to take nothing from the folder, and was given no
+ * `--env-file` that could name a file there. A compiled binary is trusted to have been built with
+ * `COMPILE_FLAGS`.
  */
 function folderShut(): boolean {
-  return COMPILED || RUN_FLAGS.every((flag) => process.execArgv.includes(flag));
+  const args = process.execArgv;
+  const envFile = args.some((arg) => arg === "--env-file" || arg.startsWith("--env-file="));
+  return COMPILED || (!envFile && RUN_FLAGS.every((flag) => args.includes(flag)));
 }
 
 /**

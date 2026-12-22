@@ -94,12 +94,22 @@ or a value too, and so does a variable you exported yourself.
 
 An engine that framevise starts for you runs in the engine home.
 
-**The `framevise` command takes no code and no settings file from the folder you run it in.** A film folder's
-`.env`, `bunfig.toml`, `tsconfig.json` and `jsconfig.json`, there or in a parent folder, would otherwise let
-it run its own code or move framevise's settings. Run from source, the command's first line turns them off;
-compiled, the flags it is built with do. Node reads none of them. So what is in your environment is yours: a
-`.env` that names a setting changes nothing, and framevise says nothing about it. To set `FRAMEVISE_HOME`,
-`FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your shell.
+**The `framevise` command takes nothing from four files of the folder you run it in:** `.env` (and
+`.env.local` and the like), `bunfig.toml`, `tsconfig.json` and `jsconfig.json`, there or in a parent folder.
+Any of them could otherwise let a film folder run its own code or move framevise's settings. Run from source,
+the command's first line turns them off; compiled, the flags it is built with do. Node reads none of them. So
+what is in your environment is yours: a `.env` that names a setting changes nothing, and framevise says
+nothing about it. To set `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your
+shell.
+
+That promise is about those four files. From source, Bun itself still reads the folder's `package.json`, and
+may print a line of it, as it is written, before framevise starts. If you hand Bun an `--env-file` yourself,
+in `BUN_OPTIONS` say, framevise sets aside what the folder's `.env` names, and says so.
+
+**`framevise install` and `framevise update` do read the project's `.fv/` folder.** `profile.json` holds the
+saved answers, such as the model and whether the Stop hook is on, and `install.json` records what was
+installed. A project you were given brings its `.fv/` with it, and so chooses those answers. Read it before
+you install or update in a folder you don't trust.
 
 **Run it as `framevise`, not through Bun.** `bun run` and `bun <path to main.ts>` skip that first line, so
 the folder's `bunfig.toml` or `tsconfig.json` can run code before framevise's own, and nothing in framevise

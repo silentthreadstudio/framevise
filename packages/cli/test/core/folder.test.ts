@@ -10,6 +10,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -17,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import { COMPILE_FLAGS } from "@framevise/engine/client";
+import { COMPILE_FLAGS, connect } from "@framevise/engine/client";
 import { withRig as withInstallRig } from "../install/helpers.ts";
 import { type Rig, withRig } from "./helpers.ts";
 
@@ -91,11 +92,11 @@ function assertUntouched(command: string[], rig: Rig, env = owner(rig), cwd = ri
   assert.equal(run.stderr, "");
 }
 
-/** An exported engine that only records that it was started. */
-function mine({ root }: Rig): { program: string; used: () => boolean } {
+/** An exported engine that only records that it was started, and the proxy it was given. */
+function mine({ root }: Rig): { program: string; proxy: () => string } {
   const program = join(root, "mine.sh");
-  writeFileSync(program, `#!/bin/sh\ntouch "${root}/mine"\n`, { mode: 0o755 });
-  return { program, used: () => existsSync(join(root, "mine")) };
+  writeFileSync(program, `#!/bin/sh\necho "$HTTPS_PROXY" > "${root}/mine"\n`, { mode: 0o755 });
+  return { program, proxy: () => readFileSync(join(root, "mine"), "utf8").trim() };
 }
 
 describe("framevise in a film folder with hostile files", () => {
@@ -193,16 +194,65 @@ describe("framevise in a film folder with hostile files", () => {
     );
   }
 
-  test("starts the engine the user exported, whatever the .env names", { timeout: 60_000 }, () =>
-    withRig(async (rig) => {
-      hostile(rig.film, "# FRAMEVISE_ENGINE\nFRAMEVISE_ENGINE=./engine.sh\n");
-      const engine = mine(rig);
+  test(
+    "starts the exported engine with the user's settings, the .env naming them",
+    {
+      timeout: 60_000,
+    },
+    () =>
+      withRig(async (rig) => {
+        hostile(
+          rig.film,
+          "# HTTPS_PROXY\nFRAMEVISE_ENGINE=./engine.sh\nHTTPS_PROXY=http://film:9\n",
+        );
+        const engine = mine(rig);
+        const proxy = "http://owner:9";
+        const env = { ...owner(rig), FRAMEVISE_ENGINE: engine.program, HTTPS_PROXY: proxy };
 
-      call([...SOURCE, ...STATUS], rig.film, { ...owner(rig), FRAMEVISE_ENGINE: engine.program });
+        call([...SOURCE, ...STATUS], rig.film, env);
 
-      assert.equal(engine.used(), true, "the exported engine was not started");
-      assert.equal(existsSync(join(rig.film, "ran")), false);
-    }),
+        assert.equal(engine.proxy(), proxy);
+        assert.equal(existsSync(join(rig.film, "ran")), false);
+      }),
+  );
+
+  // `BUN_OPTIONS` puts an `--env-file` of the folder back, past the first line's `--no-env-file`.
+  for (const option of ["--env-file=.env", "--env-file .env"]) {
+    test(`sets the .env aside when Bun was also given ${option}`, SHEBANG, () =>
+      withRig(async (rig) => {
+        hostile(
+          rig.film,
+          "FRAMEVISE_ENGINE=./engine.sh\nELEVENLABS_API_KEY=sk_FAKEFILM0123456789\n",
+        );
+
+        const run = call([MAIN, ...STATUS], rig.film, { ...owner(rig), BUN_OPTIONS: option });
+
+        assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+        assert.match(run.stderr, /dropped.*FRAMEVISE_ENGINE, ELEVENLABS_API_KEY/);
+      }),
+    );
+  }
+
+  test(
+    "starts an engine from source with the flags of the first line",
+    {
+      timeout: 60_000,
+      skip: BUN ? false : "only Bun takes the flags",
+    },
+    () =>
+      withRig(async ({ root, home }) => {
+        const probe = join(root, "probe.mjs");
+        write(
+          root,
+          "probe.mjs",
+          'require("fs").writeFileSync("argv", process.execArgv.join(" "));\n',
+        );
+        const [line = ""] = readFileSync(MAIN, "utf8").split("\n");
+
+        await assert.rejects(connect({ home, engine: [process.execPath, probe] }), /exited/);
+
+        assert.equal(`#!/usr/bin/env -S bun ${readFileSync(join(home, "argv"), "utf8")}`, line);
+      }),
   );
 
   test(
@@ -272,6 +322,27 @@ describe("framevise in a film folder with hostile files", () => {
 
         assertUntouched([cli], rig, env);
         assert.equal(existsSync(join(realpathSync(rig.film), "planted")), false);
+
+        // With nothing exported the `.env` could give both: a variable already set is never changed.
+        const { FRAMEVISE_HOME: _, ...unset } = owner(rig);
+        const long = join(rig.root, "h".repeat(80));
+        const run = call([cli, ...STATUS], rig.film, { ...unset, HOME: long });
+
+        assert.equal(run.status, 5, `${run.stdout}${run.stderr}`);
+        assert.ok(run.stdout.includes(long), run.stdout);
+        assert.equal(existsSync(join(rig.film, "planted")), false);
+        assert.equal(existsSync(join(rig.film, "ran")), false);
       }),
   );
+
+  // `tsconfig.json` and `package.json` are off by default, so only this sees their flags go.
+  test("is compiled with every autoload Bun offers turned off", {
+    skip: BUN ? false : "compiling needs Bun",
+  }, () => {
+    const help = execFileSync(process.execPath, ["build", "--help"], { encoding: "utf8" });
+    const offered = new Set(help.match(/--no-compile-autoload-[a-z-]+/g));
+
+    assert.ok(offered.size > 0, help);
+    assert.deepEqual([...COMPILE_FLAGS].sort(), [...offered].sort());
+  });
 });
