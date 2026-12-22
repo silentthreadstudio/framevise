@@ -4,11 +4,15 @@
  * the same call with that id waits on it. A call with no id starts a new run, so an answer is
  * never a run made before it was asked. Runs go one at a time, and one that nobody asks after for
  * `CHECK_ABANDON_MS` is stopped. The film folder is read when its run starts, and a run whose
- * files changed under it is refused. The report is written to `critique/checks.json` in the film
- * folder: each kind run replaces what that file said of it, and the rest is kept.
+ * files changed under it is refused.
+ *
+ * The report, `critique/checks.json` in the film folder, is a table with one cell for each kind and
+ * format. A run writes the cells it was asked for. Each cell holds the hash of the files it judged
+ * and the film's fingerprint; one that no longer matches reads as not judged, and the verdict is
+ * computed from the table after that, so nothing judged on an older film counts.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CHECK_WAIT_MS,
@@ -19,7 +23,8 @@ import {
   type FormatId,
 } from "@framevise/spec";
 import { type CheckKind, type CheckReport, verdictOf } from "../checks/report.ts";
-import { CHECK_KINDS, filmFiles, runChecks } from "../checks/run.ts";
+import { CHECK_KINDS, FORMAT_KINDS, runChecks } from "../checks/run.ts";
+import { type FilmState, fileDigest, filmState } from "../film/fingerprint.ts";
 import { readFilm } from "../film/read.ts";
 import { withSignal } from "../media/exec.ts";
 import { filmTarget } from "../media/stills.ts";
@@ -29,7 +34,7 @@ export const CHECKS_REPORT = "critique/checks.json";
 /** How long a run waits for someone to ask after it before it is stopped. */
 export const CHECK_ABANDON_MS = 30_000;
 const NOTE =
-  "Whether a render was made from the film as it is now cannot be proved: nothing records yet what a render was made from. A render older than the film's files is not judged.";
+  "Whether a render or stem was made from the film as it is now cannot be proved: nothing records yet what it was made from. One older than the film's files is not judged.";
 
 interface Run {
   dir: string;
@@ -57,22 +62,36 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
   let running: Run | undefined;
   let last = Promise.resolve();
 
-  /** Runs the kinds over the folder as it is now, and writes what they found. */
+  const digests = new Map<string, string>();
+
+  /** Runs the cells asked for over the folder as it is now, and writes the table. */
   const judge = async (run: Run, kinds: readonly CheckKind[]): Promise<CheckSummary> => {
-    const before = filmFiles(run.dir);
+    const before = filmState(run.dir, digests);
     const folder = readFilm(run.dir);
     const at = new Date().toISOString();
     const { signal } = run.stop;
-    // Under the signal the checks' programs stop with the run, and die with the engine.
-    const reports = await withSignal(signal, () =>
-      runChecks(folder, kinds, {
-        ...(run.format ? { format: run.format } : {}),
-        signal,
-        onReport: () => run.done++,
-      }),
-    );
-    const entries = entriesOf(folder.dir, reports, at, run.format);
-    const changed = firstChange(before, filmFiles(run.dir));
+    const declared = Object.keys(folder.film.formats) as FormatId[];
+    const formats = run.format ? declared.filter((f) => f === run.format) : declared;
+    const cells: CheckKindReport[] = [];
+    for (const { kind, format } of cellsOf(kinds, formats)) {
+      // Under the signal the checks' programs stop with the run, and die with the engine.
+      const [r] = await withSignal(signal, () =>
+        runChecks(folder, [kind], { ...(format ? { format } : {}), signal }),
+      );
+      const { findings, ok, files = [] } = r as CheckReport;
+      cells.push({
+        kind,
+        ...(format ? { format } : {}),
+        at,
+        fingerprint: before.fingerprint,
+        verdict: verdictOf(findings),
+        ok,
+        files: files.map((path) => ({ path, sha256: hashOf(folder.dir, path, digests) })),
+        findings: findings.map((f) => ({ verdict: verdictOf([f]), ...f })),
+      });
+      run.done++;
+    }
+    const changed = firstChange(before.seen, filmState(run.dir, digests).seen);
     if (changed !== undefined) {
       throw new RefusalError({
         error: "validation",
@@ -80,8 +99,38 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
       });
     }
     const asked = { kind: run.kind, ...(run.format ? { format: run.format } : {}) };
-    const summary = summarize(folder.film.id, asked, at, entries);
-    return write(folder.dir, summary, kinds, run.format);
+    const head = { film: folder.film.id, asked, at };
+    return write(folder.dir, head, cells, cellsOf(CHECK_KINDS, declared), before.fingerprint);
+  };
+
+  /**
+   * Writes the table over the older one: the cells run take their places, and every other one is
+   * read again against the film as it is. A report that cannot be written says why: what the run
+   * found is not lost.
+   */
+  const write = (
+    dir: string,
+    head: Pick<CheckSummary, "film" | "asked" | "at">,
+    cells: CheckKindReport[],
+    table: readonly Cell[],
+    fingerprint: string,
+  ): CheckSummary => {
+    const order = table.map(nameOf);
+    const merged = (old: CheckKindReport[]) => {
+      const byName = new Map(old.map((c) => [nameOf(c), asOfNow(c, dir, fingerprint, digests)]));
+      for (const c of cells) byName.set(nameOf(c), c);
+      return order.flatMap((name) => byName.get(name) ?? []);
+    };
+    try {
+      const file = filmTarget(dir, CHECKS_REPORT);
+      const summary = summarize(head, merged(stored(file)), table);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(summary, null, 2)}\n`);
+      return summary;
+    } catch (e) {
+      const problem = `${CHECKS_REPORT} cannot be written: ${e instanceof Error ? e.message : e}`;
+      return { ...summarize(head, merged([]), table), written: null, problem };
+    }
   };
 
   const start = (dir: string, request: CheckRequest): string => {
@@ -101,7 +150,7 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
       ...(format ? { format } : {}),
       started: false,
       done: 0,
-      total: kinds.length,
+      total: cellsOf(kinds, format ? [format] : (Object.keys(film.formats) as FormatId[])).length,
       stop: new AbortController(),
       waiting: 0,
       finished: Promise.resolve(),
@@ -148,11 +197,18 @@ export function createChecks(options: { abandonMs?: number } = {}): Checks {
       const { result, done, total } = run;
       if (!result) {
         if (run.waiting === 0) {
-          run.abandon = setTimeout(() => {
-            run.stop.abort();
-            runs.delete(id);
-          }, abandonMs);
-          run.abandon.unref?.();
+          const after = (ms: number, then: () => void) => {
+            run.abandon = setTimeout(then, ms);
+            run.abandon.unref?.();
+          };
+          // A busy engine reaches this before it reads what its caller sent meanwhile: it waits
+          // once more, so that is read first.
+          after(abandonMs, () =>
+            after(Math.min(abandonMs, 1000), () => {
+              run.stop.abort();
+              runs.delete(id);
+            }),
+          );
         }
         const behind =
           !run.started && running ? `check ${running.kind} of the film ${running.film}` : undefined;
@@ -176,140 +232,95 @@ function kindsOf(kind = "all"): readonly CheckKind[] {
   });
 }
 
-/** A file's SHA-256, read in pieces: a deliverable may be larger than a buffer. */
-function digest(path: string): string {
-  const hash = createHash("sha256");
-  const chunk = Buffer.allocUnsafe(1 << 20);
-  const fd = openSync(path, "r");
-  try {
-    for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) {
-      hash.update(chunk.subarray(0, n));
-    }
-    return hash.digest("hex");
-  } finally {
-    closeSync(fd);
-  }
+/** One place in the report's table. */
+interface Cell {
+  kind: CheckKind;
+  format?: FormatId;
+}
+
+const nameOf = (c: { kind: string; format?: FormatId | undefined }) =>
+  c.format ? `${c.kind} ${c.format}` : c.kind;
+
+/** The table's cells for these kinds, in the report's order. */
+function cellsOf(kinds: readonly CheckKind[], formats: readonly FormatId[]): Cell[] {
+  return kinds.flatMap((kind) =>
+    FORMAT_KINDS.has(kind) ? formats.map((format) => ({ kind, format })) : [{ kind }],
+  );
 }
 
 /** The first file that was added, removed or written between two readings of the folder. */
-function firstChange(
-  before: ReturnType<typeof filmFiles>,
-  after: ReturnType<typeof filmFiles>,
-): string | undefined {
-  return [...new Set([...before.keys(), ...after.keys()])].sort().find((path) => {
-    const [a, b] = [before.get(path), after.get(path)];
-    return !a || !b || a.size !== b.size || a.mtimeMs !== b.mtimeMs || a.ino !== b.ino;
-  });
+function firstChange(before: FilmState["seen"], after: FilmState["seen"]): string | undefined {
+  const all = [...new Set([...before.keys(), ...after.keys()])].sort();
+  return all.find((path) => before.get(path) !== after.get(path));
 }
 
-/** Each report with its date, its verdicts and the hash of each file it judged. */
-function entriesOf(
+/** A judged file's digest, or null when there is no file to read there. */
+function hashOf(dir: string, path: string, digests: Map<string, string>): string | null {
+  try {
+    return fileDigest(join(dir, path), digests);
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") return null;
+    throw e;
+  }
+}
+
+/** A cell that reads as not judged when the film or a file it judged is no longer the same. */
+function asOfNow(
+  cell: CheckKindReport,
   dir: string,
-  reports: readonly CheckReport[],
-  at: string,
-  format: FormatId | undefined,
-): CheckKindReport[] {
-  const hashes = new Map<string, string | undefined>();
-  const hashOf = (path: string) => {
-    if (!hashes.has(path)) {
-      try {
-        hashes.set(path, digest(join(dir, path)));
-      } catch {
-        // A file a beat names and does not have is not one that was judged.
-        hashes.set(path, undefined);
-      }
-    }
-    return hashes.get(path);
+  film: string,
+  digests: Map<string, string>,
+): CheckKindReport {
+  const same =
+    cell.fingerprint === film && cell.files.every((f) => hashOf(dir, f.path, digests) === f.sha256);
+  if (same) return cell;
+  const finding = {
+    verdict: "not judged" as const,
+    ok: null,
+    subject: nameOf(cell),
+    message: `not judged: the film changed since ${cell.at}`,
+    ...(cell.format ? { format: cell.format } : {}),
   };
-  return reports.map((r) => ({
-    kind: r.kind,
-    ...(format ? { format } : {}),
-    at,
-    verdict: verdictOf(r.findings),
-    ok: r.ok,
-    files: (r.files ?? []).flatMap((path) => {
-      const sha256 = hashOf(path);
-      return sha256 === undefined ? [] : [{ path, sha256 }];
-    }),
-    findings: r.findings.map((f) => ({ verdict: verdictOf([f]), ...f })),
-  }));
+  return { ...cell, verdict: "not judged", ok: false, findings: [finding] };
 }
 
-/** The entries with their findings counted. */
+/** The report of a table: its verdict and counts come from the cells and from what they lack. */
 function summarize(
-  film: string,
-  asked: CheckSummary["asked"],
-  at: string,
+  head: Pick<CheckSummary, "film" | "asked" | "at">,
   reports: CheckKindReport[],
+  table: readonly Cell[],
 ): CheckSummary {
   const all = reports.flatMap((r) => r.findings);
   const count = (ok: boolean | null) => all.filter((f) => f.ok === ok).length;
+  const judged = new Set(reports.filter((r) => r.verdict !== "not judged").map(nameOf));
+  const missing = table.map(nameOf).filter((name) => !judged.has(name));
+  const failed = count(false);
   return {
-    film,
-    asked,
-    at,
+    ...head,
     note: NOTE,
-    verdict: verdictOf(all),
+    verdict: failed > 0 ? "failed" : missing.length > 0 ? "not judged" : "passed",
+    missing,
     passed: count(true),
-    failed: count(false),
+    failed,
     notJudged: count(null),
     written: CHECKS_REPORT,
     reports,
   };
 }
 
-/**
- * What the file keeps of its older reports when `kinds` ran again: every other kind, and, when
- * one format ran, what a kind said of the other formats.
- */
-function kept(
-  text: string,
-  kinds: readonly CheckKind[],
-  format: FormatId | undefined,
-): CheckKindReport[] {
-  let old: CheckSummary;
+/** The cells the report file holds; none when it is not there or is not such a report. */
+function stored(file: string): CheckKindReport[] {
+  let text: string;
   try {
-    old = CheckSummary.parse(JSON.parse(text));
-  } catch {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return [];
   }
-  return old.reports.flatMap((r) => {
-    if (!(kinds as readonly string[]).includes(r.kind)) return [r];
-    if (!format || r.format === format) return [];
-    const findings = r.findings.filter((f) => f.format !== undefined && f.format !== format);
-    if (findings.length === 0) return [];
-    const ok = findings.every((f) => f.ok === true);
-    return [{ ...r, findings, ok, verdict: verdictOf(findings) }];
-  });
-}
-
-/**
- * Writes the report inside the film folder, over the older one, and answers with this run's own
- * summary. A report that cannot be written says why: what the run found is not lost.
- */
-function write(
-  dir: string,
-  summary: CheckSummary,
-  kinds: readonly CheckKind[],
-  format: FormatId | undefined,
-): CheckSummary {
   try {
-    const file = filmTarget(dir, CHECKS_REPORT);
-    let text = "";
-    try {
-      text = readFileSync(file, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    }
-    const order = (r: CheckKindReport) => (CHECK_KINDS as readonly string[]).indexOf(r.kind);
-    const reports = [...kept(text, kinds, format), ...summary.reports];
-    reports.sort((a, b) => order(a) - order(b));
-    const all = summarize(summary.film, summary.asked, summary.at, reports);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`);
-    return summary;
-  } catch (e) {
-    const problem = `${CHECKS_REPORT} cannot be written: ${e instanceof Error ? e.message : e}`;
-    return { ...summary, written: null, problem };
+    return CheckSummary.parse(JSON.parse(text)).reports;
+  } catch {
+    return [];
   }
 }

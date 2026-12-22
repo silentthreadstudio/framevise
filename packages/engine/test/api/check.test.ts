@@ -4,7 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -43,7 +50,9 @@ describe("the check route", () => {
       if (first.status !== "done") return;
       assert.equal(first.verdict, "not judged");
       assert.deepEqual([first.passed, first.failed], [0, 0]);
-      assert.ok(first.notJudged >= first.reports.length && first.reports.length >= 15);
+      // Fifteen kinds, the ones of a format once for each of the two.
+      assert.ok(first.notJudged >= first.reports.length && first.reports.length > 15);
+      assert.equal(first.missing.length, first.reports.length);
       for (const r of first.reports) assert.equal(r.verdict, "not judged", r.kind);
       assert.equal(first.written, "critique/checks.json");
       const { status: _, ...summary } = first;
@@ -51,9 +60,10 @@ describe("the check route", () => {
       assert.deepEqual(summary.asked, { kind: "all" });
       assert.match(summary.note, /cannot be proved/);
       const spec = readFileSync(join(h.film, "film.json"));
-      assert.deepEqual(summary.reports[0]?.files, [
-        { path: "film.json", sha256: createHash("sha256").update(spec).digest("hex") },
-      ]);
+      assert.deepEqual(
+        summary.reports[0]?.files.filter((f) => f.sha256 !== null),
+        [{ path: "film.json", sha256: createHash("sha256").update(spec).digest("hex") }],
+      );
     }));
 
   test("refuses an unknown kind, naming the kinds, and an unknown run or format", () =>
@@ -118,39 +128,100 @@ describe("the check report and its queue", () => {
     done(checks, dir, await checks.check(dir, { film: dir, ...request }));
   const kinds = (s: CheckSummary) => s.reports.map((r) => [r.kind, r.format, r.verdict]);
 
-  test("keeps what one kind does not run again, each with its own date", async () => {
-    const dir = made("merged");
-    const checks = createChecks();
-    const all = await ask(checks, dir);
-    writeFileSync(join(dir, "cues.json"), "not json");
-    const one = await ask(checks, dir, { kind: "sync" });
-    assert.deepEqual(kinds(one), [["sync", undefined, "failed"]]);
-    const file = stored(dir);
-    assert.deepEqual(file.asked, { kind: "sync" });
-    assert.deepEqual(
-      file.reports.map((r) => r.kind),
-      all.reports.map((r) => r.kind),
-    );
-    assert.deepEqual([file.verdict, file.failed], ["failed", 1]);
-    assert.equal(file.reports.find((r) => r.kind === "length")?.at, all.at);
-    assert.equal(file.reports.find((r) => r.kind === "sync")?.at, one.at);
-    // Another kind afterwards leaves the failure in the file.
-    await ask(checks, dir, { kind: "length" });
-    assert.equal(stored(dir).verdict, "failed");
+  /** A film with a passing 16:9 deliverable, its beat cues built. */
+  const rendered = async (name: string) => {
+    const dir = made(name);
+    mkdirSync(join(dir, "film/renders"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=1", "-c:v", "libx264"],
+      ...["-preset", "ultrafast", join(dir, "film/renders/toy-16x9.mp4")],
+    ]);
+    return dir;
+  };
+  const cell = (s: CheckSummary, kind: string, format?: string) =>
+    s.reports.find((r) => r.kind === kind && r.format === format);
+  const CHANGED = /^not judged: the film changed since /;
+
+  test("holds one cell for each kind and format, and says which are missing", async () => {
+    const dir = await rendered("cells");
+    const s = await ask(createChecks(), dir, { kind: "length", format: "16x9" });
+    assert.deepEqual(kinds(s), [["length", "16x9", "passed"]]);
+    assert.equal(s.verdict, "not judged", "one passing cell is not the film");
+    assert.ok(s.missing.includes("length 9x16"), JSON.stringify(s.missing));
+    assert.ok(s.missing.includes("sync"));
+    assert.equal(cell(s, "length", "16x9")?.findings.length, 1);
   });
 
-  test("keeps what a kind said of the formats a run did not ask for", async () => {
-    const dir = made("formats");
+  test("counts no cell judged before an edit, whatever runs next", {
+    timeout: 60_000,
+  }, async () => {
+    const dir = await rendered("edited");
     const checks = createChecks();
-    await ask(checks, dir, { kind: "blank" });
-    await ask(checks, dir, { kind: "blank", format: "9x16" });
-    assert.deepEqual(
-      stored(dir).reports.map((r) => [r.format, r.findings.map((f) => f.format)]),
-      [
-        [undefined, ["16x9"]],
-        ["9x16", ["9x16"]],
-      ],
-    );
+    const before = await ask(checks, dir, { kind: "length" });
+    assert.equal(cell(before, "length", "16x9")?.verdict, "passed");
+    writeFileSync(join(dir, "beats/b1/16x9.html"), "<html>another picture</html>");
+    const after = await ask(checks, dir, { kind: "cue-range" });
+    assert.deepEqual(stored(dir), after);
+    const stale = cell(after, "length", "16x9");
+    assert.equal(stale?.verdict, "not judged");
+    assert.match(stale?.findings[0]?.message ?? "", CHANGED);
+    assert.equal(after.passed, 0);
+    // The same content again is the same film: a touch changes nothing.
+    await ask(checks, dir, { kind: "length" });
+    utimesSync(join(dir, "film.json"), new Date(), new Date());
+    const touched = await ask(checks, dir, { kind: "cue-range" });
+    assert.doesNotMatch(cell(touched, "length", "16x9")?.findings[0]?.message ?? "", CHANGED);
+  });
+
+  test("counts no cell whose judged file changed, went or arrived", async () => {
+    const dir = await rendered("files");
+    const checks = createChecks();
+    await ask(checks, dir, { kind: "loudness" });
+    await ask(checks, dir, { kind: "length" });
+    const deliverable = join(dir, "film/renders/toy-16x9.mp4");
+    writeFileSync(join(dir, "film/renders/toy-9x16.mp4"), "arrived since");
+    writeFileSync(deliverable, "another file");
+    const s = await ask(checks, dir, { kind: "cue-range" });
+    for (const [kind, format] of [
+      ["length", "16x9"],
+      ["length", "9x16"],
+      ["loudness", "16x9"],
+      ["loudness", "9x16"],
+    ] as const) {
+      assert.match(cell(s, kind, format)?.findings[0]?.message ?? "", CHANGED, `${kind} ${format}`);
+    }
+  });
+
+  test("never lets one format's run touch another format's cell", async () => {
+    const dir = made("formats");
+    mkdirSync(join(dir, "film/renders"), { recursive: true });
+    writeFileSync(join(dir, "film/renders/toy-16x9.mp4"), "junk");
+    const checks = createChecks();
+    await ask(checks, dir, { kind: "length" });
+    for (const format of ["9x16", "16x9", "9x16"] as const) {
+      const s = await ask(checks, dir, { kind: "length", format });
+      assert.equal(cell(s, "length", "16x9")?.verdict, "failed", format);
+      assert.equal(s.verdict, "failed");
+    }
+    // A kind with no formats has one cell, whatever format is asked for.
+    const sync = await ask(checks, dir, { kind: "sync", format: "9x16" });
+    assert.equal(sync.reports.filter((r) => r.kind === "sync").length, 1);
+    assert.equal(cell(sync, "sync")?.format, undefined);
+  });
+
+  test("does not stop a run whose caller it was too busy to hear", {
+    timeout: 120_000,
+  }, async () => {
+    const dir = made("busy");
+    await slow(dir);
+    const checks = createChecks({ abandonMs: 200 });
+    const first = await checks.check(dir, { film: dir, maxMs: 1 });
+    assert.equal(first.status, "pending");
+    // The engine does nothing but this for far longer than the time it waits for a caller.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    await sleep(20);
+    const summary = await done(checks, dir, first);
+    assert.ok(summary.reports.length > 0);
   });
 
   test("keeps what it found when the report cannot be written", async () => {
@@ -159,7 +230,7 @@ describe("the check report and its queue", () => {
     const summary = await ask(createChecks(), dir, { kind: "length" });
     assert.equal(summary.written, null);
     assert.match(summary.problem ?? "", /checks\.json cannot be written/);
-    assert.equal(summary.reports.length, 1);
+    assert.equal(summary.reports.length, 2);
   });
 
   test("writes nothing through a critique folder that leads outside the film", async () => {
@@ -181,6 +252,16 @@ describe("the check report and its queue", () => {
     writeFileSync(join(dir, "note.txt"), "a new file");
     await assert.rejects(done(checks, dir, first), /changed while it was checked \(note\.txt\)/);
     assert.equal(existsSync(join(dir, "critique/checks.json")), false);
+  });
+
+  test("refuses a run whose deliverable changed under it", { timeout: 120_000 }, async () => {
+    const dir = made("rerendered");
+    await slow(dir);
+    const checks = createChecks();
+    const first = await checks.check(dir, { film: dir, maxMs: 1 });
+    assert.equal(first.status, "pending");
+    writeFileSync(join(dir, "film/renders/toy-16x9.mp4"), "rendered again");
+    await assert.rejects(done(checks, dir, first), /toy-16x9\.mp4/);
   });
 
   test("says what a waiting run waits behind, and reads its film when it starts", {
@@ -214,7 +295,7 @@ describe("the check report and its queue", () => {
       /no check run/,
     );
     const summary = await ask(checks, next, { kind: "length" });
-    assert.equal(summary.reports.length, 1);
+    assert.equal(summary.reports.length, 2);
     assert.equal(existsSync(join(left, "critique")), false);
   });
 });

@@ -51,7 +51,7 @@ export {
 export {
   CHECK_KINDS,
   DELIVERABLES_DIR,
-  filmFiles,
+  FORMAT_KINDS,
   type RunOptions,
   runChecks,
   VOICE_STEM,

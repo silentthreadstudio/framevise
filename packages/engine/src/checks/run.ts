@@ -15,15 +15,17 @@
  * and an approved render, which a film folder does not hold, and determinism renders compositions:
  * none of the three is judged here.
  *
- * A render older than any of the film's own files is not judged: it may show the film as it was.
+ * A render or stem older than any of the film's own files is not judged: it may show the film as
+ * it was.
  * One that is newer may still have been made from something else, which nothing records yet.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
 import { buildCues, type CueTable } from "../cues/index.ts";
 import { inside } from "../film/confine.ts";
+import { type FilmState, filmState } from "../film/fingerprint.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
@@ -67,7 +69,7 @@ interface Context {
   formats: FormatId[];
   exec: Exec;
   /** The newest of the files the film is made from. */
-  newest: { path: string; mtimeMs: number } | undefined;
+  newest: FilmState["newest"];
   /** The paths of the files the kind running has judged. */
   judged: Set<string>;
 }
@@ -101,56 +103,13 @@ function find(dir: string, path: string): { file: string } | { why: string } | u
   }
 }
 
-/** What of a film folder is no part of the film: reports, decisions and working files. */
-const NOT_THE_FILM = new Set(["critique", "decisions", "notes", "styleframes", "node_modules"]);
-/** What is made from the film's files, so never what a render is made from. */
-const MADE = new Set([CUES, "manifest.jsonl", VOICE_STEM]);
-
-/** A file as it stands on disk. */
-export interface FileState {
-  size: number;
-  mtimeMs: number;
-  ino: number;
-}
-
-/** Every file of the film folder but its reports, decisions and dot folders, by its path. */
-export function filmFiles(dir: string): Map<string, FileState> {
-  const out = new Map<string, FileState>();
-  const walk = (at: string) => {
-    for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
-      const path = at === "" ? entry.name : `${at}/${entry.name}`;
-      if (entry.name.startsWith(".") || (at === "" && NOT_THE_FILM.has(entry.name))) continue;
-      if (entry.isDirectory()) walk(path);
-      else {
-        try {
-          const { size, mtimeMs, ino } = statSync(join(dir, path));
-          out.set(path, { size, mtimeMs, ino });
-        } catch {
-          // A link that leads nowhere is no file to compare.
-        }
-      }
-    }
-  };
-  walk("");
-  return out;
-}
-
-function newestInput(dir: string): Context["newest"] {
-  let newest: Context["newest"];
-  for (const [path, { mtimeMs }] of filmFiles(dir)) {
-    if (MADE.has(path) || path.split("/").includes("renders")) continue;
-    if (!newest || mtimeMs > newest.mtimeMs) newest = { path, mtimeMs };
-  }
-  return newest;
-}
-
 /**
  * The finding on a render that is not older than the film's files: none. An older one is not
  * judged, naming the file that is newer and how to make the render again.
  */
 function stale(context: Context, path: string, file: string, again: string): Finding | undefined {
   const { newest } = context;
-  if (!newest || statSync(file).mtimeMs >= newest.mtimeMs) return undefined;
+  if (!newest || statSync(file).mtimeMs >= newest.at) return undefined;
   return unjudged(path, `older than ${newest.path}, so it may show the film as it was: ${again}`);
 }
 
@@ -224,11 +183,11 @@ function onRenders(run: FileCheck): Check {
       if ("why" in found) return [{ ...failed(path, found.why), format }];
       const old = stale(context, path, found.file, again);
       if (old) return [{ ...old, format }];
-      used.add(path);
       return onPicture(run, own, format, found.file, whole, exec);
     };
     for (const format of formats) {
       const path = deliverable(film, format);
+      used.add(path);
       const whole = find(dir, path);
       if (whole) {
         out.push(...(await one(film, format, path, whole, true, DELIVERABLE_AGAIN)));
@@ -239,6 +198,7 @@ function onRenders(run: FileCheck): Check {
       let rendered = 0;
       for (const ref of beats?.beats ?? []) {
         const rel = join(ref.dir, "renders", `${ref.id}-${format}.mp4`);
+        used.add(rel);
         const found = find(dir, rel);
         if (!found) continue;
         rendered++;
@@ -304,12 +264,12 @@ const loudness: Check = async (context) => {
   const { targetLufs, maxDbtp } = film.sound.mix;
   const out: Finding[] = [];
   const one = async (path: string, target: number): Promise<Finding[]> => {
+    used.add(path);
     const found = find(dir, path);
     if (!found) return [unjudged(path, "no deliverable of this format")];
     if ("why" in found) return [failed(path, found.why)];
     const old = stale(context, path, found.file, DELIVERABLE_AGAIN);
     if (old) return [old];
-    used.add(path);
     if (!(await probe(found.file, exec)).audio) {
       return [unjudged(found.file, "has no sound to measure")];
     }
@@ -320,6 +280,7 @@ const loudness: Check = async (context) => {
     const findings = await one(deliverable(film, format), targetLufs.film);
     // A share copy is optional, so its absence is said and judged neither way.
     const share = deliverable(film, format, true);
+    used.add(share);
     const copy = find(dir, share) ? await one(share, targetLufs.share) : [];
     const said = copy.length > 0 ? {} : { note: `no share copy to measure (${share})` };
     out.push(...findings.map((f) => ({ ...f, ...said, format })));
@@ -341,6 +302,7 @@ const fadeBoxes: Check = async (context) => {
   const out: Finding[] = [];
   for (const format of formats) {
     const path = deliverable(film, format);
+    used.add(path);
     const found = find(dir, path);
     if (!found) out.push({ ...unjudged(path, "no deliverable of this format"), format });
     else if ("why" in found) out.push({ ...failed(path, found.why), format });
@@ -350,7 +312,6 @@ const fadeBoxes: Check = async (context) => {
         out.push({ ...old, format });
         continue;
       }
-      used.add(path);
       const files = { [format]: found.file };
       out.push(...(await checkFadeBoxes({ film, files, transitions }, exec)).findings);
     }
@@ -484,10 +445,12 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
     const { dir, film } = context.folder;
     const cut = beatFilm(film);
     if (!cut) return [unjudged(film.id, NO_BEATS)];
+    context.judged.add(VOICE_STEM);
     const found = find(dir, VOICE_STEM);
     if (!found) return [unjudged(VOICE_STEM, "not there: no voice stem to read")];
     if ("why" in found) return [failed(VOICE_STEM, found.why)];
-    context.judged.add(VOICE_STEM);
+    const old = stale(context, VOICE_STEM, found.file, "make the stem again");
+    if (old) return [old];
     const [long, whole] = [(await probe(found.file, context.exec)).duration, filmSeconds(cut)];
     // A stem of another length is another film's, or an old take's: its cuts are not this one's.
     if (long > 0 && Math.abs(long - whole) > 1 / cut.fps + 1e-3) {
@@ -527,6 +490,18 @@ const CHECKS: Record<CheckKind, Check> = {
 
 export const CHECK_KINDS = Object.keys(CHECKS) as CheckKind[];
 
+/** The kinds that judge each format by itself; a report holds one cell for each of them. */
+export const FORMAT_KINDS: ReadonlySet<CheckKind> = new Set([
+  "length",
+  "loudness",
+  "blank",
+  "freeze",
+  "motion",
+  "floors",
+  "fade-boxes",
+  "onsets",
+]);
+
 /**
  * Runs `kinds` over the film folder, one after the other. Subjects and messages name the film's
  * files by their path in the folder. A check that cannot read what is there fails: what it could
@@ -542,7 +517,7 @@ export async function runChecks(
   const formats = options.format ? declared.filter((f) => f === options.format) : declared;
   const here = (text: string) => text.replaceAll(`${folder.dir}/`, "");
   const out: CheckReport[] = [];
-  const newest = newestInput(folder.dir);
+  const { newest } = filmState(folder.dir);
   for (const kind of kinds) {
     options.signal?.throwIfAborted();
     const used = new Set<string>(["film.json"]);

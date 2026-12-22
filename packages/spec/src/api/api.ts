@@ -350,24 +350,35 @@ export const CheckFinding = z.strictObject({
 });
 export type CheckFinding = z.infer<typeof CheckFinding>;
 
-/** One kind's findings, with when they were made and what they were made from. */
+/** One cell of the report: a kind and format, when it was judged and on what. */
 export const CheckKindReport = z.strictObject({
   kind: z.string().min(1),
-  /** The one format asked for; absent when the run covered every format. */
+  /** The format judged; absent for a kind that judges the film once. */
   format: FormatId.optional(),
   at: z.iso.datetime(),
+  /** The film's content when it was judged; a cell of another film counts as not judged. */
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   verdict: CheckVerdict,
   /** Every finding judged and passed. */
   ok: z.boolean(),
-  /** The files it judged, by their paths in the film folder. */
-  files: z.array(z.strictObject({ path: Path, sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  /** The files it judged or looked for, by their paths in the film folder; null: not there. */
+  files: z.array(
+    z.strictObject({
+      path: Path,
+      sha256: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .nullable(),
+    }),
+  ),
   findings: z.array(CheckFinding),
 });
 export type CheckKindReport = z.infer<typeof CheckKindReport>;
 
 /**
- * What a check run found. `critique/checks.json` has the same shape and holds the latest report of
- * each kind: a run replaces what it ran again and keeps the rest, each with its own date.
+ * The check report, as `critique/checks.json` holds it and a run answers it: a table with one cell
+ * for each kind and format. A run replaces the cells it was asked for and keeps the rest. A cell
+ * judged on another film, or on files that have changed, reads as not judged.
  */
 export const CheckSummary = z.strictObject({
   film: Slug,
@@ -376,7 +387,10 @@ export const CheckSummary = z.strictObject({
   at: z.iso.datetime(),
   /** What no check can tell yet. */
   note: z.string(),
+  /** `passed` only when every cell of the whole table was judged on this film and passed. */
   verdict: CheckVerdict,
+  /** The cells of the whole table not judged on this film, as `kind` or `kind format`. */
+  missing: z.array(z.string()),
   /** Findings by verdict; only `failed` ones fail the command. */
   passed: z.int().nonnegative(),
   failed: z.int().nonnegative(),

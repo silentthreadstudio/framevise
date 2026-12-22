@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Beat, BeatFilm } from "@framevise/spec";
 import type { CheckKind, CheckReport } from "../../src/checks/report.ts";
 import { CHECK_KINDS, runChecks } from "../../src/checks/run.ts";
@@ -447,7 +448,48 @@ describe("runChecks over a film folder", () => {
     await render(dir, DELIVERABLE, 2);
     const [r] = await run(dir, ["loudness"]);
     assert.match(r?.findings[0]?.note ?? "", /no share copy.*cue-test-16x9-share\.mp4/);
-    assert.deepEqual(r?.files, ["film.json", DELIVERABLE]);
+    // The share copy was looked for, so one that arrives later is seen.
+    const share = DELIVERABLE.replace(".mp4", "-share.mp4");
+    assert.deepEqual(r?.files, ["film.json", share, DELIVERABLE]);
+  });
+
+  test("does not judge a voice stem older than the film's files", async () => {
+    const dir = folder("old-stem");
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2", join(dir, "sound/stems/voice.wav")],
+    ]);
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(dir, "beats/b1/beat.json"), later, later);
+    for (const r of await run(dir, ["voice-cuts", "word-cuts"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [null],
+        r.kind,
+      );
+      assert.match(r.findings[0]?.message ?? "", /older than beats\/b1\/beat\.json/);
+    }
+  });
+
+  test("does not judge a render when a file of the film was put there since, however old", async () => {
+    const dir = folder("replaced");
+    await render(dir, DELIVERABLE, 2);
+    await sleep(20);
+    put(dir, "beats/b1/logo.png", "exported last week");
+    const old = new Date(Date.now() - 7 * 86_400_000);
+    utimesSync(join(dir, "beats/b1/logo.png"), old, old);
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
+  });
+
+  test("does not judge a render when a file of the film was removed since", async () => {
+    const dir = folder("removed");
+    put(dir, "beats/b1/logo.png", "in the picture");
+    await sleep(20);
+    await render(dir, DELIVERABLE, 2);
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [true] });
+    await sleep(20);
+    rmSync(join(dir, "beats/b1/logo.png"));
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
   });
 
   test("fails a deliverable it cannot read, and one that leads outside the folder", async () => {
