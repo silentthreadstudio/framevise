@@ -19,8 +19,8 @@ import {
   withoutSignal,
   withSignal,
 } from "../../src/media/exec.ts";
-import { decode } from "../checks/lab.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
+import { decode } from "../helpers/decode.ts";
 import { gone } from "../jobs/helpers.ts";
 import { scratch, video } from "./fixtures.ts";
 
