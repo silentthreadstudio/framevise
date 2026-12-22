@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { RoomNoteRequest, type RoomSubmission } from "@framevise/spec";
-import { noteRequest } from "../../../src/renderer/features/gate-board/draft.ts";
-import { readFilmShape } from "../../../src/renderer/features/gate-board/film-json.ts";
+import { noteRequest } from "../../../src/renderer/shared/review/draft.ts";
+import { readFilmShape } from "../../../src/renderer/shared/review/film-json.ts";
 import {
   boxProblem,
   filesToRead,
@@ -17,7 +17,7 @@ import {
   tickKey,
   toLookAt,
   toSource,
-} from "../../../src/renderer/features/gate-board/model.ts";
+} from "../../../src/renderer/shared/review/model.ts";
 
 const film = JSON.stringify({
   formats: { "16x9": { w: 1920, h: 1080 }, "9x16": { w: 1080, h: 1920 } },

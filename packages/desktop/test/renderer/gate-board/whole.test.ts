@@ -1,12 +1,8 @@
 /** A half-written picture or video is not loaded, whatever the browser draws of it. */
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { settled } from "../../../src/renderer/features/gate-board/loads.ts";
-import {
-  endDecodes,
-  wholeMedia,
-  wholePicture,
-} from "../../../src/renderer/features/gate-board/whole.ts";
+import { settled } from "../../../src/renderer/shared/review/loads.ts";
+import { endDecodes, wholeMedia, wholePicture } from "../../../src/renderer/shared/review/whole.ts";
 import { png } from "./app/png.ts";
 
 const bytes = (...parts: (string | number[] | Uint8Array)[]) =>

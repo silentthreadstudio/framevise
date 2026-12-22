@@ -7,7 +7,7 @@ import {
   putBack,
   settle,
   stampOf,
-} from "../../../src/renderer/features/gate-board/draft.ts";
+} from "../../../src/renderer/shared/review/draft.ts";
 
 const gate = (lines: string, bytes = 1, decisions = 0): RoomFilmResponse => ({
   film: "f",

@@ -1,6 +1,6 @@
 /** The takes a rough cut offers, side by side: watch or hear each, and pick the one that goes. */
 import type { GateOption, RoomFile } from "@framevise/spec";
-import { type Source, SubmittedFile } from "../gate-board/Files.tsx";
+import { type Source, SubmittedFile } from "../../shared/review/Files.tsx";
 import type { Part } from "./model.ts";
 
 export function Takes(props: {

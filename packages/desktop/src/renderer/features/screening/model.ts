@@ -9,7 +9,7 @@ import {
   named,
   type Readiness,
   type Size,
-} from "../gate-board/model.ts";
+} from "../../shared/review/model.ts";
 
 /** The gates that are watched, not read. */
 export const SCREENED = ["animatic", "beat", "film"] as const;

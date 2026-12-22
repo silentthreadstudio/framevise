@@ -1,6 +1,6 @@
 /** Sends a decision: only on what is still offered, with the still notes first. */
 import type { Verdict } from "@framevise/spec";
-import type { RoomClient } from "../../shared/engine/index.ts";
+import type { RoomClient } from "../engine/index.ts";
 import { type Draft, noteRequest, stampOf } from "./draft.ts";
 
 export class Changed extends Error {

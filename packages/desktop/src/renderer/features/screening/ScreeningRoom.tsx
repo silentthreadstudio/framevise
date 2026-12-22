@@ -16,14 +16,14 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../gate-board/Decision.tsx";
-import { moveAside, putBack, stampOf, useDraft } from "../gate-board/draft.ts";
-import { FileNotice, type Source, size } from "../gate-board/Files.tsx";
-import { useLoads } from "../gate-board/loads.ts";
-import { count, filmOf, named, stillRetried, tickKey } from "../gate-board/model.ts";
-import { NextUp, type Waiter } from "../gate-board/NextUp.tsx";
-import { Notices } from "../gate-board/Notices.tsx";
-import { Changed, send } from "../gate-board/send.ts";
+import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../../shared/review/Decision.tsx";
+import { moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
+import { FileNotice, type Source, size } from "../../shared/review/Files.tsx";
+import { useLoads } from "../../shared/review/loads.ts";
+import { count, filmOf, named, stillRetried, tickKey } from "../../shared/review/model.ts";
+import { NextUp, type Waiter } from "../../shared/review/NextUp.tsx";
+import { Notices } from "../../shared/review/Notices.tsx";
+import { Changed, send } from "../../shared/review/send.ts";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";

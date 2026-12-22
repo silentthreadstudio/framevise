@@ -1,9 +1,9 @@
 /** A decision goes out only on what is still offered. */
 import { describe, expect, test } from "bun:test";
 import type { RoomDecideRequest, RoomFilmResponse, RoomNoteRequest } from "@framevise/spec";
-import { type Draft, stampOf } from "../../../src/renderer/features/gate-board/draft.ts";
-import { Changed, send } from "../../../src/renderer/features/gate-board/send.ts";
 import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
+import { type Draft, stampOf } from "../../../src/renderer/shared/review/draft.ts";
+import { Changed, send } from "../../../src/renderer/shared/review/send.ts";
 
 const detail: RoomFilmResponse = {
   film: "f",

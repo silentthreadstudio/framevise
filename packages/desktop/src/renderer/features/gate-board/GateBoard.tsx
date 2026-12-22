@@ -8,11 +8,11 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "./Decision.tsx";
-import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts";
-import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
-import { type FilmShape, readFilmShape } from "./film-json.ts";
-import { useLoads } from "./loads.ts";
+import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../../shared/review/Decision.tsx";
+import { type Earlier, moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
+import { fileId, type Source, SubmittedFile, size } from "../../shared/review/Files.tsx";
+import { type FilmShape, readFilmShape } from "../../shared/review/film-json.ts";
+import { useLoads } from "../../shared/review/loads.ts";
 import {
   count,
   filesToRead,
@@ -29,13 +29,13 @@ import {
   stillRetried,
   tickKey,
   toLookAt,
-} from "./model.ts";
-import { NextUp, type Waiter } from "./NextUp.tsx";
+} from "../../shared/review/model.ts";
+import { NextUp, type Waiter } from "../../shared/review/NextUp.tsx";
+import { Notices } from "../../shared/review/Notices.tsx";
+import { Changed, send } from "../../shared/review/send.ts";
 import { focusNote } from "./NoteForm.tsx";
-import { Notices } from "./Notices.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
-import { Changed, send } from "./send.ts";
 
 const ASIDE_ID = "set-aside";
 

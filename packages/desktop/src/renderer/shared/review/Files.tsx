@@ -1,7 +1,7 @@
 /** The submitted files that are not a moment's still: documents to read, pictures, sound and video. */
 import type { RoomFile } from "@framevise/spec";
 import { useEffect, useRef, useState } from "react";
-import type { RoomClient } from "../../shared/engine/index.ts";
+import type { RoomClient } from "../engine/index.ts";
 import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
 import { type Load, named, shownAs } from "./model.ts";

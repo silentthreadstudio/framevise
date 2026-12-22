@@ -5,8 +5,8 @@
 import type { RoomFile } from "@framevise/spec";
 import { useEffect, useRef } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
-import { type Report, useWhole } from "../gate-board/loads.ts";
-import { endDecodes, wholeMedia } from "../gate-board/whole.ts";
+import { type Report, useWhole } from "../../shared/review/loads.ts";
+import { endDecodes, wholeMedia } from "../../shared/review/whole.ts";
 import type { Seen } from "./model.ts";
 import { probe } from "./mp4.ts";
 

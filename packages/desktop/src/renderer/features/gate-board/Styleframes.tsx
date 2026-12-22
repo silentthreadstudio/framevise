@@ -5,10 +5,10 @@
  */
 import type { Box, FormatId, Note, RoomMoment } from "@framevise/spec";
 import type { CSSProperties } from "react";
-import type { DraftNote, OpenNote } from "./draft.ts";
-import type { Source } from "./Files.tsx";
-import type { FilmShape } from "./film-json.ts";
-import { count } from "./model.ts";
+import type { DraftNote, OpenNote } from "../../shared/review/draft.ts";
+import type { Source } from "../../shared/review/Files.tsx";
+import type { FilmShape } from "../../shared/review/film-json.ts";
+import { count } from "../../shared/review/model.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
 import { Still } from "./Still.tsx";
 

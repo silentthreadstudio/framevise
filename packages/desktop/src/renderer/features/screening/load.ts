@@ -6,7 +6,7 @@
 import type { RoomFile, RoomFilmResponse, RoomGate } from "@framevise/spec";
 import { NO_ANSWER, type RoomClient } from "../../shared/engine/index.ts";
 import { fileSize } from "../../shared/engine/size.ts";
-import { readFilmShape } from "../gate-board/film-json.ts";
+import { readFilmShape } from "../../shared/review/film-json.ts";
 import { type Film, filmDeliverable, formatsIn, type Screened } from "./model.ts";
 
 export function readFilm(text: string): Film {

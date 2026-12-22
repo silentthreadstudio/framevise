@@ -1,11 +1,11 @@
 /** One still on screen, with the regions marked on it. A drag marks a new one. */
 import type { Box, RoomMoment } from "@framevise/spec";
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
-import { FileNotice, type Source } from "./Files.tsx";
-import { useWhole } from "./loads.ts";
-import { regionWords, type Size, toSource } from "./model.ts";
+import { FileNotice, type Source } from "../../shared/review/Files.tsx";
+import { useWhole } from "../../shared/review/loads.ts";
+import { regionWords, type Size, toSource } from "../../shared/review/model.ts";
+import { wholePicture } from "../../shared/review/whole.ts";
 import type { Scale } from "./Styleframes.tsx";
-import { wholePicture } from "./whole.ts";
 
 export interface Mark {
   key: string;

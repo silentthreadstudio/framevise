@@ -2,7 +2,7 @@
  * How many frames an MP4 or MOV holds, at what rate, and whether it has sound, read from its own
  * index. A video element says none of the three, and a length in seconds includes the sound's tail.
  */
-import type { ReadRange } from "../gate-board/whole.ts";
+import type { ReadRange } from "../../shared/review/whole.ts";
 import type { Facts } from "./model.ts";
 
 /** An index larger than this is not read. */

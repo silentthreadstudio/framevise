@@ -1,7 +1,7 @@
 /** A note on a still while it is open: its words and its region. */
 import { type Box, ROOM_TEXT_MAX } from "@framevise/spec";
-import type { OpenNote } from "./draft.ts";
-import { boxProblem, regionWords, type Size } from "./model.ts";
+import type { OpenNote } from "../../shared/review/draft.ts";
+import { boxProblem, regionWords, type Size } from "../../shared/review/model.ts";
 
 /** The longest note on a still: room is left for the moment's name in front of it. */
 const NOTE_MAX = ROOM_TEXT_MAX - 140;

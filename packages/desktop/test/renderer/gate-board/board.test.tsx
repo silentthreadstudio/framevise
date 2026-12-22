@@ -2,15 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, RoomMoment } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FilmList } from "../../../src/renderer/features/films/index.ts";
-import {
-  Decision,
-  type DecisionProps,
-} from "../../../src/renderer/features/gate-board/Decision.tsx";
-import { FileNotice } from "../../../src/renderer/features/gate-board/Files.tsx";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
-import { Markdown } from "../../../src/renderer/features/gate-board/Markdown.tsx";
-import { NextUp } from "../../../src/renderer/features/gate-board/NextUp.tsx";
 import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
+import { Decision, type DecisionProps } from "../../../src/renderer/shared/review/Decision.tsx";
+import { FileNotice } from "../../../src/renderer/shared/review/Files.tsx";
+import { Markdown } from "../../../src/renderer/shared/review/Markdown.tsx";
+import { NextUp } from "../../../src/renderer/shared/review/NextUp.tsx";
 
 const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" });
 const sizes = { "16x9": [1920, 1080], "9x16": [1080, 1920] } as const;
