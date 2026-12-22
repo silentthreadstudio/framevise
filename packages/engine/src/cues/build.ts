@@ -2,11 +2,11 @@
  * The cue table (plan § 3.3, `cues.json`, derived): every time a beat references (triggers, cues,
  * sfx) resolved to film seconds and snapped to a frame number per format; a cue that names its own
  * time for a format snaps that time in that format. Picture, sound and the sync check read this one
- * table, so they cannot drift. Pure: the caller reads the film folder and the driver's files,
- * validates them (`validateFilm`), and writes the table.
+ * table, so they cannot drift. A time is its beat's own, another beat's cue, or a mark of one of
+ * the sources given; the resolver knows no kind of source. Pure: the caller reads the film folder
+ * and the sources' files, validates them (`validateFilm`), and writes the table.
  */
 import type { Beat, BeatFilm, CueTime, FormatCueTime, FormatId } from "@framevise/spec";
-import { placeVoice, type Word } from "./voice.ts";
 
 export type CueRule = "unknown-beat" | "unknown-mark" | "unplaced-word" | "list-cue" | "mark-cycle";
 
@@ -40,23 +40,34 @@ export interface Cue extends Resolved {
   index?: number;
 }
 
+/**
+ * One kind of thing that brings its own time, such as a voice: the marks it places, and why it has
+ * no mark of its own that it could not place.
+ */
+export interface MarkSource {
+  /** Film seconds of each mark it places, keyed as beats name it. */
+  marks: ReadonlyMap<string, number>;
+  /** Why it cannot place `mark`, when that is one of its own; else undefined. */
+  missing(mark: string): { rule: CueRule; why: string } | undefined;
+}
+
 export interface CueTable {
   fps: number;
-  /** Every mark the driver places on the film, such as `voice:w12.start`. */
+  /** Every mark the sources place on the film, such as `voice:w12.start`. */
   marks: Record<string, Resolved>;
   /** Every time the beats reference, in film order, then triggers, cues and sfx per beat. */
   cues: Cue[];
 }
 
-export interface CueInput {
+export interface ResolveInput {
   film: BeatFilm;
   /**
    * Each `beats/<id>/beat.json`, parsed, keyed by beat id. A beat the film declares but this
    * leaves out is an `unknown-beat` issue, and none of its times reach the table.
    */
   beats: Record<string, Beat>;
-  /** The voice driver's words (`timeline/words.json`, read with `parseWords`). */
-  words?: readonly Word[];
+  /** The sources' marks; with none, only beat cues place a mark. */
+  sources: readonly MarkSource[];
 }
 
 /**
@@ -71,7 +82,6 @@ const beatFile = (id: string) => `beats/${id}/beat.json`;
 const pointer = (path: readonly PropertyKey[]) =>
   path.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 const BEAT_CUE = /^beat:([^.]+)\.cue:(.+)$/;
-const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
 
 /** Film seconds, and the formats where a per-format cue time moves them. */
 interface Times {
@@ -86,15 +96,15 @@ const shift = (x: Times, by: number): Times => ({
 });
 
 /** Resolves every reference; a reference that cannot resolve is an issue and stays out of the table. */
-export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[] } {
-  const { film, beats } = input;
+export function resolveCues(input: ResolveInput): { table: CueTable; issues: CueIssue[] } {
+  const { film, beats, sources } = input;
   const formats = Object.keys(film.formats) as FormatId[];
   const resolved = ({ t, formats: own }: Times): Resolved => ({
     t,
     ...(Object.keys(own).length > 0 ? { formats: own } : {}),
     frames: Object.fromEntries(formats.map((f) => [f, toFrame(own[f] ?? t, film.fps)])),
   });
-  const voice = placeVoice(film, input.words ?? []);
+  const placedMarks = new Map(sources.flatMap((s) => [...s.marks]));
   const starts = new Map<string, number>();
   let start = 0;
   for (const ref of film.beats) {
@@ -149,7 +159,7 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
     const { mark } = time;
     const offset = time.offset ?? 0;
 
-    const placed = voice.marks.get(mark);
+    const placed = placedMarks.get(mark);
     if (placed !== undefined) return at(placed + offset);
 
     const ref = BEAT_CUE.exec(mark);
@@ -176,9 +186,10 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
       return base === null ? null : shift(base, offset);
     }
 
-    const word = VOICE_WORD.exec(mark)?.[1];
-    const why = word === undefined ? undefined : voice.unplaced.get(word);
-    if (why !== undefined) return issue("unplaced-word", file, path, `"${mark}": ${why}`);
+    for (const source of sources) {
+      const gap = source.missing(mark);
+      if (gap) return issue(gap.rule, file, path, `"${mark}": ${gap.why}`);
+    }
     return issue("unknown-mark", file, path, `"${mark}" names a mark no source of the film emits`);
   }
 
@@ -222,6 +233,6 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
     });
   }
 
-  const marks = Object.fromEntries([...voice.marks].map(([m, t]) => [m, resolved(at(t))]));
+  const marks = Object.fromEntries([...placedMarks].map(([m, t]) => [m, resolved(at(t))]));
   return { table: { fps: film.fps, marks, cues }, issues };
 }

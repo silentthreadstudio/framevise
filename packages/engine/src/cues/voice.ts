@@ -3,6 +3,9 @@
  * placed on the film through the beat whose voice slice plays that word.
  */
 import { type BeatFilm, voiceSource } from "@framevise/spec";
+import type { MarkSource } from "./build.ts";
+
+const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
 
 /** One aligned word of the take, as `timeline/words.json` holds it; times in take seconds. */
 export interface Word {
@@ -82,4 +85,17 @@ export function placeVoice(film: BeatFilm, words: readonly Word[]): VoicePlaceme
     marks.set(`voice:${w.id}.end`, slice.at + (w.end - slice.s0));
   }
   return { marks, unplaced };
+}
+
+/** The voice as a mark source; a word it could not place says why. */
+export function voiceMarks(film: BeatFilm, words: readonly Word[]): MarkSource {
+  const { marks, unplaced } = placeVoice(film, words);
+  return {
+    marks,
+    missing: (mark) => {
+      const word = VOICE_WORD.exec(mark)?.[1];
+      const why = word === undefined ? undefined : unplaced.get(word);
+      return why === undefined ? undefined : { rule: "unplaced-word", why };
+    },
+  };
 }
