@@ -17,6 +17,16 @@
   gap: 12px;
 }
 
+.screening .side .verdicts .primary::after {
+  content: var(--take, "");
+  white-space: pre;
+}
+
+.take-heard {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
 .segmented {
   display: flex;
   flex-wrap: wrap;

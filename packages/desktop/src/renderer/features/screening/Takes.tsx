@@ -10,6 +10,8 @@ export function Takes(props: {
   source: Source;
   /** The part on screen. */
   playing: string | undefined;
+  /** The takes that have been played. */
+  heard: ReadonlySet<string>;
   onWatch(part: string): void;
   pick: string | undefined;
   /** Absent once the gate is decided. */
@@ -24,7 +26,12 @@ export function Takes(props: {
           const video = parts.find((p) => p.option === id);
           const audio = sounds.filter((s) => s.option === id);
           return (
-            <div className="take" key={id} data-picked={pick === id ? "" : undefined}>
+            <div
+              className="take"
+              key={id}
+              data-take={id}
+              data-picked={pick === id ? "" : undefined}
+            >
               {onPick ? (
                 <label className="take-pick">
                   <input
@@ -58,6 +65,11 @@ export function Takes(props: {
               {audio.map(({ file }) => (
                 <SubmittedFile key={file.path} file={file} source={source} />
               ))}
+              {onPick && (video || audio.length > 0) && (
+                <p className="take-heard muted">
+                  {props.heard.has(id) ? "Played" : "Not played yet"}
+                </p>
+              )}
               {!video && audio.length === 0 && (
                 <p className="notice bad">Nothing to hear or watch for this take is here.</p>
               )}

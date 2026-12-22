@@ -3,80 +3,28 @@
  * picture of each state there; with MEASURE set it takes the full 200 seeks a format and holds the
  * median to 150 ms.
  */
-const { execFileSync } = require("node:child_process");
-const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
-
-const { ROOT, SHOTS, MEASURE } = process.env;
+const { MEASURE } = process.env;
 
 module.exports = async ({ app, win }) => {
-  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const js = (code) => win().webContents.executeJavaScript(code);
-  const until = async (code, what) => {
-    const end = Date.now() + 25_000;
-    let last;
-    while (Date.now() < end) {
-      try {
-        if (await js(`!!(${code})`)) return;
-      } catch (error) {
-        last = error;
-      }
-      await pause(50);
-    }
-    const page = await js("document.body.innerText").catch(() => "(no page)");
-    await shot("failure").catch(() => {});
-    throw new Error(`never ${what}${last ? ` (${last.message})` : ""}\n${page}`);
-  };
-  const expect = async (code, what) => {
-    if (!(await js(`!!(${code})`))) {
-      throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
-    }
-  };
-  const step = (name) =>
-    execFileSync(process.env.BUN, [join(__dirname, "films.ts"), name, ROOT], { stdio: "inherit" });
-  const journal = (film, stage) =>
-    JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
-      .decisions;
-
-  const shot = async (name, width = 1280, height = 860) => {
-    if (!SHOTS) return;
-    mkdirSync(SHOTS, { recursive: true });
-    win().setContentSize(width, height);
-    await pause(500);
-    // A hidden window answers the first capture with what it painted last.
-    await win().webContents.capturePage();
-    await pause(200);
-    const image = await win().webContents.capturePage();
-    writeFileSync(join(SHOTS, `${name}.png`), image.toPNG());
-  };
-  const both = async (name) => {
-    await shot(`${name}-wide`);
-    await shot(`${name}-narrow`, 720, 900);
-    win().setContentSize(1280, 860);
-    await pause(200);
-  };
-
-  const approve = "document.querySelector('.verdicts .primary')";
-  const changes = "document.querySelector('.verdicts .secondary')";
-  const click = (code) => js(`(${code}).click()`);
-  const type = (selector, text) =>
-    js(`(() => {
-      const e = document.querySelector(${JSON.stringify(selector)});
-      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
-      Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, ${JSON.stringify(text)});
-      e.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-  const press = (key, shift = false) =>
-    js(`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',
-      { key: ${JSON.stringify(key)}, shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
-  const go = async (gate, ready) => {
-    app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
-    await until(`location.hash === '#gate/${gate}' && (${ready})`, `opened ${gate}`);
-  };
-  const loaded =
-    "document.getElementById('why-not') && !/^(Loading|Reading)/.test(document.getElementById('why-not').textContent)";
-  const readout = "document.querySelector('.readout')";
-  const atFrame = (n) => until(`${readout}?.dataset.frame === '${n}'`, `on frame ${n}`);
+  const {
+    pause,
+    js,
+    until,
+    expect,
+    step,
+    journal,
+    shot,
+    both,
+    approve,
+    changes,
+    click,
+    type,
+    press,
+    go,
+    loaded,
+    readout,
+    atFrame,
+  } = require("./lib.cjs")({ app, win });
 
   /** The frame number on the picture that is on screen, read off its strip. */
   const PICTURE = `(() => {
@@ -289,18 +237,43 @@ module.exports = async ({ app, win }) => {
   await atFrame(42);
   await expect("document.querySelector('.take-watch[aria-pressed=true]')", "a take on screen");
   await both("rough-cut-unpicked");
-  await click("document.querySelector('input[value=ledger]')");
-  await until(
-    "document.querySelector('.screen-video[data-active]').dataset.path.includes('ledger')",
-    "shown",
-  );
+  const onScreen = "document.querySelector('.screen-video[data-active]').dataset.path";
+  const heard = (id) => `document.querySelector('[data-take=${id}] .take-heard').textContent`;
+  await expect(`${heard("paper")} === 'Not played yet'`, "paper not played");
+  // Picked, the second take is put on screen at the same frame.
+  await click("document.querySelector('input[value=paper]')");
+  await until(`${onScreen}.includes('paper')`, "shown");
   await atFrame(42);
   await until(`!${approve}.disabled`, "approvable once picked");
+  await press(" ");
+  await until(`${heard("paper")} === 'Played'`, "said it was played");
+  await press(" ");
+  await expect(`${heard("ledger")} === 'Not played yet'`, "ledger not played");
+  await js(scrub(42));
+  await atFrame(42);
+  // The button's name, as it is read out, says which take.
+  const named = async () => {
+    const debug = win().webContents.debugger;
+    const { nodes } = await debug.sendCommand("Accessibility.getFullAXTree");
+    return nodes.find((n) => n.role?.value === "button" && n.name?.value.startsWith("Approve"))
+      ?.name.value;
+  };
+  if ((await named()) !== "Approve paper") throw new Error(`button is ${await named()}`);
   await both("rough-cut-picked");
+  // Left and opened again, the picked take is the one on screen.
+  await js("location.hash = ''");
+  await pause(200);
+  await go("cut-film.animatic", `document.querySelectorAll('.take').length === 2 && ${loaded}`);
+  await until(`${onScreen}.includes('paper')`, "opened on the pick");
+  // Look at the other, decide: the room goes back to the one decided on.
+  await press("t");
+  await until(`${onScreen}.includes('ledger')`, "the other take");
+  if ((await named()) !== "Approve paper") throw new Error("the button lost its take");
   await click(approve);
   await until("document.querySelector('.decided')", "decided");
+  await until(`${onScreen}.includes('paper')`, "the picked take after deciding");
   const cut = journal("cut-film", "animatic").at(-1);
-  if (cut.pick !== "ledger") throw new Error(JSON.stringify(cut));
+  if (cut.pick !== "paper") throw new Error(JSON.stringify(cut));
   await both("rough-cut-decided");
 
   // The film gate: a declared format with no render holds up approval.
@@ -330,6 +303,11 @@ module.exports = async ({ app, win }) => {
   step("vertical-whole");
   await click("document.querySelector('.notices .load-again')");
   await until(`!document.querySelector('.problems') && !${approve}.disabled`, "whole again");
+  await expect(
+    "document.querySelector('.facts').textContent.includes('640 × 360')",
+    "the size is still said",
+  );
+  await expect(`${readout}.dataset.frames === '90'`, "the frame count is the file's");
   await both("film-ready");
 
   // A file at another rate and with no sound is not approved.

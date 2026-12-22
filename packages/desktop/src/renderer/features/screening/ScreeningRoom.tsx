@@ -207,9 +207,20 @@ export function Room(props: RoomProps) {
   const shown = programme(gate, film, submission, formats, offered);
   const files = watched(shown);
   const { parts, sounds, aside } = shown;
+  const pending = row.gate.status === "pending";
+  const pick = offered.some((o) => o.id === draft.pick) ? draft.pick : undefined;
+  const picked = pending
+    ? pick
+    : row.gate.status === "decided"
+      ? row.gate.decision.pick
+      : undefined;
 
   const [chosen, setChosen] = useState<{ part?: string; format?: FormatId }>({});
-  const part = parts.find((p) => p.id === chosen.part) ?? parts[0];
+  // Until another is asked for, the take on screen is the one picked.
+  const part =
+    parts.find((p) => p.id === chosen.part) ??
+    parts.find((p) => picked !== undefined && p.option === picked) ??
+    parts[0];
   const format =
     formats.find((f) => f === chosen.format) ?? formats.find((f) => part?.files[f]) ?? formats[0];
   const file = format ? part?.files[format] : undefined;
@@ -260,17 +271,17 @@ export function Room(props: RoomProps) {
     update((d) => moveAside(d, d.on));
   }, [reopened, update]);
 
-  const pending = row.gate.status === "pending";
   const wasPending = useRef(pending);
   useEffect(() => {
     if (wasPending.current === pending) return;
     wasPending.current = pending;
+    // Decided: back to the take that was picked.
+    setChosen(({ part: _, ...c }) => c);
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!pending) document.getElementById(VERDICT_ID)?.focus();
     else if (lost) heading.current?.focus({ preventScroll: true });
   }, [pending]);
 
-  const pick = offered.some((o) => o.id === draft.pick) ? draft.pick : undefined;
   const ready = readiness({
     online,
     film: reading.film,
@@ -310,6 +321,9 @@ export function Room(props: RoomProps) {
     props.onRetry();
   };
 
+  /** The takes played since these files were loaded. */
+  const [played, setPlayed] = useState({ content, ids: new Set<string>() as ReadonlySet<string> });
+  const heard = played.content === content ? played.ids : new Set<string>();
   const takes = offered.length > 0;
   const beats = parts.filter((p) => !p.option);
   const after = <T,>(list: readonly T[], now: T | undefined) =>
@@ -430,6 +444,10 @@ export function Room(props: RoomProps) {
         }}
         // One thing is heard at a time.
         onPlayCapture={(event) => {
+          // A take's own sound sits in its card; a take's video is the part on screen.
+          const card = (event.target as Element).closest<HTMLElement>(".take")?.dataset.take;
+          const id = card ?? part?.option;
+          if (id && !heard.has(id)) setPlayed({ content, ids: new Set([...heard, id]) });
           for (const other of event.currentTarget.querySelectorAll("audio, video")) {
             if (other !== event.target) (other as HTMLMediaElement).pause();
           }
@@ -472,10 +490,9 @@ export function Room(props: RoomProps) {
             sounds={sounds}
             source={source}
             playing={part?.id}
+            heard={heard}
             onWatch={watch}
-            pick={
-              pending ? pick : row.gate.status === "decided" ? row.gate.decision.pick : undefined
-            }
+            pick={picked}
             {...(pending
               ? {
                   // Picking a take puts it on screen: nothing is picked that was not shown.
@@ -610,7 +627,14 @@ export function Room(props: RoomProps) {
           </section>
         )}
       </main>
-      <aside className="side" id={DECISION_ID} tabIndex={-1} aria-label="Decision">
+      <aside
+        className="side"
+        id={DECISION_ID}
+        tabIndex={-1}
+        aria-label="Decision"
+        // The button names the take it approves. `Decision` takes no label, so the style adds it.
+        style={pending && pick ? ({ "--take": JSON.stringify(` ${pick}`) } as CSSProperties) : {}}
+      >
         <h2>{pending ? "Your decision" : "Decision"}</h2>
         <Decision
           // While it can be picked, the takes above are where it is picked.
