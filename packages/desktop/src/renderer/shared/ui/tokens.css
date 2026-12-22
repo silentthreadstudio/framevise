@@ -6,32 +6,25 @@
 :root {
   color-scheme: dark;
 
-  /* Warm grounds, from the window up to what is selected. */
-  --win: #161514;
-  --bar: #1e1d1b;
-  --panel: #1a1918;
-  --raise: #262422;
-  --raise-2: #302e2b;
-  --sel: #3a3732;
-  --segment-on: #4a4641;
-
-  /* A quiet line parts things; an edge says where a control is. */
-  --line: #2e2c29;
-  --line-2: #46433e;
-  --edge: #857f75;
-
-  /* Neutral, behind and beside any picture. */
+  /* Six warm grounds, one job each: gutters, lists and bars, hover, the picked row, the lit one. */
+  --deck: #0c0b0b;
+  --panel: #201f1c;
+  --raise: #2a2825;
+  --key: #36332f;
+  --lit: #45413b;
+  /* Behind every picture: pure grey, so that it tints no frame. */
   --well: #121212;
-  --well-line: #2a2a2a;
+
+  /* A quiet line parts things; an edge says where one types. */
+  --line: #33302c;
+  --edge: #8b857b;
 
   --text: #ece8e1;
   --text-2: #b4aea4;
-  --text-3: #928c82;
+  --text-3: #9f998f;
 
   /* A decision. */
   --stamp: #ec6a48;
-  --stamp-hover: #f4805f;
-  --stamp-press: #d35636;
   --on-stamp: #1b0b05;
 
   /* The owner: his notes, his pick, what waits for him. */
@@ -43,6 +36,37 @@
   --focus: #ffffff;
   /* Keeps a mark drawn on a picture readable over any colour. */
   --mark-edge: #000000;
+
+  /*
+   * A button is a key: no outline, a warm light on its top edge and the dark ground under it. Each
+   * face runs from its top colour to its bottom one.
+   */
+  --key-top: #3b3833;
+  --key-bottom: #322f2b;
+  --key-lit-top: #47433d;
+  --key-lit-bottom: #3d3a35;
+  --key-down: #2b2925;
+  --key-held: #24221f;
+  --choice-bottom: #3a3631;
+  --go-top: #f27553;
+  --go-bottom: #e2603c;
+  --go-lit-top: #ff8663;
+  --go-lit-bottom: #ee6b47;
+  --go-down: #d65835;
+  --go-ring: #6d2616;
+  --go-glow: rgba(236, 106, 72, 0.22);
+  --go-light: rgba(255, 255, 255, 0.32);
+  --go-shade: rgba(60, 10, 0, 0.55);
+  --play-top: #f4f1ea;
+  --play-bottom: #d9d4ca;
+  --play-lit-top: #ffffff;
+  --play-lit-bottom: #e7e2d8;
+  --play-down: #c9c4ba;
+  --lip: rgba(255, 250, 240, 0.09);
+  --shade: rgba(0, 0, 0, 0.35);
+  --shade-choice: rgba(0, 0, 0, 0.5);
+  --shade-in: rgba(0, 0, 0, 0.55);
+  --shade-held: rgba(0, 0, 0, 0.6);
 
   --font: "Geist", -apple-system, sans-serif;
   --mono: "Geist Mono", ui-monospace, Menlo, monospace;
@@ -61,14 +85,16 @@
   --space-7: 48px;
 
   --radius-control: 6px;
+  --radius-choice: 8px;
   --radius-card: 10px;
   --radius-paper: 3px;
 
   --control-small: 24px;
-  --control: 28px;
-  --control-large: 32px;
+  --control: 30px;
+  --control-large: 36px;
   --bar-height: 48px;
   --inspector: 320px;
 
-  --time: 140ms;
+  --time: 0.12s;
+  --time-press: 0.08s;
 }

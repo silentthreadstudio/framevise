@@ -37,6 +37,7 @@ test.skipIf(!runnable).each([
   ["claims no missing files while film.json is silent", "silent-open.cjs"],
   ["keeps the player and the words over a silent re-read", "silent-reread.cjs"],
   ["keeps the good video on screen beside one it cannot decode", "broken.cjs"],
+  ["draws every button state, findable and still on request", "keys.cjs"],
 ])(
   "the built app %s (needs macOS and ffmpeg)",
   async (_, scenario) => {

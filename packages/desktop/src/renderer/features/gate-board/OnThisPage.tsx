@@ -13,7 +13,7 @@ export function OnThisPage(props: {
         <ul>
           {entries.map((entry) => (
             <li key={entry.id}>
-              <button type="button" className="jump" onClick={() => props.onJump(entry.id)}>
+              <button type="button" className="quiet jump" onClick={() => props.onJump(entry.id)}>
                 {entry.label}
               </button>
             </li>

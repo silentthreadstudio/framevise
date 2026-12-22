@@ -1,8 +1,6 @@
 /* The gate board's own layout: the key pictures, their notes and the jumps down the page. */
 .jump {
   width: 100%;
-  border-color: transparent;
-  background: transparent;
   padding: 2px var(--space-2);
   font-weight: 400;
   text-align: left;
@@ -91,7 +89,6 @@
 
 .still {
   position: relative;
-  outline: 1px solid var(--well-line);
   outline-offset: -1px;
 }
 
@@ -139,7 +136,7 @@
   gap: var(--space-3);
   max-width: 560px;
   padding: var(--space-3);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
   border-left: 3px solid var(--owner);
   border-radius: var(--radius-card);
   background: var(--raise);

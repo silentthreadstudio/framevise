@@ -1,59 +1,74 @@
-/* Every button is at least this; `primary` is the decision and `quiet` reads as a link. */
+/*
+ * Every button is a key; `primary` is the decision, `quiet` has no face until the pointer is on it
+ * and `play` is the light one. Pressed, a key goes down a pixel into the ground.
+ */
 button {
+  min-width: var(--control);
   min-height: var(--control);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--edge);
+  border: 0;
   border-radius: var(--radius-control);
-  background: var(--raise-2);
+  background: linear-gradient(to bottom, var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--lip),
+    0 0 0 1px var(--deck),
+    0 1px 3px 1px var(--shade);
   color: var(--text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--time);
+  transition:
+    background var(--time),
+    transform var(--time-press),
+    box-shadow var(--time);
 }
 
 button.primary {
-  border-color: var(--stamp);
-  background: var(--stamp);
+  background: linear-gradient(to bottom, var(--go-top), var(--go-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--go-light),
+    0 0 0 1px var(--go-ring),
+    0 2px 10px var(--go-glow);
   color: var(--on-stamp);
   font-weight: 600;
 }
 
 button.quiet {
   padding-inline: var(--space-2);
-  border-color: transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--text-2);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
+button.play {
+  background: linear-gradient(to bottom, var(--play-top), var(--play-bottom));
+  color: var(--deck);
+}
+
+/* Off: no face and no light, only where it is. */
 button:disabled,
-button.primary:disabled {
-  border-style: dashed;
-  border-color: var(--edge);
+button.primary:disabled,
+button.quiet:disabled,
+button.play:disabled {
   background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-3);
   font-weight: 500;
   cursor: default;
 }
 
-button:hover:not(:disabled) {
-  background: var(--sel);
+/* Busy: it keeps its face and the keyboard, and does not go down. */
+button[aria-disabled="true"] {
+  color: var(--text-2);
+  cursor: default;
 }
 
-button:active:not(:disabled) {
-  background: var(--segment-on);
+button:hover:not(:disabled) {
+  background: linear-gradient(to bottom, var(--key-lit-top), var(--key-lit-bottom));
 }
 
 button.primary:hover:not(:disabled) {
-  background: var(--stamp-hover);
-}
-
-/* Pressed goes down, darker than at rest, where the pointer over it goes up. */
-button.primary:active:not(:disabled) {
-  border-color: var(--stamp-press);
-  background: var(--stamp-press);
+  background: linear-gradient(to bottom, var(--go-lit-top), var(--go-lit-bottom));
 }
 
 button.quiet:hover:not(:disabled) {
@@ -61,23 +76,62 @@ button.quiet:hover:not(:disabled) {
   color: var(--text);
 }
 
+button.play:hover:not(:disabled) {
+  background: linear-gradient(to bottom, var(--play-lit-top), var(--play-lit-bottom));
+}
+
+/* Held down: a toggle that is on. The line under its words says so without the fill. */
+button[aria-pressed="true"]:not(:disabled) {
+  background: var(--key-held);
+  box-shadow:
+    inset 0 2px 4px var(--shade-held),
+    0 0 0 1px var(--deck),
+    inset 0 -2px 0 var(--text);
+}
+
+button:active:not(:disabled) {
+  background: var(--key-down);
+  box-shadow:
+    inset 0 2px 4px var(--shade-in),
+    0 0 0 1px var(--deck);
+  transform: translateY(1px);
+}
+
+button.primary:active:not(:disabled) {
+  background: var(--go-down);
+  box-shadow:
+    inset 0 2px 5px var(--go-shade),
+    0 0 0 1px var(--go-ring);
+}
+
 button.quiet:active:not(:disabled) {
-  background: var(--segment-on);
+  background: var(--key-down);
   color: var(--text);
 }
 
-button[aria-disabled="true"] {
-  color: var(--text-2);
-  cursor: default;
+button.play:active:not(:disabled) {
+  background: var(--play-down);
 }
 
 button[aria-disabled="true"]:hover:not(:disabled),
 button[aria-disabled="true"]:active:not(:disabled) {
-  background: var(--raise-2);
+  background: linear-gradient(to bottom, var(--key-top), var(--key-bottom));
+  transform: none;
+}
+
+/* Without its face a key still has an edge where the system draws the colours. */
+@media (forced-colors: active) {
+  button {
+    border: 1px solid;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   button {
     transition: none;
+  }
+
+  button:active:not(:disabled) {
+    transform: none;
   }
 }

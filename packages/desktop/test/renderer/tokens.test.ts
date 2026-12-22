@@ -128,26 +128,33 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Grounds from the darkest a screen uses to the fill of a pressed choice. */
-const QUIET = ["well", "win", "bar", "panel", "raise"];
-const BUT_SEGMENT = [...QUIET, "raise-2", "sel"];
-const ALL = [...BUT_SEGMENT, "segment-on"];
+/** The six grounds, darkest first. */
+const GROUNDS = ["deck", "well", "panel", "raise", "key", "lit"];
+/** Where faint words and the decision's colour are read; the two above are for keys and picks. */
+const QUIET = GROUNDS.slice(0, 4);
+/** The faces of a key: at rest, under the pointer, pressed, held down and the chosen one. */
+const KEYS = ["key-top", "key-bottom", "key-lit-top", "key-lit-bottom", "key-down", "key-held"];
+const GO = ["stamp", "go-top", "go-bottom", "go-lit-top", "go-lit-bottom", "go-down"];
+const PLAY = ["play-top", "play-bottom", "play-lit-top", "play-lit-bottom", "play-down"];
 
 /** What may be drawn on what: the text or edge, then the grounds it is allowed on. */
 const TEXT: [string, string[]][] = [
-  ["text", ALL],
-  ["owner", ALL],
-  ["text-2", BUT_SEGMENT],
-  ["agent", BUT_SEGMENT],
+  ["text", [...GROUNDS, ...KEYS, "choice-bottom"]],
+  ["owner", GROUNDS],
+  // A key under the pointer says its words in --text, so --text-2 is never on a lit face.
+  ["text-2", [...GROUNDS, ...KEYS.filter((face) => !face.startsWith("key-lit"))]],
+  ["agent", GROUNDS],
   ["text-3", QUIET],
   ["stamp", QUIET],
-  ["on-stamp", ["stamp", "stamp-hover", "stamp-press"]],
+  ["on-stamp", GO],
+  ["deck", PLAY],
 ];
 const EDGES: [string, string[]][] = [
-  ["edge", [...QUIET, "raise-2"]],
-  ["focus", ALL],
-  ["owner", ALL],
-  ["text", ALL],
+  // A field and a problem are never drawn on the lit ground.
+  ["edge", GROUNDS.slice(0, 5)],
+  ["focus", GROUNDS],
+  ["owner", GROUNDS],
+  ["text", GROUNDS],
   ["stamp", QUIET],
   // The black rim of a mark drawn on a picture.
   ["mark-edge", ["owner"]],
@@ -168,16 +175,16 @@ describe("contrast", () => {
   });
 });
 
-/** The tokens a rule of a part's sheet gives the text and the ground under `selector`. */
-function drawn(sheet: string, selector: string): { color?: string; background?: string } {
+/** The tokens a rule of a part's sheet gives the text, and those it fills the ground with. */
+function drawn(sheet: string, selector: string): { color?: string; grounds?: string[] } {
   const css = readFileSync(join(UI, sheet), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const out: { color?: string; background?: string } = {};
+  const out: { color?: string; grounds?: string[] } = {};
   for (const [, selectors = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectors.split(",").some((one) => one.trim() === selector)) continue;
-    for (const property of ["color", "background"] as const) {
-      const token = new RegExp(`(?:^|;)\\s*${property}:\\s*var\\(--([\\w-]+)\\)`).exec(body)?.[1];
-      if (token) out[property] = token;
-    }
+    const color = /(?:^|;)\s*color:\s*var\(--([\w-]+)\)/.exec(body)?.[1];
+    if (color) out.color = color;
+    const fill = /(?:^|;)\s*background:\s*([^;]+)/.exec(body)?.[1];
+    if (fill) out.grounds = [...fill.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1] as string);
   }
   return out;
 }
@@ -189,15 +196,19 @@ describe("a pressed button", () => {
     ["button.css", "button", "button:active:not(:disabled)"],
     ["button.css", "button.primary", "button.primary:active:not(:disabled)"],
     ["button.css", "button.quiet", "button.quiet:active:not(:disabled)"],
+    ["button.css", "button.play", "button.play:active:not(:disabled)"],
     ["segmented.css", ".segmented button", ".segmented button:active:not(:disabled)"],
   ])("%s %s keeps its words at 4.5:1 or more", (sheet, rest, pressed) => {
     const look = { ...drawn(sheet, rest), ...plain, ...drawn(sheet, pressed) };
-    expect(contrast(look.color as string, look.background as string)).toBeGreaterThanOrEqual(4.5);
+    expect(look.grounds?.length).toBeGreaterThan(0);
+    for (const ground of look.grounds as string[]) {
+      expect(contrast(look.color as string, ground)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   test("an Approve pressed down looks like neither rest nor the pointer over it", () => {
-    const grounds = ["", ":hover:not(:disabled)", ":active:not(:disabled)"].map(
-      (state) => drawn("button.css", `button.primary${state}`).background,
+    const grounds = ["", ":hover:not(:disabled)", ":active:not(:disabled)"].map((state) =>
+      drawn("button.css", `button.primary${state}`).grounds?.join(" "),
     );
     expect(new Set(grounds).size).toBe(3);
   });

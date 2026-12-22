@@ -36,7 +36,7 @@
 }
 
 .film-row.yours {
-  border-color: var(--line-2);
+  border-color: var(--line);
   border-left: 3px solid var(--owner);
   background: var(--raise);
 }

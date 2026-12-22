@@ -9,7 +9,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--win);
+  background: var(--deck);
   color: var(--text);
   font: 400 var(--type-body) / 1.4 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -63,8 +63,10 @@ pre {
 
 kbd {
   padding: 0 var(--space-1);
-  border: 1px solid var(--line-2);
   border-radius: var(--radius-paper);
+  background: var(--deck);
+  box-shadow: inset 0 -1px 0 var(--lip);
+  color: var(--text-2);
   font-size: var(--type-label);
 }
 
@@ -107,7 +109,7 @@ input[type="number"] {
   padding: var(--space-2);
   border: 1px solid var(--edge);
   border-radius: var(--radius-control);
-  background: var(--win);
+  background: var(--deck);
   color: var(--text);
   font: inherit;
 }
@@ -120,6 +122,14 @@ input[type="number"] {
 
 textarea {
   resize: vertical;
+}
+
+/* What is being written is the owner's. */
+textarea:focus-visible,
+input[type="number"]:focus-visible {
+  border-color: var(--owner);
+  outline: 2px solid var(--owner);
+  outline-offset: 1px;
 }
 
 input[type="radio"],
