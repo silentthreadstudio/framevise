@@ -383,6 +383,39 @@ describe("test from the deadline helper", () => {
     assert.equal(signal.aborted, false);
   });
 
+  // The r5 tla probe: node starts the first test during the await, so the file has no test left
+  // to finish when the second registers.
+  test("shares work with a test registered after a top-level await", {
+    timeout: 30_000,
+  }, async () => {
+    const file = join(mkdtempSync(join(tmp.dir, "tla-")), "tla.test.mts");
+    const helper = JSON.stringify(join(import.meta.dirname, "../helpers/deadline.ts"));
+    const exec = JSON.stringify(join(import.meta.dirname, "../../src/media/exec.ts"));
+    writeFileSync(
+      file,
+      `import assert from "node:assert/strict";\n` +
+        `import { localExec, withoutSignal } from ${exec};\n` +
+        `import { test } from ${helper};\n` +
+        `test("a quick first test", async () => {});\n` +
+        `await new Promise((resolve) => setTimeout(resolve, 500));\n` +
+        `test("a later test's shared work runs", async () => {\n` +
+        `  const exit = await withoutSignal(() => localExec(["sh", "-c", "exit 0"]));\n` +
+        `  assert.equal(exit.error, undefined);\n` +
+        `  assert.equal(exit.code, 0);\n` +
+        `});\n`,
+    );
+    let out = "";
+    // Node runs a test file it is handed directly; it skips a `--test` run from within a test.
+    const args = process.versions.bun ? ["test", file] : [file];
+    const run = await runtimeSpawn([process.execPath, ...args], {
+      cwd: join(file, ".."),
+      // Node's runner sets it, and a file that inherits it reports in binary.
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      onLine: (line) => (out += `${line}\n`),
+    }).exited;
+    assert.equal(run.code, 0, `${out}${run.stderr}`);
+  });
+
   for (const nextFile of ["a plain node:test file", "a file that uses the helper"]) {
     test(`ends the work its tests share when its file ends, before ${nextFile}`, {
       timeout: 60_000,

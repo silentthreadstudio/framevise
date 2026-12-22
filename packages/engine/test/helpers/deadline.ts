@@ -102,7 +102,13 @@ export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): v
   const path = callerFile();
   // A file's shared work ends with its last test: bun runs a hook of its own only for the first
   // file that imports this. A test is finished when it settles or its deadline falls.
-  if (!options.skip) fileOf(path).pending++;
+  if (!options.skip) {
+    const f = fileOf(path);
+    // Node runs what is registered while a file still awaits at its top level, so the count can
+    // reach 0 with tests to come: they share work under a signal of their own.
+    if (f.ended.signal.aborted) f.ended = new AbortController();
+    f.pending++;
+  }
   nodeTest(name, { ...options, timeout }, async (t) => {
     const f = fileOf(path);
     f.started = true;
