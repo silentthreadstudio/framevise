@@ -78,10 +78,27 @@ function hold() {
       if (element.shadowRoot) roots.push(element.shadowRoot);
     }
   }
+  // By script on each field, as the screenshot does: a `style-src` policy blocks a `<style>`, and one
+  // added last would take `:last-child` from the page's own.
+  const carets = new Map<HTMLElement, [string, string]>();
+  for (const root of roots) {
+    for (const field of root.querySelectorAll<HTMLElement>("input,textarea,[contenteditable]")) {
+      const { style } = field;
+      carets.set(field, [
+        style.getPropertyValue("caret-color"),
+        style.getPropertyPriority("caret-color"),
+      ]);
+      style.setProperty("caret-color", "transparent", "important");
+    }
+  }
   const endless = new Set<Animation>();
   const settle = () => {
     for (const animation of roots.flatMap((root) => root.getAnimations())) {
       if (!animation.effect || animation.playbackRate === 0 || endless.has(animation)) continue;
+      // One that follows a scroll keeps its place, a `view()` one too.
+      if (typeof ScrollTimeline !== "undefined" && animation.timeline instanceof ScrollTimeline) {
+        continue;
+      }
       try {
         if (Number.isFinite(Number(animation.effect.getComputedTiming().endTime))) {
           animation.finish();
@@ -96,19 +113,17 @@ function hold() {
   };
   // What ends here can start another.
   const starts = ["transitionrun", "animationstart"];
-  const styles = roots.map((root) => {
+  for (const root of roots) {
     for (const event of starts) root.addEventListener(event, settle);
-    const style = document.createElement("style");
-    style.textContent = "*:not(#capture-caret) { caret-color: transparent !important; }";
-    (root instanceof Document ? root.documentElement : root).append(style);
-    return style;
-  });
+  }
   settle();
   (window as unknown as { __moving?: () => void }).__moving = () => {
     for (const root of roots) {
       for (const event of starts) root.removeEventListener(event, settle);
     }
-    for (const style of styles) style.remove();
+    for (const [field, [value, priority]] of carets) {
+      field.style.setProperty("caret-color", value, priority);
+    }
     for (const animation of endless) animation.play();
   };
 }
