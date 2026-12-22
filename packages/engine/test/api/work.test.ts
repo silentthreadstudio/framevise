@@ -2430,6 +2430,29 @@ describe("frames are kept until something in the composition's own folder change
     assert.ok(held < 1000, `the engine was held for ${Math.round(held)} ms`);
   });
 
+  for (const late of ["notes/n.json", "sound/mix.wav", "assets/.DS_Store"]) {
+    test(`a submit is refused when ${late}, which the page names, appears while it reads`, async () => {
+      const { film } = windowed("");
+      put(film.dir, "vertical.html", `<img src="${late}">`);
+      const done = await work().render(film, request(film, "styleframes"));
+      assert.equal(done.status, "done", JSON.stringify(done));
+      let reads = 0;
+      const loaded = openFilms({
+        journal,
+        registry: join(root, "home-windowed", "films.json"),
+        onProjectionError: () => {},
+        log: () => {},
+        onStillRead: () => {
+          if (++reads === 2) put(film.dir, late);
+        },
+      }).byDir(film.dir);
+      const answer = await loaded.process.submit("styleframes");
+      assert.ok(reads >= 2, `the submit read ${reads} times`);
+      assert.equal(answer.ok, false, JSON.stringify(answer));
+      assert.match(JSON.stringify(answer), /vertical\.html names .*, which is never drawn/);
+    });
+  }
+
   test("a page with a 2 MB inline picture is read in under 5 seconds", async () => {
     const { film } = windowed("");
     const picture = "iVBORw0KGgoAAA+/".repeat(2 ** 17);

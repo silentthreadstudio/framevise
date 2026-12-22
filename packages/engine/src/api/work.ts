@@ -557,8 +557,11 @@ function stillMisses(
     const spec = readFilm(dir).film;
     const units = plan(dir, spec, { film: dir, target: "styleframes" });
     for (const unit of units) {
-      const inputs = pictureInputs(dir, spec, unit.part, unit.format);
-      lookup(`names\0${JSON.stringify(inputs)}`, async () => {
+      // Kept for this listing and these never-drawn files: one that appears since, which the
+      // picture's listing leaves out, has the names looked up again before the answer.
+      const left: string[] = [];
+      const inputs = pictureInputs(dir, spec, unit.part, unit.format, left);
+      lookup(`names\0${JSON.stringify([inputs, left])}`, async () => {
         await refuseNeverDrawn(dir, unit, named);
         return "";
       });
@@ -1067,9 +1070,9 @@ type Entry = { link: string[] } | { path: string; full: string; id: string };
  * Every file and link in a project folder of the film but `FRAMES`, the never-drawn files and the
  * CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
  * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
- * it returns cannot enter it.
+ * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over.
  */
-function projectEntries(dir: string, project: string): Entry[] {
+function projectEntries(dir: string, project: string, left?: string[]): Entry[] {
   const entries: Entry[] = [];
   const root = realpathSync(dir);
   const top = realpathSync(project);
@@ -1118,8 +1121,9 @@ function projectEntries(dir: string, project: string): Entry[] {
         }
       } else if (entry?.isDirectory()) {
         if (path !== FRAMES) walk(path);
-      } else if (entry?.isFile() && !neverDrawn(path, wholeFilm)) {
-        file(path, full, entry);
+      } else if (entry?.isFile()) {
+        if (neverDrawn(path, wholeFilm)) left?.push(path);
+        else file(path, full, entry);
       }
     }
   };
@@ -1128,14 +1132,14 @@ function projectEntries(dir: string, project: string): Entry[] {
 }
 
 /** What draws a part in a format, as stats find it: the settings, then the files to be read. */
-function pictureInputs(dir: string, spec: FilmSpec, part: Part, format: FormatId) {
+function pictureInputs(dir: string, spec: FilmSpec, part: Part, format: FormatId, left?: string[]) {
   const { project, composition } = sources(dir, part, format);
   const { w, h } = spec.formats[format] ?? { w: 0, h: 0 };
   const black = blackFrames(spec, part.offset);
   const served = relative(dir, project);
   return {
     settings: [format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
-    entries: projectEntries(dir, project),
+    entries: projectEntries(dir, project, left),
   };
 }
 
