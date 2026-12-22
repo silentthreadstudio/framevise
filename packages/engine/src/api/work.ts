@@ -43,7 +43,7 @@ import {
   StyleframePlan,
 } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
-import { inside } from "../film/confine.ts";
+import { filmPath, inside } from "../film/confine.ts";
 import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
@@ -58,7 +58,7 @@ import type { Spawn } from "../jobs/proc/index.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
-import { filmTarget, saveStill } from "../media/stills.ts";
+import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film } from "./films.ts";
 
@@ -190,8 +190,9 @@ export function createWork({
     if (changed()) throw stale();
     const { project, composition } = sources(film.dir, part, format);
     const folder = `.fv/frames/${part.id}/${format}.noindex`;
-    const frames = filmTarget(film.dir, folder);
-    const stamp = filmTarget(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
+    const frames = filmPath(film.dir, folder);
+    const inputs = `.fv/frames/${part.id}/${format}.inputs`;
+    const stamp = filmPath(film.dir, inputs);
     const hash = asked.picture(unit);
     if (readText(stamp) !== hash) {
       rmSync(frames, { recursive: true, force: true });
@@ -215,7 +216,8 @@ export function createWork({
     const { job } = await handle.done;
     // Frames are kept only for the film they were drawn from.
     const edited = changed();
-    if (edited) rmSync(stamp, { force: true });
+    // Asked again: the render took its time.
+    if (edited) rmSync(filmPath(film.dir, inputs), { force: true });
     if (job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
@@ -379,7 +381,7 @@ type Checked = Partial<{
 }>;
 
 function markStill(dir: string, moment: string, format: string, checked: Checked = {}): void {
-  const file = filmTarget(dir, `${STILLS}/${moment}/${format}.json`);
+  const file = filmPath(dir, `${STILLS}/${moment}/${format}.json`);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(checked));
 }
@@ -613,6 +615,8 @@ function sources(dir: string, part: Part, format: FormatId) {
   }
   const own = part.dir && inside(join(dir, part.dir), join(dir, root)) ? part.dir : undefined;
   const project = join(dir, own ?? dirname(root));
+  // The renderer writes in the folder it is given.
+  filmPath(dir, own ?? dirname(root), { insideLinks: true });
   // The CLI writes there: behind a link, every render would read as a change to the film.
   const state = join(project, ".hyperframes");
   if (lstatSync(state, { throwIfNoEntry: false })?.isSymbolicLink()) {

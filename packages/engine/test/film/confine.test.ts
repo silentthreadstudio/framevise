@@ -1,0 +1,101 @@
+/**
+ * The guard on what framevise writes and deletes in a film folder. Every case works in temp
+ * folders it makes: a film, and an "outside" folder a link may lead to.
+ */
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { filmPath } from "../../src/film/confine.ts";
+import { discardImport } from "../../src/film/index.ts";
+import { RefusalError } from "../../src/process/index.ts";
+
+let root: string;
+let film: string;
+let away: string;
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "fv-confine-")));
+  film = join(root, "film");
+  away = join(root, "outside");
+  mkdirSync(join(film, "assets"), { recursive: true });
+  mkdirSync(away);
+  writeFileSync(join(away, "mine.txt"), "mine");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const refused = (message: RegExp) => (e: unknown) =>
+  e instanceof RefusalError && e.body.error === "validation" && message.test(e.message);
+
+describe("filmPath", () => {
+  test("gives the path under the film's real folder, made or not", () => {
+    assert.equal(filmPath(film, "a/b/c.json"), join(film, "a", "b", "c.json"));
+    symlinkSync(film, join(root, "alias"));
+    assert.equal(filmPath(join(root, "alias"), "assets"), join(film, "assets"));
+  });
+
+  test("refuses a link at any level, saying what to do", () => {
+    symlinkSync(away, join(film, "assets", "out"));
+    for (const path of ["assets/out", "assets/out/mine.txt", "assets/out/new/file"]) {
+      assert.throws(
+        () => filmPath(film, path),
+        refused(/assets\/out is a link; .*nothing through it: replace it with a real folder$/),
+        path,
+      );
+    }
+  });
+
+  test("refuses a link to a file, to nothing or back on itself", () => {
+    symlinkSync(join(away, "mine.txt"), join(film, "file"));
+    symlinkSync(join(root, "nowhere"), join(film, "dangling"));
+    symlinkSync("loop", join(film, "loop"));
+    assert.throws(() => filmPath(film, "file"), refused(/file is a link.*with a real file$/));
+    assert.throws(() => filmPath(film, "dangling"), refused(/dangling is a link/));
+    assert.throws(() => filmPath(film, "loop/x"), refused(/loop is a link/));
+  });
+
+  test("follows a link that stays inside the film only where the caller says so", () => {
+    symlinkSync("assets", join(film, "near"));
+    assert.throws(() => filmPath(film, "near/x"), refused(/near is a link/));
+    assert.equal(filmPath(film, "near/x", { insideLinks: true }), join(film, "assets", "x"));
+  });
+
+  test("never follows a link out of the film, a chain or a link to nothing included", () => {
+    symlinkSync(away, join(film, "hop"));
+    symlinkSync("hop", join(film, "chain"));
+    symlinkSync(join(root, "nowhere"), join(film, "dangling"));
+    for (const path of ["hop/x", "chain/x", "dangling/x"]) {
+      assert.throws(
+        () => filmPath(film, path, { insideLinks: true }),
+        refused(/is a link that leads outside the film/),
+        path,
+      );
+    }
+  });
+
+  test("refuses a path that leaves the film by its spelling", () => {
+    for (const path of ["..", "../outside/mine.txt", "assets/../../outside", away]) {
+      assert.throws(() => filmPath(film, path), refused(/is not in the film folder/), path);
+    }
+  });
+});
+
+describe("discardImport", () => {
+  test("removes nothing from a folder that became a link", () => {
+    symlinkSync(away, join(root, "made"));
+    assert.throws(
+      () => discardImport({ dir: join(root, "made"), made: undefined }),
+      refused(/made is a link/),
+    );
+    assert.ok(existsSync(join(away, "mine.txt")));
+  });
+});

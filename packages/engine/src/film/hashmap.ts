@@ -59,11 +59,12 @@ import {
   kindOf,
   labAsset,
   labFiles,
+  MANIFEST,
   providerOfTool,
 } from "../manifest/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/index.ts";
 import { RefusalError } from "../process/index.ts";
-import { codeOf, inside, openSource, realTarget, type Source } from "./confine.ts";
+import { codeOf, filmPath, inside, openSource, realTarget, type Source } from "./confine.ts";
 import {
   beatCues,
   beatEffects,
@@ -344,9 +345,11 @@ function listed(folder: string): string[] {
 /**
  * Removes what an import wrote: its folder and the folders above it that its mkdir made, or only
  * the folder's contents if it was there before. A made folder above is removed only while it is
- * empty, since another import may have written into it meanwhile.
+ * empty, since another import may have written into it meanwhile. A folder that has become a link
+ * is refused; a link inside it is removed, never followed.
  */
 export function discardImport({ dir, made }: Pick<HashmapImport, "dir" | "made">): void {
+  filmPath(dirname(dir), basename(dir));
   if (made === undefined) {
     for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
     return;
@@ -416,6 +419,7 @@ class Importer {
       this.writeJson(`beats/${beat.id}/beat.json`, await this.beat(edl, beat.id, words, placed));
     }
     this.writeJson("film.json", film);
+    filmPath(this.dir, MANIFEST);
     appendAssets(this.dir, this.assets);
 
     const folder = readFilm(this.dir);
@@ -442,8 +446,9 @@ class Importer {
    */
   async copyFrom(src: Source, path: string): Promise<string> {
     const input = createReadStream("", { fd: src.fd });
-    const to = join(this.dir, path);
+    let to: string;
     try {
+      to = filmPath(this.dir, path);
       mkdirSync(dirname(to), { recursive: true });
     } catch (e) {
       input.destroy();
@@ -723,8 +728,9 @@ class Importer {
       `synth-${recipe.recipe}${tag}.wav`.replace(/\.(?=\d)/g, "_"),
     );
     const bytes = wav(synthesize(recipe, SYNTH_SEED));
-    mkdirSync(dirname(join(this.dir, path)), { recursive: true });
-    writeFileSync(join(this.dir, path), bytes);
+    const to = filmPath(this.dir, path);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, bytes);
     return {
       id: this.freeId(assetIdOf(path)),
       kind: "audio",
@@ -870,7 +876,7 @@ class Importer {
   }
 
   writeJson(path: string, value: unknown): void {
-    const to = join(this.dir, path);
+    const to = filmPath(this.dir, path);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, `${JSON.stringify(value, null, 2)}\n`);
   }

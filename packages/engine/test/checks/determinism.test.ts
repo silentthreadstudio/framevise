@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import {
@@ -148,6 +148,32 @@ describe("checkDeterminism", () => {
     assert.equal(r.ok, false);
     assert.match(r.findings[0]?.message ?? "", /missing at frames 3/);
   });
+
+  for (const given of ["film", "no film"]) {
+    test(`clears and renders nothing through a linked folder, ${given} named`, async () => {
+      const film = join(tmp.dir, `linked-${given.replace(" ", "-")}`);
+      const away = `${film}-outside`;
+      mkdirSync(join(away, "0-a"), { recursive: true });
+      writeFileSync(join(away, "0-a", "mine.txt"), "mine");
+      mkdirSync(film);
+      symlinkSync(away, join(film, "renders"));
+      let rendered = 0;
+      const render: RenderFrames = async () => {
+        rendered++;
+        throw new Error("rendered");
+      };
+      await assert.rejects(
+        checkDeterminism({
+          subjects: [{ subject: "b1", render, from: 0, to: 4 }],
+          dir: join(film, "renders"),
+          ...(given === "film" ? { film } : {}),
+        }),
+        /renders is a link/,
+      );
+      assert.ok(existsSync(join(away, "0-a", "mine.txt")));
+      assert.equal(rendered, 0);
+    });
+  }
 
   test("clears the frames it rendered", async () => {
     await checkDeterminism({

@@ -7,6 +7,9 @@
  * volume. Every file read or copied out of the lab must be a regular file, not a symlink, whose
  * real path is still inside the lab (or the lab repo, for the shared sounds), and is read from
  * the descriptor that was checked (`openSource`).
+ *
+ * Every write, rename and delete in a film folder goes to the path `filmPath` gives, so that no
+ * link that came with the film, or arrived in it since, leads one anywhere else.
  */
 import {
   closeSync,
@@ -133,4 +136,50 @@ function changed(root: string, abs: string, stat: Stats): string | undefined {
     if (now.dev === stat.dev && now.ino === stat.ino) return undefined;
   } catch {}
   return "changed while it was opened";
+}
+
+/**
+ * The path to write, replace or delete for `path`, relative to the film folder `dir`: under the
+ * film's own real folder (`dir` may itself be reached through a link), whether made yet or not.
+ * Each name on the way that exists is looked at, the last one too, and a link is refused. With
+ * `insideLinks`, for a folder handed to a renderer, a link that stays inside the film is followed.
+ * Ask before anything is made or removed, and as late as can be: a program that swaps a folder for
+ * a link between this check and the write already has the user's rights, and is not guarded against.
+ */
+export function filmPath(dir: string, path: string, { insideLinks = false } = {}): string {
+  const root = realTarget(dir);
+  const names = path.split(sep).join("/").split("/");
+  if (isAbsolute(path) || names.includes("..")) {
+    throw refuse(`${path} is not in the film folder ${root}, so framevise writes nothing there`);
+  }
+  let at = root;
+  for (const name of names) {
+    // `at` holds no link, so joining to it cannot leave the film.
+    at = join(at, name);
+    let stat: Stats;
+    try {
+      stat = lstatSync(at);
+    } catch (e) {
+      // Nothing is there, so no link is: it, and what is below it, is made as plain folders.
+      if (absent(e)) continue;
+      throw refuse(`${dirname(at)} cannot be searched (${String(codeOf(e))})`);
+    }
+    if (stat.isSymbolicLink()) at = throughLink(root, at, insideLinks);
+  }
+  return at;
+}
+
+/** Where the link at `at` leads, when it may be followed; else the refusal that names it. */
+function throughLink(root: string, at: string, insideLinks: boolean): string {
+  let real: string | undefined;
+  try {
+    real = realpathSync.native(at);
+  } catch {}
+  const within = real !== undefined && (real === root || inside(root, real));
+  if (insideLinks && real !== undefined && within) return real;
+  const what = real !== undefined && statSync(real).isFile() ? "file" : "folder";
+  const why = insideLinks
+    ? "is a link that leads outside the film, so framevise writes and deletes nothing there"
+    : "is a link; framevise writes and deletes nothing through it";
+  throw refuse(`${at} ${why}: replace it with a real ${what}`);
 }

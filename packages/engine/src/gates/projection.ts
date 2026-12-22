@@ -3,11 +3,12 @@
  * folder so the film stays portable and agents can read them. Derived only from the journal: each
  * run rewrites `decisions/<gate-slug>.json` and `notes/<note-id>.json` and removes any other JSON
  * file there, so deleting the folders and projecting again gives the same bytes. Files are written
- * read-only; agents never edit them.
+ * read-only; agents never edit them. A link in the way is refused (`filmPath`): the journal keeps
+ * what could not be copied.
  */
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { type GateDecisions, Slug } from "@framevise/spec";
+import { filmPath } from "../film/confine.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 
@@ -39,21 +40,23 @@ export function project(journal: Journal, film: string, dir: string): void {
     assertNoteId(note.id);
     notes.set(`${note.id}.json`, note);
   }
-  writeFolder(join(dir, "decisions"), decisions);
-  writeFolder(join(dir, "notes"), notes);
+  writeFolder(dir, "decisions", decisions);
+  writeFolder(dir, "notes", notes);
 }
 
-/** Makes `folder`'s JSON files exactly `files`; an empty projection creates no folder. */
-function writeFolder(folder: string, files: Map<string, unknown>): void {
+/** Makes `name`'s JSON files exactly `files`; an empty projection creates no folder. */
+function writeFolder(dir: string, name: string, files: Map<string, unknown>): void {
+  const folder = filmPath(dir, name);
+  const own = (file: string) => filmPath(dir, `${name}/${file}`);
   if (files.size === 0 && !existsSync(folder)) return;
   mkdirSync(folder, { recursive: true });
-  for (const name of readdirSync(folder)) {
-    if (name.endsWith(".json") && !files.has(name)) rmSync(join(folder, name));
+  for (const file of readdirSync(folder)) {
+    if (file.endsWith(".json") && !files.has(file)) rmSync(own(file));
   }
-  for (const [name, body] of files) {
-    const tmp = join(folder, `.${name}.tmp`);
+  for (const [file, body] of files) {
+    const tmp = own(`.${file}.tmp`);
     rmSync(tmp, { force: true });
-    writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o444 });
-    renameSync(tmp, join(folder, name));
+    writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o444, flag: "wx" });
+    renameSync(tmp, own(file));
   }
 }

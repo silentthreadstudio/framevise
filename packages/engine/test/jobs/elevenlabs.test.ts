@@ -12,6 +12,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -151,7 +152,7 @@ async function setup(
     scheduler.submit({
       film: FILM,
       kind: ELEVENLABS_KIND,
-      input: { lines: LINES, model: "eleven_v4", out, ...input },
+      input: { lines: LINES, model: "eleven_v4", film: join(dir, "film"), out, ...input },
     });
   return { dir, home, out, seen, journal, journalFile, logs, rec, scheduler, speak };
 }
@@ -173,6 +174,21 @@ function assertNoSecret(text: string): void {
 }
 
 describe("voice-elevenlabs", () => {
+  test("asks and writes nothing for a folder that leads out of the film", async (t) => {
+    const s = await setup(t);
+    const away = join(s.dir, "outside");
+    mkdirSync(away);
+    mkdirSync(join(s.dir, "film"));
+    symlinkSync(away, join(s.dir, "film", "voice"));
+    for (const out of [join(s.dir, "film", "voice", "take-1"), away, join(s.dir, "film")]) {
+      const { job } = await s.speak({ out }).done;
+      assert.equal(job.status, "failed", out);
+      assert.match(job.reason ?? "", /is a link|in the film folder/);
+    }
+    assert.deepEqual(readdirSync(away), []);
+    assert.equal(s.seen.length, 0, "nothing was asked, so nothing is charged");
+  });
+
   test("gives the take and one word per script word, in order", async (t) => {
     const s = await setup(t);
     const { job, output } = await s.speak().done;
@@ -438,7 +454,7 @@ describe("voice-elevenlabs secrets", () => {
     assert.equal(s.seen[1]?.key, KEY);
     assert.ok(s.seen[1]?.url.includes(VOICE));
     file(s.home, 0o600, "ELEVENLABS_API_KEY=second\n");
-    await s.speak({ out: join(s.dir, "take-2") }).done;
+    await s.speak({ out: join(s.dir, "film", "take-2") }).done;
     assert.equal(s.seen[3]?.key, "second");
   });
 

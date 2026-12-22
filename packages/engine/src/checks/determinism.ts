@@ -14,7 +14,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
+import { filmPath } from "../film/confine.ts";
 import {
   frameFile,
   HYPERFRAMES_KIND,
@@ -49,19 +50,26 @@ export interface DeterminismSubject {
 /** One frame that is not byte-identical: its difference, or missing from a render. */
 type Difference = { frame: number } & (ImageDiff | { missing: true });
 
-/** Renders each subject three times into `dir` (cleared afterwards) and compares the frames. */
+/**
+ * Renders each subject three times into `dir` (cleared afterwards) and compares the frames. `film`
+ * is the film folder `dir` lies in, when it lies in one: no link below it is then written or
+ * deleted through; with none named, `dir` itself must not be a link.
+ */
 export async function checkDeterminism(
-  input: { subjects: readonly DeterminismSubject[]; dir: string },
+  input: { subjects: readonly DeterminismSubject[]; dir: string; film?: string },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
+  const root = input.film ?? dirname(input.dir);
+  const under = input.film === undefined ? basename(input.dir) : relative(root, input.dir);
+  const own = (folder: string) => filmPath(root, join(under, folder));
   for (const [k, s] of input.subjects.entries()) {
     const mid = s.from + Math.floor((s.to - s.from) / 2);
-    const folders = [
-      join(input.dir, `${k}-a`),
-      join(input.dir, `${k}-b`),
-      join(input.dir, `${k}-cold`),
-    ];
+    const names = [`${k}-a`, `${k}-b`, `${k}-cold`];
+    const folders = names.map((name) => join(input.dir, name));
+    const cleared = names.flatMap((name) => [name, `${name}.noindex`]);
+    // Before anything is rendered into them.
+    cleared.forEach(own);
     try {
       const a = await s.render(s.from, s.to, folders[0] as string);
       const b = await s.render(s.from, s.to, folders[1] as string);
@@ -93,10 +101,7 @@ export async function checkDeterminism(
               : `${parts.join("; ")}; beyond the tolerance (delta <= ${maxDelta}, SSIM >= ${ssim}) at frames ${span([...new Set(beyond)].sort((p, q) => p - q))}`,
       });
     } finally {
-      for (const folder of folders) {
-        rmSync(folder, { recursive: true, force: true });
-        rmSync(`${folder}.noindex`, { recursive: true, force: true });
-      }
+      for (const folder of cleared) rmSync(own(folder), { recursive: true, force: true });
     }
   }
   return report("determinism", findings);

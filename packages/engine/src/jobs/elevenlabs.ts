@@ -4,7 +4,8 @@
  * starts no process. The key and voice id are read fresh for each job (`secrets.ts`) and go only
  * into the request: every error is written here, never passed on from `fetch` or the server, since
  * either may quote the URL, a header or part of a key. A folder that already holds a take is
- * refused, so a paid take is never written over (D66).
+ * refused, so a paid take is never written over (D66), and so is one that a link leads to or that
+ * is not inside the film.
  *
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
@@ -15,8 +16,9 @@
  * https://elevenlabs.io/docs/api-reference/models/list
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseWords, type Word } from "../cues/index.ts";
+import { filmPath } from "../film/confine.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
@@ -47,7 +49,9 @@ export interface ElevenLabsInput {
   lines: string[];
   /** The model id, such as `eleven_v4`; it must be in the account's model list. */
   model: string;
-  /** The folder the take and the words go to. */
+  /** The film folder. */
+  film: string;
+  /** The folder the take and the words go to, inside the film folder. */
   out: string;
 }
 
@@ -91,6 +95,11 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       const folder = resolve(input.out);
       const take = join(folder, "take.mp3");
       const words = join(folder, "words.json");
+      const under = relative(resolve(input.film), folder);
+      if (under === "") throw new Error("give the take a folder in the film folder, not itself");
+      /** Where to write `path` of the film; asked before the request, so a refusal costs nothing. */
+      const own = (path: string) => filmPath(input.film, path);
+      for (const file of [take, words]) own(join(under, basename(file)));
       const held = [take, words].find((path) => existsSync(path));
       if (held) throw new Error(`${held} already holds a take: give this one another folder`);
 
@@ -128,9 +137,10 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       try {
         const spoken = read(arrived, text);
         ctx.signal.throwIfAborted();
-        mkdirSync(folder, { recursive: true });
-        writeFileSync(take, spoken.audio, { flag: "wx" });
-        writeFileSync(words, `${JSON.stringify(spoken.words, null, 2)}\n`, { flag: "wx" });
+        mkdirSync(own(under), { recursive: true });
+        writeFileSync(own(join(under, "take.mp3")), spoken.audio, { flag: "wx" });
+        const list = `${JSON.stringify(spoken.words, null, 2)}\n`;
+        writeFileSync(own(join(under, "words.json")), list, { flag: "wx" });
       } catch (e) {
         const spent =
           charged === null
@@ -138,12 +148,14 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
             : `${charged} credits`;
         let kept: string;
         try {
-          const failed = keep(`${folder}.failed-${ctx.job}`, arrived, [key, voice]);
+          const aside = `${under}.failed-${ctx.job}`;
+          const failed = keep((name) => own(join(aside, name)), arrived, [key, voice]);
           kept = failed
-            ? `what arrived is kept in ${failed}`
+            ? `what arrived is kept in ${folder}.failed-${ctx.job}`
             : "nothing arrived that could be kept";
         } catch (failure) {
-          kept = `what arrived could not be kept (${(failure as NodeJS.ErrnoException).code})`;
+          const { code, message } = failure as NodeJS.ErrnoException;
+          kept = `what arrived could not be kept (${code ?? message})`;
         }
         throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
       }
@@ -269,10 +281,11 @@ function mp3(audio: Buffer): boolean {
 }
 
 /**
- * Writes the audio and the alignment that arrived into `folder`, and nothing else of the response.
- * A part that quotes the start of a secret is left out. The folder, or undefined with nothing to keep.
+ * Writes the audio and the alignment that arrived into a folder, and nothing else of the response;
+ * `into` gives the path of a name in it, the folder's own for "". A part that quotes the start of a
+ * secret is left out. False when there is nothing to keep.
  */
-function keep(folder: string, arrived: Arrived, secrets: string[]): string | undefined {
+function keep(into: (name: string) => string, arrived: Arrived, secrets: string[]): boolean {
   const quotes = (text: string) => secrets.some((secret) => text.includes(secret.slice(0, 8)));
   const files: [string, string | Buffer][] = [];
   const { audio, body } = arrived;
@@ -288,10 +301,10 @@ function keep(folder: string, arrived: Arrived, secrets: string[]): string | und
     });
     if (![text, ...spelled].some(quotes)) files.push(["alignment.json", `${text}\n`]);
   }
-  if (files.length === 0) return undefined;
-  mkdirSync(folder, { recursive: true });
-  for (const [name, data] of files) writeFileSync(join(folder, name), data, { flag: "wx" });
-  return folder;
+  if (files.length === 0) return false;
+  mkdirSync(into(""), { recursive: true });
+  for (const [name, data] of files) writeFileSync(into(name), data, { flag: "wx" });
+  return true;
 }
 
 /** The take and its words from a response; a word is a run of characters with no space. */
@@ -345,7 +358,12 @@ function read(arrived: Arrived, text: string): { audio: Buffer; words: Word[] } 
 }
 
 /** Every key the input may hold, checked complete against `ElevenLabsInput`. */
-const INPUT_KEYS: Record<keyof ElevenLabsInput, true> = { lines: true, model: true, out: true };
+const INPUT_KEYS: Record<keyof ElevenLabsInput, true> = {
+  lines: true,
+  model: true,
+  film: true,
+  out: true,
+};
 
 function parseInput(input: unknown): ElevenLabsInput {
   const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
@@ -353,7 +371,7 @@ function parseInput(input: unknown): ElevenLabsInput {
   if (unknown.length > 0) {
     throw new Error(`${ELEVENLABS_KIND} input: unknown key ${unknown.join(", ")}`);
   }
-  const { lines, model, out } = i;
+  const { lines, model, film, out } = i;
   const bad = [
     !(
       Array.isArray(lines) &&
@@ -361,6 +379,7 @@ function parseInput(input: unknown): ElevenLabsInput {
       lines.every((line) => typeof line === "string" && line.trim() !== "")
     ) && "lines",
     !(typeof model === "string" && /^[a-z0-9_]+$/.test(model)) && "model",
+    !(typeof film === "string" && film !== "") && "film",
     !(typeof out === "string" && out !== "") && "out",
   ].filter(Boolean);
   if (bad.length > 0) {

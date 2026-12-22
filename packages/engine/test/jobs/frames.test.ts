@@ -1,6 +1,6 @@
 /** Chunks of at most 120 frames and frame folders kept out of Spotlight (ADR 008). */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -39,6 +39,17 @@ describe("chunks", () => {
 });
 
 describe("frameFolder", () => {
+  test("refuses a folder that is a link, leading anywhere", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fv-frames-"));
+    try {
+      mkdirSync(join(dir, "outside"));
+      symlinkSync(join(dir, "outside"), join(dir, "16x9.noindex"));
+      assert.throws(() => frameFolder(join(dir, "16x9")), /16x9\.noindex is a link/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("creates the folder with a .noindex name, once", () => {
     const dir = mkdtempSync(join(tmpdir(), "fv-frames-"));
     try {

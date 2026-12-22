@@ -10,7 +10,7 @@
  * what was written.
  */
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   DEFAULT_HYPERFRAMES_VERSION,
   type NewFilmRequest,
@@ -18,7 +18,7 @@ import {
   type WindowedFilm,
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
-import { codeOf, realTarget } from "../film/confine.ts";
+import { codeOf, filmPath, realTarget } from "../film/confine.ts";
 import { discardImport, inside, readFilm, readFilmJson } from "../film/index.ts";
 import { stageGraph } from "../film/stages.ts";
 import { gateId } from "../gates/index.ts";
@@ -45,6 +45,8 @@ export function newFilm(
   const dir = filmFolder(slug, root);
   refuseTaken(slug, dir, { journal, films, home });
 
+  // A link put at the film's name since the check above is refused before anything is made.
+  filmPath(dirname(dir), basename(dir));
   let made: string | undefined;
   try {
     made = mkdirSync(dir, { recursive: true });
@@ -185,8 +187,9 @@ function real(dir: string): string {
 
 /** Creates `name` in the film folder; it never writes over a file or through a symlink. */
 function write(dir: string, name: string, text: string): void {
+  const file = filmPath(dir, name);
   try {
-    writeFileSync(join(dir, name), text, { flag: "wx" });
+    writeFileSync(file, text, { flag: "wx" });
   } catch (e) {
     throw refuse(`${join(dir, name)} cannot be written (${String(codeOf(e))})`);
   }

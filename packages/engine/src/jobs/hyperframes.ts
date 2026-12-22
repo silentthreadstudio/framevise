@@ -14,8 +14,9 @@
  * unreadable retry fails the job (D56). Local work: 0 credits (A19).
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
+import { filmPath } from "../film/confine.ts";
 import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
@@ -80,7 +81,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       claim(folder, input);
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       const render = async (chunk: Chunk) => {
-        const out = join(folder, `.chunk-${chunk.start}`);
+        const out = inFrames(folder, `.chunk-${chunk.start}`);
         rmSync(out, { recursive: true, force: true });
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
@@ -136,6 +137,11 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
   ];
 }
 
+/** A name in the frame folder to write or delete: refused when it, or the folder, is a link. */
+function inFrames(folder: string, name: string): string {
+  return filmPath(dirname(folder), join(basename(folder), name));
+}
+
 /** The file in a frame folder that says how its frames were rendered. */
 export const RENDER_STAMP = ".render.json";
 
@@ -152,11 +158,11 @@ function claim(folder: string, input: HyperframesInput): void {
     // Frames from before the software raster (no `raster` here) came from the GPU: render again.
     raster: "software",
   });
-  const path = join(folder, RENDER_STAMP);
+  const path = inFrames(folder, RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
   for (const entry of readdirSync(folder)) {
     if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-")) {
-      rmSync(join(folder, entry), { recursive: true, force: true });
+      rmSync(inFrames(folder, entry), { recursive: true, force: true });
     }
   }
   writeFileSync(path, stamp);
@@ -225,7 +231,7 @@ function written(out: string, chunk: Chunk): string[] {
 /** Moves a chunk's judged frames to their film frame names in the frame folder. */
 function place(out: string, files: string[], folder: string, chunk: Chunk): void {
   for (const [i, file] of files.entries()) {
-    renameSync(join(out, file), join(folder, frameFile(chunk.start + i)));
+    renameSync(join(out, file), inFrames(folder, frameFile(chunk.start + i)));
   }
   rmSync(out, { recursive: true, force: true });
 }

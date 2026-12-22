@@ -9,11 +9,13 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,6 +110,22 @@ const renders = (s: { rec: { runs: { label: string }[] } }) =>
   s.rec.runs.filter((r) => r.label.includes(".chunk-")).length;
 
 describe("hyperframes runner", () => {
+  test("writes no stamp through a link in the frame folder", async () => {
+    const s = setup(fakeCli);
+    try {
+      const mine = join(s.dir, "mine.txt");
+      writeFileSync(mine, "mine");
+      mkdirSync(join(s.dir, "16x9.noindex"));
+      symlinkSync(mine, join(s.dir, "16x9.noindex", RENDER_STAMP));
+      const { job } = await s.render({}).done;
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", /\.render\.json is a link/);
+      assert.equal(readFileSync(mine, "utf8"), "mine");
+    } finally {
+      await s.teardown();
+    }
+  });
+
   test("renders in chunks of at most 120 frames into a .noindex folder, named by film frame", async () => {
     const argvs: string[][] = [];
     const s = setup(fakeCli, (argv, options) => {

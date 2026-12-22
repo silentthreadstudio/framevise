@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -1376,4 +1377,79 @@ describe("render with the real CLI", () => {
         assert.equal(journal.jobs("windowed").length, 1);
       }),
   );
+});
+
+describe("a render in a film with links", () => {
+  /** A folder outside the film holding the owner's own files, named as a render would name its. */
+  function outside(): string {
+    const dir = join(root, "outside");
+    mkdirSync(join(dir, "frames", "b1", "9x16.noindex"), { recursive: true });
+    writeFileSync(join(dir, "frames", "b1", "9x16.noindex", "mine.txt"), "mine");
+    return dir;
+  }
+  const mine = () => readdirSync(join(root, "outside"), { recursive: true }).sort();
+
+  test("refuses .fv linked to a folder outside, writing and deleting nothing there", async () => {
+    const { film } = windowed("");
+    symlinkSync(outside(), join(film.dir, ".fv"));
+    const before = mine();
+    const doer = work();
+    const [miss] = failed(await doer.render(film, request(film, "film")));
+    assert.match(miss ?? "", /\.fv is a link; .*replace it with a real folder/);
+    // Stills are marked before any job, so asking for them is refused outright.
+    await assert.rejects(
+      doer.render(film, request(film, "styleframes")),
+      refused("validation", /\.fv is a link/),
+    );
+    assert.deepEqual(mine(), before);
+    assert.deepEqual(renders(), []);
+  });
+
+  for (const link of [".fv", ".fv/frames/film/9x16.noindex"]) {
+    test(`deletes nothing through ${link} linked to a folder of the film`, async () => {
+      const { film } = windowed("");
+      mkdirSync(join(film.dir, "kept/frames/film/9x16.noindex"), { recursive: true });
+      writeFileSync(join(film.dir, "kept/frames/film/9x16.noindex/mine.txt"), "mine");
+      mkdirSync(dirname(join(film.dir, link)), { recursive: true });
+      const to = link === ".fv" ? "kept" : "kept/frames/film/9x16.noindex";
+      symlinkSync(join(film.dir, to), join(film.dir, link));
+      const doer = work();
+      const asked = doer.render(film, request(film, "film"));
+      const response = await asked.catch((e: unknown) => e);
+      assert.match(JSON.stringify(response) + String(response), /is a link/);
+      assert.ok(existsSync(join(film.dir, "kept/frames/film/9x16.noindex/mine.txt")));
+      assert.deepEqual(renders(), []);
+    });
+  }
+
+  test("renders a beat whose folder is a link to another folder of the film", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    renameSync(join(film.dir, "beats/b1"), join(film.dir, "takes"));
+    symlinkSync("../takes", join(film.dir, "beats/b1"));
+    const response = await work().render(film, request(film, "b1", { format: "9x16" }));
+    assert.equal(response.status, "done", JSON.stringify(response));
+  });
+
+  test("renders nothing from a beat's folder linked outside the film", async () => {
+    const film = makeFilm("demo", { at: "beat" });
+    const away = join(root, "outside");
+    renameSync(join(film.dir, "beats/b1"), away);
+    // The compositions are links back into the film, so only the folder leads out.
+    for (const file of ["9x16.html", "16x9.html"]) {
+      writeFileSync(join(film.dir, file), "<html></html>");
+      rmSync(join(away, file));
+      symlinkSync(join(film.dir, file), join(away, file));
+    }
+    writeFileSync(join(film.dir, "beat.json"), readFileSync(join(away, "beat.json")));
+    rmSync(join(away, "beat.json"));
+    symlinkSync(join(film.dir, "beat.json"), join(away, "beat.json"));
+    symlinkSync(away, join(film.dir, "beats/b1"));
+    const before = mine();
+    await assert.rejects(
+      work().render(film, request(film, "b1", { format: "9x16" })),
+      refused("validation", /beats\/b1 is a link that leads outside the film/),
+    );
+    assert.deepEqual(mine(), before);
+    assert.deepEqual(renders(), []);
+  });
 });
