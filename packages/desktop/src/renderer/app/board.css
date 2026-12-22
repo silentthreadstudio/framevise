@@ -411,18 +411,20 @@
   margin-top: 16px;
 }
 
-/* Where one submitted file ends and the next begins: a band no heading inside a file looks like. */
+/*
+ * Where one submitted file ends and the next begins: a filled strip with no border, so it does not
+ * read as a button or a field.
+ */
 .file > h2 {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--control);
-  border-radius: 6px;
+  padding: 6px 10px;
+  border-radius: 4px;
   background: var(--surface);
   font:
-    600 14px / 1.4 ui-monospace,
+    600 13px / 1.5 ui-monospace,
     Menlo,
     monospace;
 }
