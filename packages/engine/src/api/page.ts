@@ -3,7 +3,9 @@
  * without the desktop app (D5, D108). It shows what the gate board shows, in the board's words: the
  * film's folder, the files (documents, pictures, sound and video), the options with what the critic
  * said beside each, and what holds an approval back. It runs no script, so what a browser cannot
- * say about a half-written picture or video is looked for here, in a few of its bytes (`faultIn`).
+ * say about a half-written picture or video is looked for here (`faultIn`). Only what is surely
+ * broken holds an approval; what the page is not sure of, or cannot show whole, the owner opens
+ * from the film folder and ticks.
  *
  * It is served on 127.0.0.1 only, separately from the API, and answers nothing without the engine's
  * per-session token (ADR 001), so another local page or process cannot decide a gate. It also
@@ -205,8 +207,9 @@ const BY_AUTHOR = "Judged by its author, not a separate critic.";
 const UNREADABLE = "The critic's word on these options cannot be read from concept.json.";
 // And what only this page has to say, having no script.
 const LOOK_AND_PLAY =
-  "This page cannot see everything a player would. Look at each picture and play each video " +
-  "before approving.";
+  "This page cannot see everything a player would. Look at each picture, play each video and " +
+  "listen to each sound before approving.";
+const OPEN_THEN_TICK = "Open it from the film folder, then tick the box by your decision.";
 const NEW_LINK = "If the engine was restarted, ask your agent for a new link.";
 const KEPT_WHEN_SENT = `Your note is kept only once it is sent. ${NEW_LINK}`;
 const LATE = "This gate was already decided. What was sent just now was not recorded.";
@@ -218,9 +221,12 @@ interface Said {
   earlier?: string;
 }
 
-/** The most of one document put on the page, and of all of them together, in bytes. */
-const TEXT_MAX = 256 * 1024;
-const TEXTS_MAX = 1024 * 1024;
+/** The most of one document put on the page: the board's limit, in bytes. */
+const TEXT_MAX = 2_000_000;
+/** The most of all of them together. One that does not fit is linked and ticked, never held. */
+const TEXTS_MAX = 8_000_000;
+/** Written documents stand open until this much is on the page. */
+const OPEN_MAX = 500_000;
 
 const TEXT = /\.(md|txt|json|jsonl|csv|ya?ml|toml|css|html?|m?[jt]sx?|srt|vtt|glsl)$/i;
 type Shown = "text" | "image" | "video" | "audio" | "none";
@@ -241,6 +247,8 @@ interface View {
   gate: Gate;
   options: readonly GateOption[];
   submission: RoomSubmission;
+  /** Every submitted path. */
+  listed: Set<string>;
   /** The files to read: with a styleframe plan there are none, and its stills are what is read. */
   files: RoomFile[];
   /** Files in the folder that the plan does not call for. */
@@ -249,7 +257,7 @@ interface View {
   texts: Map<string, { text: string; cut: boolean }>;
   /** Pictures, sound and video that are not all there, by path, each with what to do. */
   faults: Map<string, string>;
-  /** Files the page cannot show or check, which the owner says they opened another way. */
+  /** Files the page is not sure of or cannot show whole, which the owner opens and ticks. */
   toLook: string[];
   /** Why this may be sent back but not approved. */
   holds: string[];
@@ -304,9 +312,9 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
   const toLook: string[] = [];
   const holds: string[] = [];
   const faults = new Map<string, string>();
-  const budget = { reads: READS_MAX };
+  const budget = { bytes: BYTES_MAX, steps: STEPS_MAX };
   const check = (path: string) => {
-    const fault = root ? faultIn(root, path, budget) : "short";
+    const fault = root ? faultIn(root, path, budget) : "unchecked";
     if (fault === "unchecked") toLook.push(path);
     else if (fault) faults.set(path, saidOf(path, fault));
   };
@@ -315,14 +323,13 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     if (shown === "none") toLook.push(file.path);
     else if (shown !== "text") check(file.path);
     else {
-      const read = root && readText(root, file.path, Math.min(TEXT_MAX, room));
+      const wanted = Math.min(file.bytes, TEXT_MAX);
+      const read = root && wanted <= room ? readText(root, file.path, TEXT_MAX) : undefined;
       if (read) {
         texts.set(file.path, read);
-        room -= Math.min(file.bytes, TEXT_MAX, room);
+        room -= wanted;
       }
-      // As the board holds it: a tick does not stand for the rest of a document.
-      if (!read) holds.push(`Did not load: ${file.path}`);
-      else if (read.cut) holds.push(`Too long to show whole: ${file.path}`);
+      if (!read || read.cut) toLook.push(file.path);
     }
   }
 
@@ -337,7 +344,8 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     for (const format of formats) {
       const path = stillPath(moment.id, format);
       if (listed.has(path)) check(path);
-      if (!faults.has(path) && !moment.stills.some((s) => s.format === format)) missing += 1;
+      // A whole picture under another kind's name has no size to the engine, and is here.
+      if (!listed.has(path)) missing += 1;
     }
   }
   if (submission.files.length === 0) holds.push("There are no submitted files to approve.");
@@ -377,6 +385,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     gate,
     options,
     submission,
+    listed,
     files,
     aside,
     formats,
@@ -393,11 +402,12 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
 
 const stillPath = (moment: string, format: FormatId) => `styleframes/${moment}/${format}.png`;
 
-/** `short` is not all there; `unchecked` could not be looked through here. */
+/** `short` is not all there; `unchecked` is not surely broken, and not surely whole. */
 type Fault = "empty" | "wrong" | "short" | "unchecked";
 
-/** The most reads one page makes looking through files, so that no folder can hold the engine. */
-const READS_MAX = 100_000;
+/** The most one page view reads looking through files, in bytes and in reads. */
+const BYTES_MAX = 64_000_000;
+const STEPS_MAX = 1_000_000;
 /** The most bytes of a file looked at in one piece. */
 const PIECE = 64 * 1024;
 /** The most broken files named beside the verdicts; the rest are marked where they are. */
@@ -406,44 +416,140 @@ const HOLDS_NAMED = 10;
 function saidOf(path: string, fault: Exclude<Fault, "unchecked">): string {
   const again = "Ask your agent to make it again, then reload this page.";
   if (fault === "empty") return `${path} is empty. ${again}`;
-  if (fault === "wrong") return `${path} is not the kind of file its name says. ${again}`;
+  if (fault === "wrong") return `${path} is not a picture, sound or video. ${again}`;
   return `${path} is not all there, or is still being written. ${again}`;
 }
 
-/** Up to `length` bytes from `at`; fewer where the file ends, none once the reads are spent. */
+/** Up to `length` bytes from `at`; fewer where the file ends, none once the budget is spent. */
 type Read = (at: number, length: number) => Buffer;
+type Check = (read: Read, size: number) => Fault | undefined;
 
 /**
- * What a few bytes of a picture, a sound or a video show to be wrong with it. Only a regular file
- * is opened (`openFilmFile`), so no read waits on a pipe or a device. It finds a file that is empty,
- * of another kind than its name, or cut short; not one that is whole and does not decode.
+ * What a picture, a sound or a video shows to be wrong with it, judged by its content and not its
+ * name. Only a regular file is opened (`openFilmFile`), so no read waits on a pipe or a device,
+ * and one page view reads no more than its budget. It finds a file that is empty, not media, or cut
+ * short; not one that is whole and does not decode.
  */
-function faultIn(root: string, path: string, budget: { reads: number }): Fault | undefined {
+function faultIn(
+  root: string,
+  path: string,
+  budget: { bytes: number; steps: number },
+): Fault | undefined {
   const file = openFilmFile(root, path);
-  if (!file) return "short";
+  if (!file) return "unchecked";
+  let spent = false;
+  let held = Buffer.alloc(0);
+  let from = 0;
   const read: Read = (at, length) => {
-    if (budget.reads <= 0) return Buffer.alloc(0);
-    budget.reads -= 1;
-    const bytes = Buffer.alloc(Math.max(0, Math.min(length, file.size - at)));
-    return bytes.subarray(0, readSync(file.fd, bytes, 0, bytes.length, at));
+    const wanted = Math.max(0, Math.min(length, file.size - at));
+    budget.steps -= 1;
+    if (budget.steps < 0) spent = true;
+    if (spent || wanted === 0) return Buffer.alloc(0);
+    if (at < from || at + wanted > from + held.length) {
+      // A walk that goes on from the last piece reads ahead; a jump reads little.
+      const near = at >= from && at <= from + held.length + 4096;
+      const piece = Math.min(Math.max(wanted, near ? PIECE : 4096), file.size - at);
+      if (piece > budget.bytes) {
+        spent = true;
+        return Buffer.alloc(0);
+      }
+      budget.bytes -= piece;
+      const bytes = Buffer.alloc(piece);
+      held = bytes.subarray(0, readSync(file.fd, bytes, 0, piece, at));
+      from = at;
+    }
+    return held.subarray(at - from, at - from + wanted);
   };
   try {
     if (file.size === 0) return "empty";
-    if (budget.reads <= 0) return "unchecked";
-    const fault = CHECKS[extname(path).toLowerCase()]?.(read, file.size);
-    // A walk that ran out of reads says nothing about the file.
-    return budget.reads <= 0 ? "unchecked" : fault;
+    const fault = judge(extname(path).toLowerCase(), read, file.size);
+    // A walk that ran out of budget says nothing about the file.
+    return spent ? "unchecked" : fault;
   } catch {
-    return "short";
+    return "unchecked";
   } finally {
     closeSync(file.fd);
   }
 }
 
+/** The names under which a browser shows content of one family: an SVG only as an SVG. */
+const FAMILIES: Record<string, string> = {
+  ".png": "picture",
+  ".jpg": "picture",
+  ".jpeg": "picture",
+  ".webp": "picture",
+  ".gif": "picture",
+  ".svg": "svg",
+  ".wav": "media",
+  ".mp3": "media",
+  ".mp4": "media",
+  ".m4a": "media",
+  ".mov": "media",
+  ".webm": "media",
+};
+
+/** Media the page knows by its first bytes and has no walk for. */
+const OTHER_MEDIA = [
+  "BM",
+  "II*\0",
+  "MM\0*",
+  "OggS",
+  "fLaC",
+  "FORM",
+  "caff",
+  "RF64",
+  "RIFF",
+  "\x1f\x8b",
+];
+const BOXES = new Set([
+  ...["ftyp", "moov", "mdat", "moof", "mfra", "free", "skip", "wide"],
+  ...["udta", "meta", "styp", "sidx", "uuid", "pnot"],
+]);
+
 const latin = (bytes: Buffer, from: number, to: number) => bytes.toString("latin1", from, to);
+
+/** Whether these bytes open an MP3: its tag, or a frame. */
+const isMp3 = (b: Buffer) =>
+  latin(b, 0, 3) === "ID3" || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0);
+
+function judge(extension: string, read: Read, size: number): Fault | undefined {
+  const family = FAMILIES[extension];
+  if (!family) return "unchecked";
+  const head = read(0, 16);
+  const start = latin(head, 0, 4);
+  const form = latin(head, 8, 12);
+  const of = (kind: string, check: Check) => {
+    const fault = check(read, size);
+    // Whole, but not under a name the page can show it by.
+    return fault ?? (kind === family ? undefined : "unchecked");
+  };
+  if (start === "\x89PNG") return of("picture", png);
+  if (start.startsWith("\xff\xd8\xff")) return of("picture", jpeg);
+  if (start === "GIF8") return of("picture", gif);
+  if (start === "RIFF" && form === "WEBP") return of("picture", riff);
+  if (start === "RIFF" && form === "WAVE") return of("media", riff);
+  if (start === "\x1a\x45\xdf\xa3") return of("media", webm);
+  if (BOXES.has(latin(head, 4, 8))) {
+    return /^(avi|hei|mif|msf)/.test(form) ? "unchecked" : of("media", boxes);
+  }
+  const opening = latin(head, 0, 8);
+  if (OTHER_MEDIA.some((magic) => opening.startsWith(magic))) return "unchecked";
+  const encoding =
+    head[0] === 0xff && head[1] === 0xfe ? "le" : start.startsWith("\xfe\xff") ? "be" : "";
+  if (!encoding && isMp3(head)) return of("media", mp3);
+  if (head[0] === 0) {
+    // Padding before an MP3's first frame.
+    const piece = read(0, PIECE);
+    const first = piece.findIndex((byte) => byte !== 0);
+    if (first >= 0) return isMp3(piece.subarray(first)) && family === "media" ? undefined : "wrong";
+    return size > PIECE ? "unchecked" : "wrong";
+  }
+  return svg(read, size, encoding, family);
+}
+
 /** Chunk by chunk to `IEND`, by their headers alone. */
 function png(read: Read, size: number): Fault | undefined {
-  if (latin(read(0, 8), 0, 8) !== "\x89PNG\r\n\x1a\n") return "wrong";
+  if (latin(read(0, 8), 0, 8) !== "\x89PNG\r\n\x1a\n") return "short";
   for (let at = 8; at + 12 <= size; ) {
     const head = read(at, 8);
     const type = latin(head, 4, 8);
@@ -454,62 +560,115 @@ function png(read: Read, size: number): Fault | undefined {
   return "short";
 }
 
-/** The header's segments to the first scan, then the end marker near the end of the file. */
+/** Segment by segment, through the scans, to the end marker. What follows it is no part of it. */
 function jpeg(read: Read, size: number): Fault | undefined {
-  if (latin(read(0, 3), 0, 3) !== "\xff\xd8\xff") return "wrong";
-  let at = 2;
-  for (let segments = 0; segments < 1_000; segments += 1) {
+  for (let at = 2; at < size; ) {
     const head = read(at, 4);
-    if (head.length < 4 || head[0] !== 0xff) return "short";
+    if (head.length < 2) return "short";
+    if (head[0] !== 0xff) return "unchecked";
     const marker = head[1] ?? 0;
+    if (marker === 0xd9) return undefined;
     if (marker === 0xff) at += 1;
+    else if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) at += 2;
     else {
+      if (head.length < 4) return "short";
       at += 2 + head.readUInt16BE(2);
       if (marker !== 0xda) continue;
-      const tail = read(Math.max(at, size - PIECE), PIECE);
-      return tail.includes("\xff\xd9", 0, "latin1") ? undefined : "short";
+      // Most end with the marker; a picture with something after it is read through to it.
+      const last = read(size - 2, 2);
+      if (at <= size - 2 && last[0] === 0xff && last[1] === 0xd9) return undefined;
+      at = nextMarker(read, at);
     }
   }
-  return "unchecked";
+  return "short";
+}
+
+/** Where a scan's data ends: at the next marker that is not part of it, or past the file. */
+function nextMarker(read: Read, start: number): number {
+  for (let at = start; ; ) {
+    const piece = read(at, PIECE);
+    if (piece.length < 2) return Number.POSITIVE_INFINITY;
+    let i = piece.indexOf(0xff);
+    while (i >= 0 && i + 1 < piece.length) {
+      const next = piece[i + 1] ?? 0;
+      if (next !== 0 && !(next >= 0xd0 && next <= 0xd7)) return at + i;
+      i = piece.indexOf(0xff, i + 2);
+    }
+    at += i >= 0 ? i : piece.length;
+  }
+}
+
+/** Block by block to the trailer. What follows it is no part of it. */
+function gif(read: Read): Fault | undefined {
+  const table = (flags = 0) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  const screen = read(0, 13);
+  if (screen.length < 13) return "short";
+  for (let at = 13 + table(screen[10]); ; ) {
+    const kind = read(at, 1)[0];
+    if (kind === undefined) return "short";
+    if (kind === 0x3b) return undefined;
+    if (kind === 0x21) at += 2;
+    else if (kind === 0x2c) {
+      const image = read(at, 10);
+      if (image.length < 10) return "short";
+      at += 11 + table(image[9]);
+    } else return "unchecked";
+    for (;;) {
+      const length = read(at, 1)[0];
+      if (length === undefined) return "short";
+      at += length + 1;
+      if (length === 0) break;
+    }
+  }
 }
 
 /** WebP and WAV state their own length. A writer that could not go back states none. */
-const riff =
-  (form: string) =>
-  (read: Read, size: number): Fault | undefined => {
-    const head = read(0, 12);
-    if (form === "WAVE" && latin(head, 0, 4) === "RF64") return undefined;
-    if (latin(head, 0, 4) !== "RIFF" || latin(head, 8, 12) !== form) return "wrong";
-    const length = head.readUInt32LE(4);
-    return length !== 0xffffffff && length + 8 > size ? "short" : undefined;
-  };
-
-function gif(read: Read, size: number): Fault | undefined {
-  if (!/^GIF8[79]a$/.test(latin(read(0, 6), 0, 6))) return "wrong";
-  return read(size - 1, 1)[0] === 0x3b ? undefined : "short";
+function riff(read: Read, size: number): Fault | undefined {
+  const head = read(0, 12);
+  if (head.length < 12) return "short";
+  const length = head.readUInt32LE(4);
+  if (length === 0xffffffff || length < 4) return "unchecked";
+  return length + 8 > size ? "short" : undefined;
 }
 
-function svg(read: Read, size: number): Fault | undefined {
-  const head = read(0, PIECE).toString("utf8");
-  if (/^\s*<(!doctype html|html)[\s>]/i.test(head) || !/<([\w-]+:)?svg[\s/>]/.test(head)) {
-    return "wrong";
+/**
+ * The closing tag, with nothing but space and comments after it. Every search here goes through
+ * the text once, whatever it holds: a film's file must not be able to hold the engine.
+ */
+function svg(read: Read, size: number, encoding: string, family: string): Fault | undefined {
+  const decode = (bytes: Buffer) => {
+    if (!encoding) return bytes.toString("utf8");
+    const even = Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2)));
+    return (encoding === "be" ? even.swap16() : even).toString("utf16le");
+  };
+  const head = decode(read(0, PIECE)).replace("\ufeff", "");
+  if (!/^\s*</.test(head) || /^\s*<(!doctype html|html)[\s>]/i.test(head)) return "wrong";
+  if (!/<([\w-]+:)?svg[\s/>]/.test(head)) {
+    // A preamble longer than one piece may still open an SVG further on.
+    return family === "svg" && size > PIECE && /^\s*<[!?]/.test(head) ? "unchecked" : "wrong";
   }
-  // The closing tag, with nothing but space and comments after it.
-  const tail = read(Math.max(0, size - PIECE), PIECE).toString("utf8");
-  const end = tail.replace(/<!--(?:(?!-->)[\s\S])*-->/g, "").trimEnd();
-  return /(<\/([\w-]+:)?svg\s*>|<([\w-]+:)?svg\s[^<>]*\/>)$/.test(end) ? undefined : "short";
+  const from = Math.max(0, size - PIECE);
+  const tail = decode(read(from + (encoding ? from % 2 : 0), PIECE)).trimEnd();
+  let end = tail.length;
+  while (tail.endsWith("-->", end)) {
+    const open = tail.lastIndexOf("<!--", end - 3);
+    if (open < 0) return "unchecked";
+    end = open;
+    while (end > 0 && " \t\r\n".includes(tail.charAt(end - 1))) end -= 1;
+  }
+  const last = tail.slice(Math.max(0, tail.lastIndexOf("<", end - 1)), end);
+  if (/^<(\/([\w-]+:)?svg\s*|([\w-]+:)?svg\s[^<>]*\/)>$/.test(last)) {
+    return family === "svg" ? undefined : "unchecked";
+  }
+  return last.endsWith("?>") || end === 0 ? "unchecked" : "short";
 }
 
 function mp3(read: Read, size: number): Fault | undefined {
   const head = read(0, 10);
-  if (latin(head, 0, 3) === "ID3") {
-    const tag = [6, 7, 8, 9].reduce((n, i) => n * 128 + (head[i] ?? 0), 0);
-    return 10 + tag >= size ? "short" : undefined;
-  }
-  return head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0 ? undefined : "wrong";
+  if (latin(head, 0, 3) !== "ID3") return undefined;
+  const tag = [6, 7, 8, 9].reduce((n, i) => n * 128 + (head[i] ?? 0), 0);
+  return 10 + tag >= size ? "short" : undefined;
 }
-
-const BOXES = new Set(["ftyp", "moov", "mdat", "moof", "mfra", "free", "skip", "wide", "uuid"]);
 
 /** MP4, M4A and MOV: no box runs past the end, and the index and the data are both there. */
 function boxes(read: Read, size: number): Fault | undefined {
@@ -521,7 +680,6 @@ function boxes(read: Read, size: number): Fault | undefined {
     let length = head.readUInt32BE(0);
     if (length === 1 && head.length >= 16) length = Number(head.readBigUInt64BE(8));
     const type = latin(head, 4, 8);
-    if (at === 0 && !BOXES.has(type)) return "wrong";
     // A length of 0 runs to the end of the file.
     if (length === 0) length = size - at;
     // Bytes after the last box are no part of the film.
@@ -533,9 +691,8 @@ function boxes(read: Read, size: number): Fault | undefined {
   return both() ? undefined : "short";
 }
 
-/** WebM: the segment's stated length fits. A stream that states none is let be. */
+/** WebM: the segment's stated length fits. A stream that states none cannot be checked. */
 function webm(read: Read, size: number): Fault | undefined {
-  if (latin(read(0, 4), 0, 4) !== "\x1a\x45\xdf\xa3") return "wrong";
   /** An EBML number at `at`: its value, its bytes, and whether it says the length is unknown. */
   const number = (at: number, keepMarker: boolean) => {
     const bytes = read(at, 8);
@@ -553,7 +710,7 @@ function webm(read: Read, size: number): Fault | undefined {
     const id = number(at, true);
     const length = id && number(at + id.length, false);
     if (!id || !length) return "short";
-    if (length.unknown) return undefined;
+    if (length.unknown) return "unchecked";
     const end = at + id.length + length.length + length.value;
     if (end > size) return "short";
     if (id.value === 0x18538067) return undefined;
@@ -561,21 +718,6 @@ function webm(read: Read, size: number): Fault | undefined {
   }
   return "short";
 }
-
-const CHECKS: Record<string, (read: Read, size: number) => Fault | undefined> = {
-  ".png": png,
-  ".jpg": jpeg,
-  ".jpeg": jpeg,
-  ".webp": riff("WEBP"),
-  ".gif": gif,
-  ".svg": svg,
-  ".wav": riff("WAVE"),
-  ".mp3": mp3,
-  ".mp4": boxes,
-  ".m4a": boxes,
-  ".mov": boxes,
-  ".webm": webm,
-};
 
 /**
  * The formats `film.json` declares, or undefined when it cannot be read or declares none. Only
@@ -673,6 +815,10 @@ function gateBody(view: View, ask: Ask): string {
           if (fault) {
             return `<div class="broken">${bad(fault)}<a class="open" href="${media(path)}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${text(path)}</span></a></div>`;
           }
+          if (!still && view.listed.has(path)) {
+            const src = media(path);
+            return `<figure class="wide"><figcaption>${format}</figcaption><a href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Still ${escapeHtml(moment.id)}, ${format}, full size"></a></figure>`;
+          }
           if (!still) {
             return `<p class="missing">${ICON_ERROR}No ${format} still was submitted for this moment.</p>`;
           }
@@ -684,6 +830,7 @@ function gateBody(view: View, ask: Ask): string {
     })
     .join("");
 
+  let opened = 0;
   const files = view.files
     .map((file) => {
       const src = media(file.path);
@@ -702,14 +849,15 @@ function gateBody(view: View, ask: Ask): string {
         body = `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open}`;
       } else if (shown === "text") {
         const read = view.texts.get(file.path);
-        if (!read) body = `<p class="meta">Did not load. ${open}</p>`;
-        else if (read.text === "" && read.cut)
-          body = `<p class="meta">Too long to show whole. ${open}</p>`;
+        if (!read) body = `<p class="meta">Not shown here. ${OPEN_THEN_TICK} ${open}</p>`;
         else if (read.text === "" && !read.cut) body = '<p class="meta">The file is empty.</p>';
         else {
           const prose = /\.(md|txt)$/i.test(file.path);
-          const cut = read.cut ? `${bad("Only the start of this file is shown.")}${open}` : "";
-          body = `${cut}<details${prose ? " open" : ""}><summary>${prose ? "Text" : "Source"}<span class="sr-only"> of ${name}</span></summary><pre class="${prose ? "prose" : "source"}" tabindex="0">${document_(read.text)}</pre></details>`;
+          opened += read.text.length;
+          const cut = read.cut
+            ? `${bad(`Only the start of this file is shown. ${OPEN_THEN_TICK}`)}${open}`
+            : "";
+          body = `${cut}<details${prose && opened <= OPEN_MAX ? " open" : ""}><summary>${prose ? "Text" : "Source"}<span class="sr-only"> of ${name}</span></summary><pre class="${prose ? "prose" : "source"}" tabindex="0">${document_(read.text)}</pre></details>`;
         }
       }
       return `<section class="file" id="${fileId(file.path)}" tabindex="-1"><h2><span>${name}</span> <span class="meta">${size(file.bytes)}</span></h2>${body}</section>`;
@@ -800,7 +948,7 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
     .join("");
   const look = view.toLook.length;
   const tick = look
-    ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have looked at ${look === 1 ? "it" : "them"}, opened another way:${view.toLook
+    ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have opened ${look === 1 ? "it" : "them"} from the film folder and looked:${view.toLook
         .map((path) => `<code>${text(path)}</code>`)
         .join("")}</span></label>`
     : "";

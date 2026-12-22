@@ -779,13 +779,14 @@ const disabled = /class="primary"[^>]* disabled>Approve/;
 describe("the gate page holds what is broken or unsure", () => {
   const broken: [string, Buffer, RegExp][] = [
     ["empty.png", Buffer.alloc(0), /is empty/],
-    ["page.png", bytes("<!doctype html><h1>504</h1>"), /is not the kind of file its name says/],
+    ["page.png", bytes("<!doctype html><h1>504</h1>"), /is not a picture, sound or video/],
     ["cut.png", PNG.subarray(0, PNG.length - 6), /is not all there/],
     ["cut.jpg", JPEG.subarray(0, JPEG.length - 3), /is not all there/],
+    ["thumb.jpg", bytes([...JPEG], "after", [0xff, 0xd9]).subarray(0, 14), /is not all there/],
     ["cut.webp", WEBP.subarray(0, WEBP.length - 2), /is not all there/],
     ["cut.mp4", MP4.subarray(0, MP4.length - 3), /is not all there/],
     ["half.mov", Buffer.concat([box("ftyp", "qt  "), box("mdat", "frames")]), /is not all there/],
-    ["zeros.wav", Buffer.alloc(64), /is not the kind of file its name says/],
+    ["zeros.wav", Buffer.alloc(64), /is not a picture, sound or video/],
     ["cut.mp3", MP3.subarray(0, 12), /is not all there/],
     ["cut.gif", GIF.subarray(0, GIF.length - 1), /is not all there/],
     ["cut.svg", SVG.subarray(0, SVG.indexOf("</svg>")), /is not all there/],
@@ -820,7 +821,10 @@ describe("the gate page holds what is broken or unsure", () => {
         for (const [name] of whole) {
           assert.equal(shown.includes(`research/${name} is `), false, name);
         }
-        assert.match(shown, /Look at each picture and play each video before approving\./);
+        assert.match(
+          shown,
+          /Look at each picture, play each video and listen to each sound before approving\./,
+        );
         assert.match(page.text, disabled);
         const seen = seenOn(page.text);
         const sent = await post({ seen, verdict: "approve", looked: "on" });
@@ -870,20 +874,152 @@ describe("the gate page holds what is broken or unsure", () => {
       },
     ));
 
-  test("a document too long to show holds approval, tick or no tick", () =>
+  test("documents up to the board's limit are shown, whatever they add up to", () =>
     withPage(
       "research",
       ["research/"],
-      (film) => put(film, "research/long.md", "a".repeat(256 * 1024 + 1)),
-      async ({ client, film, read, post }) => {
+      (film) => {
+        put(film, "research/measure.json", "a".repeat(300_000));
+        for (let i = 0; i < 6; i++) put(film, `research/beat${i}.html`, "b".repeat(200_000));
+      },
+      async ({ read, post }) => {
         const page = await read();
-        assert.match(unescaped(page.text), /Too long to show whole: research\/long\.md/);
+        assert.doesNotMatch(page.text, disabled);
         assert.equal(page.text.includes('name="looked"'), false);
-        const seen = seenOn(page.text);
-        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 422);
-        assert.equal(await gateStatus(client, film), "pending");
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
       },
     ));
+
+  test("a document the page cannot show whole is opened and ticked", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        put(film, "research/over.md", "a".repeat(2_000_001));
+        for (let i = 0; i < 5; i++) put(film, `research/big${i}.json`, "b".repeat(1_900_000));
+      },
+      async ({ client, film, read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        const shown = unescaped(page.text);
+        assert.match(shown, /Open it from the film folder, then tick the box/);
+        // The one over the limit and the one past the page's total; the others are on the page.
+        assert.match(
+          shown,
+          /looked:<code>research\/over\.md<\/code><code>research\/big3\.json<\/code><code>research\/big4\.json<\/code></,
+        );
+        assert.ok(page.text.length < 12_000_000, `${page.text.length}`);
+        const seen = seenOn(page.text);
+        assert.equal((await post({ seen, verdict: "approve" })).status, 422);
+        assert.equal(await gateStatus(client, film), "pending");
+        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);
+      },
+    ));
+
+  const tail = bytes("x".repeat(100_000));
+  const good: [string, Buffer][] = [
+    ["png-named.jpg", PNG],
+    ["jpg-named.png", JPEG],
+    ["webp-named.jpg", WEBP],
+    ["gif-named.png", GIF],
+    ["mp4-named.mov", MP4],
+    ["motion.jpg", Buffer.concat([JPEG, MP4, tail])],
+    ["zeros-after.jpg", Buffer.concat([JPEG, Buffer.alloc(100_000)])],
+    ["zero-after.gif", Buffer.concat([GIF, Buffer.alloc(1)])],
+    ["newline-after.gif", Buffer.concat([GIF, bytes("\n")])],
+    ["styp-first.mp4", Buffer.concat([box("styp", "msdh"), MP4])],
+    ["zeros-first.mp3", Buffer.concat([Buffer.alloc(64), Buffer.from([0xff, 0xfb, 0x90, 0])])],
+    ["utf16.svg", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(String(SVG), "utf16le")])],
+  ];
+
+  test("a whole file is not called broken for its name or for what follows its end", () =>
+    withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        for (const [name, body] of good) put(film, `research/${name}`, body);
+      },
+      async ({ read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        assert.equal(page.text.includes('name="looked"'), false);
+        assert.match(page.text, /listen to each sound before approving\./);
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
+      },
+    ));
+
+  test("what the page is not sure of is ticked, not held", () => {
+    const unsure: [string, Buffer][] = [
+      ["streamed.wav", bytes("RIFF", [255, 255, 255, 255], "WAVEdata")],
+      ["vector.png", SVG],
+      ["picture.svg", PNG],
+      ["film.png", MP4],
+      ["photo.jpg", box("ftyp", "heic")],
+      ["scan.png", bytes("II*\0", "tiff")],
+    ];
+    return withPage(
+      "research",
+      ["research/"],
+      (film) => {
+        for (const [name, body] of unsure) put(film, `research/${name}`, body);
+      },
+      async ({ read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        for (const [name] of unsure) {
+          assert.ok(page.text.includes(`<code>research/${name}</code>`), name);
+        }
+        const seen = seenOn(page.text);
+        assert.equal((await post({ seen, verdict: "approve" })).status, 422);
+        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);
+      },
+    );
+  });
+
+  test("a planned still that is whole under the wrong kind of name is shown, not missed", () =>
+    withPage(
+      "styleframes",
+      ["styleframes/"],
+      (film) => {
+        put(film, "film.json", JSON.stringify({ id: "toy", formats: { "9x16": {} } }));
+        const moments = [{ id: "m1", beat: "film", t: 0, why: "the door" }];
+        put(film, "styleframes/plan.json", JSON.stringify({ moments }));
+        put(film, "styleframes/m1/9x16.png", JPEG);
+      },
+      async ({ read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        assert.match(page.text, /alt="Still m1, 9x16, full size"/);
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
+      },
+    ));
+
+  // Each repeats one opening that a pattern could search the rest of the file from.
+  const hostile = ["<!--", "-->", "<!---->", "<svg ", "</svg", "<", "< ", "<a:"].map((unit) =>
+    `<svg>${unit.repeat(Math.ceil(65_000 / unit.length))}`.slice(0, 65_200),
+  );
+
+  test("hostile SVGs, one or five hundred, are read in a time that stays small", async () => {
+    // One of each kind; then 500 of the kind the replaced pattern was slow on.
+    for (const units of [hostile, Array<string>(500).fill(hostile[0] ?? "")]) {
+      await withPage(
+        "research",
+        ["research/"],
+        (film) => {
+          // Each file differs, so no engine can answer one from another.
+          for (const [i, body] of units.entries()) put(film, `research/e${i}.svg`, `${body}${i}`);
+        },
+        async ({ read }) => {
+          const start = performance.now();
+          const page = await read();
+          const took = performance.now() - start;
+          assert.equal(page.status, 200);
+          // Well under half a second here; the replaced pattern took 15 s and more for the 500.
+          assert.ok(took < 3_000, `${units.length} files: ${Math.round(took)} ms`);
+        },
+      );
+    }
+  });
 
   test("a decision sent without the round it was read in is refused", () =>
     withPage(
