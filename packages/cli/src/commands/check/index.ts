@@ -1,8 +1,11 @@
 /**
  * `framevise check [kind|all] [--format <id>]`: the engine's checks over the film folder. It asks
  * until the run is done, so it never exits 0 on a run that has not finished. It exits 4 when a
- * finding failed, else 0; a finding not judged is printed as such and fails nothing.
+ * finding failed, else 0; a finding not judged is printed as such and fails nothing. While the run
+ * waits behind another it says so once on stderr, and an engine lost mid-run is said to have
+ * taken the check with it.
  */
+import { EngineUnavailableError } from "@framevise/engine/client";
 import { FormatId } from "@framevise/spec";
 import { findFilm, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
@@ -23,9 +26,22 @@ const check: Command = {
     const film = findFilm(values.film as string | undefined);
     const engine = await linkEngine();
     const request = { film, kind, ...(format.data === undefined ? {} : { format: format.data }) };
-    let response = await engine.check(request);
+    const ask = async (run?: string) => {
+      try {
+        return await engine.check(run === undefined ? request : { ...request, run });
+      } catch (e) {
+        if (!(e instanceof EngineUnavailableError)) throw e;
+        throw new EngineUnavailableError(`${e.message}: run framevise check again`);
+      }
+    };
+    let response = await ask();
+    let told = false;
     while (response.status === "pending") {
-      response = await engine.check({ ...request, run: response.run });
+      if (response.behind !== undefined && !told) {
+        process.stderr.write(`waiting behind ${response.behind}\n`);
+        told = true;
+      }
+      response = await ask(response.run);
     }
     const { status: _, ...body } = response;
     return { body, exit: body.failed > 0 ? EXIT.misses : EXIT.ok };

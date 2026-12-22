@@ -69,10 +69,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
 - `{{profile.cli.name}} check [kind|all] [--format <id>] --json`: runs the mechanical checks over what is in the
   film folder (`all` by default; an unknown kind exits 2 and lists the kinds). It waits until they are done, which
-  takes minutes on a finished film. Returns `{verdict, passed, failed, notJudged, written, reports[]}`, each report
-  and finding with a `verdict` of `passed`, `failed` or `not judged`, and writes the same to
-  `critique/checks.json`. Exit 4 when a finding failed, else 0. A `not judged` finding is not a pass: it names what
-  was missing or what this command does not judge, so say so to the owner.
+  takes minutes on a finished film, and longer behind another check. Returns `{asked, at, verdict, passed, failed,
+  notJudged, written, reports[]}`, each report and finding with a `verdict` of `passed`, `failed` or `not judged`.
+  `critique/checks.json` keeps the latest report of each kind, with its date and the hash of each file it judged.
+  Exit 4 when a finding failed, else 0. A `not judged` finding is not a pass: it names what was missing, such as a
+  render older than the film's files (make it again), or what this command does not judge, so say so to the owner.
+  Do not edit the film while it runs: it is refused. A newer render is not proof it was made from today's files.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns

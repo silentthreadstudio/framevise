@@ -350,25 +350,42 @@ export const CheckFinding = z.strictObject({
 });
 export type CheckFinding = z.infer<typeof CheckFinding>;
 
-/** What a finished check run found, also written to `critique/checks.json`. */
+/** One kind's findings, with when they were made and what they were made from. */
+export const CheckKindReport = z.strictObject({
+  kind: z.string().min(1),
+  /** The one format asked for; absent when the run covered every format. */
+  format: FormatId.optional(),
+  at: z.iso.datetime(),
+  verdict: CheckVerdict,
+  /** Every finding judged and passed. */
+  ok: z.boolean(),
+  /** The files it judged, by their paths in the film folder. */
+  files: z.array(z.strictObject({ path: Path, sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  findings: z.array(CheckFinding),
+});
+export type CheckKindReport = z.infer<typeof CheckKindReport>;
+
+/**
+ * What a check run found. `critique/checks.json` has the same shape and holds the latest report of
+ * each kind: a run replaces what it ran again and keeps the rest, each with its own date.
+ */
 export const CheckSummary = z.strictObject({
   film: Slug,
+  /** What was asked of the latest run, and when. */
+  asked: z.strictObject({ kind: z.string().min(1), format: FormatId.optional() }),
+  at: z.iso.datetime(),
+  /** What no check can tell yet. */
+  note: z.string(),
   verdict: CheckVerdict,
   /** Findings by verdict; only `failed` ones fail the command. */
   passed: z.int().nonnegative(),
   failed: z.int().nonnegative(),
   notJudged: z.int().nonnegative(),
-  /** The report's path in the film folder. */
-  written: Path,
-  reports: z.array(
-    z.strictObject({
-      kind: z.string().min(1),
-      verdict: CheckVerdict,
-      /** Every finding judged and passed. */
-      ok: z.boolean(),
-      findings: z.array(CheckFinding),
-    }),
-  ),
+  /** The report's path in the film folder, or null when it could not be written. */
+  written: Path.nullable(),
+  /** Why the report could not be written. */
+  problem: z.string().optional(),
+  reports: z.array(CheckKindReport),
 });
 export type CheckSummary = z.infer<typeof CheckSummary>;
 
@@ -380,6 +397,8 @@ export const CheckResponse = z.discriminatedUnion("status", [
     /** Kinds finished, of `total`. */
     done: z.int().nonnegative(),
     total: z.int().positive(),
+    /** Set while the run waits its turn: the run it waits behind. */
+    behind: z.string().optional(),
   }),
   CheckSummary.extend({ status: z.literal("done") }),
 ]);

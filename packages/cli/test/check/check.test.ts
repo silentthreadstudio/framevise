@@ -1,8 +1,10 @@
 /** `framevise check`, run as the binary: what it prints and exits with. */
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { framevise, withRig } from "../core/helpers.ts";
 
 type Json = Record<string, unknown>;
@@ -71,3 +73,22 @@ test("check exits 0 with nothing to judge, 4 on a failure and 2 on a bad call", 
     assert.equal(failed.code, 4, failed.stdout);
     assert.equal((failed.json as Json).verdict, "failed");
   }));
+
+test("check says to run it again when the engine is lost mid-run", { timeout: 120_000 }, () =>
+  withRig(async ({ film, home }) => {
+    bare(film);
+    mkdirSync(join(film, "film/renders"), { recursive: true });
+    execFileSync("ffmpeg", [
+      ...["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=60", "-c:v", "libx264"],
+      ...["-preset", "ultrafast", join(film, "film/renders/toy-16x9.mp4")],
+    ]);
+    const lost = framevise(["check", "--json"], film, home);
+    const lock = join(home, "engine.lock");
+    while (!existsSync(lock)) await sleep(50);
+    await sleep(1500);
+    process.kill((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid, "SIGKILL");
+    const r = await lost;
+    assert.equal(r.code, 5, r.stdout);
+    assert.match(String((r.json as Json).message), /run framevise check again/);
+  }),
+);
