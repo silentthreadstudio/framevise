@@ -8,28 +8,34 @@ import {
   useResource,
 } from "../../shared/engine/index.ts";
 import { DECISION_ID, Decision } from "./Decision.tsx";
-import { fileId, type Source, SubmittedFile } from "./Files.tsx";
+import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import {
   count,
   type Draft,
   EMPTY_DRAFT,
+  filesToRead,
   filmOf,
   formatsOf,
   type Load,
   noteRequest,
-  otherFiles,
   readiness,
+  setAside,
   shownAs,
 } from "./model.ts";
 import { momentId, type Scale, Styleframes } from "./Styleframes.tsx";
 
+const ASIDE_ID = "set-aside";
+
 /** What was offered for decision: a change in it means the owner has not seen what they decide on. */
 function offered(row: RoomGate | undefined): string {
+  const submission = row?.submission;
+  const aside = new Set(submission && setAside(submission).map((f) => f.path));
   return JSON.stringify([
     row?.gate.status,
     row?.options,
-    row?.submission?.files.map((f) => [f.path, f.bytes]),
+    submission?.moments,
+    submission?.files.filter((f) => !aside.has(f.path)).map((f) => [f.path, f.bytes]),
   ]);
 }
 
@@ -205,7 +211,8 @@ export function BoardView(props: BoardViewProps) {
 
   const styleframes = row.gate.stage === "styleframes";
   const known = typeof shape === "string" ? undefined : shape;
-  const others = submission ? otherFiles(submission) : [];
+  const others = submission ? filesToRead(submission) : [];
+  const aside = submission ? setAside(submission) : [];
   const moments = submission?.moments ?? [];
   const formats = submission ? formatsOf(submission, known) : [];
   const pending = row.gate.status === "pending";
@@ -261,6 +268,7 @@ export function BoardView(props: BoardViewProps) {
   const entries = [
     ...moments.map((m) => ({ id: momentId(m.id), label: m.id })),
     ...others.map((f) => ({ id: fileId(f.path), label: f.path })),
+    ...(aside.length > 0 ? [{ id: ASIDE_ID, label: "Not part of the approval" }] : []),
   ];
 
   return (
@@ -349,6 +357,22 @@ export function BoardView(props: BoardViewProps) {
         {others.map((file) => (
           <SubmittedFile key={file.path} file={file} source={source} />
         ))}
+        {aside.length > 0 && (
+          <section className="set-aside" id={ASIDE_ID} tabIndex={-1} aria-labelledby="aside-title">
+            <h2 id="aside-title">Other files, not part of the approval</h2>
+            <p>
+              You are deciding on the planned moments and formats above, and nothing else. These
+              files are in the folder too. None of them stands in for a still.
+            </p>
+            <ul className="aside-list">
+              {aside.map((file) => (
+                <li key={file.path}>
+                  {file.path} <span className="muted">{size(file.bytes)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
       <aside className="side" id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
@@ -365,8 +389,8 @@ export function BoardView(props: BoardViewProps) {
           onDecide={decide}
         />
         {entries.length > 1 && (
-          <nav aria-label="Submitted">
-            <h3>Submitted</h3>
+          <nav aria-label="On this page">
+            <h3>On this page</h3>
             <ul>
               {entries.map((entry) => (
                 <li key={entry.id}>

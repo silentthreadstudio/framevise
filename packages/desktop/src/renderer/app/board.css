@@ -297,6 +297,24 @@
   gap: 8px;
 }
 
+.set-aside {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px dashed var(--control);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.set-aside h2 {
+  color: var(--text);
+}
+
+.aside-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
 /* Files and documents */
 
 .file {

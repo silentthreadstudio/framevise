@@ -29,10 +29,22 @@ const ORDER: Record<Shown, number> = { text: 1, image: 2, video: 3, audio: 4, no
 const rank = (file: RoomFile) =>
   /\.(md|txt)$/i.test(file.path) ? 0 : /\.json$/i.test(file.path) ? 5 : ORDER[shownAs(file)];
 
-/** The submitted files that are not already on screen as a moment's still, in reading order. */
-export function otherFiles({ files, moments }: RoomSubmission): RoomFile[] {
-  const stills = new Set(moments?.flatMap((m) => m.stills.map((s) => s.path)));
-  return files.filter((f) => !stills.has(f.path)).sort((a, b) => rank(a) - rank(b));
+/**
+ * The files to read before a decision, in reading order. With a styleframe plan there are none: what
+ * is approved is the plan's moments in the film's formats, and nothing else under the folder.
+ */
+export function filesToRead({ files, moments }: RoomSubmission): RoomFile[] {
+  return moments ? [] : [...files].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * The files a styleframe plan does not call for: copies, older takes, the plan itself. They are
+ * named, never shown in a still's place, and hold up no decision.
+ */
+export function setAside({ files, moments }: RoomSubmission): RoomFile[] {
+  if (!moments) return [];
+  const stills = new Set(moments.flatMap((m) => m.stills.map((s) => s.path)));
+  return files.filter((f) => !stills.has(f.path));
 }
 
 /** The columns of the styleframes: the film's formats and any other a still was made in. */
@@ -72,14 +84,14 @@ export function readiness(material: Material): Readiness {
     return { all: "The list of submitted files is cut short, so some are not shown here." };
   }
   const shown = [
-    ...otherFiles(submission).filter((f) => shownAs(f) !== "none"),
+    ...filesToRead(submission).filter((f) => shownAs(f) !== "none"),
     ...(submission.moments?.flatMap((m) => m.stills) ?? []),
   ].map((f) => loads.get(f.path) ?? "loading");
   const of = (load: Load) => shown.filter((l) => l === load).length;
   if (of("failed")) return { all: `${count(of("failed"), "submitted file")} failed to load.` };
   if (of("cut")) return { all: "A submitted file is too long to show whole." };
   if (of("loading")) return { all: `Loading ${count(of("loading"), "submitted file")}.` };
-  if (!seenOutside && otherFiles(submission).some((f) => shownAs(f) === "none")) {
+  if (!seenOutside && filesToRead(submission).some((f) => shownAs(f) === "none")) {
     return { all: "Some files cannot be shown here. Look at them, then tick the box above." };
   }
   if (!styleframes) return {};

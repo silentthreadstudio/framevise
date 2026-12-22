@@ -3,12 +3,13 @@ import { RoomNoteRequest, type RoomSubmission } from "@framevise/spec";
 import { readFilmShape } from "../../../src/renderer/features/gate-board/film-json.ts";
 import {
   boxProblem,
+  filesToRead,
   formatsOf,
   type Load,
   type Material,
   noteRequest,
-  otherFiles,
   readiness,
+  setAside,
   toSource,
 } from "../../../src/renderer/features/gate-board/model.ts";
 
@@ -83,8 +84,8 @@ describe("when the owner may decide", () => {
   });
 
   test("not before the owner has seen what the room cannot show", () => {
-    const files = [...submission.files, { path: "x.bin", kind: "other" as const, bytes: 1 }];
-    const with_ = { ...material, submission: { ...submission, files } };
+    const files = [{ path: "x.bin", kind: "other" as const, bytes: 1 }];
+    const with_ = { ...material, styleframes: false, submission: { files, truncated: false } };
     expect(readiness(with_).all).toContain("cannot be shown");
     expect(readiness({ ...with_, seenOutside: true })).toEqual({});
   });
@@ -102,8 +103,36 @@ describe("when the owner may decide", () => {
     expect(formatsOf(none, readFilmShape(film))).toEqual(["16x9", "9x16"]);
   });
 
-  test("lists what is not already a still", () => {
-    expect(otherFiles(submission).map((f) => f.path)).toEqual(["styleframes/plan.json"]);
+  test("approves the planned stills only, whatever else is in the folder", () => {
+    const extras = ["styleframes/a/9x16 copy.png", "styleframes/old/hook/9x16.png"].map((path) => ({
+      path,
+      kind: "image" as const,
+      bytes: 1,
+    }));
+    const more = { ...submission, files: [...submission.files, ...extras] };
+    expect(filesToRead(more)).toEqual([]);
+    expect(setAside(more).map((f) => f.path)).toEqual([
+      "styleframes/plan.json",
+      ...extras.map((f) => f.path),
+    ]);
+    // None of them has to load.
+    expect(readiness({ ...material, submission: more })).toEqual({});
+  });
+
+  test("lets no copy or older take stand in for a planned still", () => {
+    const one = { ...submission.moments?.[0], stills: [still("16x9")] };
+    const files = [
+      { path: "styleframes/a/16x9.png", kind: "image" as const, bytes: 1 },
+      { path: "styleframes/a/9x16 copy.png", kind: "image" as const, bytes: 1 },
+    ];
+    const short = { files, truncated: false, moments: [one] } as RoomSubmission;
+    expect(readiness({ ...material, submission: short }).approve).toContain("not submitted: 1");
+  });
+
+  test("shows every file when there is no plan to read", () => {
+    const { moments: _, ...unplanned } = submission;
+    expect(filesToRead(unplanned)).toHaveLength(3);
+    expect(setAside(unplanned)).toEqual([]);
   });
 });
 

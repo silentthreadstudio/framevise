@@ -67,6 +67,28 @@ describe("the styleframes board", () => {
     expect(html).toContain("6 moments × 2 formats");
   });
 
+  test("names other files apart and never draws one as a still", () => {
+    const [row] = detail.gates;
+    const extra = { path: "styleframes/old/hook/9x16.png", kind: "image" as const, bytes: 1 };
+    const submission = row?.submission;
+    if (!row || !submission) throw new Error("no fixture");
+    const more = { ...submission, files: [...submission.files, extra] };
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, gates: [{ ...row, submission: more }] }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+    expect(html).toContain("not part of the approval");
+    expect(html).toContain(extra.path);
+    expect(html).not.toContain(`/media/tide/${extra.path}`);
+    expect(html.match(/<img /g)).toHaveLength(12);
+  });
+
   test("offers the options and holds both verdicts until the stills are on screen", () => {
     const html = board();
     expect(html).toContain("Warm paper");
