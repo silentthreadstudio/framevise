@@ -45,5 +45,9 @@ research/measurements/<id>/
 file names in this folder), `date` (YYYY-MM-DD) and `machine` (model, chip, memory and OS; no
 user name or serial number).
 
+In `command`, write a placeholder for any personal path, such as `<home>/data/runs.csv` or
+`<film>/research/measurements/<id>/run.py`: a film folder can be shared or published, and a real
+path gives away the user's name and folders. Everything else in `command` stays as run.
+
 Save the output as the script printed it. Never edit it by hand. If a measurement contradicts the
 idea or a source, say so plainly: that is often the story.
