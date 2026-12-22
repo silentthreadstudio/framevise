@@ -178,7 +178,8 @@ describe("importHashmap copies from the file it checked", () => {
   });
 
   test("leaks nothing while a process flips a lab folder to a symlink, in 400 imports", {
-    timeout: 120_000,
+    // About 3 s quiet, 100 s on a loaded Mac; 300 s is 3x the slowest node --test run seen.
+    timeout: 300_000,
   }, async () => {
     // Flips beats/b1-open/assets between the real folder and a symlink to `outside` (which holds
     // a secret.js): O_NOFOLLOW guards only the last name, so the folder is checked after the open.
@@ -220,7 +221,8 @@ describe("importHashmap copies from the file it checked", () => {
   });
 
   test("refuses, never fails raw, while a process flips a lab folder to a symlink loop", {
-    timeout: 120_000,
+    // About 5 s quiet, 75 s on a loaded Mac; 300 s is 4x the slowest node --test run seen.
+    timeout: 300_000,
   }, async () => {
     // Flips beats/b1-open/assets between the real folder and a symlink to itself, so the lstat of
     // a name listed in it can meet the loop (ELOOP, or EINVAL on macOS): about 1 in 1000 imports.
@@ -259,7 +261,8 @@ describe("importHashmap copies from the file it checked", () => {
   });
 
   test("skips a file removed while the lab is read, in 200 imports or more", {
-    timeout: 120_000,
+    // About 3 s quiet, 45 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
+    timeout: 300_000,
   }, async () => {
     // Makes and removes a file in a beat folder over and over, so the copy lists it and then
     // finds it gone.
@@ -284,7 +287,8 @@ describe("importHashmap copies from the file it checked", () => {
   });
 
   test("skips a folder removed while the lab is read, in 200 imports or more", {
-    timeout: 120_000,
+    // About 3 s quiet, 42 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
+    timeout: 300_000,
   }, async () => {
     // Makes a folder with a file in a beat folder and removes it whole, over and over, so the copy
     // finds the folder and then cannot list it.
@@ -310,7 +314,8 @@ describe("importHashmap copies from the file it checked", () => {
   });
 
   test("skips a beat subfolder renamed away while the lab is read, in 200 imports or more", {
-    timeout: 120_000,
+    // About 3 s quiet, 40 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
+    timeout: 300_000,
   }, async () => {
     // Renames beats/b1-open/assets out of the beat and back, over and over.
     const mover = `
