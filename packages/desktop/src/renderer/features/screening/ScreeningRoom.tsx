@@ -16,14 +16,16 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../../shared/review/Decision.tsx";
+import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.tsx";
 import { moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
 import { FileNotice, type Source, size } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
-import { count, filmOf, named, stillRetried, tickKey } from "../../shared/review/model.ts";
+import { count, filmOf, named, tickKey } from "../../shared/review/model.ts";
 import { NextUp, type Waiter } from "../../shared/review/NextUp.tsx";
 import { Notices } from "../../shared/review/Notices.tsx";
+import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/reload.ts";
 import { Changed, send } from "../../shared/review/send.ts";
+import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
@@ -148,44 +150,6 @@ export function ScreeningRoom(props: ScreeningProps) {
   );
 }
 
-function Waiting(props: {
-  film: string;
-  title: string;
-  children: React.ReactNode;
-  /** The film is said above the card's text: not for a link that leads nowhere. */
-  named: boolean;
-  onOpen(gateId: string | null): void;
-  /** Asks the engine for the gate again. */
-  again?: { busy: boolean; onPress(): void };
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  return (
-    <main className="films">
-      <h1 ref={heading} tabIndex={-1}>
-        {props.title}
-      </h1>
-      <div className="empty-card">
-        {props.named && <p className="muted">{props.film}</p>}
-        <div role="status">{props.children}</div>
-        {props.again && (
-          <button
-            type="button"
-            className="primary"
-            aria-disabled={props.again.busy || undefined}
-            onClick={props.again.busy ? undefined : props.again.onPress}
-          >
-            Try again
-          </button>
-        )}
-        <button type="button" onClick={() => props.onOpen(null)}>
-          Back to all films
-        </button>
-      </div>
-    </main>
-  );
-}
-
 export interface RoomProps extends ScreeningProps {
   reading: Reading;
   row: RoomGate;
@@ -292,14 +256,8 @@ export function Room(props: RoomProps) {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  /** The files that had not shown when Load again was pressed, for this round of this gate. */
   const round = `${stamp}.${reopened}`;
-  const [tried, setTried] = useState({ round, paths: new Set<string>() as ReadonlySet<string> });
-  const retried = tried.round === round ? tried.paths : new Set<string>();
-  useEffect(() => {
-    const paths = stillRetried(retried, loads);
-    if (paths.size < retried.size) setTried({ round, paths });
-  });
+  const [retried, retry] = useRetried(round, loads);
   const toLook = toLookAt(files, loads, retried, seen);
   const ticked = tickKey(`${stamp} ${revision}`, toLook);
   const [seenOn, setSeenOn] = useState<string>();
@@ -350,37 +308,17 @@ export function Room(props: RoomProps) {
   const trouble =
     reading.film === "unreadable" ||
     states.some((l) => l === "failed" || l === "unread" || l === "short" || l === "unshown");
-  /** Load again was pressed, and what it asked for has not settled. */
-  const [asked, setAsked] = useState(false);
-  const reloading = asked && states.includes("loading");
-  const [reloaded, setReloaded] = useState<string>();
-  useEffect(() => {
-    if (!asked || reloading) return;
-    setAsked(false);
-    if (!trouble) setReloaded(revision);
-  }, [asked, reloading, trouble, revision]);
-  // With no engine there is nothing to load from: the page does it by itself once one is back.
-  const mayLoad = online && (trouble || reloading);
-  const couldLoad = useRef(mayLoad);
-  // The button may leave with the focus in it: the line it stood in takes it.
-  useEffect(() => {
-    const left = couldLoad.current && !mayLoad;
-    couldLoad.current = mayLoad;
-    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
-    document.getElementById(WHY_ID)?.focus({ preventScroll: true });
-  }, [mayLoad]);
-  const wasStale = useRef(props.stale);
-  useEffect(() => {
-    const left = wasStale.current && !props.stale;
-    wasStale.current = props.stale;
-    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
-    heading.current?.focus({ preventScroll: true });
-  }, [props.stale]);
+  const again = useLoadAgain({
+    online,
+    trouble,
+    loading: states.includes("loading"),
+    revision,
+    onPress: props.onRetry,
+  });
+  useStaleFocus(props.stale, heading);
   const loadAgain = () => {
-    setTried({ round, paths: new Set([...retried, ...unshown]) });
-    setAsked(true);
-    setReloaded(undefined);
-    props.onRetry();
+    retry(unshown);
+    again.press();
   };
 
   /** The takes played since these files were loaded. */
@@ -720,15 +658,10 @@ export function Room(props: RoomProps) {
           onSeenOutside={(on) => setSeenOn(on ? ticked : undefined)}
           sending={sending}
           holds={holds}
-          {...(mayLoad ? { loadAgain: { busy: reloading, onPress: loadAgain } } : {})}
+          {...(again.offered ? { loadAgain: { busy: again.reloading, onPress: loadAgain } } : {})}
           // Never beside a failure, or beside anything else that holds the approval back.
           reloaded={
-            reloaded === revision &&
-            online &&
-            !trouble &&
-            holds.length === 0 &&
-            !props.stale &&
-            !error
+            again.reloaded && online && !trouble && holds.length === 0 && !props.stale && !error
           }
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}

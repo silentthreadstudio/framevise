@@ -1,6 +1,6 @@
 /** One gate: what was submitted, large and first, and beside it the decision. */
 import type { Box, RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Connection,
   NO_ANSWER,
@@ -8,7 +8,7 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { DECISION_ID, Decision, VERDICT_ID, WHY_ID } from "../../shared/review/Decision.tsx";
+import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.tsx";
 import { type Earlier, moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
 import { fileId, type Source, SubmittedFile, size } from "../../shared/review/Files.tsx";
 import { type FilmShape, readFilmShape } from "../../shared/review/film-json.ts";
@@ -26,13 +26,14 @@ import {
   readiness,
   regionWords,
   setAside,
-  stillRetried,
   tickKey,
   toLookAt,
 } from "../../shared/review/model.ts";
 import { NextUp, type Waiter } from "../../shared/review/NextUp.tsx";
 import { Notices } from "../../shared/review/Notices.tsx";
+import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/reload.ts";
 import { Changed, send } from "../../shared/review/send.ts";
+import { Waiting } from "../../shared/review/Waiting.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
@@ -107,9 +108,10 @@ export function GateBoard(props: {
     const gone = Boolean(detail.error) && !silent && !offline;
     return (
       <Waiting
-        gateId={gateId}
+        film={film}
+        title={gone ? "Nothing to review here" : `Review ${gateId.slice(film.length + 1)}`}
+        named={!gone}
         onOpen={props.onOpen}
-        {...(gone ? { title: "Nothing to review here" } : {})}
         {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
       >
         {silent ? (
@@ -156,44 +158,6 @@ export function GateBoard(props: {
   );
 }
 
-/** A gate that is not on screen yet, or cannot be. Laid out like the films list. */
-function Waiting(props: {
-  gateId: string;
-  title?: string;
-  children: ReactNode;
-  onOpen?: ((gateId: string | null) => void) | undefined;
-  /** Asks the engine for the gate again. */
-  again?: { busy: boolean; onPress(): void };
-}) {
-  const film = filmOf(props.gateId);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  return (
-    <main className="films">
-      <h1 ref={heading} tabIndex={-1}>
-        {props.title ?? `Review ${props.gateId.slice(film.length + 1)}`}
-      </h1>
-      <div className="empty-card">
-        {!props.title && <p className="muted">{film}</p>}
-        <div role="status">{props.children}</div>
-        {props.again && (
-          <button
-            type="button"
-            className="primary"
-            aria-disabled={props.again.busy || undefined}
-            onClick={props.again.busy ? undefined : props.again.onPress}
-          >
-            Try again
-          </button>
-        )}
-        <button type="button" onClick={() => props.onOpen?.(null)}>
-          Back to all films
-        </button>
-      </div>
-    </main>
-  );
-}
-
 export interface BoardViewProps {
   gateId: string;
   detail: RoomFilmResponse;
@@ -220,7 +184,12 @@ export function BoardView(props: BoardViewProps) {
   const row = detail.gates.find((g) => g.gate.gate_id === gateId);
   if (!row) {
     return (
-      <Waiting gateId={gateId} title="Nothing to review here" onOpen={props.onOpen}>
+      <Waiting
+        film={filmOf(gateId)}
+        title="Nothing to review here"
+        named={false}
+        onOpen={props.onOpen}
+      >
         <p>
           There is no {gateId.slice(detail.film.length + 1)} review for the film {detail.film}.
         </p>
@@ -251,14 +220,8 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     opened.current = reopened;
     update((d) => moveAside(d, d.on));
   }, [reopened, update]);
-  /** The files that had not shown when Load again was pressed, for this round of this gate. */
   const round = `${stamp}.${reopened}`;
-  const [tried, setTried] = useState({ round, paths: new Set<string>() as ReadonlySet<string> });
-  const retried = tried.round === round ? tried.paths : new Set<string>();
-  useEffect(() => {
-    const paths = stillRetried(retried, loads);
-    if (paths.size < retried.size) setTried({ round, paths });
-  });
+  const [retried, retry] = useRetried(round, loads);
   const toLook = toLookAt(submission, loads, retried);
   const ticked = tickKey(revision, toLook);
   useEffect(() => setSeenOn((on) => (on === ticked ? on : undefined)), [ticked]);
@@ -322,37 +285,17 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         : hold.say,
     files: hold.files.map(named),
   }));
-  /** Load again was pressed, and what it asked for has not settled. */
-  const [asked, setAsked] = useState(false);
-  const reloading = asked && loadingCount(submission, loads) > 0;
-  const [reloaded, setReloaded] = useState<string>();
-  useEffect(() => {
-    if (!asked || reloading) return;
-    setAsked(false);
-    if (!trouble) setReloaded(revision);
-  }, [asked, reloading, trouble, revision]);
-  // With no engine there is nothing to load from: the page does it by itself once one is back.
-  const offered = online && (trouble || reloading);
-  const wasOffered = useRef(offered);
-  // The button may leave with the focus in it: the line it stood in takes it.
-  useEffect(() => {
-    const left = wasOffered.current && !offered;
-    wasOffered.current = offered;
-    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
-    document.getElementById(WHY_ID)?.focus({ preventScroll: true });
-  }, [offered]);
-  const wasStale = useRef(props.stale);
-  useEffect(() => {
-    const left = wasStale.current && !props.stale;
-    wasStale.current = props.stale;
-    if (!left || (document.activeElement && document.activeElement !== document.body)) return;
-    heading.current?.focus({ preventScroll: true });
-  }, [props.stale]);
+  const again = useLoadAgain({
+    online,
+    trouble,
+    loading: loadingCount(submission, loads) > 0,
+    revision,
+    onPress: () => props.onRetry?.(),
+  });
+  useStaleFocus(props.stale, heading);
   const loadAgain = () => {
-    setTried({ round, paths: new Set([...retried, ...unshown]) });
-    setAsked(true);
-    setReloaded(undefined);
-    props.onRetry?.();
+    retry(unshown);
+    again.press();
   };
   const source: Source = { client, film, revision, report, loads };
   const before = detail.decisions.filter(
@@ -509,15 +452,10 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
           sending={sending}
           holds={holds}
-          {...(offered ? { loadAgain: { busy: reloading, onPress: loadAgain } } : {})}
+          {...(again.offered ? { loadAgain: { busy: again.reloading, onPress: loadAgain } } : {})}
           // Never beside a failure, or beside anything else that holds the approval back.
           reloaded={
-            reloaded === revision &&
-            online &&
-            !trouble &&
-            holds.length === 0 &&
-            !props.stale &&
-            !error
+            again.reloaded && online && !trouble && holds.length === 0 && !props.stale && !error
           }
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
