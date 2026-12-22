@@ -6,7 +6,8 @@ from the start of the sound. An existing transcript.json is never written over.
 The model can miss words. So after the clip is read, every stretch that sounds and has no word near it is
 read again alone, and what still gives no word is listed as unheard. On a short sound the model also makes
 words up, so a word of a second read is kept only when two reads, framed differently, both give it; where
-only one does, the place is listed as unheard.
+only one does, the place is listed as unheard. Every word a second read adds is marked unsure. Words the
+model piles on one moment, which it does when it runs out of audio, are not taken as heard.
 
 The pauses are measured on the sound, not on the word times, which the model gives in 80 ms steps. The
 rule is the footage lab's: 10 ms frames, the room's floor at the 8th percentile of their levels, a pause
@@ -51,6 +52,8 @@ UNHEARD_SOUND = 0.25  # the least sound, in one stretch, that is worth reading a
 AROUND = 0.5  # how much of the clip a second read takes each side of a stretch, never into a word
 FRAMING = 1.0  # the silence put each side of a stretch for the read that confirms it
 AGREE = 0.3  # one word of the two reads: their times overlap, or their middles are this close
+STEP = 0.08  # the model's time step
+PILE = 3  # this many words in a row starting on one step are a pile
 
 # Sounds of hesitation. Phrases such as "you know" are words like any other here: only reading can tell.
 FILLERS = frozenset(("ah", "eh", "em", "er", "erm", "hm", "hmm", "mm", "uh", "uhm", "um", "umm"))
@@ -218,6 +221,44 @@ def agreed(first: list[dict], second: list[dict]) -> tuple[list[dict], list[dict
     return both, one + left
 
 
+def unpiled(words: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The words without those piled on one moment, and the places of the piles. The model ends some reads
+    with a row of words, real or invented, that all carry the same time."""
+    kept, places, first = [], [], 0
+    for i in range(1, len(words) + 1):
+        if i < len(words) and words[i]["start"] == words[first]["start"]:
+            continue
+        run = words[first:i]
+        if len(run) >= PILE:
+            places.append(_place(run[0]["start"] - STEP, max(w["end"] for w in run) + STEP))
+        else:
+            kept += run
+        first = i
+    return kept, places
+
+
+def _place(start: float, end: float) -> dict:
+    return {"from": round(start, 3), "to": round(end, 3)}
+
+
+def _repeats(new: list[dict], words: list[dict]) -> bool:
+    """Whether half of a second read's words, or more, are among the words just before or just after them.
+    That is what it gives when the first read put those words early, and left their sound uncovered."""
+    at, near = new[0]["start"], len(new) + 1
+    before = [w for w in words if w["start"] < at]
+    after = [w for w in words if w["start"] >= at]
+    for side in (before[-near:], after[:near]):
+        left = [_plain(w) for w in side]
+        hits = 0
+        for word in new:
+            if _plain(word) in left:
+                left.remove(_plain(word))
+                hits += 1
+        if 2 * hits >= len(new):
+            return True
+    return False
+
+
 def _clear(word: dict, words: list[dict]) -> bool:
     return all(word["end"] <= w["start"] or word["start"] >= w["end"] for w in words)
 
@@ -225,9 +266,10 @@ def _clear(word: dict, words: list[dict]) -> bool:
 def read_again(
     audio: np.ndarray, stretches: list[dict], words: list[dict], hear: Callable
 ) -> tuple[list[dict], list[dict]]:
-    """What a second read finds in the unheard stretches: the words, and the places where only one read
-    gave a word. Each stretch is read with a little of the clip around it, never into a word already
-    heard, and again with silence around that; a word is kept only when both reads give it."""
+    """What a second read finds in the unheard stretches: the words, marked unsure, and the places to list
+    for what it gave and did not keep. Each stretch is read with a little of the clip around it, never
+    into a word already heard, and again with silence around that; a word is kept only when both reads
+    give it, it is in no pile, and it does not repeat its neighbours."""
     known, found, doubted = list(words), [], []
     silence = np.zeros(int(FRAMING * RATE))
     for i, stretch in enumerate(stretches):
@@ -243,27 +285,37 @@ def read_again(
                 continue
             at, lasts = (first + a) / RATE, len(piece) / RATE
             with contextlib.redirect_stdout(sys.stderr):
-                alone = words_of([(at, lasts, hear(piece))])
+                alone, piled = unpiled(words_of([(at, lasts, hear(piece))]))
+                doubted += piled
                 if not alone:
                     continue
                 tokens = hear(np.concatenate([silence, piece, silence]))
-            framed = words_of([(at - FRAMING, lasts + 2 * FRAMING, tokens)])
+            framed, piled = unpiled(words_of([(at - FRAMING, lasts + 2 * FRAMING, tokens)]))
+            doubted += piled
             both, one = agreed(alone, framed)
             new = [w for w in both if _clear(w, known)]
+            if new and _repeats(new, sorted(known, key=lambda w: w["start"])):
+                new, one = [], one + new
+            for word in new:
+                word["unsure"] = True
             found += new
             known += new
-            doubted += [{"from": w["start"], "to": w["end"]} for w in one if _clear(w, known)]
+            doubted += [_place(w["start"], max(w["end"], w["start"] + STEP)) for w in one if _clear(w, known)]
     return found, doubted
 
 
-def joined(stretches: list[dict]) -> list[dict]:
-    """The stretches in order, those that touch or overlap made one."""
+def joined(stretches: list[dict], lasts: float) -> list[dict]:
+    """The stretches in order, held inside a clip that lasts `lasts` seconds, those that touch or overlap
+    made one and empty ones dropped. A second read can time a word in the silence put around it."""
     out: list[dict] = []
     for stretch in sorted(stretches, key=lambda s: (s["from"], s["to"])):
-        if out and stretch["from"] <= out[-1]["to"]:
-            out[-1]["to"] = max(out[-1]["to"], stretch["to"])
+        start, end = max(0.0, stretch["from"]), min(lasts, stretch["to"])
+        if end <= start:
+            continue
+        if out and start <= out[-1]["to"]:
+            out[-1]["to"] = max(out[-1]["to"], end)
         else:
-            out.append({"from": max(0.0, stretch["from"]), "to": stretch["to"]})
+            out.append({"from": start, "to": end})
     return out
 
 
@@ -360,13 +412,14 @@ def run(job: TranscriptJob) -> dict:
     with contextlib.redirect_stdout(sys.stderr):
         hear = listener(folder)
     pauses, tone = quiet(audio)
-    words = read(audio, pieces(len(audio), pauses), hear)
+    words, piled = unpiled(read(audio, pieces(len(audio), pauses), hear))
     again, doubted = read_again(audio, unheard(audio, pauses, words), words, hear)
     words = _numbered(sorted(words + again, key=lambda w: (w["start"], w["end"])))
     floor, voice = room_floor(levels(audio)), voice_level(audio, words)
-    # A doubted place that the other stretches have since filled with a word is not unheard.
-    doubted = [d for d in doubted if _clear({"start": d["from"], "end": d["to"]}, words)]
-    about = {"unheard": joined(unheard(audio, pauses, words) + doubted), "soundOffset": offset}
+    # A place listed for what was not kept is not unheard once a word has since filled it.
+    places = [p for p in piled + doubted if _clear({"start": p["from"], "end": p["to"]}, words)]
+    lasts = len(audio) * 1000 // RATE / 1000  # rounded down: no stretch ends after the clip
+    about = {"unheard": joined(unheard(audio, pauses, words) + places, lasts), "soundOffset": offset}
     if floor is not None:
         about["noiseFloor"] = round(floor, 1)
     if voice is not None:
@@ -379,6 +432,7 @@ def run(job: TranscriptJob) -> dict:
         "transcript": str(path),
         "words": len(words),
         "fillers": sum("filler" in w for w in words),
+        "unsure": sum("unsure" in w for w in words),
         **about,
         "model": models.PARAKEET.repo,
         "revision": models.PARAKEET.revision,

@@ -229,7 +229,8 @@ def test_a_word_the_long_read_drops_is_found_by_reading_its_place_alone(model, p
     assert [w["text"] for w in found["words"]] == ["So", "uh", "far", "we"]
     assert [w["id"] for w in found["words"]] == ["w0", "w1", "w2", "w3"]
     assert found["words"][2]["start"] == pytest.approx(2.3, abs=0.02)
-    assert out["unheard"] == found["unheard"] == []
+    assert [w.get("unsure") for w in found["words"]] == [None, None, True, None]  # only the second read's
+    assert out["unsure"] == 1 and out["unheard"] == found["unheard"] == []
 
 
 def test_sound_that_gives_no_word_twice_is_listed_as_unheard(model, present):
@@ -273,7 +274,88 @@ def test_two_reads_agree_on_a_word_they_give_in_the_same_place(first, second, bo
 
 def test_stretches_that_touch_are_one():
     spans = [{"from": 2.0, "to": 3.0}, {"from": 0.5, "to": 1.0}, {"from": 1.0, "to": 1.5}, {"from": 2.5, "to": 2.7}]
-    assert transcript.joined(spans) == [{"from": 0.5, "to": 1.5}, {"from": 2.0, "to": 3.0}]
+    assert transcript.joined(spans, 10.0) == [{"from": 0.5, "to": 1.5}, {"from": 2.0, "to": 3.0}]
+
+
+def test_stretches_are_held_inside_the_clip_and_empty_ones_dropped():
+    spans = [{"from": -0.9, "to": -0.04}, {"from": -0.2, "to": 0.3}, {"from": 5.9, "to": 6.2}, {"from": 6.12, "to": 6.2}]
+    assert transcript.joined(spans, 6.0) == [{"from": 0.0, "to": 0.3}, {"from": 5.9, "to": 6.0}]
+
+
+def test_a_word_timed_in_the_silence_put_before_the_clip_gives_no_stretch_before_the_clip(model, present):
+    # The framed read says "Uh" in the added silence: on a 6 s cut of the lab clip this listed {0, -0.04}.
+    def hear(audio):
+        if len(audio) > 2.5 * RATE:
+            return [t for t in bursts(audio) if t.text != " far"]
+        framed = not audio[: RATE // 10].any()
+        return [token(" Uh", 0.1, 0.18)] if framed else bursts(audio)
+
+    model.hear = hear
+    write_wav(present / "a.wav", np.concatenate([burst(1100), room(0.5), burst(500), room(1.0)]), RATE)
+    result = call(present, BASE)
+    assert result["ok"], result
+    found = json.loads((present / "out" / "transcript.json").read_text())
+    for stretch in found["unheard"]:
+        assert 0 <= stretch["from"] < stretch["to"] <= 2.3
+    assert zod("TranscriptResult", [result]) == [True] and zod("Transcript", [found]) == [True]
+
+
+def test_a_second_read_that_repeats_the_word_before_it_adds_nothing(model, present):
+    # The long read puts "far" 0.6 s early, in the quiet, and leaves its sound uncovered: a clip stopped in
+    # mid-sentence gave "My mother My mother".
+    def hear(audio):
+        if len(model.reads) > 1:
+            return bursts(audio)
+        return [token(" far", 0.95, 1.05) if t.text == " far" else t for t in bursts(audio)]
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 1100)))
+    found = json.loads(Path(out["transcript"]).read_text())
+    assert [w["text"] for w in found["words"]] == ["So", "far"]
+    (gap,) = out["unheard"]
+    assert (gap["from"], gap["to"]) == pytest.approx((1.4, 1.8), abs=0.02)
+
+
+@pytest.mark.parametrize(
+    "new, before, after, repeats",
+    [
+        ("My mother", "laughed My mother", "", True),
+        ("Bye more", "By more", "", True),
+        ("And if", "", "and if you do", True),
+        ("Ah okay let me check", "better for everyone", "My father built", False),
+        ("and nobody has touched it", "built that wall himself and", "", False),
+    ],
+)
+def test_a_second_read_repeats_when_half_its_words_are_beside_it(new, before, after, repeats):
+    words = lambda text, at: [{"text": t, "start": at + i / 10, "end": at + i / 10} for i, t in enumerate(text.split())]
+    assert transcript._repeats(words(new, 5.0), words(before, 4.0) + words(after, 8.0)) is repeats
+
+
+def test_words_piled_on_one_moment_are_not_given_as_heard(model, present):
+    # Seven words in a row at 5.92 s, none of them said: the model ran out of audio.
+    def hear(audio):
+        pile = [token(f" {w}", 1.9, 1.9) for w in ("and", "we're", "not")]
+        return bursts(audio) + (pile if len(model.reads) == 1 else [])
+
+    model.hear = hear
+    out = transcript.run(clip(present, speech(500, 1100)))
+    found = json.loads(Path(out["transcript"]).read_text())
+    assert [w["text"] for w in found["words"]] == ["So", "far"]
+    (gap,) = out["unheard"]
+    assert (gap["from"], gap["to"]) == pytest.approx((1.82, 1.98))
+
+
+def test_two_words_on_one_moment_are_not_a_pile_and_a_piled_end_read_again_is_kept(model, present):
+    words = [{"text": t, "start": a, "end": a} for t, a in (("a", 1.0), ("b", 1.0), ("c", 1.08))]
+    assert transcript.unpiled(words) == (words, [])
+    model.hear = lambda audio: (
+        [token(f" {w}", 1.9, 1.9) for w in ("so", "uh", "we")] if len(model.reads) == 1 else bursts(audio)
+    )
+    out = transcript.run(clip(present, speech(500, 700)))
+    found = json.loads(Path(out["transcript"]).read_text())
+    assert [(w["text"], w["unsure"]) for w in found["words"]] == [("So", True), ("uh", True)]
+
+
 
 
 # ---------------------------------------------------------------- the task

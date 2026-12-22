@@ -24,7 +24,10 @@ const Stretch = z.strictObject({ from: Seconds, to: Seconds });
 
 /** What a caller needs to know before it trusts the words and pauses. */
 const About = {
-  /** Stretches that sound and gave no word, also when read again. Speech may be missing there. */
+  /**
+   * Stretches that sound and gave no word that could be kept. Speech may be missing there. An empty list
+   * does not prove that nothing was missed: a short sound beside a word, or in a pause, is not listed.
+   */
   unheard: z.array(Stretch),
   /** Seconds the sound starts after the picture: add it to a time to put it on the picture's clock. */
   soundOffset: z.number(),
@@ -41,6 +44,8 @@ export const TranscriptOutput = z.strictObject({
   words: z.int().nonnegative(),
   /** How many of them are marked as fillers. They are among `words`. */
   fillers: z.int().nonnegative(),
+  /** How many of them are marked as unsure. They are among `words`. */
+  unsure: z.int().nonnegative(),
   ...About,
   model: z.string().min(1),
   revision: z.string().regex(/^[0-9a-f]{40}$/),
@@ -54,6 +59,8 @@ export const TranscriptWord = z.strictObject({
   end: Seconds,
   /** Present on a sound of hesitation, such as "um". The word is kept like any other. */
   filler: z.literal(true).optional(),
+  /** Present on a word only a second read gave: show it as unsure. */
+  unsure: z.literal(true).optional(),
 });
 export type TranscriptWord = z.infer<typeof TranscriptWord>;
 

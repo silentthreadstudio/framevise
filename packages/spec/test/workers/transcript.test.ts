@@ -55,6 +55,7 @@ describe("the transcript result", () => {
     transcript: "/clips/transcript.json",
     words: 0,
     fillers: 0,
+    unsure: 0,
     unheard: [{ from: 1, to: 1.4 }],
     soundOffset: -0.02,
     model: "mlx-community/parakeet-tdt-0.6b-v3",
@@ -93,5 +94,12 @@ describe("transcript.json", () => {
     const [word] = file.words;
     const unmarked = { ...file, words: [{ ...word, filler: false }] };
     assert.equal(Transcript.safeParse(unmarked).success, false);
+  });
+
+  test("a word is marked as unsure or not marked at all", () => {
+    const [word] = file.words;
+    const marked = (unsure: boolean) => ({ ...file, words: [{ ...word, unsure }] });
+    assert.ok(Transcript.safeParse(marked(true)).success);
+    assert.equal(Transcript.safeParse(marked(false)).success, false);
   });
 });

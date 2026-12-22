@@ -301,7 +301,8 @@ uv run --project workers/audio fetch-models transcribing      # Parakeet, 2509 M
 {
   "words": [
     { "id": "w0", "text": "So,", "start": 0.32, "end": 0.48 },
-    { "id": "w1", "text": "uh,", "start": 0.56, "end": 0.72, "filler": true }
+    { "id": "w1", "text": "uh,", "start": 0.56, "end": 0.72, "filler": true },
+    { "id": "w2", "text": "okay.", "start": 0.8, "end": 1.04, "unsure": true }
   ],
   "pauses": [{ "from": 0, "to": 0.29 }],
   "roomTone": { "from": 3.1, "to": 3.62 },
@@ -318,10 +319,15 @@ The result carries `unheard`, `soundOffset`, `noiseFloor` and `voiceLevel` too.
   mm, uh, uhm, um, umm. Phrases such as "you know" or "o sea" are not marked, since only reading tells a
   filler from a word.
 - A clip over 20 s is cut in its pauses, and each piece of 10 to 20 s is read alone.
-- `unheard`: after that, each stretch that sounds and has no word near it is read again alone. A word is
-  added only when two reads of it, framed differently, both give it, since on a short sound the model makes
-  words up. What is left is listed: speech the model missed, or a cough, a laugh, music or other noise. A
-  missed sound right beside a heard word may not be listed.
+- After that, each stretch that sounds and has no word near it is read again alone. A word is added only
+  when two reads of it, framed differently, both give it, and it does not repeat the words beside it, since
+  on a short sound the model makes words up. An added word carries `"unsure": true`: show it as unsure. Two
+  reads can still agree on a word nobody said, as on a blow into the microphone.
+- Three words or more on one moment are what the model gives when it runs out of audio, often invented.
+  They are not kept; that end is read again.
+- `unheard`: what is left with sound and no word that could be kept. It is speech the model missed, or a
+  cough, a laugh, music or other noise. **An empty `unheard` does not prove that nothing was missed**: a
+  missed sound right beside a heard word, or quiet enough to count as a pause, is not listed.
 - `soundOffset` is the seconds the sound starts after the picture, 0 for a sound file. Add it to a time to
   put it on the picture's clock.
 - Word times come from the model in steps of 0.08 s, and a word can start and end at the same time. A word
