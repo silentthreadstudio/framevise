@@ -1017,7 +1017,11 @@ async function killedEngine(film: Film, target: string, heldAt: string, ran: num
 }
 
 async function until(ready: () => boolean): Promise<void> {
-  while (!ready()) await new Promise((resolve) => setTimeout(resolve, 20));
+  const late = Date.now() + 30_000;
+  while (!ready()) {
+    assert.ok(Date.now() < late, `never came true: ${ready}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 describe("any change to what draws a frame is drawn again", () => {
@@ -1473,6 +1477,107 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     assert.ok(vouched(film), stampOf(film));
     const record = readText(join(film.dir, ".fv/frames/.stills/hook/9x16.json"));
     assert.equal(record, "{}");
+  });
+});
+
+describe("two engines on one film", () => {
+  /** Frame `n` of the one-window film is the picture at `file`. */
+  const shows = (film: Film, n: number, file: string) => {
+    const name = `frame_${String(n).padStart(6, "0")}.png`;
+    const frame = join(film.dir, ".fv/frames/film/9x16.noindex", name);
+    return existsSync(frame) && readFileSync(frame).equals(readFileSync(file));
+  };
+  const stamp = (film: Film) => readFileSync(join(film.dir, ".fv/frames/film/9x16.inputs"), "utf8");
+
+  /**
+   * Engine `a`, with a home of its own, draws a one-window film of three chunks and holds the last
+   * two after drawing them. The page then changes, and engine `b` starts on it and holds.
+   */
+  async function started() {
+    const { film, draw } = windowed("comp", 12);
+    // Both write the CLI's state files in the one project folder.
+    const fake = FAKE.replace("rmSync(file)", "rmSync(file, { force: true })");
+    writeFileSync(join(root, "fake.mjs"), fake);
+    mkdirSync(join(root, "a"));
+    // It says so once a chunk's frames are copied: the page may change from then on.
+    const drawsThenHolds =
+      fake.replace('existsSync(join(here, "hold"))', "false") +
+      `appendFileSync(join(here, "drawn"), flag("--start") + "\\n");
+      const late = Date.now() + 20000;
+      while (existsSync(join(here, "hold-" + flag("--start"))) && Date.now() < late) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }`;
+    writeFileSync(join(root, "a/fake.mjs"), drawsThenHolds);
+    for (const start of ["4", "8"]) writeFileSync(join(root, `a/hold-${start}`), "");
+    const theirs = openJournal(join(root, "a.db"));
+    const a = createWork({
+      journal: theirs,
+      log: () => {},
+      hyperframes: { cli: () => [process.execPath, join(root, "a/fake.mjs")] },
+      headroom: { read: async () => ({ load: 0, freePct: 100 }) },
+      totalMemGb: 16,
+      freeDiskGb: () => 100,
+    });
+    const log = join(root, "a/drawn");
+    const drawn = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").length - 1 : 0);
+    const first = a.render(film, request(film, "film"));
+    await until(() => drawn() === 2);
+    draw("<html>2</html>", art.small);
+    writeFileSync(join(root, "hold"), "");
+    const second = work().render(film, request(film, "film"));
+    await until(() => renders().length === 1);
+    const release = (start: string) => rmSync(join(root, `a/hold-${start}`), { force: true });
+    const end = async () => {
+      release("4");
+      release("8");
+      rmSync(join(root, "hold"), { force: true });
+      await a.close();
+      theirs.close();
+    };
+    return { film, drawn, first, second, release, end };
+  }
+
+  async function redraws(film: Film) {
+    const before = renders().length;
+    const response = await work().render(film, request(film, "film"));
+    assert.equal(response.status, "done", JSON.stringify(response));
+    assert.equal(renders().length, before + 3, "all three chunks are drawn again");
+    for (const n of [0, 120, 240]) assert.ok(shows(film, n, art.small), `frame ${n}`);
+  }
+
+  test("the one that saw a change marks the other's stamp before the other is done", async () => {
+    const { film, first, second, release, end } = await started();
+    try {
+      release("4");
+      release("8");
+      assert.equal((await first).status, "failed");
+      assert.equal(stamp(film), "rendering");
+      rmSync(join(root, "hold"));
+      // It took the first's old chunk as finished, so it does not answer for these frames.
+      assert.match(failed(await second)[0] ?? "", /changed while it was being rendered/);
+      assert.equal(stamp(film), "rendering");
+      await redraws(film);
+    } finally {
+      await end();
+    }
+  });
+
+  test("the one that saw a change marks the other's verified stamp", async () => {
+    const { film, drawn, first, second, release, end } = await started();
+    try {
+      release("4");
+      await until(() => shows(film, 120, art.text) && drawn() === 3);
+      rmSync(join(root, "hold"));
+      // The stated limit: the other is done before the first has looked.
+      assert.equal((await second).status, "done");
+      assert.match(stamp(film), /^[0-9a-f]{64}$/);
+      release("8");
+      assert.equal((await first).status, "failed");
+      assert.equal(stamp(film), "rendering");
+      await redraws(film);
+    } finally {
+      await end();
+    }
   });
 });
 

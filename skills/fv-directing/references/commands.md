@@ -58,7 +58,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     keep the file elsewhere. Nor may a file that is added, changed or swapped while its composition renders, and
     put back exactly as it was before the engine next looks (when the render ends or, after the engine was killed, when
     the render is asked for again), be seen: what was drawn meanwhile is kept, so leave the folders alone during a
-    render.
+    render. And two engines, each with a home of its own, that render one film at once share its frames: one may
+    answer with a chunk the other drew from an older picture, which stays until the other looks and marks it, and for
+    good if it is killed first. Render a film from one home at a time.
   - `styleframes` reads `styleframes/plan.json`,
     `{"moments": [{"id": "hook", "beat": "b1-open", "t": 0.5, "why": "the opening claim"}]}`, where `t` is seconds
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in

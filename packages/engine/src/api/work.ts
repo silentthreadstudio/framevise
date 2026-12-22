@@ -243,16 +243,21 @@ export function createWork({
       unread = e;
       return true;
     });
-    // A stamp removed while the job ran stays removed, and the frames are drawn again.
-    const marked = () => readText(stamp()) === drawing(hash);
-    if (edited && marked()) writeFileSync(stamp(), DISCARDED);
+    // Another engine, from a home of its own, may have stamped the folder since. A change seen
+    // discards whatever it wrote: the folder may hold chunks of both. A stamp removed while the job
+    // ran stays removed, and the frames are drawn again.
+    const written = readText(stamp());
+    if (edited && written !== undefined) writeFileSync(stamp(), DISCARDED);
     // Why the job failed says more than what reading the film now says, a link it refused among it.
     if (job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
     if (unread !== undefined) throw unread;
-    if (edited) throw stale();
-    if (marked()) writeFileSync(stamp(), hash);
+    // Nor are these frames answered for when another engine has discarded them or drawn another
+    // picture over them.
+    const ours = written === undefined || written === hash || written === drawing(hash);
+    if (edited || !ours) throw stale();
+    if (written === drawing(hash)) writeFileSync(stamp(), hash);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -772,6 +777,9 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * elsewhere. Nor may a file that is added, changed or swapped while its composition renders, and
  * put back exactly as it was before the engine next looks (when the render ends or, after the
  * engine was killed, when the render is asked for again), be seen: what was drawn meanwhile is kept.
+ * And two engines, each with a home of its own, that render one film at once share its frames: one
+ * may answer with a chunk the other drew from an older picture, which stays until the other looks
+ * and marks the stamp, and for good if it is killed first. Render a film from one home at a time.
  */
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
