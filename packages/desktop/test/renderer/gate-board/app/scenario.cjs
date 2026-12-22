@@ -1,0 +1,158 @@
+/** What only the built app proves. Each step throws with what it saw. */
+const { execFileSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const ROOT = process.env.ROOT;
+
+module.exports = async ({ electron, app, win }) => {
+  const requests = [];
+  electron.session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ["http://127.0.0.1/*"] },
+    (details, done) => {
+      const { Origin: origin, Range: range } = details.requestHeaders;
+      requests.push({ url: details.url, method: details.method, origin, range });
+      done({});
+    },
+  );
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const js = (code) => win().webContents.executeJavaScript(code);
+  const until = async (code, what) => {
+    const end = Date.now() + 25_000;
+    let last;
+    while (Date.now() < end) {
+      try {
+        if (await js(`!!(${code})`)) return;
+      } catch (error) {
+        last = error;
+      }
+      await pause(50);
+    }
+    const page = await js("document.body.innerText").catch(() => "(no page)");
+    throw new Error(`never ${what}${last ? ` (${last.message})` : ""}\n${page}`);
+  };
+  const expect = async (code, what) => {
+    if (!(await js(`!!(${code})`))) {
+      throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
+    }
+  };
+  const step = (name) =>
+    execFileSync(process.env.BUN, [join(__dirname, "films.ts"), name, ROOT], { stdio: "inherit" });
+  const journal = (film, stage) =>
+    JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
+      .decisions;
+
+  const approve = "document.querySelector('.verdicts .primary')";
+  const changes = "document.querySelector('.verdicts .secondary')";
+  const click = (code) => js(`(${code}).click()`);
+  const button = (label) =>
+    `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('${label}'))`;
+  // React listens for `input`, and reads the value the element's own setter stored.
+  const type = (selector, text) =>
+    js(`(() => {
+      const e = document.querySelector(${JSON.stringify(selector)});
+      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, ${JSON.stringify(text)});
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  const go = async (gate, ready) => {
+    app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
+    const film = gate.split(".")[0];
+    await until(
+      `location.hash === '#gate/${gate}' && document.querySelector('.board-head p')?.textContent.startsWith('${film}') && (${ready})`,
+      `opened ${gate}`,
+    );
+  };
+  const loaded =
+    "!/^(Loading|Reading)/.test(document.getElementById('why-not')?.textContent ?? '')";
+
+  // The app is open first, and the engine starts after it.
+  await until("document.querySelector('.engine-state')", "drawn");
+  step("make");
+  step("gates");
+  await until(
+    "document.querySelector('.engine-state').textContent === 'Engine connected'",
+    "online",
+  );
+
+  // A tick holds for the files that were there when it was made.
+  await go("bin-film.research", `document.querySelector('.check') && ${loaded}`);
+  await click("document.querySelector('.check input')");
+  await until(`!${approve}.disabled`, "approvable once ticked");
+  step("bin-again");
+  await until("!document.querySelector('.check input').checked", "unticked by the new round");
+  await expect(`${approve}.disabled`, "Approve waits for another look");
+
+  // A pick and a note hold for the round they were made in.
+  await go("concept-film.concept", `document.querySelector('.options') && ${loaded}`);
+  await click("document.querySelector('input[value=paper]')");
+  await type(".field textarea", "Ship the paper one.");
+  step("concept-again");
+  await until("document.querySelector('.options').textContent.includes('CGI')", "round two shown");
+  await until(loaded, "loaded");
+  await expect("!document.querySelector('.options input:checked')", "nothing picked");
+  await expect("document.querySelector('.field textarea').value === ''", "the note is empty");
+  await expect(
+    "document.querySelector('.earlier').textContent.includes('Ship the paper one.')",
+    "the words are kept",
+  );
+
+  // A decision with its pick reaches the journal, without the earlier words.
+  await click("document.querySelector('input[value=ledger]')");
+  await click(approve);
+  await until("document.querySelector('.decided')", "decided");
+  const [last] = journal("concept-film", "concept").slice(-1);
+  if (last.pick !== "ledger" || last.note) throw new Error(JSON.stringify(last));
+
+  // An open still note holds up both verdicts and survives leaving the gate.
+  const stills = `document.querySelectorAll('.still img').length === 2 && ${loaded}`;
+  await go("still-film.styleframes", stills);
+  await until(`!${approve}.disabled`, "approvable");
+  await click("document.querySelector('[id=\"note-quay-16x9\"]')");
+  await type("#note-text", "The horizon is wrong.");
+  await until(`${approve}.disabled && ${changes}.disabled`, "both verdicts held");
+  await go("bin-film.research", "document.querySelector('.check')");
+  await go("still-film.styleframes", stills);
+  await expect("document.querySelector('#note-text').value === 'The horizon is wrong.'", "kept");
+  await click(button("Keep note"));
+  await until(`!${changes}.disabled`, "the kept note can be sent");
+
+  // A still with a third of its bytes is not loaded, and the gate can still be sent back.
+  step("cut-still");
+  win().webContents.reload();
+  await pause(300);
+  await until(`location.hash === '#gate/still-film.styleframes' && ${stills}`, "reloaded");
+  await expect(
+    "document.querySelector('.earlier').textContent.includes('The horizon is wrong.')",
+    "the note on the earlier still is kept, not sent",
+  );
+  await until("document.body.innerText.includes('not all there')", "said it is not whole");
+  await type(".field textarea", "The wide still stops half way down.");
+  await until(`${approve}.disabled && !${changes}.disabled`, "cut still: changes only");
+  step("whole-still");
+  win().webContents.reload();
+  await pause(300);
+  await until(`${stills} && !${approve}.disabled`, "whole again");
+
+  // A video loads with range requests; cut, it cannot be approved.
+  await go("cut-film.research", `document.querySelector('video') && ${loaded}`);
+  await until(`!${approve}.disabled`, "a whole video can be approved");
+  step("cut-video");
+  win().webContents.reload();
+  await pause(300);
+  await until(`document.querySelector('video') && ${loaded}`, "reloaded");
+  await type(".field textarea", "The video stops early.");
+  await until(`${approve}.disabled && !${changes}.disabled`, "cut video: changes only");
+
+  // Every request reached the engine as the room.
+  const asked = requests.filter((r) => r.method !== "OPTIONS");
+  const stranger = asked.find((r) => r.origin !== "framevise-room://app");
+  if (stranger) throw new Error(`asked without the room's origin: ${JSON.stringify(stranger)}`);
+  for (const [what, found] of [
+    ["a fetch", asked.some((r) => r.url.includes("/room/v0/films/"))],
+    ["the event stream", asked.some((r) => r.url.includes("/room/v0/events"))],
+    ["a video range", asked.some((r) => r.url.includes("quay.mp4") && r.range)],
+  ]) {
+    if (!found) throw new Error(`no request seen for ${what}`);
+  }
+};
