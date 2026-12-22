@@ -21,11 +21,16 @@
 import { createHash } from "node:crypto";
 import {
   type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  readSync,
   realpathSync,
   rmSync,
   statfsSync,
@@ -35,6 +40,8 @@ import {
 import { open } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import { setImmediate as turn } from "node:timers/promises";
 import {
   type Film as FilmSpec,
   type FormatId,
@@ -46,8 +53,9 @@ import {
   type RenderResponse,
   StyleframePlan,
 } from "@framevise/spec";
+import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
-import { filmPath, inside } from "../film/confine.ts";
+import { filmPath, inside, openSource } from "../film/confine.ts";
 import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
@@ -345,12 +353,19 @@ export function createWork({
     async render(film, request) {
       film.process.checkJob(HYPERFRAMES_KIND);
       const spec = readFilm(film.dir).film;
-      const units = plan(film.dir, spec, request, named);
+      const units = plan(film.dir, spec, request);
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
       const now = askedOf(journal, film, spec, units, digests, options.onListed);
-      // One at a time, so the units of one folder read each of its files once.
       const pictures = new Map<Unit, string>();
-      for (const unit of units) pictures.set(unit, await now(unit));
+      // One at a time, so the units of one folder read each of its files once.
+      const hashed = (async () => {
+        for (const unit of units) pictures.set(unit, await now(unit));
+      })();
+      // Awaited below; the first folder is already listed, before anything else could edit it.
+      hashed.catch(() => {});
+      // Every composition is checked before the first job starts, and its refusal is said first.
+      for (const unit of units) await refuseNeverDrawn(film.dir, unit, named);
+      await hashed;
       const key = JSON.stringify([
         film.dir,
         request.target,
@@ -498,6 +513,7 @@ export async function withStillMisses<T>(
 ): Promise<T> {
   const known = new Map<string, Hashed>();
   const digests: Digests = new Map();
+  const named: Named = new Map();
   for (let pass = 1; pass <= PASSES; pass++) {
     const wanted = new Map<string, () => Promise<string>>();
     const lookup: Lookup = (key, read) => {
@@ -509,7 +525,7 @@ export async function withStillMisses<T>(
       if ("error" in found) throw found.error;
       return found.hash;
     };
-    const misses = stillMisses(journal, film, lookup, digests);
+    const misses = stillMisses(journal, film, lookup, digests, named);
     if (wanted.size === 0) return then(misses);
     for (const [key, read] of wanted) {
       try {
@@ -529,11 +545,24 @@ export async function withStillMisses<T>(
  * What keeps a film's stills from being submitted: each moment of the plan, in each format, without
  * a passing still of the film as it is now, and each still on disk that they do not name.
  */
-function stillMisses(journal: Journal, film: Film, lookup: Lookup, digests: Digests): Miss[] {
+function stillMisses(
+  journal: Journal,
+  film: Film,
+  lookup: Lookup,
+  digests: Digests,
+  named: Named,
+): Miss[] {
   const { dir } = film;
   try {
     const spec = readFilm(dir).film;
-    const units = plan(dir, spec, { film: dir, target: "styleframes" }, new Map());
+    const units = plan(dir, spec, { film: dir, target: "styleframes" });
+    for (const unit of units) {
+      const inputs = pictureInputs(dir, spec, unit.part, unit.format);
+      lookup(`names\0${JSON.stringify(inputs)}`, async () => {
+        await refuseNeverDrawn(dir, unit, named);
+        return "";
+      });
+    }
     const own = ownStills(units);
     const picture = (unit: Unit) => {
       // What is hashed is what the key was made from, never a second listing of the folder.
@@ -653,7 +682,7 @@ function parts(spec: FilmSpec): Part[] {
 }
 
 /** The jobs a request asks for, format by format; refused when it names what the film lacks. */
-function plan(dir: string, spec: FilmSpec, request: RenderRequest, named: Named): Unit[] {
+function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
   const declared = Object.keys(spec.formats) as FormatId[];
   if (request.format && !declared.includes(request.format)) {
     throw refuse(`the film has no format ${request.format}; it has ${declared.join(", ")}`);
@@ -689,11 +718,8 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest, named: Named)
     wanted = chosen.map((part) => ({ part, from: part.first, to: part.first + part.count }));
   }
   const units = formats.flatMap((format) => wanted.map((unit) => ({ ...unit, format })));
-  // Every composition is checked before the first job starts.
-  for (const unit of units) {
-    const { project } = sources(dir, unit.part, unit.format);
-    refuseNeverDrawn(dir, project, unit.part.roots[unit.format] as string, named);
-  }
+  // Every composition is found before the first job starts.
+  for (const unit of units) sources(dir, unit.part, unit.format);
   return units;
 }
 
@@ -826,10 +852,44 @@ function namesWritten(text: string): string[] {
 
 type Named = Map<string, string[]>;
 
+/** All of a text up to the last character that ends every name. */
+const UP_TO_A_BREAK = /^[\s\S]*["'`()<>?#\r\n]/;
+
+/**
+ * The names written in the file at `file`, a real path in the film folder `top`: opened as every
+ * film file is (`openSource`), and read a chunk at a time, other requests going on between two.
+ * A text with no end of a name for a whole chunk is cut anywhere, the last name's length kept.
+ */
+async function namesInFile(top: string, file: string): Promise<string[]> {
+  const source = openSource(top, file);
+  if ("why" in source) {
+    const why = fileFault(statSync(file)) ?? source.why;
+    throw refuse(`${relative(top, file)} ${why}`);
+  }
+  const names = new Set<string>();
+  const decoder = new StringDecoder("utf8");
+  const chunk = Buffer.allocUnsafe(1 << 17);
+  let rest = "";
+  try {
+    for (;;) {
+      const read = readSync(source.fd, chunk, 0, chunk.length, null);
+      const text = rest + (read ? decoder.write(chunk.subarray(0, read)) : decoder.end());
+      const end = read ? (UP_TO_A_BREAK.exec(text)?.[0].length ?? 0) : text.length;
+      const long = text.length - end > chunk.length;
+      for (const name of namesWritten(long ? text : text.slice(0, end))) names.add(name);
+      if (!read) return [...names];
+      rest = text.slice(long ? -LONGEST_NAME : end);
+      await turn();
+    }
+  } finally {
+    closeSync(source.fd);
+  }
+}
+
 /** The real path of the file a path leads to, or undefined when it leads to none. */
 function realFile(path: string): string | undefined {
   try {
-    return statSync(path).isFile() ? realpathSync(path) : undefined;
+    return statSync(path).isFile() ? realpathSync.native(path) : undefined;
   } catch {
     return undefined;
   }
@@ -851,19 +911,23 @@ function wouldBe(path: string, hops = 0): string {
 }
 
 /**
- * Refuses `root` when it, or a file it names, names a never-drawn file or one in the stills folder.
+ * Refuses the composition of `unit`, in a film that is one, when it, or a file it names, names a
+ * never-drawn file or one in the stills folder.
  * A name counts when it leads, from the file that writes it or from the project folder, to such a
  * file that exists, or, leading to no file from either, to a place in the stills folder.
  * `named` keeps each file's names until the file is touched, so asking again reads nothing.
+ * Other requests go on while it reads and looks names up, however much there is.
  */
-function refuseNeverDrawn(dir: string, project: string, root: string, named: Named): void {
-  const top = realpathSync(dir);
-  if (realpathSync(project) !== top) return;
-  const queue = [realpathSync(join(dir, root))];
+async function refuseNeverDrawn(dir: string, unit: Unit, named: Named): Promise<void> {
+  const top = realpathSync.native(dir);
+  const { project } = sources(dir, unit.part, unit.format);
+  if (realpathSync.native(project) !== top) return;
+  const root = unit.part.roots[unit.format] as string;
+  const queue = [realpathSync.native(join(dir, root))];
   const seen = new Set(queue);
   for (const file of queue) {
     const key = `${file}\0${identity(statSync(file, { bigint: true }))}`;
-    const names = named.get(key) ?? namesWritten(readFileSync(file, "utf8"));
+    const names = named.get(key) ?? (await namesInFile(top, file));
     named.set(key, names);
     const by = relative(top, file);
     const refuseStill = (name: string) =>
@@ -872,7 +936,8 @@ function refuseNeverDrawn(dir: string, project: string, root: string, named: Nam
           "composition draws none of them; copy the picture to another folder, such as assets/, " +
           "and name that, or remove the mention",
       );
-    for (const name of names) {
+    for (const [i, name] of names.entries()) {
+      if (i % 200 === 199) await turn();
       // A leading `/` is the project folder to a page, and the disk's root to a file path.
       const paths = new Set([name, name.replace(/^\/+/, "")]);
       const places = [...paths].flatMap((path) =>
@@ -965,10 +1030,12 @@ class Moved extends RefusalError {
 async function fileDigest(path: string, listed?: string): Promise<string> {
   const hash = createHash("sha256");
   const chunk = Buffer.allocUnsafe(1 << 20);
-  const file = await open(path, "r").catch((e: NodeJS.ErrnoException) => {
-    if (listed !== undefined && (e.code === "ENOENT" || e.code === "ENOTDIR")) throw new Moved();
-    throw e;
-  });
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(
+    (e: NodeJS.ErrnoException) => {
+      if (listed !== undefined && (e.code === "ENOENT" || e.code === "ENOTDIR")) throw new Moved();
+      throw e;
+    },
+  );
   const check = async () => {
     if (listed !== undefined && identity(await file.stat({ bigint: true })) !== listed) {
       throw new Moved();
@@ -1137,11 +1204,23 @@ function framesMatch(stamp: string, hash: string): boolean {
   return text === hash || text === drawing(hash);
 }
 
+/**
+ * The text of a record the engine keeps in the film, or undefined when it cannot be read. What
+ * is there and is no file is refused: opening a named pipe to read or write would not return.
+ */
 function readText(path: string): string | undefined {
+  let fd: number;
   try {
-    return readFileSync(path, "utf8");
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch {
     return undefined;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw refuse(`${path} ${fileFault(stat)}`);
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
   }
 }
 

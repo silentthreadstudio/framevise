@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -38,6 +39,7 @@ import { RefusalError } from "../../src/process/index.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
+import { makePipe, neverWaits } from "./room/pipe.ts";
 
 const FORMATS = { "9x16": [270, 480], "16x9": [480, 270] } as const;
 type Id = keyof typeof FORMATS;
@@ -2322,6 +2324,65 @@ describe("frames are kept until something in the composition's own folder change
         '<script>show("notes/second"); fetch("film.json"); fetch("notes/gone.json")</script>',
     );
     assert.equal(await runs(film, "film")(), 1);
+  });
+
+  test("a named file with another hard link is refused, as the engine reads none", async () => {
+    const { film } = windowed("");
+    put(film.dir, "a.js");
+    linkSync(join(film.dir, "a.js"), join(root, "elsewhere.js"));
+    put(film.dir, "vertical.html", '<script src="a.js"></script>');
+    await assert.rejects(
+      work().render(film, request(film, "film")),
+      refused("validation", /a\.js has other hard links/),
+    );
+  });
+
+  test("a named pipe where the frames' stamp goes is refused, and nothing waits on it", async () => {
+    const { film } = windowed("");
+    const stamp = join(film.dir, ".fv/frames/film/9x16.inputs");
+    mkdirSync(dirname(stamp), { recursive: true });
+    makePipe(stamp);
+    const misses = await neverWaits(stamp, async () =>
+      failed(await work().render(film, request(film, "film"))),
+    );
+    assert.match(misses.join(), /9x16\.inputs is not a file but a named pipe/);
+  });
+
+  test("a name split where a long file is read in chunks is still refused", async () => {
+    const { film } = windowed("");
+    put(film.dir, "sound/mix.wav");
+    // The name straddles the first 128 KiB.
+    put(film.dir, "a.js", `${"x;\n".repeat(43_688)}f("sound/mix.wav");`);
+    put(film.dir, "vertical.html", '<script src="a.js"></script>');
+    await assert.rejects(
+      work().render(film, request(film, "film")),
+      refused("validation", /a\.js names sound\/mix\.wav/),
+    );
+  });
+
+  test("a file of very many names does not hold up the engine", async () => {
+    const { film } = windowed("");
+    const names = Array.from({ length: 100_000 }, (_, i) => `n${i}.png`);
+    put(film.dir, "a.js", names.join(" "));
+    put(film.dir, "vertical.html", '<script src="a.js"></script>');
+    let last = performance.now();
+    let held = 0;
+    const tick = () => {
+      held = Math.max(held, performance.now() - last);
+      last = performance.now();
+    };
+    const timer = setInterval(tick, 5);
+    try {
+      // Refused for disk, after the names are looked up and the film is hashed.
+      await assert.rejects(
+        work({ freeDiskGb: () => 9 }).render(film, request(film, "film")),
+        refused("budget", /free disk/),
+      );
+      tick();
+    } finally {
+      clearInterval(timer);
+    }
+    assert.ok(held < 1000, `the engine was held for ${Math.round(held)} ms`);
   });
 
   test("a page with a 2 MB inline picture is read in under 5 seconds", async () => {
