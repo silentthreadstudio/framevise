@@ -6,8 +6,10 @@
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
+import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, openJournal } from "../journal/index.ts";
 import { openFilms } from "./films.ts";
 import { createPage } from "./page.ts";
@@ -112,6 +114,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     const info: EngineInfo = { protocol: PROTOCOL, version: ENGINE_VERSION, pid: process.pid };
     // The journal is ours, so a socket left here belongs to an engine that died.
     rmSync(paths.socket, { force: true });
+    // And what it left of a chunk it was drawing: no other engine draws while the journal is ours.
+    const scratch = join(paths.home, CHUNKS_DIR);
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+    } catch (e) {
+      log(`${scratch} could not be cleared: ${e instanceof Error ? e.message : e}`);
+    }
     const token = randomBytes(32).toString("base64url");
     rmSync(paths.token, { force: true });
     writeFileSync(paths.token, token, { mode: 0o600 });
@@ -153,7 +162,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     );
     listeners.push(page);
     pagePort = page.port ?? 0;
-    work = createWork({ journal, log, ...options.work });
+    const hyperframes = { scratch, ...options.work?.hyperframes };
+    work = createWork({ journal, log, ...options.work, hyperframes });
     const api = createApi({
       info,
       journal,

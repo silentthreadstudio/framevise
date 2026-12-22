@@ -8,8 +8,8 @@
  * never rendered with two versions or two rasters. The stamp names the composition,
  * not its content: after editing a composition, the caller clears its frame folder. A chunk's
  * frames are judged in the chunk's own output folder, before any of them joins the frame folder,
- * so the check never reads another chunk's frames. That folder is a temporary one of the engine's,
- * so a renderer at work writes no frame through a link that arrives in the film. A chunk whose
+ * so the check never reads another chunk's frames. That folder is outside the film, under the
+ * engine home, so a renderer at work writes no frame through a link that arrives in the film. A chunk whose
  * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
  * white frames while the render
  * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
@@ -19,6 +19,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -77,7 +78,17 @@ export interface HyperframesOutput {
 export interface HyperframesOptions {
   /** The command that runs the CLI at a version; `bunx hyperframes@<version>` by default. */
   cli?: (version: string) => string[];
+  /**
+   * The folder each chunk is drawn in, outside any film: the engine gives one in its home. The
+   * system's temporary folder when absent.
+   */
+  scratch?: string;
+  /** How a judged frame moves into the frame folder; `renameSync` by default. */
+  rename?: (from: string, to: string) => void;
 }
+
+/** The chunk folders' place in the engine home; `.noindex` keeps Spotlight off the frames. */
+export const CHUNKS_DIR = "chunks.noindex";
 
 /** A film frame's file name in the frame folder. */
 export function frameFile(frame: number): string {
@@ -86,6 +97,8 @@ export function frameFile(frame: number): string {
 
 export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
+  const base = options.scratch ?? tmpdir();
+  const move = options.rename ?? renameSync;
   return {
     kind: HYPERFRAMES_KIND,
     resources(input) {
@@ -101,28 +114,26 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       const env = { ...childEnv(), ...NO_TELEMETRY };
       /** Refuses a link that has arrived on the way to the frames or the project. */
-      const ask = () => {
+      const beforeStart = () => {
         own("");
         askProject(input);
       };
       const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          // Read as the process starts, once the job has waited its turn: the last moment to ask.
-          get env() {
-            ask();
-            return env;
-          },
+          env,
+          beforeStart,
           onLine: (line) => stdout.push(line),
         });
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
         const files = written(out, chunk);
         const why = await blank(out, files, input, chunk, ctx);
-        if (why === undefined) place(own, out, files, chunk);
+        if (why === undefined) place(own, move, out, files, chunk);
         return why;
       };
       const render = async (chunk: Chunk) => {
-        const scratch = mkdtempSync(join(tmpdir(), "fv-chunk-"));
+        mkdirSync(base, { recursive: true, mode: 0o700 });
+        const scratch = mkdtempSync(join(base, "fv-chunk-"));
         try {
           return await renderIn(join(scratch, `.chunk-${chunk.start}`), chunk);
         } finally {
@@ -269,15 +280,29 @@ function written(out: string, chunk: Chunk): string[] {
 }
 
 /**
- * Copies a chunk's judged frames to their film frame names in the frame folder, each under another
- * name first, so a frame there is always whole. The film may be on another volume than `out`.
+ * Moves a chunk's judged frames to their film frame names in the frame folder. Where `out` is on
+ * another volume than the film, each is copied under another name first, so a frame there is
+ * always whole.
  */
-function place(own: Own, out: string, files: string[], chunk: Chunk): void {
+function place(
+  own: Own,
+  move: (from: string, to: string) => void,
+  out: string,
+  files: string[],
+  chunk: Chunk,
+): void {
   for (const [i, file] of files.entries()) {
-    const part = `.chunk-part-${file}`;
-    rmSync(own(part, { linkItself: true }), { force: true });
-    copyFileSync(join(out, file), own(part), constants.COPYFILE_EXCL);
-    renameSync(own(part), own(frameFile(chunk.start + i)));
+    const from = join(out, file);
+    const name = frameFile(chunk.start + i);
+    try {
+      move(from, own(name));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      const part = `.chunk-part-${file}`;
+      rmSync(own(part, { linkItself: true }), { force: true });
+      copyFileSync(from, own(part), constants.COPYFILE_EXCL);
+      renameSync(own(part), own(name));
+    }
   }
 }
 

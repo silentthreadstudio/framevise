@@ -1056,3 +1056,45 @@ describe("scheduler credit caps", () => {
     }
   });
 });
+
+test("a throw right before a program starts fails the job with its sentence and frees the slot", async () => {
+  const { path, cleanup } = tempJournal();
+  const journal = openJournal(path);
+  const rec = recording(SPAWNS[0]?.spawn as Spawn);
+  const refusing: Runner = {
+    kind: "fake.refusing",
+    resources: () => ({ memGb: 1, gpu: "heavy" }),
+    async run(_, ctx) {
+      // A runner that would carry on: the job still fails.
+      await ctx.exec([process.execPath, "-e", "0"], {
+        beforeStart: () => {
+          throw new Error("remove the link");
+        },
+      });
+      return { credits: 0 };
+    },
+  };
+  const scheduler = createScheduler({
+    journal,
+    runners: [refusing, FAKES.heavy],
+    machine: { memBudgetGb: 11 },
+    spawn: rec.spawn,
+    headroom: IDLE,
+  });
+  try {
+    const first = scheduler.submit({ film: "a", kind: "fake.refusing", input: {} });
+    const next = scheduler.submit({ film: "a", kind: "fake.heavy", input: { label: "n", ms: 1 } });
+    const { job } = await first.done;
+    assert.equal(job.status, "failed");
+    assert.equal(job.reason, "remove the link");
+    assert.equal((await next.done).job.status, "done");
+    assert.deepEqual(
+      rec.runs.map((r) => r.label),
+      ["n#1"],
+    );
+  } finally {
+    await scheduler.close();
+    journal.close();
+    cleanup();
+  }
+});

@@ -126,6 +126,69 @@ describe("hyperframes runner", () => {
     }
   });
 
+  test("draws each chunk in the folder it is given, and leaves nothing there", async () => {
+    const outputs: string[] = [];
+    const scratch = mkdtempSync(join(tmpdir(), "fv-scratch-"));
+    const s = setup({ ...fakeCli, scratch }, (argv, options) => {
+      if (argv.includes("render")) outputs.push(flag([...argv], "--output") as string);
+      return spawn(argv, options);
+    });
+    try {
+      assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
+      assert.equal(outputs.length, 2);
+      for (const out of outputs) assert.ok(out.startsWith(join(scratch, "fv-chunk-")), out);
+      assert.deepEqual(readdirSync(scratch), []);
+    } finally {
+      await s.teardown();
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test("copies the frames where a rename cannot cross to the film's volume", async () => {
+    const rename = (from: string) => {
+      throw Object.assign(new Error(`EXDEV: ${from}`), { code: "EXDEV" });
+    };
+    const s = setup({ ...fakeCli, rename });
+    try {
+      assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
+      const folder = join(s.dir, "16x9.noindex");
+      assert.deepEqual(pngs(folder), frameNames(0, 6));
+      assert.ok(!readdirSync(folder).some((name) => name.startsWith(".chunk-")));
+      assert.ok(statSync(join(folder, frameFile(5))).size > 0);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("keeps the frames it finished when it is stopped, and renders only the rest", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "fv-scratch-"));
+    let chunk = 0;
+    let stuck = () => {};
+    const second = new Promise<void>((resolve) => {
+      stuck = resolve;
+    });
+    const s = setup({ ...fakeCli, scratch }, (argv, options) => {
+      if (!argv.includes("render") || ++chunk !== 2) return spawn(argv, options);
+      stuck();
+      return spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)"], options);
+    });
+    try {
+      const handle = s.render({ chunkFrames: 4 });
+      await second;
+      handle.cancel();
+      assert.equal((await handle.done).job.status, "cancelled");
+      const folder = join(s.dir, "16x9.noindex");
+      assert.deepEqual(pngs(folder), frameNames(0, 4));
+      assert.deepEqual(readdirSync(scratch), []);
+      assert.equal((await s.render({ chunkFrames: 4 }).done).job.status, "done");
+      assert.equal(chunk, 3, "only the second chunk was rendered again");
+      assert.deepEqual(pngs(folder), frameNames(0, 6));
+    } finally {
+      await s.teardown();
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   test("renders in chunks of at most 120 frames into a .noindex folder, named by film frame", async () => {
     const argvs: string[][] = [];
     const s = setup(fakeCli, (argv, options) => {

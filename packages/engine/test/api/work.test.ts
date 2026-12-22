@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -20,10 +21,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse, SubmitResponse } from "@framevise/spec";
 import { type Film, openFilms } from "../../src/api/films.ts";
+import { JournalBusyError, serve } from "../../src/api/index.ts";
 import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
@@ -1128,6 +1131,42 @@ describe("what a render needs of the machine", () => {
   });
 });
 
+describe("the engine's chunk folder", () => {
+  test("is cleared when the engine starts, and not by one that finds the home held", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fvh-"));
+    const left = join(home, "chunks.noindex", "fv-chunk-killed", "frame_000000.png");
+    const leave = () => {
+      mkdirSync(dirname(left), { recursive: true });
+      writeFileSync(left, "half a chunk");
+    };
+    leave();
+    const engine = await serve({ home, log: () => {} });
+    try {
+      assert.ok(!existsSync(left));
+      leave();
+      await assert.rejects(serve({ home, log: () => {} }), JournalBusyError);
+      assert.ok(existsSync(left), "the running engine's chunk stays");
+    } finally {
+      await engine.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("has its volume checked for room, as the film has", async () => {
+    const film = makeFilm("room", { at: "beat" });
+    const scratch = join(root, "home", "chunks.noindex");
+    const doer = work({
+      hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")], scratch },
+      freeDiskGb: (dir) => (dir === scratch ? 9 : 100),
+    });
+    await assert.rejects(
+      doer.render(film, request(film, "all")),
+      refused("budget", /there is 9\.0 GB on the volume of .*chunks\.noindex/),
+    );
+    assert.deepEqual(renders(), []);
+  });
+});
+
 const reachable = await new Promise<boolean>((resolve) =>
   execFile(
     "bunx",
@@ -1208,7 +1247,8 @@ describe("render with the real CLI", () => {
             { id: "half", beat: "film", t: 0.5, why: "the middle" },
           ],
         });
-        const doer = work({ hyperframes: {} });
+        const chunks = join(root, "home", "chunks.noindex");
+        const doer = work({ hyperframes: { scratch: chunks } });
         const render = async (format?: Id) => {
           for (;;) {
             const extra = format ? { format } : {};
@@ -1218,6 +1258,7 @@ describe("render with the real CLI", () => {
         };
         const made = await render();
         assert.equal(made.status, "done", JSON.stringify(made));
+        assert.deepEqual(readdirSync(chunks), []);
         const stills = ["first/9x16", "half/9x16", "first/16x9", "half/16x9"].map(
           (still) => `styleframes/${still}.png`,
         );

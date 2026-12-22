@@ -6,6 +6,14 @@
 import type { JobId, Resources } from "@framevise/spec";
 import type { Exit, SpawnOptions } from "./proc/index.ts";
 
+export interface RunOptions extends SpawnOptions {
+  /**
+   * Runs once the job's turn has come, right before the program starts, with nothing awaited in
+   * between. A throw starts nothing and fails the job with its message.
+   */
+  beforeStart?: () => void;
+}
+
 export interface RunContext {
   readonly job: JobId;
   readonly film: string;
@@ -20,7 +28,7 @@ export interface RunContext {
    * runs one process at a time: calling this while another of its processes runs or waits rejects.
    * Called after the job has ended, it runs nothing and resolves with an exit whose `error` says so.
    */
-  exec(argv: readonly string[], options?: SpawnOptions): Promise<Exit>;
+  exec(argv: readonly string[], options?: RunOptions): Promise<Exit>;
   /** A local TCP port no other job holds, released when the job ends. */
   port(): Promise<number>;
   /** Reports progress from 0 to 1. */

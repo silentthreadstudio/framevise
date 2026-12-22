@@ -29,7 +29,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { totalmem } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import {
   type Film as FilmSpec,
@@ -167,12 +167,18 @@ export function createWork({
         "budget",
       );
     }
-    const free = freeDiskGb(dir);
-    if (free < MIN_FREE_DISK_GB) {
-      throw refuse(
-        `a render needs ${MIN_FREE_DISK_GB} GB of free disk and there is ${free.toFixed(1)} GB`,
-        "budget",
-      );
+    // Chunks are drawn outside the film, which may be another volume than the film's.
+    const drawn = options.hyperframes?.scratch ?? tmpdir();
+    mkdirSync(drawn, { recursive: true, mode: 0o700 });
+    for (const at of [dir, drawn]) {
+      const free = freeDiskGb(at);
+      if (free < MIN_FREE_DISK_GB) {
+        throw refuse(
+          `a render needs ${MIN_FREE_DISK_GB} GB of free disk and there is ${free.toFixed(1)} GB ` +
+            `on the volume of ${at}`,
+          "budget",
+        );
+      }
     }
   };
 

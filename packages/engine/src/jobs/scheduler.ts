@@ -15,7 +15,7 @@ import type { Journal } from "../journal/index.ts";
 import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
 import { portPool } from "./ports.ts";
 import { type Exit, type Proc, runtimeSpawn, type Spawn } from "./proc/index.ts";
-import type { RunContext, Runner } from "./runner.ts";
+import type { RunContext, Runner, RunOptions } from "./runner.ts";
 
 /** What framevise may use on this machine; `framevise doctor` measures it, the owner confirms. */
 export interface Machine {
@@ -300,7 +300,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     void pump();
   };
 
-  const exec = async (job: LiveJob, argv: readonly string[], spawnOptions = {}) => {
+  const exec = async (job: LiveJob, argv: readonly string[], runOptions: RunOptions = {}) => {
+    const { beforeStart, ...spawnOptions } = runOptions;
     if (job.abort.signal.aborted) return CANCELLED;
     // The ticket was taken at submit and goes when the job ends, so a late process finds none. A
     // runner's leftover timer may call this with no catch: answer with an exit, never a rejection.
@@ -327,6 +328,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     let proc: Proc | undefined;
     try {
       if (job.record.status === "queued") write(job, { status: "running" });
+      try {
+        beforeStart?.();
+      } catch (e) {
+        job.failure = e instanceof Error ? e.message : String(e);
+        cancel(job);
+        return { ...CANCELLED, error: job.failure };
+      }
       proc = spawn(argv, spawnOptions);
       job.procs.add(proc);
       if (job.abort.signal.aborted) stop(job, proc);

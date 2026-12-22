@@ -18,6 +18,7 @@ export {
   readMachineLoad,
 } from "./headroom.ts";
 export {
+  CHUNKS_DIR,
   DEFAULT_HYPERFRAMES_VERSION,
   frameFile,
   HYPERFRAMES_KIND,
@@ -30,7 +31,7 @@ export {
 export { declared, PEAKS, type Peak } from "./peaks.ts";
 export { type PortPool, portPool } from "./ports.ts";
 export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";
-export type { RunContext, Runner, RunResult } from "./runner.ts";
+export type { RunContext, Runner, RunOptions, RunResult } from "./runner.ts";
 export {
   createScheduler,
   DEFAULT_GPU_SLOTS,
