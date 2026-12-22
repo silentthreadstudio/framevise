@@ -4,11 +4,15 @@
  * exit, with each job's history read back from the journal.
  */
 import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { JobRequest } from "@framevise/spec";
 import {
   createScheduler,
   type Exit,
+  hyperframesRunner,
   type Runner,
   type SchedulerOptions,
   type Spawn,
@@ -448,6 +452,87 @@ for (const { name, spawn } of SPAWNS) {
         assert.equal((await second.done).job.status, "done");
       } finally {
         await s.teardown();
+      }
+    });
+
+    // A stopped program may trap the signal and exit 0 with no `error`: the job's own signal, not
+    // the exit, is what keeps it from being recorded done.
+    for (const [reads, checksCode] of [
+      ["checks the code", true],
+      ["ignores the exit", false],
+    ] as const) {
+      test(`a cancelled job whose program exits 0 is never done: runner ${reads}`, async () => {
+        const trap = "trap 'exit 0' TERM; echo ready; while :; do sleep 0.05; done";
+        let seen: Exit | undefined;
+        let cancel = () => {};
+        const trapping: Runner = {
+          ...rawHeavy,
+          async run(_, ctx) {
+            seen = await ctx.exec(["sh", "-c", trap], {
+              onLine: (line) => line === "ready" && cancel(),
+            });
+            if (checksCode && seen.code !== 0) throw new Error(`exit ${seen.code}`);
+            return { credits: 0, output: "finished" };
+          },
+        };
+        const s = setup(spawn, { runners: [trapping] });
+        try {
+          const handle = s.scheduler.submit(raw([]));
+          cancel = handle.cancel;
+          const { job, output } = await handle.done;
+          assert.deepEqual([seen?.code, seen?.error], [0, undefined]);
+          assert.equal(job.status, "cancelled");
+          assert.equal(output, undefined);
+          assert.ok(!(await s.history()).some((row) => row.status === "done"));
+        } finally {
+          await s.teardown();
+        }
+      });
+    }
+
+    test("a hyperframes job cancelled as its render exits 0 is never done", async () => {
+      const fixtures = join(import.meta.dirname, "fixtures");
+      const dir = mkdtempSync(join(tmpdir(), "fv-cancel-"));
+      cpSync(join(fixtures, "tiny"), join(dir, "tiny"), { recursive: true });
+      let cancel = () => {};
+      let rendered: Exit | undefined;
+      // The cancel lands once the render has exited, before the runner reads its exit.
+      const cancelling: Spawn = (argv, options) => {
+        const proc = spawn(argv, options);
+        if (!argv.includes("render")) return proc;
+        const exited = proc.exited.then((exit) => {
+          rendered = exit;
+          cancel();
+          return exit;
+        });
+        return { pid: proc.pid, kill: (signal) => proc.kill(signal), exited };
+      };
+      const painted = join(fixtures, "painted-hyperframes.ts");
+      const s = setup(cancelling, {
+        runners: [hyperframesRunner({ cli: () => [process.execPath, painted] })],
+      });
+      try {
+        const handle = s.scheduler.submit({
+          film: FILM,
+          kind: "hyperframes",
+          input: {
+            project: join(dir, "tiny"),
+            runners: { hyperframes: "0.10.49" },
+            fps: 30,
+            from: 0,
+            to: 6,
+            frames: join(dir, "out"),
+          },
+        });
+        cancel = handle.cancel;
+        const { job, output } = await handle.done;
+        assert.deepEqual([rendered?.code, rendered?.error], [0, undefined]);
+        assert.equal(job.status, "cancelled");
+        assert.equal(output, undefined);
+        assert.ok(!(await s.history()).some((row) => row.status === "done"));
+      } finally {
+        await s.teardown();
+        rmSync(dir, { recursive: true, force: true });
       }
     });
 
