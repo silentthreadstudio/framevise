@@ -243,7 +243,12 @@ export async function importHashmap({ to }) {
   mkdirSync(to, { recursive: true });
   writeFileSync(to + "/half", "half an import");
   appendFileSync(process.env.STUB_LOG, process.pid + " " + to + "\\n");
-  if (process.env.STUB === "hangs") await new Promise((r) => setTimeout(r, 60_000));
+  // Keeps writing, as the real importer does, and remakes its folder if that is removed.
+  for (let i = 0; process.env.STUB === "writes" && i < 1200; i++) {
+    mkdirSync(to, { recursive: true });
+    writeFileSync(to + "/part-" + (i % 10), "more");
+    await new Promise((r) => setTimeout(r, 50));
+  }
   if (process.env.STUB === "fails") throw new Error("the stub refuses");
 }
 `;
@@ -308,10 +313,14 @@ describe("the hash map lab import (stub lab)", () => {
       const h = lab.hashmap();
       console.log("built");
       try { h.film; } catch (e) { console.log("read: " + e.message.includes("the stub refuses")); }
+      try { Object.keys({ ...h }); } catch (e) { console.log("listed: " + e.message.includes("the stub refuses")); }
     `,
       "fails",
     );
-    assert.match(out, /^(importing the lab failed \(exit 1\).*\n){2}built\nread: true\n$/);
+    assert.match(
+      out,
+      /^(importing the lab failed \(exit 1\).*\n){2}built\nread: true\nlisted: true\n$/,
+    );
     assert.equal(lab.imports().length, 1);
     assert.deepEqual(readdirSync(lab.temp), []);
   });
@@ -329,7 +338,7 @@ describe("the hash map lab import (stub lab)", () => {
   test("a runner killed mid-import leaves its folder, and the next import sweeps it", async () => {
     const lab = fakeLab("killed");
     const runner = spawn(process.execPath, lab.argv(`lab.imported(${lab.stub});`), {
-      env: { ...lab.env, STUB: "hangs" },
+      env: { ...lab.env, STUB: "writes" },
       stdio: "ignore",
     });
     const events = runner as unknown as { on(event: "exit", listener: () => void): void };
@@ -345,12 +354,18 @@ describe("the hash map lab import (stub lab)", () => {
       await exited;
       assert.ok(existsSync(join(to, "half")), "the killed runner left its half import");
       lab.run(`lab.imported(${lab.stub});`);
+      // Many of the stub's writes later: an importer still running would have remade its folder.
+      await sleep(500);
       assert.equal(existsSync(dirname(to)), false);
       assert.deepEqual(readdirSync(lab.temp), []);
     } finally {
       runner.kill("SIGKILL");
-      // The importer outlives its killed runner; it is this test's to end.
-      if (orphan > 0) process.kill(orphan, "SIGKILL");
+      // Should the importer outlive its killed runner, it is this test's to end.
+      try {
+        if (orphan > 0) process.kill(orphan, "SIGKILL");
+      } catch {
+        // It ended with its runner.
+      }
     }
   });
 

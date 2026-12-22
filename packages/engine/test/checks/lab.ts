@@ -85,6 +85,7 @@ let once: { dir: string } | { failed: Error } | undefined;
  * `hashmap()` is not, so it runs in a child process. The folder is removed when this process ends,
  * or by a later import's `sweep` if it was killed. `importer` is the module whose `importHashmap`
  * does the work; only the tests of this function pass another.
+ * The import's time comes out of the timeout of the test that calls first.
  */
 export function imported(importer = IMPORTER): string {
   once ??= runImport(importer);
@@ -99,7 +100,14 @@ function runImport(importer: string): { dir: string } | { failed: Error } {
   process.once("exit", remove);
   const dir = join(root, "hashmap");
   const folders = JSON.stringify({ from: LAB, to: dir });
-  const code = `import(${JSON.stringify(importer)}).then((m) => m.importHashmap(${folders}))`;
+  // A child whose runner was killed stops itself: still writing, it would remake the folder a
+  // later import had swept, and the runner's time limit on it died with the runner.
+  const code = `
+    const orphaned = () => process.ppid !== ${process.pid} && process.exit(1);
+    orphaned();
+    setInterval(orphaned, 20).unref();
+    import(${JSON.stringify(importer)}).then((m) => m.importHashmap(${folders}));
+  `;
   const child = spawnSync(process.execPath, ["-e", code], {
     encoding: "utf8",
     timeout: IMPORT_MS,
@@ -169,11 +177,11 @@ export function hashmap(pinned?: string): Hashmap {
   try {
     folder = pinned ?? imported();
   } catch (e) {
-    return new Proxy({} as Hashmap, {
-      get() {
-        throw e;
-      },
-    });
+    // Reading a property and listing them (a spread, `Object.keys`) both throw.
+    const fail = () => {
+      throw e;
+    };
+    return new Proxy({} as Hashmap, { get: fail, ownKeys: fail });
   }
   const text = readFileSync(EDL, "utf8");
   const fps = Number(/(\d+) fps/.exec(text)?.[1]);
