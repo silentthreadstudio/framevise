@@ -14,7 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RoomSubmission, type Stage, SUBMISSION_FILES_MAX } from "@framevise/spec";
-import { MOMENTS_MAX, readSubmission } from "../../../src/api/room/submission.ts";
+import {
+  type Limits,
+  MOMENTS_MAX,
+  readSubmission,
+  readSubmissions,
+} from "../../../src/api/room/submission.ts";
 import { makePipe, neverWaits } from "./pipe.ts";
 
 const stage = (id: string, ...expects: string[]): Stage => ({
@@ -25,6 +30,10 @@ const stage = (id: string, ...expects: string[]): Stage => ({
   expects,
   allowedJobs: [],
 });
+
+/** Reads on a clock that stands still, so no busy machine cuts anything, unless a test gives one. */
+const read = (film: string, of: Stage, limits: Limits = { now: () => 0 }) =>
+  readSubmission(film, of, limits);
 
 /** Runs `fn` with a film folder, given by its real path, and a file outside it. */
 async function withFolder(fn: (film: string, root: string) => void | Promise<void>): Promise<void> {
@@ -56,7 +65,7 @@ function png(width: number, height: number): Buffer {
 }
 
 test("lists the expected files and folders, sorted, and nothing the media route refuses", () =>
-  withFolder((film, root) => {
+  withFolder(async (film, root) => {
     put(film, "concepts.md", "four");
     put(film, "boards/b/2.png");
     put(film, "boards/a.wav");
@@ -70,7 +79,7 @@ test("lists the expected files and folders, sorted, and nothing the media route 
     linkSync(join(root, "secret.txt"), join(film, "boards/hard.txt"));
 
     const got = RoomSubmission.parse(
-      readSubmission(film, stage("concept", "concepts.md", "boards/", "missing.md")),
+      await read(film, stage("concept", "concepts.md", "boards/", "missing.md")),
     );
     assert.deepEqual(got, {
       files: [
@@ -86,19 +95,19 @@ test("lists the expected files and folders, sorted, and nothing the media route 
   }));
 
 test("lists at most the cap, and says when that is not all", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     const name = (i: number) => `many/${String(i).padStart(4, "0")}.txt`;
     for (let i = 0; i < SUBMISSION_FILES_MAX; i++) put(film, name(i));
-    const whole = readSubmission(film, stage("concept", "many/"));
+    const whole = await read(film, stage("concept", "many/"));
     assert.deepEqual([whole.files.length, whole.truncated], [SUBMISSION_FILES_MAX, false]);
     put(film, name(SUBMISSION_FILES_MAX));
-    const cut = RoomSubmission.parse(readSubmission(film, stage("concept", "many/")));
+    const cut = RoomSubmission.parse(await read(film, stage("concept", "many/")));
     assert.deepEqual([cut.files.length, cut.truncated], [SUBMISSION_FILES_MAX, true]);
     assert.equal(cut.files.at(-1)?.path, name(SUBMISSION_FILES_MAX - 1));
   }));
 
 test("gives the styleframes' moments, each with the stills it has", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     const moments = [
       { id: "open", beat: "b1", t: 0, why: "the start" },
       { id: "turn", beat: "b1", t: 1.5, why: "the turn" },
@@ -106,15 +115,15 @@ test("gives the styleframes' moments, each with the stills it has", () =>
     put(film, "styleframes/plan.json", JSON.stringify({ moments }));
     put(film, "styleframes/open/9x16.png", png(1080, 1920));
     put(film, "styleframes/open/16x9.png", "not a png");
-    const got = RoomSubmission.parse(readSubmission(film, stage("styleframes", "styleframes/")));
+    const got = RoomSubmission.parse(await read(film, stage("styleframes", "styleframes/")));
     const still = { format: "9x16", path: "styleframes/open/9x16.png" };
     assert.deepEqual(got.moments, [
       { ...moments[0], stills: [{ ...still, width: 1080, height: 1920 }] },
       { ...moments[1], stills: [] },
     ]);
-    assert.equal(readSubmission(film, stage("look", "styleframes/")).moments, undefined);
+    assert.equal((await read(film, stage("look", "styleframes/"))).moments, undefined);
     put(film, "styleframes/plan.json", "broken");
-    assert.equal(readSubmission(film, stage("styleframes", "styleframes/")).moments, undefined);
+    assert.equal((await read(film, stage("styleframes", "styleframes/"))).moments, undefined);
   }));
 
 test("gives what concept.json says of each option, where the stage expects it", () =>
@@ -143,11 +152,11 @@ test("gives what concept.json says of each option, where the stage expects it", 
   }));
 
 test("lists nothing of a film folder that has become a link", () =>
-  withFolder((film, root) => {
+  withFolder(async (film, root) => {
     put(film, "concepts.md");
     renameSync(film, join(root, "moved"));
     symlinkSync(join(root, "moved"), film);
-    assert.deepEqual(readSubmission(film, stage("concept", "concepts.md")).files, []);
+    assert.deepEqual((await read(film, stage("concept", "concepts.md"))).files, []);
   }));
 
 const board = stage("styleframes", "styleframes/");
@@ -161,33 +170,92 @@ const ticking = () => {
 };
 
 test("stops the walk when its time is up, and says the list is cut", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     for (let i = 0; i < 20; i++) put(film, `many/${String(i).padStart(2, "0")}.txt`);
-    const cut = readSubmission(film, stage("concept", "many/"), { walkMs: 5, now: ticking() });
+    const of = stage("concept", "many/");
+    const cut = await read(film, of, { answerMs: 40, now: ticking() });
     assert.equal(cut.truncated, true);
     assert.ok(cut.files.length < 20, `${cut.files.length} files`);
-    const whole = readSubmission(film, stage("concept", "many/"), { walkMs: 50, now: ticking() });
+    const whole = await read(film, of, { answerMs: 1_000, now: ticking() });
     assert.deepEqual([whole.files.length, whole.truncated], [20, false]);
   }));
 
+test("shares one deadline among the gates of an answer, the first ones served first", () =>
+  withFolder(async (film) => {
+    const stages = Array.from({ length: 5 }, (_, gate) => {
+      for (let i = 0; i < 20; i++) put(film, `g${gate}/${i}.txt`);
+      return stage(`s${gate}`, `g${gate}/`);
+    });
+    const got = await readSubmissions(film, stages, { answerMs: 150, now: ticking() });
+    const [first, ...rest] = stages.map(({ id }) => got.get(id));
+    assert.deepEqual([first?.files.length, first?.truncated], [20, false]);
+    assert.deepEqual(rest.at(-1), { files: [], truncated: true });
+    const total = [first, ...rest].reduce((n, s) => n + (s?.files.length ?? 0), 0);
+    assert.ok(total < 40, `${total} files in all`);
+  }));
+
+test("gives way inside a folder and between gates, so what else waits runs", () =>
+  withFolder(async (film) => {
+    for (let i = 0; i < 20; i++) put(film, `many/${i}.txt`);
+    let done = false;
+    let ran = false;
+    const reading = readSubmissions(film, [stage("concept", "many/")], {
+      sliceMs: 5,
+      now: ticking(),
+    }).then(() => {
+      done = true;
+    });
+    setTimeout(() => {
+      ran = !done;
+    }, 0);
+    await reading;
+    assert.ok(ran, "a timer ran before the read ended");
+  }));
+
+test("reads a film's stages once for the requests that come meanwhile", () =>
+  withFolder(async (film) => {
+    put(film, "concepts.md");
+    const stages = [stage("concept", "concepts.md")];
+    const still = { now: () => 0 };
+    const first = readSubmissions(film, stages, still);
+    assert.equal(readSubmissions(film, stages, still), first);
+    await first;
+    put(film, "concepts.md", "rewritten");
+    const later = await readSubmissions(film, stages, still);
+    assert.equal(later.get("concept")?.files[0]?.bytes, 9);
+  }));
+
 test("stops looking for stills when their time is up, and says it is cut", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     put(film, "styleframes/plan.json", plan([moment(0), moment(1)]));
     put(film, "styleframes/m1/16x9.png", png(16, 9));
-    const got = readSubmission(film, stage("styleframes"), { walkMs: 2, now: ticking() });
+    const got = await read(film, stage("styleframes"), { answerMs: 3, now: ticking() });
     assert.equal(got.truncated, true);
     assert.equal(got.moments?.length, 2);
     assert.deepEqual(got.moments?.[1]?.stills, []);
   }));
 
+test("lists none of the metadata files macOS leaves on a disk", () =>
+  withFolder(async (film) => {
+    put(film, "boards/a.png");
+    put(film, "boards/._a.png");
+    put(film, "boards/._hidden/b.png");
+    put(film, "._concepts.md");
+    const got = await read(film, stage("concept", "boards/", "._concepts.md"));
+    assert.deepEqual(
+      got.files.map((f) => f.path),
+      ["boards/a.png"],
+    );
+  }));
+
 test("tells no plan from a plan that cannot be read", () =>
-  withFolder((film, root) => {
-    const read = () => RoomSubmission.parse(readSubmission(film, board));
+  withFolder(async (film, root) => {
+    const shown = async () => RoomSubmission.parse(await read(film, board));
     mkdirSync(join(film, "styleframes"));
-    assert.deepEqual(read(), { files: [], truncated: false });
+    assert.deepEqual(await shown(), { files: [], truncated: false });
     const path = join(film, "styleframes/plan.json");
-    const error = (why: RegExp) => {
-      const got = read();
+    const error = async (why: RegExp) => {
+      const got = await shown();
       assert.equal(got.moments, undefined);
       assert.match(got.planError ?? "", /^the plan could not be read: /);
       assert.match(got.planError ?? "", why);
@@ -195,19 +263,19 @@ test("tells no plan from a plan that cannot be read", () =>
       rmSync(path, { recursive: true, force: true });
     };
     writeFileSync(path, "broken");
-    error(/plan\.json is not JSON/);
+    await error(/plan\.json is not JSON/);
     writeFileSync(path, plan([{ ...moment(0), t: -1 }]));
-    error(/plan\.json moments\.0\.t: /);
+    await error(/plan\.json moments\.0\.t: /);
     writeFileSync(path, " ".repeat(1024 * 1024 + 1));
-    error(/is larger than 1 MiB/);
+    await error(/is larger than 1 MiB/);
     symlinkSync("nowhere", path);
-    error(/cannot be opened/);
+    await error(/plan\.json is a link that leads nowhere/);
     symlinkSync(join(root, "secret.txt"), path);
-    error(/resolves outside the film folder; replace the link/);
+    await error(/resolves outside the film folder; replace the link/);
     mkdirSync(path);
-    error(/is not a file but a folder/);
+    await error(/is not a file but a folder/);
     linkSync(join(root, "secret.txt"), path);
-    error(/replace it with a copy/);
+    await error(/replace it with a copy/);
   }));
 
 test("says a plan that is a named pipe cannot be read, without waiting", () =>
@@ -215,17 +283,17 @@ test("says a plan that is a named pipe cannot be read, without waiting", () =>
     mkdirSync(join(film, "styleframes"));
     const path = join(film, "styleframes/plan.json");
     makePipe(path);
-    const got = await neverWaits(path, () => readSubmission(film, board));
+    const got = await neverWaits(path, () => read(film, board));
     assert.match(got.planError ?? "", /is not a file but a named pipe/);
   }));
 
 test("takes as many moments as the cap and refuses one more before the schema", () =>
-  withFolder((film) => {
+  withFolder(async (film) => {
     const moments = Array.from({ length: MOMENTS_MAX }, (_, i) => moment(i));
     put(film, "styleframes/plan.json", plan(moments));
-    assert.equal(readSubmission(film, board).moments?.length, MOMENTS_MAX);
+    assert.equal((await read(film, board)).moments?.length, MOMENTS_MAX);
     // Every id the same: the schema would say so, had it run.
     put(film, "styleframes/plan.json", plan(Array(MOMENTS_MAX + 1).fill(moment(0))));
-    const over = readSubmission(film, board);
+    const over = await read(film, board);
     assert.match(over.planError ?? "", /has 1001 moments, more than the 1000 the board takes/);
   }));

@@ -60,6 +60,35 @@ for (const { name, listen } of LISTENS) {
         assert.ok(!reply.text.includes(room.root), "no path reaches the room");
       }));
 
+    test("cleans and cuts what it says of a film, and logs it once", () =>
+      withRoom(listen, async (room) => {
+        const bad = join(room.root, "films", "esc\u001b[31m\nred\u202Egpj");
+        const long = join(room.root, "films", "long");
+        for (const dir of [bad, long]) mkdirSync(dir);
+        writeFileSync(join(bad, "film.json"), "{");
+        writeFileSync(join(long, "film.json"), JSON.stringify({ id: "a".repeat(1_000_000) }));
+        const definition = toy();
+        writeRegistry(
+          [
+            { dir: bad, definition },
+            { dir: long, definition },
+          ],
+          room.home,
+        );
+        let reply = await room.ask({ path: "/room/v0/films" });
+        reply = await room.ask({ path: "/room/v0/films" });
+        const { unopened = [] } = RoomFilmsResponse.parse(reply.json());
+        assert.equal(unopened[0]?.name, "esc?[31m?red?gpj");
+        assert.match(unopened[1]?.why ?? "", /id is too long/);
+        assert.ok(reply.text.length < 1_000, `${reply.text.length} bytes`);
+        const left = room.logs.filter((m) => m.startsWith("the room left out"));
+        assert.equal(left.length, 2);
+        for (const line of room.logs) {
+          assert.doesNotMatch(line, /[\p{Cc}\p{Bidi_Control}]/u);
+          assert.ok(line.length <= 300, `${line.length}`);
+        }
+      }));
+
     test("lists an id held twice, and no more unopened films than the cap", () =>
       withRoom(listen, async (room) => {
         const twin = join(room.root, "films", "twin");

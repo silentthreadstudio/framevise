@@ -2,10 +2,13 @@
  * What a gate's board shows: the files the stage's `expects` name and, for styleframes, the moments
  * of its plan. All of it is read from the disk as it is now, under the media route's confinement:
  * nothing here records what was there at submit (DEBT-89). A downloaded film may be hostile and
- * every other request waits while this runs, so the walk, the plan and its moments are bounded.
+ * other requests wait while this runs, so it gives way between slices, and the walk, the plan and
+ * its moments are bounded.
  */
-import { closeSync, lstatSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { closeSync, lstatSync, readSync, realpathSync, statSync } from "node:fs";
+import { opendir } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import {
   Concept,
   FormatId,
@@ -16,8 +19,10 @@ import {
   StyleframePlan,
   SUBMISSION_FILES_MAX,
 } from "@framevise/spec";
+import { printable, SAID_MAX } from "../../client/registry.ts";
 import { inside } from "../../film/confine.ts";
 import { readFilmJson } from "../../film/index.ts";
+import { whyNotFound } from "../../film/read.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile } from "./media.ts";
 
@@ -25,10 +30,15 @@ import { filmRoot, openFilmFile } from "./media.ts";
 const WALK_MAX = 20_000;
 
 /**
- * How long one walk, and then one look for the stills, may take. An ordinary film's take a few
- * milliseconds; what takes longer is cut, and the answer says so.
+ * How long the walks and stills of one film's answer may take together; what is left then is cut,
+ * and the answer says so. 500 ordinary files took up to 149 ms on Node and 65 on Bun on a
+ * moderately busy 8-core Mac, and a busier one is slower still.
  */
-const WALK_MS = 200;
+const ANSWER_MS = 500;
+
+/** How long the walk holds the engine before it gives way, and for how long it then does. */
+const SLICE_MS = 20;
+const PAUSE_MS = 2;
 
 /**
  * The most moments the board takes, checked before the schema, whose id check compares every
@@ -37,15 +47,33 @@ const WALK_MS = 200;
  */
 export const MOMENTS_MAX = 1_000;
 
-/** The longest `planError`; a schema's message can quote much of the file. */
-const PLAN_ERROR_MAX = 300;
-
 const PLAN = "styleframes/plan.json";
 
-/** The time budget and its clock; tests set them. */
+/** The times and their clock; tests set them. */
 export interface Limits {
-  walkMs?: number;
+  answerMs?: number;
+  sliceMs?: number;
   now?: () => number;
+}
+
+/** The time of one answer: `late` once it is spent, and `giveWay` to whatever else waits. */
+interface Time {
+  late: () => boolean;
+  giveWay: () => Promise<void>;
+}
+
+function startTime({ answerMs, sliceMs, now }: Required<Limits>): Time {
+  const end = now() + answerMs;
+  let slice = now();
+  return {
+    late: () => now() > end,
+    giveWay: async () => {
+      if (now() - slice <= sliceMs) return;
+      // A timer, not a turn of the loop: a request takes several turns to be read and answered.
+      await setTimeout(PAUSE_MS);
+      slice = now();
+    },
+  };
 }
 
 const KINDS: Record<string, RoomFile["kind"]> = {
@@ -66,53 +94,105 @@ const KINDS: Record<string, RoomFile["kind"]> = {
   ".webm": "video",
 };
 
-export function readSubmission(dir: string, stage: Stage, limits: Limits = {}): RoomSubmission {
+type Submissions = ReadonlyMap<string, RoomSubmission>;
+
+/** The reads running now, by the folder and stages they read. */
+const running = new Map<string, Promise<Submissions>>();
+/** The last read in line. */
+let line: Promise<unknown> = Promise.resolve();
+
+/**
+ * What each of `stages` of the film at `dir` submitted, by stage id, walked in the order given.
+ * One film is read at a time, so what waits is never held for more than one slice, and requests
+ * for the same stages made meanwhile share the one read.
+ */
+export function readSubmissions(
+  dir: string,
+  stages: readonly Stage[],
+  limits: Limits = {},
+): Promise<Submissions> {
+  const key = JSON.stringify([dir, stages]);
+  const shared = running.get(key);
+  if (shared) return shared;
+  const read = line.then(() => readAll(dir, stages, limits));
+  const done = () => running.delete(key);
+  line = read.then(done, done);
+  running.set(key, read);
+  return read;
+}
+
+/** `readSubmissions` of one stage. */
+export async function readSubmission(
+  dir: string,
+  stage: Stage,
+  limits: Limits = {},
+): Promise<RoomSubmission> {
+  const read = await readSubmissions(dir, [stage], limits);
+  return read.get(stage.id) ?? { files: [], truncated: false };
+}
+
+async function readAll(
+  dir: string,
+  stages: readonly Stage[],
+  { answerMs = ANSWER_MS, sliceMs = SLICE_MS, now = () => performance.now() }: Limits,
+): Promise<Submissions> {
+  const time = startTime({ answerMs, sliceMs, now });
+  const read = new Map<string, RoomSubmission>();
+  for (const stage of stages) {
+    await time.giveWay();
+    read.set(stage.id, await readStage(dir, stage, time));
+  }
+  return read;
+}
+
+async function readStage(dir: string, stage: Stage, time: Time): Promise<RoomSubmission> {
+  const empty = { files: [], truncated: false };
   const root = filmRoot(dir);
-  if (!root) return { files: [], truncated: false };
-  const { walkMs = WALK_MS, now = () => performance.now() } = limits;
-  /** Says whether the time that starts here is up. */
-  const timer = () => {
-    const end = now() + walkMs;
-    return () => now() > end;
-  };
-  const listing = {
-    ...listFiles(root, stage.expects, timer()),
-    ...(stage.expects.includes("concept.json") ? readCritics(root) : {}),
-  };
-  if (stage.id !== "styleframes") return listing;
+  if (!root) return empty;
+  const listing = await listFiles(root, stage.expects, time);
+  const critics = stage.expects.includes("concept.json");
+  if (!critics && stage.id !== "styleframes") return listing;
+  await time.giveWay();
+  // The folder may have become a link while the walk gave way, and what follows is read through it.
+  if (filmRoot(dir) !== root) return empty;
+  const judged = critics ? { ...listing, ...readCritics(root) } : listing;
+  if (stage.id !== "styleframes") return judged;
   const plan = readPlan(root);
-  if ("planError" in plan) return { ...listing, planError: plan.planError };
-  if (!plan.moments) return listing;
-  const late = timer();
+  if ("planError" in plan) return { ...judged, planError: plan.planError };
+  if (!plan.moments) return judged;
   let cut = false;
-  const moments = plan.moments.map(({ id, beat, t, why }): RoomMoment => {
-    const stills = FormatId.options.flatMap((format) => {
-      if (late()) {
+  const moments: RoomMoment[] = [];
+  for (const { id, beat, t, why } of plan.moments) {
+    const stills: RoomMoment["stills"] = [];
+    for (const format of FormatId.options) {
+      await time.giveWay();
+      if (time.late()) {
         cut = true;
-        return [];
+        break;
       }
       const path = `styleframes/${id}/${format}.png`;
       const size = pngSize(root, path);
-      return size ? [{ format, path, ...size }] : [];
-    });
-    return { id, beat, t, why, stills };
-  });
-  return { ...listing, truncated: listing.truncated || cut, moments };
+      if (size) stills.push({ format, path, ...size });
+    }
+    moments.push({ id, beat, t, why, stills });
+  }
+  return { ...judged, truncated: listing.truncated || cut, moments };
 }
 
 /** The files at and under `expects`, sorted by path, at most `SUBMISSION_FILES_MAX` of them. */
-function listFiles(
+async function listFiles(
   root: string,
   expects: readonly string[],
-  late: () => boolean,
-): { files: RoomFile[]; truncated: boolean } {
+  time: Time,
+): Promise<{ files: RoomFile[]; truncated: boolean }> {
   const found = new Map<string, RoomFile>();
   let looked = 0;
   let truncated = false;
-  const full = () => found.size > SUBMISSION_FILES_MAX || looked > WALK_MAX || late();
+  const full = () => found.size > SUBMISSION_FILES_MAX || looked > WALK_MAX || time.late();
 
   /** `above` holds the real folders being walked, so a link back to one of them ends there. */
-  const visit = (path: string, above: ReadonlySet<string>) => {
+  const visit = async (path: string, above: ReadonlySet<string>) => {
+    await time.giveWay();
     if (full()) {
       // Something is left unlooked at.
       truncated = true;
@@ -130,11 +210,9 @@ function listFiles(
     if (folder) {
       if (above.has(real) || !(real === root || inside(root, real))) return;
       const within = new Set(above).add(real);
-      // A folder sorts as its name with the `/` its files' paths carry.
-      const names = readdirSync(real, { withFileTypes: true })
-        .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-        .sort();
-      for (const name of names) visit(join(path, name.replace(/\/$/, "")), within);
+      const { names, all } = await namesIn(real, time);
+      if (!all) truncated = true;
+      for (const name of names) await visit(join(path, name.replace(/\/$/, "")), within);
       return;
     }
     // The media route's own open: what it would not serve is not listed.
@@ -146,8 +224,9 @@ function listFiles(
   };
 
   for (const path of expects.map((p) => p.replace(/\/$/, "")).sort()) {
+    if (isSidecar(basename(path))) continue;
     try {
-      visit(path, new Set());
+      await visit(path, new Set());
     } catch {
       // A folder that cannot be listed leaves the listing incomplete.
       truncated = true;
@@ -179,19 +258,40 @@ function readCritics(root: string): Pick<RoomSubmission, "critics" | "criticsUnr
   return critics.length > 0 ? { critics } : {};
 }
 
+/** The metadata macOS writes beside a file on a disk that cannot hold it: not the film's. */
+const isSidecar = (name: string) => name.startsWith("._");
+
+/**
+ * The names in `folder`, sorted, a folder's with the `/` its files' paths carry. They are read a
+ * batch at a time, and `all` is false when there were too many, or the time ran out.
+ */
+async function namesIn(folder: string, time: Time): Promise<{ names: string[]; all: boolean }> {
+  const names: string[] = [];
+  let all = true;
+  for await (const entry of await opendir(folder, { bufferSize: 1024 })) {
+    if (isSidecar(entry.name)) continue;
+    if (names.length === WALK_MAX || time.late()) {
+      all = false;
+      break;
+    }
+    names.push(entry.isDirectory() ? `${entry.name}/` : entry.name);
+    await time.giveWay();
+  }
+  return { names: names.sort(), all };
+}
+
 /** The plan's moments, or why they cannot be shown; neither when there is no plan. */
 function readPlan(root: string): { moments?: StyleframePlan["moments"] } | { planError: string } {
   const failed = (why: string) => ({
-    planError: `the plan could not be read: ${why}`.slice(0, PLAN_ERROR_MAX),
+    planError: printable(`the plan could not be read: ${why}`).slice(0, SAID_MAX),
   });
   let raw: unknown;
   try {
     raw = readFilmJson(root, PLAN);
   } catch (e) {
     if (noPlan(root)) return {};
-    if (!(e instanceof RefusalError) || e.body.error === "not_found") {
-      return failed(`${PLAN} cannot be opened; put an ordinary file there`);
-    }
+    if (!(e instanceof RefusalError)) return failed(`${PLAN} cannot be opened`);
+    if (e.body.error === "not_found") return failed(whyNotFound(root, PLAN));
     // No path but the film's own reaches the room.
     return failed(e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file"));
   }

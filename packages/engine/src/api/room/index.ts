@@ -23,7 +23,7 @@ import {
   Slug,
   UNOPENED_MAX,
 } from "@framevise/spec";
-import { registeredDirs } from "../../client/registry.ts";
+import { printable, registeredDirs, said } from "../../client/registry.ts";
 import { readFilmJson } from "../../film/index.ts";
 import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
@@ -33,7 +33,7 @@ import { refusalStatus } from "../status.ts";
 import type { Handler } from "../transport/index.ts";
 import type { Events } from "./events.ts";
 import { serveMedia } from "./media.ts";
-import { readSubmission } from "./submission.ts";
+import { readSubmissions } from "./submission.ts";
 
 export { createEvents, type Events, publishing } from "./events.ts";
 
@@ -63,6 +63,9 @@ export function createRoom(options: RoomOptions): Handler {
     return films.byGate(`${slug}.film`);
   };
 
+  /** What the log was last told of each folder the list could not open. */
+  const told = new Map<string, string>();
+
   const list = (): RoomFilmsResponse => {
     const found: RoomFilmSummary[] = [];
     const unopened: RoomUnopenedFilm[] = [];
@@ -78,10 +81,15 @@ export function createRoom(options: RoomOptions): Handler {
           gate: journal.gates(film.slug).find((g) => g.status === "pending") ?? null,
           job: job("running") ?? job("queued") ?? null,
         });
+        told.delete(dir);
       } catch (e) {
         // One film that cannot load (a folder gone) does not hide the others.
-        log(`the room left out the film at ${dir}: ${e instanceof Error ? e.message : String(e)}`);
-        unopened.push({ name: basename(dir), why: whyUnopened(dir, e) });
+        const line = said(
+          `the room left out the film at ${dir}: ${e instanceof Error ? e.message : e}`,
+        );
+        if (told.get(dir) !== line) log(line);
+        told.set(dir, line);
+        unopened.push({ name: printable(basename(dir)), why: said(whyUnopened(dir, e)) });
       }
     }
     if (unopened.length === 0) return { films: found };
@@ -89,27 +97,39 @@ export function createRoom(options: RoomOptions): Handler {
     return { films: found, unopened: unopened.slice(0, UNOPENED_MAX) };
   };
 
-  const detail = (slug: string): RoomFilmResponse => {
+  const detail = async (slug: string): Promise<RoomFilmResponse> => {
     const film = bySlug(slug);
+    // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
-    return {
+    const gates = journal.gates(film.slug).map((gate) => {
+      const latest = submissions.findLast((s) => s.stage.id === gate.stage)?.stage;
+      const options = gate.status === "decided" ? gate.decision.options : latest?.options;
+      return { gate, latest, options };
+    });
+    const answer = {
       film: film.slug,
       mode: film.process.mode,
       stage: currentStage(film),
-      gates: journal.gates(film.slug).map((gate) => {
-        const latest = submissions.findLast((s) => s.stage.id === gate.stage)?.stage;
-        const options = gate.status === "decided" ? gate.decision.options : latest?.options;
-        return {
-          gate,
-          ...(options ? { options } : {}),
-          ...(latest ? { submission: readSubmission(film.dir, latest) } : {}),
-        };
-      }),
       decisions: journal
         .decisions(film.slug)
         .map(({ gate_id, decision }) => ({ gate_id, decision })),
       notes: journal.notes(film.slug),
       jobs: journal.jobs(film.slug),
+    };
+    // The gate that waits is walked first, so no other gate's folders spend its time.
+    const waiting = gates.toSorted(
+      (a, b) => Number(b.gate.status === "pending") - Number(a.gate.status === "pending"),
+    );
+    const read = await readSubmissions(
+      film.dir,
+      waiting.flatMap(({ latest }) => latest ?? []),
+    );
+    return {
+      ...answer,
+      gates: gates.map(({ gate, latest, options }) => {
+        const submission = latest && read.get(latest.id);
+        return { gate, ...(options ? { options } : {}), ...(submission ? { submission } : {}) };
+      }),
     };
   };
 
@@ -139,7 +159,7 @@ export function createRoom(options: RoomOptions): Handler {
     const [head = "", ...rest] = path.slice(ROOM_PREFIX.length).split("/");
     if (request.method === "GET") {
       if (head === "films" && rest.length === 0) return json(200, list());
-      if (head === "films" && rest.length === 1) return json(200, detail(decoded(rest[0])));
+      if (head === "films" && rest.length === 1) return json(200, await detail(decoded(rest[0])));
       if (head === "events" && rest.length === 0) {
         return new Response(events.stream(), {
           headers: { "content-type": "text/event-stream" },
@@ -227,7 +247,11 @@ function whyUnopened(dir: string, e: unknown): string {
   let there = false;
   try {
     there = statSync(dir).isDirectory();
-  } catch {}
+  } catch (failed) {
+    if (["EACCES", "EPERM"].includes(String((failed as { code?: unknown }).code))) {
+      return "the engine may not open the folder; allow it to";
+    }
+  }
   if (!there) return "the folder is gone or is no folder; put it back where it was";
   if (!(e instanceof RefusalError)) return "it could not be opened; the engine's log says why";
   return e.message.replaceAll(dir, basename(dir));
