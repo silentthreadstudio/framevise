@@ -379,7 +379,15 @@ describe("submit on a new film", () => {
     withFilm("film", (rig) => {
       toConcept(rig);
       rig.put("concept.json", "{}");
-      for (const path of ["idea.md", "concepts.md", "concept.json", "film.json"]) {
+      rig.put("research/references.md", "A note.");
+      const notes = [
+        "idea.md",
+        "concepts.md",
+        "concept.json",
+        "film.json",
+        "research/references.md",
+      ];
+      for (const path of notes) {
         concept(rig, { ...option, material: [{ what: "a note", path }] });
         assert.match(
           rig.misses("concept")[0]?.message ?? "",

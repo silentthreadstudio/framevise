@@ -87,6 +87,7 @@ const WORKING_FILES = [
   "concept.json",
   "film.json",
   "research/subject.md",
+  "research/references.md",
 ];
 
 /** Why `path`, a file that is there, is not material: it is a working file, by any spelling. */
