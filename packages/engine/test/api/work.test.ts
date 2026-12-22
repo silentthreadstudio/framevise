@@ -380,12 +380,13 @@ describe("submit styleframes after the renders", () => {
     (await refusals(film)).map((m) => /^moment (\S+) in (\S+) /.exec(m)?.slice(1).join("/"));
 
   /** The film as an engine started now loads it. */
-  const restarted = (film: Film) =>
+  const restarted = (film: Film, onStillRead?: () => void) =>
     openFilms({
       journal,
       registry: join(root, "home-demo", "films.json"),
       onProjectionError: () => {},
       log: () => {},
+      ...(onStillRead ? { onStillRead } : {}),
     }).byDir(film.dir);
 
   async function rendered() {
@@ -443,6 +444,36 @@ describe("submit styleframes after the renders", () => {
     assert.deepEqual(late.ok ? [] : late.misses.map((m) => m.path), [
       "styleframes/hook/9x16.png",
       "styleframes/hook/16x9.png",
+    ]);
+    assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
+  });
+
+  test("refuses stills whose folder is swapped in and back while they are hashed", async () => {
+    const { film } = await rendered();
+    const at = (path: string) => join(film.dir, path);
+    // b2 now holds an edited, unrendered page; the folder that was rendered waits beside it.
+    renameSync(at("beats/b2"), at("rendered"));
+    mkdirSync(at("beats/b2"));
+    for (const name of ["beat.json", "9x16.html", "16x9.html", "9x16.html.png", "16x9.html.png"]) {
+      writeFileSync(at(`beats/b2/${name}`), readFileSync(at(`rendered/${name}`)));
+    }
+    writeFileSync(at("beats/b2/9x16.html"), "<html>edited</html>");
+    writeFileSync(at("beats/b2/16x9.html"), "<html>edited</html>");
+    // The submit lists the edited folder, reads with the rendered one in its place, and is given
+    // the edited one back once each of the four stills' folders has been read.
+    let reads = 0;
+    const loaded = restarted(film, () => {
+      if (++reads !== 4) return;
+      renameSync(at("beats/b2"), at("rendered"));
+      renameSync(at("edited"), at("beats/b2"));
+    });
+    const answer = submit(loaded);
+    renameSync(at("beats/b2"), at("edited"));
+    renameSync(at("rendered"), at("beats/b2"));
+    const got = await answer;
+    assert.deepEqual(got.ok ? [] : got.misses.map((m) => m.path), [
+      "styleframes/turn/9x16.png",
+      "styleframes/turn/16x9.png",
     ]);
     assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
   });

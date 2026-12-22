@@ -54,9 +54,12 @@ export interface FilmsOptions {
   onProjectionError: (error: unknown) => void;
   /** Hears of a registered film that could not load while looking for a gate's film. */
   log: (message: string) => void;
+  /** Told after each hash a submit reads; a test moves the film there. */
+  onStillRead?: () => void;
 }
 
-export function openFilms({ journal, registry, onProjectionError, log }: FilmsOptions): Films {
+export function openFilms(options: FilmsOptions): Films {
+  const { journal, registry, onProjectionError, log, onStillRead } = options;
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
   /** What `film.json` gave each folder that has not loaded, while it is the same file. */
@@ -131,10 +134,15 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
       if (process.mode === "lab" || !stage || !judgesStills(stage)) {
         return process.submit(step, options);
       }
-      return withStillMisses(journal, film, (misses) => {
-        stills = misses;
-        return process.submit(step, options);
-      });
+      return withStillMisses(
+        journal,
+        film,
+        (misses) => {
+          stills = misses;
+          return process.submit(step, options);
+        },
+        onStillRead,
+      );
     };
     const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
     byDir.set(dir, film);

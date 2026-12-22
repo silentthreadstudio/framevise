@@ -368,12 +368,16 @@ function askedOf(
   units: Unit[],
   digests: Digests,
 ): Asked["now"] {
-  const own = new Set(units.flatMap((u) => (u.moment ? [stillPath(u.moment.id, u.format)] : [])));
+  const own = ownStills(units);
   return async ({ part, format }) =>
     pictureHash(film.dir, spec, part, format, engineWritten(journal, film, own), digests);
 }
 
 const stillPath = (moment: string, format: string) => `styleframes/${moment}/${format}.png`;
+
+/** The stills a render of `units` writes. */
+const ownStills = (units: Unit[]) =>
+  new Set(units.flatMap((u) => (u.moment ? [stillPath(u.moment.id, u.format)] : [])));
 
 /**
  * Which frame a unit's still is, and `floorsOf` what it is held to. Neither is in the picture hash
@@ -464,6 +468,7 @@ export async function withStillMisses<T>(
   journal: Journal,
   film: Film,
   then: (misses: Miss[]) => T,
+  onRead: () => void = () => {},
 ): Promise<T> {
   const known = new Map<string, Hashed>();
   const digests: Digests = new Map();
@@ -484,8 +489,10 @@ export async function withStillMisses<T>(
       try {
         known.set(key, { hash: await read() });
       } catch (error) {
-        known.set(key, { error });
+        // What moved is not kept, so the next pass hashes it again.
+        if (!(error instanceof Moved)) known.set(key, { error });
       }
+      onRead();
     }
   }
   const moving = "the film kept changing while its stills were checked";
@@ -501,13 +508,16 @@ function stillMisses(journal: Journal, film: Film, lookup: Lookup, digests: Dige
   try {
     const spec = readFilm(dir).film;
     const units = plan(dir, spec, { film: dir, target: "styleframes" }, new Map());
-    const hashNow = askedOf(journal, film, spec, units, digests);
+    const own = ownStills(units);
     const picture = (unit: Unit) => {
-      const state = JSON.stringify(pictureInputs(dir, spec, unit.part, unit.format));
-      return lookup(state, () => hashNow(unit));
+      // What is hashed is what the key was made from, never a second listing of the folder.
+      const inputs = pictureInputs(dir, spec, unit.part, unit.format);
+      return lookup(JSON.stringify(inputs), () =>
+        hashInputs(inputs, engineWritten(journal, film, own), digests),
+      );
     };
     const digest = (path: string, stat: BigIntStats) =>
-      lookup(`${path}\0${identity(stat)}`, () => fileDigest(path));
+      lookup(`${path}\0${identity(stat)}`, () => fileDigest(path, identity(stat)));
     const planned = new Set<string>();
     const misses = units.flatMap((unit): Miss[] => {
       const { format, moment } = unit;
@@ -866,17 +876,41 @@ function engineWritten(journal: Journal, { slug, dir }: Film, own: Set<string>):
 
 type Digests = Map<string, Promise<string>>;
 
-/** A file's SHA-256, read in chunks, so a large one neither fills a buffer nor holds the engine. */
-async function fileDigest(path: string): Promise<string> {
+/** A file that, when read, was no longer the one listed. */
+class Moved extends RefusalError {
+  constructor() {
+    const message =
+      "the film kept changing while it was read; run it again once nothing writes to it";
+    super({ error: "validation", message });
+  }
+}
+
+/**
+ * A file's SHA-256, read in chunks, so a large one neither fills a buffer nor holds the engine.
+ * With `listed`, its identity when it was listed, the open file is held to it before and after it
+ * is read: another file at the same path, or a write meanwhile, is `Moved`.
+ */
+async function fileDigest(path: string, listed?: string): Promise<string> {
   const hash = createHash("sha256");
   const chunk = Buffer.allocUnsafe(1 << 20);
-  const file = await open(path, "r");
+  const file = await open(path, "r").catch((e: NodeJS.ErrnoException) => {
+    if (listed !== undefined && (e.code === "ENOENT" || e.code === "ENOTDIR")) throw new Moved();
+    throw e;
+  });
+  const check = async () => {
+    if (listed !== undefined && identity(await file.stat({ bigint: true })) !== listed) {
+      throw new Moved();
+    }
+  };
   try {
+    await check();
     for (;;) {
       const { bytesRead } = await file.read(chunk, 0, chunk.length, null);
-      if (bytesRead === 0) return hash.digest("hex");
+      if (bytesRead === 0) break;
       hash.update(chunk.subarray(0, bytesRead));
     }
+    await check();
+    return hash.digest("hex");
   } finally {
     await file.close();
   }
@@ -964,21 +998,16 @@ function pictureInputs(dir: string, spec: FilmSpec, part: Part, format: FormatId
 }
 
 /**
- * A hash of what draws a part in a format, which kept frames are matched against (`framesMatch`):
- * its size, fps, intended black, HyperFrames version and composition, and every
- * file of its project folder (`projectEntries`) but the ones the engine writes. A file counts with
+ * A hash of what draws a part in a format (`pictureInputs`), which kept frames are matched against
+ * (`framesMatch`): the settings and every file but the ones the engine writes. A file counts with
  * its inode and times as well as its bytes, so an edit later undone still changes the hash, and a
  * link with where it points. `digests` keeps each file's digest until the file is touched.
  */
-async function pictureHash(
-  dir: string,
-  spec: FilmSpec,
-  part: Part,
-  format: FormatId,
+async function hashInputs(
+  { settings, entries }: ReturnType<typeof pictureInputs>,
   written: Written,
   digests: Digests,
 ): Promise<string> {
-  const { settings, entries } = pictureInputs(dir, spec, part, format);
   const hash = createHash("sha256");
   const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
   add(settings);
@@ -990,7 +1019,7 @@ async function pictureHash(
     const { path, full, id } = entry;
     const digest = () => {
       const key = `${full}\0${id}`;
-      const known = digests.get(key) ?? fileDigest(full);
+      const known = digests.get(key) ?? fileDigest(full, id);
       digests.set(key, known);
       known.catch(() => digests.delete(key));
       return known;
@@ -998,6 +1027,24 @@ async function pictureHash(
     if (!(await written(path, digest))) add([path, id, await digest()]);
   }
   return hash.digest("hex");
+}
+
+/** `hashInputs` of a part as it is now, listed again while its files move under the reading. */
+async function pictureHash(
+  dir: string,
+  spec: FilmSpec,
+  part: Part,
+  format: FormatId,
+  written: Written,
+  digests: Digests,
+): Promise<string> {
+  for (let pass = 1; ; pass++) {
+    try {
+      return await hashInputs(pictureInputs(dir, spec, part, format), written, digests);
+    } catch (e) {
+      if (!(e instanceof Moved) || pass === PASSES) throw e;
+    }
+  }
 }
 
 /**
