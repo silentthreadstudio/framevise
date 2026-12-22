@@ -48,6 +48,8 @@ interface Rig {
   misses(step: string): Miss[];
   /** Submits `step`, which must pass, and approves its gate. */
   pass(step: string): void;
+  /** Passes `step` without its checks: its outputs are renders these tests do not make. */
+  journalled(step: string): void;
 }
 
 function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
@@ -74,6 +76,10 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       const answer = process.submit(step);
       return answer.ok ? [] : answer.misses;
     };
+    const approve = (step: string) => {
+      const gate = process.openGate(step).gate_id;
+      process.decide(gate, "approve");
+    };
     fn({
       process,
       put,
@@ -81,8 +87,12 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       misses,
       pass: (step) => {
         assert.deepEqual(misses(step), [], step);
-        const gate = process.openGate(step).gate_id;
-        process.decide(gate, "approve");
+        approve(step);
+      },
+      journalled: (step) => {
+        const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
+        journal.appendStage("demo", stage);
+        approve(step);
       },
     });
   } finally {
@@ -233,8 +243,7 @@ describe("submit on a new film", () => {
       assert.match(rig.misses("look")[0]?.message ?? "", /^film\.json \/fps:/);
       rig.put("film.json", JSON.stringify(FILM));
       rig.pass("look");
-      rig.put("styleframes/a.png", "x");
-      rig.pass("styleframes");
+      rig.journalled("styleframes");
       rig.put("script.md", "It is 41% faster.");
       assert.deepEqual(rig.misses("script"), [
         { path: "script.md", message: 'script.md:1: "41" has no source or valid measurement' },

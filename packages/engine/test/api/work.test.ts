@@ -414,7 +414,10 @@ describe("submit styleframes after the renders", () => {
     for (const loaded of [film, restarted(film)]) {
       const [miss, ...more] = refusals(loaded);
       assert.deepEqual(more, []);
-      assert.match(miss ?? "", /^moment turn in 9x16 failed its last render.*render styleframes$/);
+      const told =
+        /^moment turn in 9x16 is under its floor \(.*18 px cap.*fix the composition first/;
+      assert.match(miss ?? "", told);
+      assert.match(miss ?? "", /then run framevise render styleframes$/);
     }
     assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
   });
@@ -466,24 +469,93 @@ describe("submit styleframes after the renders", () => {
     assert.match(misses, /moment more in 16x9 was never made/);
   });
 
-  test("refuses a failed still left on disk by a moment dropped from the plan", async () => {
+  const HOOK = { id: "hook", beat: "b1", t: 0, why: "the opening" };
+  const plan = (film: Film, moments: object[]) =>
+    json(join(film.dir, "styleframes", "plan.json"), { moments });
+  const paths = (film: Film) => {
+    const answer = submit(film);
+    return answer.ok ? [] : answer.misses.map((m) => m.path ?? "");
+  };
+  /** Deletes every file a refusal says to delete. */
+  const obey = (film: Film) => {
+    for (const path of paths(film)) rmSync(join(film.dir, path));
+  };
+
+  test("refuses the passed stills of a format the film dropped, until deleted", async () => {
+    const { film, doer } = await rendered();
+    const spec = filmJson("demo", 1);
+    json(join(film.dir, "film.json"), { ...spec, formats: { "9x16": spec.formats["9x16"] } });
+    await doer.render(film, stills(film));
+    assert.deepEqual(paths(film), ["styleframes/hook/16x9.png", "styleframes/turn/16x9.png"]);
+    assert.match(refusals(film)[0] ?? "", /hook in 16x9 is not in today's.*delete styleframes/);
+    obey(film);
+    assert.equal(submit(film).ok, true);
+  });
+
+  test("refuses the passed stills of a moment the plan dropped, until deleted", async () => {
+    const { film, doer } = await rendered();
+    plan(film, [HOOK]);
+    await doer.render(film, stills(film));
+    assert.deepEqual(paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
+    obey(film);
+    assert.equal(submit(film).ok, true);
+  });
+
+  test("refuses a dropped still under the floor that has no record", async () => {
     const film = makeFilm("demo");
-    paint(film.dir, "b2", art.small, "9x16");
+    paint(film.dir, "b2", art.small);
     const doer = work();
     await doer.render(film, stills(film));
-    json(join(film.dir, "styleframes", "plan.json"), {
-      moments: [{ id: "hook", beat: "b1", t: 0, why: "the opening" }],
-    });
+    rmSync(join(film.dir, ".fv/frames"), { recursive: true });
+    plan(film, [HOOK]);
     await doer.render(film, stills(film));
-    const [miss, ...more] = refusals(film);
-    assert.deepEqual(more, []);
-    assert.match(
-      miss ?? "",
-      /turn in 9x16 is not in the plan.*delete styleframes\/turn\/9x16\.png/,
-    );
-    rmSync(join(film.dir, "styleframes/turn/9x16.png"));
-    await doer.render(film, stills(film));
+    assert.deepEqual(paths(film), ["styleframes/turn/16x9.png", "styleframes/turn/9x16.png"]);
+  });
+
+  test("leaves other files of the stills folder alone", async () => {
+    const { film } = await rendered();
+    json(join(film.dir, ".fv/frames/.stills/.DS_Store"), "x");
     assert.equal(submit(film).ok, true);
+    writeFileSync(join(film.dir, "styleframes/sheet.png"), "x");
+    writeFileSync(join(film.dir, "styleframes/hook/notes.md"), "x");
+    assert.ok(paths(film).every((path) => !/sheet|notes/.test(path)));
+  });
+
+  test("refuses stills checked against other floors", async () => {
+    const { film } = await rendered();
+    const spec = filmJson("demo", 1);
+    spec.formats["9x16"].floors = { textPx: 60, labelCapPx: 60 };
+    json(join(film.dir, "film.json"), spec);
+    const [first] = refusals(film);
+    assert.match(first ?? "", /hook in 9x16 was checked against other floors/);
+  });
+
+  test("keeps the reader's reason and names the file at fault", async () => {
+    const { film } = await rendered();
+    const fault = () => {
+      const answer = submit(film);
+      assert.equal(answer.ok, false, JSON.stringify(answer));
+      return answer.ok ? undefined : answer.misses[0];
+    };
+    plan(film, [{ ...HOOK, id: "Hook" }]);
+    assert.equal(fault()?.path, "styleframes/plan.json");
+    assert.match(fault()?.message ?? "", /moments\/0\/id: .*render styleframes$/);
+    plan(film, [HOOK]);
+    rmSync(join(film.dir, "beats/b1/9x16.html"));
+    assert.equal(fault()?.path, "beats/b1/9x16.html");
+    writeFileSync(join(film.dir, "film.json"), "{");
+    assert.equal(fault()?.path, "film.json");
+    assert.match(fault()?.message ?? "", /film\.json is not JSON/);
+  });
+
+  test("refuses, never throws, on a folder for a still or a file it cannot read", async () => {
+    const { film } = await rendered();
+    const still = join(film.dir, "styleframes/hook/9x16.png");
+    rmSync(still);
+    mkdirSync(still);
+    assert.match(refusals(film).join("\n"), /hook in 9x16 .*folder where its still goes/);
+    writeFileSync(join(film.dir, "locked"), "x", { mode: 0 });
+    assert.deepEqual(paths(film), ["locked"]);
   });
 
   test("refuses while a retry runs, and after the engine stops under it", async () => {

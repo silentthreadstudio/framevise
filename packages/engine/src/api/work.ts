@@ -8,14 +8,13 @@
  * the picture; when the hash differs the folder is cleared and the frames rendered again. A render
  * during which the film changes is answered as failed, and its frames are not kept.
  *
- * `.fv/frames/.stills/<moment>/<format>.json` records what each still passed its floor as; it is
- * emptied when a render of the still is asked for, and `stillMisses` reads it at submit.
+ * `.fv/frames/.stills/<moment>/<format>.json` records what each still passed or missed its floor
+ * as; it is emptied when a render of the still is asked for, and `stillMisses` reads it at submit.
  */
 import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -240,12 +239,15 @@ export function createWork({
       path: still.path,
       floors: still.message,
     });
-    if (!still.ok) {
-      render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
-      return;
-    }
-    const sha256 = fileDigest(join(frames, frameFile(unit.from)));
-    markStill(film.dir, moment.id, format, { ...drawn(unit), picture: hash, sha256 });
+    if (!still.ok) render.misses.push({ path: still.path, message: `${what}: ${still.message}` });
+    markStill(film.dir, moment.id, format, {
+      ...drawn(unit),
+      picture: hash,
+      floors: floorsOf(spec, format),
+      ...(still.ok
+        ? { sha256: fileDigest(join(frames, frameFile(unit.from))) }
+        : { missed: still.message }),
+    });
   };
 
   const start = (film: Film, spec: FilmSpec, units: Unit[], asked: Asked): Render => {
@@ -357,49 +359,75 @@ const stillPath = (moment: string, format: string) => `styleframes/${moment}/${f
 /** Which frame a unit's still is: the plan can move a moment without changing any picture. */
 const drawn = ({ part, from }: Unit) => ({ beat: part.id, frame: from });
 
-/** What a still passed as; empty while its last render has not passed. */
-type Passed = Partial<{ beat: string; frame: number; picture: string; sha256: string }>;
+const floorsOf = (spec: FilmSpec, format: FormatId) => JSON.stringify(spec.formats[format]?.floors);
 
-function markStill(dir: string, moment: string, format: string, passed: Passed = {}): void {
+/** What a still was checked as; empty while its last render has not reached the floor check. */
+type Checked = Partial<{
+  beat: string;
+  frame: number;
+  picture: string;
+  floors: string;
+  /** The digest of a still that passed. */
+  sha256: string;
+  /** What a still under its floor missed. */
+  missed: string;
+}>;
+
+function markStill(dir: string, moment: string, format: string, checked: Checked = {}): void {
   const file = filmTarget(dir, `${STILLS}/${moment}/${format}.json`);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(passed));
+  writeFileSync(file, JSON.stringify(checked));
 }
 
 /** The record of a still, or undefined when no render of it was ever asked for. */
-function readStill(dir: string, moment: string, format: string): Passed | undefined {
+function readStill(dir: string, moment: string, format: string): Checked | undefined {
   const text = readText(join(dir, STILLS, moment, `${format}.json`));
   if (text === undefined) return undefined;
   try {
-    return (JSON.parse(text) as Passed | null) ?? {};
+    return (JSON.parse(text) as Checked | null) ?? {};
   } catch {
     return {};
   }
 }
 
-/** Why the still of `unit` is not one to show the owner, or undefined when it is. */
-function stillFault(dir: string, unit: Unit, moment: string, asked: Asked): string | undefined {
-  const passed = readStill(dir, moment, unit.format);
-  if (!passed) return "was never made";
-  if (!passed.sha256) return "failed its last render, or that render has not finished";
+const AGAIN = "run framevise render styleframes";
+
+/** Why the still of `unit` is not one to show the owner, and what to do; undefined when it is. */
+function stillFault(
+  dir: string,
+  spec: FilmSpec,
+  unit: Unit,
+  moment: string,
+  asked: Asked,
+): string | undefined {
+  const checked = readStill(dir, moment, unit.format);
+  if (!checked) return `was never made; ${AGAIN}`;
+  if (!checked.sha256 && !checked.missed) {
+    return `failed its last render, or that render has not finished; ${AGAIN}`;
+  }
+  if (checked.floors !== floorsOf(spec, unit.format)) {
+    return `was checked against other floors than the film's now; ${AGAIN}`;
+  }
   const { beat, frame } = drawn(unit);
+  const stale = `no longer matches the film; ${AGAIN}`;
+  if (checked.beat !== beat || checked.frame !== frame) return stale;
+  if (checked.picture !== asked.picture(unit)) return stale;
+  if (checked.missed) {
+    return `is under its floor (${checked.missed}); fix the composition first, then ${AGAIN}`;
+  }
   const path = join(dir, stillPath(moment, unit.format));
-  const kept =
-    passed.beat === beat &&
-    passed.frame === frame &&
-    passed.picture === asked.picture(unit) &&
-    existsSync(path) &&
-    fileDigest(path) === passed.sha256;
-  return kept ? undefined : "no longer matches the film";
+  const there = statSync(path, { throwIfNoEntry: false });
+  if (there && !there.isFile())
+    return `has a folder where its still goes; delete it, then ${AGAIN}`;
+  return there && fileDigest(path) === checked.sha256 ? undefined : stale;
 }
 
 /**
  * What keeps a film's stills from being submitted: each moment of the plan, in each format, without
- * a passing still of the film as it is now, and each refused still the plan no longer names.
+ * a passing still of the film as it is now, and each still on disk that they do not name.
  */
 export function stillMisses(journal: Journal, film: Film): Miss[] {
   const { dir } = film;
-  const again = "run framevise render styleframes";
   try {
     const spec = readFilm(dir).film;
     const units = plan(dir, spec, { film: dir, target: "styleframes" });
@@ -410,30 +438,50 @@ export function stillMisses(journal: Journal, film: Film): Miss[] {
       if (!moment) return [];
       const path = stillPath(moment.id, format);
       planned.add(path);
-      const why = stillFault(dir, unit, moment.id, asked);
-      return why ? [{ path, message: `moment ${moment.id} in ${format} ${why}; ${again}` }] : [];
+      const why = stillFault(dir, spec, unit, moment.id, asked);
+      return why ? [{ path, message: `moment ${moment.id} in ${format} ${why}` }] : [];
     });
-    return [...misses, ...droppedMisses(dir, planned)];
+    return [...misses, ...unplannedMisses(dir, planned)];
   } catch (e) {
-    if (!(e instanceof RefusalError)) throw e;
-    return [{ path: "styleframes/plan.json", message: `${e.message}; fix it, then ${again}` }];
+    return readMisses(dir, e);
   }
 }
 
-/** Stills that never passed, left on disk after the plan or the film dropped them. */
-function droppedMisses(dir: string, planned: Set<string>): Miss[] {
-  const names = (folder: string) =>
-    existsSync(join(dir, folder)) ? readdirSync(join(dir, folder)).sort() : [];
-  return names(STILLS).flatMap((moment) =>
-    names(`${STILLS}/${moment}`).flatMap((file): Miss[] => {
-      const format = file.replace(/\.json$/, "");
+/** The gate shows what is on disk, so a still the plan and formats do not name must go. */
+function unplannedMisses(dir: string, planned: Set<string>): Miss[] {
+  return namesIn(join(dir, "styleframes")).flatMap((moment) =>
+    namesIn(join(dir, "styleframes", moment)).flatMap((file): Miss[] => {
+      const format = file.replace(/\.png$/, "");
       const path = stillPath(moment, format);
-      if (planned.has(path) || !existsSync(join(dir, path))) return [];
-      if (readStill(dir, moment, format)?.sha256) return [];
-      const why = "is not in the plan and never passed";
+      if (!STILL.test(`styleframes/${moment}/${file}`) || planned.has(path)) return [];
+      const why = "is not in today's plan and formats";
       return [{ path, message: `moment ${moment} in ${format} ${why}; delete ${path}` }];
     }),
   );
+}
+
+/** What a folder holds; nothing when it is not there or is not a folder. */
+function namesIn(folder: string): string[] {
+  return statSync(folder, { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(folder).sort()
+    : [];
+}
+
+/** A film file named in a reader's reason. */
+const NAMED = /[\w./-]*(?:\.json|\.html|\.hyperframes)/i;
+
+/** What stopped the film from being read, in the reader's own words, by the file at fault. */
+function readMisses(dir: string, e: unknown): Miss[] {
+  const { code, path } = e as { code?: unknown; path?: unknown };
+  if (!(e instanceof RefusalError) && typeof code !== "string") throw e;
+  const own = e instanceof RefusalError ? e.body.misses : undefined;
+  return (own ?? [{ message: messageOf(e) }]).map(({ message }) => ({
+    path:
+      typeof path === "string"
+        ? relative(dir, path)
+        : (NAMED.exec(message)?.[0] ?? "styleframes/plan.json"),
+    message: `${message}; fix it, then ${AGAIN}`,
+  }));
 }
 
 /** The film's beats, or its windows, as parts a job can render. */
