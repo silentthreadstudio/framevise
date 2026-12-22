@@ -5,8 +5,11 @@
 import type { ChildProcess } from "node:child_process";
 import type { EventEmitter } from "node:events";
 
-/** SIGKILLs `child` and returns once it has exited; at once if it already had. */
+/** SIGKILLs `child` and returns once it has exited; at once if it already had or never started. */
 export async function killAndWait(child: ChildProcess): Promise<void> {
+  // A child that never started has no pid, and Node's kill in the same tick as the failed spawn
+  // signals the caller's own process group.
+  if (child.pid === undefined) return;
   // An exited child emits no second "exit": waiting for one would never end.
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => {
