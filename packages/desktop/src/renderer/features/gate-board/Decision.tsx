@@ -81,6 +81,8 @@ export function Decision(props: DecisionProps) {
             onDraft={onDraft}
           />
         )}
+        {options.length === 0 && gate.submission?.criticsUnreadable && <Unreadable />}
+        <NotOffered options={options} critics={gate.submission?.critics} />
         <label className="field">
           Note
           <textarea
@@ -263,8 +265,32 @@ const UNREAD_ID = "critics-unreadable";
 function Unreadable() {
   return (
     <p className="notice" id={UNREAD_ID}>
-      The critic's word on these options cannot be read: concept.json does not parse.
+      The critic's word on these options cannot be read from concept.json.
     </p>
+  );
+}
+
+/**
+ * A judgement with no option here to stand beside, as when a lab film's concept offered none: an
+ * option that failed, or that its author judged, is said all the same.
+ */
+function NotOffered({ options, critics }: { options: readonly GateOption[]; critics: Critics }) {
+  const unseen = critics?.filter(
+    (c) => (c.failed.length > 0 || c.by === "author") && !options.some((o) => o.id === c.id),
+  );
+  if (!unseen?.length) return null;
+  return (
+    <div className="notice">
+      <p>In concept.json, not offered here:</p>
+      <ul className="offered">
+        {unseen.map(({ id }) => (
+          <li key={id}>
+            <strong>{id}</strong>
+            <Judged id={id} critics={critics} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -313,7 +339,7 @@ function Decided({ gate }: { gate: RoomGate }) {
       </p>
       <p className="muted">{when(at)}</p>
       {note && <p className="said">{note}</p>}
-      {options.length > 0 && gate.submission?.criticsUnreadable && <Unreadable />}
+      {gate.submission?.criticsUnreadable && <Unreadable />}
       {options.length > 0 && (
         <ul className="offered">
           {options.map(({ id, line }) => (
@@ -325,6 +351,7 @@ function Decided({ gate }: { gate: RoomGate }) {
           ))}
         </ul>
       )}
+      <NotOffered options={options} critics={gate.submission?.critics} />
       <p className="muted on-disk">The files shown are the ones on disk now.</p>
     </div>
   );

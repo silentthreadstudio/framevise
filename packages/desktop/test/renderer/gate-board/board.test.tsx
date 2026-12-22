@@ -204,6 +204,7 @@ describe("what the critic said of a concept", () => {
     gate: RoomFilmResponse["gates"][number]["gate"],
     said?: typeof critics,
     unreadable?: true,
+    offered = options,
   ): string =>
     renderToStaticMarkup(
       <BoardView
@@ -213,7 +214,7 @@ describe("what the critic said of a concept", () => {
           gates: [
             {
               gate,
-              options,
+              options: offered,
               submission: {
                 files: [],
                 truncated: false,
@@ -269,6 +270,21 @@ describe("what the critic said of a concept", () => {
     }
     expect(concept(pending, undefined, true)).toContain('aria-describedby="critics-unreadable"');
     expect(concept(pending)).not.toContain("cannot be read");
+  });
+
+  test("says a flag that has no option to stand beside, pending and decided", () => {
+    const decision = { verdict: "approve" as const, at: "2026-01-05T10:20:30Z" };
+    for (const gate of [pending, { ...pending, status: "decided" as const, decision }]) {
+      // None offered, as a lab film's concept may be: a pass stays quiet.
+      const none = concept(gate, critics, undefined, []);
+      expect(none).toContain("not offered here");
+      expect(rows(none, "li")).toEqual([
+        "weak Flagged, tension: both can be had Flagged, bar: nothing makes the light",
+        "alone Judged by its author, not a separate critic.",
+      ]);
+      expect(concept(gate, critics)).not.toContain("not offered here");
+      expect(concept(gate, undefined, true, [])).toContain("cannot be read from concept.json");
+    }
   });
 
   test("says it again beside the recorded pick", () => {
