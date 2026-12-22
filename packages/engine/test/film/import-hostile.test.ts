@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { importHashmap } from "../../src/film/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
+import { killAndWait } from "../helpers/child-exit.ts";
 import { writeMiniLab } from "./mini-lab.ts";
 
 const SECRET = "TOP-SECRET-OUTSIDE-THE-LAB";
@@ -172,7 +173,7 @@ describe("importHashmap copies from the file it checked", () => {
         `the race never flipped: ${copied} copied, ${skipped} skipped`,
       );
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 
@@ -214,7 +215,7 @@ describe("importHashmap copies from the file it checked", () => {
       assert.deepEqual(raw, []);
       assert.ok(ok > 0 && refused > 0, `the race never flipped: ${ok} ok, ${refused} refused`);
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 
@@ -253,7 +254,7 @@ describe("importHashmap copies from the file it checked", () => {
       assert.deepEqual(raw, []);
       assert.ok(looped > 0, "the race never flipped: no import met the loop or a missing folder");
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 
@@ -278,7 +279,7 @@ describe("importHashmap copies from the file it checked", () => {
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found churn.js gone");
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 
@@ -304,7 +305,7 @@ describe("importHashmap copies from the file it checked", () => {
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found churn/ gone as it listed it");
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 
@@ -328,7 +329,7 @@ describe("importHashmap copies from the file it checked", () => {
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found assets/ gone as it listed it");
     } finally {
-      child.kill("SIGKILL");
+      await killAndWait(child);
     }
   });
 });
