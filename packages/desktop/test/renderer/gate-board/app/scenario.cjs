@@ -121,6 +121,32 @@ module.exports = async ({ electron, app, win }) => {
   const stills = `document.querySelectorAll('.still img').length === 2 && ${loaded}`;
   await go("still-film.styleframes", stills);
   await until(`!${approve}.disabled`, "approvable");
+  // A drag lands in source pixels, fitted to the window or at true pixels.
+  const mouse = (type, x, y) =>
+    win().webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+  for (const scale of ["Fit to window", "True pixels"]) {
+    await click(button(scale));
+    await pause(200);
+    const area = await js(`(() => {
+      const layer = document.querySelector('.region-layer');
+      layer.scrollIntoView({ block: 'center' });
+      const { x, y, width, height } = layer.getBoundingClientRect();
+      return { x, y, width, height };
+    })()`);
+    const at = (share) => [
+      Math.round(area.x + area.width * share),
+      Math.round(area.y + area.height * share),
+    ];
+    mouse("mouseDown", ...at(0.25));
+    mouse("mouseMove", ...at(0.75));
+    mouse("mouseUp", ...at(0.75));
+    await until("document.querySelector('.note-form input')", `a region at ${scale}`);
+    const box = await js("[...document.querySelectorAll('.note-form input')].map((i) => +i.value)");
+    const near = [480, 270, 960, 540].every((v, i) => Math.abs(box[i] - v) <= 24);
+    if (!near) throw new Error(`${scale}: ${box} drawn across ${JSON.stringify(area)}`);
+    await click(button("Cancel"));
+  }
+
   await click("document.querySelector('[id=\"note-quay-16x9\"]')");
   await type("#note-text", "The horizon is wrong.");
   await until(`${approve}.disabled && ${changes}.disabled`, "both verdicts held");

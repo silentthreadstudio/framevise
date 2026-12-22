@@ -1,6 +1,7 @@
 /**
- * The styleframes: each moment of the plan in each format. Stills show at true pixels (one still pixel
- * on one screen pixel) or fitted to the window, and a region dragged on one becomes a note.
+ * The styleframes: each moment of the plan in each format. Stills show fitted to the window, to be
+ * compared, or at true pixels (one still pixel on one screen pixel). A region dragged on one becomes
+ * a note.
  */
 import type { Box, FormatId, Note, RoomMoment } from "@framevise/spec";
 import type { CSSProperties } from "react";
@@ -45,11 +46,11 @@ export function Styleframes(props: StyleframesProps) {
       <div className="scale">
         <fieldset>
           <legend className="sr-only">Size of the stills</legend>
-          <button type="button" aria-pressed={scale === "true"} onClick={() => onScale("true")}>
-            True pixels
-          </button>
           <button type="button" aria-pressed={scale === "fit"} onClick={() => onScale("fit")}>
             Fit to window
+          </button>
+          <button type="button" aria-pressed={scale === "true"} onClick={() => onScale("true")}>
+            True pixels
           </button>
         </fieldset>
         <p className="muted">

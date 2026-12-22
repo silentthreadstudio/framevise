@@ -89,6 +89,13 @@ describe("the styleframes board", () => {
     expect(html.match(/<img /g)).toHaveLength(12);
   });
 
+  test("opens fitted to the window, with true pixels one click away", () => {
+    const html = board();
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Fit to window</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>True pixels</);
+    expect(html).toContain('data-scale="fit"');
+  });
+
   test("describes each format's still apart and says where a note's region is", () => {
     const where = { time: undefined, format: "16x9", region: { x: 0, y: 0, w: 576, h: 216 } };
     const note = { id: "n1", text: "The sky.", state: "open" as const, where };

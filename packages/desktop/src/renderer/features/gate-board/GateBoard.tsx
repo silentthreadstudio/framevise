@@ -163,7 +163,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
 
   const [draft, update] = useDraft(gateId, stamp);
   const [loads, report] = useLoads(revision);
-  const [scale, setScale] = useState<Scale>("true");
+  const [scale, setScale] = useState<Scale>("fit");
   const ratio = useRatio();
   /** What the owner ticked on: the tick holds for that and nothing else. */
   const [seenOn, setSeenOn] = useState<string>();
