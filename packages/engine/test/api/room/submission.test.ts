@@ -299,3 +299,20 @@ test("takes as many moments as the cap and refuses one more before the schema", 
     const over = await read(film, board);
     assert.match(over.planError ?? "", /has 1001 moments, more than the 1000 the board takes/);
   }));
+
+test("gives an answer half a second: 300 ms in it is whole, past 500 it is cut", () =>
+  withFolder(async (film) => {
+    put(film, "concepts.md");
+    const of = stage("concept", "concepts.md");
+    /** A clock that reads 0 as the answer starts and `later` ever after. */
+    const jumping = (later: number) => {
+      let started = false;
+      return () => {
+        if (started) return later;
+        started = true;
+        return 0;
+      };
+    };
+    assert.equal((await read(film, of, { now: jumping(300) })).truncated, false);
+    assert.equal((await read(film, of, { now: jumping(501) })).truncated, true);
+  }));
