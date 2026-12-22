@@ -19,11 +19,13 @@ import {
   motion,
   nearStills,
   probe,
+  ShortReadError,
   type Still,
   type StillMeasure,
   ssim,
   stillness,
   stills,
+  wholePicture,
 } from "../media/measure.ts";
 import { filmSeconds } from "../media/mix.ts";
 import { type CheckReport, entries, type Finding, report, span } from "./report.ts";
@@ -42,6 +44,13 @@ export async function checkLength(
   const want = toFrame(filmSeconds(film), film.fps);
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
+    try {
+      await wholePicture(file, exec);
+    } catch (e) {
+      if (!(e instanceof ShortReadError)) throw e;
+      findings.push({ ok: false, subject: file, format, message: e.message });
+      continue;
+    }
     const v = (await probe(file, exec)).video;
     const size = film.formats[format];
     const frames = v?.frames ?? 0;

@@ -4,7 +4,15 @@
  * or averaged down, where a sound peaks and how loud it is around a cut. Each runs ffprobe
  * or ffmpeg; frames and samples pass through a temporary `.noindex` folder, removed afterwards.
  */
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameFolder } from "../jobs/frames.ts";
@@ -56,6 +64,75 @@ export async function probe(file: string, exec: Exec = localExec): Promise<Probe
   return out;
 }
 
+/** The files already decoded whole, by what they were then. */
+const decodedWhole = new Set<string>();
+
+/**
+ * Rejects with a `ShortReadError` unless every frame the file holds (`probe` counts its packets)
+ * decodes: ffmpeg skips a frame it cannot decode and exits 0, so what reads frames would judge
+ * less than the file and call it all. Every such read here asks this first; a file is decoded for
+ * it once for as long as it keeps its size and times.
+ */
+export async function wholePicture(file: string, exec: Exec = localExec): Promise<void> {
+  const v = (await probe(file, exec)).video;
+  if (!v) return;
+  const s = statSync(file);
+  const key = JSON.stringify([file, s.size, s.mtimeMs, s.ctimeMs]);
+  if (decodedWhole.has(key)) return;
+  const dir = mkdtempSync(join(tmpdir(), "fv-whole-"));
+  try {
+    const log = join(dir, "frames.txt");
+    await run(exec, [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      // A frame is printed only when it carries something, so each is given a key.
+      `metadata=mode=add:key=read:value=1,metadata=mode=print:file=${filterPath(log)}`,
+      "-fps_mode",
+      "passthrough",
+      "-f",
+      "null",
+      "-",
+    ]);
+    const read = [...readText(log).matchAll(/pts_time:(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    if (read.length < v.frames) {
+      const first = await firstUnread(file, read, exec);
+      throw new ShortReadError(file, read.length, v.frames, first);
+    }
+    decodedWhole.add(key);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The number of the first frame whose packet's time no decoded frame has. */
+async function firstUnread(file: string, read: readonly number[], exec: Exec): Promise<number> {
+  const { lines } = await run(exec, [
+    "ffprobe",
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "packet=pts_time",
+    "-of",
+    "csv=p=0",
+    file,
+  ]);
+  const held = lines
+    .map((l) => Number.parseFloat(l))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const seen = new Set(read.map((t) => Math.round(t * 1000)));
+  const at = held.findIndex((t) => !seen.has(Math.round(t * 1000)));
+  return at < 0 ? read.length : at;
+}
+
 export interface Loudness {
   /** Integrated loudness, LUFS. */
   lufs: number;
@@ -105,6 +182,7 @@ export async function stills(
   opts: { noise?: number; minSeconds?: number } = {},
   exec: Exec = localExec,
 ): Promise<Still[]> {
+  await wholePicture(file, exec);
   const dir = mkdtempSync(join(tmpdir(), "fv-stills-"));
   try {
     const log = join(dir, "freeze.txt");
@@ -190,6 +268,7 @@ export async function motion(
 ): Promise<Motion> {
   const v = (await probe(file, exec)).video;
   if (!v) throw new Error(`${file} has no video stream`);
+  await wholePicture(file, exec);
   const rate = v.fps / MOTION_RATE;
   const dir = mkdtempSync(join(tmpdir(), "fv-motion-"));
   try {
@@ -274,6 +353,7 @@ export async function stillness(
   const ahead = Math.max(1, Math.round(measure.seconds * v.fps));
   const over = measure.levels * LEVEL;
   const enough = measure.area * w * h;
+  await wholePicture(file, exec);
   const dir = mkdtempSync(join(tmpdir(), "fv-still-"));
   try {
     const raw = join(dir, "gray.raw");
@@ -386,8 +466,9 @@ export class ShortReadError extends Error {
   /** The frames read, from the first. */
   readonly read: number;
   readonly expected: number;
-  constructor(file: string, read: number, expected: number) {
-    super(`${file}: read ${read} of ${expected} frames`);
+  constructor(file: string, read: number, expected: number, first?: number) {
+    const where = first === undefined ? "" : `; frame ${first} is the first that cannot be read`;
+    super(`${file}: read ${read} of ${expected} frames${where}`);
     this.read = read;
     this.expected = expected;
   }
@@ -406,6 +487,8 @@ export async function blanks(
   opts: { start?: number; frames?: number } = {},
   exec: Exec = localExec,
 ): Promise<Blanks> {
+  // A file read whole; a sequence, or a bounded read, is counted against what was asked below.
+  if (opts.start === undefined && opts.frames === undefined) await wholePicture(file, exec);
   const dir = mkdtempSync(join(tmpdir(), "fv-blanks-"));
   try {
     const log = join(dir, "stats.txt");
@@ -477,6 +560,7 @@ export async function frames(
   const wanted = [...new Set(list)].sort((a, b) => a - b);
   const bad = wanted.find((f) => !Number.isInteger(f) || f < 0 || f >= v.frames);
   if (bad !== undefined) throw new RangeError(`${file} has no frame ${bad} (it has ${v.frames})`);
+  await wholePicture(file, exec);
   const dir = frameFolder(join(mkdtempSync(join(tmpdir(), "fv-frames-")), "frames"));
   const remove = () => rmSync(join(dir, ".."), { recursive: true, force: true });
   try {
@@ -576,6 +660,7 @@ export async function regionFrames(
   const wanted = [...new Set(list)].sort((a, b) => a - b);
   const bad = wanted.find((f) => !Number.isInteger(f) || f < 0 || f >= v.frames);
   if (bad !== undefined) throw new RangeError(`${file} has no frame ${bad} (it has ${v.frames})`);
+  await wholePicture(file, exec);
   const short = Math.min(v.w, v.h);
   const [w, h] = [v.w, v.h].map((side) => Math.round((side * REGION_SIDE) / short)) as [
     number,
@@ -681,6 +766,7 @@ export async function ssim(
 ): Promise<{ frame: number; ssim: number }[]> {
   const wanted = [...new Set(list)].sort((a, b) => a - b);
   if (wanted.length === 0) return [];
+  for (const file of [candidate, reference]) await wholePicture(file, exec);
   const dir = mkdtempSync(join(tmpdir(), "fv-ssim-"));
   try {
     const stats = join(dir, "ssim.txt");

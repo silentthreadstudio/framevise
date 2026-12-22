@@ -3,6 +3,7 @@
  * with ffmpeg. What matters most: nothing that could not be judged is ever passed.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -93,6 +94,21 @@ const run = (dir: string, kinds: readonly CheckKind[] = CHECK_KINDS) =>
 
 const told = (reports: CheckReport[]) =>
   Object.fromEntries(reports.map((r) => [r.kind, r.findings.map((f) => f.ok)]));
+
+/** Zeroes the picture packets from the `from`th on; the file keeps its length and its header. */
+function breakFrames(file: string, from: number): void {
+  const packets = execFileSync("ffprobe", [
+    ...["-v", "error", "-select_streams", "v", "-show_entries", "packet=pos,size"],
+    ...["-of", "csv=p=0", file],
+  ])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((l) => l.split(",").map(Number) as [number, number]);
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(from)) bytes.fill(0, pos, pos + size);
+  writeFileSync(file, bytes);
+}
 
 describe("runChecks over a film folder", () => {
   test("judges nothing, and passes nothing, where nothing was made", async () => {
@@ -318,6 +334,32 @@ describe("runChecks over a film folder", () => {
     const short = folder("short");
     await render(short, DELIVERABLE, 0.3);
     assert.deepEqual(told(await run(short, ["floors"])).floors, [null]);
+  });
+
+  test("fails every kind that reads frames on a picture that does not decode whole", {
+    timeout: 120_000,
+  }, async () => {
+    const dir = folder("damaged");
+    // No B frames, so the packets broken are the last frames shown.
+    mkdirSync(join(dir, "film/renders"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `testsrc2=s=${SIZE}:r=30:d=2`, "-c:v", "libx264", "-bf", "0"],
+      join(dir, DELIVERABLE),
+    ]);
+    breakFrames(join(dir, DELIVERABLE), 45);
+    for (const r of await run(dir, ["length", "blank", "freeze", "motion", "floors"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [false],
+        `${r.kind}: ${JSON.stringify(r.findings)}`,
+      );
+      assert.match(
+        r.findings[0]?.message ?? "",
+        /read 45 of 60 frames; frame 45 is the first that cannot be read/,
+        r.kind,
+      );
+      assert.equal(r.findings[0]?.subject, DELIVERABLE);
+    }
   });
 
   test("fails a deliverable it cannot read, and one that leads outside the folder", async () => {

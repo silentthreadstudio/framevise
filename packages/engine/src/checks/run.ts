@@ -24,7 +24,7 @@ import { inside } from "../film/confine.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
-import { probe } from "../media/measure.ts";
+import { probe, ShortReadError, wholePicture } from "../media/measure.ts";
 import { beatStarts, type MixPlan, placeEffects } from "../media/mix.ts";
 import { checkCueRange, checkSync } from "./cues.ts";
 import { checkFadeBoxes, type Transition } from "./fades.ts";
@@ -107,7 +107,8 @@ const findingsOf = (r: CheckReport | Finding[]) => (Array.isArray(r) ? r : r.fin
 
 /**
  * A render through one check. One with no picture fails: a filter over pictures runs clean over a
- * sound file and finds nothing wrong with it.
+ * sound file and finds nothing wrong with it. So does one that does not decode whole, naming the
+ * first frame that cannot be read.
  */
 async function onPicture(
   run: FileCheck,
@@ -118,6 +119,12 @@ async function onPicture(
   exec: Exec,
 ): Promise<Finding[]> {
   if (!(await probe(file, exec)).video) return [{ ...failed(file, "has no picture"), format }];
+  try {
+    await wholePicture(file, exec);
+  } catch (e) {
+    if (!(e instanceof ShortReadError)) throw e;
+    return [{ ...failed(file, e.message), format }];
+  }
   return findingsOf(await run(film, { [format]: file }, whole, exec));
 }
 

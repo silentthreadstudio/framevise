@@ -23,6 +23,7 @@ import {
   ShortReadError,
   ssim,
   stills,
+  wholePicture,
 } from "../../src/media/measure.ts";
 import { wav } from "../../src/media/synth.ts";
 import { test } from "../helpers/deadline.ts";
@@ -299,7 +300,22 @@ describe("blanks", () => {
   });
 });
 
-describe("frames picked one by one", () => {
+/** Zeroes the picture packets from the `from`th on; the file keeps its length and its header. */
+function breakFrames(file: string, from: number): void {
+  const packets = execFileSync("ffprobe", [
+    ...["-v", "error", "-select_streams", "v", "-show_entries", "packet=pos,size"],
+    ...["-of", "csv=p=0", file],
+  ])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((l) => l.split(",").map(Number) as [number, number]);
+  const bytes = readFileSync(file);
+  for (const [size, pos] of packets.slice(from)) bytes.fill(0, pos, pos + size);
+  writeFileSync(file, bytes);
+}
+
+describe("wholePicture", () => {
   const made = async (name: string, frames: number) => {
     const file = at(name);
     await ffmpeg([
@@ -308,6 +324,26 @@ describe("frames picked one by one", () => {
     ]);
     return file;
   };
+
+  test("rejects every read of a picture that does not decode whole", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await made("broken-tail.mp4", 60);
+    breakFrames(file, 45);
+    const short = { name: "ShortReadError", read: 45, expected: 60 };
+    for (const read of [
+      () => wholePicture(file),
+      () => blanks(file),
+      () => stills(file),
+      () => motion(file, { over: 2 }),
+      () => frames(file, [0]),
+      () => regionFrames(file, [0]),
+      () => ssim(file, file, [0]),
+    ]) {
+      await assert.rejects(read(), short);
+    }
+    await assert.rejects(blanks(file), /frame 45 is the first that cannot be read/);
+  });
 
   test("decodes any number of frames picked one by one", { timeout: 60_000 }, async () => {
     const file = await made("many.mp4", 500);
