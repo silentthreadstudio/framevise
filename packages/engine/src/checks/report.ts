@@ -39,13 +39,27 @@ export interface Finding {
 
 export interface CheckReport {
   kind: CheckKind;
-  /** No finding failed. */
+  /**
+   * Every finding judged and passed, or nothing to judge (no finding, or none that could be). So
+   * false does not mean a failure, which is a finding with `ok: false`, and true does not say
+   * anything was judged: read the findings for that. The voice checks and `runChecks` are
+   * stricter, and are ok only when every finding was judged and passed.
+   */
   ok: boolean;
   findings: Finding[];
 }
 
 export function report(kind: CheckKind, findings: Finding[]): CheckReport {
-  return { kind, ok: findings.every((f) => f.ok !== false), findings };
+  const ok = findings.every((f) => f.ok === true) || findings.every((f) => f.ok === null);
+  return { kind, ok, findings };
+}
+
+/** How findings read together: a failure first, then anything not judged, else passed. */
+export type Verdict = "passed" | "failed" | "not judged";
+
+export function verdictOf(findings: readonly Pick<Finding, "ok">[]): Verdict {
+  if (findings.some((f) => f.ok === false)) return "failed";
+  return findings.some((f) => f.ok === null) ? "not judged" : "passed";
 }
 
 /** A per-format map as `[format, value]` pairs. */

@@ -13,6 +13,22 @@ const WORDS: Word[] = [
   { id: "w3", text: "lands", start: 1.0, end: 1.4 },
 ];
 
+/** A spoken beat, "b1" above, then a drawn one that plays no words. */
+function twoBeats(triggers: {
+  b1?: Record<string, CueTime>;
+  b2?: Record<string, CueTime>;
+  cues?: Beat["cues"];
+}) {
+  const f = film([beatRef("b1", 3, { slice: [0, 2], at: 0.5 }), beatRef("b2", 2)]);
+  const beats = {
+    b1: beat("b1", { triggers: triggers.b1 ?? {}, cues: triggers.cues ?? {} }),
+    b2: beat("b2", { triggers: triggers.b2 ?? {} }),
+  };
+  const { table, issues } = buildCues({ film: f, beats, words: WORDS });
+  assert.deepEqual(issues, []);
+  return { film: f, beats, table, words: WORDS };
+}
+
 function sync(triggers: Record<string, CueTime>) {
   const beats: Record<string, Beat> = { b1: beat("b1", { triggers }) };
   const { table, issues } = buildCues({ film: FILM, beats, words: WORDS });
@@ -52,6 +68,44 @@ describe("checkSync", () => {
     assert.deepEqual(r.findings, [
       { ok: false, subject: 'b1 "coat"', message: "no word in the beat spells this trigger" },
     ]);
+  });
+
+  test("judges beat by beat: a spoken beat passes beside a drawn one", () => {
+    const r = checkSync(twoBeats({ b1: { hook: { t: 0.9 } }, b2: { drop: { t: 1 } } }));
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.ok]),
+      [
+        ['b1 "hook"', true],
+        ['b2 "drop"', null],
+      ],
+    );
+    assert.equal(r.findings[1]?.message, "not judged: the beat plays no words");
+    assert.equal(r.ok, false);
+  });
+
+  test("fails a misspelt trigger in a beat with words, beside a drawn one", () => {
+    const r = checkSync(twoBeats({ b1: { hok: { t: 0.9 } }, b2: { drop: { t: 1 } } }));
+    assert.deepEqual(
+      r.findings.map((f) => f.ok),
+      [false, null],
+    );
+  });
+
+  test("does not judge a trigger timed from a mark that is not a word", () => {
+    const base = twoBeats({ b1: { hook: { t: 0.9 } }, cues: { tap: { t: 1 } } });
+    // No source emits such a mark yet, so the table is built without it and the beat carries it.
+    const beats = {
+      ...base.beats,
+      b1: beat("b1", {
+        triggers: { hook: { mark: "beat:b1.cue:tap" } },
+        cues: { tap: { mark: "demo:click" } },
+      }),
+    };
+    const r = checkSync({ ...base, beats });
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.message]),
+      [[null, 'not judged: timed from "demo:click", which is not a word']],
+    );
   });
 
   test("takes the matching word nearest the trigger", () => {
