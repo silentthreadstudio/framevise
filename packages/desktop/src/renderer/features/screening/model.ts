@@ -40,6 +40,8 @@ export interface Programme {
   unmatched: string[];
   /** Submitted pictures and sound that are not played here. */
   aside: RoomFile[];
+  /** Why it cannot be said which file is meant: two for one place, or one with no format. */
+  doubts: string[];
 }
 
 const VIDEO = /\.(mp4|mov|webm)$/i;
@@ -73,11 +75,16 @@ export function programme(
   const parts = new Map<string, Part>();
   const sounds: Programme["sounds"] = [];
   const aside: RoomFile[] = [];
+  const doubts: string[] = [];
+  const two = (what: string, a: RoomFile, b: RoomFile) =>
+    doubts.push(`Two files for ${what}: ${named(a.path)} and ${named(b.path)}.`);
   const add = (id: string, label: string, format: FormatId, file: RoomFile, option?: string) => {
     const part = parts.get(id) ?? { id, label, files: {}, ...(option ? { option } : {}) };
-    // Two files for one place: the second is named, never silently dropped.
-    if (part.files[format]) aside.push(file);
-    else part.files[format] = file;
+    const held = part.files[format];
+    if (held) {
+      two(`${label} ${format}`, held, file);
+      aside.push(file);
+    } else part.files[format] = file;
     parts.set(id, part);
   };
   for (const file of media) {
@@ -94,6 +101,9 @@ export function programme(
       const beat = /^beats\/([^/]+)\/renders\/[^/]+$/.exec(file.path)?.[1];
       // The beat's own name wins over any other render in its folder.
       const own = beat && media.some((f) => f.path.startsWith(`beats/${beat}/renders/${beat}-`));
+      if (beat && !made && VIDEO.test(name)) {
+        doubts.push(`The format of ${named(file.path)} cannot be told from its name.`);
+      }
       if (!beat || !made || (own && made.base !== beat)) aside.push(file);
       else if (own) add(beat, beat, made.format, file);
       else add(`${beat}/${made.base}`, made.base || beat, made.format, file);
@@ -105,8 +115,11 @@ export function programme(
     }
     const option = takeOf(file.path, made ? made.base : stem, options);
     if (made) add(option ?? `cut:${made.base}`, option ?? "Rough cut", made.format, file, option);
-    else if (option && file.kind === "audio") sounds.push({ option, file });
-    else aside.push(file);
+    else if (option && file.kind === "audio") {
+      const held = sounds.find((s) => s.option === option);
+      if (held) two(`the sound of ${option}`, held.file, file);
+      sounds.push({ option, file });
+    } else aside.push(file);
   }
   const heard = new Set([
     ...sounds.map((s) => s.option),
@@ -117,6 +130,7 @@ export function programme(
     sounds,
     unmatched: options.map((o) => o.id).filter((id) => !heard.has(id)),
     aside,
+    doubts,
   };
 }
 
@@ -192,11 +206,12 @@ export function readiness(m: Material): Readiness {
 
 /** What is wrong with what was submitted, if anything. */
 function flaw(m: Material, film: Film, of: (load: Load) => number): string | undefined {
-  const { parts, unmatched } = m.programme;
+  const { parts, unmatched, doubts } = m.programme;
   const some = (n: number, one: string, many: string) =>
     `${count(n, "file")} ${n === 1 ? one : many}.`;
   if (m.truncated)
     return "The list of submitted files is cut short, so some may not be shown here.";
+  if (doubts.length) return doubts.join(" ");
   if (parts.length === 0) return "There is no film to watch for this gate.";
   const missing = parts.flatMap((part) =>
     formatsIn(film)

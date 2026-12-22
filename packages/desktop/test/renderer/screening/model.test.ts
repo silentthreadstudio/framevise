@@ -10,6 +10,7 @@ import {
   readiness,
   screenedGate,
   timecode,
+  watched,
 } from "../../../src/renderer/features/screening/model.ts";
 import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { fileSize } from "../../../src/renderer/shared/engine/size.ts";
@@ -102,6 +103,66 @@ describe("what is watched", () => {
     expect(p.parts.map((x) => x.label)).toEqual(["Rough cut"]);
     expect(p.sounds.map((s) => s.option)).toEqual(["paper"]);
     expect(p.unmatched).toEqual(["take-paper"]);
+  });
+});
+
+describe("when it cannot be said which file is meant", () => {
+  const why = (p: ReturnType<typeof programme>) =>
+    readiness({
+      online: true,
+      film,
+      truncated: false,
+      programme: p,
+      loads: new Map(watched(p).map((f) => [f.path, "ready" as Load])),
+      seen: new Map(),
+      seenOutside: false,
+      unpicked: false,
+    }).approve ?? "";
+  const loadedWhy = (p: ReturnType<typeof programme>) => p.doubts.join(" ");
+
+  test("two files for one take and format are named", () => {
+    const p = programme(
+      "animatic",
+      "tide",
+      submission(video("film/animatic/paper-16x9.mp4"), video("film/animatic/v2-paper-16x9.mp4")),
+      formats,
+      [{ id: "paper", line: "Slow." }],
+    );
+    expect(loadedWhy(p)).toBe(
+      "Two files for paper 16x9: film/animatic/paper-16x9.mp4 and film/animatic/v2-paper-16x9.mp4.",
+    );
+    expect(why(p)).toBe(loadedWhy(p));
+  });
+
+  test("two sounds for one take are named", () => {
+    const sound = (path: string): RoomFile => ({ path, kind: "audio", bytes: 3 });
+    const p = programme(
+      "animatic",
+      "tide",
+      submission(sound("film/animatic/paper.wav"), sound("film/animatic/paper.mp3")),
+      formats,
+      [{ id: "paper", line: "Slow." }],
+    );
+    expect(loadedWhy(p)).toBe(
+      "Two files for the sound of paper: film/animatic/paper.wav and film/animatic/paper.mp3.",
+    );
+  });
+
+  test("a beat's render with no format in its name is named", () => {
+    const p = programme(
+      "beat",
+      "tide",
+      submission(
+        video("beats/b1/renders/b1-16x9.mp4"),
+        video("beats/b1/renders/b1-9x16.mp4"),
+        video("beats/b2/renders/b2.mp4"),
+      ),
+      formats,
+    );
+    expect(loadedWhy(p)).toBe(
+      "The format of beats/b2/renders/b2.mp4 cannot be told from its name.",
+    );
+    expect(why(p)).toBe(loadedWhy(p));
   });
 });
 
