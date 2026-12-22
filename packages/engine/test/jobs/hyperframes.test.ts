@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -574,6 +575,107 @@ describe("hyperframes runner with the real CLI", () => {
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));
     } finally {
       await s.teardown();
+    }
+  });
+});
+
+/**
+ * A stand-in that notes its extraction cache and output folders in `seen` beside it, leaves a file
+ * in the cache, and fails when the project is `fails`, else draws as the painted one does.
+ */
+const NOTING = `
+import { appendFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const cache = process.env.HYPERFRAMES_EXTRACT_CACHE_DIR;
+writeFileSync(cache + "/extracted", "1");
+const out = args[args.indexOf("--output") + 1];
+appendFileSync(import.meta.dirname + "/seen", JSON.stringify([cache, out]) + "\\n");
+if (args[1].endsWith("fails")) process.exit(1);
+if (args[1].endsWith("held")) await new Promise((resolve) => setTimeout(resolve, 60_000));
+await import(${JSON.stringify(FAKE_CLI)});
+`;
+
+describe("each render job's own folders", () => {
+  function noting() {
+    const at = mkdtempSync(join(tmpdir(), "fv-noting-"));
+    const script = join(at, "cli.mjs");
+    writeFileSync(script, NOTING);
+    const s = setup({ cli: () => [process.execPath, script] });
+    const seen = (): [string, string][] =>
+      existsSync(join(at, "seen"))
+        ? readFileSync(join(at, "seen"), "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [];
+    const teardown = async () => {
+      await s.teardown();
+      rmSync(at, { recursive: true, force: true });
+    };
+    return { s, seen, teardown };
+  }
+
+  test("a job's chunks share a new extraction cache, removed when it is done or has failed", async () => {
+    const { s, seen, teardown } = noting();
+    try {
+      assert.equal((await s.render({ chunkFrames: 3 }).done).job.status, "done");
+      const second = { frames: join(s.dir, "again"), chunkFrames: 3 };
+      assert.equal((await s.render(second).done).job.status, "done");
+      const failed = await s.render({ project: join(s.dir, "fails") }).done;
+      assert.equal(failed.job.status, "failed");
+      const caches = seen().map(([cache]) => cache);
+      assert.equal(caches.length, 5);
+      assert.equal(caches[0], caches[1], "one job, one cache");
+      assert.equal(new Set(caches).size, 3, "a new cache for each job");
+      assert.deepEqual(caches.filter(existsSync), []);
+    } finally {
+      await teardown();
+    }
+  });
+
+  test("a cancelled job's extraction cache is removed", async () => {
+    const { s, seen, teardown } = noting();
+    try {
+      const job = s.render({ project: join(s.dir, "held") });
+      while (seen().length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+      job.cancel();
+      assert.equal((await job.done).job.status, "cancelled");
+      assert.equal(existsSync(seen()[0]?.[0] as string), false);
+    } finally {
+      await teardown();
+    }
+  });
+
+  test("a killed engine's extraction cache is removed when the next one starts", () => {
+    const gone = Number(execFileSync(process.execPath, ["-p", "process.pid"]).toString());
+    const left = mkdtempSync(join(tmpdir(), `framevise-extract-${gone}-`));
+    const live = mkdtempSync(join(tmpdir(), `framevise-extract-${process.pid}-`));
+    try {
+      writeFileSync(join(left, "extracted"), "1");
+      hyperframesRunner();
+      assert.deepEqual([existsSync(left), existsSync(live)], [false, true]);
+    } finally {
+      rmSync(left, { recursive: true, force: true });
+      rmSync(live, { recursive: true, force: true });
+    }
+  });
+
+  test("a job writes chunks a killed engine's renderer cannot reach, and clears what one left", async () => {
+    const { s, seen, teardown } = noting();
+    try {
+      const folder = join(s.dir, "16x9.noindex");
+      await s.render({}).done;
+      rmSync(join(folder, frameFile(0)));
+      mkdirSync(join(folder, ".chunk-0-earlier"));
+      await s.render({}).done;
+      const outs = seen().map(([, out]) => out);
+      assert.equal(new Set(outs).size, 2, "the same chunk of two jobs, in two folders");
+      assert.deepEqual(
+        readdirSync(folder).filter((f) => f.startsWith(".chunk-")),
+        [],
+      );
+    } finally {
+      await teardown();
     }
   });
 });

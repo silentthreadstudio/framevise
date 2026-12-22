@@ -46,10 +46,40 @@ export { DEFAULT_HYPERFRAMES_VERSION };
 const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
 
 /**
- * HyperFrames keeps the frames it extracts from a video between runs, told apart by the file's path,
- * size and time only: a changed segment behind an unchanged playlist would come back old.
+ * HyperFrames keeps the frames it extracts from a video in a cache that tells files apart by path,
+ * size and time only: kept between renders, a changed segment behind an unchanged playlist would
+ * come back old. So each job has a new cache folder of its own, which its chunks share and which
+ * is removed when the job ends. Its name holds the engine's process id, so the folder of a killed
+ * engine is removed when the next one starts.
  */
-const NO_EXTRACT_CACHE = { HYPERFRAMES_EXTRACT_CACHE_DIR: "off" };
+const CACHE_PREFIX = "framevise-extract-";
+
+/** Removes a folder a process may still be writing in; what is left is never read again. */
+function discard(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 10 });
+  } catch {}
+}
+
+/** Removes the cache folders of engines that are gone; an engine starts whether or not it can. */
+function discardDeadCaches(): void {
+  try {
+    for (const name of readdirSync(tmpdir())) {
+      if (!name.startsWith(CACHE_PREFIX)) continue;
+      const pid = Number.parseInt(name.slice(CACHE_PREFIX.length), 10);
+      if (pid > 0 && !alive(pid)) discard(join(tmpdir(), name));
+    }
+  } catch {}
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
 
 export interface HyperframesInput {
   /** The HyperFrames project folder. */
@@ -105,6 +135,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
   const base = options.scratch ?? tmpdir();
   const move = options.rename ?? renameSync;
+  discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
     resources(input) {
@@ -117,8 +148,13 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const folder = frameFolder(resolve(input.frames), input.film);
       const own: Own = (name, options) => inFrames(folder, name, input.film, options);
       claim(own, folder, input);
+      // Left in the frame folder by an engine killed before it could clear them.
+      for (const entry of readdirSync(folder)) {
+        if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));
+      }
+      const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
+      const env = { ...childEnv(), ...NO_TELEMETRY, HYPERFRAMES_EXTRACT_CACHE_DIR: cache };
       const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
-      const env = { ...childEnv(), ...NO_TELEMETRY };
       /** Refuses a link that has arrived on the way to the frames or the project. */
       const beforeStart = () => {
         own("");
@@ -127,7 +163,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
         const exit = await ctx.exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env: { ...env, ...NO_EXTRACT_CACHE },
+          env,
           beforeStart,
           onLine: (line) => stdout.push(line),
         });
@@ -146,14 +182,20 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           rmSync(scratch, { recursive: true, force: true });
         }
       };
-      for (const [i, chunk] of list.entries()) {
-        if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
-          const again = await render(chunk);
-          if (again !== undefined) {
-            throw new Error(`frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`);
+      try {
+        for (const [i, chunk] of list.entries()) {
+          if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
+            const again = await render(chunk);
+            if (again !== undefined) {
+              throw new Error(
+                `frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`,
+              );
+            }
           }
+          ctx.progress((i + 1) / list.length);
         }
-        ctx.progress((i + 1) / list.length);
+      } finally {
+        discard(cache);
       }
       const output: HyperframesOutput = { folder, frames: input.to - input.from };
       return { credits: 0, output };
@@ -223,7 +265,7 @@ function claim(own: Own, folder: string, input: HyperframesInput): void {
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
   for (const entry of readdirSync(folder)) {
     if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-")) {
-      rmSync(own(entry, { linkItself: true }), { recursive: true, force: true });
+      rmSync(own(entry, { linkItself: true }), { recursive: true, force: true, maxRetries: 10 });
     }
   }
   writeFileSync(own(RENDER_STAMP), stamp);

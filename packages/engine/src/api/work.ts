@@ -200,7 +200,8 @@ export function createWork({
     const frames = filmPath(film.dir, folder);
     const inputs = `.fv/frames/${part.id}/${format}.inputs`;
     if (!framesMatch(filmPath(film.dir, inputs), hash)) {
-      rmSync(filmPath(film.dir, folder), { recursive: true, force: true });
+      // A killed engine's renderer may still be writing here, so the delete is retried.
+      rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
       mkdirSync(dirname(filmPath(film.dir, inputs)), { recursive: true });
       writeFileSync(filmPath(film.dir, inputs), hash);
     }
