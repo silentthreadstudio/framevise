@@ -12,7 +12,7 @@ import {
 import type { RoomHandover } from "../../../preload/bridge.ts";
 
 /** The most of a text file the room reads, in bytes; a longer one is shown as cut short. */
-export const TEXT_MAX = 2_000_000;
+export const TEXT_BYTES_MAX = 2_000_000;
 
 export interface FilmText {
   text: string;
@@ -83,8 +83,8 @@ export function createRoomClient(
     text: async (film, path, revision) => {
       const bytes = await (await ask(mediaUrl(film, path, revision))).arrayBuffer();
       return {
-        text: new TextDecoder().decode(bytes.slice(0, TEXT_MAX)),
-        cut: bytes.byteLength > TEXT_MAX,
+        text: new TextDecoder().decode(bytes.slice(0, TEXT_BYTES_MAX)),
+        cut: bytes.byteLength > TEXT_BYTES_MAX,
       };
     },
     decide: async (gateId, request) =>

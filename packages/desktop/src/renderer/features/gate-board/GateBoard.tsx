@@ -12,17 +12,11 @@ import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts"
 import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import { useLoads } from "./loads.ts";
-import {
-  count,
-  filesToRead,
-  filmOf,
-  formatsOf,
-  named,
-  readiness,
-  setAside,
-  shownAs,
-} from "./model.ts";
-import { filmTime, focusNote, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
+import { filesToRead, filmOf, formatsOf, named, readiness, setAside, shownAs } from "./model.ts";
+import { focusNote } from "./NoteForm.tsx";
+import { Notices } from "./Notices.tsx";
+import { OnThisPage } from "./OnThisPage.tsx";
+import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
 import { Changed, send } from "./send.ts";
 
 const ASIDE_ID = "set-aside";
@@ -257,58 +251,23 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             Go to the decision
           </button>
         </header>
-        {!online && (
-          <p className="notice bad">The engine stopped. This page connects again by itself.</p>
-        )}
-        {props.stale && <p className="notice bad">Could not read the gate again: {props.stale}</p>}
-        {reopened > 0 && pending && (
-          <p className="notice">This gate was opened again. What you see has been loaded again.</p>
-        )}
-        {lastAsked?.note && (
-          <p className="notice">
-            <strong>Last time you asked:</strong> {lastAsked.note}
-          </p>
-        )}
-        {openNotes.length > 0 && (
-          <details className="notice">
-            <summary>{count(openNotes.length, "open note")} on this film</summary>
-            <ul>
-              {openNotes.map((note) => (
-                <li key={note.id}>
-                  {note.where.format && <span className="muted">{note.where.format} · </span>}
-                  {note.text} <span className="muted">({note.state})</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        {failed && (
-          <p className="notice bad">
-            Some files failed to load whole.{" "}
-            <button type="button" className="quiet" onClick={props.onRetry}>
-              Load again
-            </button>
-          </p>
-        )}
-        {submission?.truncated && (
-          <p className="notice bad">
-            The engine lists only the first {submission.files.length} submitted files.
-          </p>
-        )}
-        {(!submission || submission.files.length === 0) && (
-          <p className="notice bad">
-            No submitted files are on disk for this stage. There is nothing to approve.
-          </p>
-        )}
-        {styleframes && submission && !submission.moments && (
-          <p className="notice bad">The styleframe plan could not be read.</p>
-        )}
+        <Notices
+          online={online}
+          stale={props.stale}
+          reopened={reopened > 0 && pending}
+          lastAsked={lastAsked?.note}
+          notes={openNotes}
+          failed={failed}
+          onRetry={props.onRetry}
+          submission={submission}
+          styleframes={styleframes}
+        />
         {moments.length > 0 && (
           <Styleframes
             moments={moments}
             formats={formats}
             shape={known}
-            source={source}
+            files={source}
             scale={scale}
             onScale={setScale}
             ratio={ratio}
@@ -367,23 +326,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           }}
           onShowOpen={focusNote}
         >
-          {entries.length > 1 && (
-            <nav aria-label="On this page">
-              {/* A long list closes to one tab stop: it stands between the note and the verdicts. */}
-              <details open={entries.length <= 8}>
-                <summary>On this page ({entries.length})</summary>
-                <ul>
-                  {entries.map((entry) => (
-                    <li key={entry.id}>
-                      <button type="button" className="jump" onClick={() => jump(entry.id)}>
-                        {entry.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </nav>
-          )}
+          <OnThisPage entries={entries} onJump={jump} />
         </Decision>
       </aside>
     </div>
