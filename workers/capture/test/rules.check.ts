@@ -70,6 +70,48 @@ test("the log is the same whatever order requests are announced and answered in"
   );
 });
 
+test("requests to one address are listed by method, outcome, status and frame of the end", () => {
+  type End = Parameters<Take["end"]>[1];
+  const ok: End = { outcome: "answered", status: 200 };
+  // Method, how it ended and the frame that shows the end; all leave on frame 0 for one address.
+  const sent: [string, End, number][] = [
+    ["GET", { outcome: "aborted" }, 0],
+    ["GET", ok, 0],
+    ["GET", ok, 1],
+    ["GET", { outcome: "answered", status: 500 }, 0],
+    ["POST", { outcome: "aborted" }, 0],
+  ];
+  const log = (announced: typeof sent) => {
+    const none = undefined as never;
+    const take = new Take(none, none, 30, "", [0, 0]);
+    const ids = announced.map(([method]) => take.event("request", { method, url: "/a" }).id);
+    for (const frame of [0, 1]) {
+      take.frame = frame;
+      for (const [i, [, end, shown]] of announced.entries()) {
+        if (shown === frame) take.end(ids[i] as string, end);
+      }
+    }
+    take.frame = 2;
+    return take
+      .log()
+      .map((e) => [e.id, e.method ?? e.request, e.outcome, e.status, e.frame].join(" ").trim());
+  };
+  const listed = [
+    "request-1 GET   0",
+    "request-2 GET   0",
+    "request-3 GET   0",
+    "request-4 GET   0",
+    "request-5 POST   0",
+    "end-1 request-1 aborted  0",
+    "end-2 request-2 answered 200 0",
+    "end-3 request-4 answered 500 0",
+    "end-4 request-5 aborted  0",
+    "end-5 request-3 answered 200 1",
+  ];
+  assert.deepEqual(log(sent), listed);
+  assert.deepEqual(log([...sent].reverse()), listed);
+});
+
 test("memory counts the process and what it started, nothing else", () => {
   const table = "1 0 10\n20 1 100\n30 20 7\n40 30 3\n50 1 999\n";
   assert.deepEqual(

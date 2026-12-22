@@ -407,6 +407,7 @@ interface Logged {
   kind: string;
   t: number;
   frame: number;
+  method?: string;
   url?: string;
   request?: string;
   outcome?: string;
@@ -479,27 +480,61 @@ describe("the end of a request", { skip }, () => {
 });
 
 /**
- * Pages whose requests the browser announces, or answers, in an order of its own. `/late` answers
- * late, so that a timer's cancel always wins: which of the two wins a close race is not repeatable.
+ * A frame's requests, and the ends it shows, are listed by method, address, outcome and status, and
+ * numbered as listed.
  */
-const LETTERS = ["a", "b", "c", "d", "e", "f"];
+function assertListed(events: Logged[]): void {
+  const requests = events.filter((e) => e.kind === "request");
+  const ends = events.filter((e) => e.kind === "end");
+  const endOf = new Map(ends.map((e) => [e.request, e]));
+  const byId = new Map(requests.map((r) => [r.id, r]));
+  const key = (request: Logged, end: Logged) =>
+    [request.method, request.url, end.outcome, end.status ?? 0].join("\n");
+  for (const [kind, listed] of [
+    ["request", requests.map((r) => [r, key(r, endOf.get(r.id) as Logged)] as const)],
+    ["end", ends.map((e) => [e, key(byId.get(e.request ?? "") as Logged, e)] as const)],
+  ] as const) {
+    const stated = [...listed].sort(
+      ([a, x], [b, y]) => a.frame - b.frame || (x < y ? -1 : x > y ? 1 : 0),
+    );
+    assert.deepEqual(
+      listed.map(([, k]) => k),
+      stated.map(([, k]) => k),
+    );
+    assert.deepEqual(
+      listed.map(([e]) => e.id),
+      listed.map((_, i) => `${kind}-${i + 1}`),
+    );
+  }
+}
+
+/**
+ * Pages whose requests the browser announces, or answers, in an order of its own. They send against
+ * the listed order, so that a log left as announced is caught in one take. `/late` answers late, so
+ * that a timer's cancel always wins: which of the two wins a close race is not repeatable.
+ */
 /** Six files to fetch, `long` numbers in every other one. */
 const jsonFiles = (long: number) =>
-  Object.fromEntries(LETTERS.map((n, i) => [`${n}.json`, i % 2 ? "1" : `[${"1,".repeat(long)}1]`]));
-const all = (path: string) => `for (const n of "abcdef") fetch(${path});`;
+  Object.fromEntries(
+    [..."abcdef"].map((n, i) => [`${n}.json`, i % 2 ? "1" : `[${"1,".repeat(long)}1]`]),
+  );
 const RACING: [name: string, onclick: string, files: Record<string, string>][] = [
-  ["large and small files", all(`"/" + n + ".json"`), jsonFiles(200_000)],
-  ["small files", all(`"/" + n + ".json"`), jsonFiles(0)],
-  ["server answers", all(`"/api/" + n`), {}],
-  ["a file beside a server answer", `fetch("/api/x"); fetch("/a.json");`, jsonFiles(0)],
+  [
+    "files large and small beside server answers",
+    `for (const n of "fedcba") {
+      fetch("/" + n + ".json");
+      fetch("/api/" + n);
+    }`,
+    jsonFiles(200_000),
+  ],
   [
     "quick cancels",
-    `for (let i = 0; i < 6; i++) {
+    `for (let i = 5; i >= 0; i--) {
       const c = new AbortController();
       fetch("/late?" + i, { signal: c.signal }).catch(() => {});
-      setTimeout(() => c.abort(), i);
+      setTimeout(() => c.abort(), 5 - i);
     }`,
-    jsonFiles(0),
+    {},
   ],
   [
     "each request cancelling the one before",
@@ -515,23 +550,23 @@ const RACING: [name: string, onclick: string, files: Record<string, string>][] =
   ],
   [
     "fetch, XHR and cancels",
-    `for (let i = 0; i < 4; i++) {
-      const c = new AbortController();
-      fetch("/a.json?c" + i, { signal: c.signal }).catch(() => {});
-      c.abort();
-      fetch("/b.json?" + i);
+    `for (let i = 3; i >= 0; i--) {
       const x = new XMLHttpRequest();
       x.open("GET", "/c.json?" + i);
       x.send();
+      fetch("/b.json?" + i);
+      const c = new AbortController();
+      fetch("/a.json?c" + i, { signal: c.signal }).catch(() => {});
+      c.abort();
     }`,
     jsonFiles(300_000),
   ],
   [
     "no-cors beside cors",
-    `for (let i = 0; i < 4; i++) {
-      fetch("/a.json?n" + i, { mode: "no-cors" });
-      fetch("/b.json?" + i);
+    `for (let i = 3; i >= 0; i--) {
       fetch("/c.json?" + i, { mode: "no-cors" });
+      fetch("/b.json?" + i);
+      fetch("/a.json?n" + i, { mode: "no-cors" });
     }`,
     jsonFiles(300_000),
   ],
@@ -539,15 +574,15 @@ const RACING: [name: string, onclick: string, files: Record<string, string>][] =
     "a sandboxed frame beside the page",
     `const f = document.createElement("iframe");
     f.sandbox = "allow-scripts";
-    f.srcdoc = "<script>for (let i = 0; i < 4; i++) { const x = new XMLHttpRequest();" +
+    f.srcdoc = "<script>for (let i = 3; i >= 0; i--) { const x = new XMLHttpRequest();" +
       "x.open('GET', 'http://capture.localhost/a.json?s' + i); x.send(); }</script>";
     document.body.append(f);
-    for (let i = 0; i < 4; i++) fetch("/b.json?" + i);`,
+    for (let i = 3; i >= 0; i--) fetch("/b.json?" + i);`,
     jsonFiles(300_000),
   ],
 ];
 
-describe("one log over 6 takes", { skip }, () => {
+describe("one log over 2 takes, in the stated order", { skip }, () => {
   for (const [i, [name, onclick, files]] of RACING.entries()) {
     test(name, async () => {
       const { app, small } = page(`racing-${i}`, `q.onclick = () => { ${onclick} };`, click);
@@ -559,14 +594,16 @@ describe("one log over 6 takes", { skip }, () => {
         };`,
       );
       for (const [file, text] of Object.entries(files)) writeFileSync(join(app, file), text);
-      const logs = new Set<string>();
-      for (let take = 0; take < 6; take++) {
+      const logs: string[] = [];
+      for (let take = 0; take < 2; take++) {
         const run = await work(app, small);
         assert.equal(run.code, 0, JSON.stringify(run.result));
         assert.ok(run.result?.ok);
-        logs.add(readFileSync(run.result.output.events, "utf8"));
+        const log = readFileSync(run.result.output.events, "utf8");
+        assertListed(JSON.parse(log) as Logged[]);
+        logs.push(log);
       }
-      assert.equal(logs.size, 1, [...logs].join("\n"));
+      assert.equal(logs[1], logs[0]);
     });
   }
 });
@@ -583,7 +620,8 @@ const ECHO = `export const fetch = async (r) => {
   return new Response([r.method, names.join(","), await r.text()].join(" "));
 };`;
 
-const REFUSED = "R  ERR TypeError Failed to execute 'fetch' on 'Window': ";
+const refused = (n: string, why: string) =>
+  `R ${n} ERR TypeError Failed to execute 'fetch' on 'Window': ${why}`;
 const OK = "R  ok GET accept ";
 
 /** What each page sees without a recorder's hand in it, as on main. */
@@ -637,32 +675,22 @@ const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] 
     [OK, "R built 0"],
   ],
   [
-    "the error of an address it cannot read",
+    "the errors of calls the browser refuses",
     "",
-    `show(fetch("http://[bad"))`,
-    [`${REFUSED}Failed to parse URL from http://[bad`],
-  ],
-  [
-    "the error of a GET with a body",
-    "",
-    `show(fetch("/x", { body: "a" }))`,
-    [`${REFUSED}Request with GET/HEAD method cannot have body.`],
-  ],
-  [
-    "the error of a bad header name",
-    "",
-    `show(fetch("/x", { headers: { "a b": "1" } }))`,
-    [`${REFUSED}Invalid name`],
-  ],
-  [
-    "the error of a used Request",
-    "",
-    `const r = new Request("/x", { method: "POST", body: "a" });
+    `show(fetch("http://[bad"), "address");
+    show(fetch("/x", { body: "a" }), "body");
+    show(fetch("/x", { headers: { "a b": "1" } }), "header");
+    const r = new Request("/x", { method: "POST", body: "a" });
     show(fetch(r), "one").then(() => show(fetch(r), "two"));`,
     [
+      refused("address", "Failed to parse URL from http://[bad"),
+      refused("body", "Request with GET/HEAD method cannot have body."),
+      refused("header", "Invalid name"),
       "R one ok POST accept,content-type a",
-      "R two ERR TypeError Failed to execute 'fetch' on 'Window': Cannot construct a Request " +
-        "with a Request object that has already been used.",
+      refused(
+        "two",
+        "Cannot construct a Request with a Request object that has already been used.",
+      ),
     ],
   ],
 ];
@@ -733,14 +761,17 @@ describe("after the last frame", { skip }, () => {
     assert.equal(await late("late-answered", `fetch("/x")`), 1);
   });
 
+  test("a long poll, an XHR, an EventSource and images together do not hold the take", async () => {
+    const script = `fetch("/poll");
+      const x = new XMLHttpRequest(); x.open("GET", "/poll"); x.send();
+      new EventSource("/poll");
+      new Image().src = "/poll";
+      document.body.append(Object.assign(new Image(), { src: "/poll?2" }));`;
+    // Only the fetch and the XHR are requests the log names.
+    assert.equal(await late("late-waiting", script), 2);
+  });
+
   for (const [name, script] of [
-    ["long-poll", `fetch("/poll")`],
-    ["xhr", `const x = new XMLHttpRequest(); x.open("GET", "/poll"); x.send();`],
-    ["eventsource", `new EventSource("/poll")`],
-    [
-      "images",
-      `new Image().src = "/poll"; document.body.append(Object.assign(new Image(), { src: "/poll?2" }));`,
-    ],
     ["poll-again", `const again = () => fetch("/x").then(again); again();`],
     ["reload", `location.reload()`],
     ["navigate", `location.href = "/index.html?next"`],
