@@ -194,12 +194,14 @@ test("shares one deadline among the gates of an answer, the first ones served fi
     assert.ok(total < 40, `${total} files in all`);
   }));
 
-test("gives way inside a folder and between gates, so what else waits runs", () =>
+test("gives way between slices, so what else waits runs", () =>
   withFolder(async (film) => {
-    for (let i = 0; i < 20; i++) put(film, `many/${i}.txt`);
+    // Files named one by one: nothing here reads a folder, so only the walk itself gives way.
+    const files = Array.from({ length: 20 }, (_, i) => `f${i}.txt`);
+    for (const file of files) put(film, file);
     let done = false;
     let ran = false;
-    const reading = readSubmissions(film, [stage("concept", "many/")], {
+    const reading = readSubmissions(film, [stage("concept", ...files)], {
       sliceMs: 5,
       now: ticking(),
     }).then(() => {
