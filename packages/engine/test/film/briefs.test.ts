@@ -18,9 +18,9 @@ describe("stage briefs", () => {
     }
   });
 
-  test("research, concept, look and script have rules; the other stages none yet", () => {
+  test("research, concept, look, styleframes and script have rules; the other stages none yet", () => {
     const written = DEFAULT_STAGES.filter((stage) => briefFor(stage).length > 0);
-    assert.deepEqual(written, ["research", "concept", "look", "script"]);
+    assert.deepEqual(written, ["research", "concept", "look", "styleframes", "script"]);
     assert.deepEqual(briefFor("material"), []);
     assert.deepEqual(briefFor("constructor"), []);
   });

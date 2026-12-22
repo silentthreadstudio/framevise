@@ -1,5 +1,7 @@
 /** The stage graphs: a new film's one graph, in film mode, and the unchanged lab import graph. */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
@@ -9,7 +11,32 @@ const gates = (definition: ProcessDefinition) =>
 const expects = (definition: ProcessDefinition) =>
   Object.fromEntries(definition.stages.map((s) => [s.id, s.expects]));
 
+const REPO = join(import.meta.dirname, "../../../..");
+/** Stages whose skill is not written yet: T31, T47 and T48 take theirs off this list. */
+const NO_SKILL_YET = [
+  "script",
+  "beat",
+  "build",
+  "assemble",
+  "critique",
+  "film",
+  "package",
+  "publish",
+];
+const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
+
 describe("stageGraph", () => {
+  test("names skills and agents as they ship", () => {
+    for (const { id, agent, skill } of stageGraph().stages) {
+      if (NO_SKILL_YET.includes(id)) {
+        assert.ok(!skillShips(`fv-${id}`), `${id}: its skill ships; name it and unlist the stage`);
+        continue;
+      }
+      assert.ok(skillShips(skill ?? ""), `${id}: no skills/${skill}`);
+      assert.ok(existsSync(join(REPO, "agents", `${agent}.md`)), `${id}: no agents/${agent}.md`);
+    }
+  });
+
   test("is a valid film-mode graph of the default stages", () => {
     const graph = ProcessDefinition.parse(stageGraph());
     assert.equal(graph.mode, "film");

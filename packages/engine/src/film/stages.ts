@@ -112,7 +112,11 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   research: { agent: "fv-researcher", skill: "fv-research" },
   concept: { agent: "fv-director", skill: "fv-concept" },
   look: { agent: "fv-art-director", skill: "fv-look" },
-  styleframes: { agent: "fv-art-director", allowedJobs: [HYPERFRAMES_KIND] },
+  styleframes: {
+    agent: "fv-art-director",
+    skill: "fv-styleframes",
+    allowedJobs: [HYPERFRAMES_KIND],
+  },
   script: { agent: "fv-director" },
 };
 
