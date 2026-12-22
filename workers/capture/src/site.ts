@@ -10,6 +10,7 @@ import type { BrowserContext, Request as PageRequest, Route } from "playwright-c
 import { within } from "./folders.ts";
 import { type Answer, type Gate, ORIGIN } from "./gate.ts";
 import { MARK } from "./init.ts";
+import type { Document } from "./navigation.ts";
 import { startServer } from "./server.ts";
 
 export { ORIGIN };
@@ -55,6 +56,8 @@ export interface SiteHooks {
   /** The request logged under `request` has ended: called once, however many redirects it took. */
   onEnd(request: string, end: PageEnd): void;
   onSave(text: string): void;
+  /** The film's page asked for another document; it is answered once this resolves. */
+  onDocument?(document: Document): Promise<void>;
 }
 
 /** Takes the recorder's mark off a request's headers, and returns what it says. */
@@ -82,6 +85,11 @@ export interface Site {
   held(): Held[];
   /** Whether the request logged under this id was a synchronous one, which is never held. */
   synchronous(id: string): boolean;
+  /**
+   * The page is being replaced: what it still waits for ends as aborted, and is never given. Call
+   * what this returns once the new page is in: until then the old one must not learn of it.
+   */
+  leave(): () => void;
   /** Ends the thread `app/server.mjs` runs on. */
   close(): Promise<void>;
   /** Requests the page has sent and not finished reading. */
@@ -90,6 +98,22 @@ export interface Site {
   waiting(): string | undefined;
   /** The first address outside the worker's own that was asked for, if any. */
   blocked(): string | undefined;
+}
+
+/** Which frame of the screen's a request for a document is for. */
+function navigated(request: PageRequest): "screen" | "film" | undefined {
+  if (!request.isNavigationRequest()) return undefined;
+  try {
+    const frame = request.frame();
+    const screen = frame.page().mainFrame();
+    if (frame.parentFrame() === screen) return "film";
+    // Only a window that shows the rig is the take's screen.
+    const rig = frame === screen && URL.parse(screen.url())?.pathname.startsWith(RIG);
+    return rig ? "screen" : undefined;
+  } catch {
+    // A new window's first request is sent before the window has a frame.
+    return undefined;
+  }
 }
 
 /** The file `path` names inside `root`, or undefined when there is none or it leads outside. */
@@ -137,6 +161,10 @@ export async function serve(
   const redirected = new WeakMap<PageRequest, number>();
   const held = new Map<PageRequest, Held>();
   const synchronous = new Set<string>();
+  /** Given to the page already. */
+  const released = new WeakSet<PageRequest>();
+  /** Taken from a page that is leaving, each with the moment its new page is in. */
+  const dropped = new WeakMap<PageRequest, Promise<void>>();
   const ended = (request: PageRequest, end: PageEnd) => {
     const id = logged.get(request);
     if (id === undefined) return;
@@ -190,6 +218,11 @@ export async function serve(
       gate.note(request.url());
       return route.abort("blockedbyclient");
     }
+    const frame = navigated(request);
+    // The rig's screen stays: a page that asks for its window gets nothing, and the take fails.
+    if (frame === "screen" && !url.pathname.startsWith(RIG)) {
+      return route.fulfill({ status: 204 });
+    }
     const body = request.postDataBuffer();
     const asked = new Request(url, {
       method: request.method(),
@@ -205,6 +238,7 @@ export async function serve(
       await new Promise<void>((done) => {
         const release = () => {
           held.delete(request);
+          released.add(request);
           done();
         };
         held.set(request, { id, request, mark, release });
@@ -212,6 +246,18 @@ export async function serve(
     }
     if (REDIRECTS.has(reply.status) && reply.headers.location) {
       redirected.set(request, reply.status);
+    }
+    if (frame === "film") {
+      const stays =
+        [204, 205].includes(reply.status) ||
+        /^\s*attachment/i.test(reply.headers["content-disposition"] ?? "");
+      const { pathname, search } = url;
+      await hooks.onDocument?.({ method: request.method(), url: pathname + search, stays });
+    }
+    const gone = dropped.get(request);
+    if (gone) {
+      await gone;
+      return route.abort("aborted");
     }
     return route.fulfill(reply);
   };
@@ -269,6 +315,8 @@ export async function serve(
   });
   await context.route("**/*", (route) =>
     answer(route).catch(async (error: unknown) => {
+      // A page that has gone takes its requests with it.
+      if (dropped.has(route.request())) return;
       await route.fulfill(failed(route.request(), error)).catch(() => {});
     }),
   );
@@ -277,11 +325,22 @@ export async function serve(
     socket.close();
   });
   return {
-    held: () => [...held.values()],
+    held: () => [...held.values()].filter(({ request }) => !dropped.has(request)),
     synchronous: (id) => synchronous.has(id),
     pending: () => open.size,
     waiting: () => [...open][0]?.url(),
     blocked: gate.blocked,
+    leave() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      for (const request of [...logged.keys()]) {
+        if (released.has(request)) continue;
+        ended(request, { outcome: "aborted" });
+        dropped.set(request, promise);
+        const waiting = held.get(request);
+        if (waiting) void promise.then(waiting.release);
+      }
+      return resolve;
+    },
     close: async () => server?.close(),
   };
 }

@@ -31,6 +31,8 @@ interface Found {
 
 /** Where a target is on the screen now. Nothing waits for it: a missing one fails the step. */
 async function find({ take }: StepContext, target: TapeTarget): Promise<Found> {
+  // One asked for since the last frame is what the next frame shows, and is measured.
+  await take.arrive();
   if ("editor" in target) {
     const { line, column, toLine = line } = target.editor;
     const found = await take.page.evaluate(
@@ -80,7 +82,8 @@ async function press({ take }: StepContext, key: string, detail: object = {}) {
     if (key === "\n") await take.page.keyboard.press("Enter");
     else if ([...key].length === 1) await take.page.keyboard.type(key);
     else await take.page.keyboard.press(key);
-    await take.page.evaluate(() => (window as unknown as { rig: Rig }).rig.saving);
+    // A save loads the page again, and Enter may send a form: both bring in a new document.
+    await take.arrive(take.page.evaluate(() => (window as unknown as { rig: Rig }).rig.saving));
     await take.settle();
     event.caret = (await take.state()).caret;
   });

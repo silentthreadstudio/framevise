@@ -116,6 +116,27 @@ runs to its limit and the error names the address it was waiting for. Fetch from
 `server.mjs` is your own code and is **not sandboxed**: it can read your files and use the network. It runs
 on a thread of its own, so a call that never returns still meets the step limit.
 
+## Going to another page
+
+A page the film's page goes to is on the first frame taken after it asks to go, and no frame before
+shows anything of it. The recorder holds the new document back, lets the film's clock stand and waits for
+it to load as for the first one, so neither the server's speed nor the machine's moves that frame.
+
+This holds for a link, `location` set by a script, `location.reload()`, a form, a server's redirect, a
+`<meta>` refresh of no delay, and back and forward. A page that sends the visitor on at once is followed
+to where it stops. `events.json` gets one `navigate` event for each document asked for, with its
+`method`, its `url` (path and query), `t` and the first frame that shows it. A link to an anchor,
+`pushState` and a page that handles the navigation itself load no document and are not logged. Those
+made while the first page loads are followed and not logged.
+
+In the new page the clock goes on from where it was, the pointer stays where it is (and hovers what is
+under it), the keyboard types into whatever is focused, and `answerMs` and the order of answers work as
+before. What the old page had asked for and not been given ends as `aborted`. Back or forward past the
+page's own first or last page does nothing.
+
+A take fails, saying which, when the page opens a new window (`target="_blank"` or `window.open`), asks
+for the whole window (`target="_top"` or `_parent`), or goes to another site.
+
 ## Repeatable takes
 
 The page's clock stands still except between frames, it loads at the same date every time, and the page's
@@ -132,6 +153,9 @@ timer or `requestAnimationFrame` if it must be seen.
 
 Not repeatable, and not detected:
 
+- A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
+- `window.stop()` on a navigation the page has just started leaves the take waiting for it, until the
+  step's limit.
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
 - `document.timeline.currentTime` runs on the real clock. To draw from time, use `performance.now()`
   or the `requestAnimationFrame` timestamp.
@@ -152,7 +176,8 @@ Not repeatable, and not detected:
 ## Output
 
 In `outDir`: `frames.noindex/f00000.jpg` onward; `frames.json` (mouse, caret, focus and scroll per
-frame); `events.json` (each key, click, save, request and its end, with an id and the first frame that shows it);
+frame); `events.json` (each key, click, save, navigation, request and its end, with an id and the first frame
+that shows it);
 `marks.json`; `meta.json` (versions, sizes, hashes and measured cost); and `saved/<file>`. Positions are
 CSS pixels of the recorded screen; multiply by `scale` for frame pixels. The text caret of the page's own
 inputs is not drawn: draw it from the log.

@@ -26,6 +26,68 @@ export function prepareDocument([seed, marker]: [number, string]): void {
     (performance as unknown as Record<string, unknown>)[name] ??= () => {};
   }
 
+  // Only the film's page, the frame of the rig's screen. What it does that no browser event tells
+  // in time is written on the screen's document, which outlives the page's.
+  if (window.parent !== window && window.parent === window.top) {
+    const screen = window.top as unknown as { __travelling: boolean; __stayed: boolean };
+    // Back and forward stay among the page's own entries: past them there is only the rig. The
+    // browser says nothing of one until its answer is on the way, so the recorder is told here.
+    const travel = (to: NavigationHistoryEntry | undefined, go: () => unknown) => {
+      if (!to) return;
+      screen.__travelling = true;
+      return go();
+    };
+    const at = (delta: number) =>
+      navigation.entries()[(navigation.currentEntry?.index ?? 0) + delta];
+    const { go } = History.prototype;
+    const move = (history: History, delta: number) => {
+      // No distance is a reload, which the browser does tell of.
+      if (!delta) return go.call(history, delta);
+      travel(at(delta), () => go.call(history, delta));
+    };
+    History.prototype.go = function (this: History, delta = 0) {
+      move(this, Math.trunc(delta) || 0);
+    };
+    History.prototype.back = function (this: History) {
+      move(this, -1);
+    };
+    History.prototype.forward = function (this: History) {
+      move(this, 1);
+    };
+    window.addEventListener(
+      "popstate",
+      () => {
+        screen.__travelling = false;
+      },
+      true,
+    );
+    // A navigation the page stops, or does without a new document, has none to wait for.
+    const intercepted = new WeakSet<Event>();
+    const { intercept } = NavigateEvent.prototype;
+    NavigateEvent.prototype.intercept = function (this: NavigateEvent, options) {
+      intercept.call(this, options);
+      intercepted.add(this);
+    };
+    navigation.addEventListener("navigate", (event) => {
+      screen.__stayed = false;
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        if (event.defaultPrevented || intercepted.has(event)) screen.__stayed = true;
+      };
+      channel.port2.postMessage(0);
+    });
+    // A form's `navigate` event comes after the browser is told: an earlier one must not count.
+    const forget = () => {
+      screen.__stayed = false;
+    };
+    window.addEventListener("submit", forget, true);
+    const { submit } = HTMLFormElement.prototype;
+    HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
+      forget();
+      submit.call(this);
+    };
+  }
+
   // The same numbers on every take.
   let state = seed | 0;
   Math.random = () => {

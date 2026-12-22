@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { sha256 } from "./measure.ts";
+import type { Film, Navigation } from "./navigation.ts";
 import type { Point } from "./rhythm.ts";
 import type { Held, PageEnd, Site } from "./site.ts";
 
@@ -32,7 +33,7 @@ export interface TakeEvent {
   id: string;
   t: number;
   frame: number;
-  kind: "key" | "click" | "save" | "request" | "end";
+  kind: "key" | "click" | "save" | "request" | "end" | "navigate";
   [detail: string]: unknown;
 }
 
@@ -73,7 +74,7 @@ function pageState() {
   };
 }
 
-export class Take {
+export class Take implements Film {
   /** Virtual milliseconds since the first frame. */
   now = 0;
   /** The next frame's number, and the frames taken so far. */
@@ -95,6 +96,9 @@ export class Take {
   readonly folder: string;
   /** The tape's `answerMs`: film time by path and query. */
   readonly answerMs: Readonly<Record<string, number>>;
+  readonly navigation: Navigation | undefined;
+  /** Lets go of what the pages that have been left still waited for. */
+  #left: (() => void)[] = [];
 
   constructor(
     page: Page,
@@ -103,7 +107,9 @@ export class Take {
     folder: string,
     mouse: Point,
     answerMs: Readonly<Record<string, number>> = {},
+    navigation?: Navigation,
   ) {
+    this.navigation = navigation;
     this.answerMs = answerMs;
     this.page = page;
     this.site = site;
@@ -113,7 +119,8 @@ export class Take {
   }
 
   get app() {
-    const frame = this.page.frame({ name: "page" });
+    // By its place: a page may give its window any name.
+    const frame = this.page.mainFrame().childFrames()[0];
     if (!frame) throw new Error("the film's page is gone");
     return frame;
   }
@@ -130,6 +137,36 @@ export class Take {
     };
     this.events.push(event);
     return event;
+  }
+
+  /**
+   * Brings in the documents the page has asked for, so that the next frame or input meets the new
+   * page. Returns whether there was one. `until` is a load of the rig's own.
+   */
+  async arrive(until?: Promise<unknown>): Promise<boolean> {
+    if (this.navigation) return this.navigation.arrive(until);
+    await until;
+    return false;
+  }
+
+  leaving(method: string, url: string): void {
+    this.event("navigate", { method, url });
+    this.#left.push(this.site.leave());
+  }
+
+  async arrived(): Promise<void> {
+    for (const letGo of this.#left.splice(0)) letGo();
+    // The pointer is where it was: the new document is told, so it hovers what is under it.
+    this.cursor = "arrow";
+    await this.page.mouse.move(...this.mouse);
+  }
+
+  answer(): "released" | "parked" | "busy" {
+    const held = this.site.held();
+    if (held.length === 0 || this.site.pending() !== held.length) return "busy";
+    const next = this.#due(false);
+    next?.release();
+    return next ? "released" : "parked";
   }
 
   /** The request logged as `request` has ended: the next frame taken is the first to show it. */
@@ -262,6 +299,8 @@ export class Take {
       });
       // Without it nothing says when the page is quiet, and this would wait for ever.
       if (busy === undefined) throw new Error("the recorder's script did not run in the page");
+      // A page on its way to another goes before it is given anything more.
+      if (await this.arrive()) continue;
       // Quiet: all that is still on the way is held here, and the page waits for no more than that.
       const held = this.site.held();
       const app = this.app;
@@ -334,14 +373,20 @@ export class Take {
       const step = this.#boundary - this.now;
       // Set first, so a request a timer sends on the way is logged at the frame that shows it.
       this.now = this.#boundary;
-      if (step > 0) await this.page.clock.runFor(step);
+      if (step > 0) await this.#run(step);
       await this.#shoot();
     }
     const rest = target - this.now;
     if (rest > 0) {
       this.now = target;
-      await this.page.clock.runFor(rest);
+      // A document it asks for is brought in by what needs the page next: no frame shows it yet.
+      await this.#run(rest);
     }
+  }
+
+  async #run(ms: number): Promise<void> {
+    const clock = () => this.page.clock.runFor(ms);
+    await (this.navigation ? this.navigation.run(clock) : clock());
   }
 
   /** The time to the next frame. */
@@ -352,7 +397,9 @@ export class Take {
   /** Runs one input, never so close to a frame that the page's next paint would miss it. */
   async act(input: () => Promise<unknown>): Promise<void> {
     if (this.#boundary - this.now < Math.min(17, 500 / this.fps)) await this.nextFrame();
+    await this.arrive();
     await input();
+    await this.arrive();
   }
 }
 

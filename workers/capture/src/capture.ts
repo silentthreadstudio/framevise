@@ -12,6 +12,7 @@ import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
+import { Navigation } from "./navigation.ts";
 import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
 import { type Mark, runStep, type StepContext } from "./steps.ts";
@@ -199,6 +200,7 @@ export async function capture(
     const chrome = await run("launch", () => launching);
     let saved: string | null = null;
     let take: Take | undefined;
+    let navigation: Navigation | undefined;
     const pageErrors: string[] = [];
 
     const loaded = await run("load", async () => {
@@ -211,6 +213,7 @@ export async function capture(
       site = await serve(context, app, tape.editor.file, road, {
         onCall: (call) => take?.event("request", call).id,
         onEnd: (request, end) => take?.end(request, end),
+        onDocument: async (document) => navigation?.hold(document),
         onSave(text) {
           saved = join(savedDir, tape.editor.file);
           mkdirSync(dirname(saved), { recursive: true });
@@ -240,8 +243,20 @@ export async function capture(
             `${MIN_CAP_PX} is the least`,
         );
       }
-      await page.evaluate(() => (window as unknown as { rig: Rig }).rig.load());
-      await page.clock.runFor(500);
+      // Each load the rig makes of the page is counted, to tell it from the page's own navigations.
+      await page.evaluate(() => {
+        const screen = window as unknown as { rig: Rig; __loads?: number };
+        const load = screen.rig.load;
+        screen.rig.load = () => {
+          screen.__loads = (screen.__loads ?? 0) + 1;
+          return load();
+        };
+      });
+      navigation = await Navigation.watch(page, road.blocked);
+      // A page that sends the visitor on at once is followed to where it stops.
+      await navigation.arrive(page.evaluate(() => (window as unknown as { rig: Rig }).rig.load()));
+      await navigation.run(() => page.clock.runFor(500));
+      await navigation.arrive();
       const mouse: [number, number] = [tape.viewport.width * 0.8, tape.viewport.height * 0.9];
       await page.mouse.move(...mouse);
       return { page, mouse, capPx };
@@ -254,8 +269,10 @@ export async function capture(
       paths.frames,
       loaded.mouse,
       tape.answerMs,
+      navigation,
     );
     take = t;
+    if (navigation) navigation.film = t;
     const marks: Record<string, Mark> = {};
     const context: StepContext = { take: t, random: seeded(tape.seed), marks };
     await run("load", () => t.advance(0));
