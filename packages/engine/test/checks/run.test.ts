@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import type { Beat, BeatFilm } from "@framevise/spec";
@@ -360,6 +360,72 @@ describe("runChecks over a film folder", () => {
       );
       assert.equal(r.findings[0]?.subject, DELIVERABLE);
     }
+  });
+
+  test("does not judge a render older than the film's files", { timeout: 60_000 }, async () => {
+    const dir = folder("older");
+    await render(dir, DELIVERABLE, 2);
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(dir, "beats/b1/beat.json"), later, later);
+    for (const r of await run(dir, ["length", "blank", "motion", "floors", "loudness"])) {
+      assert.deepEqual(
+        r.findings.map((f) => f.ok),
+        [null],
+        r.kind,
+      );
+      assert.match(r.findings[0]?.message ?? "", /older than beats\/b1\/beat\.json.*render all/);
+    }
+  });
+
+  test("does not judge a voice stem shorter or longer than the film", async () => {
+    for (const seconds of [1.5, 40]) {
+      const dir = folder(`stem-${seconds}`);
+      mkdirSync(join(dir, "sound/stems"), { recursive: true });
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", `sine=f=1000:r=48000:d=${seconds}`],
+        join(dir, "sound/stems/voice.wav"),
+      ]);
+      for (const r of await run(dir, ["voice-cuts", "word-cuts"])) {
+        assert.deepEqual(
+          r.findings.map((f) => f.ok),
+          [null],
+          r.kind,
+        );
+        assert.match(r.findings[0]?.message ?? "", /s long and the film 2\.00 s/);
+      }
+    }
+  });
+
+  test("passes nothing that judged nothing: one beat's cuts, frames with no text, one frame", {
+    timeout: 60_000,
+  }, async () => {
+    const f = theFilm((x) => {
+      x.beats.length = 1;
+    });
+    const dir = folder("one-beat", f, { b1: beat("b1", {}) });
+    mkdirSync(join(dir, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=1", join(dir, "sound/stems/voice.wav")],
+    ]);
+    await render(dir, DELIVERABLE, 1);
+    const by = told(await run(dir, ["voice-cuts", "floors"]));
+    assert.deepEqual(by, { "voice-cuts": [null], floors: [null] });
+    await render(dir, "film/renders/cue-test-9x16.mp4", 1 / 30, { silent: true });
+    await render(dir, DELIVERABLE, 1 / 30, { silent: true });
+    const [motion] = await run(dir, ["motion"]);
+    assert.deepEqual(
+      motion?.findings.map((x) => x.ok),
+      [null, null],
+      JSON.stringify(motion),
+    );
+  });
+
+  test("says when there is no share copy, and lists the files it judged", async () => {
+    const dir = folder("no-share");
+    await render(dir, DELIVERABLE, 2);
+    const [r] = await run(dir, ["loudness"]);
+    assert.match(r?.findings[0]?.note ?? "", /no share copy.*cue-test-16x9-share\.mp4/);
+    assert.deepEqual(r?.files, ["film.json", DELIVERABLE]);
   });
 
   test("fails a deliverable it cannot read, and one that leads outside the folder", async () => {

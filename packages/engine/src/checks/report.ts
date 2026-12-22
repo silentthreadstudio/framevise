@@ -47,6 +47,8 @@ export interface CheckReport {
    */
   ok: boolean;
   findings: Finding[];
+  /** The film's files it judged, by their paths in the folder; `runChecks` sets it. */
+  files?: string[];
 }
 
 export function report(kind: CheckKind, findings: Finding[]): CheckReport {

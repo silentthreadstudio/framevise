@@ -355,7 +355,9 @@ export async function checkMotion(
         message: `nearly still from ${stretch(s)} (${fixed(s.end - s.start)} s; ${limits})${partly(spans)}`,
       })),
     );
-    if (found.length === 0) {
+    if (m.changes.length === 0) {
+      findings.push({ ok: null, subject: file, format, message: "one frame: no motion to judge" });
+    } else if (found.length === 0) {
       const longest = loose.reduce<Still | undefined>(
         (a, { s: b }) => (a && a.end - a.start >= b.end - b.start ? a : b),
         undefined,

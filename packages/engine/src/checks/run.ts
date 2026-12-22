@@ -14,8 +14,11 @@
  * Loudness is read on deliverables only (D68). Joins and picture compare against a published table
  * and an approved render, which a film folder does not hold, and determinism renders compositions:
  * none of the three is judged here.
+ *
+ * A render older than any of the film's own files is not judged: it may show the film as it was.
+ * One that is newer may still have been made from something else, which nothing records yet.
  */
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
@@ -25,7 +28,7 @@ import type { FilmFolder } from "../film/read.ts";
 import { readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { probe, ShortReadError, wholePicture } from "../media/measure.ts";
-import { beatStarts, type MixPlan, placeEffects } from "../media/mix.ts";
+import { beatStarts, filmSeconds, type MixPlan, placeEffects } from "../media/mix.ts";
 import { checkCueRange, checkSync } from "./cues.ts";
 import { checkFadeBoxes, type Transition } from "./fades.ts";
 import { checkFloors } from "./floors.ts";
@@ -55,12 +58,18 @@ export interface RunOptions {
   format?: FormatId;
   /** Hears of each kind finished. */
   onReport?: (report: CheckReport) => void;
+  /** Stops the run between kinds; its programs stop by the signal they run under. */
+  signal?: AbortSignal;
 }
 
 interface Context {
   folder: FilmFolder;
   formats: FormatId[];
   exec: Exec;
+  /** The newest of the files the film is made from. */
+  newest: { path: string; mtimeMs: number } | undefined;
+  /** The paths of the files the kind running has judged. */
+  judged: Set<string>;
 }
 
 type Check = (context: Context) => Promise<Finding[]>;
@@ -91,6 +100,62 @@ function find(dir: string, path: string): { file: string } | { why: string } | u
     return { why: "is a link that leads nowhere" };
   }
 }
+
+/** What of a film folder is no part of the film: reports, decisions and working files. */
+const NOT_THE_FILM = new Set(["critique", "decisions", "notes", "styleframes", "node_modules"]);
+/** What is made from the film's files, so never what a render is made from. */
+const MADE = new Set([CUES, "manifest.jsonl", VOICE_STEM]);
+
+/** A file as it stands on disk. */
+export interface FileState {
+  size: number;
+  mtimeMs: number;
+  ino: number;
+}
+
+/** Every file of the film folder but its reports, decisions and dot folders, by its path. */
+export function filmFiles(dir: string): Map<string, FileState> {
+  const out = new Map<string, FileState>();
+  const walk = (at: string) => {
+    for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
+      const path = at === "" ? entry.name : `${at}/${entry.name}`;
+      if (entry.name.startsWith(".") || (at === "" && NOT_THE_FILM.has(entry.name))) continue;
+      if (entry.isDirectory()) walk(path);
+      else {
+        try {
+          const { size, mtimeMs, ino } = statSync(join(dir, path));
+          out.set(path, { size, mtimeMs, ino });
+        } catch {
+          // A link that leads nowhere is no file to compare.
+        }
+      }
+    }
+  };
+  walk("");
+  return out;
+}
+
+function newestInput(dir: string): Context["newest"] {
+  let newest: Context["newest"];
+  for (const [path, { mtimeMs }] of filmFiles(dir)) {
+    if (MADE.has(path) || path.split("/").includes("renders")) continue;
+    if (!newest || mtimeMs > newest.mtimeMs) newest = { path, mtimeMs };
+  }
+  return newest;
+}
+
+/**
+ * The finding on a render that is not older than the film's files: none. An older one is not
+ * judged, naming the file that is newer and how to make the render again.
+ */
+function stale(context: Context, path: string, file: string, again: string): Finding | undefined {
+  const { newest } = context;
+  if (!newest || statSync(file).mtimeMs >= newest.mtimeMs) return undefined;
+  return unjudged(path, `older than ${newest.path}, so it may show the film as it was: ${again}`);
+}
+
+const DELIVERABLE_AGAIN =
+  "run framevise render all, then assemble it again (this build has no assemble command)";
 
 const deliverable = (film: Film, format: FormatId, share = false) =>
   `${DELIVERABLES_DIR}/${film.id}-${format}${share ? "-share" : ""}.mp4`;
@@ -143,32 +208,40 @@ function within<T extends { from: number; to: number }>(
 
 /** Each format's deliverable, else each of its beat renders, through one check of files. */
 function onRenders(run: FileCheck): Check {
-  return async ({ folder, formats, exec }) => {
+  return async (context) => {
+    const { folder, formats, exec, judged: used } = context;
     const { dir, film } = folder;
     const out: Finding[] = [];
+    /** One render: not there to read, older than the film, or judged. */
+    const one = async (
+      own: Film,
+      format: FormatId,
+      path: string,
+      found: NonNullable<ReturnType<typeof find>>,
+      whole: boolean,
+      again: string,
+    ) => {
+      if ("why" in found) return [{ ...failed(path, found.why), format }];
+      const old = stale(context, path, found.file, again);
+      if (old) return [{ ...old, format }];
+      used.add(path);
+      return onPicture(run, own, format, found.file, whole, exec);
+    };
     for (const format of formats) {
       const path = deliverable(film, format);
       const whole = find(dir, path);
       if (whole) {
-        out.push(
-          ...("why" in whole
-            ? [{ ...failed(path, whole.why), format }]
-            : await onPicture(run, film, format, whole.file, true, exec)),
-        );
+        out.push(...(await one(film, format, path, whole, true, DELIVERABLE_AGAIN)));
         continue;
       }
       const beats = beatFilm(film);
       const starts = beats ? beatStarts(beats) : new Map<string, number>();
-      let judged = 0;
+      let rendered = 0;
       for (const ref of beats?.beats ?? []) {
         const rel = join(ref.dir, "renders", `${ref.id}-${format}.mp4`);
         const found = find(dir, rel);
         if (!found) continue;
-        judged++;
-        if ("why" in found) {
-          out.push({ ...failed(rel, found.why), format });
-          continue;
-        }
+        rendered++;
         const start = starts.get(ref.id) ?? 0;
         const own = {
           ...(beats as BeatFilm),
@@ -176,10 +249,11 @@ function onRenders(run: FileCheck): Check {
           intendedBlack: within(film.intendedBlack, start, ref.dur),
           intendedStill: within<StillSpan>(film.intendedStill, start, ref.dur),
         };
-        out.push(...(await onPicture(run, own, format, found.file, false, exec)));
+        const again = `run framevise render ${ref.id}, then make its video again`;
+        out.push(...(await one(own, format, rel, found, false, again)));
       }
-      const missing = (beats?.beats.length ?? 0) - judged;
-      if (judged === 0) out.push({ ...unjudged(path, "no render of this format"), format });
+      const missing = (beats?.beats.length ?? 0) - rendered;
+      if (rendered === 0) out.push({ ...unjudged(path, "no render of this format"), format });
       else if (missing > 0) {
         out.push({ ...unjudged(path, `${missing} beats have no render of their own`), format });
       }
@@ -210,38 +284,53 @@ const floors: Check = onRenders(async (film, files, _whole, exec) => {
     const v = (await probe(file, exec)).video;
     if (v && v.frames <= Math.floor(Math.round(v.fps) / 2)) {
       out.push({ ...unjudged(file, "too short for a frame to be read"), format });
-    } else out.push(...(await checkFloors({ film, files: { [format]: file } }, exec)).findings);
+    } else {
+      const { findings } = await checkFloors({ film, files: { [format]: file } }, exec);
+      // Frames with no text on them say nothing about its size.
+      out.push(
+        ...findings.map((f) =>
+          f.ok === true && f.message.startsWith("0 text lines") ? { ...f, ok: null } : f,
+        ),
+      );
+    }
   }
   return out;
 });
 
 /** Each format's deliverable and share copy against its own target from `film.json`. */
-const loudness: Check = async ({ folder: { dir, film }, formats, exec }) => {
+const loudness: Check = async (context) => {
+  const { folder, formats, exec, judged: used } = context;
+  const { dir, film } = folder;
   const { targetLufs, maxDbtp } = film.sound.mix;
   const out: Finding[] = [];
-  for (const format of formats) {
-    for (const share of [false, true]) {
-      const path = deliverable(film, format, share);
-      const found = find(dir, path);
-      if (!found) {
-        // A share copy is optional; the deliverable is what is missed.
-        if (!share) out.push({ ...unjudged(path, "no deliverable of this format"), format });
-        continue;
-      }
-      if ("why" in found) out.push({ ...failed(path, found.why), format });
-      else if (!(await probe(found.file, exec)).audio) {
-        out.push({ ...unjudged(found.file, "has no sound to measure"), format });
-      } else {
-        const limits = { target: share ? targetLufs.share : targetLufs.film, maxDbtp };
-        const r = await checkLoudness({ files: [found.file], limits }, exec);
-        out.push(...r.findings.map((f) => ({ ...f, format })));
-      }
+  const one = async (path: string, target: number): Promise<Finding[]> => {
+    const found = find(dir, path);
+    if (!found) return [unjudged(path, "no deliverable of this format")];
+    if ("why" in found) return [failed(path, found.why)];
+    const old = stale(context, path, found.file, DELIVERABLE_AGAIN);
+    if (old) return [old];
+    used.add(path);
+    if (!(await probe(found.file, exec)).audio) {
+      return [unjudged(found.file, "has no sound to measure")];
     }
+    const limits = { target, maxDbtp };
+    return (await checkLoudness({ files: [found.file], limits }, exec)).findings;
+  };
+  for (const format of formats) {
+    const findings = await one(deliverable(film, format), targetLufs.film);
+    // A share copy is optional, so its absence is said and judged neither way.
+    const share = deliverable(film, format, true);
+    const copy = find(dir, share) ? await one(share, targetLufs.share) : [];
+    const said = copy.length > 0 ? {} : { note: `no share copy to measure (${share})` };
+    out.push(...findings.map((f) => ({ ...f, ...said, format })));
+    out.push(...copy.map((f) => ({ ...f, format })));
   }
   return out;
 };
 
-const fadeBoxes: Check = async ({ folder: { dir, film }, formats, exec }) => {
+const fadeBoxes: Check = async (context) => {
+  const { folder, formats, exec, judged: used } = context;
+  const { dir, film } = folder;
   const beats = beatFilm(film);
   const starts = beats ? beatStarts(beats) : new Map<string, number>();
   const transitions: Transition[] = (beats?.beats ?? []).flatMap((b) => {
@@ -256,6 +345,12 @@ const fadeBoxes: Check = async ({ folder: { dir, film }, formats, exec }) => {
     if (!found) out.push({ ...unjudged(path, "no deliverable of this format"), format });
     else if ("why" in found) out.push({ ...failed(path, found.why), format });
     else {
+      const old = stale(context, path, found.file, DELIVERABLE_AGAIN);
+      if (old) {
+        out.push({ ...old, format });
+        continue;
+      }
+      used.add(path);
       const files = { [format]: found.file };
       out.push(...(await checkFadeBoxes({ film, files, transitions }, exec)).findings);
     }
@@ -269,13 +364,15 @@ type Table =
   | { none: Finding };
 
 /** The cue table from `cues.json`, when it is the one the film's files give now. */
-function cueTable({ dir, film, beats, words }: FilmFolder): Table {
+function cueTable({ folder: { dir, film, beats, words }, judged: used }: Context): Table {
   const none = (finding: Finding) => ({ none: finding });
   const cut = beatFilm(film);
   if (!cut) return none(unjudged(film.id, NO_BEATS));
   const found = find(dir, CUES);
   if (!found) return none(unjudged(CUES, "not there: no cue table to judge"));
   if ("why" in found) return none(failed(CUES, found.why));
+  used.add(CUES);
+  for (const ref of cut.beats) used.add(join(ref.dir, "beat.json"));
   let stored: unknown;
   try {
     stored = JSON.parse(readFileSync(found.file, "utf8"));
@@ -293,15 +390,16 @@ function cueTable({ dir, film, beats, words }: FilmFolder): Table {
   return { film: cut, table };
 }
 
-const sync: Check = async ({ folder }) => {
-  const t = cueTable(folder);
+const sync: Check = async (context) => {
+  const { folder } = context;
+  const t = cueTable(context);
   if ("none" in t) return [t.none];
   const { words, beats } = folder;
   return checkSync({ film: t.film, table: t.table, words, beats }).findings;
 };
 
-const cueRange: Check = async ({ folder }) => {
-  const t = cueTable(folder);
+const cueRange: Check = async (context) => {
+  const t = cueTable(context);
   if ("none" in t) return [t.none];
   // With no cue at all, "every cue is inside the film" would pass on nothing.
   return t.table.cues.length === 0 ? [] : checkCueRange(t).findings;
@@ -312,8 +410,9 @@ const cueRange: Check = async ({ folder }) => {
  * cue it is timed from, else the beat cue nearest its time (within `CUE_REACH`), else none. An
  * effect that lands alike in two formats is judged once.
  */
-const onsets: Check = async ({ folder, formats, exec }) => {
-  const t = cueTable(folder);
+const onsets: Check = async (context) => {
+  const { folder, formats, exec, judged: used } = context;
+  const t = cueTable(context);
   if ("none" in t) return [t.none];
   const { dir, beats } = folder;
   const starts = beatStarts(t.film);
@@ -335,6 +434,7 @@ const onsets: Check = async ({ folder, formats, exec }) => {
           seen.add(subject);
           continue;
         }
+        used.add(path as string);
         const plan: MixPlan = {
           film: { ...t.film, beats: t.film.beats.filter((r) => r.id === beat) },
           beats: { [beat]: { ...b, sfx: [sfx] } },
@@ -387,7 +487,16 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
     const found = find(dir, VOICE_STEM);
     if (!found) return [unjudged(VOICE_STEM, "not there: no voice stem to read")];
     if ("why" in found) return [failed(VOICE_STEM, found.why)];
-    return (await run(cut, found.file, context)).findings;
+    context.judged.add(VOICE_STEM);
+    const [long, whole] = [(await probe(found.file, context.exec)).duration, filmSeconds(cut)];
+    // A stem of another length is another film's, or an old take's: its cuts are not this one's.
+    if (long > 0 && Math.abs(long - whole) > 1 / cut.fps + 1e-3) {
+      const message = `is ${long.toFixed(2)} s long and the film ${whole.toFixed(2)} s: make the stem again`;
+      return [unjudged(VOICE_STEM, message)];
+    }
+    const { findings } = await run(cut, found.file, context);
+    // One beat has no cut, so there was nothing to judge.
+    return findings.map((f) => (f.message.startsWith("one beat:") ? { ...f, ok: null } : f));
   };
 }
 
@@ -433,19 +542,26 @@ export async function runChecks(
   const formats = options.format ? declared.filter((f) => f === options.format) : declared;
   const here = (text: string) => text.replaceAll(`${folder.dir}/`, "");
   const out: CheckReport[] = [];
+  const newest = newestInput(folder.dir);
   for (const kind of kinds) {
+    options.signal?.throwIfAborted();
+    const used = new Set<string>(["film.json"]);
     let findings: Finding[];
     try {
-      findings = await CHECKS[kind]({ folder, formats, exec });
+      findings = await CHECKS[kind]({ folder, formats, exec, newest, judged: used });
     } catch (e) {
       findings = [failed(kind, `the check could not run: ${e instanceof Error ? e.message : e}`)];
     }
     if (findings.length === 0) findings = [unjudged(folder.film.id, "nothing here to judge")];
     // Ok only when all of it was judged: a run never reads as passed on what it could not see.
-    const r = judged(
-      kind,
-      findings.map((f) => ({ ...f, subject: here(f.subject), message: here(f.message) })),
-    );
+    const r = {
+      ...judged(
+        kind,
+        findings.map((f) => ({ ...f, subject: here(f.subject), message: here(f.message) })),
+      ),
+      files: [...used].sort(),
+    };
+    options.signal?.throwIfAborted();
     out.push(r);
     options.onReport?.(r);
   }
