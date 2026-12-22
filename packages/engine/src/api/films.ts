@@ -6,10 +6,11 @@
  * in memory by that instance's writes.
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { isSymlink } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
+import { readFilmJson } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
@@ -57,7 +58,9 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
     if (other) {
       throw new RefusalError({
         error: "validation",
-        message: `film id ${slug} is registered twice: ${other.dir} and ${dir}`,
+        message:
+          `film id ${slug} is registered twice, by the folders ${basename(other.dir)} and ` +
+          `${basename(dir)}; give one of them another id in film.json`,
       });
     }
     const openedGates = journal.gates(slug).map((g) => g.gate_id.slice(slug.length + 1));
@@ -154,16 +157,22 @@ function readRegistry(path: string): { dir: string; definition: unknown }[] {
   });
 }
 
-/** The film's slug: its `film.json` `id`, the one source of truth for it. */
+/**
+ * The film's slug: its `film.json` `id`, the one source of truth for it. The room shows a refusal
+ * from here to the owner, so it names the file and never a path.
+ */
 function readSlug(dir: string): string {
+  const refuse = (message: string) => new RefusalError({ error: "validation", message });
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+    raw = readFilmJson(dir, "film.json");
   } catch (e) {
-    throw new RefusalError({
-      error: "validation",
-      message: `${join(dir, "film.json")} could not be read: ${e instanceof Error ? e.message : String(e)}`,
-    });
+    if (!(e instanceof RefusalError)) throw e;
+    if (e.body.error === "not_found") throw refuse("film.json is missing; put it back");
+    const said = e.message.replace(/, to [\s\S]*$/, "; replace the link with a copy of the file");
+    throw refuse(said.replace(/is not JSON$/, "is not JSON; fix its syntax"));
   }
-  return parseRecord(Slug, (raw as { id?: unknown } | null)?.id, "film.json id");
+  const id = Slug.safeParse((raw as { id?: unknown } | null)?.id);
+  if (id.success) return id.data;
+  throw refuse('film.json has no id the engine takes; give it one, such as "my-film"');
 }

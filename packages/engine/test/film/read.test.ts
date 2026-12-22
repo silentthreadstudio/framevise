@@ -3,12 +3,15 @@
  * Each case gets a fresh temp folder; nothing outside it is read or written.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { RECORD_MAX_BYTES } from "../../src/client/registry.ts";
 import { readFilm, readFilmFile } from "../../src/film/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
+import { makePipe, neverWaits } from "../api/room/pipe.ts";
 import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 
 let root: string;
@@ -145,5 +148,70 @@ describe("readFilm on a film that lists its sources", () => {
     );
     write("takes/w.json", [{ id: "w0", text: "queue", start: 0, end: 0.4 }]);
     assert.equal(readFilm(dir).words[0]?.text, "queue");
+  });
+});
+
+describe("readFilm on a film.json that is a named pipe", () => {
+  test("refuses it by name without waiting for a writer", async () => {
+    makePipe(join(dir, "film.json"));
+    await neverWaits(join(dir, "film.json"), () =>
+      assert.throws(
+        () => readFilm(dir),
+        refusal("validation", /film\.json is not a file but a named pipe/),
+      ),
+    );
+  });
+});
+
+describe("readFilmFile on what is not an ordinary file", () => {
+  const refuses = (why: RegExp) =>
+    assert.throws(() => read("film.json"), refusal("validation", why));
+
+  test("refuses a link to a named pipe inside the film without waiting", async () => {
+    const pipe = join(dir, "pipe");
+    makePipe(pipe);
+    symlinkSync("pipe", join(dir, "film.json"));
+    await neverWaits(pipe, () => refuses(/film\.json is not a file but a named pipe/));
+  });
+
+  test("refuses a socket by name", async () => {
+    const server = createServer();
+    await new Promise<void>((done) => server.listen(join(dir, "film.json"), done));
+    try {
+      refuses(/film\.json is not a file but a socket/);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  test("refuses a folder, and a link to one", () => {
+    mkdirSync(join(dir, "folder"));
+    symlinkSync("folder", join(dir, "film.json"));
+    refuses(/film\.json is not a file but a folder/);
+  });
+
+  test("refuses a link to a device", () => {
+    symlinkSync("/dev/zero", join(dir, "film.json"));
+    refuses(/film\.json resolves outside the film folder/);
+  });
+
+  test("refuses a hard-linked file, saying to replace it with a copy", () => {
+    put(join(root, "shared.json"), "{}");
+    linkSync(join(root, "shared.json"), join(dir, "film.json"));
+    refuses(/film\.json has other hard links; replace it with a copy/);
+  });
+
+  for (const path of ["film.json", "styleframes/plan.json"]) {
+    test(`takes ${path} at the size limit and refuses it a byte over`, () => {
+      put(join(dir, path), " ".repeat(RECORD_MAX_BYTES));
+      assert.equal(readFilmFile(dir, path).length, RECORD_MAX_BYTES);
+      put(join(dir, path), " ".repeat(RECORD_MAX_BYTES + 1));
+      assert.throws(() => read(path), refusal("validation", /is larger than 1 MiB/));
+    });
+  }
+
+  test("holds no other file to that limit", () => {
+    put(join(dir, "take.wav"), " ".repeat(RECORD_MAX_BYTES + 1));
+    assert.equal(readFilmFile(dir, "take.wav").length, RECORD_MAX_BYTES + 1);
   });
 });

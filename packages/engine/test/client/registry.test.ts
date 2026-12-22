@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -25,6 +26,7 @@ import {
   writeRegistry,
 } from "../../src/client/index.ts";
 import { isSymlink } from "../../src/client/registry.ts";
+import { makePipe, neverWaits } from "../api/room/pipe.ts";
 
 let tmp: string;
 let home: string;
@@ -202,5 +204,52 @@ describe("isSymlink", () => {
       ["to-file", "to-nothing", "file", "absent"].map((name) => isSymlink(join(tmp, name))),
       [true, true, false, false],
     );
+  });
+});
+
+describe("a registered film whose film.json is a named pipe", () => {
+  test("is named, and blocks neither a lookup nor another film's registration", async () => {
+    const piped = join(tmp, "piped");
+    mkdirSync(piped);
+    makePipe(join(piped, "film.json"));
+    const good = film("good", "alpha");
+    writeRegistry([{ dir: piped, definition }], home);
+    const said: string[] = [];
+    const found = await neverWaits(join(piped, "film.json"), () => {
+      registerFilm({ dir: good, definition }, home);
+      return registeredWithId("alpha", home, (m) => said.push(m));
+    });
+    assert.equal(found, good);
+    assert.match(said.join("\n"), /piped.*film\.json is not a file but a named pipe/);
+  });
+});
+
+describe("a registered film whose id cannot be read", () => {
+  const big = " ".repeat(1024 * 1024 + 1);
+  for (const [name, spoil, why] of [
+    ["is over the size limit", (at: string) => writeFileSync(at, big), /larger than 1 MiB/],
+    ["has other hard links", (at: string) => linkSync(`${film("x", "x")}/film.json`, at), /copy/],
+    ["is a folder", (at: string) => mkdirSync(at), /not a file but a folder/],
+    ["is not JSON", (at: string) => writeFileSync(at, "{"), /is not JSON/],
+  ] as const) {
+    test(`is named when its film.json ${name}`, () => {
+      const bad = join(tmp, "bad");
+      mkdirSync(bad);
+      spoil(join(bad, "film.json"));
+      writeRegistry([{ dir: bad, definition }], home);
+      const said: string[] = [];
+      assert.equal(
+        registeredWithId("alpha", home, (m) => said.push(m)),
+        undefined,
+      );
+      assert.match(said.join("\n"), why);
+    });
+  }
+
+  test("says nothing of a folder that is gone", () => {
+    writeRegistry([{ dir: join(tmp, "gone"), definition }], home);
+    const said: string[] = [];
+    registeredWithId("alpha", home, (m) => said.push(m));
+    assert.deepEqual(said, []);
   });
 });

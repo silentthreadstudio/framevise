@@ -2,13 +2,21 @@
  * Reading a film folder (plan § 3.1). Every path a film names is relative to its folder and is read
  * as written: a `~`, a leading space or a `%2e` is part of the name, never expanded, trimmed or
  * decoded. A path must pass the spec's `FilePath` (no NUL or other control character, no `..`, not
- * absolute), and the file it reaches, symlinks followed, must still lie inside the folder.
+ * absolute), and the file it reaches, symlinks followed, must still lie inside the folder. It is
+ * opened without waiting and read from the descriptor that was checked: a regular file with no
+ * other hard link, as the media route takes it, and `film.json` and the styleframe plan no larger
+ * than `RECORD_MAX_BYTES`.
  */
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { Beat, FilePath, Film, validateFilm, voiceSource } from "@framevise/spec";
+import { fileFault, RECORD_MAX_BYTES, readAtMost } from "../client/registry.ts";
 import { parseWords, type Word } from "../cues/index.ts";
 import { RefusalError } from "../process/index.ts";
+import { openSource } from "./confine.ts";
+
+/** The files held to `RECORD_MAX_BYTES`: the two the engine reads with nobody asking for work. */
+const CAPPED = new Set(["film.json", "styleframes/plan.json"]);
 
 /** A film folder that passed `validateFilm`: the film, its beats and the voice's words. */
 export interface FilmFolder {
@@ -40,10 +48,10 @@ export function readFilmFile(dir: string, path: string): Buffer {
     const why = parsed.error.issues[0]?.message ?? "is not valid";
     throw refuse(`${JSON.stringify(path)} is not a file path inside the film folder: ${why}`);
   }
-  const root = realDir(dir);
+  const root = realpathSync.native(realDir(dir));
   let real: string;
   try {
-    real = realpathSync(join(root, path));
+    real = realpathSync.native(join(root, path));
   } catch {
     throw new RefusalError({ error: "not_found", message: `no file ${path} in ${root}` });
   }
@@ -51,8 +59,25 @@ export function readFilmFile(dir: string, path: string): Buffer {
   if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     throw refuse(`${path} resolves outside the film folder, to ${real}`);
   }
-  if (!statSync(real).isFile()) throw refuse(`${path} is not a file`);
-  return readFileSync(real);
+  const source = openSource(root, real);
+  if ("why" in source) throw refuse(`${path} ${faultAt(real, source.why)}`);
+  try {
+    if (!CAPPED.has(path)) return readFileSync(source.fd);
+    const bytes = readAtMost(source.fd, RECORD_MAX_BYTES);
+    if (bytes) return bytes;
+    throw refuse(`${path} is larger than 1 MiB, the most the engine reads; make it smaller`);
+  } finally {
+    closeSync(source.fd);
+  }
+}
+
+/** Why `openSource` refused the file at `real`, in the words an owner can act on. */
+function faultAt(real: string, why: string): string {
+  try {
+    return fileFault(statSync(real)) ?? why;
+  } catch {
+    return why;
+  }
 }
 
 /** The JSON at `path` inside the film folder. */

@@ -24,6 +24,7 @@ import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
+import { makePipe, neverWaits } from "./room/pipe.ts";
 
 const quiet = () => {};
 
@@ -323,6 +324,46 @@ describe("an old film's waiting gate, through the CLI on a restarted engine", ()
       } finally {
         await stopEngine(home);
       }
+    });
+  }
+});
+
+describe("a registered film whose film.json is a named pipe", () => {
+  test("is refused by name without waiting, as the engine loads it", async () => {
+    const dir = join(tmp, "piped");
+    mkdirSync(dir);
+    makePipe(join(dir, "film.json"));
+    writeRegistry([{ dir, definition: stageGraph() }], tmp);
+    await neverWaits(join(dir, "film.json"), () =>
+      assert.throws(
+        () => films(join(tmp, "films.json")).byDir(dir),
+        (e: unknown) =>
+          e instanceof RefusalError && /film\.json is not a file but a named pipe/.test(e.message),
+      ),
+    );
+  });
+});
+
+describe("the sentence a film that cannot be opened is refused with", () => {
+  for (const [name, text, why] of [
+    ["no film.json", undefined, "film.json is missing; put it back"],
+    ["broken JSON", "{nope", "film.json is not JSON; fix its syntax"],
+    ["no id", "{}", 'film.json has no id the engine takes; give it one, such as "my-film"'],
+    [
+      "a film.json over the limit",
+      " ".repeat(1024 * 1024 + 1),
+      "film.json is larger than 1 MiB, the most the engine reads; make it smaller",
+    ],
+  ] as const) {
+    test(`names the file and no path for ${name}`, () => {
+      const dir = join(tmp, "bad");
+      mkdirSync(dir);
+      if (text !== undefined) writeFileSync(join(dir, "film.json"), text);
+      writeRegistry([{ dir, definition: stageGraph() }], tmp);
+      assert.throws(
+        () => films(join(tmp, "films.json")).byDir(dir),
+        (e: unknown) => e instanceof RefusalError && e.message === why,
+      );
     });
   }
 });
