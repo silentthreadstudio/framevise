@@ -487,13 +487,14 @@ describe("programs the engine starts get no secret", () => {
     ELEVENLABS_API_KEY: "sk_FAKEKEY0123456789abcdef",
     ELEVENLABS_VOICE_ID: "Vq7FakeVoiceId99XyZ",
   };
-  let seen: Record<string, string> = {};
+  let seen: Record<string, string> | undefined;
   let bin = "";
   let base: Record<string, string> = {};
 
   /** Runs the engine once, with a `ps` and a `sysctl` first on its PATH that record theirs. */
   function start(): void {
-    if (bin) return;
+    // Only a run that succeeded is kept, so every test of a failed one shows its error.
+    if (seen) return;
     bin = mkdtempSync(join(tmp.dir, "bin-"));
     const fake = (name: string, then: string) =>
       writeFileSync(join(bin, name), `#!/bin/sh\nenv > "$0.env"\n${then}\n`, { mode: 0o755 });
@@ -531,7 +532,7 @@ describe("programs the engine starts get no secret", () => {
     for (const given of ["inherited", "passed"]) {
       test(`from localExec, ${path}, its environment ${given}`, () => {
         start();
-        const text = seen[`${path} ${given}`] ?? "";
+        const text = seen?.[`${path} ${given}`] ?? "";
         assertClean(text);
         const env = JSON.parse(text);
         const arrived = given === "passed" ? { ...base, FV_JOB: "job" } : base;
