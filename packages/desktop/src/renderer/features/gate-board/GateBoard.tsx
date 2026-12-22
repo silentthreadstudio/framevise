@@ -22,6 +22,7 @@ import {
   holding,
   loadingCount,
   named,
+  PLAN_UNREAD,
   readiness,
   regionWords,
   setAside,
@@ -446,7 +447,11 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           where={(note) => wordsFor(note.where.format, note.where.region)}
           onReread={props.onReread}
           submission={submission}
-          styleframes={styleframes}
+          planUnread={
+            styleframes &&
+            Boolean(submission && !submission.moments) &&
+            !holds.some((hold) => hold.say === PLAN_UNREAD)
+          }
         />
         {moments.length > 0 && (
           <Styleframes

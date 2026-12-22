@@ -1,6 +1,6 @@
 /** What the owner should know before reading the submission: the engine, the round, what is amiss. */
 import type { Note, RoomSubmission } from "@framevise/spec";
-import { count } from "./model.ts";
+import { count, PLAN_UNREAD } from "./model.ts";
 
 /** Stays on screen, and keeps the focus, while what it asked for is on its way. */
 export function LoadAgain({ busy, onPress }: { busy: boolean; onPress(): void }) {
@@ -29,7 +29,8 @@ export function Notices(props: {
   /** Reads the gate again, after a read of it that did not come. */
   onReread: (() => void) | undefined;
   submission: RoomSubmission | undefined;
-  styleframes: boolean;
+  /** The styleframe plan could not be read, and nothing by the verdicts says so. */
+  planUnread: boolean;
 }) {
   const { submission, notes } = props;
   return (
@@ -85,9 +86,7 @@ export function Notices(props: {
           No submitted files are on disk for this stage. There is nothing to approve.
         </p>
       )}
-      {props.styleframes && submission && !submission.moments && (
-        <p className="notice bad">The styleframe plan could not be read.</p>
-      )}
+      {props.planUnread && <p className="notice bad">{PLAN_UNREAD}</p>}
     </>
   );
 }

@@ -185,6 +185,8 @@ export interface Hold {
   files: string[];
 }
 
+export const PLAN_UNREAD = "The styleframe plan could not be read.";
+
 export const TICK_DUE = "Look at what cannot be checked or shown here, then tick the box above.";
 
 /**
@@ -237,7 +239,7 @@ function flaw(
   if (of("unshown")) return some(of("unshown"), "did not show", "did not show");
   if (of("cut")) return "A submitted file is too long to show whole.";
   if (!styleframes) return undefined;
-  if (!submission.moments) return "The styleframe plan could not be read.";
+  if (!submission.moments) return PLAN_UNREAD;
   if (typeof shape === "string") {
     return "film.json could not be read, so the formats cannot be checked.";
   }

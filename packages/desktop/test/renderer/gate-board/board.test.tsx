@@ -464,3 +464,29 @@ describe("what follows a verdict", () => {
     expect(html.match(/On this page/g)).toHaveLength(2);
   });
 });
+
+describe("a styleframe plan that could not be read", () => {
+  const [row] = detail.gates;
+  if (!row?.submission) throw new Error("no fixture");
+  // Nothing to load, so what holds the approval back is already said.
+  const files = [{ path: "styleframes/x.bin", kind: "other" as const, bytes: 1 }];
+  const unplanned = { ...row, submission: { files, truncated: false } };
+  const decision = { verdict: "changes" as const, note: "No.", at: "2026-01-05T10:20:30Z" };
+  const decided = { ...row.gate, status: "decided" as const, decision };
+  const said = (gate: typeof row) =>
+    renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{ ...detail, gates: [gate] }}
+        client={client}
+        online
+        shape="unreadable"
+        version="1"
+      />,
+    ).split("The styleframe plan could not be read.").length - 1;
+
+  test("is said once, on a pending gate and on a decided one", () => {
+    expect(said(unplanned)).toBe(1);
+    expect(said({ ...unplanned, gate: decided })).toBe(1);
+  });
+});
