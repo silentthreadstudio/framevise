@@ -62,6 +62,11 @@ export const Tape = z.strictObject({
   }),
   /** Real time one step may take before the take fails; 300 000 when absent. */
   limitMs: z.int().positive().optional(),
+  /**
+   * The film time the answer to a request takes, by its path and query as `events.json` writes it.
+   * A request that is not named is answered at once.
+   */
+  answerMs: z.record(z.string().regex(/^\//), Ms).optional(),
   steps: z.array(TapeStep).min(1),
 });
 export type Tape = z.infer<typeof Tape>;

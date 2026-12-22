@@ -36,6 +36,33 @@ lines; exit 0 with a result, 1 with a failed result, 2 when the job file cannot 
 Nothing waits and nothing is guessed: a missing element, a line out of view or a step past `limitMs`
 (300 s of real time when absent) fails the job and names the step.
 
+## How long an answer takes
+
+By default the page has every answer at once: it lands on the first frame that shows its request.
+The tape can say that some take time on the film's clock:
+
+```json
+"answerMs": { "/find?q=c": 900, "/find?q=cat": 100 }
+```
+
+The key is the request's path and query exactly as `events.json` writes it, the value whole
+milliseconds (1 to 60000), for every `fetch` or XHR sent to that address. The page's code is
+untouched and `server.mjs` still runs as soon as the request leaves; only the answer waits. It
+lands on the frame where that time has passed since the frame that shows the request: 900 ms at
+30 frames a second is 27 frames later. So a slow answer can overwrite a newer one, and a later key
+can cancel a search still on its way.
+
+The page is given answers only while its clock stands still: right after a `type` or `press` key,
+and otherwise on reaching a frame. They go one at a time, each read before the next:
+
+- A cancel made before then always wins: one by a timer, a key or an earlier answer.
+- Answers due on one frame land in this order: the request sent on the earlier frame first, then by
+  method, address and body.
+
+A take fails, naming the address, when a time cannot be honoured: a time that is not 1 to 60000, a
+request that was never logged (one sent while the page loads is not), an answer due after the last
+frame, or a synchronous `XMLHttpRequest`.
+
 ## The page
 
 `app/` holds static files, `index.html` among them, and an optional `server.mjs` that exports
@@ -63,11 +90,12 @@ Requests that leave on one frame, and a frame's ends (after its other events), a
 address, outcome and status: the order they were sent in within a frame is not recorded. A request
 may so be listed before the key or click that sent it: match it to its cause by `t`, not by position.
 
-Each frame waits for every answer, so an answer is never seen to take time, and a page can only cancel
-a request within the step of the clock that sent it, not in a later frame. A cancel and an answer that
-race within one step are settled in real time: such a request may be `answered` in one take and
-`aborted` in another. So may an `xhr.timeout`, which runs on the real clock. A page that sends again
-on each answer after the last frame logs as many requests as real time allows.
+A request's `t`, like an end's, is its frame's time. After the last frame no answer is given, so a
+page that sends again on each answer sends no more.
+
+Two things run on the real clock and can make takes differ. A web worker's requests may land on
+different frames. `xhr.timeout` and `AbortSignal.timeout` may fire in one take and not another, on a
+request whose answer is timed or on a slow machine.
 
 A request a shared worker makes, or one a web worker never reads, never counts as finished: the step
 runs to its limit and the error names the address it was waiting for. Fetch from the page instead.

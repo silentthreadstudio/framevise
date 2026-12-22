@@ -1,13 +1,15 @@
 /**
  * The one address the recorded browser can reach. Every request is answered here, from the rig,
  * from Monaco's installed files, from the film's `app/` copy or from its `server.mjs`. A request
- * to anywhere else is aborted and remembered by address.
+ * to anywhere else is aborted and remembered by address. The answer to a logged request is held
+ * here until the take releases it, so that it arrives at a moment of the film's clock.
  */
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { BrowserContext, Request as PageRequest, Route } from "playwright-core";
 import { within } from "./folders.ts";
 import { type Answer, type Gate, ORIGIN } from "./gate.ts";
+import { SYNC_ACCEPT } from "./init.ts";
 import { startServer } from "./server.ts";
 
 export { ORIGIN };
@@ -55,7 +57,28 @@ export interface SiteHooks {
   onSave(text: string): void;
 }
 
+/** Takes the mark of a synchronous request off its headers, and says whether it was there. */
+export function unmarkSync(headers: Headers): boolean {
+  const accept = headers.get("accept")?.split(", ") ?? [];
+  if (accept.pop() !== SYNC_ACCEPT) return false;
+  // The browser's own, when the page named none.
+  headers.set("accept", accept.join(", ") || "*/*");
+  return true;
+}
+
+/** A logged request whose answer is ready and not yet given to the page. */
+export interface Held {
+  /** The id it is logged under. */
+  id: string;
+  request: PageRequest;
+  release(): void;
+}
+
 export interface Site {
+  /** The answers being held back. */
+  held(): Held[];
+  /** Whether the request logged under this id was a synchronous one, which is never held. */
+  synchronous(id: string): boolean;
   /** Ends the thread `app/server.mjs` runs on. */
   close(): Promise<void>;
   /** Requests the page has sent and not finished reading. */
@@ -109,6 +132,8 @@ export async function serve(
   const logged = new Map<PageRequest, string>();
   /** What a redirect was answered with: one the page does not follow is reported as cancelled. */
   const redirected = new WeakMap<PageRequest, number>();
+  const held = new Map<PageRequest, Held>();
+  const synchronous = new Set<string>();
   const ended = (request: PageRequest, end: PageEnd) => {
     const id = logged.get(request);
     if (id === undefined) return;
@@ -118,6 +143,7 @@ export async function serve(
 
   /** What the worker's own address says to one request. */
   const respond = async (request: Request): Promise<Answer> => {
+    unmarkSync(request.headers);
     const url = new URL(request.url);
     if (url.pathname.startsWith(RIG)) {
       const path = url.pathname.slice(RIG.length);
@@ -149,6 +175,12 @@ export async function serve(
     };
   };
 
+  /** A handler that throws is the film's bug: the page sees a 500 and the log says why. */
+  const failed = (request: PageRequest, error: unknown): Answer => {
+    process.stderr.write(`${request.url()}: ${String(error)}\n`);
+    return { status: 500, headers: {}, body: "" };
+  };
+
   const answer = async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -157,13 +189,25 @@ export async function serve(
       return route.abort("blockedbyclient");
     }
     const body = request.postDataBuffer();
-    const reply = await respond(
-      new Request(url, {
-        method: request.method(),
-        headers: await request.allHeaders(),
-        ...(body ? { body: new Uint8Array(body) } : {}),
-      }),
-    );
+    const asked = new Request(url, {
+      method: request.method(),
+      headers: await request.allHeaders(),
+      ...(body ? { body: new Uint8Array(body) } : {}),
+    });
+    const sync = unmarkSync(asked.headers);
+    const reply = await respond(asked).catch((error: unknown) => failed(request, error));
+    // One the page has cancelled already is no longer logged, and is not held.
+    const id = logged.get(request);
+    if (id !== undefined && sync) synchronous.add(id);
+    else if (id !== undefined) {
+      await new Promise<void>((done) => {
+        const release = () => {
+          held.delete(request);
+          done();
+        };
+        held.set(request, { id, request, release });
+      });
+    }
     if (REDIRECTS.has(reply.status) && reply.headers.location) {
       redirected.set(request, reply.status);
     }
@@ -210,6 +254,8 @@ export async function serve(
   });
   context.on("requestfailed", (request) => {
     open.delete(request);
+    // Cancelled while held: its answer is never given.
+    held.delete(request);
     // The browser reports a redirect the page chose not to follow (`redirect: "manual"`) this way.
     const status = redirected.get(request);
     const cancelled = request.failure()?.errorText === "net::ERR_ABORTED";
@@ -218,9 +264,7 @@ export async function serve(
   });
   await context.route("**/*", (route) =>
     answer(route).catch(async (error: unknown) => {
-      // A handler that throws is the film's bug: the page sees a 500 and the log says why.
-      process.stderr.write(`${route.request().url()}: ${String(error)}\n`);
-      await route.fulfill({ status: 500 }).catch(() => {});
+      await route.fulfill(failed(route.request(), error)).catch(() => {});
     }),
   );
   await context.routeWebSocket(/.*/, (socket) => {
@@ -228,6 +272,8 @@ export async function serve(
     socket.close();
   });
   return {
+    held: () => [...held.values()],
+    synchronous: (id) => synchronous.has(id),
     pending: () => open.size,
     waiting: () => [...open][0]?.url(),
     blocked: gate.blocked,

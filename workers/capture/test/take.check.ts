@@ -510,8 +510,8 @@ function assertListed(events: Logged[]): void {
 
 /**
  * Pages whose requests the browser announces, or answers, in an order of its own. They send against
- * the listed order, so that a log left as announced is caught in one take. `/late` answers late, so
- * that a timer's cancel always wins: which of the two wins a close race is not repeatable.
+ * the listed order, so that a log left as announced is caught in one take. No server here is slow:
+ * a timer's cancel beats an answer because the take gives answers only once the clock has stopped.
  */
 /** Six files to fetch, `long` numbers in every other one. */
 const jsonFiles = (long: number) =>
@@ -562,6 +562,14 @@ const RACING: [name: string, onclick: string, files: Record<string, string>][] =
     jsonFiles(300_000),
   ],
   [
+    "a failed request beside a cancelled one to the same address",
+    `fetch("/moved", { redirect: "error" }).catch(() => {});
+    const c = new AbortController();
+    fetch("/moved", { signal: c.signal }).catch(() => {});
+    c.abort();`,
+    {},
+  ],
+  [
     "no-cors beside cors",
     `for (let i = 3; i >= 0; i--) {
       fetch("/c.json?" + i, { mode: "no-cors" });
@@ -582,16 +590,16 @@ const RACING: [name: string, onclick: string, files: Record<string, string>][] =
   ],
 ];
 
-describe("one log over 2 takes, in the stated order", { skip }, () => {
+describe("one log over 2 takes, in the stated order", { skip, concurrency: 3 }, () => {
   for (const [i, [name, onclick, files]] of RACING.entries()) {
     test(name, async () => {
       const { app, small } = page(`racing-${i}`, `q.onclick = () => { ${onclick} };`, click);
       writeFileSync(
         join(app, "server.mjs"),
-        `export const fetch = async (r) => {
-          if (new URL(r.url).pathname === "/late") await new Promise((d) => setTimeout(d, 1500));
-          return new Response("ok");
-        };`,
+        `export const fetch = (r) =>
+          new URL(r.url).pathname === "/moved"
+            ? new Response(null, { status: 302, headers: { location: "/a.json" } })
+            : new Response("ok");`,
       );
       for (const [file, text] of Object.entries(files)) writeFileSync(join(app, file), text);
       const logs: string[] = [];
@@ -600,7 +608,14 @@ describe("one log over 2 takes, in the stated order", { skip }, () => {
         assert.equal(run.code, 0, JSON.stringify(run.result));
         assert.ok(run.result?.ok);
         const log = readFileSync(run.result.output.events, "utf8");
-        assertListed(JSON.parse(log) as Logged[]);
+        const events = JSON.parse(log) as Logged[];
+        assertListed(events);
+        if (name.startsWith("a failed")) {
+          assert.deepEqual(
+            events.filter((e) => e.kind === "end").map((e) => e.outcome),
+            ["aborted", "failed"],
+          );
+        }
         logs.push(log);
       }
       assert.equal(logs[1], logs[0]);
@@ -612,6 +627,205 @@ describe("one log over 2 takes, in the stated order", { skip }, () => {
 const SAY = `const say = (...v) => queueMicrotask(() => { throw new Error("R " + v.join(" ")); });
 const show = (p, n = "") =>
   p.then((r) => r.text()).then((t) => say(n, "ok", t), (e) => say(n, "ERR", e.name, e.message));`;
+
+/** Takes of one page, `n` of them, four at a time: each the same in frames and in events.json. */
+async function alike(app: string, take: object, n = 2) {
+  const takes: { events: string; frames: string; seen: string[] }[] = [];
+  for (let at = 0; at < n; at += 4) {
+    const some = Array.from({ length: Math.min(4, n - at) }, async () => {
+      const run = await work(app, take);
+      assert.equal(run.code, 0, JSON.stringify(run.result));
+      assert.ok(run.result?.ok);
+      const meta = json(run.result.output.meta);
+      const events = readFileSync(run.result.output.events, "utf8");
+      return { events, frames: meta.hashes.frames as string, seen: meta.pageErrors as string[] };
+    });
+    takes.push(...(await Promise.all(some)));
+  }
+  const [first, ...rest] = takes as [(typeof takes)[number], ...typeof takes];
+  for (const other of rest) assert.deepEqual(other, first);
+  const events = JSON.parse(first.events) as Logged[];
+  const urls = new Map(events.map((e) => [e.id, e.url]));
+  const sent = new Map(events.map((e) => [e.id, e]));
+  /** Every end as logged: the address, how it went and the frames it took. */
+  const ends = events
+    .filter((e) => e.kind === "end")
+    .map((e) => {
+      const took = e.frame - (sent.get(e.request ?? "")?.frame ?? 0);
+      return [urls.get(e.request ?? ""), e.outcome, took] as const;
+    });
+  return { ...first, ends };
+}
+
+/** Answers with the query it was asked. */
+const QUERY = `export const fetch = (r) => new Response(new URL(r.url).search.slice(3));`;
+/** A search box as written: every key asks, and every answer is shown as it comes. */
+const SEARCH = `${SAY}
+q.oninput = () => fetch("/find?q=" + q.value).then((r) => r.text()).then((t) => {
+  document.body.dataset.shown = t;
+  say(t);
+});`;
+/** The same, cancelling the search before. */
+const LATEST = `${SAY}
+let last;
+q.oninput = () => {
+  last?.abort();
+  last = new AbortController();
+  show(fetch("/find?q=" + q.value, { signal: last.signal }), q.value);
+};`;
+const typeCat = [...click, { do: "type", text: "cat" }, { do: "hold", ms: 1500 }];
+
+/** DEBT-94's probes of a cancel and an answer that meet within one step of the clock. */
+const MEETING: [name: string, script: string, server: string, outcomes: string][] = [
+  [
+    "quick cancels",
+    `q.onclick = () => { for (let i = 0; i < 6; i++) {
+      const c = new AbortController();
+      fetch("/a.json?" + i, { signal: c.signal }).catch(() => {});
+      setTimeout(() => c.abort(), i);
+    } };`,
+    "",
+    "aborted aborted aborted aborted aborted aborted",
+  ],
+  [
+    "two answers that each cancel the other",
+    `q.onclick = () => {
+      const a = new AbortController(), b = new AbortController();
+      fetch("/api/b", { signal: b.signal }).then(() => a.abort()).catch(() => {});
+      fetch("/api/a", { signal: a.signal }).then(() => b.abort()).catch(() => {});
+    };`,
+    QUERY,
+    "answered aborted",
+  ],
+  [
+    "each request cancelling the one before",
+    `let c;
+    q.oninput = () => {
+      c?.abort();
+      c = new AbortController();
+      fetch("/api?q=" + q.value, { signal: c.signal }).catch(() => {});
+      fetch("/a.json?" + q.value);
+    };
+    q.onclick = () => { for (let i = 0; i < 4; i++) setTimeout(() => {
+      q.value += "a";
+      q.dispatchEvent(new Event("input"));
+    }, i * 3); };`,
+    QUERY,
+    "answered answered answered answered aborted aborted aborted answered",
+  ],
+];
+
+describe("an answer that takes film time", { skip, concurrency: 2 }, () => {
+  const made = (name: string, script: string, server: string, steps: unknown[], more = {}) => {
+    const { app, small } = page(name, script, steps, more);
+    if (server) writeFileSync(join(app, "server.mjs"), server);
+    writeFileSync(join(app, "a.json"), "1");
+    return { app, small };
+  };
+
+  test("lands after a later one's, on its own frame, and the page shows the wrong one", async () => {
+    const { app, small } = made("slow", SEARCH, QUERY, typeCat, {
+      answerMs: { "/find?q=c": 900 },
+    });
+    const { ends, seen } = await alike(app, small);
+    assert.deepEqual(ends, [
+      ["/find?q=ca", "answered", 0],
+      ["/find?q=cat", "answered", 0],
+      ["/find?q=c", "answered", 27],
+    ]);
+    assert.deepEqual(seen, ["R ca", "R cat", "R c"]);
+  });
+
+  test("can be cancelled by a later key, and the log says aborted", async () => {
+    const answerMs = { "/find?q=c": 900, "/find?q=ca": 900, "/find?q=cat": 100 };
+    const { app, small } = made("cancel", LATEST, QUERY, typeCat, { answerMs });
+    const { ends, seen, events } = await alike(app, small);
+    assert.deepEqual(
+      ends.map(([url, outcome]) => [url, outcome]),
+      [
+        ["/find?q=c", "aborted"],
+        ["/find?q=ca", "aborted"],
+        ["/find?q=cat", "answered"],
+      ],
+    );
+    assert.equal(ends[2]?.[2], 3);
+    assert.ok(seen.includes("R cat ok cat"), seen.join());
+    // The cancel shows on the frame of the key that made it, which sent the next search.
+    const logged = JSON.parse(events) as Logged[];
+    assert.deepEqual(
+      logged.filter((e) => e.outcome === "aborted").map((e) => e.frame),
+      logged
+        .filter((e) => e.kind === "request")
+        .slice(1)
+        .map((e) => e.frame),
+    );
+  });
+
+  test("due at once with others, lands in the order they were sent in, then by address", async () => {
+    const script = `${SAY}
+    q.onclick = () => {
+      for (const u of ["/find?q=b", "/find?q=a"]) show(fetch(u));
+      setTimeout(() => show(fetch("/find?q=0")), 40);
+    };`;
+    const answerMs = { "/find?q=a": 200, "/find?q=b": 200, "/find?q=0": 166 };
+    const steps = [...click, { do: "hold", ms: 200 }];
+    const { app, small } = made("together", script, QUERY, steps, { answerMs });
+    const { seen, events } = await alike(app, small);
+    const ends = (JSON.parse(events) as Logged[]).filter((e) => e.kind === "end");
+    assert.equal(new Set(ends.map((e) => e.frame)).size, 1, "all due on one frame");
+    assert.deepEqual(seen, ["R  ok a", "R  ok b", "R  ok 0"]);
+  });
+
+  for (const [name, script, more, why] of [
+    [
+      "a request that never came",
+      "",
+      { answerMs: { "/find?q=z": 100 } },
+      /^answerMs "\/find\?q=z": the page never sent this request/,
+    ],
+    [
+      "an answer due after the last frame",
+      `q.onclick = () => fetch("/find?q=a");`,
+      { answerMs: { "/find?q=a": 5000 } },
+      /^answerMs "\/find\?q=a": its answer is due at [\d.]+ s, after the last frame at [\d.]+ s$/,
+    ],
+    [
+      "a synchronous request",
+      `q.onclick = () => { const x = new XMLHttpRequest(); x.open("GET", "/find?q=a", false); x.send(); };`,
+      { answerMs: { "/find?q=a": 100 } },
+      /^answerMs "\/find\?q=a": a synchronous XMLHttpRequest cannot wait for the film's clock$/,
+    ],
+    [
+      "a negative time",
+      "",
+      { answerMs: { "/find?q=a": -5 } },
+      /^answerMs "\/find\?q=a": -5 is not a whole number/,
+    ],
+  ] as const) {
+    test(`is refused by name: ${name}`, async () => {
+      const { app, small } = made(
+        `refused-${name.replaceAll(" ", "-")}`,
+        script,
+        QUERY,
+        click,
+        more,
+      );
+      assert.match(failure(await work(app, small)), why);
+    });
+  }
+});
+
+describe("a cancel meeting an answer", { skip }, () => {
+  for (const [i, [name, script, server, outcomes]] of MEETING.entries()) {
+    test(`${name}: one winner in 8 takes`, async () => {
+      const { app, small } = page(`meeting-${i}`, script, click);
+      if (server) writeFileSync(join(app, "server.mjs"), server);
+      writeFileSync(join(app, "a.json"), "1");
+      const { ends } = await alike(app, small, 8);
+      assert.equal(ends.map(([, outcome]) => outcome).join(" "), outcomes);
+    });
+  }
+});
 
 /** Answers with what reached it: the method, the page's own header names and the body. */
 const ECHO = `export const fetch = async (r) => {
@@ -646,6 +860,17 @@ const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] 
     onmessage = (e) => say("frame:", e.data);
     f.srcdoc = "<script>fetch('http://capture.localhost/x').then(r => r.text()).then(" +
       "t => parent.postMessage('ok ' + t, '*'), e => parent.postMessage('ERR ' + e.name, '*'))<\\/script>";
+    document.body.append(f);`,
+    ["R frame: ok GET accept "],
+  ],
+  [
+    "a synchronous request from a sandboxed frame, which ends",
+    "",
+    `const f = document.createElement("iframe");
+    f.sandbox = "allow-scripts";
+    onmessage = (e) => say("frame:", e.data);
+    f.srcdoc = "<script>var x = new XMLHttpRequest(); x.open('GET', 'http://capture.localhost/x', false);" +
+      "try { x.send(); parent.postMessage('ok ' + x.responseText, '*') } catch (e) { parent.postMessage('ERR ' + e.name, '*') }<\\/script>";
     document.body.append(f);`,
     ["R frame: ok GET accept "],
   ],
@@ -695,7 +920,7 @@ const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] 
   ],
 ];
 
-describe("a page sees what it would unrecorded", { skip }, () => {
+describe("a page sees what it would unrecorded", { skip, concurrency: 3 }, () => {
   for (const [i, [name, top, onclick, seen]] of UNTOUCHED.entries()) {
     test(name, async () => {
       const script = `${SAY}\n${top}\nq.onclick = () => { ${onclick} };`;
@@ -714,7 +939,7 @@ describe("a page sees what it would unrecorded", { skip }, () => {
  * Things a page starts after the last frame: none may change when the take ends. At one frame a
  * second only the first is taken, and the timer fires after it.
  */
-describe("after the last frame", { skip }, () => {
+describe("after the last frame", { skip, concurrency: 3 }, () => {
   const slow = `export const fetch = async (request) => {
     if (new URL(request.url).pathname === "/poll") {
       await new Promise((done) => setTimeout(done, 40_000));
@@ -779,7 +1004,9 @@ describe("after the last frame", { skip }, () => {
     ["busy", `window.__busy = 1`],
   ] as const) {
     test(`${name} does not hold the take`, async () => {
-      await late(`late-${name}`, script);
+      const sent = await late(`late-${name}`, script);
+      // No answer is given after the last frame, so the page that sends on each one sends once.
+      if (name === "poll-again") assert.equal(sent, 1);
     });
   }
 });
@@ -958,7 +1185,7 @@ test("a link that loops is refused before anything is recorded", { skip }, async
   assert.deepEqual(readdirSync(join(run.dir, "out/frames.noindex")), []);
 });
 
-describe("a worker's request that never finishes", { skip }, () => {
+describe("a worker's request that never finishes", { skip, concurrency: 3 }, () => {
   for (const [name, start, script] of [
     ["a web worker that never reads it", "Worker", `fetch("/data.json")`],
     ["a shared worker", "SharedWorker", `fetch("/data.json").then((r) => r.json())`],

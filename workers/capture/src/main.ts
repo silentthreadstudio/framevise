@@ -7,7 +7,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CaptureJob, type CaptureResult } from "../../../packages/spec/src/workers/workers.ts";
-import { badStep, capture } from "./capture.ts";
+import { badAnswer, badStep, capture } from "./capture.ts";
 
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: { in: { type: "string" }, out: { type: "string" } } });
@@ -17,7 +17,7 @@ async function main(): Promise<number> {
   }
   // A result left by an earlier run would read as this one's if this one were killed.
   rmSync(values.out, { force: true });
-  let raw: { id?: unknown; input?: { tape?: { steps?: unknown } } };
+  let raw: { id?: unknown; input?: { tape?: { steps?: unknown; answerMs?: unknown } } };
   try {
     raw = JSON.parse(readFileSync(values.in, "utf8"));
     if (typeof raw.id !== "string") throw new Error("it has no id");
@@ -38,7 +38,8 @@ async function main(): Promise<number> {
   }
   try {
     const steps = raw.input?.tape?.steps;
-    const bad = Array.isArray(steps) ? badStep(steps) : undefined;
+    const bad =
+      (Array.isArray(steps) ? badStep(steps) : undefined) ?? badAnswer(raw.input?.tape?.answerMs);
     if (bad) throw new Error(bad);
     const job = CaptureJob.parse(raw);
     const from = dirname(resolve(values.in));

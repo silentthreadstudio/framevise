@@ -5,11 +5,12 @@ import { type Browser, chromium } from "playwright-core";
 import {
   type CaptureInput,
   type CaptureOutput,
+  Tape,
   TapeStep,
 } from "../../../packages/spec/src/workers/capture.ts";
 import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
-import { prepareDocument } from "./init.ts";
+import { prepareDocument, SYNC_ACCEPT } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
 import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
@@ -74,6 +75,20 @@ export function badStep(steps: readonly unknown[]): string | undefined {
         ? "there is no such step"
         : `${issue?.path.join(".")}: ${issue?.message}`;
     return `${stepName(step, i)}: ${why}`;
+  }
+  return undefined;
+}
+
+/** Why a tape's `answerMs` is refused, naming the first bad address; undefined when it parses. */
+export function badAnswer(answers: unknown): string | undefined {
+  // Anything but a table of them is left to the job's own schema.
+  if (typeof answers !== "object" || Array.isArray(answers)) return undefined;
+  for (const [url, ms] of Object.entries(answers ?? {})) {
+    if (Tape.shape.answerMs.safeParse({ [url]: ms }).success) continue;
+    const why = url.startsWith("/")
+      ? `${JSON.stringify(ms)} is not a whole number of milliseconds from 1 to 60000`
+      : "an address is a path and query, starting with /";
+    return `answerMs "${url}": ${why}`;
   }
   return undefined;
 }
@@ -202,7 +217,7 @@ export async function capture(
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.clock.install({ time: EPOCH });
-      await context.addInitScript(prepareDocument, tape.seed);
+      await context.addInitScript(prepareDocument, [tape.seed, SYNC_ACCEPT] as [number, string]);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await page.evaluate(
         ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),
@@ -224,7 +239,14 @@ export async function capture(
       return { page, mouse, capPx };
     });
 
-    const t = new Take(loaded.page, site as unknown as Site, tape.fps, paths.frames, loaded.mouse);
+    const t = new Take(
+      loaded.page,
+      site as unknown as Site,
+      tape.fps,
+      paths.frames,
+      loaded.mouse,
+      tape.answerMs,
+    );
     take = t;
     const marks: Record<string, Mark> = {};
     const context: StepContext = { take: t, random: seeded(tape.seed), marks };
@@ -238,6 +260,8 @@ export async function capture(
     // A web worker sends in real time: whatever it has on the way is given a moment to arrive.
     await run("end", () => new Promise((done) => setTimeout(done, 500)));
 
+    const unhonoured = t.unhonoured();
+    if (unhonoured) throw new Error(unhonoured);
     const events = t.log();
     writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
     writeFileSync(paths.events, `${JSON.stringify(events, null, 1)}\n`);

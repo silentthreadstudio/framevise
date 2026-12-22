@@ -1,14 +1,15 @@
 /**
  * The take's clock. The page's time stands still except when the take advances it, and every frame
  * boundary it passes is photographed. An action happens between two frames; `frame` on an event is
- * the first frame that shows it.
+ * the first frame that shows it. An answer is given to the page at a moment of this clock: at once,
+ * or, when the tape says how long it takes, on the frame where that time has passed.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { sha256 } from "./measure.ts";
 import type { Point } from "./rhythm.ts";
-import type { PageEnd, Site } from "./site.ts";
+import type { Held, PageEnd, Site } from "./site.ts";
 
 export interface Caret {
   x: number;
@@ -38,6 +39,8 @@ export interface TakeEvent {
 export const round = (value: number) => Math.round(value * 100) / 100;
 export const roundBox = <T extends object>(box: T) =>
   Object.fromEntries(Object.entries(box).map(([k, v]) => [k, round(v as number)])) as T;
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Orders two keys of the same shape, part by part, the same on every machine. */
 function byKey(a: (string | number)[], b: (string | number)[]): number {
@@ -90,8 +93,18 @@ export class Take {
   readonly site: Site;
   readonly fps: number;
   readonly folder: string;
+  /** The tape's `answerMs`: film time by path and query. */
+  readonly answerMs: Readonly<Record<string, number>>;
 
-  constructor(page: Page, site: Site, fps: number, folder: string, mouse: Point) {
+  constructor(
+    page: Page,
+    site: Site,
+    fps: number,
+    folder: string,
+    mouse: Point,
+    answerMs: Readonly<Record<string, number>> = {},
+  ) {
+    this.answerMs = answerMs;
     this.page = page;
     this.site = site;
     this.fps = fps;
@@ -124,12 +137,70 @@ export class Take {
     this.#ends.set(request, { frame: this.frame, end });
   }
 
+  /** A frame's time in seconds, as the log writes it. */
+  #seconds(frame: number): number {
+    return Math.round((frame * 1000) / this.fps) / 1000;
+  }
+
+  /** The logged request of this id, how many frames its answer takes and the frame it is due on. */
+  #timing(id: string) {
+    const event = this.events.find((e) => e.id === id) as TakeEvent;
+    const takes = Math.ceil(((this.answerMs[String(event.url)] ?? 0) * this.fps) / 1000);
+    return { event, takes, due: event.frame + takes };
+  }
+
+  /**
+   * The held answer to give the page now, if one is due. A timed one is due only once the clock
+   * stands on its frame. Several due at once go one at a time: the one sent on the earlier frame
+   * first, then by method, address and body.
+   */
+  #due(onFrame: boolean): Held | undefined {
+    const [first] = this.site
+      .held()
+      .map((held) => ({ held, ...this.#timing(held.id) }))
+      .filter(({ takes, due }) => due <= this.frame && (takes === 0 || onFrame))
+      .map(({ held, event }) => ({
+        held,
+        key: [event.frame, String(event.method), String(event.url), held.request.postData() ?? ""],
+      }))
+      .sort((a, b) => byKey(a.key, b.key));
+    return first?.held;
+  }
+
+  /** Why the tape's `answerMs` could not be honoured; undefined when it was. */
+  unhonoured(): string | undefined {
+    for (const url of Object.keys(this.answerMs).sort()) {
+      const name = `answerMs "${url}"`;
+      const sent = this.events.filter((e) => e.kind === "request" && e.url === url);
+      if (sent.length === 0) {
+        return (
+          `${name}: the page never sent this request ` +
+          "(one sent while the page loads is not logged and cannot be timed)"
+        );
+      }
+      for (const { id } of sent) {
+        if (this.site.synchronous(id)) {
+          return `${name}: a synchronous XMLHttpRequest cannot wait for the film's clock`;
+        }
+        const { due } = this.#timing(id);
+        if (!this.#ends.has(id) && due >= this.frame) {
+          return (
+            `${name}: its answer is due at ${this.#seconds(due)} s, after the last frame ` +
+            `at ${this.#seconds(this.frame - 1)} s`
+          );
+        }
+      }
+    }
+    return undefined;
+  }
+
   /**
    * The log as written. The browser announces requests, and answers come, in an order that is not
    * the same from take to take, so the order within a frame comes from what is logged: requests
    * that leave on one frame, and ends a frame shows, are listed by method, address, outcome and
    * status, and numbered in that order. A frame lists its ends after its other events. A request
-   * sent after the last frame, or never heard of again, is open, one frame past the last.
+   * sent after the last frame, or never heard of again, is open, one frame past the last. A
+   * request's time, like an end's, is its frame's.
    */
   log(): TakeEvent[] {
     const requests = this.events
@@ -143,14 +214,11 @@ export class Take {
       })
       // Where the four match, the frame of the end still tells two requests apart.
       .sort((a, b) =>
-        byKey(
-          [a.event.frame, ...a.key, a.frame, a.event.t],
-          [b.event.frame, ...b.key, b.frame, b.event.t],
-        ),
+        byKey([a.event.frame, ...a.key, a.frame], [b.event.frame, ...b.key, b.frame]),
       );
     const ends = requests
       .map(({ frame, end, key }, i) => {
-        const t = Math.round((frame * 1000) / this.fps) / 1000;
+        const t = this.#seconds(frame);
         const line = { ...end, request: `request-${i + 1}`, t, frame, kind: "end" as const };
         return { key: [frame, ...key], line };
       })
@@ -161,15 +229,17 @@ export class Take {
       if (event.kind !== "request") return event;
       const { event: listed } = requests[slot] as (typeof requests)[number];
       // When the browser announced it is a matter of real time; its frame is not.
-      const t = Math.round((listed.frame * 1000) / this.fps) / 1000;
-      return { ...listed, t, id: `request-${++slot}` };
+      return { ...listed, t: this.#seconds(listed.frame), id: `request-${++slot}` };
     });
     // A stable sort: a frame's ends stay in their order, after its other events.
     return [...events, ...ends].sort((a, b) => a.frame - b.frame);
   }
 
-  /** Waits, in real time, until the page has every response it asked for. */
-  async settle(): Promise<void> {
+  /**
+   * Waits, in real time, until the page has every answer it is due and has read it. `onFrame` says
+   * the clock stands on the next frame's time, where a timed answer lands.
+   */
+  async settle(onFrame = false): Promise<void> {
     for (;;) {
       // A few turns of the event loop, on a channel the fake clock does not hold.
       const busy = await this.app.evaluate(async () => {
@@ -189,11 +259,20 @@ export class Take {
       });
       // Without it nothing says when the page is quiet, and this would wait for ever.
       if (busy === undefined) throw new Error("the recorder's script did not run in the page");
-      if (busy === 0 && this.site.pending() === 0) return;
+      // Quiet: all that is still on the way is held here, and the page waits for no more than that.
+      const held = this.site.held();
+      const app = this.app;
+      const inPage = held.filter((h) => h.request.frame() === app).length;
+      if (busy <= inPage && this.site.pending() === held.length) {
+        const next = this.#due(onFrame);
+        if (!next) return;
+        next.release();
+        continue;
+      }
       // A blocked request may never be reported finished.
       const blocked = this.site.blocked();
       if (blocked) throw new Error(`blocked a request to ${blocked}`);
-      await new Promise((done) => setTimeout(done, 2));
+      await pause(2);
     }
   }
 
@@ -224,7 +303,7 @@ export class Take {
   }
 
   async #shoot(): Promise<void> {
-    await this.settle();
+    await this.settle(true);
     const state = await this.state();
     const started = performance.now();
     const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });

@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { badStep } from "../src/capture.ts";
+import { badAnswer, badStep } from "../src/capture.ts";
 import { copyApp, overlaps } from "../src/folders.ts";
 import { tree } from "../src/measure.ts";
 import { along, keyGap, seeded } from "../src/rhythm.ts";
-import { fileIn } from "../src/site.ts";
+import { fileIn, unmarkSync } from "../src/site.ts";
 import { Take } from "../src/take.ts";
 
 describe("a tape's steps", () => {
@@ -23,6 +23,27 @@ describe("a tape's steps", () => {
 
   test("good steps are not refused", () => {
     assert.equal(badStep([{ do: "click" }, { do: "hold", ms: 5 }]), undefined);
+  });
+});
+
+describe("a tape's answer times", () => {
+  test("a negative time is refused by its address", () => {
+    assert.equal(
+      badAnswer({ "/a": 5, "/find?q=c": -1 }),
+      'answerMs "/find?q=c": -1 is not a whole number of milliseconds from 1 to 60000',
+    );
+  });
+
+  test("an address that is not a path is refused", () => {
+    assert.equal(
+      badAnswer({ "find?q=c": 5 }),
+      'answerMs "find?q=c": an address is a path and query, starting with /',
+    );
+  });
+
+  test("good times, and no times, are not refused", () => {
+    assert.equal(badAnswer({ "/find?q=c": 900 }), undefined);
+    assert.equal(badAnswer(undefined), undefined);
   });
 });
 
@@ -75,6 +96,7 @@ test("requests to one address are listed by method, outcome, status and frame of
   const ok: End = { outcome: "answered", status: 200 };
   // Method, how it ended and the frame that shows the end; all leave on frame 0 for one address.
   const sent: [string, End, number][] = [
+    ["GET", { outcome: "failed" }, 0],
     ["GET", { outcome: "aborted" }, 0],
     ["GET", ok, 0],
     ["GET", ok, 1],
@@ -101,12 +123,14 @@ test("requests to one address are listed by method, outcome, status and frame of
     "request-2 GET   0",
     "request-3 GET   0",
     "request-4 GET   0",
-    "request-5 POST   0",
+    "request-5 GET   0",
+    "request-6 POST   0",
     "end-1 request-1 aborted  0",
     "end-2 request-2 answered 200 0",
     "end-3 request-4 answered 500 0",
-    "end-4 request-5 aborted  0",
-    "end-5 request-3 answered 200 1",
+    "end-4 request-5 failed  0",
+    "end-5 request-6 aborted  0",
+    "end-6 request-3 answered 200 1",
   ];
   assert.deepEqual(log(sent), listed);
   assert.deepEqual(log([...sent].reverse()), listed);
@@ -125,6 +149,20 @@ test("a request is logged at its frame's time, whenever it was announced", () =>
     take.log().flatMap((e) => (e.kind === "request" ? [e.t] : [])),
     [0.8, 0.8],
   );
+});
+
+test("a synchronous request's mark leaves Accept as the page sent it", () => {
+  for (const [sent, seen] of [
+    ["x-capture/sync", "*/*"],
+    ["text/html, text/plain, x-capture/sync", "text/html, text/plain"],
+  ] as const) {
+    const headers = new Headers({ accept: sent });
+    assert.equal(unmarkSync(headers), true);
+    assert.equal(headers.get("accept"), seen);
+  }
+  const plain = new Headers({ accept: "text/html" });
+  assert.equal(unmarkSync(plain), false);
+  assert.equal(plain.get("accept"), "text/html");
 });
 
 test("memory counts the process and what it started, nothing else", () => {

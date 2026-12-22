@@ -1,8 +1,14 @@
 /**
+ * Added to `Accept` to tell the worker a request is synchronous, so cannot wait for the film's clock.
+ * `Accept`, because a header of our own would make a request to another origin ask leave first.
+ */
+export const SYNC_ACCEPT = "x-capture/sync";
+
+/**
  * Runs in every document before its own scripts, after the fake clock is installed. Playwright
  * sends the function's source to the browser, so it uses nothing from outside itself.
  */
-export function prepareDocument(seed: number): void {
+export function prepareDocument([seed, syncAccept]: [number, string]): void {
   // Monaco reads one performance entry per key, and the faked clock keeps none.
   const performance = window.performance;
   const entries = performance.getEntriesByName?.bind(performance);
@@ -47,8 +53,16 @@ export function prepareDocument(seed: number): void {
       throw error;
     }
   };
-  const send = XMLHttpRequest.prototype.send;
+  // A synchronous request holds the page's thread, so it is told apart and never held back.
+  const synchronous = new WeakSet<XMLHttpRequest>();
+  const { open, send, setRequestHeader } = XMLHttpRequest.prototype;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...args: unknown[]) {
+    open.apply(this, args as Parameters<typeof open>);
+    if (args.length > 2 && !args[2]) synchronous.add(this);
+    else synchronous.delete(this);
+  } as typeof open;
   XMLHttpRequest.prototype.send = function (body) {
+    if (synchronous.has(this)) setRequestHeader.call(this, "accept", syncAccept);
     page.__busy += 1;
     this.addEventListener("loadend", done, { once: true });
     return send.call(this, body);

@@ -36,6 +36,11 @@ function agree(value: unknown, ok: boolean, label: string) {
 describe("a capture job", () => {
   test("a tape with every step is accepted by both", () => agree(job, true, "job"));
 
+  test("a tape that times an answer is accepted by both", () => {
+    const answerMs = { "/find?q=c": 900 };
+    agree({ ...job, input: { ...job.input, tape: { ...tape, answerMs } } }, true, "answerMs");
+  });
+
   const cases: [string, Record<string, unknown>][] = [
     ["an unknown step", { steps: [{ do: "swipe" }] }],
     ["an unknown field on a step", { steps: [{ do: "click", at: 1 }] }],
@@ -50,6 +55,9 @@ describe("a capture job", () => {
     ["a fractional seed", { seed: 1.5 }],
     ["a scale under 1", { scale: 0.5 }],
     ["an unknown tape key", { script: "x" }],
+    ["a negative answer time", { answerMs: { "/a": -1 } }],
+    ["an answer that takes no time", { answerMs: { "/a": 0 } }],
+    ["an answer time for no path", { answerMs: { "a?q=1": 5 } }],
   ];
   for (const [label, change] of cases) {
     test(`${label} is refused by both`, () => {
