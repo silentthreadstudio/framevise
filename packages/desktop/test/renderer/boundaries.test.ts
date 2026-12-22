@@ -6,11 +6,12 @@ const RENDERER = resolve(import.meta.dirname, "../../src/renderer");
 
 /** Everything a source pulls in by a relative path, as a path under the renderer. */
 function imported(file: string, source: string): string[] {
-  const specifiers = source.matchAll(
-    /(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\(\s*|url\(\s*)["'](\.[^"']*)["']/g,
+  const code = source.replace(/\/\*[\s\S]*?\*\/|(?<![:\w])\/\/.*$/gm, "");
+  const specifiers = code.matchAll(
+    /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*|\bnew\s+URL\(\s*)["'`](\.[^"'`]*)["'`]|\burl\(\s*["'`]?(\.[^"'`)\s]*)/g,
   );
   return [...specifiers].map((m) =>
-    relative(RENDERER, resolve(dirname(join(RENDERER, file)), m[1] as string)),
+    relative(RENDERER, resolve(dirname(join(RENDERER, file)), (m[1] ?? m[2]) as string)),
   );
 }
 
@@ -43,9 +44,12 @@ test("every way of pulling a file in is seen", () => {
     'import "../films/films.css";',
     'const c = await import("../films/c.ts");',
     '@import "../films/films.css";',
+    "@import url(../films/films.css);",
+    "const d = await import(`../films/d.ts`);",
+    'import { E } from /* why */ "../films/e.ts";',
     'import { fine } from "./own.ts";',
     'import { also } from "../../shared/ui/index.ts";',
   ].join("\n");
-  expect(crossings("features/screening/x.ts", source)).toHaveLength(5);
+  expect(crossings("features/screening/x.ts", source)).toHaveLength(8);
   expect(crossings("shared/ui/x.ts", 'import "../../features/films/films.css";')).toHaveLength(1);
 });

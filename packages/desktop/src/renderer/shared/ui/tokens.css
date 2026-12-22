@@ -31,6 +31,7 @@
   /* A decision. */
   --stamp: #ec6a48;
   --stamp-hover: #f4805f;
+  --stamp-press: #d35636;
   --on-stamp: #1b0b05;
 
   /* The owner: his notes, his pick, what waits for him. */

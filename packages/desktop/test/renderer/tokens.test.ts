@@ -9,7 +9,7 @@ const UI = join(RENDERER, "shared/ui");
 const TOKENS = join(UI, "tokens.css");
 
 const sources = readdirSync(RENDERER, { recursive: true, encoding: "utf8" })
-  .filter((name) => /\.(css|ts|tsx|html)$/.test(name))
+  .filter((name) => /\.(css|ts|tsx|html|svg)$/.test(name))
   .map((name) => join(RENDERER, name));
 
 const NAMED =
@@ -17,25 +17,53 @@ const NAMED =
     " ",
   );
 
+/** The system's colours, and those of them that are no other word in a script. */
+const SYSTEM =
+  "accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext".split(
+    " ",
+  );
+const PLAINLY_SYSTEM = SYSTEM.filter((n) => !["canvas", "field", "highlight", "mark"].includes(n));
+
+const word = (names: string[]) => `(?<![-\\w.])(?:${names.join("|")})(?![-\\w(])`;
+const COLOURED = "(?:color|background|fill|stroke|border|outline|shadow)[\\w-]*";
+
 /** The colours a source writes out itself. `transparent`, `currentColor` and `var()` are not one. */
-function colourLiterals(name: string, source: string): string[] {
+function written(name: string, source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\/|(?<![:\w])\/\/.*$/gm, "");
   const found =
     code.match(
-      /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/gi,
+      /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi,
     ) ?? [];
-  const named = new RegExp(`(?<![-\\w.])(?:${NAMED.join("|")})(?![-\\w(])`, "gi");
-  const values = name.endsWith(".css")
-    ? [...code.matchAll(/[\w-]+\s*:\s*([^;{}]+)(?=[;}])/g)].map((m) =>
-        (m[1] as string).replace(/var\([^)]*\)|"[^"]*"/g, ""),
-      )
-    : [
-        ...code.matchAll(
-          /(?:color|background|fill|stroke|border\w*|outline|shadow)\w*\s*[=:]\s*\{?\s*["'`]([^"'`]*)/gi,
-        ),
-      ].map((m) => m[1] as string);
-  return [...found, ...values.flatMap((value) => value.match(named) ?? [])];
+  const all = (pattern: string) => [...code.matchAll(new RegExp(pattern, "gi"))];
+  const inside = (patterns: string[]) =>
+    patterns
+      .flatMap(all)
+      .flatMap(
+        (m) =>
+          (m[1] as string)
+            .replace(/var\([^)]*\)|"[^"]*"/g, "")
+            .match(new RegExp(word([...NAMED, ...SYSTEM]), "gi")) ?? [],
+      );
+  if (name.endsWith(".css")) return [...found, ...inside(["[\\w-]+\\s*:\\s*([^;{}]+)(?=[;}])"])];
+  return [
+    ...found,
+    // A string that is a colour and nothing else: a constant, either side of a ternary, an argument.
+    ...all(`(["'\`])\\s*(${[...NAMED, ...PLAINLY_SYSTEM].join("|")})\\s*\\1`).map(
+      (m) => m[2] as string,
+    ),
+    ...inside([
+      // A property and its value, as an object, an attribute or inside a string.
+      `${COLOURED}\\s*=\\s*\\{?\\s*["'\`]([^"'\`]*)`,
+      `${COLOURED}\\s*:\\s*["'\`]?([^;{}"'\`]+)`,
+      `setProperty\\(\\s*["'\`][^"'\`]*["'\`]\\s*,\\s*["'\`]([^"'\`]*)`,
+      // A line or a shadow written whole.
+      `\\b(?:solid|dashed|dotted|double)\\s+([a-z]+)`,
+    ]),
+  ];
 }
+
+/** Each once, however many ways it was found. */
+const colourLiterals = (name: string, source: string) => [...new Set(written(name, source))];
 
 test("no colour is written outside tokens.css", () => {
   const written = sources
@@ -58,6 +86,24 @@ test("a written colour is seen in every form, and a keyword is not one", () => {
   expect(
     colourLiterals("a.css", "a { white-space: nowrap; color: currentColor; fill: var(--red); }"),
   ).toEqual([]);
+  expect(
+    colourLiterals("a.tsx", 'document.createElement("canvas"); const mark = "field";'),
+  ).toEqual([]);
+});
+
+test.each([
+  ["a.css", "a { color: color(display-p3 1 0 0); }"],
+  ["a.css", "a { color: CanvasText; background: Canvas; }"],
+  ["a.tsx", 'const WARN = "red";'],
+  ["a.tsx", '<p style={{ color: bad ? "red" : undefined }} />'],
+  ["a.tsx", 'e.style.setProperty("color", "red");'],
+  ["a.tsx", 'e.style.setProperty("background", "Canvas");'],
+  ["a.tsx", "const s = `color: red`;"],
+  ["a.tsx", "const s = `1px solid tomato`;"],
+  ["a.tsx", 'const c = "ButtonFace";'],
+  ["index.html", '<meta name="theme-color" content="red">'],
+])("a colour is seen in %s: %s", (name, source) => {
+  expect(colourLiterals(name, source)).not.toEqual([]);
 });
 
 const tokens = new Map(
@@ -95,7 +141,7 @@ const TEXT: [string, string[]][] = [
   ["agent", BUT_SEGMENT],
   ["text-3", QUIET],
   ["stamp", QUIET],
-  ["on-stamp", ["stamp", "stamp-hover"]],
+  ["on-stamp", ["stamp", "stamp-hover", "stamp-press"]],
 ];
 const EDGES: [string, string[]][] = [
   ["edge", [...QUIET, "raise-2"]],
@@ -119,6 +165,41 @@ describe("contrast", () => {
   test("the measure itself: white on black is 21:1", () => {
     tokens.set("black-for-the-test", "#000000");
     expect(contrast("focus", "black-for-the-test")).toBeCloseTo(21, 5);
+  });
+});
+
+/** The tokens a rule of a part's sheet gives the text and the ground under `selector`. */
+function drawn(sheet: string, selector: string): { color?: string; background?: string } {
+  const css = readFileSync(join(UI, sheet), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const out: { color?: string; background?: string } = {};
+  for (const [, selectors = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selectors.split(",").some((one) => one.trim() === selector)) continue;
+    for (const property of ["color", "background"] as const) {
+      const token = new RegExp(`(?:^|;)\\s*${property}:\\s*var\\(--([\\w-]+)\\)`).exec(body)?.[1];
+      if (token) out[property] = token;
+    }
+  }
+  return out;
+}
+
+describe("a pressed button", () => {
+  // Pressed by keyboard there is no pointer over it, so only its own rules and the plain one apply.
+  const plain = drawn("button.css", "button:active:not(:disabled)");
+  test.each([
+    ["button.css", "button", "button:active:not(:disabled)"],
+    ["button.css", "button.primary", "button.primary:active:not(:disabled)"],
+    ["button.css", "button.quiet", "button.quiet:active:not(:disabled)"],
+    ["segmented.css", ".segmented button", ".segmented button:active:not(:disabled)"],
+  ])("%s %s keeps its words at 4.5:1 or more", (sheet, rest, pressed) => {
+    const look = { ...drawn(sheet, rest), ...plain, ...drawn(sheet, pressed) };
+    expect(contrast(look.color as string, look.background as string)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("an Approve pressed down looks like neither rest nor the pointer over it", () => {
+    const grounds = ["", ":hover:not(:disabled)", ":active:not(:disabled)"].map(
+      (state) => drawn("button.css", `button.primary${state}`).background,
+    );
+    expect(new Set(grounds).size).toBe(3);
   });
 });
 

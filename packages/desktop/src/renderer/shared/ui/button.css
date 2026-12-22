@@ -46,13 +46,23 @@ button:active:not(:disabled) {
   background: var(--segment-on);
 }
 
-button.primary:hover:not(:disabled),
-button.primary:active:not(:disabled) {
+button.primary:hover:not(:disabled) {
   background: var(--stamp-hover);
+}
+
+/* Pressed goes down, darker than at rest, where the pointer over it goes up. */
+button.primary:active:not(:disabled) {
+  border-color: var(--stamp-press);
+  background: var(--stamp-press);
 }
 
 button.quiet:hover:not(:disabled) {
   background: var(--raise);
+  color: var(--text);
+}
+
+button.quiet:active:not(:disabled) {
+  background: var(--segment-on);
   color: var(--text);
 }
 
