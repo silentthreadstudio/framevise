@@ -43,7 +43,7 @@ export function Notices(props: {
       )}
       {props.failed && (
         <p className="notice bad">
-          Some files failed to load whole.{" "}
+          Some files are not all there or did not load.{" "}
           <button type="button" className="quiet" onClick={props.onRetry}>
             Load again
           </button>

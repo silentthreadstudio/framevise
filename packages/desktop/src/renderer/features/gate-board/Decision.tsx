@@ -5,7 +5,7 @@
 import { type GateOption, ROOM_TEXT_MAX, type RoomGate, type Verdict } from "@framevise/spec";
 import type { ReactNode } from "react";
 import type { Draft, Earlier, Update } from "./draft.ts";
-import { count, type Readiness } from "./model.ts";
+import type { Readiness } from "./model.ts";
 
 export interface DecisionProps {
   gate: RoomGate;
@@ -18,8 +18,8 @@ export interface DecisionProps {
   onShowOpen(): void;
   /** What scrolls with the decision, above the verdicts. */
   children?: ReactNode;
-  /** Some submitted files cannot be shown, and the owner must say they have seen them. */
-  unshown: number;
+  /** Files that cannot be shown or checked here, which the owner must say they have seen. */
+  toLook: readonly string[];
   seenOutside: boolean;
   onSeenOutside(seen: boolean): void;
   sending: boolean;
@@ -111,14 +111,17 @@ export function Decision(props: DecisionProps) {
           </div>
         )}
         <EarlierWords {...props} />
-        {props.unshown > 0 && (
+        {props.toLook.length > 0 && (
           <label className="check">
             <input
               type="checkbox"
               checked={props.seenOutside}
               onChange={(event) => props.onSeenOutside(event.target.checked)}
             />
-            I have looked at the {count(props.unshown, "file")} this room cannot show.
+            <span>
+              I have looked at {props.toLook.length === 1 ? "it" : "them"}, opened another way:{" "}
+              <strong>{props.toLook.join(", ")}</strong>
+            </span>
           </label>
         )}
         {props.children}

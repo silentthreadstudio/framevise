@@ -12,7 +12,16 @@ import { type Earlier, moveAside, putBack, stampOf, useDraft } from "./draft.ts"
 import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import { useLoads } from "./loads.ts";
-import { filesToRead, filmOf, formatsOf, named, readiness, setAside, shownAs } from "./model.ts";
+import {
+  filesToRead,
+  filmOf,
+  formatsOf,
+  named,
+  readiness,
+  setAside,
+  tickKey,
+  toLookAt,
+} from "./model.ts";
 import { focusNote } from "./NoteForm.tsx";
 import { Notices } from "./Notices.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
@@ -148,18 +157,19 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const [loads, report] = useLoads(revision);
   const [scale, setScale] = useState<Scale>("true");
   const ratio = useRatio();
-  /** The stamp the owner ticked on: the tick holds for that and no other. */
+  /** What the owner ticked on: the tick holds for that and nothing else. */
   const [seenOn, setSeenOn] = useState<string>();
-  useEffect(() => setSeenOn((on) => (on === stamp ? on : undefined)), [stamp]);
   const opened = useRef(reopened);
   useEffect(() => {
     if (opened.current === reopened) return;
     // Submitted again: a new round, even when its files look the same.
     opened.current = reopened;
-    setSeenOn(undefined);
     update((d) => moveAside(d, d.on));
   }, [reopened, update]);
-  const seenOutside = seenOn === stamp;
+  const toLook = toLookAt(submission, loads);
+  const ticked = tickKey(revision, toLook);
+  useEffect(() => setSeenOn((on) => (on === ticked ? on : undefined)), [ticked]);
+  const seenOutside = seenOn === ticked;
   const [sending, setSending] = useState(false);
   /** Kept with the connection it happened on, and gone once the engine is back. */
   const [error, setError] = useState<{ text: string; epoch: string | undefined }>();
@@ -179,8 +189,8 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const formats = submission ? formatsOf(submission, known) : [];
   const pending = row.gate.status === "pending";
   const ready = readiness({ online, submission, styleframes, loads, shape, seenOutside });
-  const failed = [...loads.values()].includes("failed");
-  const source: Source = { client, film, revision, report };
+  const failed = [...loads.values()].some((load) => load === "failed" || load === "short");
+  const source: Source = { client, film, revision, report, loads };
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
@@ -313,9 +323,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           draft={draft}
           onDraft={update}
           readiness={ready}
-          unshown={others.filter((f) => shownAs(f) === "none").length}
+          toLook={toLook.map(named)}
           seenOutside={seenOutside}
-          onSeenOutside={(seen) => setSeenOn(seen ? stamp : undefined)}
+          onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
           sending={sending}
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}

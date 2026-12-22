@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
 import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
-import { named, shownAs } from "./model.ts";
+import { type Load, named, shownAs } from "./model.ts";
 import { endDecodes, wholeMedia, wholePicture } from "./whole.ts";
 
 export interface Source {
@@ -13,11 +13,29 @@ export interface Source {
   /** Changes when the files must be loaded again. */
   revision: string;
   report: Report;
+  loads: ReadonlyMap<string, Load>;
 }
 
 export const fileId = (path: string) => `file-${encodeURIComponent(path)}`;
 
-export const BROKEN = "This file is broken or not all there. It may still be being written.";
+/** What is said beside a file that is not simply there. An unchecked one is never called broken. */
+export function FileNotice({ load, name }: { load: Load | undefined; name: string }) {
+  if (load === "short") {
+    return (
+      <p className="notice bad">
+        This file is broken or not all there. It may still be being written.
+      </p>
+    );
+  }
+  if (load === "failed") return <p className="notice bad">{name} did not load.</p>;
+  if (load !== "unchecked") return null;
+  return (
+    <p className="notice">
+      {name} cannot be checked or played here. Open it from the film folder, then tick “I have
+      looked at it” beside your decision.
+    </p>
+  );
+}
 
 export function size(bytes: number): string {
   if (bytes < 1_000) return `${bytes} B`;
@@ -42,7 +60,8 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
       )}
       {shown === "none" && (
         <p className="notice">
-          The room cannot show this kind of file. Open it in the film folder before you decide.
+          This kind of file cannot be shown here. Open it from the film folder, then tick “I have
+          looked at it” beside your decision.
         </p>
       )}
     </section>
@@ -57,13 +76,13 @@ interface Shows {
 
 function Picture({ file, source, url }: Shows) {
   const { client, film, revision, report } = source;
-  const { broken, onShown, onFailed } = useWhole(
+  const { onShown, onFailed } = useWhole(
     async () => wholePicture(await client.bytes(film, file.path, revision)),
     (load) => report(file.path, load, revision),
   );
   return (
     <>
-      {broken && <p className="notice bad">{BROKEN}</p>}
+      <FileNotice load={source.loads.get(file.path)} name={named(file.path)} />
       <img
         className="picture"
         crossOrigin="anonymous"
@@ -79,24 +98,31 @@ function Picture({ file, source, url }: Shows) {
 function Playable({ video, file, source, url }: Shows & { video: boolean }) {
   const { client, film, revision, report } = source;
   const Tag = video ? "video" : "audio";
-  const { broken, onShown, onFailed } = useWhole(
+  const { onShown, onFailed } = useWhole(
     async () => {
       const read = (from: number, to: number) =>
         client.bytes(film, file.path, revision, [from, to]);
-      return (await wholeMedia(read, file.bytes)) && endDecodes(url, Tag);
+      const whole = await wholeMedia(read, file.bytes);
+      if (whole !== "whole") return whole;
+      return (await endDecodes(url, Tag)) ? "whole" : "unchecked";
     },
     (load) => report(file.path, load, revision),
   );
   return (
     <>
-      {broken && <p className="notice bad">{BROKEN}</p>}
+      <FileNotice load={source.loads.get(file.path)} name={named(file.path)} />
       <Tag
         controls
         preload="auto"
         crossOrigin="anonymous"
         src={url}
         aria-label={named(file.path)}
-        onLoadedData={onShown}
+        // A video whose picture cannot be decoded may still load its sound.
+        onLoadedData={(event) => {
+          const element = event.currentTarget;
+          if (element instanceof HTMLVideoElement && !element.videoWidth) onFailed();
+          else onShown();
+        }}
         onError={onFailed}
       />
     </>

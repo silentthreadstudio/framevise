@@ -11,6 +11,8 @@ import {
   named,
   readiness,
   setAside,
+  tickKey,
+  toLookAt,
   toSource,
 } from "../../../src/renderer/features/gate-board/model.ts";
 
@@ -77,7 +79,7 @@ describe("when the owner may decide", () => {
   });
 
   test("never approves what is broken, cut or missing, and can always send it back", () => {
-    for (const load of ["failed", "cut"] as const) {
+    for (const load of ["failed", "cut", "short"] as const) {
       const loads = new Map(loaded).set("styleframes/a/9x16.png", load);
       expect(readiness({ ...material, loads })).toEqual({ approve: expect.any(String) });
     }
@@ -96,7 +98,9 @@ describe("when the owner may decide", () => {
     expect(readiness({ ...material, submission: undefined }).approve).toBeDefined();
     const one = { ...submission.moments?.[0], stills: [still("16x9")] };
     const missing = { ...submission, moments: [one] } as RoomSubmission;
-    expect(readiness({ ...material, submission: missing }).approve).toContain("not submitted: 1");
+    expect(readiness({ ...material, submission: missing }).approve).toContain(
+      "1 planned still was not submitted",
+    );
     expect(readiness({ ...material, shape: "unreadable" }).approve).toBeDefined();
   });
 
@@ -126,7 +130,9 @@ describe("when the owner may decide", () => {
       { path: "styleframes/a/9x16 copy.png", kind: "image" as const, bytes: 1 },
     ];
     const short = { files, truncated: false, moments: [one] } as RoomSubmission;
-    expect(readiness({ ...material, submission: short }).approve).toContain("not submitted: 1");
+    expect(readiness({ ...material, submission: short }).approve).toContain(
+      "1 planned still was not submitted",
+    );
   });
 
   test("shows every file when there is no plan to read", () => {
@@ -190,5 +196,28 @@ describe("a region note", () => {
 describe("a file's name", () => {
   test("spells out a character that would reorder it", () => {
     expect(named("research/\u202Egnp.md")).toBe("research/[U+202E]gnp.md");
+  });
+});
+
+describe("a file that cannot be checked here", () => {
+  const loads = new Map(loaded).set("styleframes/a/9x16.png", "unchecked");
+
+  test("is approved only once the owner says they looked, and can be sent back before", () => {
+    expect(readiness({ ...material, loads })).toEqual({ approve: expect.any(String) });
+    expect(readiness({ ...material, loads, seenOutside: true })).toEqual({});
+    expect(toLookAt(submission, loads)).toEqual(["styleframes/a/9x16.png"]);
+  });
+
+  test("does not let a tick cover what is short", () => {
+    const both = new Map(loads).set("styleframes/a/16x9.png", "short");
+    expect(readiness({ ...material, loads: both, seenOutside: true }).approve).toBeDefined();
+  });
+
+  test("is ticked for that version and that list only", () => {
+    const loading = new Map(loads).set("styleframes/a/16x9.png", "loading");
+    expect(toLookAt(submission, loading)).toEqual([]);
+    const ticked = tickKey("1", ["a"]);
+    expect(tickKey("2", ["a"])).not.toBe(ticked);
+    expect(tickKey("1", ["a", "b"])).not.toBe(ticked);
   });
 });

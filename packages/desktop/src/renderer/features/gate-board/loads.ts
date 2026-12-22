@@ -1,6 +1,7 @@
-/** What of the submission is on screen: each file is loading, ready, cut short or failed. */
+/** What of the submission is on screen: each file is loading, ready, or not. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Load } from "./model.ts";
+import type { Wholeness } from "./whole.ts";
 
 export type Report = (path: string, load: Load, revision: string) => void;
 
@@ -17,31 +18,39 @@ export function useLoads(revision: string): [ReadonlyMap<string, Load>, Report] 
 }
 
 /**
- * A picture, sound or video is ready once the element shows it and the file is whole. The caller's
- * component is keyed by the file's URL, so another revision starts over.
+ * A picture, sound or video is ready once the element shows it and the file is whole. What is whole
+ * and still does not show cannot be played here. The caller's component is keyed by the file's URL,
+ * so another revision starts over.
  */
-export function useWhole(check: () => Promise<boolean>, done: (load: Load) => void) {
+export function useWhole(check: () => Promise<Wholeness>, done: (load: Load) => void) {
   const [shown, setShown] = useState<boolean>();
-  const [whole, setWhole] = useState<boolean>();
+  const [whole, setWhole] = useState<Wholeness | "failed">();
   const held = useRef({ check, done });
   held.current = { check, done };
   useEffect(() => {
     let gone = false;
     held.current.check().then(
       (answer) => gone || setWhole(answer),
-      () => gone || setWhole(false),
+      () => gone || setWhole("failed"),
     );
     return () => {
       gone = true;
     };
   }, []);
+  const load = settled(whole, shown);
   useEffect(() => {
-    if (shown === false || whole === false) held.current.done("failed");
-    else if (shown && whole) held.current.done("ready");
-  }, [shown, whole]);
+    if (load !== "loading") held.current.done(load);
+  }, [load]);
   return {
-    broken: shown === false || whole === false,
     onShown: useCallback(() => setShown(true), []),
     onFailed: useCallback(() => setShown(false), []),
   };
+}
+
+/** What a file's check and its element say together. */
+export function settled(whole: Wholeness | "failed" | undefined, shown: boolean | undefined): Load {
+  if (whole === undefined) return "loading";
+  if (whole !== "whole") return whole;
+  if (shown === undefined) return "loading";
+  return shown ? "ready" : "unchecked";
 }

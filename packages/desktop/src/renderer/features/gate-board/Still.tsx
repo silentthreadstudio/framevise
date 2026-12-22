@@ -1,7 +1,7 @@
 /** One still on screen, with the regions marked on it. A drag marks a new one. */
 import type { Box, RoomMoment } from "@framevise/spec";
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
-import { BROKEN, type Source } from "./Files.tsx";
+import { FileNotice, type Source } from "./Files.tsx";
 import { useWhole } from "./loads.ts";
 import { type Size, toSource } from "./model.ts";
 import type { Scale } from "./Styleframes.tsx";
@@ -34,7 +34,7 @@ export function Still(props: {
 }) {
   const { still, moment, size, marks, drawing, onBox, media, scale, ratio } = props;
   const url = media.client.mediaUrl(media.film, still.path, media.revision);
-  const { broken, onShown, onFailed } = useWhole(
+  const { onShown, onFailed } = useWhole(
     async () => wholePicture(await media.client.bytes(media.film, still.path, media.revision)),
     (load) => media.report(still.path, load, media.revision),
   );
@@ -66,7 +66,7 @@ export function Still(props: {
 
   return (
     <>
-      {broken && <p className="notice bad">{BROKEN}</p>}
+      <FileNotice load={media.loads.get(still.path)} name={still.path} />
       {/* A still wider than its column scrolls, and then takes focus to be moved by keyboard. */}
       <div
         className="still-scroll"
