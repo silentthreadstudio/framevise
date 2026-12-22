@@ -1,0 +1,167 @@
+/* The gate board's own layout: the key pictures, their notes and the jumps down the page. */
+.jump {
+  width: 100%;
+  min-height: 28px;
+  border-color: transparent;
+  padding: 2px 6px;
+  text-align: left;
+}
+
+/* Styleframes */
+
+.styleframes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+
+.scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.scale fieldset {
+  display: flex;
+}
+
+.scale button {
+  border-radius: 0;
+}
+
+.scale button:first-of-type {
+  border-radius: 6px 0 0 6px;
+}
+
+.scale button:last-of-type {
+  border-radius: 0 6px 6px 0;
+  border-left: 0;
+}
+
+.scale button[aria-pressed="true"] {
+  background: #3a3a3a;
+  font-weight: 600;
+}
+
+.moment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.moment header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.why {
+  flex-basis: 100%;
+  font-size: 16px;
+}
+
+.stills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.stills figure {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.stills[data-scale="fit"] figure {
+  flex: var(--ratio) 1 0;
+  min-width: min(100%, 220px);
+  /* No taller than most of the window, and never past its own pixels. */
+  max-width: min(var(--w), calc(72vh * var(--ratio)));
+}
+
+.stills figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.stills figure > .notice,
+.stills figure > .file-mark {
+  margin-bottom: 8px;
+}
+
+.still-scroll {
+  overflow: auto;
+}
+
+.still {
+  position: relative;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+}
+
+.still[data-broken] {
+  outline: 1px dashed var(--control);
+}
+
+.still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.still img[hidden] {
+  display: none;
+}
+
+.region-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.region-layer[data-drawable] {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Light over dark, so a region reads on any still. */
+.region {
+  position: absolute;
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #000000,
+    inset 0 0 0 1px #000000;
+}
+
+.region[data-old] {
+  border-style: dashed;
+}
+
+.region[data-new] {
+  border-color: var(--focus);
+}
+
+.note-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  max-width: 560px;
+  padding: 12px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.note-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}

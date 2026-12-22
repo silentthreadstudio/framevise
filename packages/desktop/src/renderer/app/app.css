@@ -1,7 +1,8 @@
 @import "../shared/ui/ui.css";
-@import "./films.css";
-@import "./board.css";
-@import "./screening.css";
+@import "../shared/review/review.css";
+@import "../features/films/films.css";
+@import "../features/gate-board/gate-board.css";
+@import "../features/screening/screening.css";
 
 /*
  * The room stays neutral so the films keep their own colours: greys, one light fill for Approve and
