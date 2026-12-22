@@ -24,8 +24,7 @@ reworking: read the owner's notes and keep what they did not fault.
 Pick 3 to 5 moments that carry the film:
 
 - the opening frame, the one that stops a thumb;
-- the hardest one to draw: the densest, the most technical, or the one the bar is hardest to reach
-  on. Never leave it for later;
+- the one with the look's hardest thing to draw;
 - the turn or payoff, where the viewer gets what they came for;
 - one more only if it looks clearly different from the others.
 
@@ -35,8 +34,7 @@ Use the formats in `film.json`. Add one only when the idea, the concept or the o
 `formats.<id>` entry (`16x9`, `9x16` or `1x1`) with its own `w`, `h`, `safe` boxes and `floors`, and
 its own file in `composition.roots`.
 
-Design each format on its own: move, resize and re-stage the subject for its shape. Never crop or
-scale one into another.
+Move, resize and re-stage the subject for each format's shape. Never crop or scale one into another.
 
 ## 3. Write the plan
 
@@ -77,11 +75,11 @@ window's length. If a script writes the compositions, keep it in the film folder
 
 - Draw the real subject: the real data, code, screen or place the research and `drivenBy` name.
   Never invent a number, a quote or an interface.
-- Use the stylesheet's colours and type. Keep every file it needs (fonts, pictures) inside the film
-  folder, by relative path. Nothing from the network, no randomness, no clock.
-- The subject fills the frame. Data too fine to read on a phone is shown in part and larger (fewer
-  rows, a crop off the frame), never shrunk into texture.
-- Keep text inside `safe.title` and out of `safe.captions`.
+- Use the stylesheet's colours and the fonts in `fonts/`. Keep every file inside the film folder, by
+  relative path. Nothing from the network, no randomness, no clock.
+- In each format, give the subject the view and share the look gives it. Data too fine to read on a
+  phone is shown in part and larger (fewer rows, a crop off the frame), never shrunk into texture.
+- Only captions go in `safe.captions`; all other text stays inside `safe.title`, outside that box.
 - Every line of text, the smallest label included, needs capitals at least as tall as the format's
   `floors`: a font size of about 1.5 times the floor. SVG text does not wrap; check each line fits.
 
@@ -91,7 +89,7 @@ window's length. If a script writes the compositions, keep it in the film folder
 
 - `pending`: run the same command again until it is not.
 - `failed` (exit 4): read each miss. It names the moment, the format and why. Fix the composition,
-  not the floor, then render again. A frame that is all black or all white also fails.
+  not the floor, then render again.
 - A miss that points at texture, not words: report it; do not spoil the picture to pass.
 - Exit 3: the step does not allow it now. Read the `hint`.
 
@@ -100,18 +98,21 @@ window's length. If a script writes the compositions, keep it in the film folder
 Open each `styleframes/<moment>/<format>.png` itself, one at a time. A render that says `done` only
 means the text is big enough. Ask of each one:
 
-- Is the subject obvious in one second, at phone size? Is it the biggest thing in the frame?
-- Cover the words. Is it still a picture of this subject, or a plain shape under a headline?
+- Is the subject the biggest thing, obvious in one second at phone size?
+- Cover the words. Is it still a picture of this subject?
 - Does it show what the words say? Can the viewer see a number it names, or see it is a detail?
-- Is anything clipped, overlapping, cramped, unreadable, or left empty by accident?
-- Is it `stylesheet.md`'s look, and would it stand beside the `bar` reference?
+- Is each thing built from the look's parts, or a stand-in icon?
+- Does any text cross a line or a shape's edge by accident, or leave `safe.title`? Check in numbers,
+  not by eye.
+- Is anything clipped, cramped, unreadable or left empty by accident?
+- Is it the look, and as good as the `bar`?
 
-Then compare them: one world, clearly different moments, each format designed for itself. Write any
-resized copy outside the film folder.
+Then compare them: one world, clearly different moments. Write any resized copy outside the film
+folder.
 
-**A still you would call weak is not finished**, nor is one that breaks the stylesheet's "Not
-this". Fix the weakest first, by changing the picture, not its spacing. If two tries do not save it,
-re-stage it or pick another moment. Report a weakness only when fixing it needs an approved thing to
+**A still that fails a question above, breaks "Not this" or looks weak is not finished.** Fix the
+weakest first, by changing the picture, not its spacing. If two tries do not save it, re-stage it or
+pick another moment. Report a weakness only when fixing it needs an approved thing to
 change, and name that thing.
 
 ## 7. Submit
@@ -122,7 +123,7 @@ run `render styleframes` once more without `--format`, open each still, and touc
 
 If you removed or renamed a moment or a format, delete its old still; the miss names the file.
 
-The main session then runs `{{profile.cli.name}} submit <step> --json`. After it, renders are
-refused until the owner decides, so submit only the final set. If you were delegated this step, do
-not submit: return each still's path with one line, written after opening that file from the last
-render: what the eye lands on first, and its weakest part.
+The main session runs `{{profile.cli.name}} submit <step> --json`; renders are then refused until
+the owner decides. If you were delegated this step, do not submit: return each still's path with one
+line, written after opening that file from the last render: what the eye lands on first, and its
+weakest part. If that part fails a question in section 6, fix it first.

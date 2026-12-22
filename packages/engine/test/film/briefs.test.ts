@@ -29,6 +29,12 @@ describe("stage briefs", () => {
     assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);
   });
 
+  test("look asks how things are drawn and allows the fonts folder", () => {
+    const look = briefFor("look").join("\n");
+    assert.match(look, /never look like/);
+    assert.match(look, /into fonts\//);
+  });
+
   test("concept says what counts as material", () => {
     assert.match(briefFor("concept").join("\n"), /will show; \[\] when there are none/);
   });
