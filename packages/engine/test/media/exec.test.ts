@@ -318,6 +318,30 @@ describe("withSignal", () => {
     }
   });
 
+  // As the reap of a program's group did for one started unscoped: a child it left behind goes,
+  // whether it holds the program's pipes or not (DEBT-68 note N2, the r5 leftover probe).
+  for (const [how, child] of [
+    ["holding its pipes", "sleep 32 &"],
+    ["with pipes of its own", "sleep 32 >/dev/null 2>&1 &"],
+  ]) {
+    test(`leaves no background child behind, ${how}, when it exits normally`, async () => {
+      let pid = 0;
+      const exit = await withSignal(new AbortController().signal, () =>
+        localExec(["sh", "-c", `${child} echo $!`], {
+          onLine: (line) => (pid ||= Number(line)),
+        }),
+      );
+      assert.equal(exit.code, 0);
+      assert.equal(exit.error, undefined);
+      assert.ok(pid > 0, "the background child never started");
+      try {
+        assert.ok(await gone(pid, 2_000), `the child ${pid} outlived its program`);
+      } finally {
+        if (!(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+      }
+    });
+  }
+
   for (const code of [0, 3]) {
     test(`leaves the exit of a program that had already exited ${code} as it was`, async () => {
       const pidFile = join(tmp.dir, `exited-${code}.pid`);
@@ -348,6 +372,27 @@ describe("withSignal", () => {
     const exit = await running;
     assert.equal(exit.code, 0);
     assert.equal(exit.error, "stopped, cut short");
+  });
+
+  test("signals nothing when it stops a program that could not start", async () => {
+    const stop = new AbortController();
+    const signalled: number[] = [];
+    const kill = process.kill;
+    // Stubbed for the whole run: a stop that took pid 0 for a program would reach every process.
+    process.kill = (pid) => {
+      signalled.push(pid);
+      return true;
+    };
+    try {
+      const running = withSignal(stop.signal, () => localExec([join(tmp.dir, "no-such-program")]));
+      stop.abort(new Error("cut short"));
+      const exit = await running;
+      assert.equal(exit.code, null);
+      assert.match(exit.error ?? "", /ENOENT/);
+      assert.deepEqual(signalled, []);
+    } finally {
+      process.kill = kill;
+    }
   });
 
   test("fails a run that was stopped, even one that exits 0", async () => {

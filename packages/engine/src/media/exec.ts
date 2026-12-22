@@ -5,9 +5,9 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFileSync, spawn as nodeSpawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { type Exit, runtimeSpawn, type SpawnOptions } from "../jobs/proc/index.ts";
-import { childEnv, drain, lineReader, type Proc, tail } from "../jobs/proc/port.ts";
+import { childEnv, type Proc } from "../jobs/proc/port.ts";
 
 /** Runs one process to its end. */
 export type Exec = (argv: readonly string[], options?: SpawnOptions) => Promise<Exit>;
@@ -23,8 +23,8 @@ const scope = new AsyncLocalStorage<Scope>();
 /**
  * Runs `fn` so that every program `localExec` starts inside it, however deep, ends with `signal`:
  * aborting kills a running one, and one asked for after the abort is not started. Either way its
- * `Exit` names the abort's reason in `error`. Inside a scope the programs stay in the caller's
- * own process group instead of leading one, so they also die with a runner that is killed.
+ * `Exit` names the abort's reason in `error`. A scoped program that exits takes what it left
+ * running in its process group with it, and one still running dies with a runner that is killed.
  * `shared` is the signal of work started `withoutSignal` inside `fn`; without one that work is
  * not tied to any signal.
  */
@@ -52,11 +52,12 @@ export const localExec: Exec = async (argv, options) => {
   const signal = scope.getStore()?.signal;
   if (!signal) return runtimeSpawn(argv, options).exited;
   if (signal.aborted) return { code: null, signal: null, stderr: "", error: stopped(signal) };
-  const proc = attached(argv, options);
+  const proc = runtimeSpawn(argv, options);
+  const unwatch = watch(proc.pid);
   // Whether the abort found the program running: its exit code does not say it was not cut short.
   let cut = false;
   const kill = () => {
-    cut = proc.kill("SIGKILL") === true;
+    cut = killTree(proc);
   };
   signal.addEventListener("abort", kill, { once: true });
   try {
@@ -64,81 +65,50 @@ export const localExec: Exec = async (argv, options) => {
     return cut ? { ...exit, error: stopped(signal) } : exit;
   } finally {
     signal.removeEventListener("abort", kill);
+    unwatch();
   }
 };
 
-/** The events read here; with two @types/node versions installed, ChildProcess loses them. */
-interface ChildEvents {
-  once(event: "error", listener: (error: Error) => void): void;
-  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
-  once(event: "close", listener: () => void): void;
+/**
+ * Kills the group led by `pid` if this process dies: a scoped program leads its own group, so that
+ * what it leaves behind is reaped when it exits, and a runner killed with its group (a limit,
+ * Ctrl-C, a CI cancel) no longer takes it along. A shell in a group of its own waits for its stdin
+ * to close, which the runner's death does however it dies. Returns what calls the watch off.
+ */
+function watch(pid: number): () => void {
+  if (!pid) return () => {};
+  const dog = spawn("sh", ["-c", 'read _ || kill -KILL -- "-$0"', String(pid)], {
+    env: childEnv(),
+    stdio: ["pipe", "ignore", "ignore"],
+    detached: true,
+  });
+  // A shell that cannot start leaves the program unwatched; its own run is not at fault.
+  (dog as unknown as { on(event: "error", listener: () => void): void }).on("error", () => {});
+  return () => {
+    dog.kill("SIGKILL");
+  };
 }
 
 /**
- * `runtimeSpawn` without its own process group: the program stays in the caller's, so a runner
- * killed with its group (a limit, Ctrl-C, a CI cancel) takes it along. With no group of its own to
- * signal, `kill` ends the program and everything it started (`uv run` starts a python), by pid:
- * each parent before its children, so none sees a child die and carries on as if it had ended. It
- * answers `false` for a program that had already exited.
+ * Kills a program and everything it started (`uv run` starts a python): by pid, each parent before
+ * its children, so none sees a child die and carries on as if it had ended (a group signal alone
+ * reaches the members in no such order), then its group. The pids are found through their parents,
+ * so the table is read before any kill. One read is enough: what is forked after it is in the group
+ * unless it also leaves it at once, and once its parents are dead another read could not tie that
+ * one to the program either. Answers `false` for a program that had already exited, or never
+ * started.
  */
-function attached(
-  argv: readonly string[],
-  options: SpawnOptions = {},
-): Pick<Proc, "exited" | "kill"> {
-  const [command = "", ...args] = argv;
-  let child: ReturnType<typeof nodeSpawn>;
-  try {
-    child = nodeSpawn(command, args, {
-      ...(options.cwd ? { cwd: options.cwd } : {}),
-      env: childEnv(options.env),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    return {
-      exited: Promise.resolve({ code: null, signal: null, stderr: "", error }),
-      kill: () => false,
-    };
+function killTree(proc: Proc): boolean {
+  // One that could not start has pid 0, and everything on the machine is below pid 0.
+  if (!proc.pid) return false;
+  const { exited, below } = tree(proc.pid);
+  for (const p of [proc.pid, ...below]) {
+    try {
+      process.kill(p, "SIGKILL");
+    } catch {}
   }
-  const lines = lineReader(options.onLine);
-  let err = "";
-  child.stdout?.setEncoding("utf8");
-  child.stderr?.setEncoding("utf8");
-  child.stdout?.on("data", (text: string) => lines.push(text));
-  child.stderr?.on("data", (text: string) => {
-    err = tail(err + text);
-  });
-  const exited = new Promise<Exit>((resolve) => {
-    const events = child as unknown as ChildEvents;
-    events.once("error", (error) => {
-      if (!child.pid) resolve({ code: null, signal: null, stderr: err, error: error.message });
-    });
-    let closed = () => {};
-    const pipes = new Promise<void>((done) => {
-      closed = done;
-    });
-    events.once("close", () => closed());
-    events.once("exit", (code, signal) => {
-      void drain(pipes).then(() => {
-        lines.end();
-        resolve({ code, signal, stderr: err });
-      });
-    });
-  });
-  return {
-    exited,
-    kill: (signal) => {
-      const { pid } = child;
-      if (!pid || child.exitCode !== null || child.signalCode !== null) return false;
-      const { exited, below } = tree(pid);
-      for (const p of [pid, ...below]) {
-        try {
-          process.kill(p, signal);
-        } catch {}
-      }
-      return !exited;
-    },
-  };
+  proc.kill("SIGKILL");
+  return !exited;
 }
 
 /**
