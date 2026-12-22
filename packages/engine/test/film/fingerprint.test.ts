@@ -1,6 +1,14 @@
 /** The fingerprint of a film folder: by content, over every file but the ones named out. */
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import { filmState } from "../../src/film/fingerprint.ts";
@@ -17,7 +25,7 @@ function put(dir: string, path: string, content: string): void {
 
 function folder(name: string): string {
   const dir = join(tmp.dir, name);
-  put(dir, "film.json", "{}");
+  put(dir, "film.json", JSON.stringify({ beats: [{ id: "b1", dir: "beats/b1" }] }));
   put(dir, "beats/b1/16x9.html", "one");
   put(dir, "sound/stems/voice.wav", "voice");
   return dir;
@@ -72,6 +80,67 @@ describe("the film's fingerprint", () => {
       put(dir, path, "made");
       assert.equal(print(dir), before, path);
     }
+  });
+
+  test("counts a folder named renders that framevise does not write to", () => {
+    const dir = folder("own-renders");
+    for (const path of ["art/renders/hero.png", "beats/b2/renders/a.png", "renders/b.png"]) {
+      const before = print(dir);
+      put(dir, path, "first");
+      const first = print(dir);
+      assert.notEqual(first, before, path);
+      put(dir, path, "another");
+      assert.notEqual(print(dir), first, path);
+      assert.equal(
+        filmState(dir).newest?.path.startsWith(path.split("/")[0] as string),
+        true,
+        path,
+      );
+    }
+  });
+
+  test("never counts Finder's own files", () => {
+    const dir = folder("finder");
+    const before = print(dir);
+    for (const path of [".DS_Store", "beats/b1/._16x9.html", "art/.DS_Store", "film/renders/._a"]) {
+      put(dir, path, "finder");
+      assert.equal(print(dir), before, path);
+      assert.equal(filmState(dir).seen.has(path), false, path);
+    }
+  });
+
+  test("ages a picture under styleframes only when the film draws it", () => {
+    const dir = folder("stills");
+    put(dir, "styleframes/hero.png", "first");
+    assert.doesNotMatch(filmState(dir).newest?.path ?? "", /^styleframes/);
+    put(dir, "beats/b1/16x9.html", '<img src="../../styleframes/hero.png">');
+    put(dir, "styleframes/hero.png", "another");
+    assert.match(filmState(dir).newest?.path ?? "", /^styleframes/);
+    // In data a path says so; the stage's name alone does not.
+    put(dir, "beats/b1/16x9.html", "no picture");
+    put(dir, "beats/b1/data.json", '{"stage":"styleframes"}');
+    put(dir, "styleframes/hero.png", "a third");
+    assert.doesNotMatch(filmState(dir).newest?.path ?? "", /^styleframes/);
+  });
+
+  test("counts a file it may not read by what a write to it would change", {
+    skip: process.getuid?.() === 0,
+  }, () => {
+    const dir = folder("closed");
+    const before = print(dir);
+    put(dir, "secret.txt", "one");
+    put(dir, "locked/a.txt", "a");
+    chmodSync(join(dir, "secret.txt"), 0);
+    chmodSync(join(dir, "locked"), 0);
+    const closed = print(dir);
+    assert.notEqual(closed, before);
+    assert.equal(print(dir), closed);
+    chmodSync(join(dir, "secret.txt"), 0o600);
+    put(dir, "secret.txt", "two");
+    chmodSync(join(dir, "secret.txt"), 0);
+    assert.notEqual(print(dir), closed);
+    chmodSync(join(dir, "secret.txt"), 0o600);
+    chmodSync(join(dir, "locked"), 0o700);
   });
 
   test("reads a link by where it points and by the bytes it leads to", () => {

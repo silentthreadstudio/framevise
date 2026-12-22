@@ -1,7 +1,8 @@
 /**
  * The film folder as it stands, by content: what a check report compares to tell whether it was
  * made on this film. It reads every file but the ones left out below, so a touch, a re-save or a
- * copy of the folder changes nothing, and any byte, name, new or removed file does.
+ * copy of the folder changes nothing, and any byte, name, new or removed file does. A file that
+ * may not be read counts by its size, times and inode, which any write to it changes.
  */
 import { createHash } from "node:crypto";
 import {
@@ -11,21 +12,26 @@ import {
   lstatSync,
   openSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   readSync,
   realpathSync,
   statSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { inside } from "./confine.ts";
 
-/** What does not count, by its path in the folder. */
+/** Where a film keeps its deliverables. */
+export const DELIVERABLE_RENDERS = "film/renders";
+
+/** Finder's own files, which no film is made of. */
+const FINDERS = /^(\.DS_Store$|\._)/;
+/** What does not count, by its path in the folder; so neither do the places of renders. */
 const LEFT_OUT = [
   /^critique\/checks\.json$/, // the report itself
   /^manifest\.jsonl$/, // the engine's record of the files, which count where they are
   /^decisions\/[^/]+\.json$/, // the engine's record of the gates
   /^notes\/[^/]+\.json$/, // the engine's record of the notes
-  /(^|\/)renders$/, // made from the film; each report cell holds the hash of the ones it judged
   /^\.fv$/, // the frames of renders
   // HyperFrames' own state, but the files the pinned CLI lets a composition draw or play.
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
@@ -33,11 +39,13 @@ const LEFT_OUT = [
 /** Files that are no input of a render, so never what makes one out of date. */
 const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
 /** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
-const NOT_AN_INPUT =
-  /^(critique|decisions|notes|styleframes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/;
+const NOT_AN_INPUT = /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/;
+/** A file whose text can have a picture drawn. */
+const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
+const STYLEFRAMES = /^styleframes(\/|$)/i;
 /**
- * Folders whose own times change when something is made in them, beside any that holds a renders
- * folder: the root (the cue table) and the stem's.
+ * Folders whose own times change when something is made in them, beside any that holds its renders:
+ * the root (the cue table) and the stem's.
  */
 const MADE_IN = /^$|^sound(\/stems)?$/;
 
@@ -74,6 +82,50 @@ function read(path: string): string {
 
 const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 
+/** Whether a file call failed because the engine may not read what is there. */
+export function unreadable(e: unknown): boolean {
+  const { code } = (e ?? {}) as NodeJS.ErrnoException;
+  return code === "EACCES" || code === "EPERM";
+}
+
+/** `read`, or `or` when what is there may not be read. */
+function allowed<T>(read: () => T, or: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (!unreadable(e)) throw e;
+    return or();
+  }
+}
+
+/**
+ * The places framevise writes renders to, by their exact paths: the deliverables' folder and each
+ * beat's own. Only these are left out; a folder of any other that is named `renders` counts. A film
+ * whose spec cannot be read has no beats here, so theirs count too.
+ */
+function renderPlaces(root: string): Set<string> {
+  let beats: unknown;
+  try {
+    ({ beats } = JSON.parse(readFileSync(join(root, "film.json"), "utf8")));
+  } catch {}
+  const places = new Set([DELIVERABLE_RENDERS]);
+  for (const ref of Array.isArray(beats) ? beats : []) {
+    const dir = (ref as { dir?: unknown } | null)?.dir;
+    if (typeof dir === "string") places.add(posix.join(dir, "renders"));
+  }
+  return places;
+}
+
+/** Whether a file's text names something under `styleframes/`; one that may not be read may. */
+function namesStyleframes(file: string): boolean {
+  // In data, only a path says so: "styleframes" alone is also the name of a stage.
+  const named = /\.json$/i.test(file) ? /styleframes(\\?\/|%2f)/i : /styleframes/i;
+  return allowed(
+    () => named.test(readFileSync(file, "utf8")),
+    () => true,
+  );
+}
+
 /** A file's digest, kept in `digests` for as long as it keeps its size, times and inode. */
 export function fileDigest(path: string, digests: Map<string, string> = new Map()): string {
   const key = `${path}\0${identity(statSync(path, { bigint: true }))}`;
@@ -84,29 +136,60 @@ export function fileDigest(path: string, digests: Map<string, string> = new Map(
 
 export function filmState(dir: string, digests: Map<string, string> = new Map()): FilmState {
   const root = realpathSync(dir);
+  const places = renderPlaces(root);
+  const holders = new Set([...places].map((place) => posix.dirname(place)));
   const hash = createHash("sha256");
   const seen = new Map<string, string>();
   let newest: FilmState["newest"];
-  const aged = (path: string, s: BigIntStats) => {
-    if (NOT_AN_INPUT.test(path) || MADE.has(path)) return;
+  const newer = (path: string, s: BigIntStats) => {
     const at = Math.max(Number(s.mtimeNs), Number(s.ctimeNs)) / 1e6;
     if (!newest || at > newest.at) newest = { path, at };
+  };
+  // Stills are made from the film, so they age a render only when the film draws them.
+  const stills: [string, BigIntStats][] = [];
+  const drawing: string[] = [];
+  const aged = (path: string, s: BigIntStats) => {
+    if (STYLEFRAMES.test(path)) stills.push([path, s]);
+    else if (!NOT_AN_INPUT.test(path) && !MADE.has(path)) {
+      newer(path, s);
+      if (s.isFile() && DRAWS.test(path)) drawing.push(path);
+    }
   };
   const add = (path: string, what: string) => {
     seen.set(path, what);
     hash.update(`${JSON.stringify([path, what])}\n`);
   };
-  /** `made` is inside a renders folder; `held` the linked folders walked to get here. */
+  /** `made` is inside a place of renders; `held` the linked folders walked to get here. */
   const walk = (folder: string, made: boolean, held: ReadonlySet<string>) => {
-    for (const name of readdirSync(join(root, folder)).sort()) {
+    const own = () => statSync(join(root, folder), { bigint: true });
+    const names = allowed(
+      () => readdirSync(join(root, folder)).sort(),
+      () => {
+        add(folder, `unreadable folder ${identity(own())}`);
+        return [];
+      },
+    );
+    for (const name of names) {
+      if (FINDERS.test(name)) continue;
       const path = folder ? `${folder}/${name}` : name;
-      const renders = made || name === "renders";
+      const renders = made || places.has(path);
       if (!renders && LEFT_OUT.some((out) => out.test(path))) continue;
       const full = join(root, path);
-      const entry = lstatSync(full, { bigint: true });
+      /** What stands for something that may not be read: what would change with a write to it. */
+      const closed = (s: BigIntStats) => () => {
+        add(path, `unreadable ${identity(s)}`);
+        return undefined;
+      };
+      const entry = allowed(
+        () => lstatSync(full, { bigint: true }),
+        () => closed(own())(),
+      );
+      if (!entry) continue;
       const link = entry.isSymbolicLink() ? readlinkSync(full) : undefined;
       const target =
-        link === undefined ? entry : statSync(full, { bigint: true, throwIfNoEntry: false });
+        link === undefined
+          ? entry
+          : allowed(() => statSync(full, { bigint: true, throwIfNoEntry: false }), closed(entry));
       if (link !== undefined && !renders) {
         add(`${path} ->`, link);
         aged(path, entry);
@@ -114,20 +197,24 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
       if (target?.isFile()) {
         if (renders) seen.set(path, identity(target));
         else {
-          add(path, fileDigest(full, digests));
+          const digest = allowed(() => fileDigest(full, digests), closed(target));
+          if (digest !== undefined) add(path, digest);
           aged(path, target);
         }
       } else if (target?.isDirectory()) {
         const real = realpathSync(full);
         // A link to a folder is followed once, and never to one that holds the film.
         if (link !== undefined && (held.has(real) || real === root || inside(real, root))) continue;
-        if (!renders && !MADE_IN.test(path) && !existsSync(join(full, "renders"))) {
-          aged(path, target);
-        }
+        const madeIn =
+          MADE_IN.test(path) || (holders.has(path) && existsSync(join(full, "renders")));
+        if (!renders && !madeIn) aged(path, target);
         walk(path, renders, link === undefined ? held : new Set([...held, real]));
       }
     }
   };
   walk("", false, new Set());
+  if (stills.length > 0 && drawing.some((path) => namesStyleframes(join(root, path)))) {
+    for (const [path, s] of stills) newer(path, s);
+  }
   return { fingerprint: hash.digest("hex"), seen, newest };
 }
