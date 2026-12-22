@@ -16,7 +16,7 @@ export interface Call {
 }
 
 export type Reply =
-  | { id: number; status: number; headers: Record<string, string>; body: Uint8Array }
+  | { id: number; status: number; headers: [string, string][]; body: Uint8Array }
   | { id: number; error: string };
 
 export interface AppServer {

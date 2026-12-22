@@ -7,6 +7,12 @@
  */
 export const MARK = "x-capture/";
 
+/** The page's clock as the driver puts it in every document, and the last run of it. */
+export interface ClockWindow {
+  __pwClock?: { controller: { runFor(ms: number): Promise<unknown> } };
+  __running?: Promise<unknown>;
+}
+
 /**
  * Runs in every document before its own scripts, after the fake clock is installed. Playwright
  * sends the function's source to the browser, so it uses nothing from outside itself.
@@ -26,65 +32,39 @@ export function prepareDocument([seed, marker]: [number, string]): void {
     (performance as unknown as Record<string, unknown>)[name] ??= () => {};
   }
 
-  // Only the film's page, the frame of the rig's screen. What it does that no browser event tells
-  // in time is written on the screen's document, which outlives the page's.
-  if (window.parent !== window && window.parent === window.top) {
-    const screen = window.top as unknown as { __travelling: boolean; __stayed: boolean };
-    // Back and forward stay among the page's own entries: past them there is only the rig. The
-    // browser says nothing of one until its answer is on the way, so the recorder is told here.
-    const travel = (to: NavigationHistoryEntry | undefined, go: () => unknown) => {
-      if (!to) return;
-      screen.__travelling = true;
-      return go();
+  // The driver moves this clock by a call that it gives up, or never makes, when the page asks for
+  // another document on the way. The run is kept here, so that the recorder can see it through.
+  const clock = window as unknown as ClockWindow;
+  const controller = clock.__pwClock?.controller;
+  if (controller) {
+    const run = controller.runFor.bind(controller);
+    controller.runFor = (ms) => {
+      clock.__running = run(ms);
+      return clock.__running;
     };
-    const at = (delta: number) =>
-      navigation.entries()[(navigation.currentEntry?.index ?? 0) + delta];
-    const { go } = History.prototype;
-    const move = (history: History, delta: number) => {
-      // No distance is a reload, which the browser does tell of.
-      if (!delta) return go.call(history, delta);
-      travel(at(delta), () => go.call(history, delta));
-    };
-    History.prototype.go = function (this: History, delta = 0) {
-      move(this, Math.trunc(delta) || 0);
-    };
-    History.prototype.back = function (this: History) {
-      move(this, -1);
-    };
-    History.prototype.forward = function (this: History) {
-      move(this, 1);
-    };
-    window.addEventListener(
-      "popstate",
-      () => {
-        screen.__travelling = false;
-      },
-      true,
-    );
-    // A navigation the page stops, or does without a new document, has none to wait for.
-    const intercepted = new WeakSet<Event>();
-    const { intercept } = NavigateEvent.prototype;
-    NavigateEvent.prototype.intercept = function (this: NavigateEvent, options) {
-      intercept.call(this, options);
-      intercepted.add(this);
-    };
-    navigation.addEventListener("navigate", (event) => {
-      screen.__stayed = false;
-      const channel = new MessageChannel();
-      channel.port1.onmessage = () => {
-        if (event.defaultPrevented || intercepted.has(event)) screen.__stayed = true;
-      };
-      channel.port2.postMessage(0);
-    });
-    // A form's `navigate` event comes after the browser is told: an earlier one must not count.
-    const forget = () => {
-      screen.__stayed = false;
-    };
-    window.addEventListener("submit", forget, true);
-    const { submit } = HTMLFormElement.prototype;
-    HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
-      forget();
-      submit.call(this);
+  }
+
+  // A script's new window is not recorded, so none is opened: the page is told what a blocked popup
+  // tells it, and the rig's screen is told the address for the log.
+  if (window.parent !== window) {
+    const { open } = window;
+    window.open = (url, target, features) => {
+      const name = String(target ?? "");
+      const here =
+        ["_self", "_parent", "_top"].includes(name) ||
+        (name !== "" && (name === window.name || name in window.frames));
+      if (here) return open.call(window, url, target, features);
+      try {
+        const { href, protocol } = new URL(String(url ?? ""), document.baseURI);
+        const screen = window.top as unknown as { __opened?: string[] };
+        if (url && /^https?:$/.test(protocol)) {
+          screen.__opened ??= [];
+          screen.__opened.push(href);
+        }
+      } catch {
+        // An address the browser cannot read opens nothing either.
+      }
+      return null;
     };
   }
 
@@ -107,6 +87,43 @@ export function prepareDocument([seed, marker]: [number, string]): void {
       page.__busy -= 1;
     };
     channel.port2.postMessage(0);
+  };
+
+  // IndexedDB answers in real time, and a page often goes on, to another document even, once it
+  // has. The recorder waits, after each input and before each frame, until no database is being
+  // opened and no transaction of the page's own is unfinished.
+  const stored = window as unknown as { __storing?: number };
+  const until = (target: EventTarget, events: string[]) => {
+    stored.__storing = (stored.__storing ?? 0) + 1;
+    let waiting = true;
+    const over = () => {
+      if (!waiting) return;
+      waiting = false;
+      // In a task of its own, after the page's handlers for the same event have run.
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        stored.__storing = (stored.__storing as number) - 1;
+      };
+      channel.port2.postMessage(0);
+    };
+    for (const event of events) target.addEventListener(event, over);
+  };
+  const { open: openDatabase, deleteDatabase } = IDBFactory.prototype;
+  IDBFactory.prototype.open = function (this: IDBFactory, ...args) {
+    const request = openDatabase.apply(this, args);
+    until(request, ["success", "error", "blocked"]);
+    return request;
+  };
+  IDBFactory.prototype.deleteDatabase = function (this: IDBFactory, ...args) {
+    const request = deleteDatabase.apply(this, args);
+    until(request, ["success", "error", "blocked"]);
+    return request;
+  };
+  const { transaction } = IDBDatabase.prototype;
+  IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args) {
+    const made = transaction.apply(this, args);
+    until(made, ["complete", "abort"]);
+    return made;
   };
 
   // One count for every document that can reach the top one, so a frame's requests are in it too.

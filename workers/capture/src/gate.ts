@@ -89,7 +89,10 @@ export async function openGate(): Promise<Gate> {
         return;
       }
       const answer = await respond(await asRequest(message, url));
-      reply.writeHead(answer.status, answer.headers).end(answer.body);
+      // Cookies come one to a line, and are sent one to a header.
+      const cookies = answer.headers["set-cookie"]?.split("\n");
+      const headers = { ...answer.headers, ...(cookies ? { "set-cookie": cookies } : {}) };
+      reply.writeHead(answer.status, headers).end(answer.body);
     } catch {
       reply.writeHead(500).end();
     }

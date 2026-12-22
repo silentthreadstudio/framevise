@@ -8,9 +8,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { sha256 } from "./measure.ts";
-import type { Film, Navigation } from "./navigation.ts";
+import type { Film, Leave, Navigation } from "./navigation.ts";
 import type { Point } from "./rhythm.ts";
-import type { Held, PageEnd, Site } from "./site.ts";
+import { type Held, ORIGIN, type PageEnd, type Site } from "./site.ts";
 
 export interface Caret {
   x: number;
@@ -33,7 +33,7 @@ export interface TakeEvent {
   id: string;
   t: number;
   frame: number;
-  kind: "key" | "click" | "save" | "request" | "end" | "navigate";
+  kind: "key" | "click" | "save" | "request" | "end" | "navigate" | "open";
   [detail: string]: unknown;
 }
 
@@ -97,8 +97,6 @@ export class Take implements Film {
   /** The tape's `answerMs`: film time by path and query. */
   readonly answerMs: Readonly<Record<string, number>>;
   readonly navigation: Navigation | undefined;
-  /** Lets go of what the pages that have been left still waited for. */
-  #left: (() => void)[] = [];
 
   constructor(
     page: Page,
@@ -149,13 +147,27 @@ export class Take implements Film {
     return false;
   }
 
-  leaving(method: string, url: string): void {
-    this.event("navigate", { method, url });
-    this.#left.push(this.site.leave());
+  leaving(method: string, url: string): Leave {
+    // Logged before the new page can send anything, and taken back if there is none.
+    const event = this.event("navigate", { method, url });
+    const left = this.site.leaving();
+    return {
+      committed: (status) => {
+        event.status = status;
+        left();
+      },
+      stayed: () => {
+        this.events.splice(this.events.indexOf(event), 1);
+        this.#counts.set("navigate", (this.#counts.get("navigate") as number) - 1);
+      },
+    };
+  }
+
+  opened(url: string): void {
+    this.event("open", { url: url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url });
   }
 
   async arrived(): Promise<void> {
-    for (const letGo of this.#left.splice(0)) letGo();
     // The pointer is where it was: the new document is told, so it hovers what is under it.
     this.cursor = "arrow";
     await this.page.mouse.move(...this.mouse);

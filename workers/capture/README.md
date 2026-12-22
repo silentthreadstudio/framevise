@@ -123,19 +123,29 @@ shows anything of it. The recorder holds the new document back, lets the film's 
 it to load as for the first one, so neither the server's speed nor the machine's moves that frame.
 
 This holds for a link, `location` set by a script, `location.reload()`, a form, a server's redirect, a
-`<meta>` refresh of no delay, and back and forward. A page that sends the visitor on at once is followed
-to where it stops. `events.json` gets one `navigate` event for each document asked for, with its
-`method`, its `url` (path and query), `t` and the first frame that shows it. A link to an anchor,
-`pushState` and a page that handles the navigation itself load no document and are not logged. Those
-made while the first page loads are followed and not logged.
+`<meta>` refresh of no delay, and back and forward by `history` or `navigation`. A page that sends the
+visitor on at once is followed to where it stops. `events.json` gets one `navigate` event for each new
+document, with its `method`, its `url` (path and query), the answer's `status`, `t` and the first frame
+that shows it. Those made while the first page loads are followed and not logged.
+
+The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation
+the page cancels or handles itself, a step back that moves only a frame inside it or goes past its first
+page, and an answer the browser does not show as a page: a download, a PDF, a CSV or zip file, or one
+with no content.
+
+The page's history begins with its first document, as in a new tab, so `history.length` is 1 there.
 
 In the new page the clock goes on from where it was, the pointer stays where it is (and hovers what is
 under it), the keyboard types into whatever is focused, and `answerMs` and the order of answers work as
-before. What the old page had asked for and not been given ends as `aborted`. Back or forward past the
-page's own first or last page does nothing.
+before. What the old page had asked for and not been given ends as `aborted`. Every cookie an answer
+sets reaches the page.
 
-A take fails, saying which, when the page opens a new window (`target="_blank"` or `window.open`), asks
-for the whole window (`target="_top"` or `_parent`), or goes to another site.
+A script's `window.open` opens nothing and returns `null`, as when a browser blocks a popup; a web
+address it asked for is an `open` event in `events.json`, and the take goes on. `mailto:`, `tel:` and
+other addresses that are not web pages open nothing and are ignored. A take fails, saying which, when a
+link or a form opens a web page in a new window (remove its `target="_blank"`), when the page asks for
+the whole window (`target="_top"` or `_parent`), goes to another site, or is answered with a status of
+400 or more and an empty body.
 
 ## Repeatable takes
 
@@ -151,11 +161,15 @@ again after a save goes on from where it was, not from 1000. `performance.timeOr
 CSS animations and transitions are not on that clock, so each screenshot finishes them: animate from a
 timer or `requestAnimationFrame` if it must be seen.
 
+The film's page's IndexedDB work is waited for after each input and before each frame, since it
+answers in real time and a page often goes on once it has.
+
 Not repeatable, and not detected:
 
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
-- `window.stop()` on a navigation the page has just started leaves the take waiting for it, until the
-  step's limit.
+- Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
+  reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
+  such work is done may do so a frame later in one take than in another.
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
 - `document.timeline.currentTime` runs on the real clock. To draw from time, use `performance.now()`
   or the `requestAnimationFrame` timestamp.
@@ -176,8 +190,8 @@ Not repeatable, and not detected:
 ## Output
 
 In `outDir`: `frames.noindex/f00000.jpg` onward; `frames.json` (mouse, caret, focus and scroll per
-frame); `events.json` (each key, click, save, navigation, request and its end, with an id and the first frame
-that shows it);
+frame); `events.json` (each key, click, save, navigation, `window.open`, request and its end, with an id and the
+first frame that shows it);
 `marks.json`; `meta.json` (versions, sizes, hashes and measured cost); and `saved/<file>`. Positions are
 CSS pixels of the recorded screen; multiply by `scale` for frame pixels. The text caret of the page's own
 inputs is not drawn: draw it from the log.

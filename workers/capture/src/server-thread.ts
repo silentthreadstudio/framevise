@@ -21,7 +21,8 @@ port.on("message", async ({ id, url, method, headers, body }: Call) => {
     reply = {
       id,
       status: response.status,
-      headers: Object.fromEntries(response.headers),
+      // As pairs, so that two cookies stay two.
+      headers: [...response.headers],
       body: new Uint8Array(await response.arrayBuffer()),
     };
   } catch (error) {

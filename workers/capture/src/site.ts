@@ -33,6 +33,10 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
+  ".pdf": "application/pdf",
+  ".zip": "application/zip",
+  ".txt": "text/plain; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
   ".wasm": "application/wasm",
@@ -86,10 +90,10 @@ export interface Site {
   /** Whether the request logged under this id was a synchronous one, which is never held. */
   synchronous(id: string): boolean;
   /**
-   * The page is being replaced: what it still waits for ends as aborted, and is never given. Call
-   * what this returns once the new page is in: until then the old one must not learn of it.
+   * The page is about to be replaced. Call what this returns once it has been: what the old page
+   * still waited for then ends as aborted, and is never given.
    */
-  leave(): () => void;
+  leaving(): () => void;
   /** Ends the thread `app/server.mjs` runs on. */
   close(): Promise<void>;
   /** Requests the page has sent and not finished reading. */
@@ -98,6 +102,14 @@ export interface Site {
   waiting(): string | undefined;
   /** The first address outside the worker's own that was asked for, if any. */
   blocked(): string | undefined;
+}
+
+/** An answer's headers, each name once. Every cookie is kept, on a line of its own. */
+function flatten(headers: Headers): Record<string, string> {
+  const flat = Object.fromEntries(headers);
+  const cookies = headers.getSetCookie();
+  if (cookies.length > 0) flat["set-cookie"] = cookies.join("\n");
+  return flat;
 }
 
 /** Which frame of the screen's a request for a document is for. */
@@ -163,8 +175,8 @@ export async function serve(
   const synchronous = new Set<string>();
   /** Given to the page already. */
   const released = new WeakSet<PageRequest>();
-  /** Taken from a page that is leaving, each with the moment its new page is in. */
-  const dropped = new WeakMap<PageRequest, Promise<void>>();
+  /** Asked for by a page that has since been replaced. */
+  const dropped = new WeakSet<PageRequest>();
   const ended = (request: PageRequest, end: PageEnd) => {
     const id = logged.get(request);
     if (id === undefined) return;
@@ -200,7 +212,7 @@ export async function serve(
     const response = await server.fetch(request);
     return {
       status: response.status,
-      headers: Object.fromEntries(response.headers),
+      headers: flatten(response.headers),
       body: Buffer.from(await response.arrayBuffer()),
     };
   };
@@ -248,17 +260,10 @@ export async function serve(
       redirected.set(request, reply.status);
     }
     if (frame === "film") {
-      const stays =
-        [204, 205].includes(reply.status) ||
-        /^\s*attachment/i.test(reply.headers["content-disposition"] ?? "");
       const { pathname, search } = url;
-      await hooks.onDocument?.({ method: request.method(), url: pathname + search, stays });
+      await hooks.onDocument?.({ method: request.method(), url: pathname + search });
     }
-    const gone = dropped.get(request);
-    if (gone) {
-      await gone;
-      return route.abort("aborted");
-    }
+    if (dropped.has(request)) return route.abort("aborted");
     return route.fulfill(reply);
   };
 
@@ -325,21 +330,21 @@ export async function serve(
     socket.close();
   });
   return {
-    held: () => [...held.values()].filter(({ request }) => !dropped.has(request)),
+    held: () => [...held.values()],
     synchronous: (id) => synchronous.has(id),
     pending: () => open.size,
     waiting: () => [...open][0]?.url(),
     blocked: gate.blocked,
-    leave() {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      for (const request of [...logged.keys()]) {
-        if (released.has(request)) continue;
-        ended(request, { outcome: "aborted" });
-        dropped.set(request, promise);
-        const waiting = held.get(request);
-        if (waiting) void promise.then(waiting.release);
-      }
-      return resolve;
+    leaving() {
+      // Those of the old page: the new one does not exist yet, so none is its own.
+      const old = [...logged.keys()].filter((request) => !released.has(request));
+      return () => {
+        for (const request of old) {
+          ended(request, { outcome: "aborted" });
+          dropped.add(request);
+          held.get(request)?.release();
+        }
+      };
     },
     close: async () => server?.close(),
   };

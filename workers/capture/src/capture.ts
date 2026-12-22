@@ -103,18 +103,25 @@ async function guarded<T>(
   name: string,
   limitMs: number,
   signal: AbortSignal | undefined,
-  site: { blocked(): string | undefined; waiting(): string | undefined },
+  site: {
+    blocked(): string | undefined;
+    waiting(): string | undefined;
+    navigating(): string | undefined;
+    refused(): string | undefined;
+  },
   work: () => Promise<T>,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
   const overran = () => {
     const url = site.waiting();
-    const why = url
-      ? `: still waiting for ${url} (server.mjs may not have answered; a shared worker's ` +
+    const page = site.navigating();
+    const request = url
+      ? `still waiting for ${url} (server.mjs may not have answered; a shared worker's ` +
         "request, or one a web worker never reads, never finishes)"
       : "";
-    return new Error(`ran past its limit of ${limitMs} ms${why}`);
+    const why = [page, request].filter(Boolean).join(", ");
+    return new Error(`ran past its limit of ${limitMs} ms${why ? `: ${why}` : ""}`);
   };
   const cut = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(overran()), limitMs);
@@ -134,7 +141,8 @@ async function guarded<T>(
   } catch (error) {
     const blocked = site.blocked();
     const message = error instanceof Error ? error.message : String(error);
-    throw fail(blocked ? `blocked a request to ${blocked}` : message);
+    // A refusal is known before the requests it goes on to make, so it is what is always said.
+    throw fail(site.refused() ?? (blocked ? `blocked a request to ${blocked}` : message));
   } finally {
     clearTimeout(timer);
     if (stop) signal?.removeEventListener("abort", stop);
@@ -181,12 +189,18 @@ export async function capture(
   let site: Site | undefined;
   let browser: Browser | undefined;
   let gate: Gate | undefined;
+  let navigation: Navigation | undefined;
   const run = <T>(name: string, work: () => Promise<T>) =>
     guarded(
       name,
       limit,
       options.signal,
-      { blocked: () => gate?.blocked(), waiting: () => site?.waiting() },
+      {
+        blocked: () => gate?.blocked(),
+        waiting: () => site?.waiting(),
+        navigating: () => navigation?.waiting(),
+        refused: () => navigation?.refusal(),
+      },
       work,
     );
 
@@ -200,7 +214,6 @@ export async function capture(
     const chrome = await run("launch", () => launching);
     let saved: string | null = null;
     let take: Take | undefined;
-    let navigation: Navigation | undefined;
     const pageErrors: string[] = [];
 
     const loaded = await run("load", async () => {

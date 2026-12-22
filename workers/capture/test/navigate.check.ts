@@ -3,119 +3,9 @@
  * skipped, and each says how to install it.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, describe, test } from "node:test";
-import { chromium } from "playwright-core";
-import type { Tape, TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { capture, INSTALL_HINT } from "../src/capture.ts";
-
-const skip = await chromium.launch().then(
-  (browser) => browser.close().then(() => false as const),
-  (error) => {
-    if (String(error).includes("Executable doesn't exist")) return INSTALL_HINT;
-    throw error;
-  },
-);
-
-const scratch = mkdtempSync(join(tmpdir(), "capture-navigate-"));
-after(() => rmSync(scratch, { recursive: true, force: true }));
-
-const tape = JSON.parse(
-  readFileSync(join(import.meta.dirname, "fixtures", "debounce", "tape.json"), "utf8"),
-) as Tape;
-
-/** A page with one large thing to click, of the given colour. */
-const html = (body: string, colour = "#fff") =>
-  `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:${colour}}
-a,button,input{display:block;width:200px;height:60px;font-size:30px}</style>${body}`;
-
-const click = (selector: string): TapeStep[] => [
-  { do: "move", to: { page: selector }, ms: 100 },
-  { do: "click" },
-  { do: "hold", ms: 200 },
-];
-
-/** Answers every document and `/r?`, after a wait no two takes share. */
-const SLOW = `export async function fetch(request) {
-  await new Promise((done) => setTimeout(done, Math.random() * 400));
-  const { pathname } = new URL(request.url);
-  if (request.method === "POST") {
-    const sent = (await request.formData()).get("a");
-    const said = JSON.stringify(sent);
-    return new Response("<body style='margin:0;background:#247'><script>fetch('/r?'+" +
-      "encodeURIComponent(" + JSON.stringify(said) + "))</script>",
-      { headers: { "content-type": "text/html" } });
-  }
-  if (pathname === "/moved") return new Response(null, { status: 302, headers: { location: "/two.html" } });
-  return new Response("ok");
-}`;
-
-interface Logged {
-  id: string;
-  kind: string;
-  t: number;
-  frame: number;
-  method?: string;
-  url?: string;
-  request?: string;
-  outcome?: string;
-}
-
-let apps = 0;
-function app(files: Record<string, string>) {
-  const folder = join(scratch, `app-${++apps}`);
-  mkdirSync(folder);
-  const all = { "main.js": "// the editor's file\n", "server.mjs": SLOW, ...files };
-  for (const [name, text] of Object.entries(all)) writeFileSync(join(folder, name), text);
-  return folder;
-}
-
-async function record(folder: string, steps: TapeStep[], more: Partial<Tape> = {}) {
-  const out = await capture({
-    tape: {
-      ...tape,
-      scale: 1,
-      editor: { ...tape.editor, file: "main.js" },
-      limitMs: 30_000,
-      steps: [{ do: "hold", ms: 100 }, ...steps],
-      ...more,
-    },
-    app: folder,
-    outDir: mkdtempSync(join(scratch, "out-")),
-  });
-  const events = JSON.parse(readFileSync(out.events, "utf8")) as Logged[];
-  const meta = JSON.parse(readFileSync(out.meta, "utf8"));
-  const frame = (f: number) =>
-    readFileSync(join(out.frames, `f${String(f).padStart(5, "0")}.jpg`)).toString("base64");
-  return {
-    events,
-    frame,
-    frames: out.frameCount,
-    errors: meta.pageErrors as string[],
-    hashes: meta.hashes as { frames: string; events: string },
-    navigations: events.filter((e) => e.kind === "navigate").map((e) => [e.method, e.url]),
-    /** What the pages sent to `/r?`, in order. */
-    said: events.flatMap(({ url }) =>
-      url?.startsWith("/r?") ? [JSON.parse(decodeURIComponent(url.slice(3)))] : [],
-    ),
-  };
-}
-
-/** Two takes at once, over a server that answers when it likes: they must be one take. */
-async function twice(files: Record<string, string>, steps: TapeStep[], more: Partial<Tape> = {}) {
-  const folder = app(files);
-  const [first, second] = await Promise.all([
-    record(folder, steps, more),
-    record(folder, steps, more),
-  ]);
-  assert.deepEqual(second.hashes, first.hashes);
-  assert.deepEqual(first.errors, []);
-  return first;
-}
-
-const say = (value: string) => `fetch("/r?" + encodeURIComponent(JSON.stringify(${value})))`;
+import { describe, test } from "node:test";
+import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { app, click, html, type Logged, record, same, say, skip } from "./pages.ts";
 
 /** Black, and says what the clock and the pointer are like in a document that came after. */
 const TWO = html(
@@ -140,7 +30,7 @@ describe("a page that goes to another", { skip, concurrency: 2 }, () => {
   ];
   for (const [name, body, url] of ways) {
     test(`by ${name} shows it from the first frame after the click`, async () => {
-      const run = await twice({ "index.html": html(body), "two.html": TWO }, click("#go"));
+      const run = await same({ "index.html": html(body), "two.html": TWO }, click("#go"));
       assert.deepEqual(run.navigations, [["GET", url]]);
       const went = run.events.find((e) => e.kind === "navigate") as Logged;
       const clicked = run.events.find((e) => e.kind === "click") as Logged;
@@ -159,7 +49,7 @@ describe("a page that goes to another", { skip, concurrency: 2 }, () => {
 
   test("by a timer during a hold shows it on the frame the timer had passed", async () => {
     const script = `<script>setTimeout(() => (location.href = "two.html"), 700);</script>`;
-    const run = await twice({ "index.html": html(script), "two.html": TWO }, [
+    const run = await same({ "index.html": html(script), "two.html": TWO }, [
       { do: "hold", ms: 800 },
     ]);
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
@@ -173,7 +63,7 @@ describe("a page that goes to another", { skip, concurrency: 2 }, () => {
   test("asked between two frames is in before the next step meets the page", async () => {
     // At one frame a second the timer fires between frames, and the holds after it take none.
     const script = `<script>setTimeout(() => (location.href = "two.html"), 700);</script>`;
-    const run = await twice(
+    const run = await same(
       { "index.html": html(script), "two.html": TWO },
       [{ do: "hold", ms: 200 }, { do: "hold", ms: 100 }, ...click("#q"), { do: "hold", ms: 1000 }],
       { fps: 1 },
@@ -186,7 +76,7 @@ describe("a page that goes to another", { skip, concurrency: 2 }, () => {
 ${say("[performance.now(), !!sessionStorage.again]")};
 go.onclick = () => { sessionStorage.again = 1; location.reload(); };
 </script>`;
-    const run = await twice({ "index.html": html(body) }, click("#go"));
+    const run = await same({ "index.html": html(body) }, click("#go"));
     assert.deepEqual(run.navigations, [["GET", "/"]]);
     const [[now, again]] = run.said;
     assert.equal(again, true);
@@ -199,7 +89,7 @@ go.onclick = () => { sessionStorage.again = 1; location.reload(); };
     ["Enter", [...click("#a"), { do: "type", text: "hi\n" }, { do: "hold", ms: 200 }]],
   ] as [string, TapeStep[]][]) {
     test(`by a form sent with ${name}`, async () => {
-      const run = await twice({ "index.html": html(form) }, steps);
+      const run = await same({ "index.html": html(form) }, steps);
       assert.deepEqual(run.navigations, [["POST", "/sent"]]);
       assert.deepEqual(run.said, ["hi"]);
     });
@@ -216,7 +106,7 @@ sessionStorage.seen = +(sessionStorage.seen || 0) + 1;
 go.onclick = () => (sessionStorage.seen ? history.forward() : (location.href = "two.html"));
 ${say("+(sessionStorage.seen || 0)")};
 </script>`);
-    const run = await twice(
+    const run = await same(
       { "index.html": one, "two.html": two },
       [click("#go"), click("#go"), click("#go")].flat(),
     );
@@ -238,7 +128,7 @@ go.onclick = () => {
 };
 onpopstate = () => { document.body.style.background = location.search ? "#000" : "#777"; ${say("location.search")}; };
 </script>`;
-    const run = await twice(
+    const run = await same(
       { "index.html": html(body) },
       [click("#go"), click("#go"), click("#go")].flat(),
     );
@@ -248,7 +138,7 @@ onpopstate = () => { document.body.style.background = location.search ? "#000" :
 
   test("by a link to an anchor scrolls, and is no navigation", async () => {
     const body = `<a id="go" href="#far">go</a><div style="height:3000px"></div><p id="far">far</p>`;
-    const run = await twice({ "index.html": html(body) }, click("#go"));
+    const run = await same({ "index.html": html(body) }, click("#go"));
     assert.deepEqual(run.navigations, []);
     assert.notEqual(run.frame(0), run.frame(run.frames - 1));
   });
@@ -258,7 +148,7 @@ onpopstate = () => { document.body.style.background = location.search ? "#000" :
 document.querySelector("form").onsubmit = (event) => event.preventDefault();
 link.onclick = (event) => event.preventDefault();
 </script>`;
-    const run = await twice({ "index.html": html(body) }, [click("#go"), click("#link")].flat());
+    const run = await same({ "index.html": html(body) }, [click("#go"), click("#link")].flat());
     assert.deepEqual(run.navigations, []);
   });
 
@@ -273,7 +163,7 @@ link.onclick = (event) => event.preventDefault();
         "on.html": html(on, "#777"),
         "two.html": TWO,
       };
-      const run = await twice(files, click("#go"));
+      const run = await same(files, click("#go"));
       assert.deepEqual(run.navigations, [
         ["GET", "/on.html"],
         ["GET", "/two.html"],
@@ -284,7 +174,7 @@ link.onclick = (event) => event.preventDefault();
     });
 
     test(`at once, by ${name} of the first page, is filmed from where it stops`, async () => {
-      const run = await twice({ "index.html": html(on), "two.html": TWO }, [
+      const run = await same({ "index.html": html(on), "two.html": TWO }, [
         { do: "hold", ms: 100 },
       ]);
       assert.deepEqual(run.navigations, []);
@@ -295,7 +185,7 @@ link.onclick = (event) => event.preventDefault();
 
   test("types into the new document once it is clicked", async () => {
     const files = { "index.html": html(`<a id="go" href="two.html">go</a>`), "two.html": TWO };
-    const run = await twice(files, [...click("#go"), ...click("#q"), { do: "type", text: "ab" }]);
+    const run = await same(files, [...click("#go"), ...click("#q"), { do: "type", text: "ab" }]);
     assert.deepEqual(run.said.slice(1), ["a", "ab"]);
   });
 
@@ -319,7 +209,7 @@ ${say("String(localStorage.leak)")};
         "#777",
       ),
     };
-    const run = await twice(files, [...click("#go"), { do: "hold", ms: 600 }], {
+    const run = await same(files, [...click("#go"), { do: "hold", ms: 600 }], {
       answerMs: { "/old?timed": 100, "/new?timed": 300 },
     });
     assert.deepEqual(run.said, ["undefined"]);
@@ -351,15 +241,21 @@ describe("a page that would leave the take", { skip, concurrency: 3 }, () => {
   for (const [name, body] of [
     ["a link", `<a id="go" href="two.html" target="_blank">go</a>`],
     ["a form", `<form action="two.html" target="_blank"><button id="go">go</button></form>`],
-    ["window.open", `<button id="go" onclick="window.open('two.html')">go</button>`],
   ] as const) {
-    test(`for a new window by ${name} is refused by name`, async () => {
+    test(`for a new window by ${name} is refused, with what to change`, async () => {
       assert.match(
         await refused(body),
-        /^step \d \(click\): the page opened a new window \(\/two\.html\??\); a take records one/,
+        /^step \d \(click\): the page opened a new window for \/two\.html\??; .* target="_blank" in app\/$/,
       );
     });
   }
+
+  test("for another site in a new window is always refused in the same words", async () => {
+    const body = `<a id="go" href="https://example.com/x" target="_blank">go</a>`;
+    const said = await Promise.all([refused(body), refused(body), refused(body)]);
+    assert.match(said[0] ?? "", /^step 3 \(click\): the page opened a new window for \/x; /);
+    assert.equal(new Set(said).size, 1);
+  });
 
   test("over the whole window is refused by name", async () => {
     assert.match(
