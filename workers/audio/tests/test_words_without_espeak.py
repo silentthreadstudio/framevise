@@ -66,7 +66,6 @@ def test_the_tables_form_keeps_the_words_punctuation_and_ignores_case(english):
         ("Write C# today", "C#"),
         ("Run it with --force", "--force"),
         ("Look in ~/docs today", "~/docs"),
-        ("It costs $ much", "$"),
         ("Ask Müller", "Müller"),
         ("Ship it 🚀", "🚀"),
         ("An empty [] list", "[]"),
@@ -181,9 +180,9 @@ def test_a_script_of_marks_alone_is_refused(english):
     [
         ("C#", "C #", "the word '#' would be silent"),
         ("Foo", "this ~ that", "the word '~' would be silent"),
-        ("$2.5", "$2.5", "without its dot"),
+        ("$2.5", "$2.5", "cannot be said safely"),
         ("1/2", "1/2 cup", "a fraction"),
-        ("$1.5M", "$1.5M", "an amount with a letter after it"),
+        ("$1.5M", "$1.5M", "cannot be said safely"),
         ("v2.1", "v 2.1 v2.1", "the word 'v2.1' would be said without its dot"),
         ("Foo", "-- ...", "it holds no word"),
     ],
@@ -198,24 +197,6 @@ def test_a_form_in_the_table_is_read_by_the_same_checks(english, monkeypatch):
     monkeypatch.setitem(spoken.table(), "nginx", "engine #")
     with pytest.raises(JobError, match="the spoken form 'engine #' of 'nginx' cannot be said"):
         phonemes.words(english, "Run nginx now.")
-
-
-@pytest.mark.parametrize(
-    "line, why",
-    [
-        ("Pay $2.5 million.", "without its currency"),
-        ("It costs $5.50 two times.", "without its currency"),
-        ("A €2B fund.", "an amount with a letter after it"),
-    ],
-)
-def test_the_reason_fits_an_amount(english, line, why):
-    with pytest.raises(JobError, match=why):
-        phonemes.words(english, line)
-
-
-def test_a_british_voice_gives_the_amounts_reason_too():
-    with pytest.raises(JobError, match="an amount with a letter after it"):
-        phonemes.words(phonemes.g2p(british=True), "It raised $1.5M in May.")
 
 
 @pytest.mark.parametrize("script_form, key_form", [("NFD", "NFC"), ("NFC", "NFD")])
@@ -273,50 +254,106 @@ def test_a_piece_with_no_word_is_silence_and_never_reaches_the_model(kokoro, tmp
     assert not take[:quiet].any() and not take[-quiet:].any() and take[quiet:-quiet].all()
 
 
-@pytest.mark.parametrize("sign,unit", [("$", "dˈɑləɹz"), ("€", "jˈʊɹOz"), ("£", "pˈWndz")])
-def test_an_amount_before_a_magnitude_says_its_currency_once(english, sign, unit):
-    said = phonemes.words(english, f"{sign}2.5 million", spoken.film({f"{sign}2.5": "two point five"})[0])
-    assert said == [(f"{sign}2.5", "tˈu pˈYnt fˈIv"), ("million", f"mˈɪljᵊn {unit}")]
-
-
-@pytest.mark.parametrize("form", ["two point five dollars", "two bucks", "2 USD", "$2", "/tˈu dˈɑləɹz/"])
-def test_a_form_that_would_say_the_currency_twice_is_refused_by_name(english, form):
-    film = spoken.film({"$2.5": form})[0]
-    with pytest.raises(JobError, match=r"'\$2\.5' cannot be said.*after 'million', so leave the currency out"):
-        phonemes.words(english, "It cost $2.5 hundred million.", film)
-
-
-def test_the_refusal_of_a_bare_amount_says_to_leave_the_currency_out(english):
-    with pytest.raises(JobError, match="after 'million', so its spoken form leaves the currency out"):
-        phonemes.words(english, "It cost $5 million.")
-
-
-@pytest.mark.parametrize("form,said", [("mil", "mˈɪl dˈɑləɹz."), ("million dollars", "mˈɪljᵊn dˈɑləɹz.")])
-def test_a_form_for_the_magnitude_keeps_the_currency_once(english, form, said):
-    film = spoken.film({"$2.5": "two point five", "million": form})[0]
-    assert phonemes.words(english, "$2.5 million.", film)[1][1] == said
-
-
-@pytest.mark.parametrize(
-    "line,word,alone",
-    [
-        ("$5 one-time fee", "$5", "one-time fee"),
-        ("$5 2026 budget", "$5", "2026 budget"),
-        ("$5 — million", "$5", "— million"),
-        ("$ 5 now", "$", "5 now"),
+FIVE = {"$2.5": "two point five"}
+# A line, its spoken forms, and what is heard, written in words; None: refused. The same in both voices.
+AMOUNTS = [
+    ("$5", {}, "five dollars"),
+    ("$1,000", {}, "one thousand dollars"),
+    ("$5,000.50", {}, "five thousand dollars and fifty cents"),
+    ("$1.05", {}, "one dollar and five cents"),
+    ("$5.00", {}, "five dollars"),
+    ("$-5", {}, "minus five dollars"),
+    ('($5) [$5] "$5".', {}, '(five dollars) five dollars "five dollars".'),
+    ("$5, please!", {}, "five dollars, please!"),
+    ("€1 £5", {}, "one euro five pounds"),
+    ("$5 and $10 a month", {}, "five dollars and ten dollars a month"),
+    ("$5, 10 of them", {}, "five dollars, ten of them"),
+    ("$5 — million", {}, "five dollars — million"),
+    ("It costs $5. Million dollar idea", {}, "It costs five dollars. Million dollar idea"),
+    ("$2.5 million", FIVE, "two point five million dollars"),
+    ("$2.5 billion.", FIVE, "two point five billion dollars."),
+    ("€3 thousand", {"€3": "3"}, "three thousand euros"),
+    ("£105 trillion", {"£105": "one hundred and five"}, "one hundred and five trillion pounds"),
+    ("($2.5 million).", {"($2.5": "two point five"}, "(two point five million dollars)."),
+    ("$1.5M", {"$1.5M": "one point five million dollars"}, "one point five million dollars"),
+    ("$5-10", {"$5-10": "five to ten dollars"}, "five to ten dollars"),
+    ("$5", {"$5": "the amount I sent"}, "the amount I sent"),
+    ("$5 2026 budget", {"$5": "five dollars"}, "five dollars 2026 budget"),
+    ("$5 one-time fee", {"$5": "five dollars"}, "five dollars one-time fee"),
+    ("$2.5 million", {}, None),
+    ("$5 million", {}, None),
+    ("$5-10", {}, None),
+    ("$5-10 million", {"$5-10": "five to ten"}, None),
+    ("$5–10", {}, None),
+    ("$5-$10", {}, None),
+    ("a $5-million deal", {}, None),
+    ("$10,00", {}, None),
+    ("$5,10", {}, None),
+    ("$5/month", {}, None),
+    ("US$5", {}, None),
+    ("C$5", {}, None),
+    ("-$5", {}, None),
+    ("~$5", {}, None),
+    ("$1.5k", {}, None),
+    ("€3bn", {}, None),
+    ("$0.50", {}, None),
+    ("$5.5", {}, None),
+    ("5$", {}, None),
+    ("€5-10", {}, None),
+    ("$1-2", {}, None),
+    ("$.50", {}, None),
+    ("$5.999", {}, None),
+    ("$5 bn", {"bn": "billion"}, None),
+    ("$5 million 2026", {"$5": "five"}, None),
+    ("$5–10 million", {"$5–10": "five to ten"}, None),
+    ("$5–10 million", {"$5–10": "five to ten dollars"}, None),
+    ("($5) million", {}, None),
+    ('$5 "million"', {}, None),
+    ("$ 5", {}, None),
+    ("It costs $ much", {}, None),
+    ("¥500", {}, None),
+    ("$5 100 times", {}, None),
+    ("($5) million", {"($5)": "five"}, None),
+    ("$5 (million)", {"$5": "five"}, None),
+    ('$5 "million"', {"$5": "five"}, None),
+    ("$2.5 million-dollar deal", FIVE, None),
+    ("€3 bn", {"bn": "billion"}, None),
+    ("$5 m", {"$5": "five"}, None),
+    ("$5 k", {"$5": "five"}, None),
+    ("$5 million", {"$5": "five", "million": "mil"}, None),
+    ("$2.5 million 2 times", FIVE, None),
+    *[
+        ("$2.5 million", {"$2.5": form}, None)
+        for form in (
+            "two point five dollars",
+            "two point five-dollar",
+            "twenty-five-dollars",
+            "two-dollars",
+            "/tˈudˈɑləɹz/",
+            "sterling",
+            "the amount I sent",
+            "$2",
+        )
     ],
-)
-def test_a_formed_amount_leaves_no_currency_on_another_word(english, line, word, alone):
-    said = phonemes.words(english, line, spoken.film({word: "five dollars"})[0])
-    assert [ps for _, ps in said[1:]] == [ps for _, ps in phonemes.words(english, alone)]
+]
 
 
-def test_the_british_voice_says_dollar_and_euro_amounts():
-    english = phonemes.g2p(british=True)
-    assert [ps for _, ps in phonemes.words(english, "$5 or €5")] == ["fˈIv dˈɒləz", "ɔː", "fˈIv jˈʊəɹQz"]
+@pytest.fixture(scope="module", params=[False, True], ids=["american", "british"])
+def voice(request):
+    return phonemes.g2p(british=request.param)
 
 
-@pytest.mark.parametrize("line", ["$5, 10 of them", "($5) million", "$5 — million"])
-def test_an_amount_that_says_its_currency_leaves_none_on_a_later_number(english, line):
-    said = " ".join(ps for _, ps in phonemes.words(english, line))
-    assert said.count("dˈɑləɹ") == 1
+def _heard(voice, line, film):
+    said = " ".join(ps for _, ps in phonemes.words(voice, line, film))
+    return "".join(c for c in said if c.isalpha() and c not in phonemes.STRESS)
+
+
+@pytest.mark.parametrize("line, forms, heard", AMOUNTS)
+def test_an_amount_is_said_right_or_refused(voice, line, forms, heard):
+    film = spoken.film(forms)[0]
+    if heard is None:
+        with pytest.raises(JobError, match="has a currency sign and cannot be said safely") as e:
+            phonemes.words(voice, line, film)
+        assert "five to ten million dollars" in str(e.value) and phonemes.HINT not in str(e.value)
+    else:
+        assert _heard(voice, line, film) == _heard(voice, heard, {})

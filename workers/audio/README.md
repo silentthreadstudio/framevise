@@ -149,8 +149,8 @@ it, or stops with an error if downloads are off.
 ### Words Kokoro cannot say
 
 Without espeak, misaki drops what it does not know. So `speak` checks every word before it loads the model,
-and names every one it cannot say at once: one that would be silent or said only in part, an amount with a
-letter after it (`$1.5M`), a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`).
+and names every one it cannot say at once: one that would be silent or said only in part, an amount it cannot
+say safely (`$1.5M`, `$5-10`), a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`).
 `fv_audio/spoken.json` gives common code and tool names a spoken form. For any other, give one in the job's
 `spoken`, or write the word in the script as it is said. A script is read as plain text: misaki's
 `[word](/phonemes/)` markup does nothing.
@@ -159,9 +159,11 @@ letter after it (`$1.5M`), a fraction (`1/2`), or a dot that would be lost (`v2.
 word, matched without case and without its outer punctuation, and it wins over the table. `align` takes it
 too, so that the aligner is told the words. `words.json` always keeps the script's word.
 
-In `$2.5 million` the currency is said after `million`, so the form of `$2.5` leaves it out
-(`two point five`): one that names a currency there is refused. A form given for `million` keeps the
-currency after it. Elsewhere the form of an amount says its currency itself.
+A word with a currency sign is read only in a shape known to come out right: the sign, then a whole number with
+thousands in groups of three or none, with two decimals or none (`$5`, `$-5`, `£1,234.56`), inside brackets,
+quotes or punctuation. Any other is refused unless it has a spoken form. Before `thousand`, `million`,
+`billion` or `trillion` it needs a form of number words, digits, `point` and `and` (`two point five` for
+`$2.5 million`), and nothing else is said there: write other amounts out in words.
 
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a

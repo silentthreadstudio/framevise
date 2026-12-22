@@ -4,6 +4,7 @@ misaki drops what it does not know without a word, so every script word is check
 silent, or said only in part, fails the job by name."""
 
 import re
+import unicodedata
 
 from . import spoken
 from .mix import JobError
@@ -16,18 +17,30 @@ STRESS = "ˈˌ"
 SILENT = frozenset(".,;:!?…—–-_/\"'“”‘’()[]{}`")
 # A sign is said only as its unit's name, in the American and the British voice.
 CURRENCIES = {"$": ("dˈɑləɹ", "dˈɒlə"), "£": ("pˈWnd",), "€": ("jˈʊɹ", "jˈʊəɹQ")}
-# The words by which a spoken form names a currency itself.
-CURRENCY_WORDS = "dollar dollars cent cents buck bucks pound pounds penny pence quid euro euros USD GBP EUR".split()
-# The words misaki rightly says a currency after: $2.5 million is "two point five million dollars".
-MAGNITUDES = frozenset("hundred thousand million billion trillion k m mn mil bn tn".split())
 SENTENCE_END = frozenset(".!?…")
-NO_CURRENCY = "is an amount that would be said without its currency, which misaki moves to the next word"
 
 HINT = "give its spoken form in input.spoken, or write it in the script as it is said"
 # What misaki reads wrongly without a word: each gets no error from it, so the script word is looked at.
-AMOUNT_SUFFIX = re.compile(r"[$£€]\d[\d,]*(?:\.\d+)?[^\W\d_]")  # $1.5M is read as dollars and cents, then M
+# A word with a currency sign is read only in a shape known to come out right: these two allow lists.
+CLOSE = r"""[\])}"”'’`.,;:!?…]*"""
+AMOUNT = re.compile(
+    rf"""[\[({{"“'‘`]*[$£€]-?(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(?P<decimals>\d+))?(?P<close>{CLOSE})""", re.ASCII
+)
+# The reader is given no decimals or two. Before one of these words an amount is said only with a form of
+# numbers: $2.5 million, "two point five".
+MAGNITUDE = re.compile(rf"(?:thousand|million|billion|trillion){CLOSE}", re.IGNORECASE)
+NUMBERS = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand "
+    "point and".split()
+)
+# What may be meant as a magnitude, written some other way: no amount is said before one.
+SCALES = frozenset("hundred thousand million billion trillion grand k m mn mil b bn tn".split())
+UNSAFE = (
+    "has a currency sign and cannot be said safely: write it in the script in words, as it is said, such as "
+    '"five to ten million dollars"'
+)
 FRACTION = re.compile(r"\d/\d")  # 1/2 is read "one two"
-CENTS = re.compile(r"[$£€]\d[\d,]*\.\d\d(?!\d)")  # said as cents, so its dot is not lost
 INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W_])")  # e.g. U.S. Ph.D.
 INNER_DOT = re.compile(r"(?<!\.)\.(?=[^\W_])")  # a single dot before a digit or a letter
 SAID_DOT = re.compile(r"pˈ?Ynt|dˈ?[ɑɒ]t")  # "point", "dot"
@@ -51,20 +64,16 @@ def sounds(phonemes: str) -> bool:
 def _misread(word: str, tokens: list) -> str | None:
     """Why misaki's reading of a word cannot be used, or None: silent, said only in part, or wrongly."""
     out = "".join(t.phonemes or "" for t in tokens)
-    if AMOUNT_SUFFIX.search(word):  # first: whatever else is wrong with it, this is why
-        return "is an amount with a letter after it, which is read wrongly"
     partly = "would be silent or only partly said"
     if UNKNOWN in out or not sounds(out) or re.match(r"-+[^\W\d]", word):
         return partly
     for t in tokens:
         # A punctuation or symbol token with no sound, inside or beside the word.
-        if not t.phonemes and any(c not in SILENT and c not in CURRENCIES for c in t.text):
+        if not t.phonemes and any(c not in SILENT for c in t.text):
             return partly
-    if any(sign in word and not any(u in out for u in units) for sign, units in CURRENCIES.items()):
-        return NO_CURRENCY
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
-    if len(INNER_DOT.findall(INITIALS.sub("", CENTS.sub("", word)))) > len(SAID_DOT.findall(out)):
+    if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
     return None
 
@@ -99,34 +108,45 @@ def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[lis
         plain[i] = "x"
 
 
-def _magnitude(word: str) -> bool:
-    head = re.split(r"[-–—+]", spoken.split(word)[1].lower())[0]
-    return head in MAGNITUDES or head.removesuffix("s") in MAGNITUDES
+def _signed(word: str) -> bool:
+    return any(unicodedata.category(c) == "Sc" for c in word)
 
 
-def _carried(words: list[str], groups: list[list]) -> dict[int, tuple[str, int, bool]]:
-    """The words misaki says with the currency of an earlier amount: for each the sign, the amount's place,
-    and whether the currency belongs there, after a magnitude the amount did not say it before."""
-    carried = {}
-    for i, group in enumerate(groups):
-        sign = next((t._.currency for t in group if t._.currency), None)
-        if sign is None or sign in words[i]:
-            continue
-        source = next((j for j in reversed(range(i)) if sign in words[j]), None)
-        if source is not None:
-            said_there = any(t._.currency for t in groups[source])
-            carried[i] = sign, source, _magnitude(words[i]) and not said_there
-    return carried
+def _scale(word: str) -> bool:
+    core = re.split("[-–—]", re.sub(r"^\W+|\W+$", "", word).lower())[0]
+    return core in SCALES or core.removesuffix("s") in SCALES
 
 
-def _names_currency(model, said: str) -> bool:
-    def bare(phonemes: str) -> list[str]:
-        return re.sub(f"[{STRESS}]", "", phonemes.replace("ɾ", "T")).split()
+def _ends(word: str) -> bool:
+    """Whether punctuation ends it, so that what follows an amount is not its magnitude."""
+    return re.search(r"[.,;:!?…]\W*$", word) is not None
 
-    units = {u for w in CURRENCY_WORDS for u in bare(model(w, preprocess=False)[0])}
-    # /phonemes/ may be the other accent's.
-    units |= {u + plural for names in CURRENCIES.values() for name in names for u in bare(name) for plural in ("", "z")}
-    return any(token.strip('.,;:!?…—“”"()') in units for token in bare(said))
+
+def _proved(words: list[str], i: int, groups: list[list], film: dict[str, str] | None) -> bool:
+    """Whether the amount at `i` is known to be said right, with the word after it."""
+    word, after = words[i], words[i + 1] if i + 1 < len(words) else ""
+    amount = AMOUNT.fullmatch(word)
+    form, after_form = (None if film is None else spoken.lookup(w.strip("[]{}`"), film) for w in (word, after))
+    if _scale(after) and not _ends(word):
+        return bool(
+            amount
+            and not amount["close"]
+            and MAGNITUDE.fullmatch(after)
+            and form is not None
+            # Digits or number words, a space or a hyphen apart.
+            and all(
+                part in NUMBERS or re.fullmatch(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?", part)
+                for part in re.split(r"\s+|(?<=[a-z])-(?=[a-z])", form.strip().lower())
+            )
+            and after_form is None
+            and any(t._.currency for t in groups[i + 1])
+        )
+    if form is not None:
+        return True
+    if not amount or len(amount["decimals"] or "00") != 2:
+        return False
+    said = "".join(t.phonemes or "" for t in groups[i])
+    return UNKNOWN not in said and any(unit in said for c in word for unit in CURRENCIES.get(c, ()))
 
 
 def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[tuple[str | None, str | None]]:
@@ -135,27 +155,19 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
     if not words:
         return []
     groups, unmatched = _grouped(model, words, film)
-    formed: set[int] = set()
-    carried: dict[int, tuple[str, int, bool]] = {}
-    if film is not None:
-        formed = {
-            i
-            for i, w in enumerate(words)
-            if w not in spoken.MARKS and spoken.lookup(w.strip("[]{}`"), film) is not None
-        }
-        carried = _carried(words, groups)
-    # The amounts whose currency is said on a later word, after the form that replaces them.
-    after = {source: i for i, (_, source, belongs) in carried.items() if belongs}
-    # Anywhere else it is said twice, after a form or the amount's own reading, or on a word it does not
-    # belong to: that word is read without it.
-    stray = {i: source for i, (_, source, belongs) in carried.items() if not belongs}
+    # misaki says an amount's currency on a later number. Only a magnitude right after the amount takes
+    # it: any other word is read as in the line without its signs.
+    stray = [
+        i
+        for i, group in enumerate(groups)
+        if any(t._.currency for t in group)
+        and not _signed(words[i])
+        and not (i and _signed(words[i - 1]) and not _ends(words[i - 1]) and MAGNITUDE.fullmatch(words[i]))
+    ]
     if stray:
-        bare = list(words)
-        for source in set(stray.values()):
-            bare[source] = "".join(c for c in bare[source] if c not in CURRENCIES)
+        bare = ["".join(c for c in w if not _signed(c)) for w in words]
         without = _grouped(model, bare, film)[0]
-        for i in stray:
-            groups[i] = without[i]
+        groups = [without[i] if i in stray else group for i, group in enumerate(groups)]
     read = []
     for i, (word, group) in enumerate(zip(words, groups)):
         said, why = None, None
@@ -163,26 +175,14 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
             why = f"the word {word!r} {unmatched[i]}"
         elif word in spoken.MARKS:
             said = spoken.MARKS[word]
+        elif _signed(word) and not _proved(words, i, groups, film):
+            why = f"the word {word!r} {UNSAFE}"
         else:
             plain = word.strip("[]{}`")
             form = None if film is None else spoken.lookup(plain, film)
             if form is not None:
-                sign, _, belongs = carried.get(i, ("", 0, False))
-                # The form of a magnitude keeps the currency misaki says after it.
-                unit = model.lexicon.append_currency("", sign).strip() if belongs else ""
-                said, why = _form(model, word, form, vocab, unit)
-                if i in after and said is not None and _names_currency(model, said):
-                    said, why = None, (
-                        f"the spoken form {form!r} of {word!r} cannot be said: its currency is said after "
-                        f"{spoken.split(words[after[i]])[1]!r}, so leave the currency out of the form, or "
-                        "write the amount in the script as it is said"
-                    )
-            elif reason := _misread(spoken.nfc(plain), group):
-                if i in after and reason == NO_CURRENCY:
-                    reason = (
-                        "is an amount that would be said without its currency, which is said after "
-                        f"{spoken.split(words[after[i]])[1]!r}, so its spoken form leaves the currency out"
-                    )
+                said, why = _form(model, word, form, vocab)
+            elif not _signed(word) and (reason := _misread(spoken.nfc(plain), group)):
                 why = f"the word {word!r} {reason}"
             else:
                 said = "".join(t.phonemes or "" for t in group)
@@ -191,9 +191,8 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
     return read
 
 
-def _form(model, word: str, form: str, vocab, unit: str = "") -> tuple[str | None, str | None]:
-    """A word's spoken form as phonemes in the word's own punctuation, or why it cannot be said. `unit` is
-    a currency said after the word, added when the form does not name one."""
+def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
+    """A word's spoken form as phonemes in the word's own punctuation, or why it cannot be said."""
     cannot = f"the spoken form {form!r} of {word!r} cannot be said"
     if form.startswith("/"):
         said = form[1:-1].strip().replace("ɾ", "T") if len(form) > 2 and form.endswith("/") else ""
@@ -207,8 +206,6 @@ def _form(model, word: str, form: str, vocab, unit: str = "") -> tuple[str | Non
         said = " ".join(ps for ps, _ in read)
         if not sounds(said):
             return None, f"{cannot}: it holds no word"
-    if unit and not _names_currency(model, said):
-        said += f" {unit}"
     lead, _, tail = spoken.split(word.strip("[]{}`"))
     keep = '.,;:!?…—“”"()'
     return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep), None
@@ -229,7 +226,7 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
                 said_line.append((word, said))
             elif spoken.nfc(word) not in bad:
                 bad[spoken.nfc(word)] = why
-                plain_word |= why.startswith("the word")
+                plain_word |= why.startswith("the word") and not why.endswith(UNSAFE)
         out.append(said_line)
     if keys or bad:
         raise spoken.refusal(keys or {}, bad, HINT if plain_word else None)
