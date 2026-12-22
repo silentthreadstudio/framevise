@@ -45,6 +45,10 @@ What the gate fetches, each at its locked version and once per machine (later ru
   desktop app's built test runs it hidden, with no window and no Dock icon; it also needs `ffmpeg`.
 - **On Apple silicon, the audio worker's speaking group** (see [workers/audio](workers/audio/README.md)).
 
+What this adds to a run, measured on an Apple silicon Mac that was busy with other work: the desktop app's
+built test about 12 s; the speaking group and its tests 25 to 65 s; the Electron step 2 to 6 s on a new
+checkout (unpacking) and 0.1 s after. The first download of each comes on top.
+
 It never downloads a model. The two tests that load one run when the engine home already holds both (set
 `FV_AUDIO_MODELS` to use another folder) and memory pressure is at level 1. The capture tests need the headless
 browser, which `bun run --cwd workers/capture browser` fetches.
