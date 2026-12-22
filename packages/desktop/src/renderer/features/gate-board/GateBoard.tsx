@@ -13,10 +13,12 @@ import { fileId, type Source, SubmittedFile, size } from "./Files.tsx";
 import { type FilmShape, readFilmShape } from "./film-json.ts";
 import { useLoads } from "./loads.ts";
 import {
+  count,
   filesToRead,
   filmOf,
   formatSize,
   formatsOf,
+  loadingCount,
   named,
   readiness,
   regionWords,
@@ -26,7 +28,7 @@ import {
 } from "./model.ts";
 import { NextUp, type Waiter } from "./NextUp.tsx";
 import { focusNote } from "./NoteForm.tsx";
-import { Notices } from "./Notices.tsx";
+import { Notices, RELOADED_ID } from "./Notices.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
 import { Changed, send } from "./send.ts";
@@ -93,9 +95,16 @@ export function GateBoard(props: {
 
   if (!detail.data || !client) {
     return (
-      <Waiting gateId={gateId} {...(detail.error ? { title: "Nothing to review here" } : {})}>
+      <Waiting
+        gateId={gateId}
+        onOpen={props.onOpen}
+        {...(detail.error ? { title: "Nothing to review here" } : {})}
+      >
         {detail.error ? (
-          <p className="notice bad">Could not open this gate: {detail.error}</p>
+          <p>
+            The {gateId.slice(film.length + 1)} review of the film {film} could not be opened. Check
+            the link, or pick a film from the list.
+          </p>
         ) : state.status === "offline" ? (
           <p className="notice">
             The engine is not running. Any framevise command starts it, and this page connects by
@@ -127,18 +136,28 @@ export function GateBoard(props: {
   );
 }
 
-/** A gate that is not on screen yet, or cannot be. */
-function Waiting(props: { gateId: string; title?: string; children: ReactNode }) {
+/** A gate that is not on screen yet, or cannot be. Laid out like the films list. */
+function Waiting(props: {
+  gateId: string;
+  title?: string;
+  children: ReactNode;
+  onOpen?: ((gateId: string | null) => void) | undefined;
+}) {
   const film = filmOf(props.gateId);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   return (
-    <main className="board-waiting">
-      <p className="muted">{film}</p>
+    <main className="films">
       <h1 ref={heading} tabIndex={-1}>
         {props.title ?? `Review ${props.gateId.slice(film.length + 1)}`}
       </h1>
-      <div role="status">{props.children}</div>
+      <div className="empty-card">
+        {!props.title && <p className="muted">{film}</p>}
+        <div role="status">{props.children}</div>
+        <button type="button" onClick={() => props.onOpen?.(null)}>
+          Back to all films
+        </button>
+      </div>
     </main>
   );
 }
@@ -164,8 +183,8 @@ export function BoardView(props: BoardViewProps) {
   const row = detail.gates.find((g) => g.gate.gate_id === gateId);
   if (!row) {
     return (
-      <Waiting gateId={gateId} title="Nothing to review here">
-        <p className="notice bad">
+      <Waiting gateId={gateId} title="Nothing to review here" onOpen={props.onOpen}>
+        <p>
           There is no {gateId.slice(detail.film.length + 1)} review for the film {detail.film}.
         </p>
       </Waiting>
@@ -195,7 +214,17 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     opened.current = reopened;
     update((d) => moveAside(d, d.on));
   }, [reopened, update]);
-  const toLook = toLookAt(submission, loads);
+  /** The files that had not shown when Load again was pressed, for this round of this gate. */
+  const round = `${stamp}.${reopened}`;
+  const [tried, setTried] = useState({ round, paths: new Set<string>() as ReadonlySet<string> });
+  const retried = tried.round === round ? tried.paths : new Set<string>();
+  // One that showed after all starts over, should it fail later.
+  useEffect(() => {
+    if (![...retried].some((path) => loads.get(path) === "ready")) return;
+    const paths = new Set([...retried].filter((path) => loads.get(path) !== "ready"));
+    setTried({ round, paths });
+  });
+  const toLook = toLookAt(submission, loads, retried);
   const ticked = tickKey(revision, toLook);
   useEffect(() => setSeenOn((on) => (on === ticked ? on : undefined)), [ticked]);
   const seenOutside = seenOn === ticked;
@@ -227,9 +256,46 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const moments = submission?.moments ?? [];
   const formats = submission ? formatsOf(submission, known) : [];
   const pending = row.gate.status === "pending";
-  const ready = readiness({ online, submission, styleframes, loads, shape, seenOutside });
-  const failed = [...loads.values()].some((load) => load === "failed" || load === "short");
-  const source: Source = { client, film, revision, report, loads };
+  const ready = readiness({
+    online,
+    submission,
+    styleframes,
+    loads,
+    shape,
+    seenOutside,
+    retried,
+  });
+  const wrong = [...loads.values()].filter((l) => l === "failed" || l === "short");
+  const unshown = [...loads].flatMap(([path, load]) => (load === "unshown" ? [path] : []));
+  const trouble =
+    wrong.length > 0
+      ? "Some files are not all there or did not load."
+      : unshown.length > 0
+        ? `${count(unshown.length, "file")} did not show.`
+        : undefined;
+  /** Where Load again was pressed, until what it asked for has settled. */
+  const [asked, setAsked] = useState<"notice" | "decision">();
+  const reloading = asked !== undefined && loadingCount(submission, loads) > 0;
+  const [reloaded, setReloaded] = useState<{ revision: string; from: "notice" | "decision" }>();
+  useEffect(() => {
+    if (!asked || reloading) return;
+    setAsked(undefined);
+    if (!trouble) setReloaded({ revision, from: asked });
+  }, [asked, reloading, trouble, revision]);
+  // The button leaves once nothing is wrong: the focus it held stays beside where it was.
+  useEffect(() => {
+    if (!reloaded || (document.activeElement && document.activeElement !== document.body)) return;
+    const next = reloaded.from === "notice" ? RELOADED_ID : DECISION_ID;
+    document.getElementById(next)?.focus({ preventScroll: true });
+  }, [reloaded]);
+  const loadAgain = (from: "notice" | "decision") => {
+    // With no engine nothing is tried, so nothing is counted as tried.
+    if (online) setTried({ round, paths: new Set([...retried, ...unshown]) });
+    setAsked(from);
+    setReloaded(undefined);
+    props.onRetry?.();
+  };
+  const source: Source = { client, film, revision, report, loads, retried };
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
@@ -319,8 +385,10 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           lastAsked={lastAsked?.note}
           notes={openNotes}
           where={(note) => wordsFor(note.where.format, note.where.region)}
-          failed={failed}
-          onRetry={props.onRetry}
+          trouble={trouble}
+          reloading={reloading}
+          reloaded={!trouble && reloaded?.revision === revision}
+          onLoadAgain={() => loadAgain("notice")}
           submission={submission}
           styleframes={styleframes}
         />
@@ -379,6 +447,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           seenOutside={seenOutside}
           onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
           sending={sending}
+          {...(trouble || reloading
+            ? { loadAgain: { busy: reloading, onPress: () => loadAgain("decision") } }
+            : {})}
           {...(error && error.epoch === epoch ? { error: error.text } : {})}
           onDecide={decide}
           canPutBack={(word) => !word.moment || stillOf(word) !== undefined}

@@ -17,14 +17,20 @@ export function useLoads(revision: string): [ReadonlyMap<string, Load>, Report] 
   return [held.revision === revision ? held.loads : new Map(), report];
 }
 
+/** What a file's check found: its bytes' wholeness, or that they or its end did not come. */
+export type Check = Wholeness | "failed" | "unshown";
+
+/** An element that has said nothing for this long did not show. */
+export const SHOW_MS = 30_000;
+
 /**
- * A picture, sound or video is ready once the element shows it and the file is whole. What is whole
- * and still does not show cannot be played here. The caller's component is keyed by the file's URL,
- * so another revision starts over.
+ * A picture, sound or video is ready once the element shows it and the file is whole. One that does
+ * not show this time is told apart from one that cannot be checked. The caller's component is keyed
+ * by the file's URL, so another revision starts over.
  */
-export function useWhole(check: () => Promise<Wholeness>, done: (load: Load) => void) {
+export function useWhole(check: () => Promise<Check>, done: (load: Load) => void) {
   const [shown, setShown] = useState<boolean>();
-  const [whole, setWhole] = useState<Wholeness | "failed">();
+  const [whole, setWhole] = useState<Check>();
   const held = useRef({ check, done });
   held.current = { check, done };
   useEffect(() => {
@@ -37,20 +43,27 @@ export function useWhole(check: () => Promise<Wholeness>, done: (load: Load) => 
       gone = true;
     };
   }, []);
+  useEffect(() => {
+    const late = setTimeout(() => setShown((shown) => shown ?? false), SHOW_MS);
+    return () => clearTimeout(late);
+  }, []);
   const load = settled(whole, shown);
   useEffect(() => {
     if (load !== "loading") held.current.done(load);
   }, [load]);
   return {
+    /** The element has nothing to draw. */
+    broken: shown === false,
     onShown: useCallback(() => setShown(true), []),
     onFailed: useCallback(() => setShown(false), []),
   };
 }
 
 /** What a file's check and its element say together. */
-export function settled(whole: Wholeness | "failed" | undefined, shown: boolean | undefined): Load {
-  if (whole === undefined) return "loading";
-  if (whole !== "whole") return whole;
+export function settled(check: Check | undefined, shown: boolean | undefined): Load {
+  if (check === undefined) return "loading";
+  if (check === "short" || check === "failed" || check === "unshown") return check;
   if (shown === undefined) return "loading";
-  return shown ? "ready" : "unchecked";
+  if (!shown) return "unshown";
+  return check === "whole" ? "ready" : "unchecked";
 }

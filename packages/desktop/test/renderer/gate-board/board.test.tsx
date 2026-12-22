@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, RoomMoment } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FilmList } from "../../../src/renderer/features/films/index.ts";
+import { Decision } from "../../../src/renderer/features/gate-board/Decision.tsx";
+import { FileNotice } from "../../../src/renderer/features/gate-board/Files.tsx";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
 import { Markdown } from "../../../src/renderer/features/gate-board/Markdown.tsx";
 import { NextUp } from "../../../src/renderer/features/gate-board/NextUp.tsx";
@@ -351,5 +353,56 @@ describe("a submitted document", () => {
       expect(html).toContain(part);
     }
     expect(html).not.toContain("<script>");
+  });
+});
+
+describe("what is said of a file", () => {
+  const notice = (load: "unshown" | "unchecked", retried = false) =>
+    renderToStaticMarkup(<FileNotice load={load} retried={retried} />);
+
+  test("says it did not show, and offers a tick only after Load again", () => {
+    expect(notice("unshown")).toContain("This file did not show. Press Load again.");
+    expect(notice("unshown")).not.toContain("tick");
+    expect(notice("unshown", true)).toContain("still did not show after loading again");
+    expect(notice("unshown", true)).toContain("tick the box");
+  });
+
+  test("lists the files of a tick one by one", () => {
+    const html = renderToStaticMarkup(
+      <Decision
+        gate={{ gate: { gate_id: "f.research", stage: "research", status: "pending" } }}
+        draft={{ on: "1", note: "", notes: [], earlier: [] }}
+        onDraft={() => {}}
+        readiness={{}}
+        canPutBack={() => false}
+        onPutBack={() => {}}
+        onShowOpen={() => {}}
+        where={() => undefined}
+        toLook={["research/a.bin", "research/b.bin"]}
+        seenOutside={false}
+        onSeenOutside={() => {}}
+        sending={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(html).toContain('<span class="seen-file">research/a.bin</span>');
+    expect(html).toContain('<span class="seen-file">research/b.bin</span>');
+  });
+
+  test("speaks plainly where there is nothing to review", () => {
+    const html = renderToStaticMarkup(
+      <BoardView
+        gateId="tide.look"
+        detail={detail}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+    expect(html).toContain('<main class="films">');
+    expect(html).toContain("There is no look review for the film tide.");
+    expect(html).toContain("Back to all films");
+    expect(html).not.toContain("notice bad");
   });
 });

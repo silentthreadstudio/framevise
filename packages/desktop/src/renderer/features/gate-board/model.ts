@@ -56,8 +56,28 @@ export function formatsOf({ moments = [] }: RoomSubmission, shape?: FilmShape): 
   return FormatId.options.filter((f) => made.has(f) || shape?.formats[f]);
 }
 
-/** `short` and `unchecked` are `Wholeness`; `failed` did not arrive, `cut` is too long to show. */
-export type Load = "loading" | "ready" | "failed" | "cut" | "short" | "unchecked";
+/**
+ * `short` and `unchecked` are `Wholeness`; `failed` did not arrive, `unshown` arrived and did not
+ * show, `cut` is too long to show.
+ */
+export type Load = "loading" | "ready" | "failed" | "cut" | "short" | "unchecked" | "unshown";
+
+/**
+ * A file's load as a decision counts it: one that did not show even after Load again may be looked
+ * at another way, like one that cannot be shown here.
+ */
+function counted(loads: ReadonlyMap<string, Load>, retried: ReadonlySet<string>, path: string) {
+  const load = loads.get(path) ?? "loading";
+  return load === "unshown" && retried.has(path) ? "unchecked" : load;
+}
+
+export const loadingCount = (
+  submission: RoomSubmission | undefined,
+  loads: ReadonlyMap<string, Load>,
+) =>
+  submission
+    ? onScreen(submission).filter((path) => (loads.get(path) ?? "loading") === "loading").length
+    : 0;
 
 export interface Readiness {
   /** Why no decision may be made yet. */
@@ -75,6 +95,8 @@ export interface Material {
   shape: FilmShape | "loading" | "unreadable";
   /** The owner says they have looked at what the room cannot show. */
   seenOutside: boolean;
+  /** The files that had not shown when the owner last pressed Load again, or before. */
+  retried?: ReadonlySet<string>;
 }
 
 /** Every file that has to be on screen: the files to read and the stills. */
@@ -91,17 +113,22 @@ const unshown = (submission: RoomSubmission) =>
     .map((f) => f.path);
 
 /**
- * The files the owner has to open another way: those not shown here, and those that could not be
- * checked or played. None until everything has settled, so a tick covers a list that stays.
+ * The files the owner has to open another way: those not shown here, those that could not be
+ * checked, and those that did not show even after Load again. None until everything has settled, so
+ * a tick covers a list that stays.
  */
 export function toLookAt(
   submission: RoomSubmission | undefined,
   loads: ReadonlyMap<string, Load>,
+  retried: ReadonlySet<string> = new Set(),
 ): string[] {
   if (!submission) return [];
   const paths = onScreen(submission);
   if (paths.some((path) => (loads.get(path) ?? "loading") === "loading")) return [];
-  return [...unshown(submission), ...paths.filter((path) => loads.get(path) === "unchecked")];
+  return [
+    ...unshown(submission),
+    ...paths.filter((p) => counted(loads, retried, p) === "unchecked"),
+  ];
 }
 
 /** What a tick holds for: that version of the gate and those files, nothing else. */
@@ -113,12 +140,20 @@ export const tickKey = (revision: string, files: readonly string[]) =>
  * missing or unchecked holds up approval only: it can always be sent back.
  */
 export function readiness(material: Material): Readiness {
-  const { online, submission, styleframes, loads, shape, seenOutside } = material;
+  const {
+    online,
+    submission,
+    styleframes,
+    loads,
+    shape,
+    seenOutside,
+    retried = new Set(),
+  } = material;
   if (!online) return { all: "The engine is not running." };
   if (!submission || submission.files.length === 0) {
     return { approve: "There are no submitted files to approve." };
   }
-  const shown = onScreen(submission).map((path) => loads.get(path) ?? "loading");
+  const shown = onScreen(submission).map((path) => counted(loads, retried, path));
   const of = (load: Load) => shown.filter((l) => l === load).length;
   if (of("loading")) return { all: `Loading ${count(of("loading"), "submitted file")}.` };
   if (styleframes && submission.moments && shape === "loading") {
@@ -132,7 +167,9 @@ export function readiness(material: Material): Readiness {
   const unticked = !seenOutside && of("unchecked") > 0;
   const approve =
     flaw(submission, styleframes, shape, of) ??
-    (unticked ? "Look at what cannot be checked here, then tick the box above." : undefined);
+    (unticked
+      ? "Look at what cannot be checked or shown here, then tick the box above."
+      : undefined);
   return approve ? { approve } : {};
 }
 
@@ -150,6 +187,7 @@ function flaw(
   }
   if (of("short")) return some(of("short"), "is not all there", "are not all there");
   if (of("failed")) return some(of("failed"), "did not load", "did not load");
+  if (of("unshown")) return some(of("unshown"), "did not show", "did not show");
   if (of("cut")) return "A submitted file is too long to show whole.";
   if (!styleframes) return undefined;
   if (!submission.moments) return "The styleframe plan could not be read.";

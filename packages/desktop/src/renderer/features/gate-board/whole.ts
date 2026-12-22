@@ -263,27 +263,34 @@ export async function wholeMedia(read: ReadRange, size: number): Promise<Wholene
   return mp3(await read(0, size));
 }
 
-/** Decodes the last moment of a sound or a video, in an element of its own. */
-export function endDecodes(url: string, tag: "video" | "audio", ms = 20_000): Promise<boolean> {
+/**
+ * Decodes the last moment of a sound or a video, in an element of its own. `unshown` is an end that
+ * did not arrive or decode in time; `unchecked` states no length, so it has no end to go to.
+ */
+export function endDecodes(
+  url: string,
+  tag: "video" | "audio",
+  ms = 20_000,
+): Promise<"whole" | "unchecked" | "unshown"> {
   return new Promise((resolve) => {
     const media = document.createElement(tag);
-    const done = (whole: boolean) => {
+    const done = (end: "whole" | "unchecked" | "unshown") => {
       clearTimeout(timer);
       media.onloadedmetadata = media.onseeked = media.onerror = null;
       media.removeAttribute("src");
       media.load();
-      resolve(whole);
+      resolve(end);
     };
-    const timer = setTimeout(() => done(false), ms);
+    const timer = setTimeout(() => done("unshown"), ms);
     media.muted = true;
     media.preload = "auto";
     media.crossOrigin = "anonymous";
-    media.onerror = () => done(false);
+    media.onerror = () => done("unshown");
     media.onloadedmetadata = () => {
-      if (!Number.isFinite(media.duration)) return done(false);
+      if (!Number.isFinite(media.duration)) return done("unchecked");
       media.currentTime = Math.max(media.duration - 0.05, 0);
     };
-    media.onseeked = () => done(true);
+    media.onseeked = () => done("whole");
     media.src = url;
   });
 }

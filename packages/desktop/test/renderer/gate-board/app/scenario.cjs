@@ -162,6 +162,44 @@ module.exports = async ({ electron, app, win }) => {
   await click(button("Keep note"));
   await until(`!${changes}.disabled`, "the kept note can be sent");
 
+  // A passing load error on a whole still: said, never ticked past, and loaded again in place.
+  let cancel = 0;
+  electron.session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ["http://127.0.0.1/*"] },
+    (details, done) => {
+      const hit = details.resourceType === "image" && details.url.includes("16x9.png");
+      if (hit && cancel > 0) cancel -= 1;
+      else return done({});
+      done({ cancel: true });
+    },
+  );
+  const again = "document.querySelector('.notices .load-again')";
+  const pressAgain = () => js(`(${again}).focus(), (${again}).click()`);
+  const said = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
+  const unshown = async () => {
+    win().webContents.reload();
+    await pause(300);
+    await until(`${said("did not show")} && ${again} && ${loaded}`, "said it did not show");
+    await expect(`${approve}.disabled`, "Approve is off");
+    await expect("!document.querySelector('.check')", "no tick is offered");
+    await expect("document.querySelector('.still img[hidden]')", "no broken-image icon");
+  };
+  cancel = 1;
+  await unshown();
+  await pressAgain();
+  await until(`${said("Everything loaded this time.")} && !${approve}.disabled`, "shown");
+  await until("document.activeElement.id === 'reloaded'", "kept focus where the button was");
+
+  // Still not there after Load again: now, and only now, the tick is offered.
+  cancel = 2;
+  await unshown();
+  await pressAgain();
+  await until(`${said("still did not show")} && document.querySelector('.check')`, "offered");
+  await expect(`document.activeElement === ${again}`, "focus stays on Load again");
+  await expect(`${approve}.disabled`, "Approve waits for the tick");
+  await click("document.querySelector('.check input')");
+  await until(`!${approve}.disabled`, "approvable once ticked");
+
   // A still with a third of its bytes is not loaded, and the gate can still be sent back.
   step("cut-still");
   win().webContents.reload();

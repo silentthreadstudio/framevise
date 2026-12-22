@@ -14,12 +14,17 @@ export interface Source {
   revision: string;
   report: Report;
   loads: ReadonlyMap<string, Load>;
+  /** The files that had not shown when the owner pressed Load again. */
+  retried: ReadonlySet<string>;
 }
 
 export const fileId = (path: string) => `file-${encodeURIComponent(path)}`;
 
-/** What is said beside a file that is not simply there. An unchecked one is never called broken. */
-export function FileNotice({ load, name }: { load: Load | undefined; name: string }) {
+/**
+ * What is said beside a file that is not simply there. An unchecked one is never called broken. The
+ * name is on screen above, so it is not said again.
+ */
+export function FileNotice({ load, retried }: { load: Load | undefined; retried?: boolean }) {
   if (load === "short") {
     return (
       <p className="notice bad">
@@ -27,12 +32,21 @@ export function FileNotice({ load, name }: { load: Load | undefined; name: strin
       </p>
     );
   }
-  if (load === "failed") return <p className="notice bad">{name} did not load.</p>;
+  if (load === "failed") return <p className="notice bad">This file did not load.</p>;
+  if (load === "unshown") {
+    return (
+      <p className="notice bad">
+        {retried
+          ? "This file still did not show after loading again. Open it from the film folder, then tick the box beside your decision."
+          : "This file did not show. Press Load again."}
+      </p>
+    );
+  }
   if (load !== "unchecked") return null;
   return (
     <p className="notice">
-      {name} cannot be checked or played in full here. Open it from the film folder, then tick the
-      box beside your decision.
+      This file cannot be checked or played in full here. Open it from the film folder, then tick
+      the box beside your decision.
     </p>
   );
 }
@@ -76,13 +90,13 @@ interface Shows {
 
 function Picture({ file, source, url }: Shows) {
   const { client, film, revision, report } = source;
-  const { onShown, onFailed } = useWhole(
+  const { onShown, onFailed, broken } = useWhole(
     async () => wholePicture(await client.bytes(film, file.path, revision)),
     (load) => report(file.path, load, revision),
   );
   return (
     <>
-      <FileNotice load={source.loads.get(file.path)} name={named(file.path)} />
+      <FileNotice load={source.loads.get(file.path)} retried={source.retried.has(file.path)} />
       <img
         className="picture"
         crossOrigin="anonymous"
@@ -90,6 +104,8 @@ function Picture({ file, source, url }: Shows) {
         alt={`Submitted file ${named(file.path)}`}
         onLoad={onShown}
         onError={onFailed}
+        // Never the browser's broken-image icon: the notice says it.
+        hidden={broken}
       />
     </>
   );
@@ -104,13 +120,13 @@ function Playable({ video, file, source, url }: Shows & { video: boolean }) {
         client.bytes(film, file.path, revision, [from, to]);
       const whole = await wholeMedia(read, file.bytes);
       if (whole !== "whole") return whole;
-      return (await endDecodes(url, Tag)) ? "whole" : "unchecked";
+      return endDecodes(url, Tag);
     },
     (load) => report(file.path, load, revision),
   );
   return (
     <>
-      <FileNotice load={source.loads.get(file.path)} name={named(file.path)} />
+      <FileNotice load={source.loads.get(file.path)} retried={source.retried.has(file.path)} />
       <Tag
         controls
         preload="auto"

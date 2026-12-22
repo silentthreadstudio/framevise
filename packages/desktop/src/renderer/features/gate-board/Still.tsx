@@ -35,7 +35,7 @@ export function Still(props: {
 }) {
   const { still, moment, size, marks, drawing, onBox, media, scale, ratio } = props;
   const url = media.client.mediaUrl(media.film, still.path, media.revision);
-  const { onShown, onFailed } = useWhole(
+  const { onShown, onFailed, broken } = useWhole(
     async () => wholePicture(await media.client.bytes(media.film, still.path, media.revision)),
     (load) => media.report(still.path, load, media.revision),
   );
@@ -67,7 +67,7 @@ export function Still(props: {
 
   return (
     <>
-      <FileNotice load={media.loads.get(still.path)} name={still.path} />
+      <FileNotice load={media.loads.get(still.path)} retried={media.retried.has(still.path)} />
       {/* A still wider than its column scrolls, and then takes focus to be moved by keyboard. */}
       <div
         className="still-scroll"
@@ -76,6 +76,7 @@ export function Still(props: {
       >
         <div
           className="still"
+          data-broken={broken ? "" : undefined}
           style={
             scale === "true"
               ? { width: still.width / ratio, height: still.height / ratio }
@@ -89,13 +90,14 @@ export function Still(props: {
             draggable={false}
             onLoad={onShown}
             onError={onFailed}
+            hidden={broken}
           />
           <div
             className="region-layer"
             aria-hidden="true"
-            data-drawable={onBox ? "" : undefined}
+            data-drawable={onBox && !broken ? "" : undefined}
             onPointerDown={(event) => {
-              if (!onBox || event.button !== 0) return;
+              if (!onBox || broken || event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
               from.current = at(event).point;
             }}

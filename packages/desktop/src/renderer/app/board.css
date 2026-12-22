@@ -22,12 +22,6 @@
   position: absolute;
 }
 
-.board-waiting {
-  display: grid;
-  gap: 12px;
-  padding: 24px 20px;
-}
-
 .board-head {
   display: flex;
   flex-wrap: wrap;
@@ -124,6 +118,21 @@
   align-items: flex-start;
   gap: 8px;
   cursor: pointer;
+}
+
+.seen-file {
+  display: block;
+  margin-top: 4px;
+  font:
+    600 13px / 1.5 ui-monospace,
+    Menlo,
+    monospace;
+}
+
+.load-again {
+  justify-self: start;
+  padding: 0;
+  min-height: 24px;
 }
 
 .options label {
@@ -291,6 +300,10 @@
   min-height: 32px;
 }
 
+.stills figure > .notice {
+  margin-bottom: 8px;
+}
+
 .still-scroll {
   overflow: auto;
 }
@@ -301,10 +314,18 @@
   outline-offset: -1px;
 }
 
+.still[data-broken] {
+  outline: 1px dashed var(--control);
+}
+
 .still img {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.still img[hidden] {
+  display: none;
 }
 
 .region-layer {

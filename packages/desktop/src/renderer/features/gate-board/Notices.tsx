@@ -2,6 +2,22 @@
 import type { Note, RoomSubmission } from "@framevise/spec";
 import { count } from "./model.ts";
 
+export const RELOADED_ID = "reloaded";
+
+/** Stays on screen, and keeps the focus, while what it asked for is on its way. */
+export function LoadAgain({ busy, onPress }: { busy: boolean; onPress(): void }) {
+  return (
+    <button
+      type="button"
+      className="quiet load-again"
+      aria-disabled={busy || undefined}
+      onClick={busy ? undefined : onPress}
+    >
+      {busy ? "Loading again" : "Load again"}
+    </button>
+  );
+}
+
 export function Notices(props: {
   online: boolean;
   stale: string | undefined;
@@ -10,8 +26,12 @@ export function Notices(props: {
   notes: readonly Note[];
   /** Where a note's region is, in words. */
   where(note: Note): string | undefined;
-  failed: boolean;
-  onRetry: (() => void) | undefined;
+  /** What is wrong with the files, when loading them again may help. */
+  trouble: string | undefined;
+  reloading: boolean;
+  /** Load again brought everything. */
+  reloaded: boolean;
+  onLoadAgain(): void;
   submission: RoomSubmission | undefined;
   styleframes: boolean;
 }) {
@@ -27,12 +47,15 @@ export function Notices(props: {
         {props.reopened && (
           <p className="notice">This gate was opened again. What you see has been loaded again.</p>
         )}
-        {props.failed && (
-          <p className="notice bad">
-            Some files are not all there or did not load.{" "}
-            <button type="button" className="quiet" onClick={props.onRetry}>
-              Load again
-            </button>
+        {(props.trouble || props.reloading) && (
+          <p className={props.reloading ? "notice" : "notice bad"}>
+            {props.reloading ? "Loading the files again." : props.trouble}{" "}
+            <LoadAgain busy={props.reloading} onPress={props.onLoadAgain} />
+          </p>
+        )}
+        {props.reloaded && (
+          <p className="notice" id={RELOADED_ID} tabIndex={-1}>
+            Everything loaded this time.
           </p>
         )}
       </div>

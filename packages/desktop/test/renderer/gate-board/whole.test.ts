@@ -2,7 +2,11 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import { settled } from "../../../src/renderer/features/gate-board/loads.ts";
-import { wholeMedia, wholePicture } from "../../../src/renderer/features/gate-board/whole.ts";
+import {
+  endDecodes,
+  wholeMedia,
+  wholePicture,
+} from "../../../src/renderer/features/gate-board/whole.ts";
 import { png } from "./app/png.ts";
 
 const bytes = (...parts: (string | number[] | Uint8Array)[]) =>
@@ -104,10 +108,51 @@ describe("a check and an element together", () => {
   test("call ready only what is whole and shown", () => {
     expect(settled("whole", undefined)).toBe("loading");
     expect(settled("whole", true)).toBe("ready");
-    expect(settled("whole", false)).toBe("unchecked");
+    expect(settled("whole", false)).toBe("unshown");
     expect(settled("short", true)).toBe("short");
     expect(settled("unchecked", true)).toBe("unchecked");
     expect(settled("failed", true)).toBe("failed");
+  });
+
+  test("tell what did not show apart from what cannot be checked", () => {
+    // Its bytes cannot be checked, and it never appeared: a tick must not stand for that.
+    expect(settled("unchecked", false)).toBe("unshown");
+    expect(settled("unchecked", undefined)).toBe("loading");
+    expect(settled("unshown", true)).toBe("unshown");
+  });
+});
+
+/** An element that only does what the test makes it do. */
+async function end(then: (media: Record<string, () => void>) => void, duration = 4, ms = 1_000) {
+  const media = { duration, load() {}, removeAttribute() {} } as unknown as Record<
+    string,
+    () => void
+  >;
+  const before = globalThis.document;
+  globalThis.document = { createElement: () => media } as unknown as Document;
+  try {
+    const answer = endDecodes("u", "audio", ms);
+    then(media);
+    return await answer;
+  } finally {
+    globalThis.document = before;
+  }
+}
+
+describe("the end of a sound or a video", () => {
+  test("that is late or fails to load did not show", async () => {
+    expect(await end(() => {}, 4, 5)).toBe("unshown");
+    expect(await end((media) => media.onerror?.())).toBe("unshown");
+  });
+
+  test("is whole once reached, and unchecked where no length is stated", async () => {
+    const reached = await end((media) => {
+      media.onloadedmetadata?.();
+      media.onseeked?.();
+    });
+    expect(reached).toBe("whole");
+    const endless = await end((media) => media.onloadedmetadata?.(), Number.POSITIVE_INFINITY);
+    expect(endless).toBe("unchecked");
   });
 });
 

@@ -223,6 +223,40 @@ describe("a file that cannot be checked here", () => {
   });
 });
 
+describe("a file that did not show", () => {
+  const path = "styleframes/a/9x16.png";
+  const loads = new Map(loaded).set(path, "unshown");
+
+  test("is never approved by a tick, nor offered for one, and can be sent back", () => {
+    const answer = readiness({ ...material, loads, seenOutside: true });
+    expect(answer).toEqual({ approve: "1 submitted file did not show." });
+    expect(toLookAt(submission, loads)).toEqual([]);
+  });
+
+  test("may be ticked for once it has not shown after Load again", () => {
+    const retried = new Set([path]);
+    expect(toLookAt(submission, loads, retried)).toEqual([path]);
+    expect(readiness({ ...material, loads, retried }).approve).toContain("tick");
+    expect(readiness({ ...material, loads, retried, seenOutside: true })).toEqual({});
+  });
+
+  test("gets no tick because another file was loaded again", () => {
+    const retried = new Set(["styleframes/a/16x9.png"]);
+    expect(toLookAt(submission, loads, retried)).toEqual([]);
+    expect(readiness({ ...material, loads, retried, seenOutside: true }).approve).toBeDefined();
+  });
+
+  test("leaves short and failed files untickable after any number of tries", () => {
+    const retried = new Set([path]);
+    for (const load of ["short", "failed"] as const) {
+      const broken = new Map(loaded).set(path, load);
+      expect(toLookAt(submission, broken, retried)).toEqual([]);
+      const answer = readiness({ ...material, loads: broken, retried, seenOutside: true });
+      expect(answer.approve).toBeDefined();
+    }
+  });
+});
+
 describe("a region in words", () => {
   test("says which part of the still and how much of it", () => {
     const size = { w: 1000, h: 500 };

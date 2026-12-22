@@ -12,6 +12,7 @@ import {
 import { Fragment, type ReactNode } from "react";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
 import type { Readiness } from "./model.ts";
+import { LoadAgain } from "./Notices.tsx";
 
 export interface DecisionProps {
   gate: RoomGate;
@@ -31,6 +32,8 @@ export interface DecisionProps {
   seenOutside: boolean;
   onSeenOutside(seen: boolean): void;
   sending: boolean;
+  /** Given while loading the files again may help, or is under way. */
+  loadAgain?: { busy: boolean; onPress(): void };
   error?: string;
   onDecide(verdict: Verdict): void;
 }
@@ -135,8 +138,12 @@ export function Decision(props: DecisionProps) {
               onChange={(event) => props.onSeenOutside(event.target.checked)}
             />
             <span>
-              I have looked at {props.toLook.length === 1 ? "it" : "them"}, opened another way:{" "}
-              <strong>{props.toLook.join(", ")}</strong>
+              I have looked at {props.toLook.length === 1 ? "it" : "them"}, opened another way:
+              {props.toLook.map((name) => (
+                <span key={name} className="seen-file">
+                  {name}
+                </span>
+              ))}
             </span>
           </label>
         )}
@@ -172,6 +179,7 @@ export function Decision(props: DecisionProps) {
           {reasons.map((reason) => (
             <p key={reason}>{reason}</p>
           ))}
+          {props.loadAgain && <LoadAgain {...props.loadAgain} />}
           {draft.open && !readiness.all && (
             <button type="button" className="quiet" onClick={props.onShowOpen}>
               Go to the open note

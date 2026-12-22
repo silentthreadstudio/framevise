@@ -134,6 +134,11 @@ button:disabled {
   cursor: default;
 }
 
+button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
 button.primary:disabled {
   border-color: var(--control);
   color: #8a8a8a;
