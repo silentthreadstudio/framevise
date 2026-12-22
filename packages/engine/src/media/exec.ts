@@ -99,6 +99,7 @@ interface ChildEvents {
  * that it does not outlive its runner, and `kill` ends its whole tree. It answers `false`, sending
  * nothing, once the exit was seen. Each one running holds one file descriptor more, so a runner
  * close to its limit of them can start fewer.
+ * A scoped script with no `#!` line runs; one with a missing interpreter exits 1 (dash: 127).
  */
 function watched(
   argv: readonly string[],
