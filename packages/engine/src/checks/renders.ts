@@ -232,6 +232,10 @@ export async function checkFreeze(
   const declared = input.film?.intendedStill ?? [];
   const findings: Finding[] = [];
   for (const [format, file] of entries(input.files)) {
+    if (((await probe(file, exec)).video?.frames ?? 0) < 2) {
+      findings.push({ ok: null, subject: file, format, message: "one frame: no freeze to judge" });
+      continue;
+    }
     const over = (
       await stills(file, { noise: FREEZE_NOISE, minSeconds: MAX_STILL_SECONDS }, exec)
     ).filter((s) => s.end - s.start > MAX_STILL_SECONDS + 1e-3);

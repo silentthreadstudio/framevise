@@ -284,6 +284,16 @@ describe("checkFreeze", () => {
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
 
+  test("judges no freeze on one frame", async () => {
+    const file = at("single.mp4");
+    await ffmpeg(["-f", "lavfi", "-i", "color=s=64x36:r=30", "-frames:v", "1", file]);
+    const r = await checkFreeze({ files: { "16x9": file } });
+    assert.deepEqual(
+      r.findings.map((f) => f.ok),
+      [null],
+    );
+  });
+
   // The ffmpeg-heavy tests below, and checkMotion's, take a few seconds alone and over 5 s under
   // heavy machine load, past bun's 5 s default: each carries its own 60 s timeout.
   /** Each finding as `[ok, message]`, the film declaring `spans` (from, to) as intended still. */
