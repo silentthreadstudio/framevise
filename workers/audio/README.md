@@ -166,7 +166,7 @@ The voice reads no currency amount itself: say in `spoken` how each one is said.
 the line writes it, sign, number, scale, range and unit together, and the value is the words to say. Those are
 said and nothing is added. `words.json` keeps the script's words, which share the form's time by their length.
 
-```json
+```json5
 {
   "$2.5 million": "two point five million dollars",
   "$5 to 10m": "five to ten million dollars",
@@ -192,8 +192,8 @@ said and nothing is added. `words.json` keeps the script's words, which share th
 **Read the result's `amounts` before the take is used.** `speak` and `align` list each line that holds a sign or
 code, as written and as it is said:
 
-```json
-"amounts": [{ "line": "It raised $5 million.", "said": "It raised five dollars million." }]
+```json5
+{ "amounts": [{ "line": "It raised $5 million.", "said": "It raised five dollars million." }] }
 ```
 
 Here a key made for `$5` alone is used on a longer amount, and only this list shows it. The key to add is
