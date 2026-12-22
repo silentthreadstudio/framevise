@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { ROOM_ORIGIN, RoomDecideRequest, RoomEvent, RoomNoteRequest } from "../../src/index.ts";
+
+const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
+  schema.safeParse(value).success;
+
+describe("room API", () => {
+  test("the room's origin is its app scheme", () => {
+    assert.equal(ROOM_ORIGIN, "framevise-room://app");
+  });
+
+  test("a note names its film and has text to read; the engine gives the id and kind", () => {
+    const note = { film: "toy", text: "two\nlines" };
+    assert.ok(ok(RoomNoteRequest, note));
+    assert.ok(ok(RoomNoteRequest, { ...note, time: 0, range: [2, 2], format: "9x16" }));
+    for (const bad of [
+      { text: "t" },
+      { film: "toy" },
+      { ...note, text: " \n" },
+      { ...note, time: -1 },
+      { ...note, range: [2, 1] },
+      { ...note, format: "4x5" },
+      { ...note, id: "n1" },
+      { ...note, kind: "text" },
+    ]) {
+      assert.equal(ok(RoomNoteRequest, bad), false, JSON.stringify(bad));
+    }
+  });
+
+  test("a decision is named by its URL, so its body holds no gate id", () => {
+    assert.ok(ok(RoomDecideRequest, { verdict: "changes", note: "no", pick: "a" }));
+    assert.equal(ok(RoomDecideRequest, { gate_id: "toy.look", verdict: "approve" }), false);
+  });
+
+  test("an event names its film", () => {
+    const job = { id: "j", kind: "render", status: "done" };
+    assert.ok(ok(RoomEvent, { type: "job", seq: 1, film: "toy", job }));
+    assert.equal(ok(RoomEvent, { type: "job", seq: 1, job }), false);
+  });
+});
