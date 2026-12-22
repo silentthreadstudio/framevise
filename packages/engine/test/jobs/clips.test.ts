@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, describe, test } from "node:test";
+import { describe, type TestContext, test } from "node:test";
 import {
   createScheduler,
   DEFAULT_HYPERFRAMES_VERSION,
@@ -39,7 +39,8 @@ const spawn = SPAWNS[0]?.spawn as Spawn;
 const [W, H] = [96, 64];
 
 const root = mkdtempSync(join(tmpdir(), "fv-clips-"));
-after(() => rmSync(root, { recursive: true, force: true }));
+// Not an `after` hook: node runs it before the tests registered after the `await` below.
+process.on("exit", () => rmSync(root, { recursive: true, force: true }));
 const folder = () => mkdtempSync(join(root, "at-"));
 
 const ffmpeg = (args: string[]) =>
@@ -83,10 +84,15 @@ function project(body: string): string {
   return at;
 }
 
-/** The sizes of the PNG frames ffmpeg makes of a second of `file` at 30 fps. */
-function sizes(file: string): number[] {
+/** The sizes of the PNG frames ffmpeg makes of a second of `file` at 30 fps, as extracted. */
+function sizes(file: string, ...first: string[]): number[] {
   const out = folder();
-  const png = ["-vf", "fps=30:round=up", "-compression_level", "1", join(out, "%03d.png")];
+  const filters = [
+    "fps=30:round=up",
+    ...first,
+    "setparams=color_primaries=bt709:color_trc=iec61966-2-1",
+  ];
+  const png = ["-vf", filters.join(","), "-compression_level", "1", join(out, "%03d.png")];
   ffmpeg(["-i", file, "-t", "1", ...png]);
   return readdirSync(out)
     .sort()
@@ -227,6 +233,37 @@ describe("a clip too long for HyperFrames' cache", () => {
     });
   });
 
+  test("weighs a file once, and again only when it changes", async () => {
+    const at = project(video("a.mp4"));
+    await withRunner({ ...fake, cacheBytes: twelve }, async (render, ran) => {
+      const reads = () => ran.filter((r) => /^ff(mpeg|probe)$/.test(r.argv[0] ?? "")).length;
+      const first = await render({ project: at });
+      assert.equal(first.status, "failed");
+      const weighed = reads();
+      assert.equal(decodes(ran).length, 1);
+      assert.equal((await render({ project: at })).reason, first.reason);
+      assert.equal(reads(), weighed, "an unchanged file was read again");
+      clip(join(at, "a.mp4"), 24);
+      assert.equal((await render({ project: at })).status, "failed");
+      assert.equal(decodes(ran).length, 2, "a changed file was not weighed again");
+    });
+  });
+
+  test("weighs a clip with tall pixels at the size it is extracted", async () => {
+    const at = project(video("a.mp4"));
+    const file = join(at, "wide.mp4");
+    ffmpeg(["-i", join(at, "a.mp4"), "-vf", "setsar=2", "-pix_fmt", "yuv420p", file]);
+    composition(join(at, "index.html"), video("wide.mp4"));
+    const wide = total(sizes(file, "scale=trunc(iw*sar/2)*2:ih", "setsar=1"));
+    await withRunner({ ...fake, cacheBytes: wide - 1 }, async (render) => {
+      assert.match((await render({ project: at })).reason, /\(192x64, /);
+    });
+    await withRunner({ ...fake, cacheBytes: wide }, async (render) => {
+      const { status, reason } = await render({ project: at });
+      assert.equal(status, "done", reason);
+    });
+  });
+
   test("frames drawn before clips were extracted as PNG are drawn again", async () => {
     await withRunner(fake, async (render, ran) => {
       const frames = join(folder(), "16x9.noindex");
@@ -260,10 +297,34 @@ function rgb(input: string): Buffer[] {
   );
 }
 
-test(`a clip at 24 and at 30 fps keeps its exact pixels in a 30 fps film, cut on a chunk boundary (${DEFAULT_HYPERFRAMES_VERSION})`, {
-  timeout: 900_000,
-  skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
-}, async (t) => {
+/** The bytes of the frames the real CLI extracts of a composition's clips. */
+function extracted(at: string): number {
+  const cache = folder();
+  execFileSync(
+    "bunx",
+    [
+      ...[`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, "render", at, "--format", "png-sequence"],
+      ...["--fps", "30", "--start", "0", "--end", "0.1", "--workers", "1", "--no-browser-gpu"],
+      ...["--video-frame-format", "png", "--output", join(folder(), "out")],
+    ],
+    {
+      stdio: "ignore",
+      timeout: 240_000,
+      env: {
+        ...process.env,
+        HYPERFRAMES_NO_TELEMETRY: "1",
+        DO_NOT_TRACK: "1",
+        HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
+      },
+    },
+  );
+  return readdirSync(cache, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".png"))
+    .reduce((sum, f) => sum + statSync(join(cache, f)).size, 0);
+}
+
+/** Runs `renders` in one slot of the GPU lock, or skips the test when the slots stay busy. */
+async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void> {
   let release: () => void;
   try {
     release = await holdGpu({ waitMs: 600_000 });
@@ -272,30 +333,108 @@ test(`a clip at 24 and at 30 fps keeps its exact pixels in a 30 fps film, cut on
     return;
   }
   try {
-    for (const rate of [24, 30]) {
-      const at = join(folder(), "p");
-      clip(join(at, "a.mp4"), rate);
-      composition(join(at, "index.html"), video("a.mp4"));
-      const source = rgb(join(at, "a.mp4"));
-      assert.equal(source.length, rate);
-      await withRunner({}, async (render) => {
-        const { status, reason, frames } = await render({
-          project: at,
-          to: 30,
-          chunkFrames: 15,
-        });
-        assert.equal(status, "done", reason);
-        const wrong: string[] = [];
-        for (let f = 0; f < 30; f++) {
-          const expected = Math.floor((f * rate) / 30);
-          const [drawn] = rgb(join(frames, frameFile(f)));
-          const off = drawn?.reduce((n, v, i) => n + (v === source[expected]?.[i] ? 0 : 1), 0);
-          if (off !== 0) wrong.push(`frame ${f} (source ${expected}): ${off} values differ`);
-        }
-        assert.deepEqual(wrong, [], `${rate} fps`);
-      });
-    }
+    await renders();
   } finally {
     release();
   }
-});
+}
+
+const real = {
+  timeout: 900_000,
+  skip: reachable ? false : "bunx cannot reach the pinned hyperframes (offline?)",
+};
+
+test(
+  `weighs a clip as the frames ${DEFAULT_HYPERFRAMES_VERSION} extracts of it, to the byte`,
+  real,
+  async (t) => {
+    // Untagged and 24 fps, trimmed between two of its frames and placed between two of the
+    // film's; pixels that are not square; played twice as fast; 10 bits a channel; frames unevenly
+    // timed; and a WebM with alpha.
+    const h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+    const one = 'data-duration="1"';
+    const cases: {
+      fps?: number;
+      filter?: string;
+      encode?: string[];
+      name?: string;
+      attributes: string;
+      at?: string;
+    }[] = [
+      { fps: 24, attributes: 'data-duration="1" data-media-start="0.4"' },
+      { fps: 24, attributes: 'data-duration="0.8" data-media-start="0.7"', at: "0.11" },
+      { filter: "setsar=4/3", attributes: one },
+      { attributes: 'data-duration="0.6" data-playback-rate="2"' },
+      { encode: ["-c:v", "libx264", "-pix_fmt", "yuv420p10le"], attributes: one },
+      {
+        filter: "select='lt(n\\,12)+not(mod(n\\,3))'",
+        encode: [...h264, "-fps_mode", "vfr"],
+        attributes: one,
+      },
+      {
+        filter: "format=yuva420p",
+        encode: ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p"],
+        name: "a.webm",
+        attributes: one,
+      },
+    ];
+    await onGpu(t, async () => {
+      for (const c of cases) {
+        const { fps = 30, filter = "null", encode = h264, name = "a.mp4", at: start = "0" } = c;
+        const { attributes } = c;
+        const at = join(folder(), "p");
+        mkdirSync(at);
+        ffmpeg([
+          ...["-f", "lavfi", "-i", `testsrc2=s=160x90:r=${fps}:d=2`, "-vf", filter],
+          ...[...encode, join(at, name)],
+        ]);
+        const body = video(name, attributes).replace('data-start="0"', `data-start="${start}"`);
+        composition(join(at, "index.html"), body);
+        const bytes = extracted(at);
+        assert.ok(bytes > 0);
+        for (const [cacheBytes, expected] of [
+          [bytes, "done"],
+          [bytes - 1, "failed"],
+        ] as const) {
+          await withRunner({ ...fake, cacheBytes }, async (render) => {
+            const { status, reason } = await render({ project: at });
+            const what = `${name} ${filter} ${attributes} at ${start}, ${bytes} bytes`;
+            assert.equal(status, expected, `${what}: ${reason}`);
+          });
+        }
+      }
+    });
+  },
+);
+
+test(
+  `a clip at 24 and at 30 fps keeps its exact pixels in a 30 fps film, cut on a chunk boundary (${DEFAULT_HYPERFRAMES_VERSION})`,
+  real,
+  async (t) => {
+    await onGpu(t, async () => {
+      for (const rate of [24, 30]) {
+        const at = join(folder(), "p");
+        clip(join(at, "a.mp4"), rate);
+        composition(join(at, "index.html"), video("a.mp4"));
+        const source = rgb(join(at, "a.mp4"));
+        assert.equal(source.length, rate);
+        await withRunner({}, async (render) => {
+          const { status, reason, frames } = await render({
+            project: at,
+            to: 30,
+            chunkFrames: 15,
+          });
+          assert.equal(status, "done", reason);
+          const wrong: string[] = [];
+          for (let f = 0; f < 30; f++) {
+            const expected = Math.floor((f * rate) / 30);
+            const [drawn] = rgb(join(frames, frameFile(f)));
+            const off = drawn?.reduce((n, v, i) => n + (v === source[expected]?.[i] ? 0 : 1), 0);
+            if (off !== 0) wrong.push(`frame ${f} (source ${expected}): ${off} values differ`);
+          }
+          assert.deepEqual(wrong, [], `${rate} fps`);
+        });
+      }
+    });
+  },
+);

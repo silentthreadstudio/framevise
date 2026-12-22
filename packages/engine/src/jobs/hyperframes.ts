@@ -29,6 +29,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -150,6 +151,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const base = options.scratch ?? tmpdir();
   const move = options.rename ?? renameSync;
   const cacheBytes = options.cacheBytes ?? CACHE_BYTES;
+  const known: Known = { sources: new Map(), weights: new Map() };
   discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
@@ -204,7 +206,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       };
       try {
         if (!list.every((chunk) => rendered(folder, chunk))) {
-          await refuseLongClips(input, cacheBytes, ctx, beforeStart);
+          await refuseLongClips(input, cacheBytes, known, ctx, beforeStart);
         }
         for (const [i, chunk] of list.entries()) {
           if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
@@ -289,6 +291,8 @@ interface Video {
   file: string;
   /** Where in the source it starts, in seconds. */
   start: number;
+  /** When in its composition it starts. */
+  at: number;
   /** Film seconds it is on screen, when the composition says. */
   shown: number | undefined;
   /** Source seconds per second of film. */
@@ -325,6 +329,7 @@ function videosOf(project: string, from: string, seen = new Set<string>()): Vide
       from,
       src,
       file,
+      at,
       start: Math.max(
         0,
         number(tag.get("data-playback-start")) ?? number(tag.get("data-media-start")) ?? 0,
@@ -362,86 +367,215 @@ function videosOf(project: string, from: string, seen = new Set<string>()): Vide
 /** Local files only: a playlist must not send ffmpeg to the network. */
 const LOCAL = ["-protocol_whitelist", "file,crypto,data"];
 
+/** What weighing needs to know of a video file. */
+interface Source {
+  codec: string;
+  /** The size its frames are extracted at. */
+  width: number;
+  height: number;
+  /** The most bytes a pixel of them holds. */
+  depth: number;
+  seconds: number;
+  /** When its picture starts, after the file does. */
+  lead: number;
+  /** Whether its frames are unevenly timed, which HyperFrames then does not snap. */
+  uneven: boolean;
+  /** The filters HyperFrames puts on them after sampling, which change what a frame weighs. */
+  filters: string[];
+  /**
+   * Whether the file holds its own pictures, so that an answer about it holds as long as it is
+   * not touched: a playlist's segments can change behind it.
+   */
+  whole: boolean;
+}
+
+/** What this engine has found out, by file and the file's identity; an unchanged file costs nothing. */
+interface Known {
+  sources: Map<string, Source>;
+  /** The size of each extracted frame of a stretch of a file, in order. */
+  weights: Map<string, number[]>;
+}
+
+const identity = (file: string) => {
+  const s = statSync(file, { bigint: true });
+  return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+};
+
+/** Runs a program in the job's turn: true when it ended well. */
+type Read = (argv: string[], onLine: (line: string) => void) => Promise<boolean>;
+
+/** `file` as ffprobe finds it; undefined when it holds no picture that can be read. */
+async function probe(file: string, read: Read): Promise<Source | undefined> {
+  const lines: string[] = [];
+  const probed = await read(
+    [
+      ...["ffprobe", "-v", "error", ...LOCAL, "-select_streams", "v:0", "-of", "json"],
+      "-show_entries",
+      "stream=codec_name,width,height,pix_fmt,sample_aspect_ratio,color_space,color_transfer" +
+        ",r_frame_rate,avg_frame_rate,start_time,duration:format=duration,format_name,start_time",
+      file,
+    ],
+    (line) => lines.push(line),
+  );
+  if (!probed) return undefined;
+  const found = JSON.parse(lines.join("\n")) as {
+    streams?: Partial<Record<string, string | number>>[];
+    format?: { duration?: string; format_name?: string; start_time?: string };
+  };
+  const stream = found.streams?.[0] ?? {};
+  const codec = String(stream.codec_name ?? "");
+  let width = Number(stream.width);
+  const height = Number(stream.height);
+  const lead = Number(stream.start_time) - Number(found.format?.start_time) || 0;
+  const own = Number(stream.duration);
+  const seconds = own > 0 ? lead + own : Number(found.format?.duration);
+  const rate = (text: unknown) => {
+    const [num, den] = String(text ?? "").split("/");
+    return Number(num) / Number(den) || 0;
+  };
+  const [nominal, mean] = [rate(stream.r_frame_rate), rate(stream.avg_frame_rate)];
+  const uneven = Math.abs(nominal - mean) / Math.max(nominal, mean) > 0.1;
+  if (!(width > 0 && height > 0 && seconds > 0)) return undefined;
+  const filters: string[] = [];
+  // HyperFrames stretches pixels that are not square.
+  const [num, den] = String(stream.sample_aspect_ratio ?? "").split(":");
+  const aspect = Number(num) / Number(den);
+  if (aspect > 0 && Number.isFinite(aspect) && Math.abs(aspect - 1) >= 1e-3) {
+    filters.push("scale=trunc(iw*sar/2)*2:ih", "setsar=1");
+    width = Math.trunc((width * aspect) / 2) * 2;
+  }
+  const transfer = String(stream.color_transfer ?? "");
+  if (transfer !== "smpte2084" && transfer !== "arib-std-b67") {
+    const matrix = stream.color_space;
+    if (!matrix || matrix === "unknown") {
+      const hd = height >= 720 && codec !== "vp9" && codec !== "av1";
+      filters.push(`setparams=colorspace=${hd ? "bt709" : "smpte170m"}`);
+    }
+    filters.push("setparams=color_primaries=bt709:color_trc=iec61966-2-1");
+  }
+  // 8 bits a channel makes 3 bytes a pixel, 4 with alpha; anything else is taken as the most a
+  // PNG holds, 16-bit colour with alpha.
+  const pixels = String(stream.pix_fmt ?? "");
+  const eight = /^(yuv[ja]?4[0-4][0-4]p|nv12|nv21|rgb24|bgr24|rgba|bgra|argb|abgr|gray|pal8)$/;
+  const alpha = /^(yuva|rgba|bgra|argb|abgr|pal8)/.test(pixels) || /^vp[89]$/.test(codec);
+  const depth = eight.test(pixels) ? (alpha ? 4 : 3) : 8;
+  const whole = /(^|,)(mov|matroska|avi)(,|$)/.test(found.format?.format_name ?? "");
+  return { codec, width, height, depth, seconds, lead, uneven, filters, whole };
+}
+
+/**
+ * The size of each frame HyperFrames would extract of a stretch of `file`; undefined if unread.
+ * It seeks and times frames as HyperFrames 0.10.52 does: the frame on screen at the start is its
+ * first, which a plain seek would pass over. `clips.test.ts` holds the two to the same bytes, and
+ * is the test to run at each HyperFrames upgrade.
+ */
+async function weigh(
+  file: string,
+  source: Source,
+  start: number,
+  frames: number,
+  fps: number,
+  read: Read,
+): Promise<number[] | undefined> {
+  const sizes: number[] = [];
+  // The decoder that keeps the alpha, as HyperFrames picks it.
+  const decoder = { vp8: "libvpx", vp9: "libvpx-vp9" }[source.codec];
+  const { lead } = source;
+  const filters = [
+    ...(source.uneven
+      ? []
+      : [
+          "tpad=stop_mode=clone:stop=1",
+          "settb=AVTB",
+          `setpts=if(isnan(FR)\\,PTS\\,(${lead}+round((PTS*TB+${start}-${lead})*FR)/FR-${start})/TB)`,
+        ]),
+    "settb=intb/2",
+    "setpts=PTS-lte(TB\\,0.001)",
+    `fps=${fps}:start_time=0:round=up`,
+    ...source.filters,
+  ];
+  const measured = await read(
+    [
+      ...["ffmpeg", "-v", "error", ...LOCAL, ...(decoder ? ["-c:v", decoder] : [])],
+      ...["-noaccurate_seek", "-ss", String(start), "-i", file, "-map", "0:v:0"],
+      ...["-t", String((frames + 1) / fps), "-frames:v", String(frames)],
+      ...["-vf", filters.join(",")],
+      ...["-c:v", CLIP_FRAME_FORMAT, "-compression_level", "1", "-f", "framecrc", "-"],
+    ],
+    (line) => {
+      const bytes = line.startsWith("#") ? 0 : Number(line.split(",")[4]);
+      if (bytes > 0) sizes.push(bytes);
+    },
+  );
+  return measured ? sizes : undefined;
+}
+
 /**
  * Refuses the clips whose extracted frames would not fit the job's cache. HyperFrames extracts all
  * of a clip that is on screen, whatever range is drawn, and goes over its cache's size rather than
  * say so (0.10.52), so the frames are counted here. Where the clips could not reach the limit even
- * uncompressed, they are not decoded; else each frame is encoded as HyperFrames does and weighed.
+ * uncompressed, they are not decoded; else each frame is encoded as HyperFrames does and weighed,
+ * once for each version of a file. A few sampled frames would bound nothing: the others can be
+ * heavier.
  */
 async function refuseLongClips(
   input: HyperframesInput,
   limit: number,
+  known: Known,
   ctx: RunContext,
   beforeStart: () => void,
 ): Promise<void> {
-  const read = async (argv: string[], onLine: (line: string) => void) =>
+  const read: Read = async (argv, onLine) =>
     (await ctx.exec(argv, { beforeStart, onLine })).code === 0;
-  const clips: (Video & { seconds: number; width: number; height: number; codec: string })[] = [];
+  const clips: (Video & { source: Source; frames: number; version: string })[] = [];
   // Clips of the same stretch of a file share their frames.
-  const known = new Set<string>();
+  const seen = new Set<string>();
   for (const video of videosOf(input.project, input.composition ?? "index.html")) {
-    const lines: string[] = [];
-    const probed = await read(
-      [
-        ...["ffprobe", "-v", "error", ...LOCAL, "-select_streams", "v:0", "-of", "json"],
-        ...["-show_entries", "stream=codec_name,width,height:format=duration", video.file],
-      ],
-      (line) => lines.push(line),
-    );
+    const version = identity(video.file);
+    const key = `${video.file}\0${version}`;
     // A file that cannot be read is HyperFrames' to report.
-    if (!probed) continue;
-    const found = JSON.parse(lines.join("\n")) as {
-      streams?: { codec_name?: string; width?: number; height?: number }[];
-      format?: { duration?: string };
-    };
-    const { codec_name: codec = "", width, height } = found.streams?.[0] ?? {};
-    const length = Number(found.format?.duration) - video.start;
-    if (!width || !height || !(length > 0)) continue;
-    const seconds = Math.min(length, (video.shown ?? Number.POSITIVE_INFINITY) * video.rate);
-    const key = JSON.stringify([video.file, video.start, seconds]);
-    if (!(seconds > 0) || known.has(key)) continue;
-    known.add(key);
-    clips.push({ ...video, seconds, width, height, codec });
+    const source = known.sources.get(key) ?? (await probe(video.file, read));
+    if (!source) continue;
+    if (source.whole) known.sources.set(key, source);
+    // HyperFrames moves a clip that starts between two frames of the film to the second.
+    const shift = Math.ceil(video.at * input.fps - 1e-6) / input.fps - video.at;
+    const start = video.start + Math.max(0, shift) * video.rate;
+    const shown = ((video.shown ?? Number.POSITIVE_INFINITY) - Math.max(0, shift)) * video.rate;
+    const frames = Math.ceil(Math.min(source.seconds - start, shown) * input.fps - 1e-4);
+    const stretch = JSON.stringify([video.file, start, frames]);
+    if (!(frames > 0) || seen.has(stretch)) continue;
+    seen.add(stretch);
+    clips.push({ ...video, start, source, frames, version });
   }
-  // 8 bytes a pixel is the most a PNG frame holds: 16-bit colour with alpha.
-  const most = clips.reduce(
-    (sum, c) => sum + Math.ceil(c.seconds * input.fps) * c.width * c.height * 8,
-    0,
-  );
+  // The most a PNG frame can take: its pixels and a byte a row, and a little for its wrapping.
+  const most = clips.reduce((sum, { source: { width, height, depth }, frames }) => {
+    return sum + frames * ((width * depth + 1) * height * 1.01 + 4096);
+  }, 0);
   if (most <= limit) return;
   let taken = 0;
-  for (const clip of clips) {
+  for (const { file, from, src, source, start, frames, rate, version } of clips) {
+    const key = JSON.stringify([file, version, input.fps, start, frames]);
+    let sizes = known.weights.get(key);
+    if (!sizes) {
+      sizes = await weigh(file, source, start, frames, input.fps, read);
+      if (!sizes) continue;
+      // Not kept for a file that was written while it was weighed.
+      if (source.whole && identity(file) === version) known.weights.set(key, sizes);
+    }
     const before = taken;
-    let frames = 0;
     let fit = 0;
-    // The decoder that keeps the alpha, as HyperFrames picks it.
-    const decoder = { vp8: "libvpx", vp9: "libvpx-vp9" }[clip.codec];
-    const measured = await read(
-      [
-        ...["ffmpeg", "-v", "error", ...LOCAL, ...(decoder ? ["-c:v", decoder] : [])],
-        ...["-ss", String(clip.start), "-i", clip.file, "-t", String(clip.seconds)],
-        ...["-map", "0:v:0", "-vf", `fps=${input.fps}:round=up`],
-        ...["-c:v", "png", "-compression_level", "1", "-f", "framecrc", "-"],
-      ],
-      (line) => {
-        if (line.startsWith("#")) return;
-        const bytes = Number(line.split(",")[4]);
-        if (!(bytes > 0)) return;
-        frames++;
-        taken += bytes;
-        if (taken <= limit) fit = frames;
-      },
-    );
-    if (!measured) continue;
+    for (const [i, bytes] of sizes.entries()) {
+      taken += bytes;
+      if (taken <= limit) fit = i + 1;
+    }
     if (taken <= limit) continue;
-    const length = (n: number) =>
-      `${(Math.floor((n / input.fps / clip.rate) * 10) / 10).toFixed(1)} s`;
+    const length = (n: number) => `${(Math.floor((n / input.fps / rate) * 10) / 10).toFixed(1)} s`;
     const gib = `${Number((limit / 1024 ** 3).toPrecision(2))} GiB`;
-    const each = `${((taken - before) / frames / 1024 ** 2).toPrecision(2)} MiB`;
+    const each = `${((taken - before) / sizes.length / 1024 ** 2).toPrecision(2)} MiB`;
     throw new Error(
-      `the clip ${clip.src} in ${clip.from} is too long for HyperFrames' ${gib} frame cache: ` +
-        `${length(frames)} of it would be drawn and ${length(fit)} fit ` +
-        `(${clip.width}x${clip.height}, ${each} a frame at ${input.fps} fps` +
+      `the clip ${src} in ${from} is too long for HyperFrames' ${gib} frame cache: ` +
+        `${length(sizes.length)} of it would be drawn and ${length(fit)} fit ` +
+        `(${source.width}x${source.height}, ${each} a frame at ${input.fps} fps` +
         `${before > 0 ? ", after the clips before it" : ""}); ` +
         "shorten it, or share its length between beats",
     );
