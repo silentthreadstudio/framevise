@@ -31,8 +31,9 @@ const WALK_MAX = 20_000;
 
 /**
  * How long the walks and stills of one film's answer may take together; what is left then is cut,
- * and the answer says so. 500 ordinary files took up to 149 ms on Node and 65 on Bun on a
- * moderately busy 8-core Mac, and a busier one is slower still.
+ * and the answer says so. 500 ordinary files took up to 149 ms on Node and 65 on Bun on an
+ * 8-core Mac at a load of 8, and up to 256 and 112 at a load of 17.
+ * A limit for each gate either cut such a list or added up over the gates.
  */
 const ANSWER_MS = 500;
 
