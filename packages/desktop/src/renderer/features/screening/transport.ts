@@ -54,6 +54,8 @@ export function createTransport(film: number): Transport {
   let detach: (() => void) | undefined;
   /** The frame count read from the file, once it has been. */
   let counted: number | undefined;
+  /** Where in the file the frame last reported starts, in seconds. */
+  let time: number | undefined;
   const listeners = new Set<() => void>();
 
   const set = (next: Partial<Position>) => {
@@ -68,27 +70,42 @@ export function createTransport(film: number): Transport {
     video.currentTime = seekTime(frame, fps);
   };
 
+  /** The rate has changed under the same picture: its frame is another number. */
+  const recount = () => {
+    if (position.shown === undefined || time === undefined) {
+      // Nothing is on screen to count: a seek under way is made again at the new rate.
+      if (pending !== undefined) seek(clamp(position.wanted));
+      return;
+    }
+    pending = undefined;
+    const shown = Math.max(0, Math.round(time * fps));
+    set({ shown, wanted: clamp(shown) });
+  };
+
   const attach = (next: Video | undefined, frames?: number, rate = film) => {
+    const changed = rate !== fps;
     counted = frames;
     fps = rate;
     // The same picture, now that more is known of it. Seeking to where it already is can
     // present nothing, so what is on screen is kept.
     if (next && next === video) {
-      if (frames === undefined) return;
-      set({ frames });
-      if (position.wanted > clamp(position.wanted)) go(position.wanted);
+      if (frames !== undefined) set({ frames });
+      if (changed) recount();
+      else if (position.wanted > clamp(position.wanted)) go(position.wanted);
       return;
     }
     detach?.();
     detach = undefined;
     video = next;
     pending = undefined;
+    time = undefined;
     if (!next) return set({ shown: undefined, playing: false });
     let handle = 0;
     let late: ReturnType<typeof setTimeout> | undefined;
     let retried = false;
     const onFrame = (_: number, { mediaTime }: { mediaTime: number }) => {
       handle = next.requestVideoFrameCallback(onFrame);
+      time = mediaTime;
       const shown = Math.max(0, Math.round(mediaTime * fps));
       if (!next.paused) return set({ shown, wanted: clamp(shown), playing: true });
       // A frame from before the seek under way: it is on screen, and the seek is still to land.

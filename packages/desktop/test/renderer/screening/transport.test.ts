@@ -150,3 +150,24 @@ test("reading the file's frame count keeps the frame already on screen", () => {
   expect(transport.current()).toMatchObject({ shown: 0, frames: 300 });
   expect(sought).toHaveLength(1);
 });
+
+test("a rate learnt late counts the frame on screen again", () => {
+  const { video, sought, present } = fake();
+  const transport = createTransport(30);
+  transport.attach(video, 75);
+  present(0);
+  // Played and paused 1.4 s in: frame 42 at the film's rate, frame 35 at the file's.
+  transport.go(42);
+  present(42);
+  transport.attach(video, 75, 25);
+  expect(transport.current()).toMatchObject({ shown: 35, wanted: 35 });
+  expect(sought).toHaveLength(2);
+});
+
+test("a rate learnt before anything is on screen seeks again at that rate", () => {
+  const { video, sought } = fake();
+  const transport = createTransport(30);
+  transport.attach(video);
+  transport.attach(video, 75, 25);
+  expect(sought.at(-1)).toBe(0.5 / 25);
+});
