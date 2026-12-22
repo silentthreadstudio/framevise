@@ -4,10 +4,10 @@
  * loudness, so a slice point in a breath or in room tone between words passes. The voice stem is
  * read only to see that it is not silent where the words say the voice speaks.
  */
-import type { BeatFilm } from "@framevise/spec";
+import type { BeatFilm, Hold } from "@framevise/spec";
 import { placeVoice, type Word } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
-import { levelAround, probe } from "../media/measure.ts";
+import { blockLevels, LEVEL_BLOCK, loudestBlock, probe } from "../media/measure.ts";
 import type { CheckReport, Finding } from "./report.ts";
 import { dbfs, judged, refusal, SILENCE_DBFS, unread } from "./voice.ts";
 
@@ -24,11 +24,15 @@ const s = (t: number) => t.toFixed(3);
 /**
  * The start and the end of every beat's voice slice, in take seconds, against the take's words:
  * one finding each, failing inside a word and naming it. Then one finding on the voice stem: it
- * fails on the first word, in film order, that a slice plays and under which no 10 ms is over
- * `SILENCE_DBFS`. A word of no length has nothing to read. The stem is not judged when it is not
- * one (`refusal`) or when a word to be read starts past its end or it states no duration. As in
- * the voice-cut check, the report is ok only when every finding was judged and passed, so a film
- * with no word timings or no voice slice is not ok.
+ * fails on the first word, in film order, that a slice plays and under which no 10 ms block is
+ * over `SILENCE_DBFS`. Only blocks wholly inside the word are read, since words usually touch and
+ * a block over an edge would hear the neighbour; a `sound.holds` span, where the mix zeroes the
+ * voice, is left out the same way. So a word with no such block is not listened for: one of no
+ * length or under 10 ms (under 11 ms, where its blocks fall between whole milliseconds), or one
+ * with no 10 ms outside the holds. The stem is not judged when it is not one (`refusal`), when
+ * the driver is not the voice (no word can be placed), or when a word to be read starts past its
+ * end or it states no duration. As in the voice-cut check, the report is ok only when every
+ * finding was judged and passed, so a film with no word timings or no voice slice is not ok.
  */
 export async function checkWordCuts(
   input: { film: BeatFilm; words: readonly Word[]; stem: string },
@@ -63,6 +67,27 @@ export async function checkWordCuts(
   return judged("word-cuts", findings);
 }
 
+/**
+ * The parts of `[start, end)` outside every hold, as the whole milliseconds a block can be centred
+ * on without reaching out of its part.
+ */
+function audible(start: number, end: number, holds: readonly Hold[]): [number, number][] {
+  let parts: [number, number][] = [[start, end]];
+  for (const h of holds) {
+    parts = parts.flatMap(([a, b]): [number, number][] => [
+      [a, Math.min(b, h.from)],
+      [Math.max(a, h.to), b],
+    ]);
+  }
+  const half = LEVEL_BLOCK / 2;
+  return parts
+    .map(([a, b]): [number, number] => [
+      Math.ceil((a + half) * 1000 - 1e-6),
+      Math.floor((b - half) * 1000 + 1e-6),
+    ])
+    .filter(([from, to]) => from <= to);
+}
+
 /** Whether the voice stem sounds under every word the film's slices play. */
 async function sounds(
   film: BeatFilm,
@@ -78,30 +103,41 @@ async function sounds(
   const p = await probe(stem, exec);
   const refused = refusal(p);
   if (refused) return finding(null, refused);
+  const { kind } = film.timeline.driver;
+  if (kind !== "voice") {
+    return finding(
+      null,
+      `the film's driver is ${kind}, not voice: no word is placed on the film to listen for`,
+    );
+  }
   const { channels } = p.audio as NonNullable<typeof p.audio>;
   const { marks } = placeVoice(film, words);
   const played = words
     .flatMap((w) => {
       const start = marks.get(`voice:${w.id}.start`);
       const end = marks.get(`voice:${w.id}.end`);
-      return start === undefined || end === undefined || end <= start
-        ? []
-        : [{ text: w.text, start, end }];
+      if (start === undefined || end === undefined) return [];
+      const parts = audible(start, end, film.sound.holds ?? []);
+      return parts.length ? [{ text: w.text, start, end, parts }] : [];
     })
     .sort((a, b) => a.start - b.start);
   if (played.length === 0) return finding(null, "no voice slice plays a word to listen for");
+  const last = Math.max(...played.flatMap((w) => w.parts.map(([, to]) => to)));
+  // Read once, at the first word the stem can be read under: the rest come from the same levels.
+  let levels: Awaited<ReturnType<typeof blockLevels>> | undefined;
   for (const w of played) {
     const where = `"${w.text}" at ${s(w.start)}-${s(w.end)} s of the film`;
     const why = unread(p.duration, w.start);
     if (why) return finding(null, `${where}: ${why}`);
-    const half = (w.end - w.start) / 2;
-    const level = await levelAround(stem, { at: w.start + half, window: half, channels }, exec);
-    if (level.dbfs <= SILENCE_DBFS) {
+    levels ??= await blockLevels(stem, 0, last / 1000, channels, exec);
+    const l = levels;
+    const level = Math.max(...w.parts.map(([from, to]) => loudestBlock(l, from, to)));
+    if (level <= SILENCE_DBFS) {
       return finding(
         false,
-        `silent where ${where} is spoken: loudest ${dbfs(level.dbfs)} dBFS, silent at ${SILENCE_DBFS} dBFS or under`,
+        `silent where ${where} is spoken: loudest ${dbfs(level)} dBFS, silent at ${SILENCE_DBFS} dBFS or under`,
       );
     }
   }
-  return finding(true, `sounds under all ${played.length} words the voice slices play`);
+  return finding(true, `sounds under all ${played.length} words listened for`);
 }

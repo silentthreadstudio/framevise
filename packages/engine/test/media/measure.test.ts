@@ -7,10 +7,12 @@ import { type Exec, localExec } from "../../src/media/exec.ts";
 import * as media from "../../src/media/index.ts";
 import {
   blanks,
+  blockLevels,
   changedPct,
   frames,
   joins,
   levelAround,
+  loudestBlock,
   loudness,
   motion,
   nearStills,
@@ -598,6 +600,19 @@ describe("levelAround and quietest", () => {
     const opts = { at: 0.4, within: 0.05 };
     assert.deepEqual(await quietest(file, { ...opts, under: -40 }), await quietest(file, opts));
     await assert.rejects(quietest(file, { ...opts, under: Number.NaN }), RangeError);
+  });
+
+  test("blockLevels reads a span once, and loudestBlock any window of it", {
+    timeout: 60_000,
+  }, async () => {
+    const file = await words();
+    const { audio } = await probe(file);
+    const l = await blockLevels(file, 0, 2, audio?.channels ?? 0, localExec);
+    for (const at of [0.4, 0.8, 1.2]) {
+      const level = await levelAround(file, { at, window: 0.1 });
+      const [from, to] = [at * 1000 - 100, at * 1000 + 100].map(Math.round) as [number, number];
+      assert.equal(loudestBlock(l, from, to), level.dbfs, `${at} s`);
+    }
   });
 
   test("media/index exports levelAround and quietest", () => {

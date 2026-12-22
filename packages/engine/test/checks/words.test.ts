@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { BeatFilm } from "@framevise/spec";
 import { checkWordCuts, WORD_TOLERANCE } from "../../src/checks/words.ts";
-import type { Word } from "../../src/cues/index.ts";
-import { withoutSignal } from "../../src/media/exec.ts";
+import { placeVoice, type Word } from "../../src/cues/index.ts";
+import { type Exec, localExec, withoutSignal } from "../../src/media/exec.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, placedStem, scratch, speech } from "../media/fixtures.ts";
 import { type Hashmap, hashmap, present, skip, voiceStem } from "./lab.ts";
@@ -50,7 +50,7 @@ describe("checkWordCuts", () => {
     assert.deepEqual(failed(r), []);
     assert.equal(r.kind, "word-cuts");
     assert.equal(r.findings.length, 5);
-    assert.match(r.findings[4]?.message ?? "", /under all 3 words/);
+    assert.match(r.findings[4]?.message ?? "", /under all 3 words listened for/);
     assert.equal(r.ok, true);
   });
 
@@ -119,6 +119,130 @@ describe("checkWordCuts", () => {
     );
     const r = await checkWordCuts({ film: clean, words: WORDS, stem });
     assert.match(String(failed(r)[0]?.[2]), /^silent where "Six\." at 0\.900-1\.300 s/);
+  });
+
+  /** Three words that touch, as the aligner's usually do, in one slice placed at 0 s. */
+  const TOUCHING: Word[] = [
+    { id: "t0", text: "One", start: 0.2, end: 0.6 },
+    { id: "t1", text: "Six.", start: 0.6, end: 1.0 },
+    { id: "t2", text: "When", start: 1.0, end: 1.4 },
+  ];
+  const oneBeat = (holds: { from: number; to: number }[] = []): BeatFilm => {
+    const f = beatFilm({ a: 2 });
+    return {
+      ...f,
+      beats: f.beats.map((b) => ({ ...b, voice: { slice: [0, 1.8], at: 0 } })),
+      sound: { ...f.sound, holds },
+    };
+  };
+  /** The stem finding over a stem that sounds only in `sounding`. */
+  const heard = async (
+    name: string,
+    sounding: [number, number][],
+    opts: { words?: Word[]; holds?: { from: number; to: number }[] } = {},
+  ) => {
+    const stem = await speech(at(name), { seconds: 2, words: sounding });
+    const input = { film: oneBeat(opts.holds), words: opts.words ?? TOUCHING, stem };
+    const f = (await checkWordCuts(input)).findings.at(-1);
+    return [f?.ok, f?.message.replace(/: loudest .*/, "")];
+  };
+
+  test("fails a silent word between two sounding ones it touches", {
+    timeout: 60_000,
+  }, async () => {
+    const got = await heard("touching.wav", [
+      [0.2, 0.599],
+      [1.001, 1.4],
+    ]);
+    assert.deepEqual(got, [false, 'silent where "Six." at 0.600-1.000 s of the film is spoken']);
+  });
+
+  test("names the first of the touching words a stem falls silent at", {
+    timeout: 60_000,
+  }, async () => {
+    const got = await heard("from-six.wav", [[0.2, 0.6]]);
+    assert.deepEqual(got, [false, 'silent where "Six." at 0.600-1.000 s of the film is spoken']);
+  });
+
+  test("does not listen for a word under 10 ms, and does for one of 20 ms", {
+    timeout: 60_000,
+  }, async () => {
+    const word = (id: string, start: number, end: number) => ({ id, text: id, start, end });
+    const long = word("long", 0.2, 0.6);
+    assert.deepEqual(
+      await heard("tiny.wav", [[0.2, 0.6]], { words: [long, word("tiny", 1, 1.008)] }),
+      [true, "sounds under all 1 words listened for"],
+    );
+    assert.deepEqual(
+      await heard("small.wav", [[0.2, 0.6]], { words: [long, word("small", 1, 1.02)] }),
+      [false, 'silent where "small" at 1.000-1.020 s of the film is spoken'],
+    );
+  });
+
+  test("does not listen for a word wholly inside a hold", { timeout: 60_000 }, async () => {
+    const got = await heard(
+      "held.wav",
+      [
+        [0.2, 0.599],
+        [1.001, 1.4],
+      ],
+      { holds: [{ from: 0.6, to: 1 }] },
+    );
+    assert.deepEqual(got, [true, "sounds under all 2 words listened for"]);
+  });
+
+  test("reads only the part of a word outside a hold", { timeout: 60_000 }, async () => {
+    const holds = [{ from: 0.7, to: 0.9 }];
+    // "Six." sounds before and after the hold, then only inside it.
+    assert.deepEqual(
+      await heard(
+        "around.wav",
+        [
+          [0.2, 0.7],
+          [0.9, 1.4],
+        ],
+        { holds },
+      ),
+      [true, "sounds under all 3 words listened for"],
+    );
+    assert.deepEqual(
+      await heard(
+        "inside.wav",
+        [
+          [0.2, 0.599],
+          [0.71, 0.89],
+          [1.001, 1.4],
+        ],
+        { holds },
+      ),
+      [false, 'silent where "Six." at 0.600-1.000 s of the film is spoken'],
+    );
+  });
+
+  test("says a film not driven by the voice places no word", { timeout: 60_000 }, async () => {
+    const f = oneBeat();
+    const film: BeatFilm = { ...f, timeline: { driver: { kind: "authored" } } };
+    const stem = await take("authored.wav");
+    const r = await checkWordCuts({ film, words: TOUCHING, stem });
+    assert.deepEqual(failed(r), [
+      [
+        stem,
+        null,
+        "the film's driver is authored, not voice: no word is placed on the film to listen for",
+      ],
+    ]);
+  });
+
+  test("decodes the stem once, however many words it has", { timeout: 60_000 }, async () => {
+    let decodes = 0;
+    const exec: Exec = (argv, options) => {
+      if (argv[0] === "ffmpeg") decodes++;
+      return localExec(argv, options);
+    };
+    const stem = await speech(at("once.wav"), { seconds: 2, words: [[0.2, 1.4]] });
+    const r = await checkWordCuts({ film: oneBeat(), words: TOUCHING, stem }, exec);
+    assert.match(r.findings.at(-1)?.message ?? "", /all 3 words/);
+    assert.equal(decodes, 1);
   });
 
   test("does not judge words past the stem's end, and still judges the slices", {
@@ -213,5 +337,38 @@ describe("word cuts on the hash map (calibration, local-only)", () => {
         'clips "Six." (15.200-15.680 s), more than 20 ms inside it',
       ],
     ]);
+  });
+
+  test("each word silenced in turn fails, naming it: none missed, none false", {
+    skip,
+    timeout: 600_000,
+  }, async () => {
+    if (!h) return;
+    const bytes = readFileSync(await voice(h));
+    const data = bytes.indexOf("data") + 8;
+    const sample = (t: number) => data + 2 * Math.round(t * 48_000);
+    const { marks } = placeVoice(h.film, h.words);
+    const played = h.words.flatMap((w) => {
+      const start = marks.get(`voice:${w.id}.start`);
+      const end = marks.get(`voice:${w.id}.end`);
+      return start !== undefined && end !== undefined && end > start
+        ? [{ text: w.text, start, end }]
+        : [];
+    });
+    assert.ok(played.length >= 190, `${played.length} words`);
+    const wrong: string[] = [];
+    const stem = at("silenced.wav");
+    for (const w of played) {
+      const silenced = Buffer.from(bytes);
+      silenced.fill(0, sample(w.start), sample(w.end));
+      writeFileSync(stem, silenced);
+      const r = await checkWordCuts({ film: h.film, words: h.words, stem });
+      const found = r.findings.at(-1);
+      const named = `silent where "${w.text}" at ${w.start.toFixed(3)}-${w.end.toFixed(3)} s`;
+      if (found?.ok !== false || !found.message.startsWith(named)) {
+        wrong.push(`${named}: ${found?.message}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
   });
 });

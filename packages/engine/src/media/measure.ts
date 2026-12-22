@@ -751,8 +751,9 @@ export interface Level {
  * millisecond from `from` to `to` (seconds, `from` at 0 or later) of the file's first sound
  * stream. A block past the end of the sound counts what is missing as silence. `db[i]` is at
  * millisecond `ms + i`. `channels` is the stream's channel count, from the caller's `probe`.
+ * The span is decoded once, so a caller with many windows reads it here and each `loudestBlock`.
  */
-async function blockLevels(
+export async function blockLevels(
   file: string,
   from: number,
   to: number,
@@ -783,7 +784,11 @@ async function blockLevels(
 }
 
 /** The loudest of the blocks from millisecond `from` to `to`, -Infinity when there are none. */
-function loudestBlock(l: { ms: number; db: Float64Array }, from: number, to: number): number {
+export function loudestBlock(
+  l: { ms: number; db: Float64Array },
+  from: number,
+  to: number,
+): number {
   let top = Number.NEGATIVE_INFINITY;
   for (let k = Math.max(from, l.ms); k <= Math.min(to, l.ms + l.db.length - 1); k++) {
     top = Math.max(top, l.db[k - l.ms] as number);
