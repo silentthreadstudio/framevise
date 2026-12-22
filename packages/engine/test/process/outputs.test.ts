@@ -1,10 +1,10 @@
 /** Submit's checks on a new film's own graph, as the engine wires them for a registered film. */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import type { GateOption, Miss, ProcessMode, Stage } from "@framevise/spec";
+import type { GateOption, Miss, ProcessMode, Stage, Verdict } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
@@ -46,9 +46,9 @@ interface Rig {
   put(path: string, text: string): void;
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
-  misses(step: string, options?: GateOption[]): Miss[];
-  /** Submits `step`, which must pass, and approves its gate. */
-  pass(step: string): void;
+  misses(step: string, options?: GateOption[] | null): Miss[];
+  /** Submits `step`, which must pass, and decides its gate: approve, unless told otherwise. */
+  pass(step: string, verdict?: Verdict): void;
   /** Passes `step` without its checks: its outputs are renders these tests do not make. */
   journalled(step: string): void;
 }
@@ -73,27 +73,44 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       log: (message) => assert.fail(message),
     });
     const { process } = films.byDir(dir);
-    const misses = (step: string, options?: GateOption[]) => {
-      const answer = process.submit(step, options);
+    /** The concept's offer, as its file has it, unless the test says what is offered. */
+    const asWritten = (): GateOption[] | undefined => {
+      let held: { options?: { id?: unknown; sentence?: unknown }[] };
+      try {
+        held = JSON.parse(readFileSync(join(dir, "concept.json"), "utf8"));
+      } catch {
+        return undefined;
+      }
+      const offers = new Map<string, string>();
+      for (const { id, sentence } of held.options ?? []) {
+        if (typeof id === "string" && id && typeof sentence === "string") offers.set(id, sentence);
+      }
+      return offers.size > 0 ? [...offers].map(([id, line]) => ({ id, line })) : undefined;
+    };
+    const misses = (
+      step: string,
+      options: GateOption[] | null | undefined = step === "concept" ? asWritten() : undefined,
+    ) => {
+      const answer = process.submit(step, options ?? undefined);
       return answer.ok ? [] : answer.misses;
     };
-    const approve = (step: string) => {
+    const decide = (step: string, verdict: Verdict = "approve") => {
       const gate = process.openGate(step).gate_id;
-      process.decide(gate, "approve");
+      process.decide(gate, verdict, "as told");
     };
     fn({
       process,
       put,
       remove: (path) => rmSync(join(dir, path), { recursive: true }),
       misses,
-      pass: (step) => {
+      pass: (step, verdict) => {
         assert.deepEqual(misses(step), [], step);
-        approve(step);
+        decide(step, verdict);
       },
       journalled: (step) => {
         const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
         journal.appendStage("demo", stage);
-        approve(step);
+        decide(step);
       },
     });
   } finally {
@@ -206,51 +223,88 @@ describe("submit on a new film", () => {
 
   const flagged = { by: "critic", failed: [{ question: "tension", why: "both can be had" }] };
   const paper = { ...option, id: "cut-paper", sentence: "The harbour's paper.", critic: flagged };
-  const offer = (...options: { id: string; sentence: string }[]) =>
-    options.map(({ id, sentence }) => ({ id, line: sentence }));
 
-  test("refuses an offered id that concept.json lacks, giving the right values", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
-      concept(rig, option, paper);
-      const wrong = [{ id: "paper", line: paper.sentence }, ...offer(option)];
-      assert.deepEqual(
-        rig.misses("concept", wrong).map((m) => m.message),
-        [
-          "--option paper: concept.json has no option with this id; offer its own: " +
-            `--option 'cold-open=${option.sentence}' ` +
-            "--option 'cut-paper=The harbour'\\''s paper.'",
-        ],
-      );
-      assert.deepEqual(rig.misses("concept", offer(option, paper)), []);
-    }));
+  const said = (...options: { id: string; sentence: string }[]) =>
+    options.map((o) => `--option '${`${o.id}=${o.sentence}`.replaceAll("'", "'\\''")}'`).join(" ");
+  const own = { id: option.id, line: option.sentence };
+  const other = { id: paper.id, line: paper.sentence };
 
-  test("refuses ids swapped between two options", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
-      concept(rig, option, paper);
-      const swapped = [
+  /** What is offered for a file that holds `option` and `paper`, and what is wrong with it. */
+  const OFFERS: [string, GateOption[] | undefined, string][] = [
+    ["nothing", undefined, "none is offered"],
+    ["one left out", [own], "left out: cut-paper"],
+    ["one twice", [own, other, other], "offered twice: cut-paper"],
+    ["one twice for the other", [own, own], "left out: cut-paper; offered twice: cold-open"],
+    ["an unknown id", [own, other, { id: "ghost", line: "G" }], "not in the file: ghost"],
+    [
+      "an id mistyped",
+      [own, { ...other, id: "paper" }],
+      "left out: cut-paper; not in the file: paper",
+    ],
+    ["other words", [own, { ...other, line: "A calm one." }], "other words for: cut-paper"],
+    [
+      "ids swapped",
+      [
         { id: option.id, line: paper.sentence },
         { id: paper.id, line: option.sentence },
-      ];
-      const messages = rig.misses("concept", swapped).map((m) => m.message);
-      assert.equal(messages.length, 2);
-      assert.match(messages[0] ?? "", /^--option cold-open: .*another sentence.*'cold-open=One /);
-      assert.match(messages[1] ?? "", /^--option cut-paper: .*another sentence.*'cut-paper=The /);
+      ],
+      "other words for: cold-open, cut-paper",
+    ],
+  ];
+
+  for (const [name, offered, wrong] of OFFERS) {
+    test(`refuses an offer with ${name}, giving the whole list`, () =>
+      withFilm("film", (rig) => {
+        toConcept(rig);
+        concept(rig, option, paper);
+        // `null` stands for no offer: an argument left out would be filled from the file.
+        const messages = rig.misses("concept", offered ?? null).map((m) => m.message);
+        assert.deepEqual(messages, [
+          "--option: offer every option of concept.json once, by its id and sentence " +
+            `(${wrong}); offer ${said(option, paper)}. ` +
+            "Remove from concept.json an option the owner should not see",
+        ]);
+        assert.equal(rig.process.next()?.step, "concept", "nothing was recorded");
+      }));
+  }
+
+  test("takes the file's options in any order, however their accents and ends are typed", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      concept(rig, option, { ...paper, sentence: "Cafe\u0301 by the quay. " });
+      assert.deepEqual(
+        rig.misses("concept", [{ id: paper.id, line: " Caf\u00e9 by the quay." }, own]),
+        [],
+      );
     }));
 
-  test("refuses a flagged option offered with other words", () =>
+  test("checks the offer again after the owner asks for changes", () =>
     withFilm("film", (rig) => {
       toConcept(rig);
       concept(rig, option, paper);
-      const reworded = [...offer(option), { id: paper.id, line: "A calmer harbour." }];
-      assert.deepEqual(
-        rig.misses("concept", reworded).map((m) => m.message),
-        [
-          "--option cut-paper: concept.json has another sentence for this id; " +
-            "offer --option 'cut-paper=The harbour'\\''s paper.'",
-        ],
-      );
+      rig.pass("concept", "changes");
+      assert.match(rig.misses("concept", [own])[0]?.message ?? "", /left out: cut-paper/);
+      assert.deepEqual(rig.misses("concept", [own, other]), []);
+    }));
+
+  test("suggests nothing for an option with no id, and names it by its place", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { id: _, ...nameless } = paper;
+      concept(rig, option, nameless);
+      const messages = rig.misses("concept", null).map((m) => m.message);
+      assert.equal(messages[0], "concept.json option #2, field id: is missing");
+      assert.ok(messages[1]?.includes(`offer ${said(option)}. `), messages[1]);
+      assert.doesNotMatch(messages.join(), /undefined/);
+    }));
+
+  test("approves a concept submitted before critics and offers were asked for", () =>
+    withFilm("film", (rig) => {
+      toConcept(rig);
+      const { critic: _, ...old } = option;
+      concept(rig, old);
+      rig.journalled("concept");
+      assert.equal(rig.process.next()?.step, "look");
     }));
 
   test("names every option's faults at once, each with the shape to write", () =>
@@ -270,7 +324,7 @@ describe("submit on a new film", () => {
         "concept.json option c, field critic/failed/0/why: must be at most 300 characters",
         "concept.json option cold-open, field critic: is missing: add {",
         "concept.json option c, field material/0/path: no.png is missing",
-        "--option ghost: ",
+        "--option: offer every option",
       ];
       assert.equal(messages.length, starts.length, messages.join("\n"));
       for (const [i, start] of starts.entries()) {

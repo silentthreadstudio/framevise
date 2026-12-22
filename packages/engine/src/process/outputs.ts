@@ -14,6 +14,7 @@ import {
   filmSources,
   type GateOption,
   type Miss,
+  Slug,
   type Submission,
   TextLine,
   VISIBLE,
@@ -41,7 +42,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   const misses: Miss[] = [];
   if (stage.expects.includes("film.json")) misses.push(...filmMisses(dir));
   if (stage.expects.includes("concept.json"))
-    misses.push(...conceptMisses(dir, stage.options ?? []));
+    misses.push(...conceptMisses(dir, stage.gate ? (stage.options ?? []) : undefined));
   // Only a new film's graph has these paths; an imported film keeps its own.
   if (stage.expects.includes("research/measurements/")) misses.push(...ideaMisses(dir));
   if (stage.expects.includes("script.md")) {
@@ -136,7 +137,8 @@ function filmMisses(dir: string): Miss[] {
 }
 
 /** Every option's faults at once: a shape error in one hides nothing about another. */
-function conceptMisses(dir: string, offered: readonly GateOption[]): Miss[] {
+/** `offered` is undefined on a stage with no gate, which can offer nothing. */
+function conceptMisses(dir: string, offered: readonly GateOption[] | undefined): Miss[] {
   const path = "concept.json";
   const read = readJson(dir, path);
   if ("miss" in read) return [read.miss];
@@ -148,7 +150,7 @@ function conceptMisses(dir: string, offered: readonly GateOption[]): Miss[] {
     const name = `${path} ${fieldName(read.value, ["options", i])}`;
     misses.push(...criticMisses(path, name, option), ...materialMisses(dir, path, name, option));
   });
-  return [...misses, ...offeredMisses(path, options, offered)];
+  return offered ? [...misses, ...offeredMisses(path, options, offered)] : misses;
 }
 
 const CRITIC_SHAPE =
@@ -180,33 +182,59 @@ function materialMisses(dir: string, path: string, name: string, option: unknown
 }
 
 /**
- * An offered option is one of the file's, under its id and with its sentence: the gate shows the
- * critic's word by id, beside the offered text.
+ * The gate offers the file's options one to one, each once and in its own sentence. The board shows
+ * the critic's word by id beside the offered text, so an option left out, or offered as another,
+ * would reach the owner unjudged.
  */
 function offeredMisses(
   path: string,
   options: readonly unknown[],
   offered: readonly GateOption[],
 ): Miss[] {
-  const sentences = new Map<unknown, string | undefined>(
-    options.map((option) => {
-      const sentence = TextLine.safeParse(valueAt(option, ["sentence"]));
-      return [valueAt(option, ["id"]), sentence.data];
-    }),
-  );
-  const flag = (id: unknown, sentence: string) =>
-    `--option '${`${id}=${sentence}`.replaceAll("'", "'\\''")}'`;
-  const all = [...sentences].flatMap(([id, s]) => (s === undefined ? [] : [flag(id, s)]));
-  return offered.flatMap(({ id, line }) => {
-    const sentence = sentences.get(id);
-    let why: string;
-    if (!sentences.has(id)) {
-      why = `has no option with this id; offer its own: ${all.join(" ")}`;
-    } else if (sentence !== undefined && sentence !== line) {
-      why = `has another sentence for this id; offer ${flag(id, sentence)}`;
-    } else return [];
-    return [{ path, message: `--option ${id}: ${path} ${why}` }];
+  // An option with no id to read cannot be offered: the shape miss names it by its place.
+  const file = new Map<string, string | undefined>();
+  for (const option of options) {
+    const id = Slug.safeParse(valueAt(option, ["id"]));
+    if (id.success) file.set(id.data, TextLine.safeParse(valueAt(option, ["sentence"])).data);
+  }
+  const words = (text: string) => text.normalize("NFC").trim();
+  const ids = offered.map(({ id }) => id);
+  const say = (what: string, which: string[]) =>
+    which.length > 0 ? [`${what}: ${[...new Set(which)].join(", ")}`] : [];
+  const reworded = offered.filter(({ id, line }) => {
+    const sentence = file.get(id);
+    return sentence !== undefined && words(sentence) !== words(line);
   });
+  const wrong =
+    offered.length === 0 && file.size > 0
+      ? ["none is offered"]
+      : [
+          ...say(
+            "left out",
+            [...file.keys()].filter((id) => !ids.includes(id)),
+          ),
+          ...say(
+            "offered twice",
+            ids.filter((id, i) => ids.indexOf(id) !== i),
+          ),
+          ...say(
+            "not in the file",
+            ids.filter((id) => !file.has(id)),
+          ),
+          ...say(
+            "other words for",
+            reworded.map(({ id }) => id),
+          ),
+        ];
+  if (wrong.length === 0) return [];
+  const flags = [...file].flatMap(([id, sentence]) =>
+    sentence === undefined ? [] : [`--option '${`${id}=${sentence}`.replaceAll("'", "'\\''")}'`],
+  );
+  const use = flags.length > 0 ? `; offer ${flags.join(" ")}` : "";
+  const message =
+    `--option: offer every option of ${path} once, by its id and sentence ` +
+    `(${wrong.join("; ")})${use}. Remove from ${path} an option the owner should not see`;
+  return [{ path, message }];
 }
 
 /** One miss per field, naming its option and the field; an unknown key is a field of its own. */

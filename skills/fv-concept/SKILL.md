@@ -89,5 +89,5 @@ together; a clash there gets the same question.
 
 ## Submit
 
-Offer each option at the gate by its `id` and `sentence`:
+Offer every `concept.json` option once, by its `id` and `sentence`:
 `{{profile.cli.name}} submit <step> --option <id>=<sentence> --json`

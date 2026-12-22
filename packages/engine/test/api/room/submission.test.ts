@@ -134,8 +134,9 @@ test("gives what concept.json says of each option, where the stage expects it", 
     write(old);
     const unjudged = readSubmission(film, concept);
     assert.equal("critics" in unjudged || "criticsUnreadable" in unjudged, false);
-    for (const broken of ["{ broken", '{"options": []}']) {
-      put(film, "concept.json", broken);
+    for (const broken of ["{ broken", '{"options": []}', undefined]) {
+      if (broken === undefined) rmSync(join(film, "concept.json"));
+      else put(film, "concept.json", broken);
       assert.equal(RoomSubmission.parse(readSubmission(film, concept)).criticsUnreadable, true);
     }
   }));

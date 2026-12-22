@@ -274,10 +274,6 @@ export function openProcess({
           message: `stage ${id} has no gate to offer options at`,
         });
       }
-      checkUnique(
-        (options ?? []).map((o) => o.id),
-        "option id",
-      );
       const record = parseRecord(
         Submission,
         { ...v.stage, ...(options === undefined ? {} : { options }) },
@@ -285,6 +281,11 @@ export function openProcess({
       );
       const misses = lab ? [] : (checkOutputs?.(record) ?? []);
       if (misses.length > 0) return { ok: false, misses };
+      // After the outputs' check, which says what to offer in place of a repeated id.
+      checkUnique(
+        (options ?? []).map((o) => o.id),
+        "option id",
+      );
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       journal.transaction(() => {
         journal.appendStage(film, record);
