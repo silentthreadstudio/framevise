@@ -10,6 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { ProcessDefinition, Slug } from "@framevise/spec";
 import { isSymlink } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
+import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
@@ -47,7 +48,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
   const notFound = (message: string) => new RefusalError({ error: "not_found", message });
 
   /** Loads a registered folder once: reads its slug and opens its one process. */
-  const load = (dir: string, definition: unknown): Film => {
+  const load = (dir: string, stored: unknown): Film => {
     const known = byDir.get(dir);
     if (known) return known;
     const slug = readSlug(dir);
@@ -58,6 +59,7 @@ export function openFilms({ journal, registry, onProjectionError, log }: FilmsOp
         message: `film id ${slug} is registered twice: ${other.dir} and ${dir}`,
       });
     }
+    const definition = currentDefinition(stored);
     const process = openProcess({
       journal,
       film: slug,
