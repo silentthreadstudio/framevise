@@ -91,7 +91,7 @@ describe("when the owner may decide", () => {
   test("not before the owner has seen what the room cannot show", () => {
     const files = [{ path: "x.bin", kind: "other" as const, bytes: 1 }];
     const with_ = { ...material, styleframes: false, submission: { files, truncated: false } };
-    expect(readiness(with_).all).toContain("cannot be shown");
+    expect(readiness(with_).all).toContain("cannot be checked or shown");
     expect(readiness({ ...with_, seenOutside: true })).toEqual({});
   });
 

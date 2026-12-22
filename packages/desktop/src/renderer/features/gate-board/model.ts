@@ -125,7 +125,9 @@ export function readiness(material: Material): Readiness {
     return { all: "Reading film.json." };
   }
   if (!seenOutside && unshown(submission).length > 0) {
-    return { all: "Some files cannot be shown here. Look at them, then tick the box above." };
+    return {
+      all: "Some files cannot be checked or shown here. Look at them, then tick the box above.",
+    };
   }
   const unticked = !seenOutside && of("unchecked") > 0;
   const approve =

@@ -31,8 +31,8 @@ export function FileNotice({ load, name }: { load: Load | undefined; name: strin
   if (load !== "unchecked") return null;
   return (
     <p className="notice">
-      {name} cannot be checked or played here. Open it from the film folder, then tick “I have
-      looked at it” beside your decision.
+      {name} cannot be checked or played in full here. Open it from the film folder, then tick the
+      box beside your decision.
     </p>
   );
 }
@@ -60,8 +60,8 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
       )}
       {shown === "none" && (
         <p className="notice">
-          This kind of file cannot be shown here. Open it from the film folder, then tick “I have
-          looked at it” beside your decision.
+          This kind of file cannot be shown here. Open it from the film folder, then tick the box
+          beside your decision.
         </p>
       )}
     </section>
