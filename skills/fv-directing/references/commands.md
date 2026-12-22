@@ -21,7 +21,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   it. Returns `{film, dir, notes[]}`; read every note. `--idea` is a file holding the user's own words,
   copied into `idea.md`; without it `idea.md` is empty and must hold those words before research starts. Every
   film has the same steps; what it is made with is listed in `film.json` `sources`, and the script step checks
-  each one's files. `new` takes `--dir`, never `--film`.
+  each one's files. An older
+  `film.json` holds `timeline`: remove it before adding `sources`, keeping a voice driver there as a source with the
+  id `voice`. `new` takes `--dir`, never `--film`.
 - `{{profile.cli.name}} next --json`: the next step, as
   `{step, stage, agent, skill, refs[], inputs, expects, allowedJobs[], parallel?, brief?}`. `brief` holds the
   stage's own rules, one per line; follow them. A stage with none has no `brief`.

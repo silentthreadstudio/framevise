@@ -1,6 +1,6 @@
 /**
  * Validates a film in two steps (ADR 002): the shape of each file, then the rules that span files,
- * which JSON Schema cannot express. Pure: the caller reads the folder and resolves the driver's marks.
+ * which JSON Schema cannot express. Pure: the caller reads the folder and resolves the sources' marks.
  */
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
@@ -192,7 +192,10 @@ function sourceIssues({ timeline, sources }: Film): Issue[] {
     issues.push({ rule: "source", file: FILM, path, message });
   };
   if (timeline && sources) {
-    issue("/sources", "a film has `sources` or the old `timeline`, never both");
+    const message =
+      "a film has `sources` or the old `timeline`, never both: remove `timeline`, " +
+      "keeping a voice driver there as a source with the id voice";
+    issue("/sources", message);
   }
   const seen = new Set<string>();
   let voiced = false;

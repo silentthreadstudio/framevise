@@ -52,7 +52,7 @@ export type World = z.infer<typeof World>;
 const voice = {
   kind: z.literal("voice"),
   take: AssetId,
-  words: Path,
+  words: FilePath,
   aligner: z.strictObject({ model: z.string().min(1), stepMs: z.number().positive() }),
 };
 

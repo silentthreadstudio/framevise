@@ -60,6 +60,16 @@ describe("a film's sources", () => {
     const input = loadFixture("valid/beat-film");
     const film = { ...(input.film as object), sources: [recording("demo")] };
     assert.deepEqual(found({ ...input, film }), [["source", "/sources"]]);
+    assert.match(validateFilm({ ...input, film })[0]?.message ?? "", /remove `timeline`/);
+  });
+
+  test("refuses a voice whose words are a folder, in either form", () => {
+    const words = "timeline/";
+    assert.deepEqual(found(listing([{ ...VOICE, words }]))[0], ["shape", "/sources/0/words"]);
+    const input = loadFixture("valid/beat-film");
+    const { id: _, ...driver } = { ...VOICE, words };
+    const film = { ...(input.film as object), timeline: { driver } };
+    assert.deepEqual(found({ ...input, film }), [["shape", "/timeline/driver/words"]]);
   });
 
   for (const id of ["beat", "data"]) {
