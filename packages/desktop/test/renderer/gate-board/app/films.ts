@@ -38,7 +38,7 @@ const definition = {
     stage("styleframes", ["styleframes/plan.json", "styleframes/quay/"]),
   ],
 };
-const FILMS = ["concept-film", "bin-film", "still-film", "cut-film"];
+const FILMS = ["concept-film", "bin-film", "still-film", "cut-film", "hum-film"];
 
 if (step === "make") {
   const fixture = "../../../../../spec/test/fixtures/valid/beat-film/film.json";
@@ -92,6 +92,12 @@ if (step === "gates") {
   const codec = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
   execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...source, ...codec, video]);
   await open("cut-film", "research");
+
+  // Sound that states no length, so it plays and cannot be checked: 40 silent MPEG frames.
+  const frame = new Uint8Array(417);
+  frame.set([0xff, 0xfb, 0x90, 0x64]);
+  put("hum-film", "research/hum.mp3", Buffer.concat(Array(40).fill(frame)));
+  await open("hum-film", "research");
 }
 
 // Connecting starts an engine where none runs.

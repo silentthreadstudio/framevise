@@ -13,6 +13,7 @@ import {
   readiness,
   regionWords,
   setAside,
+  stillRetried,
   tickKey,
   toLookAt,
   toSource,
@@ -245,6 +246,17 @@ describe("a file that did not show", () => {
     const retried = new Set(["styleframes/a/16x9.png"]);
     expect(toLookAt(submission, loads, retried)).toEqual([]);
     expect(readiness({ ...material, loads, retried, seenOutside: true }).approve).toBeDefined();
+  });
+
+  test("starts over once it shows again, checked in full or not", () => {
+    const retried = new Set([path]);
+    for (const load of ["ready", "unchecked", "unread"] as const) {
+      expect([...stillRetried(retried, new Map(loaded).set(path, load))]).toEqual([]);
+    }
+    for (const load of ["loading", "unshown", "failed", "short"] as const) {
+      expect([...stillRetried(retried, new Map(loaded).set(path, load))]).toEqual([path]);
+    }
+    expect([...stillRetried(retried, new Map())]).toEqual([path]);
   });
 
   test("leaves short and failed files untickable after any number of tries", () => {

@@ -210,6 +210,18 @@ module.exports = async ({ electron, app, win }) => {
   await click("document.querySelector('.check input')");
   await until(`!${approve}.disabled`, "approvable once ticked");
 
+  // Shown after Load again, checked or not, a file that fails later is said as it first was.
+  await go("hum-film.research", `document.querySelector('.check') && ${loaded}`);
+  await js("document.querySelector('audio').dispatchEvent(new Event('error'))");
+  await until(`${said("Did not show:")} && ${again}`, "said the sound did not show");
+  await pressAgain();
+  await until(`${said("Cannot be checked here")} && !${again} && ${loaded}`, "the sound is back");
+  await js("document.querySelector('audio').dispatchEvent(new Event('error'))");
+  await until(`${said("Did not show:")} && ${again}`, "said the later failure");
+  await expect(`${approve}.disabled && !document.querySelector('.check')`, "held, with no tick");
+  await expect(`!${said("after loading again")}`, "not counted as tried");
+  await go("still-film.styleframes", stills);
+
   // A still with a third of its bytes is not loaded, and the gate can still be sent back.
   step("cut-still");
   win().webContents.reload();

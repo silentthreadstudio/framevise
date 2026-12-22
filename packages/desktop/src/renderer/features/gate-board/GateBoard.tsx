@@ -25,6 +25,7 @@ import {
   readiness,
   regionWords,
   setAside,
+  stillRetried,
   tickKey,
   toLookAt,
 } from "./model.ts";
@@ -253,11 +254,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const round = `${stamp}.${reopened}`;
   const [tried, setTried] = useState({ round, paths: new Set<string>() as ReadonlySet<string> });
   const retried = tried.round === round ? tried.paths : new Set<string>();
-  // One that showed after all starts over, should it fail later.
   useEffect(() => {
-    if (![...retried].some((path) => loads.get(path) === "ready")) return;
-    const paths = new Set([...retried].filter((path) => loads.get(path) !== "ready"));
-    setTried({ round, paths });
+    const paths = stillRetried(retried, loads);
+    if (paths.size < retried.size) setTried({ round, paths });
   });
   const toLook = toLookAt(submission, loads, retried);
   const ticked = tickKey(revision, toLook);

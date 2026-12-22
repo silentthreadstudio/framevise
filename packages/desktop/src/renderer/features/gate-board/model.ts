@@ -108,6 +108,15 @@ function onScreen(submission: RoomSubmission): string[] {
   ].map((f) => f.path);
 }
 
+/** The files still marked as retried: one that shows again starts over, should it fail later. */
+export function stillRetried(
+  retried: ReadonlySet<string>,
+  loads: ReadonlyMap<string, Load>,
+): ReadonlySet<string> {
+  const shows = new Set<Load | undefined>(["ready", "unchecked", "unread"]);
+  return new Set([...retried].filter((path) => !shows.has(loads.get(path))));
+}
+
 const unshown = (submission: RoomSubmission) =>
   filesToRead(submission)
     .filter((f) => shownAs(f) === "none")
