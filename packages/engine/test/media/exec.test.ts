@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { platform } from "node:os";
+import { delimiter, join } from "node:path";
 import { after, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
 import { execSignal, localExec, run, withoutSignal, withSignal } from "../../src/media/exec.ts";
 import { decode } from "../checks/lab.ts";
@@ -449,4 +451,108 @@ describe("abortable", () => {
     assert.equal(exit.code, 3);
     assert.equal(exit.error, undefined);
   });
+});
+
+/**
+ * Run in an engine of its own, started with fake secrets: a spawn given no environment may hand on
+ * the one its process started with, which setting `process.env` here would not change. Prints what
+ * `localExec`'s children saw, outside and inside a scope, then aborts a scoped program so that
+ * `ps` runs, and reads the machine's load.
+ */
+const ENGINE = `
+const print = [process.execPath, "-e", "console.log(JSON.stringify(process.env))"];
+(async () => {
+  const { localExec, withSignal } = await import(process.env.FV_EXEC);
+  const { readMachineLoad } = await import(process.env.FV_HEADROOM);
+  const seen = {};
+  for (const scoped of [false, true]) {
+    for (const env of [undefined, { ...process.env, FV_JOB: "job" }]) {
+      let out = "";
+      const options = { ...(env ? { env } : {}), onLine: (line) => (out += line) };
+      const start = () => localExec(print, options);
+      await (scoped ? withSignal(new AbortController().signal, start) : start());
+      seen[(scoped ? "scoped" : "unscoped") + (env ? " passed" : " inherited")] = out;
+    }
+  }
+  const stop = new AbortController();
+  const onLine = () => stop.abort();
+  await withSignal(stop.signal, () => localExec(["sh", "-c", "echo up; exec sleep 30"], { onLine }));
+  await readMachineLoad();
+  console.log(JSON.stringify(seen));
+})();
+`;
+
+describe("programs the engine starts get no secret", () => {
+  const FAKE = {
+    ELEVENLABS_API_KEY: "sk_FAKEKEY0123456789abcdef",
+    ELEVENLABS_VOICE_ID: "Vq7FakeVoiceId99XyZ",
+  };
+  let seen: Record<string, string> = {};
+  let bin = "";
+  let base: Record<string, string> = {};
+
+  /** Runs the engine once, with a `ps` and a `sysctl` first on its PATH that record theirs. */
+  function start(): void {
+    if (bin) return;
+    bin = mkdtempSync(join(tmp.dir, "bin-"));
+    const fake = (name: string, then: string) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\nenv > "$0.env"\n${then}\n`, { mode: 0o755 });
+    fake("ps", 'exec /bin/ps "$@"');
+    fake("sysctl", "echo 50");
+    base = {
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      HOME: tmp.dir,
+      FV_KEPT: "kept",
+    };
+    const src = (path: string) =>
+      pathToFileURL(join(import.meta.dirname, "..", "..", "src", path)).href;
+    const out = execFileSync(process.execPath, ["-e", ENGINE], {
+      env: {
+        ...base,
+        ...FAKE,
+        FV_EXEC: src("media/exec.ts"),
+        FV_HEADROOM: src("jobs/headroom.ts"),
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    seen = JSON.parse(out);
+  }
+
+  /** `text` holds neither a secret's name nor its value. */
+  function assertClean(text: string): void {
+    for (const [name, value] of Object.entries(FAKE)) {
+      assert.ok(!text.includes(name), `${name} reached the child`);
+      assert.ok(!text.includes(value), `the value of ${name} reached the child`);
+    }
+  }
+
+  for (const path of ["unscoped", "scoped"]) {
+    for (const given of ["inherited", "passed"]) {
+      test(`from localExec, ${path}, its environment ${given}`, () => {
+        start();
+        const text = seen[`${path} ${given}`] ?? "";
+        assertClean(text);
+        const env = JSON.parse(text);
+        const arrived = given === "passed" ? { ...base, FV_JOB: "job" } : base;
+        for (const [name, value] of Object.entries(arrived)) {
+          assert.ok(env[name] === value, `${name} did not reach the child`);
+        }
+      });
+    }
+  }
+
+  for (const [name, skip] of [
+    ["ps", false],
+    ["sysctl", platform() !== "darwin"],
+  ] as const) {
+    test(`from the engine's own ${name}`, { skip }, () => {
+      start();
+      const text = readFileSync(join(bin, `${name}.env`), "utf8");
+      assertClean(text);
+      assert.ok(text.includes("FV_KEPT=kept"), "FV_KEPT did not reach the child");
+      assert.ok(text.includes(`HOME=${tmp.dir}`), "HOME did not reach the child");
+      assert.ok(text.includes(`PATH=${bin}`), "PATH did not reach the child");
+    });
+  }
 });

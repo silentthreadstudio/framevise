@@ -7,7 +7,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync, spawn as nodeSpawn } from "node:child_process";
 import { type Exit, runtimeSpawn, type SpawnOptions } from "../jobs/proc/index.ts";
-import { drain, lineReader, type Proc, tail } from "../jobs/proc/port.ts";
+import { childEnv, drain, lineReader, type Proc, tail } from "../jobs/proc/port.ts";
 
 /** Runs one process to its end. */
 export type Exec = (argv: readonly string[], options?: SpawnOptions) => Promise<Exit>;
@@ -90,7 +90,7 @@ function attached(
   try {
     child = nodeSpawn(command, args, {
       ...(options.cwd ? { cwd: options.cwd } : {}),
-      ...(options.env ? { env: options.env } : {}),
+      env: childEnv(options.env),
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (e) {
@@ -148,7 +148,10 @@ function attached(
 function tree(pid: number): { exited: boolean; below: number[] } {
   let table: string;
   try {
-    table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat="], { encoding: "utf8" });
+    table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat="], {
+      encoding: "utf8",
+      env: childEnv(),
+    });
   } catch {
     return { exited: false, below: [] };
   }

@@ -5,6 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { freemem, loadavg, platform, totalmem } from "node:os";
+import { childEnv } from "./proc/port.ts";
 
 export interface MachineLoad {
   /** The 1-minute load average. */
@@ -48,8 +49,8 @@ export async function readMachineLoad(): Promise<MachineLoad> {
   const load = loadavg()[0] ?? 0;
   if (platform() !== "darwin") return { load, freePct: (freemem() / totalmem()) * 100 };
   const level = await new Promise<string>((resolve, reject) =>
-    execFile("sysctl", ["-n", "kern.memorystatus_level"], (error, stdout) =>
-      error ? reject(error) : resolve(stdout),
+    execFile("sysctl", ["-n", "kern.memorystatus_level"], { env: childEnv() }, (error, stdout) =>
+      error ? reject(error) : resolve(String(stdout)),
     ),
   );
   const freePct = Number.parseInt(level, 10);
