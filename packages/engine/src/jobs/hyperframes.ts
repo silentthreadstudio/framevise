@@ -152,9 +152,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       for (const entry of readdirSync(folder)) {
         if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));
       }
+      const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
       const env = { ...childEnv(), ...NO_TELEMETRY, HYPERFRAMES_EXTRACT_CACHE_DIR: cache };
-      const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
       /** Refuses a link that has arrived on the way to the frames or the project. */
       const beforeStart = () => {
         own("");

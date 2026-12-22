@@ -646,6 +646,20 @@ describe("each render job's own folders", () => {
     }
   });
 
+  test("a job refused for its chunk size leaves no extraction cache", async () => {
+    const { s, seen, teardown } = noting();
+    const mine = () =>
+      readdirSync(tmpdir()).filter((f) => f.startsWith(`framevise-extract-${process.pid}-`));
+    try {
+      const before = mine();
+      assert.equal((await s.render({ chunkFrames: 121 }).done).job.status, "failed");
+      assert.deepEqual(mine(), before);
+      assert.deepEqual(seen(), []);
+    } finally {
+      await teardown();
+    }
+  });
+
   test("a killed engine's extraction cache is removed when the next one starts", () => {
     const gone = Number(execFileSync(process.execPath, ["-p", "process.pid"]).toString());
     const left = mkdtempSync(join(tmpdir(), `framevise-extract-${gone}-`));
