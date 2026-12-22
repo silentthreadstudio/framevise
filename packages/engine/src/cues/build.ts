@@ -179,7 +179,7 @@ export function buildCues(input: CueInput): { table: CueTable; issues: CueIssue[
     const word = VOICE_WORD.exec(mark)?.[1];
     const why = word === undefined ? undefined : voice.unplaced.get(word);
     if (why !== undefined) return issue("unplaced-word", file, path, `"${mark}": ${why}`);
-    return issue("unknown-mark", file, path, `"${mark}" names a mark the driver does not emit`);
+    return issue("unknown-mark", file, path, `"${mark}" names a mark no source of the film emits`);
   }
 
   const cues: Cue[] = [];
