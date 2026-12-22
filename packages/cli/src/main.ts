@@ -1,4 +1,4 @@
-#!/usr/bin/env -S bun --no-env-file --config=/dev/null
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null
 /**
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
@@ -8,10 +8,10 @@
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
  *
- * The folder it is called in, a film's own, gives it nothing: the flags above stop Bun loading that
- * folder's `.env` and `bunfig.toml` (a compiled binary takes `COMPILE_FLAGS`, Node loads neither),
- * and `dropFolderSettings` says which setting a `.env` there names. Keep the flags: a `bunfig.toml`
- * preload runs before any line here.
+ * The folder it is called in, a film's own, gives it nothing: the flags above (`RUN_FLAGS`) stop Bun
+ * taking that folder's `.env`, `bunfig.toml` and `tsconfig.json`, a compiled binary takes
+ * `COMPILE_FLAGS`, and Node takes none of them. Keep the flags: a preload or a `paths` entry runs the
+ * folder's code before, or instead of, any line here.
  */
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { dropFolderSettings } from "@framevise/engine/client";
@@ -55,14 +55,23 @@ const COMMON: ParseArgsOptionsConfig = { json: { type: "boolean" }, film: { type
 export async function main(argv: readonly string[]): Promise<number> {
   let outcome: Outcome;
   try {
-    const dropped = dropFolderSettings(process.env);
-    if (dropped) process.stderr.write(`framevise: ${dropped}\n`);
+    setAsideFolderSettings();
     outcome = await dispatch([...argv]);
   } catch (e) {
     outcome = failure(e);
   }
   write(outcome.body, argv.includes("--json"));
   return outcome.exit ?? 0;
+}
+
+/** For a run without the flags (`bun main.ts`); what is printed names folders, so it is escaped. */
+function setAsideFolderSettings(): void {
+  try {
+    const dropped = dropFolderSettings(process.env);
+    if (dropped) process.stderr.write(`framevise: ${escaped(dropped)}\n`);
+  } catch (e) {
+    throw new Error(escaped(e instanceof Error ? e.message : String(e)));
+  }
 }
 
 async function dispatch(argv: string[]): Promise<Outcome> {

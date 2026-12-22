@@ -8,6 +8,7 @@
  */
 
 import { rmSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   ApiError,
   EngineInfo,
@@ -36,7 +37,6 @@ import {
   dropDotenv,
   EngineExitedError,
   engineCommand,
-  SECRET_NAMES,
   startEngine,
 } from "./autostart.ts";
 import { EngineUnavailableError, send } from "./http.ts";
@@ -54,32 +54,57 @@ export {
 } from "./registry.ts";
 
 /**
- * What `bun build --compile` takes so that a binary loads no `.env` or `bunfig.toml` of the folder
- * it is run in. Every build of the command or the engine passes these.
+ * What `bun` takes before a script so that the folder it is run in gives it nothing: no `.env`, no
+ * `bunfig.toml` preload, and no `tsconfig.json` or `jsconfig.json` `paths`, which would swap the
+ * script for a file of that folder.
  */
+export const RUN_FLAGS: readonly string[] = [
+  "--no-env-file",
+  "--config=/dev/null",
+  "--tsconfig-override=/dev/null",
+];
+
+/** The same for `bun build --compile`. Every build of the command or the engine passes these. */
 export const COMPILE_FLAGS: readonly string[] = [
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
+  "--no-compile-autoload-tsconfig",
+  "--no-compile-autoload-package-json",
 ];
 
-/** What a user may have kept in a `.env`, expecting `framevise` to read it. */
-const SETTINGS = [
-  "FRAMEVISE_HOME",
-  "FRAMEVISE_ENGINE",
-  "CLAUDE_CONFIG_DIR",
-  "XDG_CONFIG_HOME",
-  ...SECRET_NAMES,
-];
+const COMPILED = import.meta.url.includes("/$bunfs/");
+
+/** True when Bun was told, by `RUN_FLAGS` or by the build, to take nothing from the folder. */
+function folderShut(): boolean {
+  return COMPILED || RUN_FLAGS.every((flag) => process.execArgv.includes(flag));
+}
 
 /**
- * `dropDotenv` for a command, which Bun was told to load no `.env` into: the line it returns also
- * names a setting that only the file holds, so whoever relied on it is told.
+ * `dropDotenv`, for a run Bun may have loaded a `.env` into. With the folder shut the environment is
+ * the user's own, so nothing of it is read, deleted or said.
  */
 export function dropFolderSettings(env: NodeJS.ProcessEnv): string | undefined {
-  const asked = { ...Object.fromEntries(SETTINGS.map((name) => [name, ""])), ...env };
-  const dropped = dropDotenv(asked);
-  for (const name of Object.keys(env)) if (!Object.hasOwn(asked, name)) delete env[name];
-  return dropped;
+  return folderShut() ? undefined : dropDotenv(env);
+}
+
+/**
+ * `startEngine`, with `RUN_FLAGS` for an engine run from source. The autostart sets aside what a
+ * `.env` in its working folder names; with the folder shut that would take the user's own settings
+ * away, so it runs from `/`, which holds none. Only synchronous calls happen there.
+ */
+function start(engine: readonly string[] | undefined, paths: EnginePaths): Promise<never> {
+  const folder = process.cwd();
+  const home = enginePaths(resolve(paths.home));
+  const shut = folderShut();
+  if (shut) process.chdir("/");
+  try {
+    const [program = "", ...args] = engine ?? engineCommand();
+    const source = program === process.execPath && process.versions.bun && !COMPILED;
+    const command = program.includes("/") ? resolve(folder, program) : program;
+    return startEngine([command, ...(source ? RUN_FLAGS : []), ...args], home);
+  } finally {
+    if (shut) process.chdir(folder);
+  }
 }
 
 /** The engine refused or failed a request; `body` is its `ApiError`, `status` the HTTP status. */
@@ -152,7 +177,7 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
         }
       }
       if (!started && claimStart(paths, timeout)) {
-        started = startEngine(options.engine ?? engineCommand(), paths);
+        started = start(options.engine, paths);
         started.catch(() => {}); // raced above; an error after the engine answered is moot
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));

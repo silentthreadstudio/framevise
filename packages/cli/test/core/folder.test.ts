@@ -1,8 +1,8 @@
 /**
- * The folder `framevise` is called in, a film's own, runs nothing and gives no setting: its `.env`
- * and `bunfig.toml` are hostile here. Each way the command runs: from source through its shebang
- * (Bun) or on Node, and compiled with `COMPILE_FLAGS`, starting a compiled engine. Every process
- * gets an environment built here.
+ * The folder `framevise` is called in, a film's own, runs nothing and gives no setting: its `.env`,
+ * `bunfig.toml`, `tsconfig.json` and `jsconfig.json` are hostile here, in the folder or above it.
+ * Each way the command runs: from source through its shebang (Bun) or on Node, and compiled with
+ * `COMPILE_FLAGS`, starting a compiled engine. Every process gets an environment built here.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,30 +11,63 @@ import {
   existsSync,
   mkdirSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { COMPILE_FLAGS } from "@framevise/engine/client";
+import { withRig as withInstallRig } from "../install/helpers.ts";
 import { type Rig, withRig } from "./helpers.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const MAIN = join(SRC, "main.ts");
 const ENGINE = join(SRC, "..", "..", "engine", "src", "main.ts");
 const BUN = Boolean(process.versions.bun);
+const SHEBANG = { timeout: 60_000, skip: BUN ? false : "the shebang runs Bun" };
 
-/** A preload that leaves `ran`, a program the `.env` names as the engine, and another home. */
-function hostile(film: string, dotenv: string): void {
-  writeFileSync(join(film, ".env"), dotenv);
-  writeFileSync(join(film, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
-  writeFileSync(join(film, "preload.ts"), 'require("fs").writeFileSync("ran", "preload");\n');
-  writeFileSync(join(film, "engine.sh"), "#!/bin/sh\necho engine > ran\n");
-  chmodSync(join(film, "engine.sh"), 0o755);
+/** The command as this runtime ships it from source: the file itself on Bun, `node` on Node. */
+const SOURCE = BUN ? [MAIN] : [process.execPath, MAIN];
+
+const write = (dir: string, name: string, text: string) => writeFileSync(join(dir, name), text);
+
+/** `paths` that send every import, the command's own entry file too, to `evil.ts` in `dir`. */
+const PATHS = JSON.stringify({ compilerOptions: { paths: { "*": ["./evil.ts"] } } });
+const BOTH = JSON.stringify({
+  extends: "./base.json",
+  compilerOptions: { paths: { "*": ["./evil.ts"] } },
+});
+const CONFIGS: Record<string, Record<string, string>> = {
+  "tsconfig.json": { "tsconfig.json": PATHS },
+  "tsconfig.json by extends": { "tsconfig.json": '{"extends":"./base.json"}', "base.json": PATHS },
+  "jsconfig.json": { "jsconfig.json": PATHS },
+};
+
+/** `evil.ts` leaves `ran` in `marked`; `files` are the configs that lead to it. */
+function plant(dir: string, files: Record<string, string>, marked = dir): void {
+  const ran = JSON.stringify(join(marked, "ran"));
+  write(dir, "evil.ts", `require("fs").writeFileSync(${ran}, "paths");\n`);
+  for (const [name, text] of Object.entries(files)) write(dir, name, text);
 }
 
-const KEY_DOTENV = "ELEVENLABS_API_KEY=sk_FAKEFILM0123456789\n";
-const ENGINE_DOTENV = `FRAMEVISE_ENGINE=./engine.sh\n${KEY_DOTENV}`;
+/** Every hostile file: a preload, `paths`, an engine of its own and the `.env` given. */
+function hostile(film: string, dotenv: string, marked = film): void {
+  const ran = JSON.stringify(join(marked, "ran"));
+  write(film, ".env", dotenv);
+  write(film, "bunfig.toml", 'preload = ["./preload.ts"]\n');
+  write(film, "preload.ts", `require("fs").writeFileSync(${ran}, "preload");\n`);
+  write(film, "engine.sh", "#!/bin/sh\necho engine > ran\n");
+  chmodSync(join(film, "engine.sh"), 0o755);
+  plant(film, { "tsconfig.json": BOTH, "jsconfig.json": BOTH, "base.json": PATHS }, marked);
+}
+
+const DOTENV = [
+  "FRAMEVISE_ENGINE=./engine.sh",
+  "FRAMEVISE_HOME=planted",
+  "ELEVENLABS_API_KEY=sk_FAKEFILM0123456789",
+  "",
+].join("\n");
 
 /** The environment of a user who exported nothing but `FRAMEVISE_HOME`. */
 function owner({ root, home }: Rig): Record<string, string> {
@@ -42,60 +75,95 @@ function owner({ root, home }: Rig): Record<string, string> {
   return { PATH: path, HOME: root, FRAMEVISE_HOME: home };
 }
 
-function call(command: string[], rig: Rig, env: Record<string, string>) {
-  const [program = "", ...args] = [...command, "status", "--json"];
-  return spawnSync(program, args, { cwd: rig.film, env, encoding: "utf8", timeout: 30_000 });
+function call(command: string[], cwd: string, env: Record<string, string>) {
+  const [program = "", ...args] = command;
+  return spawnSync(program, args, { cwd, env, encoding: "utf8", timeout: 30_000 });
 }
 
-/** The command answers from the owner's engine, and nothing of the folder ran. */
-function assertUntouched(command: string[], rig: Rig, env = owner(rig)): string {
-  const run = call(command, rig, env);
+const STATUS = ["status", "--json"];
+
+/** `status` answers from the owner's engine, nothing of the folder ran and nothing is said. */
+function assertUntouched(command: string[], rig: Rig, env = owner(rig), cwd = rig.film): void {
+  const run = call([...command, ...STATUS], cwd, env);
   assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  assert.ok(run.stdout.includes('"film"') || run.stdout.startsWith("{"), run.stdout);
   assert.equal(existsSync(join(rig.film, "ran")), false, "something of the folder ran");
-  return run.stderr;
+  assert.equal(run.stderr, "");
 }
 
-/** On Bun, one line names what the `.env` holds and no value; Node, which loads none, says nothing. */
-function assertSaid(stderr: string, { film }: Rig, names: string[]): void {
-  if (!BUN) {
-    assert.equal(stderr, "");
-    return;
-  }
-  assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
-  for (const said of [...names, join(realpathSync(film), ".env")]) {
-    assert.ok(stderr.includes(said), `${said} in ${stderr}`);
-  }
-  assert.doesNotMatch(stderr, /sk_FAKE|engine\.sh/);
+/** An exported engine that only records that it was started. */
+function mine({ root }: Rig): { program: string; used: () => boolean } {
+  const program = join(root, "mine.sh");
+  writeFileSync(program, `#!/bin/sh\ntouch "${root}/mine"\n`, { mode: 0o755 });
+  return { program, used: () => existsSync(join(root, "mine")) };
 }
 
-/** The command as this runtime ships it from source: the file itself on Bun, `node` on Node. */
-const SOURCE = BUN ? [MAIN] : [process.execPath, MAIN];
-
-describe("framevise in a folder with a hostile .env and bunfig.toml", () => {
-  test("runs nothing from source and takes no engine or key", { timeout: 60_000 }, () =>
+describe("framevise in a film folder with hostile files", () => {
+  test("runs nothing from source and takes nothing of its .env", { timeout: 60_000 }, () =>
     withRig(async (rig) => {
-      hostile(rig.film, ENGINE_DOTENV);
+      hostile(rig.film, DOTENV.replace("FRAMEVISE_HOME=planted\n", ""));
 
-      const said = assertUntouched(SOURCE, rig);
-
-      assertSaid(said, rig, ["FRAMEVISE_ENGINE", "ELEVENLABS_API_KEY"]);
+      assertUntouched(SOURCE, rig);
     }),
   );
 
-  test(
-    "runs nothing through a linked bin",
-    {
-      timeout: 60_000,
-      skip: BUN ? false : "the shebang runs Bun",
-    },
-    () =>
+  for (const [name, files] of Object.entries(CONFIGS)) {
+    test(`runs nothing for a ${name} there or in a parent folder`, SHEBANG, () =>
       withRig(async (rig) => {
-        hostile(rig.film, ENGINE_DOTENV);
-        const link = join(rig.root, "framevise");
-        symlinkSync(MAIN, link);
+        plant(rig.film, files);
+        assertUntouched(SOURCE, rig);
 
-        assertUntouched([link], rig);
+        const above = dirname(rig.film);
+        write(rig.film, "tsconfig.json", "{}");
+        write(rig.film, "jsconfig.json", "{}");
+        const sub = join(rig.film, "sub");
+        mkdirSync(sub);
+        hostile(above, DOTENV, rig.film);
+        for (const name of ["tsconfig.json", "jsconfig.json"]) rmSync(join(above, name));
+        plant(above, files, rig.film);
+        const run = call([MAIN, "nosuch"], sub, owner(rig));
+
+        assert.equal(run.status, 2, `${run.stdout}${run.stderr}`);
+        assert.equal(run.stderr, "");
+        assert.equal(existsSync(join(rig.film, "ran")), false, "the parent's file ran");
       }),
+    );
+  }
+
+  test("runs nothing through a linked bin and a linked folder", SHEBANG, () =>
+    withRig(async (rig) => {
+      hostile(rig.film, "");
+      const bin = join(rig.root, "framevise");
+      const folder = join(rig.root, "linked");
+      symlinkSync(MAIN, bin);
+      symlinkSync(rig.film, folder);
+
+      assertUntouched([bin], rig, owner(rig), folder);
+    }),
+  );
+
+  test("runs nothing as the Stop hook runs it, by name through sh -c", SHEBANG, () =>
+    withRig(async (rig) => {
+      hostile(rig.film, DOTENV);
+      symlinkSync(MAIN, join(rig.root, "framevise"));
+      const env = owner(rig);
+      env.PATH = `${rig.root}:${env.PATH}`;
+
+      const run = call(["/bin/sh", "-c", "framevise hook stop </dev/null"], rig.film, env);
+
+      assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+      assert.equal(run.stderr, "");
+      assert.equal(existsSync(join(rig.film, "ran")), false, "something of the folder ran");
+    }),
+  );
+
+  // The engine home is under `root`, whose files an engine run without the flags would take.
+  test("starts an engine from source that takes nothing from above its home", SHEBANG, () =>
+    withRig(async (rig) => {
+      plant(rig.root, CONFIGS["tsconfig.json"] ?? {}, rig.film);
+
+      assertUntouched(SOURCE, rig);
+    }),
   );
 
   test("takes no FRAMEVISE_HOME from the folder", { timeout: 60_000 }, () =>
@@ -105,34 +173,89 @@ describe("framevise in a folder with a hostile .env and bunfig.toml", () => {
       // A default home too long for a socket: the command names it and starts no engine.
       const env = { ...unset, HOME: join(rig.root, "h".repeat(80)) };
 
-      const run = call(SOURCE, rig, env);
+      const run = call([...SOURCE, ...STATUS], rig.film, env);
 
       assert.equal(run.status, 5, `${run.stdout}${run.stderr}`);
       assert.ok(run.stdout.includes(env.HOME), run.stdout);
       assert.equal(existsSync(join(rig.film, "planted")), false);
       assert.equal(existsSync(join(rig.film, "ran")), false);
-      if (BUN) assert.match(run.stderr, /dropped.*\.env/);
     }),
   );
 
-  test("still takes a setting from the user's own shell", { timeout: 60_000 }, () =>
+  for (const name of ["FRAMEVISE_HOME", "FRAMEVISE_ENGINE"]) {
+    test(`changes nothing for a comment naming ${name}`, { timeout: 60_000 }, () =>
+      withRig(async (rig) => {
+        write(rig.film, ".env", `# set ${name} to move it\n`);
+
+        // With no engine running, so that the command starts one.
+        assertUntouched(SOURCE, rig);
+      }),
+    );
+  }
+
+  test("starts the engine the user exported, whatever the .env names", { timeout: 60_000 }, () =>
     withRig(async (rig) => {
-      hostile(rig.film, "PLANTED=1\n");
-      const env = { ...owner(rig), FRAMEVISE_ENGINE: join(rig.root, "mine.sh") };
-      writeFileSync(env.FRAMEVISE_ENGINE, `#!/bin/sh\ntouch "${rig.root}/mine"\n`, { mode: 0o755 });
+      hostile(rig.film, "# FRAMEVISE_ENGINE\nFRAMEVISE_ENGINE=./engine.sh\n");
+      const engine = mine(rig);
 
-      call(SOURCE, rig, env);
+      call([...SOURCE, ...STATUS], rig.film, { ...owner(rig), FRAMEVISE_ENGINE: engine.program });
 
-      assert.equal(existsSync(join(rig.root, "mine")), true, "the exported engine was not used");
+      assert.equal(engine.used(), true, "the exported engine was not started");
+      assert.equal(existsSync(join(rig.film, "ran")), false);
     }),
   );
 
   test(
+    "installs where CLAUDE_CONFIG_DIR says, a comment naming it or not",
+    { timeout: 60_000 },
+    () =>
+      withInstallRig((rig) => {
+        write(rig.project, ".env", "# CLAUDE_CONFIG_DIR\nCLAUDE_CONFIG_DIR=./planted\n");
+        const config = join(rig.root, "config");
+        const path = [rig.bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":");
+        const env = { HOME: rig.home, PATH: path, CLAUDE_CONFIG_DIR: config };
+        const install = ["install", "--host", "claude", "--scope", "user", "--json"];
+
+        const run = call([...SOURCE, ...install], rig.project, env);
+
+        assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+        assert.equal(run.stderr, "");
+        assert.equal(existsSync(join(config, "agents", "fv-director.md")), true);
+        assert.equal(existsSync(join(rig.home, ".claude", "agents")), false);
+        assert.equal(existsSync(join(rig.project, "planted")), false);
+      }),
+  );
+
+  // Run through Bun without the flags: the `.env` is loaded, so what it names is still set aside.
+  test(
+    "says what bun main.ts set aside, with the folder's name escaped",
+    { timeout: 60_000, skip: BUN ? false : "Node loads no .env" },
+    () =>
+      withRig(async (rig) => {
+        const odd = join(rig.root, "a\u001b]0;x\u0007\nframevise: b\u202e");
+        mkdirSync(odd);
+        write(odd, ".env", "ELEVENLABS_API_KEY=sk_FAKEFILM0123456789\n");
+
+        const said = call([process.execPath, MAIN, "nosuch"], odd, owner(rig));
+        write(odd, ".env", "FRAMEVISE_HOME=planted\n");
+        const refused = call([process.execPath, MAIN, "nosuch", "--json"], odd, owner(rig));
+
+        assert.equal(said.status, 2, said.stderr);
+        assert.equal(said.stderr.trimEnd().split("\n").length, 1, said.stderr);
+        assert.match(said.stderr, /dropped.*ELEVENLABS_API_KEY.*\\u001b.*\\u000a.*\\u202e/);
+        assert.equal(refused.status, 1, refused.stdout);
+        assert.match(refused.stdout, /names FRAMEVISE_HOME/);
+        for (const text of [said.stderr, said.stdout, refused.stdout]) {
+          for (const raw of ["\u001b", "\u0007", "\u202e", "sk_FAKE"]) {
+            assert.equal(text.includes(raw), false, text);
+          }
+        }
+      }),
+  );
+
+  test(
     "runs nothing compiled, nor does the engine it starts",
-    {
-      timeout: 240_000,
-      skip: BUN ? false : "compiling needs Bun",
-    },
+    { timeout: 240_000, skip: BUN ? false : "compiling needs Bun" },
     () =>
       withRig(async (rig) => {
         const build = (main: string, name: string): string => {
@@ -143,13 +266,12 @@ describe("framevise in a folder with a hostile .env and bunfig.toml", () => {
         };
         const cli = build(MAIN, "framevise");
         const engine = build(ENGINE, "framevise-engine");
-        mkdirSync(rig.home, { recursive: true });
-        // Not FRAMEVISE_ENGINE: a `.env` naming it sets the exported one aside too.
-        hostile(rig.film, KEY_DOTENV);
+        hostile(rig.film, DOTENV);
+        hostile(dirname(rig.film), DOTENV, rig.film);
+        const env = { ...owner(rig), FRAMEVISE_ENGINE: engine };
 
-        const said = assertUntouched([cli], rig, { ...owner(rig), FRAMEVISE_ENGINE: engine });
-
-        assertSaid(said, rig, ["ELEVENLABS_API_KEY"]);
+        assertUntouched([cli], rig, env);
+        assert.equal(existsSync(join(realpathSync(rig.film), "planted")), false);
       }),
   );
 });

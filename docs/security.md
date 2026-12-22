@@ -94,22 +94,20 @@ or a value too, and so does a variable you exported yourself.
 
 An engine that framevise starts for you runs in the engine home.
 
-**The `framevise` command takes nothing from the folder you run it in either.** It is told to load neither
-that folder's `.env` nor its `bunfig.toml`, which can run code: from source by its first line, compiled by
-the flags it is built with. On Node, which loads neither, there is nothing to turn off. A setting you export
-in your shell still works.
+**The `framevise` command takes no code and no settings file from the folder you run it in.** A film folder's
+`.env`, `bunfig.toml`, `tsconfig.json` and `jsconfig.json`, there or in a parent folder, would otherwise let
+it run its own code or move framevise's settings. Run from source, the command's first line turns them off;
+compiled, the flags it is built with do. Node reads none of them. So what is in your environment is yours: a
+`.env` that names a setting changes nothing, and framevise says nothing about it. To set `FRAMEVISE_HOME`,
+`FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your shell.
 
-- When a `.env` there names one of `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE`, `CLAUDE_CONFIG_DIR`,
-  `XDG_CONFIG_HOME` or a provider key, the command says so in one line. Export the setting in your shell
-  instead.
-- The rule above holds for the command too: a variable you exported is set aside while the folder's `.env`
-  names it, and a file that mentions `FRAMEVISE_HOME` while you export it stops the command.
+**Run it as `framevise`, not through Bun.** `bun run` and `bun <path to main.ts>` skip that first line, so
+the folder's `bunfig.toml` or `tsconfig.json` can run code before framevise's own, and nothing in framevise
+can stop it. Run that way, a variable the folder's `.env` names is set aside and framevise says so, as the
+engine does.
 
-**Run it as `framevise`, not through Bun.** `bun run` and `bun <path to main.ts>` load the folder's
-`bunfig.toml` before any of framevise's code, so nothing in framevise can stop it. Nothing framevise ships
-runs itself that way in a film's folder.
-
-This covers framevise, not a film's own code.
+This covers how framevise starts, not a film's own code. `framevise install` also runs `claude --version` or
+`opencode --version` in the folder you call it from; what those programs read there is up to them.
 
 **A key exported in your shell is not passed on.** macOS lets any program you run read the start-up
 environment of your other programs (`ps eww`). So when framevise starts the engine for you, it leaves the
