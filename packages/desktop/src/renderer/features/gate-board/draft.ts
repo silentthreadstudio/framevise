@@ -42,6 +42,8 @@ export interface Draft {
   notes: DraftNote[];
   open?: OpenNote;
   earlier: Earlier[];
+  /** Numbers the earlier words, so a number is never used twice. */
+  next?: number;
 }
 
 /**
@@ -77,14 +79,16 @@ export function moveAside(draft: Draft, on: string): Draft {
       text: s.text,
     })),
   ];
+  const from = draft.next ?? 0;
   return {
     on,
     note: "",
     notes: [],
+    next: from + words.length,
     earlier: [
       ...draft.earlier,
       // A kept note holds on to its key, so one already on its way is still found once sent.
-      ...words.map((word, i) => ({ key: `${draft.on}.${draft.earlier.length + i}`, ...word })),
+      ...words.map((word, i) => ({ key: `earlier-${from + i}`, ...word })),
     ],
   };
 }
@@ -98,6 +102,7 @@ export function settle(stored: unknown, on: string): Draft {
     note: typeof kept.note === "string" ? kept.note : "",
     notes: Array.isArray(kept.notes) ? kept.notes : [],
     earlier: Array.isArray(kept.earlier) ? kept.earlier : [],
+    next: typeof kept.next === "number" ? kept.next : 0,
   };
   return draft.on === on ? draft : moveAside(draft, on);
 }

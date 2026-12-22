@@ -65,7 +65,7 @@ describe("the stamp of what is on screen", () => {
 
 describe("a draft", () => {
   test("stays as it was left while the same version is on screen", () => {
-    expect(settle(written, first)).toEqual(written);
+    expect(settle(written, first)).toEqual({ ...written, next: 0 });
   });
 
   test("loses the pick and sends none of an earlier version's words", () => {
@@ -96,9 +96,17 @@ describe("a draft", () => {
     expect(settle(settle(written, "next"), "third").earlier).toHaveLength(3);
   });
 
+  test("never gives two earlier words one id", () => {
+    const say = (draft: Draft, note: string) => moveAside({ ...draft, note }, draft.on);
+    const two = say(say(settle(null, "a"), "first"), "second");
+    const kept = { ...two, earlier: two.earlier.slice(1) };
+    const ids = say(kept, "third").earlier.map((e) => e.key);
+    expect(new Set(ids).size).toBe(2);
+  });
+
   test("stored before versions were stamped is earlier words too", () => {
     const old = { note: "Old words", pick: "paper", notes: [] };
     expect(settle(old, first)).toMatchObject({ note: "", earlier: [{ text: "Old words" }] });
-    expect(settle(null, first)).toEqual({ on: first, note: "", notes: [], earlier: [] });
+    expect(settle(null, first)).toEqual({ on: first, note: "", notes: [], earlier: [], next: 0 });
   });
 });
