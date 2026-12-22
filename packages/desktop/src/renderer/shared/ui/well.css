@@ -4,7 +4,8 @@
   background: var(--well);
 }
 
-/* A file that did not show leaves no empty ground behind. */
-.well:has(> [hidden]) {
+/* A lone picture that did not show leaves no empty ground behind. The player's frame holds every
+   video, so one that fails never takes it away. */
+.well:has(> .picture[hidden]) {
   display: none;
 }
