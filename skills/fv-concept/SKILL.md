@@ -51,7 +51,7 @@ Each option has:
 In a vertical film, code must fit about 28 characters a line: show a short part or wrap it, never
 shrink it.
 
-`concepts.md` tells each option in a short paragraph that names its technique and why. If an option
+`concepts.md` tells each option in a short paragraph: its feeling, its technique and why. If an option
 needs a fact that research did not save, add `Flagged: fact: <what is missing>`.
 
 `concept.json` is `{ "options": [ … ] }`, at least one. Every field is one filled line, except `id`,
