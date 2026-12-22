@@ -31,7 +31,14 @@ import {
   type SubmitRequest,
   SubmitResponse,
 } from "@framevise/spec";
-import { claimStart, EngineExitedError, engineCommand, startEngine } from "./autostart.ts";
+import {
+  claimStart,
+  dropDotenv,
+  EngineExitedError,
+  engineCommand,
+  SECRET_NAMES,
+  startEngine,
+} from "./autostart.ts";
 import { EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
 
@@ -45,6 +52,35 @@ export {
   unregisterFilm,
   writeRegistry,
 } from "./registry.ts";
+
+/**
+ * What `bun build --compile` takes so that a binary loads no `.env` or `bunfig.toml` of the folder
+ * it is run in. Every build of the command or the engine passes these.
+ */
+export const COMPILE_FLAGS: readonly string[] = [
+  "--no-compile-autoload-dotenv",
+  "--no-compile-autoload-bunfig",
+];
+
+/** What a user may have kept in a `.env`, expecting `framevise` to read it. */
+const SETTINGS = [
+  "FRAMEVISE_HOME",
+  "FRAMEVISE_ENGINE",
+  "CLAUDE_CONFIG_DIR",
+  "XDG_CONFIG_HOME",
+  ...SECRET_NAMES,
+];
+
+/**
+ * `dropDotenv` for a command, which Bun was told to load no `.env` into: the line it returns also
+ * names a setting that only the file holds, so whoever relied on it is told.
+ */
+export function dropFolderSettings(env: NodeJS.ProcessEnv): string | undefined {
+  const asked = { ...Object.fromEntries(SETTINGS.map((name) => [name, ""])), ...env };
+  const dropped = dropDotenv(asked);
+  for (const name of Object.keys(env)) if (!Object.hasOwn(asked, name)) delete env[name];
+  return dropped;
+}
 
 /** The engine refused or failed a request; `body` is its `ApiError`, `status` the HTTP status. */
 export class EngineError extends Error {

@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null
 /**
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
@@ -7,8 +7,14 @@
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
+ *
+ * The folder it is called in, a film's own, gives it nothing: the flags above stop Bun loading that
+ * folder's `.env` and `bunfig.toml` (a compiled binary takes `COMPILE_FLAGS`, Node loads neither),
+ * and `dropFolderSettings` says which setting a `.env` there names. Keep the flags: a `bunfig.toml`
+ * preload runs before any line here.
  */
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { dropFolderSettings } from "@framevise/engine/client";
 import { escaped, hasControl, quoted } from "./control/index.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
@@ -49,6 +55,8 @@ const COMMON: ParseArgsOptionsConfig = { json: { type: "boolean" }, film: { type
 export async function main(argv: readonly string[]): Promise<number> {
   let outcome: Outcome;
   try {
+    const dropped = dropFolderSettings(process.env);
+    if (dropped) process.stderr.write(`framevise: ${dropped}\n`);
     outcome = await dispatch([...argv]);
   } catch (e) {
     outcome = failure(e);

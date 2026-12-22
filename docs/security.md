@@ -94,8 +94,22 @@ or a value too, and so does a variable you exported yourself.
 
 An engine that framevise starts for you runs in the engine home.
 
-This covers the engine, not a film's own code, and not the `framevise` command: run in a film's folder, Bun
-still loads that folder's `.env` and `bunfig.toml` into the command itself, and `bunfig.toml` can run code.
+**The `framevise` command takes nothing from the folder you run it in either.** It is told to load neither
+that folder's `.env` nor its `bunfig.toml`, which can run code: from source by its first line, compiled by
+the flags it is built with. On Node, which loads neither, there is nothing to turn off. A setting you export
+in your shell still works.
+
+- When a `.env` there names one of `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE`, `CLAUDE_CONFIG_DIR`,
+  `XDG_CONFIG_HOME` or a provider key, the command says so in one line. Export the setting in your shell
+  instead.
+- The rule above holds for the command too: a variable you exported is set aside while the folder's `.env`
+  names it, and a file that mentions `FRAMEVISE_HOME` while you export it stops the command.
+
+**Run it as `framevise`, not through Bun.** `bun run` and `bun <path to main.ts>` load the folder's
+`bunfig.toml` before any of framevise's code, so nothing in framevise can stop it. Nothing framevise ships
+runs itself that way in a film's folder.
+
+This covers framevise, not a film's own code.
 
 **A key exported in your shell is not passed on.** macOS lets any program you run read the start-up
 environment of your other programs (`ps eww`). So when framevise starts the engine for you, it leaves the
