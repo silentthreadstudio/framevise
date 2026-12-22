@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { Beat, SfxEvent } from "@framevise/spec";
 import { buildCues } from "../../src/cues/index.ts";
+import type { Exec } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
 import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
 import { wav } from "../../src/media/synth.ts";
@@ -251,6 +252,26 @@ describe("runMix through the audio worker", () => {
       runMix(job, { worker: WORKER, dir: at("job-bad") }),
       /the mix failed: no such sound file/,
     );
+  });
+
+  test("refuses the result of a worker that was stopped after writing it", async () => {
+    const outDir = at("mix-stopped");
+    const output = { deliverable: "film", flags: [] };
+    // Exit code 0 with `error` set, as `localExec` reports a program its signal cut short.
+    const stopped: Exec = async (argv) => {
+      writeFileSync(
+        argv.at(-1) ?? "",
+        JSON.stringify({ id: "job-stopped", ok: true, output, credits: 0 }),
+      );
+      return { code: 0, signal: null, stderr: "", error: "stopped, cut short" };
+    };
+    const job = { id: "job-stopped", task: "mix" as const, input: { outDir } };
+    const dir = at("job-stopped");
+    await assert.rejects(
+      runMix(job, { worker: WORKER, dir, exec: stopped }),
+      /the mix worker did not finish \(stopped, cut short\)/,
+    );
+    assert.equal(existsSync(join(dir, "result.json")), true);
   });
 
   test("refuses an effect that starts past the end of its file, before running", async () => {

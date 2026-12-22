@@ -318,7 +318,9 @@ async function render(target: Target, budgetS: number): Promise<number> {
 
 async function ffmpeg(args: string[]): Promise<void> {
   const exit = await localExec(["ffmpeg", "-v", "error", "-y", ...args]);
-  if (exit.code !== 0) throw new Error(`ffmpeg ${args.join(" ")}: ${exit.stderr.trim()}`);
+  if (exit.code !== 0 || exit.error) {
+    throw new Error(`ffmpeg ${args.join(" ")}: ${exit.error ?? exit.stderr.trim()}`);
+  }
 }
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e5) / 10;

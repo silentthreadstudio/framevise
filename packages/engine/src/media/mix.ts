@@ -195,7 +195,7 @@ export interface RunMixOptions {
 /**
  * Runs a mix job through the worker. Creates its out folder first, and refuses an effect whose
  * `in` lies past the end of its file (the worker would drop it without a word). Throws with the
- * worker's error when the job fails.
+ * worker's error when the job fails, and when the worker was stopped, whatever it wrote.
  */
 export async function runMix(
   job: { id: string; task: "mix"; input: Record<string, unknown> },
@@ -224,11 +224,11 @@ export async function runMix(
     ["uv", "run", "--project", options.worker, "mix", "--in", jobFile, "--out", resultFile],
     {},
   );
-  if (!existsSync(resultFile)) {
+  // A stopped worker can exit 0 and leave a whole result file: `error` alone says it was cut short.
+  if (exit.error || !existsSync(resultFile)) {
+    const what = existsSync(resultFile) ? "did not finish" : "wrote no result";
     const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
-    throw new Error(
-      `the mix worker wrote no result (${how}): ${exit.stderr.trim() || "no output"}`,
-    );
+    throw new Error(`the mix worker ${what} (${how}): ${exit.stderr.trim() || "no output"}`);
   }
   const result = WorkerResult.parse(JSON.parse(readFileSync(resultFile, "utf8")));
   if (!result.ok) throw new Error(`the mix failed: ${result.error}`);
