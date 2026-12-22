@@ -56,8 +56,10 @@ The page is given answers only while its clock stands still: right after a `type
 and otherwise on reaching a frame. They go one at a time, each read before the next:
 
 - A cancel made before then always wins: one by a timer, a key or an earlier answer.
-- Answers due on one frame land in this order: the request sent on the earlier frame first, then by
-  method, address and body.
+- Answers due together land by the frame they are due on, then in the order the page sent the
+  requests, whatever their addresses; so a server that takes longer over one does not move it
+  behind the next. The requests of a sandboxed frame come after the page's, and those of a web
+  worker last, by method, address and body.
 
 A take fails, naming the address, when a time cannot be honoured: a time that is not 1 to 60000, a
 request that was never logged (one sent while the page loads is not), an answer due after the last

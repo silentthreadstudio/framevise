@@ -220,7 +220,7 @@ describe("the debounce tape", { skip }, () => {
   });
 });
 
-describe("a take that cannot go on", { skip }, () => {
+describe("a take that cannot go on", { skip, concurrency: 3 }, () => {
   test("a request elsewhere is blocked and named", async () => {
     const { app, small } = page("out", `fetch("https://example.com/x").catch(() => {});`, []);
     const run = await work(app, small);
@@ -298,7 +298,7 @@ describe("a take that cannot go on", { skip }, () => {
   }
 });
 
-describe("requests the routes never see", { skip }, () => {
+describe("requests the routes never see", { skip, concurrency: 3 }, () => {
   const blockedAt = async (name: string, files: Record<string, string>, more: object = {}) => {
     const { app, small } = page(name, files["main.js"] ?? "", click, more);
     for (const [file, text] of Object.entries(files)) writeFileSync(join(app, file), text);
@@ -695,7 +695,7 @@ const MEETING: [name: string, script: string, server: string, outcomes: string][
       fetch("/api/a", { signal: a.signal }).then(() => b.abort()).catch(() => {});
     };`,
     QUERY,
-    "answered aborted",
+    "aborted answered",
   ],
   [
     "each request cancelling the one before",
@@ -761,7 +761,7 @@ describe("an answer that takes film time", { skip, concurrency: 2 }, () => {
     );
   });
 
-  test("due at once with others, lands in the order they were sent in, then by address", async () => {
+  test("due at once with others, lands in the order they were sent in", async () => {
     const script = `${SAY}
     q.onclick = () => {
       for (const u of ["/find?q=b", "/find?q=a"]) show(fetch(u));
@@ -773,7 +773,7 @@ describe("an answer that takes film time", { skip, concurrency: 2 }, () => {
     const { seen, events } = await alike(app, small);
     const ends = (JSON.parse(events) as Logged[]).filter((e) => e.kind === "end");
     assert.equal(new Set(ends.map((e) => e.frame)).size, 1, "all due on one frame");
-    assert.deepEqual(seen, ["R  ok a", "R  ok b", "R  ok 0"]);
+    assert.deepEqual(seen, ["R  ok b", "R  ok a", "R  ok 0"]);
   });
 
   for (const [name, script, more, why] of [
@@ -815,7 +815,129 @@ describe("an answer that takes film time", { skip, concurrency: 2 }, () => {
   }
 });
 
-describe("a cancel meeting an answer", { skip }, () => {
+/** Six of one request, answered by the server in the reverse of the order it got them. */
+const TWINS = `let n = 0; export const fetch = async () => {
+  await new Promise((done) => setTimeout(done, (5 - n++) * 40));
+  return new Response("ann");
+};`;
+
+/** Sent against the order of their addresses; the answer to the last cancels the one before. */
+const SENT = `${SAY}
+q.onclick = () => {
+  for (let i = 1; i <= 12; i++) show(fetch("/item-" + i + ".json"), i);
+  show(fetch("/user"));
+  show(fetch("/posts"));
+  show(fetch("/save", { method: "POST", body: "x" }));
+  const x = new XMLHttpRequest();
+  x.open("GET", "/list");
+  x.onload = () => say("", "ok", x.responseText);
+  x.send();
+  const c = new AbortController();
+  show(fetch("/slow", { signal: c.signal }));
+  fetch("/fast").then(() => {
+    say("fast");
+    c.abort();
+  });
+};`;
+const PATH = `export const fetch = (r) => new Response(new URL(r.url).pathname);`;
+
+const FRAMED = `${SAY}
+q.onclick = () => {
+  const f = document.createElement("iframe");
+  f.srcdoc = "<script>for (const n of ['f', 'e']) fetch('/find?q=' + n)" +
+    ".then((r) => r.text()).then((t) => parent.postMessage(t, '*'))<\\/script>";
+  onmessage = (e) => say("frame", e.data);
+  document.body.append(f);
+  show(fetch("/find?q=p"), "page");
+};`;
+
+/** The page is slow to read its own answer, while a web worker's answers may be waiting. */
+const SLOW_READER = `const read = Response.prototype.arrayBuffer;
+Response.prototype.arrayBuffer = async function () {
+  for (let i = 0; i < 5000; i++) {
+    await new Promise((done) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = done;
+      channel.port2.postMessage(0);
+    });
+  }
+  return read.call(this);
+};
+const o = document.createElement("p");
+document.body.append(o);
+q.onclick = () => {
+  new Worker("w.js");
+  setTimeout(() => fetch("/find?q=p").then((r) => r.text()).then((t) => (o.textContent = t)), 300);
+};`;
+
+describe("answers due together", { skip, concurrency: 2 }, () => {
+  const made = (name: string, script: string, server: string, hold: number, more = {}) => {
+    const { app, small } = page(name, script, [...click, { do: "hold", ms: hold }], more);
+    writeFileSync(join(app, "server.mjs"), server);
+    return { app, small };
+  };
+
+  for (const [name, more] of [
+    ["with nothing said", {}],
+    ["when timed", { answerMs: { "/api/user": 200 } }],
+  ] as const) {
+    test(`twins land in the order sent, ${name}`, async () => {
+      const script = `${SAY}
+      q.onclick = () => { for (let i = 0; i < 6; i++) show(fetch("/api/user"), i); };`;
+      const { app, small } = made(`twins-${name.replaceAll(" ", "-")}`, script, TWINS, 300, more);
+      const { seen } = await alike(app, small);
+      assert.deepEqual(
+        seen,
+        [0, 1, 2, 3, 4, 5].map((i) => `R ${i} ok ann`),
+      );
+    });
+  }
+
+  test("land in the order sent with nothing said, whatever their addresses", async () => {
+    const { app, small } = made("sent", SENT, PATH, 300);
+    const items = Array.from({ length: 12 }, (_, i) => i + 1);
+    for (const i of items) writeFileSync(join(app, `item-${i}.json`), String(i));
+    const { seen, ends } = await alike(app, small);
+    assert.deepEqual(seen, [
+      ...items.map((i) => `R ${i} ok ${i}`),
+      "R  ok /user",
+      "R  ok /posts",
+      "R  ok /save",
+      "R  ok /list",
+      "R  ok /slow",
+      "R fast",
+    ]);
+    assert.deepEqual(
+      ends.filter(([, outcome]) => outcome !== "answered"),
+      [],
+    );
+  });
+
+  test("count an inner frame's in the order sent", async () => {
+    const { app, small } = made("framed", FRAMED, QUERY, 300);
+    const { seen } = await alike(app, small, 4);
+    assert.deepEqual(seen, ["R page ok p", "R frame f", "R frame e"]);
+  });
+
+  test("are not late because a web worker's answer waits", async () => {
+    const answerMs = Object.fromEntries([0, 1, 2].map((i) => [`/find?q=w${i}`, 800]));
+    const frames: string[] = [];
+    for (const [name, more] of [
+      ["held", { answerMs }],
+      ["free", {}],
+    ] as const) {
+      const { app, small } = made(`reader-${name}`, SLOW_READER, QUERY, 1100, more);
+      writeFileSync(
+        join(app, "w.js"),
+        `for (let i = 0; i < 3; i++) fetch("/find?q=w" + i).then((r) => r.text());`,
+      );
+      frames.push((await alike(app, small, 1)).frames);
+    }
+    assert.equal(frames[0], frames[1]);
+  });
+});
+
+describe("a cancel meeting an answer", { skip, concurrency: 2 }, () => {
   for (const [i, [name, script, server, outcomes]] of MEETING.entries()) {
     test(`${name}: one winner in 8 takes`, async () => {
       const { app, small } = page(`meeting-${i}`, script, click);
@@ -829,6 +951,9 @@ describe("a cancel meeting an answer", { skip }, () => {
 
 /** Answers with what reached it: the method, the page's own header names and the body. */
 const ECHO = `export const fetch = async (r) => {
+  if (new URL(r.url).pathname === "/accept") {
+    return new Response("[" + r.headers.get("accept") + "]");
+  }
   const own = /^(user-agent|sec-|accept-|referer|origin|proxy|connection|host|pragma|cache)/;
   const names = [...r.headers.keys()].filter((n) => !own.test(n)).sort();
   return new Response([r.method, names.join(","), await r.text()].join(" "));
@@ -873,6 +998,14 @@ const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] 
       "try { x.send(); parent.postMessage('ok ' + x.responseText, '*') } catch (e) { parent.postMessage('ERR ' + e.name, '*') }<\\/script>";
     document.body.append(f);`,
     ["R frame: ok GET accept "],
+  ],
+  [
+    "an Accept of its own that is empty, or looks like the recorder's",
+    "",
+    `const ask = (n, accept) => fetch("/accept", { headers: { accept } })
+      .then((r) => r.text()).then((t) => say(n, t));
+    ask("empty", "").then(() => ask("alike", "a/b, x-capture/sync"));`,
+    ["R empty []", "R alike [a/b, x-capture/sync]"],
   ],
   [
     "a patched setRequestHeader",
@@ -1068,7 +1201,7 @@ describe("the film's own files", { skip }, () => {
   });
 });
 
-describe("a server that never returns", { skip }, () => {
+describe("a server that never returns", { skip, concurrency: 2 }, () => {
   const stuck = (name: string, limitMs: number) => {
     const made = page(name, `q.onclick = () => fetch("/x");`, click, { limitMs });
     writeFileSync(join(made.app, "server.mjs"), "export const fetch = () => { for (;;); };");

@@ -9,7 +9,7 @@ import { extname, join } from "node:path";
 import type { BrowserContext, Request as PageRequest, Route } from "playwright-core";
 import { within } from "./folders.ts";
 import { type Answer, type Gate, ORIGIN } from "./gate.ts";
-import { SYNC_ACCEPT } from "./init.ts";
+import { MARK } from "./init.ts";
 import { startServer } from "./server.ts";
 
 export { ORIGIN };
@@ -57,13 +57,14 @@ export interface SiteHooks {
   onSave(text: string): void;
 }
 
-/** Takes the mark of a synchronous request off its headers, and says whether it was there. */
-export function unmarkSync(headers: Headers): boolean {
+/** Takes the recorder's mark off a request's headers, and returns what it says. */
+export function unmark(headers: Headers): string | undefined {
   const accept = headers.get("accept")?.split(", ") ?? [];
-  if (accept.pop() !== SYNC_ACCEPT) return false;
-  // The browser's own, when the page named none.
-  headers.set("accept", accept.join(", ") || "*/*");
-  return true;
+  const last = accept.pop();
+  if (!last?.startsWith(MARK)) return undefined;
+  // The browser's own, when the page named none. An empty one of the page's stays empty.
+  headers.set("accept", accept.length > 0 ? accept.join(", ") : "*/*");
+  return last.slice(MARK.length);
 }
 
 /** A logged request whose answer is ready and not yet given to the page. */
@@ -71,6 +72,8 @@ export interface Held {
   /** The id it is logged under. */
   id: string;
   request: PageRequest;
+  /** What the page's mark says, `sent-<n>` or `apart-<n>`; a web worker's request has none. */
+  mark: string | undefined;
   release(): void;
 }
 
@@ -143,7 +146,6 @@ export async function serve(
 
   /** What the worker's own address says to one request. */
   const respond = async (request: Request): Promise<Answer> => {
-    unmarkSync(request.headers);
     const url = new URL(request.url);
     if (url.pathname.startsWith(RIG)) {
       const path = url.pathname.slice(RIG.length);
@@ -194,18 +196,18 @@ export async function serve(
       headers: await request.allHeaders(),
       ...(body ? { body: new Uint8Array(body) } : {}),
     });
-    const sync = unmarkSync(asked.headers);
+    const mark = unmark(asked.headers);
     const reply = await respond(asked).catch((error: unknown) => failed(request, error));
     // One the page has cancelled already is no longer logged, and is not held.
     const id = logged.get(request);
-    if (id !== undefined && sync) synchronous.add(id);
+    if (id !== undefined && mark === "sync") synchronous.add(id);
     else if (id !== undefined) {
       await new Promise<void>((done) => {
         const release = () => {
           held.delete(request);
           done();
         };
-        held.set(request, { id, request, release });
+        held.set(request, { id, request, mark, release });
       });
     }
     if (REDIRECTS.has(reply.status) && reply.headers.location) {
@@ -216,11 +218,14 @@ export async function serve(
 
   // The gate's port is open to this machine while the take runs, so the rig, which holds the save,
   // is answered through the routes only.
-  gate.answerWith(async (request) =>
-    new URL(request.url).pathname.startsWith(RIG)
-      ? { status: 404, headers: {}, body: "" }
-      : respond(request),
-  );
+  gate.answerWith(async (request) => {
+    if (new URL(request.url).pathname.startsWith(RIG)) {
+      return { status: 404, headers: {}, body: "" };
+    }
+    // A redirect's next hop comes this way, its mark still on.
+    unmark(request.headers);
+    return respond(request);
+  });
   context.on("request", (request) => {
     open.add(request);
     // A redirect's next hop never reaches the routes, but it is announced.

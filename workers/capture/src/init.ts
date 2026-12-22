@@ -1,14 +1,17 @@
 /**
- * Added to `Accept` to tell the worker a request is synchronous, so cannot wait for the film's clock.
- * `Accept`, because a header of our own would make a request to another origin ask leave first.
+ * The start of what is added to a request's `Accept` to tell the worker about it, and taken off
+ * before `server.mjs` sees it: `sync` for a synchronous request, which cannot wait for the film's
+ * clock; `sent-<n>` for the nth request of the page and the frames that share its origin, in the
+ * order sent; `apart-<n>` in a sandboxed frame, which counts its own. `Accept`, because a header of
+ * our own would make a request to another origin ask leave first.
  */
-export const SYNC_ACCEPT = "x-capture/sync";
+export const MARK = "x-capture/";
 
 /**
  * Runs in every document before its own scripts, after the fake clock is installed. Playwright
  * sends the function's source to the browser, so it uses nothing from outside itself.
  */
-export function prepareDocument([seed, syncAccept]: [number, string]): void {
+export function prepareDocument([seed, marker]: [number, string]): void {
   // Monaco reads one performance entry per key, and the faked clock keeps none.
   const performance = window.performance;
   const entries = performance.getEntriesByName?.bind(performance);
@@ -29,7 +32,8 @@ export function prepareDocument([seed, syncAccept]: [number, string]): void {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
-  // Responses the page has asked for and not yet received in full: no frame is taken meanwhile.
+  // Responses the page has asked for and not yet received in full: no frame is taken meanwhile. It
+  // counts the requests that carry a mark, so the worker can tell which of its own the page awaits.
   const page = window as unknown as { __busy: number };
   page.__busy = 0;
   const done = () => {
@@ -39,20 +43,56 @@ export function prepareDocument([seed, syncAccept]: [number, string]): void {
     };
     channel.port2.postMessage(0);
   };
+
+  // One count for every document that can reach the top one, so a frame's requests are in it too.
+  let counter = window as unknown as { __sent?: number };
+  let apart = false;
+  try {
+    void (window.top as Window).document;
+    counter = window.top as unknown as typeof counter;
+  } catch {
+    apart = true;
+  }
+  const next = () => {
+    counter.__sent = (counter.__sent ?? 0) + 1;
+    return `${marker}${apart ? "apart" : "sent"}-${counter.__sent}`;
+  };
+
+  // The browser's own, kept from whatever the page puts in their place.
   const realFetch = window.fetch.bind(window);
-  window.fetch = async (input, init) => {
-    page.__busy += 1;
+  const Ask = window.Request;
+  const numbered = (...args: Parameters<typeof fetch>) => {
     try {
-      const response = await realFetch(input, init);
+      const request = new Ask(...args);
+      const mark = next();
+      const accept = request.headers.get("accept") ?? "";
+      // Past 128 characters another origin would be asked leave first.
+      if (!apart || accept.length + mark.length + 2 <= 128) request.headers.append("accept", mark);
+      const marked = request.headers.get("accept")?.endsWith(mark) === true;
+      return { send: () => realFetch(request), counted: marked ? 1 : 0 };
+    } catch {
+      // A call the browser refuses is left to it, to say why in its own words.
+      return { send: () => realFetch(...args), counted: 0 };
+    }
+  };
+  window.fetch = async (input, init) => {
+    const { send, counted } = numbered(input, init);
+    page.__busy += counted;
+    const read = () => {
+      if (counted) done();
+    };
+    try {
+      const response = await send();
       // The whole body first, so the page reads it at once however loaded the machine is.
       await response.clone().arrayBuffer();
-      done();
+      read();
       return response;
     } catch (error) {
-      done();
+      read();
       throw error;
     }
   };
+
   // A synchronous request holds the page's thread, so it is told apart and never held back.
   const synchronous = new WeakSet<XMLHttpRequest>();
   const { open, send, setRequestHeader } = XMLHttpRequest.prototype;
@@ -62,9 +102,21 @@ export function prepareDocument([seed, syncAccept]: [number, string]): void {
     else synchronous.delete(this);
   } as typeof open;
   XMLHttpRequest.prototype.send = function (body) {
-    if (synchronous.has(this)) setRequestHeader.call(this, "accept", syncAccept);
-    page.__busy += 1;
-    this.addEventListener("loadend", done, { once: true });
+    const sync = synchronous.has(this);
+    let counted = false;
+    // In a sandboxed frame what `Accept` already holds is not known, so none is added to.
+    if (sync || !apart) {
+      try {
+        setRequestHeader.call(this, "accept", sync ? `${marker}sync` : next());
+        counted = true;
+      } catch {
+        // Not open, or already sent: `send` says so below.
+      }
+    }
+    if (counted) {
+      page.__busy += 1;
+      this.addEventListener("loadend", done, { once: true });
+    }
     return send.call(this, body);
   };
 }

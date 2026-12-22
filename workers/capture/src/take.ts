@@ -151,18 +151,21 @@ export class Take {
 
   /**
    * The held answer to give the page now, if one is due. A timed one is due only once the clock
-   * stands on its frame. Several due at once go one at a time: the one sent on the earlier frame
-   * first, then by method, address and body.
+   * stands on its frame. Several due at once go one at a time: by the frame they are due on, then
+   * in the order the page sent them. A sandboxed frame's go after the page's, and a web worker's,
+   * which carry no number, last and by method, address and body.
    */
   #due(onFrame: boolean): Held | undefined {
     const [first] = this.site
       .held()
       .map((held) => ({ held, ...this.#timing(held.id) }))
       .filter(({ takes, due }) => due <= this.frame && (takes === 0 || onFrame))
-      .map(({ held, event }) => ({
-        held,
-        key: [event.frame, String(event.method), String(event.url), held.request.postData() ?? ""],
-      }))
+      .map(({ held, event, due }) => {
+        const [kind, n = 0] = held.mark?.split("-") ?? [];
+        const whose = kind === "sent" ? 0 : kind === "apart" ? 1 : 2;
+        const sent = [String(event.method), String(event.url), held.request.postData() ?? ""];
+        return { held, key: [due, whose, Number(n), ...sent] };
+      })
       .sort((a, b) => byKey(a.key, b.key));
     return first?.held;
   }
@@ -262,7 +265,9 @@ export class Take {
       // Quiet: all that is still on the way is held here, and the page waits for no more than that.
       const held = this.site.held();
       const app = this.app;
-      const inPage = held.filter((h) => h.request.frame() === app).length;
+      const inPage = held.filter(
+        (h) => h.mark?.startsWith("sent-") && h.request.frame() === app,
+      ).length;
       if (busy <= inPage && this.site.pending() === held.length) {
         const next = this.#due(onFrame);
         if (!next) return;

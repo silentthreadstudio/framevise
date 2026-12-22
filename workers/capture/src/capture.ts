@@ -10,7 +10,7 @@ import {
 } from "../../../packages/spec/src/workers/capture.ts";
 import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
-import { prepareDocument, SYNC_ACCEPT } from "./init.ts";
+import { MARK, prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
 import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
@@ -219,7 +219,7 @@ export async function capture(
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.clock.install({ time: EPOCH });
-      await context.addInitScript(prepareDocument, [tape.seed, SYNC_ACCEPT] as [number, string]);
+      await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await page.evaluate(
         ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),

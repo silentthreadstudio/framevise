@@ -8,7 +8,7 @@ import { badAnswer, badStep } from "../src/capture.ts";
 import { copyApp, overlaps } from "../src/folders.ts";
 import { tree } from "../src/measure.ts";
 import { along, keyGap, seeded } from "../src/rhythm.ts";
-import { fileIn, unmarkSync } from "../src/site.ts";
+import { fileIn, unmark } from "../src/site.ts";
 import { Take } from "../src/take.ts";
 
 describe("a tape's steps", () => {
@@ -160,17 +160,19 @@ test("a request is logged at its frame's time, whenever it was announced", () =>
   );
 });
 
-test("a synchronous request's mark leaves Accept as the page sent it", () => {
-  for (const [sent, seen] of [
-    ["x-capture/sync", "*/*"],
-    ["text/html, text/plain, x-capture/sync", "text/html, text/plain"],
+test("the recorder's mark comes off and leaves Accept as the page sent it", () => {
+  for (const [sent, mark, seen] of [
+    ["x-capture/sync", "sync", "*/*"],
+    ["text/html, text/plain, x-capture/sent-12", "sent-12", "text/html, text/plain"],
+    ["x-capture/sync, x-capture/apart-3", "apart-3", "x-capture/sync"],
+    [", x-capture/sent-1", "sent-1", ""],
   ] as const) {
     const headers = new Headers({ accept: sent });
-    assert.equal(unmarkSync(headers), true);
+    assert.equal(unmark(headers), mark);
     assert.equal(headers.get("accept"), seen);
   }
   const plain = new Headers({ accept: "text/html" });
-  assert.equal(unmarkSync(plain), false);
+  assert.equal(unmark(plain), undefined);
   assert.equal(plain.get("accept"), "text/html");
 });
 
