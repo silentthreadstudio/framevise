@@ -1,0 +1,114 @@
+import { describe, expect, test } from "bun:test";
+import type { RoomFilmResponse, RoomFilmSummary, RoomMoment } from "@framevise/spec";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FilmList } from "../../../src/renderer/features/films/index.ts";
+import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
+import { Markdown } from "../../../src/renderer/features/gate-board/Markdown.tsx";
+import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
+
+const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" });
+const sizes = { "16x9": [1920, 1080], "9x16": [1080, 1920] } as const;
+const moments: RoomMoment[] = ["m1", "m2", "m3", "m4", "m5", "m6"].map((id) => ({
+  id,
+  beat: "b1",
+  t: 1,
+  why: `why ${id}`,
+  stills: (["16x9", "9x16"] as const).map((format) => ({
+    format,
+    path: `styleframes/${id}/${format}.png`,
+    width: sizes[format][0],
+    height: sizes[format][1],
+  })),
+}));
+
+const detail: RoomFilmResponse = {
+  film: "tide",
+  mode: "film",
+  stage: "styleframes",
+  gates: [
+    {
+      gate: { gate_id: "tide.styleframes", stage: "styleframes", status: "pending" },
+      options: [{ id: "warm", line: "Warm paper" }],
+      submission: {
+        files: moments.flatMap((m) =>
+          m.stills.map((s) => ({ path: s.path, kind: "image" as const, bytes: 1 })),
+        ),
+        truncated: false,
+        moments,
+      },
+    },
+  ],
+  decisions: [],
+  notes: [],
+  jobs: [],
+};
+
+const board = () =>
+  renderToStaticMarkup(
+    <BoardView
+      gateId="tide.styleframes"
+      detail={detail}
+      client={client}
+      online
+      shape="loading"
+      version="1"
+    />,
+  );
+
+describe("the styleframes board", () => {
+  test("shows every moment in every format, asked for with the engine's origin check", () => {
+    const html = board();
+    for (const moment of moments) {
+      for (const format of ["16x9", "9x16"]) {
+        expect(html).toContain(`/media/tide/styleframes/${moment.id}/${format}.png?token=t`);
+      }
+    }
+    expect(html.match(/<img crossorigin="anonymous"/gi)).toHaveLength(12);
+    expect(html).toContain("6 moments × 2 formats");
+  });
+
+  test("offers the options and holds both verdicts until the stills are on screen", () => {
+    const html = board();
+    expect(html).toContain("Warm paper");
+    expect(html).toContain("Loading 12 submitted files.");
+    expect(html.match(/<button[^>]*disabled=""[^>]*>(Approve|Ask for changes)</g)).toHaveLength(2);
+  });
+});
+
+describe("the films list", () => {
+  const films: RoomFilmSummary[] = [
+    { film: "quiet", mode: "film", stage: "look", gate: null, job: null },
+    {
+      film: "boats",
+      mode: "film",
+      stage: "concept",
+      gate: { gate_id: "boats.concept", stage: "concept", status: "pending" },
+      job: { id: "j", kind: "hyperframes", status: "running", progress: 0.4 },
+    },
+  ];
+
+  test("shows each film's stage and running job, the one waiting on the owner first", () => {
+    const html = renderToStaticMarkup(<FilmList films={films} onOpen={() => {}} />);
+    expect(html).toContain("Stage: concept");
+    expect(html).toContain("Job running: hyperframes · 40%");
+    expect(html).toContain("Review concept");
+    expect(html.indexOf("boats")).toBeLessThan(html.indexOf("quiet"));
+  });
+
+  test("says when there are none", () => {
+    const html = renderToStaticMarkup(<FilmList films={[]} onOpen={() => {}} />);
+    expect(html).toContain("No films yet");
+  });
+});
+
+describe("a submitted document", () => {
+  test("keeps every line and builds no markup from the text", () => {
+    const html = renderToStaticMarkup(
+      <Markdown text={"# T\n\n<script>x</script>\n[a](http://b)\n- one\n  more\n| c |\nlast"} />,
+    );
+    for (const part of ["T", "&lt;script&gt;", "[a](http://b)", "one more", "| c |", "last"]) {
+      expect(html).toContain(part);
+    }
+    expect(html).not.toContain("<script>");
+  });
+});

@@ -1,0 +1,159 @@
+import { describe, expect, test } from "bun:test";
+import { RoomNoteRequest, type RoomSubmission } from "@framevise/spec";
+import { readFilmShape } from "../../../src/renderer/features/gate-board/film-json.ts";
+import {
+  boxProblem,
+  formatsOf,
+  type Load,
+  type Material,
+  noteRequest,
+  otherFiles,
+  readiness,
+  toSource,
+} from "../../../src/renderer/features/gate-board/model.ts";
+
+const film = JSON.stringify({
+  formats: { "16x9": { w: 1920, h: 1080 }, "9x16": { w: 1080, h: 1920 } },
+  beats: [
+    { id: "b1", dur: 6.5 },
+    { id: "b2", dur: 8 },
+  ],
+});
+const still = (format: "16x9" | "9x16") => ({
+  format,
+  path: `styleframes/a/${format}.png`,
+  width: 1920,
+  height: 1080,
+});
+const submission: RoomSubmission = {
+  files: [
+    { path: "styleframes/a/16x9.png", kind: "image", bytes: 1 },
+    { path: "styleframes/a/9x16.png", kind: "image", bytes: 1 },
+    { path: "styleframes/plan.json", kind: "document", bytes: 1 },
+  ],
+  truncated: false,
+  moments: [{ id: "a", beat: "b2", t: 1, why: "why", stills: [still("16x9"), still("9x16")] }],
+};
+const loaded = new Map<string, Load>(submission.files.map((f) => [f.path, "ready"]));
+const material: Material = {
+  online: true,
+  submission,
+  styleframes: true,
+  loads: loaded,
+  shape: readFilmShape(film),
+  seenOutside: false,
+};
+
+describe("film.json as the room reads it", () => {
+  test("gives each format's size and where each beat starts", () => {
+    expect(readFilmShape(film).starts).toEqual({ b1: 0, b2: 6.5 });
+    expect(readFilmShape(film).formats["9x16"]).toEqual({ w: 1080, h: 1920 });
+  });
+
+  test("takes a window's own start", () => {
+    const windowed = JSON.stringify({
+      formats: { "1x1": { w: 1080, h: 1080 } },
+      composition: { windows: [{ id: "w2", from: 4, to: 9 }] },
+    });
+    expect(readFilmShape(windowed).starts).toEqual({ w2: 4 });
+  });
+
+  test("refuses a file with no format", () => {
+    expect(() => readFilmShape("{}")).toThrow("no format");
+  });
+});
+
+describe("when the owner may decide", () => {
+  test("once everything submitted is on screen", () => {
+    expect(readiness(material)).toEqual({});
+  });
+
+  test("not while a file is loading, failed or cut short", () => {
+    for (const load of ["loading", "failed", "cut"] as const) {
+      const loads = new Map(loaded).set("styleframes/a/9x16.png", load);
+      expect(readiness({ ...material, loads }).all).toBeDefined();
+    }
+  });
+
+  test("not on a list cut short, or with no engine", () => {
+    expect(
+      readiness({ ...material, submission: { ...submission, truncated: true } }).all,
+    ).toBeDefined();
+    expect(readiness({ ...material, online: false }).all).toBeDefined();
+  });
+
+  test("not before the owner has seen what the room cannot show", () => {
+    const files = [...submission.files, { path: "x.bin", kind: "other" as const, bytes: 1 }];
+    const with_ = { ...material, submission: { ...submission, files } };
+    expect(readiness(with_).all).toContain("cannot be shown");
+    expect(readiness({ ...with_, seenOutside: true })).toEqual({});
+  });
+
+  test("never approves what is not there", () => {
+    expect(readiness({ ...material, submission: undefined }).approve).toBeDefined();
+    const one = { ...submission.moments?.[0], stills: [still("16x9")] };
+    const missing = { ...submission, moments: [one] } as RoomSubmission;
+    expect(readiness({ ...material, submission: missing }).approve).toContain("not submitted: 1");
+    expect(readiness({ ...material, shape: "unreadable" }).approve).toBeDefined();
+  });
+
+  test("shows every format of the film, made or not", () => {
+    const none = { ...submission, moments: [] };
+    expect(formatsOf(none, readFilmShape(film))).toEqual(["16x9", "9x16"]);
+  });
+
+  test("lists what is not already a still", () => {
+    expect(otherFiles(submission).map((f) => f.path)).toEqual(["styleframes/plan.json"]);
+  });
+});
+
+describe("a region note", () => {
+  test("is held in the format's source pixels however small the still is shown", () => {
+    const box = toSource(
+      { x: 480, y: 270 },
+      { x: 240, y: 135 },
+      { w: 960, h: 540 },
+      { w: 1920, h: 1080 },
+    );
+    expect(box).toEqual({ x: 480, y: 270, w: 480, h: 270 });
+  });
+
+  test("stays inside the format when the drag leaves the still", () => {
+    const box = toSource(
+      { x: -20, y: 530 },
+      { x: 2000, y: 900 },
+      { w: 960, h: 540 },
+      {
+        w: 1920,
+        h: 1080,
+      },
+    );
+    expect(box).toEqual({ x: 0, y: 1060, w: 1920, h: 20 });
+  });
+
+  test("typed outside the format is refused before it is sent", () => {
+    const size = { w: 1920, h: 1080 };
+    expect(boxProblem({ x: 0, y: 0, w: 1921, h: 10 }, size)).toContain("inside");
+    expect(boxProblem({ x: 0, y: 0, w: Number.NaN, h: 1 }, size)).toContain("four");
+    expect(boxProblem({ x: 0, y: 0, w: 10, h: 10 }, size)).toBeUndefined();
+  });
+
+  test("goes to the engine with its moment's time in the film", () => {
+    const region = { x: 1, y: 2, w: 3, h: 4 };
+    const sent = noteRequest("f", {
+      key: "k",
+      moment: "a",
+      format: "16x9",
+      time: 7.5,
+      region,
+      text: "too small",
+    });
+    expect(RoomNoteRequest.parse(sent)).toEqual({
+      film: "f",
+      text: "a: too small",
+      format: "16x9",
+      time: 7.5,
+      region,
+    });
+  });
+});

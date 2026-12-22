@@ -1,0 +1,89 @@
+/** The films the engine knows: where each one is, what waits on the owner and what is running. */
+import type { Job, RoomFilmSummary } from "@framevise/spec";
+import { type Connection, useConnection, useResource } from "../../shared/engine/index.ts";
+
+export function Films({
+  connection,
+  onOpen,
+}: {
+  connection: Connection;
+  onOpen: (gateId: string) => void;
+}) {
+  const state = useConnection(connection);
+  const { data, error } = useResource(
+    connection,
+    "films",
+    (client) => client.films(),
+    () => true,
+  );
+  return (
+    <main className="films">
+      <h1>Films</h1>
+      {state.status === "offline" && (
+        <p className="notice">
+          The engine is not running. Any framevise command starts it, and this page connects by
+          itself.
+        </p>
+      )}
+      {error && <p className="notice bad">Could not list the films: {error}</p>}
+      {data ? (
+        <FilmList films={data} onOpen={onOpen} />
+      ) : (
+        state.status !== "offline" && !error && <p className="muted">Loading the films.</p>
+      )}
+    </main>
+  );
+}
+
+/** Films waiting on the owner come first. */
+export function FilmList({
+  films,
+  onOpen,
+}: {
+  films: readonly RoomFilmSummary[];
+  onOpen: (gateId: string) => void;
+}) {
+  if (films.length === 0) {
+    return (
+      <p className="muted">
+        No films yet. A film appears here once framevise makes or imports one.
+      </p>
+    );
+  }
+  const sorted = [...films].sort(
+    (a, b) => Number(!a.gate) - Number(!b.gate) || a.film.localeCompare(b.film),
+  );
+  return (
+    <ul className="film-list">
+      {sorted.map((film) => (
+        <li key={film.film} className="film-row">
+          <div className="film-name">
+            <h2>{film.film}</h2>
+            <p className="muted">
+              {film.stage ? `Stage: ${film.stage}` : "Every stage is done"}
+              {film.mode === "lab" && " · lab"}
+            </p>
+          </div>
+          <p className="film-job">{film.job ? describeJob(film.job) : "No job running"}</p>
+          {film.gate ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => film.gate && onOpen(film.gate.gate_id)}
+            >
+              Review {film.gate.stage}
+              <span className="sr-only"> of {film.film}</span>
+            </button>
+          ) : (
+            <p className="muted">Nothing waits on you</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function describeJob({ kind, status, progress, reason }: Job): string {
+  const done = progress === undefined ? "" : ` · ${Math.round(progress * 100)}%`;
+  return `Job ${status}: ${kind}${done}${reason ? ` (${reason})` : ""}`;
+}

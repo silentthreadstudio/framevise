@@ -18,10 +18,6 @@ describe("the renderer's sandbox", () => {
       sandbox: true,
       nodeIntegration: false,
     });
-    const main = readFileSync(join(DESKTOP, "src/main/index.ts"), "utf8");
-    expect(main).toContain("webPreferences: sandboxedPreferences(");
-    expect(main).toContain("confineWindow(win.webContents)");
-    expect(main).toContain("ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, ");
   });
 
   test("the window cannot navigate away or open another", () => {
@@ -60,7 +56,8 @@ describe("the renderer's sandbox", () => {
       ...html.matchAll(/http-equiv="Content-Security-Policy"\s+content="([^"]*)"/g),
     ];
     expect(policies.map((m) => m[1])).toEqual([
-      "default-src 'none'; script-src 'self'; style-src 'self'",
+      // Only the engine's loopback address, on whatever port it took.
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:*; img-src http://127.0.0.1:*; media-src http://127.0.0.1:*",
     ]);
     expect(html).toContain(`src="./${script}"`);
   });

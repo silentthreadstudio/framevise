@@ -1,0 +1,85 @@
+/**
+ * Submitted text, laid out for reading. It builds elements, never markup, and drops nothing: a line it
+ * does not know stays a paragraph, and links show their address.
+ */
+import type { ReactNode } from "react";
+
+/** `code` and **bold**; everything else is as written. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((part, i) => {
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a fixed string
+    if (/^`[^`]+`$/.test(part)) return <code key={i}>{part.slice(1, -1)}</code>;
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a fixed string
+    if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    return part;
+  });
+}
+
+const LIST = /^\s*([-*+]|\d+[.)])\s+/;
+const HEADING = /^(#{1,6})\s+(.*)$/;
+const FENCE = /^\s*(```|~~~)/;
+const BLOCK = (line: string) =>
+  HEADING.test(line) || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
+
+export function Markdown({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const out: ReactNode[] = [];
+  let i = 0;
+  const take = (test: (line: string) => boolean) => {
+    const taken: string[] = [];
+    while (i < lines.length && test(lines[i] ?? "")) taken.push(lines[i++] ?? "");
+    return taken;
+  };
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const key = i;
+    const heading = HEADING.exec(line);
+    if (!line.trim()) {
+      i++;
+    } else if (heading) {
+      i++;
+      // The file's name is the h2 above, so its headings start a level down.
+      const Tag = `h${Math.min((heading[1]?.length ?? 1) + 2, 6)}` as "h3";
+      out.push(<Tag key={key}>{inline(heading[2] ?? "")}</Tag>);
+    } else if (FENCE.test(line)) {
+      i++;
+      const code = take((l) => !FENCE.test(l));
+      i++;
+      out.push(<pre key={key}>{code.join("\n")}</pre>);
+    } else if (/^\s*\|/.test(line)) {
+      out.push(<pre key={key}>{take((l) => /^\s*\|/.test(l)).join("\n")}</pre>);
+    } else if (/^\s*>/.test(line)) {
+      const quote = take((l) => /^\s*>/.test(l)).map((l) => l.replace(/^\s*>\s?/, ""));
+      out.push(<blockquote key={key}>{inline(quote.join("\n"))}</blockquote>);
+    } else if (LIST.test(line)) {
+      const items: { text: string; mark: string; depth: number; at: number }[] = [];
+      while (i < lines.length) {
+        const next = lines[i] ?? "";
+        const mark = LIST.exec(next);
+        const last = items.at(-1);
+        if (mark) {
+          const depth = Math.min(Math.floor((next.length - next.trimStart().length) / 2), 3);
+          items.push({ text: next.slice(mark[0].length), mark: mark[1] ?? "-", depth, at: i });
+        } else if (last && /^\s+\S/.test(next) && !FENCE.test(next)) {
+          last.text += ` ${next.trim()}`;
+        } else break;
+        i++;
+      }
+      out.push(
+        <ul key={key} className="doc-list">
+          {items.map((item) => (
+            <li key={item.at} data-depth={item.depth}>
+              <span className="doc-mark">{/\d/.test(item.mark) ? item.mark : "•"}</span>
+              <span>{inline(item.text)}</span>
+            </li>
+          ))}
+        </ul>,
+      );
+    } else {
+      i++;
+      const paragraph = [line, ...take((l) => l.trim() !== "" && !BLOCK(l))];
+      out.push(<p key={key}>{inline(paragraph.join("\n"))}</p>);
+    }
+  }
+  return <div className="prose">{out}</div>;
+}
