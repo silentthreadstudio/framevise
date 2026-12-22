@@ -239,8 +239,9 @@ export function Room(props: RoomProps) {
   const transport = useMemo(() => createTransport(fps ?? 1), [fps]);
   // A file at another rate is counted in its own, so the number is still the picture's.
   const rate = facts && fps && Math.abs(facts.rate - fps) > 0.01 ? facts.rate : (fps ?? 1);
-  // Frame numbers are said only of a file known to start at zero and to be whole.
-  const numbered = facts?.exact === true;
+  // Frame numbers are said only of a file known to start at zero, to be whole and to have frames of
+  // one length: with uneven ones, time does not say which frame is on screen.
+  const numbered = facts?.exact === true && !facts.variable;
   const position = useSyncExternalStore(transport.subscribe, transport.current, transport.current);
   const element = file && loads.get(file.path) !== "failed" ? elements.get(file.path) : undefined;
   const length = facts?.frames;

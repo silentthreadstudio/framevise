@@ -30,7 +30,7 @@ const HELD = {
   "good-held": { ...WIDE, frames: 90 },
 };
 /** One format each. The first three cannot be stepped exactly. */
-const ODD = ["offset", "noedit", "trim", "uneven", "swap"];
+const ODD = ["offset", "noedit", "trim", "uneven", "vfrgap", "swap"];
 
 const ffmpeg = (args: string[]) => {
   const made = spawnSync("ffmpeg", ["-loglevel", "error", "-y", ...args], { stdio: "inherit" });
@@ -72,6 +72,13 @@ if (step === "make") {
   ffmpeg([
     ...["-i", odd, "-vf", jitter, "-fps_mode", "passthrough", ...times, "-c:v", "libx264"],
     render("uneven", "16x9"),
+  ]);
+  // Far from even, with the same average: one second at 60, then three at 20. Counted by the rate,
+  // frame 30 would be said over picture 60.
+  const gap = "settb=1/90000,setpts=if(lt(N\\,60)\\,N*1500\\,90000+(N-60)*4631)";
+  ffmpeg([
+    ...["-i", plain, "-vf", gap, "-fps_mode", "passthrough", ...times, "-c:v", "libx264"],
+    render("vfrgap", "16x9"),
   ]);
   copyFileSync(plain, render("swap", "16x9"));
   writeRegistry(

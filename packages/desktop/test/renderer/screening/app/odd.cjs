@@ -54,14 +54,29 @@ module.exports = async ({ app, win }) => {
     await both(`${film}-not-exact`);
   }
 
-  // Frames of uneven length are said, not refused.
-  await go("uneven.film", `${loaded} && ${readout}?.dataset.frame === '0'`);
-  await expect(
-    "document.querySelector('.facts').textContent.includes('variable frame rate')",
-    "says so",
-  );
-  await expect(`!${approve}.disabled`, "and can be approved");
-  await both("uneven-rate");
+  // Frames of uneven length cannot be counted by the rate. That is said and no number is given, but
+  // the file plays and can be approved.
+  for (const film of ["uneven", "vfrgap"]) {
+    await go(`${film}.film`, `${loaded} && ${readout}?.textContent === 'No frame numbers'`);
+    await expect(
+      "document.querySelector('.facts').textContent.includes('variable frame rate')",
+      `${film} says so`,
+    );
+    await expect(`${readout}.dataset.frame === ''`, `${film} reports no number`);
+    await expect(`${button("Back 1")}.disabled && ${button("Forward 1")}.disabled`, "no steps");
+    await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
+    await expect(`!${approve}.disabled`, `${film} can be approved`);
+    await pause(1200);
+    const at = await js(`${video}.currentTime`);
+    await press("ArrowRight");
+    await press("End");
+    await pause(300);
+    await expect(`${video}.currentTime === ${at}`, `${film} keys do not step`);
+    await press(" ");
+    await until(`!${video}.paused && ${video}.currentTime > ${at} + 0.2`, `${film} plays`);
+    await press(" ");
+    await both(`${film}-rate`);
+  }
 
   // film.json rewritten under the open room, at the same length, is not decided on.
   await go("swap.film", `${loaded} && ${readout}?.dataset.frame === '0' && !${approve}.disabled`);
