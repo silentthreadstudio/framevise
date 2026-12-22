@@ -115,6 +115,83 @@ export function loudStarts(
   return starts;
 }
 
+/** The measured values of one run. Null: asked for and not measured, which passes no budget. */
+export type Values = Record<string, number | null>;
+
+/** A median and a p95, or neither when any sample asked for is missing. */
+function timing(label: string, times: readonly number[], asked: number): Values {
+  const whole = asked > 0 && times.length === asked;
+  return {
+    [`${label}: median, ms`]: whole ? median(times) : null,
+    [`${label}: p95, ms`]: whole ? percentile(times, 95) : null,
+  };
+}
+
+export const seekValues = (times: readonly number[], asked: number): Values => ({
+  ...timing("seek", times, asked),
+  "seek: no picture in 8 s": asked - times.length,
+});
+
+export const keyValues = (
+  picture: readonly number[],
+  sound: readonly number[],
+  asked: number,
+): Values => ({
+  ...timing("space to picture", picture, asked),
+  ...timing("space to sound", sound, asked),
+  "space: presses unanswered": asked * 2 - picture.length - sound.length,
+});
+
+const distinct = (mediaTimes: readonly number[]) => new Set(mediaTimes).size;
+
+/** What five seconds of play showed. A video that never moved says nothing about redraws. */
+export function playValues(seen: { times: number[]; ticks: number; commits: number }, ms: number) {
+  const played = distinct(seen.times) > 1;
+  return {
+    "commits in 5 s of play": played ? seen.commits : null,
+    "hidden window: screen ticks/s": (seen.ticks * 1000) / ms,
+    "hidden window: pictures/s in play": played ? newPicturesPerSecond(seen.times, ms) : null,
+  } satisfies Values;
+}
+
+/** What a drag showed. One that brought no new picture drew nothing whose cost could be read. */
+export function dragValues(
+  seen: { times: number[]; gaps: number[]; tasks: number[] },
+  ms: number,
+): Values {
+  const moved = distinct(seen.times) > 1 && seen.gaps.length > 0;
+  return {
+    "drag: new pictures/s": newPicturesPerSecond(seen.times, ms),
+    // A 60 Hz frame is 16.7 ms; the clock jitters by under 1 ms.
+    "drag: frames over 16.7 ms, %": moved ? shareOver(seen.gaps, 17.7) * 100 : null,
+    "drag: tasks over 50 ms": moved ? seen.tasks.length : null,
+    "drag: longest task, ms": moved ? Math.max(0, ...seen.tasks) : null,
+  };
+}
+
+/** A budget: the limit, and whether the value has to be at most it (else at least it). */
+export type Budget = [limit: number, atMost: boolean];
+
+/** The median of the runs and its verdict. A run that is missing or has no value gives neither. */
+export function judge(values: readonly (number | null)[], asked: number, budget?: Budget) {
+  const known = values.filter((v): v is number => v !== null && Number.isFinite(v));
+  const mid = known.length === asked && asked > 0 ? median(known) : null;
+  const limit = budget ? `${budget[1] ? "≤" : "≥"} ${budget[0]}: ` : "";
+  if (mid === null) return { mid, verdict: `${limit}not measured` };
+  if (!budget) return { mid, verdict: "" };
+  const met = budget[1] ? mid <= budget[0] : mid >= budget[0];
+  return { mid, verdict: `${limit}${met ? "pass" : "over"}` };
+}
+
+/** Which of the measured files a target plays; the prototype's own media is none of them. */
+export function variantOf(target: string) {
+  const name = target.replace(/^proto-/, "");
+  if (name === "one" || name === "three" || name === "long" || name === "tall") return name;
+  if (name === "half" || name === "tall-half") return "half";
+  if (name === "quarter" || name === "tall-quarter") return "quarter";
+  throw new Error(`no film for the target "${target}"`);
+}
+
 /** The SHA-256 of a file, as `shasum -a 256` prints it. */
 export function sha256File(path: string): Promise<string> {
   return new Promise((resolve, reject) => {

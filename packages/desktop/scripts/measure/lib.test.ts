@@ -1,18 +1,26 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bench, made, media, missingInputs } from "./bench.ts";
 import {
   bootTimeMs,
+  dragValues,
   footprintOf,
+  judge,
+  keyValues,
   loudStarts,
   median,
   newPicturesPerSecond,
   percentile,
   pidsInside,
+  playValues,
+  seekValues,
   sha256File,
   shareOver,
   sweep,
+  variantOf,
 } from "./lib.ts";
 
 const APP = "/Applications/Framevise.app";
@@ -132,6 +140,121 @@ describe("loudStarts", () => {
 
   test("gives nothing for silence", () => {
     expect(loudStarts(Int16Array.from(second(0)), 200)).toEqual([]);
+  });
+});
+
+describe("a budget on failed or missing data", () => {
+  const times = (n: number) => Array.from({ length: n }, () => 10);
+
+  test("gives no seek timing when any click brought no picture", () => {
+    expect(seekValues(times(7), 20)).toEqual({
+      "seek: median, ms": null,
+      "seek: p95, ms": null,
+      "seek: no picture in 8 s": 13,
+    });
+    expect(seekValues(times(20), 20)["seek: median, ms"]).toBe(10);
+    expect(seekValues([], 20)["seek: median, ms"]).toBeNull();
+  });
+
+  test("gives no Space timing for the side that did not always answer", () => {
+    const values = keyValues(times(10), times(1), 10);
+    expect(values["space to picture: median, ms"]).toBe(10);
+    expect(values["space to sound: median, ms"]).toBeNull();
+    expect(values["space: presses unanswered"]).toBe(9);
+  });
+
+  test("reads no frames or tasks off a drag that brought no picture", () => {
+    const values = dragValues({ times: [], gaps: [8, 8], tasks: [] }, 10_000);
+    expect(values["drag: new pictures/s"]).toBe(0);
+    expect(values["drag: frames over 16.7 ms, %"]).toBeNull();
+    expect(values["drag: tasks over 50 ms"]).toBeNull();
+  });
+
+  test("counts no redraws when play never started", () => {
+    const stuck = playValues({ times: [1.5], ticks: 600, commits: 0 }, 5000);
+    expect(stuck["commits in 5 s of play"]).toBeNull();
+    const moved = playValues({ times: [0, 1], ticks: 600, commits: 0 }, 5000);
+    expect(moved["commits in 5 s of play"]).toBe(0);
+  });
+
+  test("never passes with a value or a run missing", () => {
+    expect(judge([0, null, 0], 3, [0, true])).toEqual({ mid: null, verdict: "≤ 0: not measured" });
+    expect(judge([30], 3, [20, false]).verdict).toBe("≥ 20: not measured");
+    expect(judge([], 3, [20, false]).verdict).toBe("≥ 20: not measured");
+    expect(judge([30, 10, 25], 3, [20, false])).toEqual({ mid: 25, verdict: "≥ 20: pass" });
+    expect(judge([61], 1, [60, true]).verdict).toBe("≤ 60: over");
+  });
+});
+
+describe("variantOf", () => {
+  test("gives the prototype's targets the file their name says", () => {
+    const targets = ["proto-tall", "proto-half", "proto-long", "tall", "tall-half", "three"];
+    expect(targets.map(variantOf)).toEqual(["tall", "half", "long", "tall", "half", "three"]);
+  });
+});
+
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+
+describe.skipIf(!hasFfmpeg)("the measured media", () => {
+  const work = mkdtempSync(join(tmpdir(), "measure-media-"));
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+  const film = (name: string, seconds: number) => {
+    const path = join(work, name);
+    const picture = `testsrc2=size=64x64:rate=30:duration=${seconds}`;
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", picture, path]);
+    return path;
+  };
+  const seconds = (path: string | undefined) => {
+    const args = ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"];
+    return Number(execFileSync("ffprobe", [...args, String(path)], { encoding: "utf8" }));
+  };
+
+  test("plays the tall film itself for the prototype's tall target", () => {
+    expect(seconds(media({ work, tall: film("a.mp4", 1) }, "proto-tall")[0])).toBe(1);
+  });
+
+  test("makes another file for another source under the same work folder", () => {
+    const [first] = media({ work, tall: film("b.mp4", 1) }, "tall-half");
+    const [second] = media({ work, tall: film("b.mp4", 2) }, "tall-half");
+    expect(second).not.toBe(first);
+    expect(seconds(second)).toBe(2);
+  });
+
+  test("refuses a missing input by name, whatever was made before", () => {
+    media({ work, tall: film("c.mp4", 1) }, "tall");
+    const gone = join(work, "gone.mp4");
+    expect(() => media({ work, tall: gone }, "tall")).toThrow(`--tall: no file at ${gone}`);
+  });
+
+  test("leaves nothing under a file's name when making it is stopped", () => {
+    const out = join(work, "half-made.mp4");
+    const stopped = () =>
+      made(out, (part) => {
+        writeFileSync(part, "half");
+        throw new Error("stopped");
+      });
+    expect(stopped).toThrow("stopped");
+    expect(existsSync(out)).toBe(false);
+  });
+});
+
+describe("before a run starts", () => {
+  test("names every input the targets need that is not there", () => {
+    const options = { work: "unused", runs: 3, tall: "/no/such.mp4" };
+    expect(missingInputs(options, ["tall", "three", "proto"])).toEqual([
+      "--tall: nothing at /no/such.mp4",
+      "--formats (16x9) was not given",
+      "--formats (9x16) was not given",
+      "--formats (1x1) was not given",
+      "--prototype was not given",
+    ]);
+    expect(missingInputs(options, ["empty"])).toEqual([]);
+  });
+
+  test("refuses a number of runs that is not one or more", async () => {
+    for (const runs of [0, 1.5, Number.NaN]) {
+      await expect(bench({ work: "unused", runs, only: ["empty"] })).rejects.toThrow("--runs");
+    }
   });
 });
 

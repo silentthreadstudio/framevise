@@ -9,6 +9,7 @@
  * (`hidden window` rows). It cannot show what a screen does with a frame, or what a speaker adds.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   constants,
@@ -19,6 +20,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -29,16 +31,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { connect, writeRegistry } from "@framevise/engine/client";
 import { electronWithoutDockIcon, removeElectronCopy } from "../../test/renderer/electron-app.ts";
 import {
+  type Budget,
+  dragValues,
   FOOTPRINT_BUDGET_MB,
   footprintOf,
+  judge,
+  keyValues,
   loudStarts,
   mb,
-  median,
-  newPicturesPerSecond,
-  percentile,
   pidsInside,
-  shareOver,
+  playValues,
+  seekValues,
   sweep,
+  type Values,
+  variantOf,
 } from "./lib.ts";
 
 export interface BenchOptions {
@@ -81,59 +87,84 @@ function videoFacts(file: string) {
   };
 }
 
-function ffmpeg(out: string, args: string[]) {
+/**
+ * Makes `out` through a name of its own beside it, so what stands at `out` is always whole: a make that
+ * fails or is stopped leaves nothing that a later run would take for the file.
+ */
+export function made(out: string, make: (part: string) => void): string {
   if (existsSync(out)) return out;
-  execFileSync("ffmpeg", ["-v", "error", "-nostdin", ...args, "-movflags", "+faststart", out], {
-    stdio: ["ignore", "inherit", "inherit"],
-  });
+  // The extension stays last: ffmpeg reads the container from it.
+  const part = out.replace(/(\.[^.]+)$/, ".part$1");
+  rmSync(part, { force: true });
+  make(part);
+  renameSync(part, out);
   return out;
 }
 
-/** The files measured, made under `work/media` from the films named on the command line. */
-function media(options: BenchOptions, name: string): string[] {
-  const dir = join(options.work, "media");
-  mkdirSync(dir, { recursive: true });
-  const need = <T>(value: T | undefined, flag: string): T => {
-    if (value === undefined) throw new Error(`${name} needs ${flag}`);
-    return value;
-  };
-  const kept = (source: string, file: string) => {
-    const out = join(dir, file);
-    if (!existsSync(out)) clone(source, out);
-    return out;
-  };
-  const tall = () => kept(need(options.tall, "--tall"), "tall.mp4");
-  const spaced = (file: string, every: number, other: string[] = []) => {
-    const g = Math.round(videoFacts(tall()).fps * every);
-    const encode = [...ENCODE, ...other, "-g", `${g}`, "-c:a", "copy"];
-    return ffmpeg(join(dir, file), ["-i", tall(), ...encode]);
-  };
-  if (name === "one" || name === "three") {
-    const given = need(options.formats, "--formats");
-    const files = FORMATS.map((f, i) => kept(need(given[i], `a ${f} file`), `multi-${f}.mp4`));
-    return name === "one" ? files.slice(0, 1) : files;
-  }
-  if (name === "tall") return [tall()];
-  if (name.endsWith("quarter")) return [spaced("tall-quarter.mp4", 0.25)];
-  if (name.endsWith("half")) return [spaced("tall-half.mp4", 0.5)];
-  // Fifteen minutes: a half-second encode over and over, copied, so it is one long file of it. At a
-  // lower quality than the master, which keeps it near 1 GB.
-  const half = spaced("long-piece.mp4", 0.5, ["-crf", "20"]);
-  const list = join(dir, "long.txt");
-  const times = Math.ceil(900 / videoFacts(half).seconds);
-  writeFileSync(list, `file '${half}'\n`.repeat(times));
-  return [ffmpeg(join(dir, "long.mp4"), ["-f", "concat", "-safe", "0", "-i", list, "-c", "copy"])];
-}
-
-const filmId = (name: string) => `bench-${name}`;
+const ffmpeg = (out: string, args: string[]) =>
+  made(out, (part) => {
+    execFileSync("ffmpeg", ["-v", "error", "-nostdin", ...args, "-movflags", "+faststart", part], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+  });
 
 /** Takes no room on APFS, and is a file of its own: the engine serves no file with a second name. */
 const clone = (from: string, to: string) => copyFileSync(from, to, constants.COPYFILE_FICLONE);
 
-/** A film at its film gate, waiting, in the engine of `work/home`. */
-async function film(options: BenchOptions, name: string, home: string) {
+/** What a made file depends on, short enough for its name. */
+const keyOf = (...parts: unknown[]) =>
+  createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
+
+/**
+ * The files a target plays, made under `work/media` from the films named on the command line. A made
+ * file is named for its source and settings, so another source or setting is another file.
+ */
+export function media(
+  options: Pick<BenchOptions, "work" | "tall" | "formats">,
+  target: string,
+): string[] {
+  const dir = join(options.work, "media");
+  mkdirSync(dir, { recursive: true });
+  const kept = (value: string | undefined, flag: string, name: string) => {
+    if (value === undefined) throw new Error(`${target} needs ${flag}`);
+    if (!existsSync(value)) throw new Error(`${flag}: no file at ${value}`);
+    const { size, mtimeMs } = statSync(value);
+    const out = join(dir, `${name}-${keyOf(realpathSync(value), size, mtimeMs)}.mp4`);
+    return made(out, (part) => clone(value, part));
+  };
+  const variant = variantOf(target);
+  if (variant === "one" || variant === "three") {
+    const files = FORMATS.map((format, i) =>
+      kept(options.formats?.[i], `--formats (${format})`, `multi-${format}`),
+    );
+    return variant === "one" ? files.slice(0, 1) : files;
+  }
+  const tall = kept(options.tall, "--tall", "tall");
+  const spaced = (name: string, every: number, other: string[] = []) => {
+    const g = Math.round(videoFacts(tall).fps * every);
+    const encode = [...ENCODE, ...other, "-g", `${g}`, "-c:a", "copy"];
+    // The source's own key is in its name.
+    return ffmpeg(join(dir, `${name}-${keyOf(tall, encode)}.mp4`), ["-i", tall, ...encode]);
+  };
+  if (variant === "tall") return [tall];
+  if (variant === "quarter") return [spaced("tall-quarter", 0.25)];
+  if (variant === "half") return [spaced("tall-half", 0.5)];
+  // Fifteen minutes: a half-second encode over and over, copied, so it is one long file of it. At a
+  // lower quality than the master, which keeps it near 1 GB.
+  const piece = spaced("long-piece", 0.5, ["-crf", "20"]);
+  const list = join(dir, "long.txt");
+  const times = Math.ceil(900 / videoFacts(piece).seconds);
+  writeFileSync(list, `file '${piece}'\n`.repeat(times));
+  const out = join(dir, `long-${keyOf(piece, times)}.mp4`);
+  return [ffmpeg(out, ["-f", "concat", "-safe", "0", "-i", list, "-c", "copy"])];
+}
+
+const filmId = (name: string) => `bench-${name}`;
+
+/** A film at its film gate, waiting, in the engine of `home`. Made afresh by every invocation. */
+async function film(options: BenchOptions, scratch: string, name: string, home: string) {
   const id = filmId(name);
-  const dir = join(options.work, "films", id);
+  const dir = join(scratch, "films", id);
   const files = media(options, name);
   const engine = await connect({ home });
   if (existsSync(dir)) return;
@@ -156,7 +187,7 @@ async function film(options: BenchOptions, name: string, home: string) {
     clone(files[i] as string, join(dir, `film/renders/${id}-${format}.mp4`));
   });
   const stage = { id: "film", agent: "a", skill: "s", refs: [], expects: [], allowedJobs: [] };
-  const listed = join(options.work, "films.json");
+  const listed = join(scratch, "films.json");
   const known: string[] = existsSync(listed) ? JSON.parse(readFileSync(listed, "utf8")) : [];
   const all = [...new Set([...known, dir])];
   writeFileSync(listed, JSON.stringify(all));
@@ -172,10 +203,10 @@ async function film(options: BenchOptions, name: string, home: string) {
   await engine.gateOpen({ film: dir, stage: "film" });
 }
 
-/** The prototype over one of the measured files, or (`given` absent) over its own. */
-function prototypePage(options: BenchOptions, name: string): string {
+/** The prototype over one of the measured files, or (`proto`) over its own. */
+function prototypePage(options: BenchOptions, scratch: string, name: string): string {
   if (!options.prototype) throw new Error(`${name} needs --prototype`);
-  const dir = join(options.work, "proto", name);
+  const dir = join(scratch, "proto", name);
   if (!existsSync(dir)) {
     cpSync(options.prototype, dir, { recursive: true });
     if (name !== "proto") {
@@ -253,8 +284,8 @@ const PROBE = `
     window.__refused.push(e.violatedDirective + ' ' + e.blockedURI));
 `;
 
-/** The Electron processes to stop if this one is told to. */
-const running = new Set<() => void>();
+/** Stops each hidden Electron still running, and removes its folder. */
+const running = new Set<() => Promise<void>>();
 
 /** Electron on the built app, hidden: the built-app tests' own runner, with one scenario of ours. */
 async function launch(electron: string, home: string) {
@@ -288,18 +319,17 @@ async function launch(electron: string, home: string) {
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
-  const signal = () => child.kill("SIGTERM");
-  running.add(signal);
   const stop = async () => {
-    running.delete(signal);
+    running.delete(stop);
     if (child.exitCode === null && child.signalCode === null) {
       // Its stderr closes when the process is gone.
       const gone = new Promise((done) => child.stderr.on("close", done));
       child.kill("SIGTERM");
       await gone;
     }
-    rmSync(temp, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
+  running.add(stop);
   try {
     const port = await new Promise<string>((done, failed) => {
       let text = "";
@@ -393,11 +423,7 @@ async function playing(page: Page, parts: Parts) {
     })`,
   );
   await page.js(`${parts.video}.pause()`);
-  return {
-    "commits in 5 s of play": seen.commits,
-    "hidden window: screen ticks/s": seen.ticks / 5,
-    "hidden window: pictures/s in play": newPicturesPerSecond(seen.times, 5000),
-  };
+  return playValues(seen, 5000);
 }
 
 /** Ten seconds of the mouse held down and moved along the whole length, to and fro every five. */
@@ -425,19 +451,12 @@ async function drag(page: Page, parts: Parts) {
     "(window.__drag.on = false, window.__drag)",
   );
   await mouse(page, "mouseReleased", x, y);
-  return {
-    "drag: new pictures/s": newPicturesPerSecond(seen.times, ms),
-    // A 60 Hz frame is 16.7 ms; the clock jitters by under 1 ms.
-    "drag: frames over 16.7 ms, %": shareOver(seen.gaps, 17.7) * 100,
-    "drag: tasks over 50 ms": seen.tasks.length,
-    "drag: longest task, ms": Math.max(0, ...seen.tasks),
-  };
+  return dragValues(seen, ms);
 }
 
 /** A click somewhere else on the track, timed to the first picture that differs. */
 async function seeks(page: Page, parts: Parts, random: () => number) {
   const times: number[] = [];
-  let unanswered = 0;
   for (let i = 0; i < SEEKS; i++) {
     const at = (i % 2 ? 0.55 : 0.05) + random() * 0.4;
     await page.js(`(() => {
@@ -459,15 +478,10 @@ async function seeks(page: Page, parts: Parts, random: () => number) {
     })()`);
     await click(page, parts, at);
     const ms = await page.js<number | null>("window.__seek");
-    if (ms === null) unanswered++;
-    else times.push(ms);
+    if (ms !== null) times.push(ms);
     await sleep(100);
   }
-  return {
-    "seek: median, ms": median(times),
-    "seek: p95, ms": percentile(times, 95),
-    "seek: no picture in 8 s": unanswered,
-  };
+  return seekValues(times, SEEKS);
 }
 
 /** Space, timed to the first new picture and to the first sound above silence in the audio graph. */
@@ -534,13 +548,7 @@ async function keys(page: Page, parts: Parts, file: string, random: () => number
     await page.js(`${parts.video}.pause()`);
     await sleep(300);
   }
-  return {
-    "space to picture: median, ms": median(picture),
-    "space to picture: p95, ms": percentile(picture, 95),
-    "space to sound: median, ms": median(sound),
-    "space to sound: p95, ms": percentile(sound, 95),
-    "space: presses unanswered": KEY_PRESSES * 2 - picture.length - sound.length,
-  };
+  return keyValues(picture, sound, KEY_PRESSES);
 }
 
 /** Summed footprint of every process of the hidden app, in MB. */
@@ -554,13 +562,20 @@ function footprint(app: string, temp: string): number {
   return mb(footprintOf(JSON.parse(readFileSync(file, "utf8"))).total);
 }
 
-async function measureOnce(options: BenchOptions, name: string, electron: string, run: number) {
-  const home = join(options.work, "home");
+async function measureOnce(
+  options: BenchOptions,
+  scratch: string,
+  name: string,
+  electron: string,
+  run: number,
+) {
+  const home = join(scratch, "home");
   const room = !name.startsWith("proto") && name !== "empty";
-  if (room) await film(options, name, home);
+  if (room) await film(options, scratch, name, home);
   else await connect({ home });
-  const url = name.startsWith("proto") ? prototypePage(options, name) : undefined;
-  const values: Record<string, number> = {};
+  const url = name.startsWith("proto") ? prototypePage(options, scratch, name) : undefined;
+  const values: Values = {};
+  const notes: string[] = [];
   const load = loadavg()[0] as number;
   const { page, stop } = await launch(electron, home);
   let said: string[] = [];
@@ -598,33 +613,44 @@ async function measureOnce(options: BenchOptions, name: string, electron: string
     }
     await sleep(IDLE_MS);
     const app = realpathSync(join(electron, "../../.."));
-    values["idle memory, MB"] = footprint(app, options.work);
+    values["idle memory, MB"] = footprint(app, scratch);
     if (name !== "empty") {
       Object.assign(values, await playing(page, parts));
       Object.assign(values, await drag(page, parts));
-      values["memory after the drag, MB"] = footprint(app, options.work);
+      const after = footprint(app, scratch);
+      // A drag that brought no picture did not load what a drag loads.
+      const dragged = values["drag: tasks over 50 ms"] !== null;
+      values["memory after the drag, MB"] = dragged ? after : null;
       Object.assign(values, await seeks(page, parts, random));
       // Last: the audio graph stays on the element.
-      const file = name === "proto" ? join(options.work, "proto/proto/media/film.webm") : undefined;
       if (name !== "long" && name !== "proto-long") {
-        const heard = file ?? (media(options, name)[0] as string);
         // The room plays the format it opened on, which is the first.
-        Object.assign(values, await keys(page, parts, heard, random));
+        const heard =
+          name === "proto"
+            ? join(scratch, "proto/proto/media/film.webm")
+            : (media(options, name)[0] as string);
+        try {
+          Object.assign(values, await keys(page, parts, heard, random));
+        } catch (error) {
+          // No sound to time: the rest of the run stands.
+          Object.assign(values, keyValues([], [], KEY_PRESSES));
+          notes.push(`Space not timed: ${(error as Error).message.split("\n")[0]}`);
+        }
       }
     }
     const refused = await page.js<string[]>("window.__refused");
     values["policy refusals"] = refused.length;
-    said = [...new Set([...page.said, ...refused])];
+    said = [...new Set([...page.said, ...refused, ...notes])];
     values["console errors and warnings"] = page.said.length;
     page.close();
   } finally {
     await stop();
   }
   const loads = [load, loadavg()[0] as number];
-  return { target: name, run, load: Math.max(...loads), values, said };
+  return { target: name, run, load: Math.max(...loads), values, said, notes };
 }
 
-const BUDGETS: Record<string, [limit: number, atMost: boolean]> = {
+const BUDGETS: Record<string, Budget> = {
   "drag: new pictures/s": [20, false],
   "seek: median, ms": [60, true],
   "seek: p95, ms": [150, true],
@@ -639,6 +665,8 @@ const BUDGETS: Record<string, [limit: number, atMost: boolean]> = {
   "memory after the drag, MB": [FOOTPRINT_BUDGET_MB, true],
   "open to first picture, s": [5, true],
   "policy refusals": [0, true],
+  "seek: no picture in 8 s": [0, true],
+  "space: presses unanswered": [0, true],
 };
 
 const TARGETS = [
@@ -646,12 +674,59 @@ const TARGETS = [
   ...["proto", "proto-tall", "proto-half", "proto-long"],
 ];
 
-export async function bench(options: BenchOptions): Promise<void> {
+/** Every input the targets need that is not there, so a run is refused before it starts. */
+export function missingInputs(options: BenchOptions, targets: readonly string[]): string[] {
+  const missing = new Set<string>();
+  const need = (path: string | undefined, flag: string, inside = "") => {
+    if (path === undefined) missing.add(`${flag} was not given`);
+    else if (!existsSync(join(path, inside)))
+      missing.add(`${flag}: nothing at ${join(path, inside)}`);
+  };
+  for (const target of targets) {
+    if (target.startsWith("proto")) need(options.prototype, "--prototype", "index.html");
+    if (target === "empty" || target === "proto") continue;
+    const variant = variantOf(target);
+    if (variant === "one" || variant === "three") {
+      FORMATS.forEach((format, i) => {
+        need(options.formats?.[i], `--formats (${format})`);
+      });
+    } else need(options.tall, "--tall");
+  }
+  return [...missing];
+}
+
+type Run = Awaited<ReturnType<typeof measureOnce>>;
+
+/** The table's rows for one target's runs. */
+function rowsOf(name: string, runs: readonly Run[], asked: number): string[] {
+  const shown = (v: number | null) => (v === null ? "-" : `${+v.toFixed(1)}`);
+  const measures = [...new Set(runs.flatMap((r) => Object.keys(r.values)))];
+  const rows = measures.map((measure) => {
+    const each = runs.map((r) => ({ value: r.values[measure] ?? null, load: r.load }));
+    const values = each.map((e) => e.value);
+    const { mid, verdict } = judge(values, asked, BUDGETS[measure]);
+    const listed = each.map((e) => `${shown(e.value)} (${e.load.toFixed(0)})`).join(", ");
+    return `| ${name} | ${measure} | ${shown(mid)} | ${listed} | ${verdict} |`;
+  });
+  const notes = [...new Set(runs.flatMap((r) => r.notes))];
+  return [...rows, ...notes.map((note) => `| ${name} | note | ${note} | | |`)];
+}
+
+/** Measures the targets and prints their table. False when a target failed. */
+export async function bench(options: BenchOptions): Promise<boolean> {
   const targets = options.only ?? TARGETS;
   for (const name of targets) {
     if (!TARGETS.includes(name)) throw new Error(`unknown target "${name}": ${TARGETS.join(", ")}`);
   }
-  mkdirSync(join(options.work, "home"), { recursive: true });
+  if (!Number.isInteger(options.runs) || options.runs < 1) {
+    throw new Error("--runs takes a whole number, 1 or more");
+  }
+  const missing = missingInputs(options, targets);
+  if (missing.length) throw new Error(`cannot start: ${missing.join("; ")}`);
+  // Films, the engine's home and the prototype's pages are made afresh: only the media is kept.
+  const scratch = join(options.work, "bench-scratch");
+  rmSync(scratch, { recursive: true, force: true });
+  mkdirSync(join(scratch, "home"), { recursive: true });
   execFileSync("bun", ["run", "build"], { cwd: DESKTOP, stdio: ["ignore", "ignore", "inherit"] });
   const copy = mkdtempSync(join(tmpdir(), "fv-bench-"));
   const rows = ["| Target | Measure | Median of runs | Each run (1-min load) | Budget |"];
@@ -659,47 +734,50 @@ export async function bench(options: BenchOptions): Promise<void> {
   const clean = () => {
     removeElectronCopy(copy);
     rmSync(copy, { recursive: true, force: true });
-    const lock = join(options.work, "home/engine.lock");
+    const lock = join(scratch, "home/engine.lock");
     // The engine the films run on is stopped by the PID in its own lock.
     if (!existsSync(lock)) return;
     try {
       process.kill(JSON.parse(readFileSync(lock, "utf8")).pid, "SIGTERM");
     } catch {}
   };
-  // A run stopped from outside leaves no process and no copy of Electron behind.
-  const stopped = () => {
-    for (const signal of running) signal();
+  // A run stopped from outside leaves no process, copy of Electron or temporary folder behind.
+  let stopping = false;
+  const stopped = async () => {
+    stopping = true;
+    await Promise.all([...running].map((stop) => stop()));
     clean();
     process.exit(1);
   };
   process.once("SIGINT", stopped);
   process.once("SIGTERM", stopped);
+  let failed = false;
   try {
     const electron = electronWithoutDockIcon(copy);
     for (const name of targets) {
-      const runs: Awaited<ReturnType<typeof measureOnce>>[] = [];
-      for (let run = 0; run < options.runs; run++) {
-        const result = await measureOnce(options, name, electron, run);
-        runs.push(result);
-        appendFileSync(join(options.work, "results.jsonl"), `${JSON.stringify(result)}\n`);
-        console.error(`${name} run ${run + 1}: load ${result.load.toFixed(1)}`);
-      }
-      for (const measure of Object.keys(runs[0]?.values ?? {})) {
-        const each = runs.map((r) => ({ value: r.values[measure] as number, load: r.load }));
-        const mid = median(each.map((e) => e.value));
-        const budget = BUDGETS[measure];
-        const met = budget && (budget[1] ? mid <= budget[0] : mid >= budget[0]);
-        const verdict = budget
-          ? `${budget[1] ? "≤" : "≥"} ${budget[0]}: ${met ? "pass" : "over"}`
-          : "";
-        const listed = each.map((e) => `${+e.value.toFixed(1)} (${e.load.toFixed(0)})`).join(", ");
-        rows.push(`| ${name} | ${measure} | ${+mid.toFixed(1)} | ${listed} | ${verdict} |`);
-      }
-    }
-    for (const name of targets.filter((t) => t !== "empty" && t !== "proto")) {
-      for (const file of media(options, name)) {
-        const size = mb(statSync(file).size).toFixed(1);
-        rows.push(`| ${name} | file ${file.split("/").at(-1)} | ${size} MB | | |`);
+      if (stopping) break;
+      const runs: Run[] = [];
+      const files: string[] = [];
+      try {
+        for (let run = 0; run < options.runs && !stopping; run++) {
+          const result = await measureOnce(options, scratch, name, electron, run);
+          runs.push(result);
+          appendFileSync(join(options.work, "results.jsonl"), `${JSON.stringify(result)}\n`);
+          console.error(`${name} run ${run + 1}: load ${result.load.toFixed(1)}`);
+        }
+        if (name !== "empty" && name !== "proto") {
+          for (const file of media(options, name)) {
+            const size = mb(statSync(file).size).toFixed(1);
+            files.push(`| ${name} | file ${file.split("/").at(-1)} | ${size} MB | | |`);
+          }
+        }
+        rows.push(...rowsOf(name, runs, options.runs), ...files);
+      } catch (error) {
+        // The targets already measured keep their rows.
+        failed = true;
+        const why = (error as Error).message.split("\n")[0];
+        rows.push(...rowsOf(name, runs, options.runs), `| ${name} | failed | ${why} | | |`);
+        console.error(error);
       }
     }
   } finally {
@@ -707,5 +785,8 @@ export async function bench(options: BenchOptions): Promise<void> {
     process.off("SIGINT", stopped);
     process.off("SIGTERM", stopped);
   }
-  console.log(rows.join("\n"));
+  const note =
+    "Memory is summed over the app's own processes: not the engine, nor macOS's video decoder.";
+  console.log([...rows, "", note].join("\n"));
+  return !failed;
 }

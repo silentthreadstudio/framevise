@@ -48,15 +48,18 @@ if (what === "bench") {
     console.error("bench needs --work <folder>: films are copied and encoded there");
     process.exit(2);
   }
-  await bench({
+  const measured = await bench({
     work: resolve(values.work),
     runs: Number(values.runs),
     ...(values.tall ? { tall: resolve(values.tall) } : {}),
     ...(values.formats ? { formats: values.formats.split(",").map((f) => resolve(f)) } : {}),
     ...(values.prototype ? { prototype: resolve(values.prototype) } : {}),
     ...(values.only ? { only: values.only.split(",") } : {}),
+  }).catch((error: unknown) => {
+    console.error((error as Error).message);
+    process.exit(2);
   });
-  process.exit(0);
+  process.exit(measured ? 0 : 1);
 }
 if (!["size", "idle", "cold", "all"].includes(what)) {
   console.error(`unknown measure "${what}": use size, idle, cold, all or bench`);
