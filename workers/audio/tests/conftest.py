@@ -1,12 +1,21 @@
 """Small synthetic signals, generated at test time: no recorded audio lives in the repository."""
 
 import json
+import os
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
 
 from fv_audio.audio_io import SR, write_wav
+
+
+@pytest.fixture(autouse=True)
+def environment_as_it_was():
+    """speak and align set offline switches in the process, which a worker's one job may; a test may not."""
+    with mock.patch.dict(os.environ):
+        yield
 
 
 def tone(seconds: float, hz: float, db: float = -12.0) -> np.ndarray:
