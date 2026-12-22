@@ -3,14 +3,22 @@
  * test abandoned its ffmpeg, which outlived the scratch folder and failed later, unrelated tests.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import type { EventEmitter } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
-import { execSignal, localExec, run, withoutSignal, withSignal } from "../../src/media/exec.ts";
+import {
+  execSignal,
+  localExec,
+  run,
+  WATCHED,
+  withoutSignal,
+  withSignal,
+} from "../../src/media/exec.ts";
 import { decode } from "../checks/lab.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { gone } from "../jobs/helpers.ts";
@@ -395,6 +403,82 @@ describe("withSignal", () => {
     }
   });
 
+  test("gives a program its exit, signal, streams and cwd, and no open fd 3", async () => {
+    const scoped = async (script: string) => {
+      const lines: string[] = [];
+      const exit = await withSignal(new AbortController().signal, () =>
+        localExec(["sh", "-c", script], { cwd: tmp.dir, onLine: (line) => lines.push(line) }),
+      );
+      return { exit, lines };
+    };
+    const script = "cat; pwd -P; { true >&3; } 2>/dev/null && echo open; echo bad >&2; exit 7";
+    const { exit, lines } = await scoped(script);
+    assert.deepEqual(exit, { code: 7, signal: null, stderr: "bad\n" });
+    assert.deepEqual(lines, [realpathSync(tmp.dir)]);
+    assert.equal((await scoped("kill -TERM $$")).exit.signal, "SIGTERM");
+  });
+
+  test("names the program that could not start, not the shell that watches one", async () => {
+    for (const [argv, cwd] of [
+      [["no-such-program"], tmp.dir],
+      [["true"], join(tmp.dir, "no-such-folder")],
+    ] as const) {
+      // What a spawn with no shell reports, in the runtime's own words.
+      const direct = await new Promise<string>((resolve) => {
+        try {
+          const child = spawn(argv[0], [], { cwd });
+          (child as unknown as EventEmitter).once("error", (e: Error) => resolve(e.message));
+        } catch (e) {
+          resolve((e as Error).message);
+        }
+      });
+      const exit = await withSignal(new AbortController().signal, () => localExec(argv, { cwd }));
+      assert.equal(exit.code, null);
+      assert.equal(exit.error, direct);
+    }
+  });
+
+  // The r2 drain probe: a child in a group of its own holds the pipes, so the exit is seen before
+  // the run settles, and the program's pid and group are no longer its own.
+  test("signals nothing once it has seen the exit, while the pipes drain", {
+    timeout: 30_000,
+  }, async () => {
+    const script =
+      'const { spawn } = require("node:child_process");' +
+      'const held = spawn("sleep", ["3"], { detached: true, stdio: "inherit" }); held.unref();' +
+      'console.log(process.pid + " " + held.pid);';
+    const stop = new AbortController();
+    let pids: number[] = [];
+    const running = withSignal(stop.signal, () =>
+      localExec([process.execPath, "-e", script], {
+        onLine: (line) => (pids = line.split(" ").map(Number)),
+      }),
+    );
+    const until = performance.now() + 10_000;
+    while (pids.length === 0 && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const [program = 0, held = 0] = pids;
+    const kill = process.kill;
+    try {
+      assert.ok(await gone(program, 5_000), "the program never exited");
+      const signalled: number[] = [];
+      process.kill = (pid) => {
+        signalled.push(pid);
+        return true;
+      };
+      stop.abort(new Error("cut short"));
+      process.kill = kill;
+      const exit = await running;
+      assert.deepEqual(signalled, []);
+      assert.equal(exit.code, 0);
+      assert.equal(exit.error, undefined);
+    } finally {
+      process.kill = kill;
+      if (held && !(await gone(held, 0))) process.kill(held, "SIGKILL");
+    }
+  });
+
   test("fails a run that was stopped, even one that exits 0", async () => {
     const exec = async () => ({ code: 0, signal: null, stderr: "", error: "stopped, cut short" });
     await assert.rejects(run(exec, ["ffmpeg"]), /ffmpeg failed \(stopped, cut short\)/);
@@ -407,6 +491,93 @@ describe("withSignal", () => {
     const exit = await localExec(["sh", "-c", "exit 0"]);
     assert.equal(exit.code, 0);
     assert.equal(execSignal(), undefined);
+  });
+});
+
+describe("a scoped program's runner", () => {
+  const EXEC = JSON.stringify(join(import.meta.dirname, "../../src/media/exec.ts"));
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /**
+   * Runs a runner, leading its own group, whose scoped program is `script`, which writes its pid to
+   * the file `script` is given and becomes a long sleep. `kill` is what ends the runner from here.
+   */
+  async function orphans(
+    script: (pidFile: string) => string,
+    kill: (runner: number, pidFile: string) => Promise<void> = async () => {},
+  ): Promise<void> {
+    const dir = mkdtempSync(join(tmp.dir, "runner-"));
+    const pidFile = join(dir, "pid");
+    const file = join(dir, "runner.mts");
+    writeFileSync(
+      file,
+      `import { localExec, withSignal } from ${EXEC};\n` +
+        `const script = ${JSON.stringify(script(pidFile))}.replaceAll("RUNNER", String(process.pid));\n` +
+        `await withSignal(new AbortController().signal, () => localExec(["sh", "-c", script]));\n`,
+    );
+    const runner = spawn(process.execPath, [file], { detached: true, stdio: "ignore" });
+    const died = new Promise((resolve) =>
+      (runner as unknown as EventEmitter).once("exit", resolve),
+    );
+    let pid = 0;
+    try {
+      await kill(runner.pid ?? 0, pidFile);
+      await died;
+      // The program may still be writing its pid; if it was killed first, it never does.
+      for (let i = 0; i < 100 && !pid; i++, await pause(10)) {
+        pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+      }
+      if (pid) assert.ok(await gone(pid, 2_000), `the program ${pid} outlived its runner`);
+    } finally {
+      if (pid && !(await gone(pid, 0))) process.kill(pid, "SIGKILL");
+    }
+  }
+
+  // The r2 between probe: no time passes between the program's start and its runner's end.
+  test("takes the program along when it is killed as the program starts", {
+    timeout: 60_000,
+  }, async () => {
+    for (let i = 0; i < 5; i++) {
+      await orphans((pidFile) => `echo $$ > ${pidFile}; kill -KILL -RUNNER; exec sleep 24`);
+    }
+  });
+
+  // The r2 delay probe: the runner's group is killed a moment after the program is seen running.
+  test("takes the program along when it is killed soon after the program starts", {
+    timeout: 60_000,
+  }, async () => {
+    for (const delay of [0, 0, 10, 10, 50]) {
+      await orphans(
+        (pidFile) => `echo $$ > ${pidFile}; exec sleep 24`,
+        async (runner, pidFile) => {
+          const until = performance.now() + 20_000;
+          while (!existsSync(pidFile) && performance.now() < until) await pause(1);
+          await pause(delay);
+          process.kill(-runner, "SIGKILL");
+        },
+      );
+    }
+  });
+
+  // Debian's and Ubuntu's `sh`, which refuses some forms of `kill` that bash takes.
+  test("is watched by a script dash runs", {
+    skip: !existsSync("/bin/dash"),
+    timeout: 20_000,
+  }, async () => {
+    const program = spawn("/bin/dash", ["-c", WATCHED, "sh", "sleep", "24"], {
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore", "pipe"],
+    });
+    const ended = new Promise((resolve) =>
+      (program as unknown as EventEmitter).once("exit", (_, signal) => resolve(signal)),
+    );
+    try {
+      await pause(100);
+      program.stdio[3]?.destroy();
+      assert.equal(await Promise.race([ended, pause(5_000)]), "SIGKILL");
+    } finally {
+      program.kill("SIGKILL");
+    }
   });
 });
 

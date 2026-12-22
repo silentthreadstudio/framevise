@@ -6,8 +6,18 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
 import { type Exit, runtimeSpawn, type SpawnOptions } from "../jobs/proc/index.ts";
-import { childEnv, type Proc } from "../jobs/proc/port.ts";
+import {
+  childEnv,
+  drain,
+  killGroup,
+  lineReader,
+  type Proc,
+  reapGroup,
+  tail,
+} from "../jobs/proc/port.ts";
 
 /** Runs one process to its end. */
 export type Exec = (argv: readonly string[], options?: SpawnOptions) => Promise<Exit>;
@@ -24,7 +34,8 @@ const scope = new AsyncLocalStorage<Scope>();
  * Runs `fn` so that every program `localExec` starts inside it, however deep, ends with `signal`:
  * aborting kills a running one, and one asked for after the abort is not started. Either way its
  * `Exit` names the abort's reason in `error`. A scoped program that exits takes what it left
- * running in its process group with it, and one still running dies with a runner that is killed.
+ * running in its process group with it, and one still running dies when its runner does, however
+ * it ends. A runner that traps a signal and carries on no longer has that signal reach them.
  * `shared` is the signal of work started `withoutSignal` inside `fn`; without one that work is
  * not tied to any signal.
  */
@@ -52,12 +63,11 @@ export const localExec: Exec = async (argv, options) => {
   const signal = scope.getStore()?.signal;
   if (!signal) return runtimeSpawn(argv, options).exited;
   if (signal.aborted) return { code: null, signal: null, stderr: "", error: stopped(signal) };
-  const proc = runtimeSpawn(argv, options);
-  const unwatch = watch(proc.pid);
+  const proc = watched(argv, options);
   // Whether the abort found the program running: its exit code does not say it was not cut short.
   let cut = false;
   const kill = () => {
-    cut = killTree(proc);
+    cut = proc.kill("SIGKILL") === true;
   };
   signal.addEventListener("abort", kill, { once: true });
   try {
@@ -65,49 +75,126 @@ export const localExec: Exec = async (argv, options) => {
     return cut ? { ...exit, error: stopped(signal) } : exit;
   } finally {
     signal.removeEventListener("abort", kill);
-    unwatch();
   }
 };
 
 /**
- * Kills the group led by `pid` if this process dies: a scoped program leads its own group, so that
- * what it leaves behind is reaped when it exits, and a runner killed with its group (a limit,
- * Ctrl-C, a CI cancel) no longer takes it along. A shell in a group of its own waits for its stdin
- * to close, which the runner's death does however it dies. Returns what calls the watch off.
+ * The shell a scoped program starts as: it starts the watch, then becomes the program, which keeps
+ * its pid, exit and streams. So the program cannot run before it is watched. The watch waits on
+ * fd 3, a pipe only the runner holds the other end of and never writes to: it closes when the
+ * runner ends, however it ends, and the watch then kills the program's group. It is forked twice,
+ * so it is no child of the program's to wait for.
  */
-function watch(pid: number): () => void {
-  if (!pid) return () => {};
-  const dog = spawn("sh", ["-c", 'read _ || kill -KILL -- "-$0"', String(pid)], {
-    env: childEnv(),
-    stdio: ["pipe", "ignore", "ignore"],
-    detached: true,
+export const WATCHED = '( { read _ <&3 || kill -KILL "-$$"; } >/dev/null 2>&1 & ); exec "$@" 3<&-';
+
+/** The events read here; with two @types/node versions installed, ChildProcess loses them. */
+interface ChildEvents {
+  once(event: "error", listener: (error: Error) => void): void;
+  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
+  once(event: "close", listener: () => void): void;
+}
+
+/**
+ * `runtimeSpawn` for a scoped program: it leads its own group as there, watched (see `WATCHED`) so
+ * that it does not outlive its runner, and `kill` ends its whole tree. It answers `false`, sending
+ * nothing, once the exit was seen. Each one running holds one file descriptor more, so a runner
+ * close to its limit of them can start fewer.
+ */
+function watched(
+  argv: readonly string[],
+  options: SpawnOptions = {},
+): Pick<Proc, "exited" | "kill"> {
+  const [command = "", ...args] = argv;
+  // What cannot run is spawned as it is, so that its error names it and not the shell.
+  const [file, fileArgs] = runnable(command, options)
+    ? ["/bin/sh", ["-c", WATCHED, "sh", command, ...args]]
+    : [command, args];
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(file, fileArgs, {
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      env: childEnv(options.env),
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
+      detached: true,
+    });
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    return {
+      exited: Promise.resolve({ code: null, signal: null, stderr: "", error }),
+      kill: () => false,
+    };
+  }
+  const lines = lineReader(options.onLine);
+  let err = "";
+  child.stdout?.setEncoding("utf8");
+  child.stderr?.setEncoding("utf8");
+  child.stdout?.on("data", (text: string) => lines.push(text));
+  child.stderr?.on("data", (text: string) => {
+    err = tail(err + text);
   });
-  // A shell that cannot start leaves the program unwatched; its own run is not at fault.
-  (dog as unknown as { on(event: "error", listener: () => void): void }).on("error", () => {});
-  return () => {
-    dog.kill("SIGKILL");
+  const exited = new Promise<Exit>((done) => {
+    const events = child as unknown as ChildEvents;
+    events.once("error", (error) => {
+      if (!child.pid) done({ code: null, signal: null, stderr: err, error: error.message });
+    });
+    let closed = () => {};
+    const pipes = new Promise<void>((all) => {
+      closed = all;
+    });
+    events.once("close", () => closed());
+    events.once("exit", (code, signal) => {
+      // What it left in its group goes, the watch too; then the watch's pipe can be let go.
+      reapGroup(child.pid ?? 0);
+      child.stdio[3]?.destroy();
+      void drain(pipes).then(() => {
+        lines.end();
+        done({ code, signal, stderr: err });
+      });
+    });
+  });
+  return {
+    exited,
+    kill: () => {
+      const { pid } = child;
+      // One that could not start has no pid, and everything on the machine is below pid 0.
+      if (!pid || child.exitCode !== null || child.signalCode !== null) return false;
+      return killTree(pid);
+    },
   };
+}
+
+/** Whether `command` can be run, looked up as a spawn does: from `cwd`, through `env`'s PATH. */
+function runnable(command: string, { cwd = ".", env }: SpawnOptions): boolean {
+  const path = childEnv(env).PATH ?? "/usr/bin:/bin";
+  const places = command.includes("/") ? [""] : path.split(delimiter);
+  return places.some((dir) => {
+    try {
+      const file = resolve(cwd, dir, command);
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile() && statSync(cwd).isDirectory();
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
  * Kills a program and everything it started (`uv run` starts a python): by pid, each parent before
  * its children, so none sees a child die and carries on as if it had ended (a group signal alone
  * reaches the members in no such order), then its group. The pids are found through their parents,
- * so the table is read before any kill. One read is enough: what is forked after it is in the group
- * unless it also leaves it at once, and once its parents are dead another read could not tie that
- * one to the program either. Answers `false` for a program that had already exited, or never
- * started.
+ * so the table is read before any kill, and once: with the parents dead another read could not tie
+ * a new process to the program. One forked after the read still dies with the group, unless it is
+ * in another: it left at once, or its parent had already left and it inherited that group. Such a
+ * one survives. Answers `false` for a program that had already exited.
  */
-function killTree(proc: Proc): boolean {
-  // One that could not start has pid 0, and everything on the machine is below pid 0.
-  if (!proc.pid) return false;
-  const { exited, below } = tree(proc.pid);
-  for (const p of [proc.pid, ...below]) {
+function killTree(pid: number): boolean {
+  const { exited, below } = tree(pid);
+  for (const p of [pid, ...below]) {
     try {
       process.kill(p, "SIGKILL");
     } catch {}
   }
-  proc.kill("SIGKILL");
+  killGroup(pid, "SIGKILL");
   return !exited;
 }
 
