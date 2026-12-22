@@ -263,6 +263,21 @@ describe("framevise in a film folder with hostile files", () => {
     }),
   );
 
+  // A bare name is looked up on the PATH, never in the folder.
+  test("runs a bare exported FRAMEVISE_ENGINE from the PATH", { timeout: 60_000 }, () =>
+    withRig(async (rig) => {
+      engineScript(rig.film);
+      engineScript(rig.root);
+      const PATH = `${rig.root}:${owner(rig).PATH}`;
+      const env = { ...owner(rig), PATH, FRAMEVISE_ENGINE: "engine.sh" };
+
+      call([...SOURCE, ...STATUS], rig.film, env);
+
+      assert.equal(existsSync(join(rig.root, "ran")), true, "the PATH's engine did not run");
+      assert.equal(existsSync(join(rig.film, "ran")), false, "the folder's engine ran");
+    }),
+  );
+
   // A limit, not a protection: `docs/security.md` says so, and this fails when Bun changes it.
   test("cannot stop Bun printing a broken package.json's value, raw", SHEBANG, () =>
     withRig(async (rig) => {

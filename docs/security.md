@@ -85,8 +85,8 @@ what is in your environment is yours: a `.env` that names a setting changes noth
 nothing about it.
 
 To set `FRAMEVISE_HOME`, `FRAMEVISE_ENGINE` or `CLAUDE_CONFIG_DIR`, export it in your shell. Give
-`FRAMEVISE_ENGINE` an absolute path: a relative one means the file of that name in whatever folder you run
-framevise in.
+`FRAMEVISE_ENGINE` an absolute path: a relative one, such as `./framevise-engine`, means a file in whatever
+folder you run framevise in.
 
 That promise is about those four files. From source, Bun itself still reads `package.json`, in that folder
 and in its parents, before framevise starts. Of a malformed one it may print a value, control characters and

@@ -154,7 +154,7 @@ export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
  * the folder is not shut (`folderShut`).
  */
 export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut = false): string[] {
-  let named = false;
+  let named: boolean | undefined;
   try {
     named = !folderShut && dotenvNames().has("FRAMEVISE_ENGINE");
   } catch {
