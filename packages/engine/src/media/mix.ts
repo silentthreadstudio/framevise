@@ -195,7 +195,8 @@ export interface RunMixOptions {
 /**
  * Runs a mix job through the worker. Creates its out folder first, and refuses an effect whose
  * `in` lies past the end of its file (the worker would drop it without a word). Throws with the
- * worker's error when the job fails, and when the worker was stopped, whatever it wrote.
+ * worker's error when the job fails. A worker that was stopped, exited nonzero or was killed by a
+ * signal does not count as done, whatever it wrote.
  */
 export async function runMix(
   job: { id: string; task: "mix"; input: Record<string, unknown> },
@@ -225,12 +226,16 @@ export async function runMix(
     {},
   );
   // A stopped worker can exit 0 and leave a whole result file: `error` alone says it was cut short.
+  const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
+  const died = (what: string) =>
+    new Error(`the mix worker ${what} (${how}): ${exit.stderr.trim() || "no output"}`);
   if (exit.error || !existsSync(resultFile)) {
-    const what = existsSync(resultFile) ? "did not finish" : "wrote no result";
-    const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
-    throw new Error(`the mix worker ${what} (${how}): ${exit.stderr.trim() || "no output"}`);
+    throw died(existsSync(resultFile) ? "did not finish" : "wrote no result");
   }
   const result = WorkerResult.parse(JSON.parse(readFileSync(resultFile, "utf8")));
+  // The worker exits 1 with `ok: false`, whose error says more than the exit does.
   if (!result.ok) throw new Error(`the mix failed: ${result.error}`);
+  // A killed worker has no code, so this refuses a signal too.
+  if (exit.code !== 0) throw died("failed after writing its result");
   return result.output as MixOutput;
 }

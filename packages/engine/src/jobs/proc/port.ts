@@ -16,7 +16,8 @@ export interface SpawnOptions {
 /**
  * How a process ended. `error` is set when it could not start at all, and when it was stopped
  * before it finished (`localExec` under `withSignal`). A stopped one can still carry `code` 0, so
- * success is `code` 0 with no `error`.
+ * success is `code` 0 with no `error`. A cancelled job's stop under `ctx.exec` sets no `error`: a
+ * runner that acts on an exit checks `ctx.signal` too.
  */
 export interface Exit {
   code: number | null;

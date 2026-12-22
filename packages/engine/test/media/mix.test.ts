@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { Beat, SfxEvent } from "@framevise/spec";
 import { buildCues } from "../../src/cues/index.ts";
+import type { Exit } from "../../src/jobs/index.ts";
 import type { Exec } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
 import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
@@ -254,24 +255,46 @@ describe("runMix through the audio worker", () => {
     );
   });
 
-  test("refuses the result of a worker that was stopped after writing it", async () => {
-    const outDir = at("mix-stopped");
-    const output = { deliverable: "film", flags: [] };
-    // Exit code 0 with `error` set, as `localExec` reports a program its signal cut short.
-    const stopped: Exec = async (argv) => {
-      writeFileSync(
-        argv.at(-1) ?? "",
-        JSON.stringify({ id: "job-stopped", ok: true, output, credits: 0 }),
-      );
-      return { code: 0, signal: null, stderr: "", error: "stopped, cut short" };
+  /** Runs a job whose worker writes `result` as its result file, then ends as `exit` says. */
+  async function runFake(id: string, result: object, exit: Partial<Exit>) {
+    const exec: Exec = async (argv) => {
+      writeFileSync(argv.at(-1) ?? "", JSON.stringify({ id, credits: 0, ...result }));
+      return { code: 0, signal: null, stderr: "", ...exit };
     };
-    const job = { id: "job-stopped", task: "mix" as const, input: { outDir } };
-    const dir = at("job-stopped");
+    const job = { id, task: "mix" as const, input: { outDir: at(`${id}-out`) } };
+    return runMix(job, { worker: WORKER, dir: at(id), exec });
+  }
+
+  const COMPLETE = { ok: true, output: { deliverable: "film", flags: [] } };
+
+  test("refuses the result of a worker that was stopped after writing it", async () => {
+    // Exit code 0 with `error` set, as `localExec` reports a program its signal cut short.
     await assert.rejects(
-      runMix(job, { worker: WORKER, dir, exec: stopped }),
+      runFake("job-stopped", COMPLETE, { error: "stopped, cut short" }),
       /the mix worker did not finish \(stopped, cut short\)/,
     );
-    assert.equal(existsSync(join(dir, "result.json")), true);
+    assert.equal(existsSync(join(at("job-stopped"), "result.json")), true);
+  });
+
+  test("refuses a complete result from a worker that exited nonzero", async () => {
+    await assert.rejects(
+      runFake("job-exit", COMPLETE, { code: 3, stderr: "boom\n" }),
+      /the mix worker failed after writing its result \(exit 3\): boom/,
+    );
+  });
+
+  test("refuses a complete result from a worker killed by an outside signal", async () => {
+    await assert.rejects(
+      runFake("job-killed", COMPLETE, { code: null, signal: "SIGKILL" }),
+      /the mix worker failed after writing its result \(signal SIGKILL\): no output/,
+    );
+  });
+
+  test("keeps the worker's own error when it reported one and exited 1", async () => {
+    await assert.rejects(
+      runFake("job-failed", { ok: false, error: "no such sound file" }, { code: 1 }),
+      /the mix failed: no such sound file/,
+    );
   });
 
   test("refuses an effect that starts past the end of its file, before running", async () => {
