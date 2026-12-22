@@ -32,6 +32,59 @@ export const listen: Listen = (options, handler) =>
 class TooLarge extends Error {}
 
 /**
+ * Writes the response as its body arrives, holding no more than the socket takes: it waits for
+ * each drain, and cancels the body when the client goes. A body that fails after the head was sent
+ * cuts the connection, so the client never takes the part for the whole.
+ */
+async function write(
+  res: ServerResponse,
+  response: Response,
+  headers: Record<string, string>,
+  headOnly: boolean,
+): Promise<void> {
+  const reader = response.body?.getReader();
+  const cancel = () => void reader?.cancel().catch(() => {});
+  if (res.destroyed) return cancel();
+  res.writeHead(response.status, headers);
+  // A HEAD takes no body, and one that never ends would be read forever.
+  if (!reader || headOnly) {
+    cancel();
+    res.end();
+    return;
+  }
+  res.once("close", cancel);
+  try {
+    res.flushHeaders();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (res.destroyed) return cancel();
+      if (done) break;
+      if (!res.write(value)) await drained(res);
+    }
+    res.end();
+  } catch {
+    cancel();
+    res.destroy();
+  } finally {
+    res.off("close", cancel);
+  }
+}
+
+/** Resolves once the socket takes more, or once it is gone. */
+function drained(res: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      res.off("drain", done);
+      res.off("close", done);
+      resolve();
+    };
+    if (res.destroyed) return resolve();
+    res.on("drain", done);
+    res.on("close", done);
+  });
+}
+
+/**
  * Turns Node's request into a web `Request`, and the handler's `Response` back. The body is read
  * only when the handler reads it, and never past `maxBody`: a request declaring more is answered
  * 413 at once, and one that streams more fails its read and is answered 413. A response sent
@@ -50,8 +103,7 @@ async function respond(
   const send = async (response: Response) => {
     const headers = Object.fromEntries(response.headers);
     if (unread) headers.connection = "close";
-    res.writeHead(response.status, headers);
-    res.end(Buffer.from(await response.arrayBuffer()));
+    await write(res, response, headers, method === "HEAD");
   };
   const tooLarge = () => new Response(`the body is larger than ${maxBody} bytes`, { status: 413 });
   try {
