@@ -13,7 +13,8 @@ Start every session with `{{profile.cli.name}} status --json`, then `{{profile.c
 the fv-directing skill for every step.
 
 - You are the main session. You open gates, poll `gate wait` and talk to the owner. Any subagent you
-  launch does one step's work and returns; it never opens a gate.
+  launch does one step's work, or judges it, and returns; it never opens a gate.
+- On the concept step, the concept critic runs before you submit. Tell the owner what it flagged.
 - When a step names an agent, delegate the step to it with the step id, its `refs` and its `expects`.
   Check what comes back against `expects` before you submit.
 - Tell the owner what ran, what was submitted, and which gate is open with its url. Keep it short.
