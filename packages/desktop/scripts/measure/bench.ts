@@ -284,8 +284,8 @@ const PROBE = `
     window.__refused.push(e.violatedDirective + ' ' + e.blockedURI));
 `;
 
-/** Stops each hidden Electron still running, and removes its folder. */
-const running = new Set<() => Promise<void>>();
+/** Ends each hidden Electron still running and removes its folder, at once and without waiting. */
+const running = new Set<() => void>();
 
 /** Electron on the built app, hidden: the built-app tests' own runner, with one scenario of ours. */
 async function launch(electron: string, home: string) {
@@ -319,17 +319,21 @@ async function launch(electron: string, home: string) {
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  const drop = () => {
+    child.kill("SIGKILL");
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  };
+  running.add(drop);
   const stop = async () => {
-    running.delete(stop);
     if (child.exitCode === null && child.signalCode === null) {
       // Its stderr closes when the process is gone.
       const gone = new Promise((done) => child.stderr.on("close", done));
       child.kill("SIGTERM");
       await gone;
     }
-    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    drop();
+    running.delete(drop);
   };
-  running.add(stop);
   try {
     const port = await new Promise<string>((done, failed) => {
       let text = "";
@@ -741,11 +745,10 @@ export async function bench(options: BenchOptions): Promise<boolean> {
       process.kill(JSON.parse(readFileSync(lock, "utf8")).pid, "SIGTERM");
     } catch {}
   };
-  // A run stopped from outside leaves no process, copy of Electron or temporary folder behind.
-  let stopping = false;
-  const stopped = async () => {
-    stopping = true;
-    await Promise.all([...running].map((stop) => stop()));
+  // A run stopped from outside leaves no process, copy of Electron or temporary folder behind. All
+  // of it in one synchronous step: whoever stops the run may not wait.
+  const stopped = () => {
+    for (const drop of running) drop();
     clean();
     process.exit(1);
   };
@@ -755,11 +758,10 @@ export async function bench(options: BenchOptions): Promise<boolean> {
   try {
     const electron = electronWithoutDockIcon(copy);
     for (const name of targets) {
-      if (stopping) break;
       const runs: Run[] = [];
       const files: string[] = [];
       try {
-        for (let run = 0; run < options.runs && !stopping; run++) {
+        for (let run = 0; run < options.runs; run++) {
           const result = await measureOnce(options, scratch, name, electron, run);
           runs.push(result);
           appendFileSync(join(options.work, "results.jsonl"), `${JSON.stringify(result)}\n`);
