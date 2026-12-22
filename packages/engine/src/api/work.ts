@@ -730,8 +730,13 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
  * asked for stills and what the engine writes (`ENGINE_WRITES`). A change to one redraws nothing,
  * so a composition that names one is refused; a picture or video in those folders redraws like any
- * other file. The check reads names as written: a path a script builds at run time, or one written
- * escaped or encoded, is not seen. `.DS_Store` is never drawn in any project folder.
+ * other file. `.DS_Store` is never drawn in any project folder.
+ *
+ * The limit of that check: if a composition reads a note, record or sound through a path it cannot
+ * see (built by a script, escaped, set by `<base>`, or listed in another kind of file such as
+ * `.txt`), the old frame is kept, even for a moving picture stored as one (a video in a `sound/`
+ * file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or keep the file
+ * elsewhere.
  */
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;

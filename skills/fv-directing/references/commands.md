@@ -51,6 +51,10 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     In a one-composition film, audio in `sound/`, `.md` and `.json` in `notes/` and `decisions/`, the plan, what the
     engine writes and `.DS_Store` redraw nothing, and a composition that names one of them is refused. A render during
     which its folder changed fails: run it again once the files are still.
+    If a composition reads a note, record or sound through a path the check cannot see (built by a script, escaped,
+    set by `<base>`, or listed in another kind of file such as `.txt`), the old frame is kept, even for a moving picture
+    stored as one (a video in a `sound/` file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or
+    keep the file elsewhere.
   - `styleframes` reads `styleframes/plan.json`,
     `{"moments": [{"id": "hook", "beat": "b1-open", "t": 0.5, "why": "the opening claim"}]}`, where `t` is seconds
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
