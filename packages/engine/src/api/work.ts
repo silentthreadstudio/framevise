@@ -736,7 +736,8 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * see (built by a script, escaped, set by `<base>`, or listed in another kind of file such as
  * `.txt`), the old frame is kept, even for a moving picture stored as one (a video in a `sound/`
  * file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or keep the file
- * elsewhere.
+ * elsewhere. Nor is a composition's folder swapped for another and back while it renders: what was
+ * drawn from the other one is kept.
  */
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
