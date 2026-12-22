@@ -161,7 +161,10 @@ too, so that the aligner is told the words. `words.json` always keeps the script
 
 These marks may stand alone: `-`, `–`, `—`, `--`, `...`, `…`, `.`, `,`, `;`, `:`, `!`, `?`. Kokoro reads each
 as a pause, and `words.json` keeps it as a word with no length. Any other symbol alone fails, and so does a
-script of marks only.
+script of marks only. A line of marks alone is 0.25 s of silence.
+
+The words of a worded form pass the same checks as the script's, and `spoken` keys and words match however
+their accents are encoded.
 
 ### Limits and memory
 

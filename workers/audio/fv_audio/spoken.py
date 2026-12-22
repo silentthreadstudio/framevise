@@ -1,13 +1,16 @@
 """The spoken forms of code and tool names Kokoro's lexicon does not hold (spoken.json).
 
 A job's input.spoken holds the same kind of entry and wins over the table. A value is either words to say instead (`engine X`) or `/phonemes/` in misaki's US alphabet. The key is
-matched without case against a script word with its surrounding punctuation off. words.json always keeps
+matched without case, in Unicode's NFC, against a script word with its surrounding punctuation off. words.json always keeps
 the script's word. A script's text is never read as misaki markup."""
 
 import json
 import re
+import unicodedata
 from functools import cache
 from pathlib import Path
+
+from .mix import JobError
 
 TABLE = Path(__file__).with_name("spoken.json")
 # A mark standing alone is a word of words.json with no length, and a pause in Kokoro's reading: each
@@ -18,7 +21,16 @@ _CORE = re.compile(r"""^([\[\]{}()`"'“”‘’]*)(.*?)([\[\]{}()`"'“”‘�
 
 @cache
 def table() -> dict[str, str]:
-    return json.loads(TABLE.read_text(encoding="utf-8"))
+    return {nfc(k): v for k, v in json.loads(TABLE.read_text(encoding="utf-8")).items()}
+
+
+def nfc(text: str) -> str:
+    """One spelling for the two ways an accented letter can be written: texts are compared in it."""
+    return unicodedata.normalize("NFC", text)
+
+
+def _key(word: str) -> str:
+    return nfc(split(word)[1]).lower()
 
 
 def split(word: str) -> tuple[str, str, str]:
@@ -28,7 +40,7 @@ def split(word: str) -> tuple[str, str, str]:
 
 def lookup(word: str, film: dict[str, str]) -> str | None:
     """The spoken form of a script word, or None when neither the job nor the table has one."""
-    key = split(word)[1].lower()
+    key = _key(word)
     return film[key] if key in film else table().get(key)
 
 
@@ -37,7 +49,7 @@ def film(spoken: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
     forms: dict[str, str] = {}
     bad: dict[str, str] = {}
     for word, form in spoken.items():
-        key = split(word)[1].lower()
+        key = _key(word)
         if word in MARKS or not key:
             bad[word] = f"the key {word!r} of input.spoken is punctuation, which is read as a pause or not at all"
         elif key in forms:
@@ -46,6 +58,13 @@ def film(spoken: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
             bad[word] = f"the entry {word!r} of input.spoken holds a broken character"
         forms[key] = form
     return forms, bad
+
+
+def refusal(keys: dict[str, str], words: dict[str, str], hint: str | None) -> JobError:
+    """One error for all that cannot be used: what is wrong with input.spoken's keys, then with the words,
+    then what to do about a word."""
+    reasons = "; ".join([*keys.values(), *words.values()])
+    return JobError(f"{reasons}: {hint}" if hint else reasons)
 
 
 def broken(text: str) -> bool:

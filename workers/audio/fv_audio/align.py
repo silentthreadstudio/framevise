@@ -45,8 +45,10 @@ def parse_job(inp: object, base: Path) -> AlignJob:
 
 
 RATE = 16000  # the aligner hears 16 kHz
-# The most one job aligns. Memory grows with the audio, and the model card's five minutes does not hold up:
-# at 271 s it answered with times that were wrong by up to two minutes. Measured accurate to 174 s.
+# The most one job aligns. Memory grows with the audio, and the model card's five minutes is not to be
+# relied on: one run of
+# 271 s of repeating speech answered with times wrong by up to two minutes. 209 s that did not repeat was
+# accurate, so the cause is not known.
 LIMIT = 120.0
 
 
@@ -57,7 +59,7 @@ STEP = 0.08  # the aligner's time step; a word may end this far past the audio
 def heard(word: str, film: dict[str, str]) -> str:
     """What the aligner is told a script word sounds like: its spoken words when it has them."""
     form = spoken.lookup(word, film)
-    return word if form is None or form.startswith("/") else form
+    return spoken.nfc(word if form is None or form.startswith("/") else form)
 
 
 def tokenizer():
@@ -67,22 +69,31 @@ def tokenizer():
     return ForceAlignProcessor().tokenize_space_lang
 
 
-def told(script: list[str], film: dict[str, str], bad: dict[str, str]) -> tuple[list[str], list[int]]:
-    """What the aligner hears for each script word, and how many words of its own that is. Every word with
-    nothing to hear is named in one JobError; a mark standing alone has none and is allowed."""
+def told(script: list[str], film: dict[str, str], keys: dict[str, str]) -> tuple[list[str], list[int]]:
+    """What the aligner hears for each script word, and how many words of its own that is. Every key of
+    input.spoken that cannot be used and every word with nothing to hear is named in one JobError; a mark
+    standing alone has none and is allowed."""
     split = tokenizer()
-    said, counts, bad = [], [], dict(bad)
+    said, counts, bad, plain_word = [], [], {}, False
     for word in script:
         form = "" if word in spoken.MARKS else heard(word, film)
         # The aligner keeps only letters, digits and apostrophes, so one script word may be several or none.
         n = 0 if spoken.broken(form) else len(split(form))
-        if n == 0 and word not in spoken.MARKS:
-            why = "holds a broken character" if spoken.broken(word) else "has no sound to align"
-            bad.setdefault(word, f"the word {word!r} {why}")
+        if n == 0 and word not in spoken.MARKS and spoken.nfc(word) not in bad:
+            own = spoken.lookup(word, film)
+            if spoken.broken(word):
+                why = f"the word {word!r} holds a broken character"
+            elif own is None or own.startswith("/"):
+                why = f"the word {word!r} has no sound to align"
+            else:
+                why = f"the spoken form {own!r} of {word!r} has no sound to align: change it in input.spoken"
+            bad[spoken.nfc(word)] = why
+            plain_word |= why.startswith("the word")
         said.append(form)
         counts.append(n)
-    if bad:
-        raise JobError(f"{'; '.join(bad.values())}: give its spoken words in input.spoken, or write it as it is said")
+    if keys or bad:
+        hint = "give its spoken words in input.spoken, or write it as it is said"
+        raise spoken.refusal(keys, bad, hint if plain_word else None)
     if not any(counts):
         raise JobError("the script is only punctuation: there is nothing to align")
     return said, counts

@@ -42,54 +42,39 @@ def _tokens(model, text: str) -> list:
     return model(text, preprocess=False)[1]
 
 
-def _sounds(phonemes: str) -> bool:
+def sounds(phonemes: str) -> bool:
+    """Whether there is a word in them: a piece of marks alone has none."""
     return any(c.isalpha() and c not in STRESS for c in phonemes)
 
 
-def _said(tokens: list, word: str) -> str | None:
-    """The word's phonemes, or None when it would be silent or said in part."""
+def _misread(word: str, tokens: list) -> str | None:
+    """Why misaki's reading of a word cannot be used, or None: silent, said only in part, or wrongly."""
     out = "".join(t.phonemes or "" for t in tokens)
-    if UNKNOWN in out or not _sounds(out) or re.match(r"-+[^\W\d]", word):
-        return None
-    for t in tokens:
-        if not t.phonemes and any(c not in SILENT and c not in CURRENCIES for c in t.text):
-            return None
-    if any(sign in word and unit not in out for sign, unit in CURRENCIES.items()):
-        return None
-    return out
-
-
-def _misread(word: str, said: str) -> str | None:
-    """Why misaki's reading of a word it did answer is wrong, or None."""
-    if AMOUNT_SUFFIX.search(word):
+    if AMOUNT_SUFFIX.search(word):  # first: whatever else is wrong with it, this is why
         return "is an amount with a letter after it, which is read wrongly"
+    partly = "would be silent or only partly said"
+    if UNKNOWN in out or not sounds(out) or re.match(r"-+[^\W\d]", word):
+        return partly
+    for t in tokens:
+        # A punctuation or symbol token with no sound, inside or beside the word.
+        if not t.phonemes and any(c not in SILENT and c not in CURRENCIES for c in t.text):
+            return partly
+    if any(sign in word and unit not in out for sign, unit in CURRENCIES.items()):
+        return "is an amount that would be said without its currency, which misaki moves to the next word"
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
-    if len(INNER_DOT.findall(INITIALS.sub("", CENTS.sub("", word)))) > len(SAID_DOT.findall(said)):
+    if len(INNER_DOT.findall(INITIALS.sub("", CENTS.sub("", word)))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
     return None
 
 
-def _respelled(model, word: str, form: str, vocab) -> str | None:
-    """A spoken form in the word's own punctuation, or None when it cannot be said."""
-    lead, _, tail = spoken.split(word)
-    if form.startswith("/"):
-        said = form[1:-1] if len(form) > 2 and form.endswith("/") else ""
-    else:
-        said = "".join((t.phonemes if t.phonemes is not None else UNKNOWN) + t.whitespace for t in _tokens(model, form))
-    said = said.strip().replace("ɾ", "T")
-    if UNKNOWN in said or not _sounds(said) or (vocab is not None and any(c not in vocab for c in said)):
-        return None
-    keep = '.,;:!?…—“”"()'
-    return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep)
-
-
-def _grouped(model, script: list[str], film: dict[str, str]) -> tuple[list[list], dict[int, str]]:
-    """misaki's tokens for each word of a line, read in one piece so that context counts, and why each
-    refused word of it is refused. A word misaki cannot be given, or that it splits or joins, is read as
-    `x` in its place; it is refused unless it has a spoken form."""
+def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[list[list], dict[int, str]]:
+    """misaki's tokens for each word of a line, read in one piece so that context counts, and why a word
+    it cannot be given, or that it splits or joins, is refused. Such a word is read as `x` in its place;
+    one with a spoken form in `film` or the table is not refused. None: the words are a spoken form
+    themselves, and none is looked up."""
     # Brackets and backticks around a word are punctuation misaki does not know.
-    plain = [w.strip("[]{}`") for w in script]
+    plain = [spoken.nfc(w.strip("[]{}`")) for w in script]
     why: dict[int, str] = {}
     for i, word in enumerate(script):
         if not plain[i] or spoken.broken(word):
@@ -97,58 +82,88 @@ def _grouped(model, script: list[str], film: dict[str, str]) -> tuple[list[list]
             plain[i] = "x"
     while True:
         groups: list[list] = [[]]
-        for t in _tokens(model, " ".join(plain)):
+        # preprocess=False: misaki's `[word](/phonemes/)` markup is never read from a script.
+        for t in model(" ".join(plain), preprocess=False)[1]:
             groups[-1].append(t)
             if t.whitespace:
                 groups.append([])
-        heard = ["".join(t.text for t in g) for g in groups]
+        heard = [spoken.nfc("".join(t.text for t in g)) for g in groups]
         if heard == plain:
             return groups, why
         i = next((i for i, (h, p) in enumerate(zip(heard, plain)) if h != p), min(len(heard), len(plain) - 1))
         if plain[i] == "x":
             raise JobError(f"could not match the sounds to the words of this line: {' '.join(script)!r}")
-        if spoken.lookup(plain[i], film) is None:
+        if film is None or spoken.lookup(plain[i], film) is None:
             why[i] = "cannot be matched to its sounds"
         plain[i] = "x"
 
 
-def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=None, bad=None) -> list[list]:
+def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[tuple[str | None, str | None]]:
+    """The one reading of text for Kokoro, of a script line and of a spoken form in words alike (film
+    None): for each word its phonemes, or why it is refused."""
+    if not words:
+        return []
+    groups, unmatched = _grouped(model, words, film)
+    read = []
+    for i, (word, group) in enumerate(zip(words, groups)):
+        said, why = None, None
+        if i in unmatched:
+            why = f"the word {word!r} {unmatched[i]}"
+        elif word in spoken.MARKS:
+            said = spoken.MARKS[word]
+        else:
+            plain = word.strip("[]{}`")
+            form = None if film is None else spoken.lookup(plain, film)
+            if form is not None:
+                said, why = _form(model, word, form, vocab)
+            elif reason := _misread(spoken.nfc(plain), group):
+                why = f"the word {word!r} {reason}"
+            else:
+                said = "".join(t.phonemes or "" for t in group)
+        # As mlx-audio's pipeline writes the American flap.
+        read.append((None if said is None else said.replace("ɾ", "T"), why))
+    return read
+
+
+def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
+    """A word's spoken form as phonemes in the word's own punctuation, or why it cannot be said."""
+    cannot = f"the spoken form {form!r} of {word!r} cannot be said"
+    if form.startswith("/"):
+        said = form[1:-1].strip().replace("ɾ", "T") if len(form) > 2 and form.endswith("/") else ""
+        if UNKNOWN in said or not sounds(said) or (vocab is not None and any(c not in vocab for c in said)):
+            return None, f"{cannot}: it is not /phonemes/ Kokoro reads"
+    else:
+        read = _read(model, form.split(), None, vocab)
+        reasons = [why for _, why in read if why]
+        if reasons:
+            return None, f"{cannot} ({'; '.join(reasons)})"
+        said = " ".join(ps for ps, _ in read)
+        if not sounds(said):
+            return None, f"{cannot}: it holds no word"
+    lead, _, tail = spoken.split(word.strip("[]{}`"))
+    keep = '.,;:!?…—“”"()'
+    return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep), None
+
+
+def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=None, keys=None) -> list[list]:
     """Each line's words with their phonemes. A word is a run of characters with no space. `film` is the
-    job's spoken forms (spoken.film), `vocab` the sounds the voice reads. Every word that cannot be said,
-    after what `bad` already holds, is named in one JobError, each once, in script order."""
-    film, bad = film or {}, dict(bad or {})
-    out = []
+    job's spoken forms and `keys` what is wrong with its keys (spoken.film), `vocab` the sounds the voice
+    reads. Everything that cannot be said is named in one JobError: the keys, then each word once, in
+    script order."""
+    film = film or {}
+    out, bad, plain_word = [], {}, False
     for line in lines:
         words = line.split()
         said_line = []
-        groups, refused = _grouped(model, words, film)
-        for i, (word, group) in enumerate(zip(words, groups)):
-            if i in refused:
-                bad.setdefault(word, f"the word {word!r} {refused[i]}")
-                continue
-            if word in spoken.MARKS:
-                said_line.append((word, spoken.MARKS[word]))
-                continue
-            if word in bad:
-                continue
-            p = word.strip("[]{}`")
-            form = spoken.lookup(p, film)
-            if form is not None:
-                said = _respelled(model, p, form, vocab)
-                if said is None:
-                    bad[word] = f"the spoken form {form!r} of {word!r} cannot be said"
-                    continue
-            else:
-                said = _said(group, p)
-                why = "would be silent or only partly said" if said is None else _misread(p, said)
-                if why:
-                    bad[word] = f"the word {word!r} {why}"
-                    continue
-            # As mlx-audio's pipeline writes the American flap.
-            said_line.append((word, said.replace("ɾ", "T")))
+        for word, (said, why) in zip(words, _read(model, words, film, vocab)):
+            if why is None:
+                said_line.append((word, said))
+            elif spoken.nfc(word) not in bad:
+                bad[spoken.nfc(word)] = why
+                plain_word |= why.startswith("the word")
         out.append(said_line)
-    if bad:
-        raise JobError(f"{'; '.join(bad.values())}: {HINT}")
+    if keys or bad:
+        raise spoken.refusal(keys or {}, bad, HINT if plain_word else None)
     if all(word in spoken.MARKS for line in out for word, _ in line):
         raise JobError("the script is only punctuation: there is nothing to say")
     return out

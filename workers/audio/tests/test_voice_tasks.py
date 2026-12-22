@@ -375,3 +375,9 @@ def test_a_model_folder_that_cannot_be_listed_is_refused(present):
             fv_audio.models.installed("aligning")
     finally:
         hidden.chmod(0o755)
+
+
+def test_a_spoken_form_the_aligner_cannot_hear_is_named(present, aligner):
+    with pytest.raises(JobError, match="the spoken form '!!' of 'c' has no sound to align") as e:
+        fv_audio.align.run(align_job(present, lines=["a c"], spoken={"c": "!!"}))
+    assert "write it as it is said" not in str(e.value)

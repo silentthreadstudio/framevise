@@ -2,10 +2,19 @@
 These run the real misaki, so they need the speaking group; no model."""
 
 import importlib.util
+import sys
+import types
+import unicodedata
+from pathlib import Path
 
+import numpy as np
 import pytest
 
+import fv_audio.groups
+import fv_audio.models
+import fv_audio.speak
 from fv_audio import phonemes, spoken
+from fv_audio.audio_io import load
 from fv_audio.mix import JobError
 
 pytestmark = pytest.mark.skipif(
@@ -165,3 +174,100 @@ def test_any_other_symbol_still_fails(english, symbol):
 def test_a_script_of_marks_alone_is_refused(english):
     with pytest.raises(JobError, match="only punctuation"):
         phonemes.script(english, ["— ...", "?"])
+
+
+@pytest.mark.parametrize(
+    "word, form, why",
+    [
+        ("C#", "C #", "the word '#' would be silent"),
+        ("Foo", "this ~ that", "the word '~' would be silent"),
+        ("$2.5", "$2.5", "without its dot"),
+        ("1/2", "1/2 cup", "a fraction"),
+        ("$1.5M", "$1.5M", "an amount with a letter after it"),
+        ("v2.1", "v 2.1 v2.1", "the word 'v2.1' would be said without its dot"),
+        ("Foo", "-- ...", "it holds no word"),
+    ],
+)
+def test_the_words_of_a_spoken_form_pass_the_checks_of_a_scripts_words(english, word, form, why):
+    with pytest.raises(JobError) as e:
+        phonemes.script(english, [f"Say {word} now."], spoken.film({word: form})[0])
+    assert f"the spoken form {form!r} of {word!r} cannot be said" in str(e.value) and why in str(e.value)
+
+
+def test_a_form_in_the_table_is_read_by_the_same_checks(english, monkeypatch):
+    monkeypatch.setitem(spoken.table(), "nginx", "engine #")
+    with pytest.raises(JobError, match="the spoken form 'engine #' of 'nginx' cannot be said"):
+        phonemes.words(english, "Run nginx now.")
+
+
+@pytest.mark.parametrize(
+    "line, why",
+    [
+        ("Pay $2.5 million.", "without its currency"),
+        ("It costs $5.50 two times.", "without its currency"),
+        ("A €2B fund.", "an amount with a letter after it"),
+    ],
+)
+def test_the_reason_fits_an_amount(english, line, why):
+    with pytest.raises(JobError, match=why):
+        phonemes.words(english, line)
+
+
+def test_a_british_voice_gives_the_amounts_reason_too():
+    with pytest.raises(JobError, match="an amount with a letter after it"):
+        phonemes.words(phonemes.g2p(british=True), "It raised $1.5M in May.")
+
+
+@pytest.mark.parametrize("script_form, key_form", [("NFD", "NFC"), ("NFC", "NFD")])
+def test_an_accent_written_either_way_is_the_same_word(english, script_form, key_form):
+    name, cafe = unicodedata.normalize(script_form, "Medellín"), unicodedata.normalize(script_form, "café")
+    film, keys = spoken.film({unicodedata.normalize(key_form, "Medellín"): "Med a yin"})
+    said = phonemes.script(english, [f"{name} has a {cafe}."], film, None, keys)[0]
+    assert [w for w, _ in said] == [name, "has", "a", f"{cafe}."]  # as the script wrote them
+    assert said[0][1].startswith("mˈɛd") and said[3][1] == "kæfˈA."
+
+
+def test_the_advice_about_a_word_is_not_given_for_the_maps_own_errors(english):
+    film, keys = spoken.film({"Go": "go", "go.": "goh", "—": "dash"})
+    with pytest.raises(JobError) as e:
+        phonemes.script(english, ["Go now."], film, None, keys)
+    assert "another key" in str(e.value) and "punctuation" in str(e.value)
+    assert phonemes.HINT not in str(e.value)
+
+
+@pytest.fixture
+def kokoro(monkeypatch, tmp_path):
+    """speak with a stand-in for Kokoro that keeps what it is given and answers 0.1 s of sound."""
+    pieces: list[str] = []
+
+    class Model:
+        vocab = type("All", (), {"__contains__": lambda *_: True})()
+
+        def __call__(self, ps, _ref, _speed, return_output):
+            pieces.append(ps)
+            return types.SimpleNamespace(audio=np.full(2400, 0.5))
+
+    monkeypatch.setattr(fv_audio.groups.importlib.util, "find_spec", lambda m: m)
+    monkeypatch.setattr(fv_audio.models, "release_freed_memory", lambda: None)
+    folder = tmp_path / "model"
+    (folder / "voices").mkdir(parents=True)
+    (folder / "voices" / "af_heart.safetensors").write_text("")
+    (folder / "config.json").write_text("{}")
+    monkeypatch.setattr(fv_audio.models, "installed", lambda _group: folder)
+    core = types.SimpleNamespace(load=lambda _p: {"voice": range(511)})
+    monkeypatch.setitem(sys.modules, "mlx", types.SimpleNamespace(core=core))
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    monkeypatch.setitem(sys.modules, "mlx_audio", types.ModuleType("mlx_audio"))
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts", types.ModuleType("mlx_audio.tts"))
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts.utils", types.SimpleNamespace(load_model=lambda *_a, **_k: Model()))
+    return pieces
+
+
+def test_a_piece_with_no_word_is_silence_and_never_reaches_the_model(kokoro, tmp_path):
+    job = fv_audio.speak.parse_job({"lines": ["...", "One.", "— ?"], "voice": "af_heart", "outDir": "out"}, tmp_path)
+    out = fv_audio.speak.run(job)
+    assert len(kokoro) == 1 and phonemes.sounds(kokoro[0])
+    take = load(Path(out["take"]), rate=fv_audio.speak.RATE)
+    quiet = int(fv_audio.speak.PAUSE * fv_audio.speak.RATE)
+    assert len(take) == quiet + 2400 + quiet
+    assert not take[:quiet].any() and not take[-quiet:].any() and take[quiet:-quiet].all()

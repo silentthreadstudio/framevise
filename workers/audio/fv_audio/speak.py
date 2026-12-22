@@ -18,6 +18,7 @@ from .mix import JobError, _num, _obj, _path, progress
 VOICE = r"[ab][fm]_[a-z]+"  # Kokoro's English voices: American or British, female or male
 SPEED = (0.5, 2.0)
 RATE = 24000  # Kokoro's sample rate
+PAUSE = 0.25  # seconds of silence for a piece of marks alone, which Kokoro would answer with a noise
 
 
 @dataclass(frozen=True)
@@ -57,9 +58,9 @@ def run(job: SpeakJob) -> dict:
     progress(0.0, "reading the script")
     with contextlib.redirect_stdout(sys.stderr):  # stdout carries progress lines only
         english = phonemes.g2p(british=job.voice.startswith("b"))
-        film, bad = spoken.film(job.spoken)
+        film, keys = spoken.film(job.spoken)
         vocab = json.loads((folder / "config.json").read_text(encoding="utf-8")).get("vocab")
-        said = phonemes.script(english, job.lines, film, vocab, bad)
+        said = phonemes.script(english, job.lines, film, vocab, keys)
         pieces = [p for line in said for p in phonemes.chunks(line)]
     progress(0.2, "loading the voice")
     with contextlib.redirect_stdout(sys.stderr):
@@ -72,6 +73,9 @@ def run(job: SpeakJob) -> dict:
         voice = mx.load(str(pack))["voice"]
         audio = []
     for i, ps in enumerate(pieces):
+        if not phonemes.sounds(ps):  # the one way to the model: a piece with no word never takes it
+            audio.append(np.zeros(int(PAUSE * RATE)))
+            continue
         unread = sorted({c for c in ps if c not in model.vocab})
         if unread:
             raise JobError(f"Kokoro cannot read the sounds {''.join(unread)!r}: check the spoken forms of this script")
