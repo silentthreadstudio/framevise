@@ -478,6 +478,26 @@ describe("submit styleframes after the renders", () => {
     assert.equal(journal.submissions("demo").at(-1)?.stage.id, "look");
   });
 
+  test("refuses a submit the owner sent back while it was hashing", async () => {
+    const { film } = await rendered();
+    let sendBack = false;
+    const loaded = restarted(film, () => {
+      if (!sendBack) return;
+      sendBack = false;
+      loaded.process.decide(loaded.process.openGate("styleframes").gate_id, "changes", "again");
+    });
+    const rows = () =>
+      journal.submissions("demo").filter((s) => s.stage.id === "styleframes").length;
+    assert.equal((await submit(loaded)).ok, true);
+    sendBack = true;
+    const late = await submit(loaded);
+    assert.equal(late.ok, false, JSON.stringify(late));
+    assert.match(late.ok ? "" : (late.misses[0]?.message ?? ""), /sent the gate back.*the notes/);
+    assert.equal(rows(), 1);
+    assert.equal((await submit(loaded)).ok, true);
+    assert.equal(rows(), 2);
+  });
+
   test("refuses a still replaced while it is hashed", async () => {
     const { film } = await rendered();
     const answer = submit(film);

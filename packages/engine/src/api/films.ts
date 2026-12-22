@@ -40,6 +40,9 @@ export type FilmProcess = Omit<Process, "submit"> & {
 /** A new film's stills are the engine's own renders; an imported film's are the lab's. */
 const judgesStills = (stage: Stage) => stage.expects.includes("styleframes/");
 
+const SENT_BACK =
+  "the owner sent the gate back while these stills were checked; look at the notes, then submit again";
+
 export interface Films {
   /** The registered film at `path`; anything else is refused as `not_found`. */
   byDir(path: string): Film;
@@ -134,15 +137,18 @@ export function openFilms(options: FilmsOptions): Films {
       if (process.mode === "lab" || !stage || !judgesStills(stage)) {
         return process.submit(step, options);
       }
-      return withStillMisses(
-        journal,
-        film,
-        (misses) => {
-          stills = misses;
-          return process.submit(step, options);
-        },
-        onStillRead,
-      );
+      // A submit belongs to the round it began in: one the owner has since sent back is over.
+      const gate = `${slug}.${stage.gate}`;
+      const sentBack = () =>
+        journal
+          .decisions(slug)
+          .filter((d) => d.gate_id === gate && d.decision.verdict === "changes").length;
+      const began = sentBack();
+      const judge = (misses: Miss[]) => {
+        stills = sentBack() === began ? misses : [{ message: SENT_BACK }];
+        return process.submit(step, options);
+      };
+      return withStillMisses(journal, film, judge, onStillRead);
     };
     const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
     byDir.set(dir, film);
