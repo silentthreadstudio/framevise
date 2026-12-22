@@ -6,8 +6,9 @@ from the start of the sound. An existing transcript.json is never written over.
 The model can miss words. So after the clip is read, every stretch that sounds and has no word near it is
 read again alone, and what still gives no word is listed as unheard. On a short sound the model also makes
 words up, so a word of a second read is kept only when two reads, framed differently, both give it; where
-only one does, the place is listed as unheard. Every word a second read adds is marked unsure. Words the
-model piles on one moment, which it does when it runs out of audio, are not taken as heard.
+only one does, the place is listed as unheard unless it overlaps a word in the transcript. Every word a
+second read adds is marked unsure. Words the model piles on one moment, which it does when it runs out of
+audio, are not taken as heard.
 
 The pauses are measured on the sound, not on the word times, which the model gives in 80 ms steps. The
 rule is the footage lab's: 10 ms frames, the room's floor at the 8th percentile of their levels, a pause
@@ -279,8 +280,9 @@ def _clear(word: dict, words: list[dict]) -> bool:
 def read_again(
     audio: np.ndarray, stretches: list[dict], words: list[dict], hear: Callable
 ) -> tuple[list[dict], list[tuple]]:
-    """What a second read finds in the unheard stretches: the words, marked unsure, and what it gave and did
-    not keep, each as its moment and the place to list. Each stretch is read with a little of the clip
+    """What a second read finds in the unheard stretches: the words, marked unsure, and the piles and other
+    words it gave and did not keep, each as its moment and the place to list; a word outside a pile that
+    overlaps a word already heard is left out of both. Each stretch is read with a little of the clip
     around it, never into a word already heard, and again with silence around that; a word is kept only when
     both reads give it, it is in no pile, and it does not repeat its neighbours."""
     known, found, doubted = list(words), [], []
@@ -429,8 +431,8 @@ def run(job: TranscriptJob) -> dict:
     again, doubted = read_again(audio, unheard(audio, pauses, words), words, hear)
     words = _numbered(sorted(words + again, key=lambda w: (w["start"], w["end"])))
     floor, voice = room_floor(levels(audio)), voice_level(audio, words)
-    # What was not kept is listed unless a word added later is on its own moment. The place listed may
-    # reach into a word beside it.
+    # Each pile and doubted word is listed unless a word added later is on its own moment. The place listed
+    # may reach into a word beside it.
     places = [place for at, place in piled + doubted if _clear(at, again)]
     lasts = len(audio) * 1000 // RATE / 1000  # rounded down: no stretch ends after the clip
     about = {"unheard": joined(unheard(audio, pauses, words) + places, lasts), "soundOffset": offset}

@@ -315,7 +315,10 @@ uv run --project workers/audio fetch-models transcribing      # Parakeet, 2509 M
 
 The result carries `unheard`, `soundOffset`, `noiseFloor` and `voiceLevel` too.
 
-- The task drops no word the model gives. `filler` marks a sound of hesitation: ah, eh, em, er, erm, hm, hmm,
+- The task keeps every word of the first read, except three or more on one moment. The place of such a pile,
+  in either read, is listed in `unheard` unless a second read adds a word there, and the place of any other
+  second-read word that is not kept is listed unless it overlaps a word in the transcript.
+- `filler` marks a sound of hesitation: ah, eh, em, er, erm, hm, hmm,
   mm, uh, uhm, um, umm. Phrases such as "you know" or "o sea" are not marked, since only reading tells a
   filler from a word.
 - A clip over 20 s is cut in its pauses, and each piece of 10 to 20 s is read alone.
