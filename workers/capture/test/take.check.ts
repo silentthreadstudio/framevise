@@ -1008,6 +1008,18 @@ const UNTOUCHED: [name: string, top: string, onclick: string, seen: string[]][] 
     ["R empty []", "R alike [a/b, x-capture/sync]"],
   ],
   [
+    "Headers and Request accessors of its own, which see nothing and break nothing",
+    `const saw = [];
+    const { get } = Headers.prototype;
+    const real = Object.getOwnPropertyDescriptor(Request.prototype, "headers");
+    Headers.prototype.append = () => { saw.push("append"); throw new Error("no"); };
+    Headers.prototype.get = function (name) { saw.push("get"); return get.call(this, name); };
+    Object.defineProperty(Request.prototype, "headers",
+      { get() { saw.push("headers"); return real.get.call(this); } });`,
+    `show(fetch(new Request("/x", { method: "POST", body: "b" }))).then(() => say("saw", saw.join()))`,
+    ["R  ok POST accept,content-type b", "R saw "],
+  ],
+  [
     "a patched setRequestHeader",
     "",
     `const set = XMLHttpRequest.prototype.setRequestHeader;

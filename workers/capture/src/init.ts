@@ -61,14 +61,19 @@ export function prepareDocument([seed, marker]: [number, string]): void {
   // The browser's own, kept from whatever the page puts in their place.
   const realFetch = window.fetch.bind(window);
   const Ask = window.Request;
+  const headersOf = Object.getOwnPropertyDescriptor(Ask.prototype, "headers")?.get as (
+    this: Request,
+  ) => Headers;
+  const { append, get } = Headers.prototype;
   const numbered = (...args: Parameters<typeof fetch>) => {
     try {
       const request = new Ask(...args);
       const mark = next();
-      const accept = request.headers.get("accept") ?? "";
+      const headers = headersOf.call(request);
+      const accept = get.call(headers, "accept") ?? "";
       // Past 128 characters another origin would be asked leave first.
-      if (!apart || accept.length + mark.length + 2 <= 128) request.headers.append("accept", mark);
-      const marked = request.headers.get("accept")?.endsWith(mark) === true;
+      if (!apart || accept.length + mark.length + 2 <= 128) append.call(headers, "accept", mark);
+      const marked = get.call(headers, "accept")?.endsWith(mark) === true;
       return { send: () => realFetch(request), counted: marked ? 1 : 0 };
     } catch {
       // A call the browser refuses is left to it, to say why in its own words.
