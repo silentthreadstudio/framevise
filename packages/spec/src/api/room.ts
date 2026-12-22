@@ -4,7 +4,8 @@
  * session token as `?token=`, since `EventSource` and media elements cannot set headers.
  */
 import { z } from "zod";
-import { Box, FormatId, Slug } from "../film/common.ts";
+import { Box, FilePath, FormatId, Slug } from "../film/common.ts";
+import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
@@ -29,10 +30,53 @@ export type RoomFilmSummary = z.infer<typeof RoomFilmSummary>;
 export const RoomFilmsResponse = z.strictObject({ films: z.array(RoomFilmSummary) });
 export type RoomFilmsResponse = z.infer<typeof RoomFilmsResponse>;
 
-/** A gate with the options its stage's latest submission offered, when it offered any. */
+/** The most files a submission lists; past it, `truncated` is set. */
+export const SUBMISSION_FILES_MAX = 500;
+
+export const RoomFile = z.strictObject({
+  /** In the film folder: `/room/v0/media/<film>/<path>` serves it. */
+  path: FilePath,
+  kind: z.enum(["document", "image", "audio", "video", "other"]),
+  bytes: z.int().nonnegative(),
+});
+export type RoomFile = z.infer<typeof RoomFile>;
+
+/** A moment of the styleframe plan, with the stills there are; a format with none is left out. */
+export const RoomMoment = StyleframeMoment.extend({
+  stills: z.array(
+    z.strictObject({
+      format: FormatId,
+      path: FilePath,
+      /** The still's own pixels. */
+      width: z.int().positive(),
+      height: z.int().positive(),
+    }),
+  ),
+});
+export type RoomMoment = z.infer<typeof RoomMoment>;
+
+/**
+ * The files the `expects` of the stage's latest submission name, folders expanded, sorted by path.
+ * They are today's disk, not a record of the submit: a file added, changed or removed since shows
+ * as it is now, and nothing says so (DEBT-89).
+ */
+export const RoomSubmission = z.strictObject({
+  files: z.array(RoomFile).max(SUBMISSION_FILES_MAX),
+  /** The list is not all of them. */
+  truncated: z.boolean(),
+  /** On the styleframes gate only, from `styleframes/plan.json`, when it reads. */
+  moments: z.array(RoomMoment).optional(),
+});
+export type RoomSubmission = z.infer<typeof RoomSubmission>;
+
+/**
+ * A gate with the options it holds: a decided gate's are the ones it was decided over, any other's
+ * those of its stage's latest submission. `submission` is absent when the stage has none.
+ */
 export const RoomGate = z.strictObject({
   gate: Gate,
   options: z.array(GateOption).optional(),
+  submission: RoomSubmission.optional(),
 });
 export type RoomGate = z.infer<typeof RoomGate>;
 
@@ -49,10 +93,18 @@ export const RoomFilmResponse = z.strictObject({
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 
+/**
+ * The longest note or note text the room sends, in characters: a request body stays under the
+ * engine's limit even when JSON escapes every one of them. The room checks it before sending.
+ */
+export const ROOM_TEXT_MAX = 8_000;
+
+const RoomText = z.string().max(ROOM_TEXT_MAX, `must be at most ${ROOM_TEXT_MAX} characters`);
+
 /** `POST /room/v0/gates/<id>/decide`; it answers a `GateDecideResponse`. */
 export const RoomDecideRequest = z.strictObject({
   verdict: Verdict,
-  note: z.string().optional(),
+  note: RoomText.optional(),
   /** The id of the option picked, one the stage's latest submission offered. */
   pick: Slug.optional(),
 });
@@ -63,22 +115,27 @@ const Seconds = z.number().nonnegative();
 /**
  * `POST /room/v0/notes`: pins a note on a film; it answers the `Note`. The engine gives it its id
  * and its kind (`range` with a range, else `frame` with a time or a region, else `text`), and
- * refuses a time or range outside the film and a format the film lacks.
+ * refuses a time or range outside the film, a format the film lacks and a region outside its format.
  */
-export const RoomNoteRequest = z.strictObject({
-  film: Slug,
-  text: z.string().regex(VISIBLE, "must have a visible character"),
-  /** Film seconds. */
-  time: Seconds.optional(),
-  /** Film seconds, from and to. */
-  range: z
-    .tuple([Seconds, Seconds])
-    .refine(([from, to]) => to >= from, { message: "ends before it starts" })
-    .optional(),
-  format: FormatId.optional(),
-  /** In the format's source pixels. */
-  region: Box.optional(),
-});
+export const RoomNoteRequest = z
+  .strictObject({
+    film: Slug,
+    text: RoomText.regex(VISIBLE, "must have a visible character"),
+    /** Film seconds. */
+    time: Seconds.optional(),
+    /** Film seconds, from and to. */
+    range: z
+      .tuple([Seconds, Seconds])
+      .refine(([from, to]) => to >= from, { message: "ends before it starts" })
+      .optional(),
+    format: FormatId.optional(),
+    /** In the format's source pixels. */
+    region: Box.optional(),
+  })
+  .refine((note) => !note.region || note.format !== undefined, {
+    path: ["region"],
+    message: "a region needs a format, whose pixels it is in",
+  });
 export type RoomNoteRequest = z.infer<typeof RoomNoteRequest>;
 
 const [GateEvent, JobEvent, NoteEvent] = EngineEvent.options;

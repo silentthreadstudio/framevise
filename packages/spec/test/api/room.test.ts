@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ROOM_ORIGIN, RoomDecideRequest, RoomEvent, RoomNoteRequest } from "../../src/index.ts";
+import {
+  ROOM_ORIGIN,
+  ROOM_TEXT_MAX,
+  RoomDecideRequest,
+  RoomEvent,
+  RoomNoteRequest,
+} from "../../src/index.ts";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
   schema.safeParse(value).success;
@@ -23,6 +29,8 @@ describe("room API", () => {
       { ...note, format: "4x5" },
       { ...note, id: "n1" },
       { ...note, kind: "text" },
+      { ...note, text: "a".repeat(ROOM_TEXT_MAX + 1) },
+      { ...note, region: { x: 0, y: 0, w: 1, h: 1 } },
     ]) {
       assert.equal(ok(RoomNoteRequest, bad), false, JSON.stringify(bad));
     }

@@ -5,6 +5,7 @@ import {
   linkSync,
   mkdirSync,
   openSync,
+  renameSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -111,6 +112,16 @@ for (const { name, listen } of LISTENS) {
         }
         assert.equal((await room.ask({ path: media("near.txt") })).text, "inside");
         assert.equal((await room.ask({ path: "/room/v0/media/none/a.txt" })).status, 404);
+      }));
+
+    test("serves nothing of a film folder that has become a link", () =>
+      withRoom(listen, async (room) => {
+        put(room, "a.txt", "inside");
+        assert.equal((await room.ask({ path: media("a.txt") })).status, 200);
+        const moved = join(room.root, "moved");
+        renameSync(room.film, moved);
+        symlinkSync(moved, room.film);
+        assert.equal((await room.ask({ path: media("a.txt") })).status, 404);
       }));
 
     test("serves a range of a 5 GB sparse file and reads only as fast as its client", () =>

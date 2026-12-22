@@ -8,6 +8,7 @@ import {
   GateDecideResponse,
   Note,
   ROOM_ORIGIN,
+  ROOM_TEXT_MAX,
   RoomEvent,
   RoomFilmResponse,
   RoomFilmsResponse,
@@ -74,6 +75,67 @@ for (const { name, listen } of LISTENS) {
         assert.deepEqual([one.decisions, one.notes, one.jobs], [[], [], []]);
       }));
 
+    test("gives a gate the files its stage expects, and a decided one its own options", () =>
+      withRoom(listen, async (room) => {
+        await openGate(room);
+        const gate = async () =>
+          RoomFilmResponse.parse((await room.ask({ path: "/room/v0/films/toy" })).json()).gates[0];
+        const open = await gate();
+        assert.deepEqual(open?.submission, {
+          files: [{ path: "research/subject.md", kind: "document", bytes: 11 }],
+          truncated: false,
+        });
+        // Today's disk, not the submit's: DEBT-89 records what was there.
+        writeFileSync(join(room.film, "research/subject.md"), "rewritten since");
+        assert.equal((await gate())?.submission?.files[0]?.bytes, 15);
+
+        await post(room, "/room/v0/gates/toy.research/decide", { verdict: "changes" });
+        const again = [{ id: "c", line: "the third" }];
+        await room.client.submit({ film: room.film, step: "research", options: again });
+        assert.deepEqual((await gate())?.options, OPTIONS);
+      }));
+
+    test("a long note or decision note is refused with the cap", () =>
+      withRoom(listen, async (room) => {
+        await openGate(room);
+        const long = "a".repeat(ROOM_TEXT_MAX + 1);
+        for (const reply of [
+          await post(room, "/room/v0/notes", { film: "toy", text: long }),
+          await post(room, "/room/v0/gates/toy.research/decide", {
+            verdict: "approve",
+            note: long,
+          }),
+        ]) {
+          assert.equal(reply.status, 422);
+          assert.match(reply.text, /at most 8000 characters/);
+        }
+        // The longest text allowed fits a body however JSON escapes it.
+        const worst = "a".concat("\u0001".repeat(ROOM_TEXT_MAX - 1));
+        const reply = await post(room, "/room/v0/notes", { film: "toy", text: worst });
+        assert.equal(reply.status, 200, reply.text);
+      }));
+
+    test("a body past 64 KB is answered 413 with the room's CORS header", () =>
+      withRoom(listen, async (room) => {
+        await openGate(room);
+        const note = JSON.stringify({ film: "toy", text: "a".repeat(128 * 1024) });
+        for (const path of ["/room/v0/notes", "/room/v0/gates/toy.research/decide"]) {
+          const reply = await post(room, path, note);
+          assert.equal(reply.status, 413, path);
+          assert.equal(reply.headers["access-control-allow-origin"], ROOM_ORIGIN, path);
+          assert.match(reply.text, /larger than 65536 bytes/);
+        }
+        const chunked = await room.ask({
+          method: "POST",
+          path: "/room/v0/notes",
+          headers: { "transfer-encoding": "chunked" },
+          body: note,
+        });
+        assert.equal(chunked.status, 413);
+        assert.equal(chunked.headers["access-control-allow-origin"], ROOM_ORIGIN);
+        assert.deepEqual((await room.client.status({ film: room.film })).notes, []);
+      }));
+
     test("a decision with its pick wakes a CLI gate wait", () =>
       withRoom(listen, async (room) => {
         await openGate(room);
@@ -136,11 +198,17 @@ for (const { name, listen } of LISTENS) {
             { format: lacked },
             { text: " " },
             { id: "mine" },
+            { region: { x: 0, y: 0, w: 1, h: 1 } },
+            { format: "9x16", region: { x: 99_999, y: 0, w: 1, h: 1 } },
+            { format: "9x16", region: { x: 1, y: 0, w: 1080, h: 1 } },
+            { format: "9x16", region: { x: 0, y: 1, w: 1, h: 1920 } },
           ]) {
             const reply = await pin(where);
             assert.equal(reply.status, 422, `${JSON.stringify(where)} ${reply.text}`);
           }
-          assert.equal((await room.client.status({ film: room.film })).notes.length, 1);
+          const whole = { x: 0, y: 0, w: 1080, h: 1920 };
+          assert.equal((await pin({ format: "9x16", region: whole })).status, 200);
+          assert.equal((await room.client.status({ film: room.film })).notes.length, 2);
         }));
     }
 

@@ -24,11 +24,12 @@ import { readFilmJson } from "../../film/index.ts";
 import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
 import type { Film, Films } from "../films.ts";
-import { loopbackHosts, tokenCheck } from "../page.ts";
+import { loopbackHosts, readBody, tokenCheck } from "../page.ts";
 import { refusalStatus } from "../status.ts";
 import type { Handler } from "../transport/index.ts";
 import type { Events } from "./events.ts";
 import { serveMedia } from "./media.ts";
+import { readSubmission } from "./submission.ts";
 
 export { createEvents, type Events, publishing } from "./events.ts";
 
@@ -43,11 +44,13 @@ export interface RoomOptions {
   token: string;
   /** The listener's TCP port, known once it listens. */
   port: () => number;
+  /** The largest body a request may hold, in bytes. */
+  maxBody: number;
   log: (message: string) => void;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, log } = options;
+  const { journal, films, events, home, token, port, maxBody, log } = options;
   const allowed = tokenCheck(token);
 
   /** A film by its slug; the registry resolves films by gate id, whose gate part plays no part. */
@@ -86,8 +89,13 @@ export function createRoom(options: RoomOptions): Handler {
       mode: film.process.mode,
       stage: currentStage(film),
       gates: journal.gates(film.slug).map((gate) => {
-        const offered = submissions.findLast((s) => s.stage.id === gate.stage)?.stage.options;
-        return { gate, ...(offered ? { options: offered } : {}) };
+        const latest = submissions.findLast((s) => s.stage.id === gate.stage)?.stage;
+        const options = gate.status === "decided" ? gate.decision.options : latest?.options;
+        return {
+          gate,
+          ...(options ? { options } : {}),
+          ...(latest ? { submission: readSubmission(film.dir, latest) } : {}),
+        };
       }),
       decisions: journal
         .decisions(film.slug)
@@ -138,10 +146,14 @@ export function createRoom(options: RoomOptions): Handler {
     }
     if (request.method === "POST") {
       if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
-        return json(200, decide(decoded(rest[0]), await readJson(request)));
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        return json(200, decide(decoded(rest[0]), parseJson(body)));
       }
       if (head === "notes" && rest.length === 0) {
-        return json(200, addNote(await readJson(request)));
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        return json(200, addNote(parseJson(body)));
       }
     }
     return undefined;
@@ -197,10 +209,13 @@ export function createRoom(options: RoomOptions): Handler {
   };
 }
 
-/** Refuses a note pinned outside the film: a time or range past its end, or a format it lacks. */
+/**
+ * Refuses a note pinned outside the film: a time or range past its end, a format it lacks, or a
+ * region outside its format.
+ */
 function checkWhere(
   film: Film,
-  { time, range, format }: Partial<Pick<RoomNoteRequest, "time" | "range" | "format" | "region">>,
+  { time, range, format, region }: Partial<Omit<RoomNoteRequest, "film" | "text">>,
 ): void {
   if (time === undefined && !range && !format) return;
   // film.json alone holds what a note is pinned against, so a beat not yet written refuses none.
@@ -209,6 +224,10 @@ function checkWhere(
   if (format && !spec.formats[format]) {
     const has = Object.keys(spec.formats).join(", ");
     throw refuse(`the film has no format ${format}; it has ${has}`);
+  }
+  const size = format && spec.formats[format];
+  if (region && size && (region.x + region.w > size.w || region.y + region.h > size.h)) {
+    throw refuse(`the region does not lie inside ${format}, which is ${size.w} by ${size.h}`);
   }
   const end = duration(spec);
   // Beat lengths are summed, so allow for their rounding.
@@ -242,9 +261,9 @@ function currentStage(film: Film): string | null {
   }
 }
 
-async function readJson(request: Request): Promise<unknown> {
+function parseJson(body: string): unknown {
   try {
-    return JSON.parse(await request.text());
+    return JSON.parse(body);
   } catch {
     throw new RefusalError({ error: "bad_request", message: "the body is not JSON" });
   }
@@ -259,6 +278,12 @@ function decoded(segment = ""): string {
 }
 
 const notFound = (message: string) => new RefusalError({ error: "not_found", message });
+
+const tooLarge = (max: number) =>
+  json(413, {
+    error: "bad_request",
+    message: `the request is larger than ${max} bytes`,
+  } satisfies ApiError);
 
 const refused = () =>
   json(403, { error: "bad_request", message: "not allowed" } satisfies ApiError);

@@ -32,7 +32,14 @@ const TYPES: Record<string, string> = {
 
 /** The file at `path` (as in the URL, still encoded) of the film at `dir`, or undefined. */
 export function serveMedia(dir: string, path: string, request: Request): Response | undefined {
-  const file = openFilmFile(dir, path);
+  const root = filmRoot(dir);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return undefined;
+  }
+  const file = root && openFilmFile(root, decoded);
   if (!file) return undefined;
   const { fd, size, name } = file;
   const headers: Record<string, string> = {
@@ -56,17 +63,23 @@ export function serveMedia(dir: string, path: string, request: Request): Respons
   });
 }
 
-function openFilmFile(dir: string, encoded: string) {
-  let path: string;
+/**
+ * The film folder to read from, or undefined when it is no longer the folder that loaded: `dir` was
+ * its real path then, so a link now standing there, or above it, leads somewhere else.
+ */
+export function filmRoot(dir: string): string | undefined {
   try {
-    path = decodeURIComponent(encoded);
+    return realpathSync(dir) === dir ? realpathSync.native(dir) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Opens the file at `path` of the film at `root`, when it may be served; the caller closes it. */
+export function openFilmFile(root: string, path: string) {
   // No `..`, absolute path, backslash or control character, however the URL spelled it.
   if (!FilePath.safeParse(path).success) return undefined;
   try {
-    const root = realpathSync.native(dir);
     // Links are followed first, then what they lead to must lie inside the film.
     const source = openSource(root, realpathSync.native(join(root, path)));
     if ("why" in source) return undefined;

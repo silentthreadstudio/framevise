@@ -59,6 +59,16 @@ for (const { name, listen } of LISTENS) {
         assert.deepEqual(notes, [], "a refused note pinned nothing");
       }));
 
+    test("refuses a Host that makes no URL, on the room routes and the gate page", () =>
+      withRoom(listen, async (room) => {
+        for (const path of ["/room/v0/films", "/gate/toy.research"]) {
+          const reply = await room.ask({ path, headers: { host: "127.0.0.1:1.evil" } });
+          // The Node transport answers it itself, before any handler.
+          assert.equal(reply.status, name === "node" ? 400 : 403, path);
+          assert.equal(reply.text.includes(room.token), false, path);
+        }
+      }));
+
     test("answers the room's origin with exactly that origin, never a wildcard", () =>
       withRoom(listen, async (room) => {
         await prepare(room);

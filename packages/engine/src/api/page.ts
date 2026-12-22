@@ -21,6 +21,8 @@ export interface PageOptions {
   token: string;
   /** The page's TCP port, known once it listens. */
   port: () => number;
+  /** The largest body a decision may hold, in bytes. */
+  maxBody: number;
 }
 
 /** The page for `gateId`, as `gate open` returns it. */
@@ -35,6 +37,21 @@ export function loopbackHosts(port: number): string[] {
   return [`127.0.0.1:${port}`, `localhost:${port}`];
 }
 
+/**
+ * The request's body, or undefined when it is over `max` bytes. It is read to its end either way,
+ * holding no more than `max`, so the client is there to take the answer; the listener's own limit
+ * bounds how much that is.
+ */
+export async function readBody(request: Request, max: number): Promise<string | undefined> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size <= max) chunks.push(chunk);
+  }
+  return size > max ? undefined : Buffer.concat(chunks).toString("utf8");
+}
+
 /** Whether a given token is the session's, compared in constant time. */
 export function tokenCheck(token: string): (given: string | null) => boolean {
   return (given) => {
@@ -45,7 +62,7 @@ export function tokenCheck(token: string): (given: string | null) => boolean {
   };
 }
 
-export function createPage({ journal, films, token, port }: PageOptions): Handler {
+export function createPage({ journal, films, token, port, maxBody }: PageOptions): Handler {
   const allowed = tokenCheck(token);
   const hosts = () => loopbackHosts(port());
   /**
@@ -80,7 +97,11 @@ export function createPage({ journal, films, token, port }: PageOptions): Handle
     try {
       const film = films.byGate(id);
       if (decide) {
-        const form = new URLSearchParams(await request.text());
+        const body = await readBody(request, maxBody);
+        if (body === undefined) {
+          return html(413, "Too large", "<p>The note is too long for one decision.</p>");
+        }
+        const form = new URLSearchParams(body);
         const note = form.get("note")?.trim();
         const { verdict } = parseRecord(
           GateDecideRequest,

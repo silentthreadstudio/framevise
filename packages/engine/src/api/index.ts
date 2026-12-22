@@ -23,6 +23,11 @@ export const ENGINE_VERSION = "0.0.0";
 /** The largest request body each listener takes: a decision form, and an API request. */
 export const PAGE_MAX_BODY = 64 * 1024;
 export const API_MAX_BODY = 1024 * 1024;
+/**
+ * What the page's listener takes in before it answers 413 itself. Its handlers refuse anything past
+ * `PAGE_MAX_BODY`: a 413 from the listener has no CORS header, so the room could not read it.
+ */
+const PAGE_LISTEN_MAX = API_MAX_BODY;
 
 export interface ServeOptions {
   /** The engine home; defaults to `FRAMEVISE_HOME` or the user's default. */
@@ -121,7 +126,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       log,
     });
     let pagePort = 0;
-    const gatePage = createPage({ journal, films, token, port: () => pagePort });
+    const gatePage = createPage({
+      journal,
+      films,
+      token,
+      port: () => pagePort,
+      maxBody: PAGE_MAX_BODY,
+    });
     const room = createRoom({
       journal,
       films,
@@ -129,12 +140,16 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       home: paths.home,
       token,
       port: () => pagePort,
+      maxBody: PAGE_MAX_BODY,
       log,
     });
     const page = await listen(
-      { hostname: "127.0.0.1", port: 0, maxBody: PAGE_MAX_BODY },
-      (request) =>
-        new URL(request.url).pathname.startsWith(ROOM_PREFIX) ? room(request) : gatePage(request),
+      { hostname: "127.0.0.1", port: 0, maxBody: PAGE_LISTEN_MAX },
+      (request) => {
+        // A Host that makes no URL (Bun builds one from it) is the page's to refuse, by its Host.
+        const url = URL.canParse(request.url) ? new URL(request.url) : undefined;
+        return url?.pathname.startsWith(ROOM_PREFIX) ? room(request) : gatePage(request);
+      },
     );
     listeners.push(page);
     pagePort = page.port ?? 0;
