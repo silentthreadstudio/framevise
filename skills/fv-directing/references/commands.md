@@ -55,8 +55,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     set by `<base>`, or listed in another kind of file such as `.txt`), the old frame is kept, even for a moving picture
     stored as one (a video in a `sound/` file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or
     keep the file elsewhere. Nor may a file that is added, changed or swapped while its composition renders, and
-    put back exactly as it was before the render ends, be seen: what was drawn meanwhile is kept, so leave the folders
-    alone during a render.
+    put back exactly as it was before the engine next looks (when the render ends or, after the engine was killed, when
+    the render is asked for again), be seen: what was drawn meanwhile is kept, so leave the folders alone during a
+    render.
   - `styleframes` reads `styleframes/plan.json`,
     `{"moments": [{"id": "hook", "beat": "b1-open", "t": 0.5, "why": "the opening claim"}]}`, where `t` is seconds
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in

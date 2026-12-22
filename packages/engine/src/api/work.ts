@@ -8,9 +8,11 @@
  * (`pictureHash`): HyperFrames is told to draw nothing from outside a composition's project folder,
  * so that folder and the render's settings are all of it. When the hash differs the folder is
  * cleared and the frames rendered again. A render during which the picture changes is answered as
- * failed, and its frames are not kept: the stamp beside them holds the hash only once a job is done
- * and the picture is found unchanged after it, so every other way out, a kill among them, leaves
- * frames that are drawn again.
+ * failed, and its frames are not kept. The stamp beside them holds the hash only once a job is done
+ * and the picture is found unchanged after it, and `rendering <hash>` from before the job until
+ * then: a kill, a cancel or a failed job leaves it, and the next request for the same picture keeps
+ * the finished chunks and draws the rest. A picture seen changed, or one that could not be checked,
+ * leaves `rendering` alone, which matches nothing.
  *
  * `.fv/frames/.stills/<moment>/<format>.json` records how each still's last check went: the picture
  * and floors it was checked against, and whether it passed. It is emptied when a render of the still
@@ -217,7 +219,7 @@ export function createWork({
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
     }
     mkdirSync(dirname(stamp()), { recursive: true });
-    writeFileSync(stamp(), UNVERIFIED);
+    writeFileSync(stamp(), drawing(hash));
     if (moment) markStill(film.dir, moment.id, format);
     const black = blackFrames(spec, part.offset);
     const input: HyperframesInput = {
@@ -234,13 +236,23 @@ export function createWork({
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
     const { job } = await handle.done;
+    // Frames are kept only for the picture they were drawn from, so it is looked at after every
+    // job, one that failed among them.
+    let unread: unknown;
+    const edited = await changed().catch((e: unknown) => {
+      unread = e;
+      return true;
+    });
+    // A stamp removed while the job ran stays removed, and the frames are drawn again.
+    const marked = () => readText(stamp()) === drawing(hash);
+    if (edited && marked()) writeFileSync(stamp(), DISCARDED);
+    // Why the job failed says more than what reading the film now says, a link it refused among it.
     if (job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
-    // Frames are kept only for the picture they were drawn from.
-    if (await changed()) throw stale();
-    // A stamp removed while the job ran stays removed, and the frames are drawn again.
-    if (readText(stamp()) === UNVERIFIED) writeFileSync(stamp(), hash);
+    if (unread !== undefined) throw unread;
+    if (edited) throw stale();
+    if (marked()) writeFileSync(stamp(), hash);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -756,7 +768,8 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
  * `.txt`), the old frame is kept, even for a moving picture stored as one (a video in a `sound/`
  * file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or keep the file
  * elsewhere. Nor may a file that is added, changed or swapped while its composition renders, and
- * put back exactly as it was before the render ends, be seen: what was drawn meanwhile is kept.
+ * put back exactly as it was before the engine next looks (when the render ends or, after the
+ * engine was killed, when the render is asked for again), be seen: what was drawn meanwhile is kept.
  */
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
@@ -1059,15 +1072,19 @@ async function pictureHash(
   }
 }
 
-/** What a frame folder's stamp says from before its job until its frames are verified. */
-const UNVERIFIED = "rendering";
+/** The stamp of frames that match nothing. */
+const DISCARDED = "rendering";
+
+/** A frame folder's stamp from before a job until its frames are verified. */
+const drawing = (hash: string) => `${DISCARDED} ${hash}`;
 
 /**
- * Whether the frames a folder keeps still match the film: the stamp beside them holds the
- * `pictureHash` they were drawn from, and `hash` is that of the film as it is now.
+ * Whether the frames a folder keeps may stand for the film as `hash` has it: its stamp says they
+ * were drawn from that picture, verified or not.
  */
 function framesMatch(stamp: string, hash: string): boolean {
-  return readText(stamp) === hash;
+  const text = readText(stamp);
+  return text === hash || text === drawing(hash);
 }
 
 function readText(path: string): string | undefined {

@@ -886,14 +886,14 @@ describe("render a beat", () => {
 });
 
 /** A one-composition film whose composition is `<folder>/vertical.html`, with one moment. */
-function windowed(folder: string) {
+function windowed(folder: string, seconds = 1) {
   const film = makeFilm("windowed");
-  const { beats: _, ...shared } = filmJson("windowed", 1);
+  const { beats: _, ...shared } = filmJson("windowed", seconds);
   const path = join(folder, "vertical.html");
   json(join(film.dir, "film.json"), {
     ...shared,
     formats: { "9x16": shared.formats["9x16"] },
-    composition: { roots: { "9x16": path }, windows: [{ id: "film", from: 0, to: 1 }] },
+    composition: { roots: { "9x16": path }, windows: [{ id: "film", from: 0, to: seconds }] },
   });
   json(join(film.dir, "styleframes", "plan.json"), {
     moments: [{ id: "hook", beat: "film", t: 0, why: "the opening" }],
@@ -979,6 +979,42 @@ describe("an edited composition is drawn again wherever its root lies", () => {
     assert.equal(response.status, "done", JSON.stringify(response));
   });
 });
+
+/**
+ * Renders `target` in an engine of its own, holds the chunk that starts at `heldAt` seconds, and
+ * kills the engine once the CLI has run `ran` times. Call what it returns to let the CLI go.
+ */
+async function killedEngine(film: Film, target: string, heldAt: string, ran: number) {
+  mkdirSync(join(root, "crash"));
+  const held = `flag("--start") === "${heldAt}" && existsSync(join(here, "hold"))`;
+  writeFileSync(join(root, "crash/fake.mjs"), FAKE.replace('existsSync(join(here, "hold"))', held));
+  writeFileSync(join(root, "crash/hold"), "");
+  const src = new URL("../../src/", import.meta.url).href;
+  writeFileSync(
+    join(root, "engine.mjs"),
+    `const { createWork } = await import("${src}api/work.ts");
+    const { openJournal } = await import("${src}journal/index.ts");
+    const [slug, dir, target, db, fake, scratch] = process.argv.slice(2);
+    const work = createWork({ journal: openJournal(db), log: () => {}, totalMemGb: 16,
+      hyperframes: { cli: () => [process.execPath, fake], scratch }, freeDiskGb: () => 100,
+      headroom: { read: async () => ({ load: 0, freePct: 100 }) } });
+    const film = { slug, dir, process: { checkJob() {} } };
+    await work.render(film, { film: dir, target, format: "9x16" });`,
+  );
+  let exited = () => {};
+  const gone = new Promise<void>((done) => {
+    exited = done;
+  });
+  const argv = [join(root, "engine.mjs"), film.slug, film.dir, target, join(root, "other.db")];
+  argv.push(join(root, "crash/fake.mjs"), join(root, "crash/chunks"));
+  const engine = execFile(process.execPath, argv, () => exited());
+  const log = join(root, "crash/renders.log");
+  const runs = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").length - 1 : 0);
+  await until(() => runs() === ran);
+  engine.kill("SIGKILL");
+  await gone;
+  return () => rmSync(join(root, "crash/hold"), { force: true });
+}
 
 async function until(ready: () => boolean): Promise<void> {
   while (!ready()) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1311,7 +1347,54 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     assert.ok(!vouched(film), stampOf(film));
     rmSync(join(root, "fail"));
     assert.equal((await doer.render(film, one(film))).status, "done");
-    assert.equal(renders().length, 3, "both chunks are drawn again");
+    assert.equal(renders().length, 2, "only the chunk that failed is drawn again");
+    assert.ok(vouched(film), stampOf(film));
+  });
+
+  test("a one-window film killed in its last of three chunks draws one chunk", async () => {
+    const { film } = windowed("", 12);
+    const release = await killedEngine(film, "film", "8", 3);
+    try {
+      const done = await work().render(film, request(film, "film", { format: "9x16" }));
+      assert.equal(done.status, "done", JSON.stringify(done));
+      assert.equal(renders().length, 1, "this engine's CLI ran once, the killed one's three times");
+    } finally {
+      release();
+    }
+  });
+
+  test("a job cancelled after its first chunk keeps that chunk", async () => {
+    const film = makeFilm("demo", { at: "beat", seconds: 5 });
+    const doer = work();
+    const hold = 'flag("--start") === "4" && existsSync(join(here, "hold"))';
+    writeFileSync(join(root, "fake.mjs"), FAKE.replace('existsSync(join(here, "hold"))', hold));
+    writeFileSync(join(root, "hold"), "");
+    const answer = doer.render(film, one(film));
+    await until(() => renders().length === 2);
+    await doer.close();
+    await answer;
+    rmSync(join(root, "hold"));
+    assert.equal((await work().render(film, one(film))).status, "done");
+    assert.equal(renders().length, 3, "the second chunk alone");
+  });
+
+  test("a folder seen changed by a job that failed keeps no chunk of it", async () => {
+    const film = makeFilm("demo", { at: "beat", seconds: 5 });
+    const doer = work();
+    writeFileSync(join(root, "fail"), "1");
+    writeFileSync(join(root, "hold"), "");
+    const answer = doer.render(film, one(film));
+    await until(() => renders().length === 1);
+    const extra = join(film.dir, "beats/b1/extra.png");
+    writeFileSync(extra, "drawn with this");
+    rmSync(join(root, "hold"));
+    assert.match(failed(await answer)[0] ?? "", /failed/);
+    assert.equal(stampOf(film), "rendering");
+    // The folder is as it was asked about again; the chunk drawn meanwhile is not.
+    rmSync(extra);
+    rmSync(join(root, "fail"));
+    assert.equal((await doer.render(film, one(film))).status, "done");
+    assert.equal(renders().length, 3, "both chunks are drawn");
   });
 
   test("a job cancelled by the engine closing", async () => {
@@ -1340,7 +1423,7 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     release();
     assert.match(failed(await answer)[0] ?? "", /changed while it was being rendered/);
     assert.ok(count >= 6, `${count}`);
-    assert.ok(!vouched(film), stampOf(film));
+    assert.equal(stampOf(film), "rendering");
     // With the picture gone the folder is as it was asked about; its frames are not.
     moving = false;
     rmSync(extra);
@@ -1353,7 +1436,7 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     writeFileSync(locked, "x", { mode: 0 });
     release();
     assert.match(failed(await answer)[0] ?? "", /EACCES/);
-    assert.ok(!vouched(film), stampOf(film));
+    assert.equal(stampOf(film), "rendering");
     rmSync(locked);
     await drawnAgain(film, doer);
   });
@@ -1364,7 +1447,7 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     renameSync(root9x16, `${root9x16}.away`);
     release();
     assert.match(failed(await answer)[0] ?? "", /9x16\.html/);
-    assert.ok(!vouched(film), stampOf(film));
+    assert.equal(stampOf(film), "rendering");
     renameSync(`${root9x16}.away`, root9x16);
     await drawnAgain(film, doer);
   });
@@ -1377,7 +1460,9 @@ describe("no way out of a render leaves frames vouched for unless they were veri
     assert.match(failed(await answer)[0] ?? "", /EACCES/);
     assert.ok(!vouched(film), stampOf(film));
     chmodSync(stamp, 0o644);
-    await drawnAgain(film, doer);
+    assert.equal((await doer.render(film, one(film))).status, "done");
+    assert.equal(renders().length, 1);
+    assert.ok(vouched(film), stampOf(film));
   });
 
   test("a still that cannot be saved keeps its verified frame, and no passing record", async () => {
@@ -2124,37 +2209,9 @@ describe("frames are kept until something in the composition's own folder change
   test("an engine killed halfway keeps no frame of what was edited since", async () => {
     // 130 frames: two chunks. The stand-in holds the second one.
     const film = makeFilm("long", { seconds: 130 / 30, at: "beat" });
-    mkdirSync(join(root, "crash"));
-    const held = 'flag("--start") !== "0" && existsSync(join(here, "hold"))';
-    writeFileSync(
-      join(root, "crash/fake.mjs"),
-      FAKE.replace('existsSync(join(here, "hold"))', held),
-    );
-    writeFileSync(join(root, "crash/hold"), "");
-    const src = new URL("../../src/", import.meta.url).href;
-    writeFileSync(
-      join(root, "engine.mjs"),
-      `const { createWork } = await import("${src}api/work.ts");
-      const { openJournal } = await import("${src}journal/index.ts");
-      const [dir, db, fake] = process.argv.slice(2);
-      const work = createWork({ journal: openJournal(db), log: () => {}, totalMemGb: 16,
-        hyperframes: { cli: () => [process.execPath, fake] }, freeDiskGb: () => 100,
-        headroom: { read: async () => ({ load: 0, freePct: 100 }) } });
-      const film = { slug: "long", dir, process: { checkJob() {} } };
-      await work.render(film, { film: dir, target: "b1", format: "9x16" });`,
-    );
-    const args = [film.dir, join(root, "other.db"), join(root, "crash/fake.mjs")];
-    let exited = () => {};
-    const gone = new Promise<void>((done) => {
-      exited = done;
-    });
-    const argv = [join(root, "engine.mjs"), ...args];
-    const engine = execFile(process.execPath, argv, () => exited());
+    const release = await killedEngine(film, "b1", "4", 2);
     const frames = join(film.dir, ".fv/frames/b1/9x16.noindex");
     try {
-      await until(() => existsSync(join(frames, "frame_000119.png")));
-      engine.kill("SIGKILL");
-      await gone;
       paint(film.dir, "b1", art.small, "9x16");
       const done = await work().render(film, request(film, "b1", { format: "9x16" }));
       assert.equal(done.status, "done", JSON.stringify(done));
@@ -2162,7 +2219,7 @@ describe("frames are kept until something in the composition's own folder change
         assert.deepEqual(readFileSync(join(frames, frame)), readFileSync(art.small), frame);
       }
     } finally {
-      rmSync(join(root, "crash/hold"), { force: true });
+      release();
     }
   });
 
