@@ -2,7 +2,7 @@
 import type { RoomEvent } from "@framevise/spec";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Connection, ConnectionState } from "./connection.ts";
-import { oneAtATime } from "./reader.ts";
+import { createReader } from "./reader.ts";
 import type { RoomClient } from "./room.ts";
 
 export function useConnection(connection: Connection): ConnectionState {
@@ -27,38 +27,42 @@ export function useResource<T>(
   const state = useConnection(connection);
   const epoch = state.status === "online" ? state.epoch : 0;
   const [held, setHeld] = useState<Resource<T> & { key: string }>({ key });
-  // A new connection or key starts afresh: a read still under way there is never answered for it.
-  const reads = useMemo(() => ({ key, epoch, ask: oneAtATime() }), [key, epoch]);
-  const current = useRef(reads);
-  current.current = reads;
-  const read = useRef<() => void>(() => {});
-
-  read.current = () => {
-    const mine = current.current;
-    mine.ask(async () => {
-      const now = connection.current();
-      if (now.status !== "online") return;
-      try {
-        const data = await load(now.client);
-        if (current.current === mine) setHeld({ key, data });
-      } catch (error) {
-        if (current.current !== mine) return;
-        const message = error instanceof Error ? error.message : String(error);
-        setHeld((last) => ({ ...(last.key === key ? last : {}), key, error: message }));
-      }
-    });
-  };
+  const latest = useRef(load);
+  latest.current = load;
+  // A new connection or key starts afresh, with its own reader.
+  const reader = useMemo(
+    () =>
+      createReader<T | undefined>(
+        async () => {
+          const now = connection.current();
+          return now.status === "online" && epoch ? latest.current(now.client) : undefined;
+        },
+        (answer) => {
+          if ("data" in answer) {
+            if (answer.data !== undefined) setHeld({ key, data: answer.data });
+            return;
+          }
+          const { error } = answer;
+          const message = error instanceof Error ? error.message : String(error);
+          setHeld((last) => ({ ...(last.key === key ? last : {}), key, error: message }));
+        },
+      ),
+    [connection, key, epoch],
+  );
+  const current = useRef(reader);
+  current.current = reader;
 
   useEffect(() => {
-    if (reads.epoch) read.current();
-  }, [reads]);
+    reader.ask();
+    return reader.close;
+  }, [reader]);
   const filter = useRef(concerns);
   filter.current = concerns;
   useEffect(
-    () => connection.onEvent((event) => filter.current(event) && read.current()),
+    () => connection.onEvent((event) => filter.current(event) && current.current.ask()),
     [connection],
   );
 
-  const reload = useCallback(() => read.current(), []);
+  const reload = useCallback(() => current.current.ask(), []);
   return { ...(held.key === key ? held : {}), reload };
 }
