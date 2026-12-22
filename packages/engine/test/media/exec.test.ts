@@ -5,8 +5,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { platform } from "node:os";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { platform, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -19,10 +26,11 @@ import {
   withoutSignal,
   withSignal,
 } from "../../src/media/exec.ts";
+import { synthesize, wav } from "../../src/media/synth.ts";
 import { abortable, deadline, test as mediaTest } from "../helpers/deadline.ts";
 import { decode } from "../helpers/decode.ts";
 import { gone } from "../jobs/helpers.ts";
-import { scratch, video } from "./fixtures.ts";
+import { ffmpeg, scratch, video } from "./fixtures.ts";
 
 const tmp = scratch("fv-exec-");
 after(tmp.cleanup);
@@ -101,10 +109,43 @@ describe("deadline", () => {
     assert.equal(existsSync(marker), false);
   });
 
-  // setTimeout turns Infinity, and a delay above 2^31-1 ms, into 1 ms: the clock would abort at once.
-  for (const timeout of [Number.POSITIVE_INFINITY, 2 ** 32]) {
+  test("keeps its clock for a timeout of 2^31-1 ms, the longest setTimeout keeps", () => {
+    const runner = quiet();
+    const real = globalThis.setTimeout;
+    let ring = () => {};
+    let delay = 0;
+    // Its clock would ring in 24 days: it is caught here and rung by hand.
+    globalThis.setTimeout = ((fn: () => void, ms: number) => {
+      ring = fn;
+      delay = ms;
+      return { unref: () => {} };
+    }) as unknown as typeof setTimeout;
+    let signal: AbortSignal;
+    try {
+      ({ signal } = deadline(runner, 2 ** 31 - 1));
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    assert.equal(delay, 2 ** 31 - 1 - 1_000);
+    assert.equal(signal.aborted, false);
+    ring();
+    assert.match(String(signal.reason), /ran out of time: 2147482647 of its 2147483647 ms/);
+  });
+
+  // setTimeout turns Infinity, NaN and a delay above 2^31-1 ms into 1 ms: the clock would abort at
+  // once.
+  for (const timeout of [
+    Number.POSITIVE_INFINITY,
+    2 ** 32,
+    2 ** 31 - 1 + 0.5,
+    Number.NaN,
+    Number.MAX_VALUE,
+  ]) {
     test(`keeps no clock of its own for a timeout of ${timeout} ms`, async () => {
-      const { signal, exec } = deadline(quiet(), timeout);
+      const runner = quiet();
+      const { signal, exec } = deadline(runner, timeout);
+      // With no clock, the runner's own signal is all there is to follow.
+      assert.equal(signal, runner.signal);
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(signal.aborted, false, "the deadline fell with no timeout to fall before");
       const exit = await exec(["sh", "-c", "exit 0"]);
@@ -137,6 +178,46 @@ describe("deadline", () => {
       video(join(tmp.dir, "long.mp4"), { w: 640, h: 360, fps: 30, frames: 1_000_000 }, signal),
       /stopped, the test ran out of time/,
     );
+  });
+});
+
+describe("decode", () => {
+  /** The samples as ffmpeg writes them to its stdout, with no file between. */
+  const piped = (file: string) =>
+    execFileSync(
+      "ffmpeg",
+      ["-v", "error", "-i", file, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"],
+      { maxBuffer: 1 << 24, timeout: 30_000, killSignal: "SIGKILL" },
+    );
+
+  mediaTest("returns the samples ffmpeg writes to stdout, for a wav and an mp3", async () => {
+    const knock = join(tmp.dir, "knock.wav");
+    writeFileSync(knock, wav(synthesize({ recipe: "knock", f0: 220 }, 1)));
+    // Stereo at 44.1 kHz, so the decode has both to mix down and to resample.
+    const sine = join(tmp.dir, "sine.mp3");
+    await ffmpeg(["-f", "lavfi", "-i", "sine=f=440:d=2:sample_rate=44100", "-ac", "2", sine]);
+    for (const file of [knock, sine]) {
+      const expected = piped(file);
+      const samples = await decode(file);
+      assert.ok(expected.length > 0, `${file}: ffmpeg wrote no samples`);
+      assert.equal(samples.byteLength, expected.length, file);
+      assert.ok(Buffer.from(samples.buffer).equals(expected), `${file}: the samples differ`);
+    }
+  });
+
+  mediaTest("leaves no fv-decode- folder behind when it fails", async () => {
+    // A temp folder of this test's own: the shared one holds other suites' decodes.
+    const own = mkdtempSync(join(tmp.dir, "tmp-"));
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = own;
+    try {
+      assert.equal(tmpdir(), own, "decode would not make its folder here");
+      await assert.rejects(decode(join(own, "no-such.mp3")), /ffmpeg failed/);
+      assert.deepEqual(readdirSync(own), []);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
   });
 });
 
