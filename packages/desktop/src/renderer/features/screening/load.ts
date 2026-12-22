@@ -36,6 +36,8 @@ export async function readScreening(
   gateId: string,
   gate: Screened,
   size: typeof fileSize = fileSize,
+  /** film.json has been read before: silence about it now is no answer, and that reading stays. */
+  kept = false,
 ): Promise<Reading> {
   const detail = await client.film(film);
   let text: string;
@@ -45,6 +47,7 @@ export async function readScreening(
     shape = readFilm(text);
   } catch (e) {
     const silent = e instanceof Error && e.message === NO_ANSWER;
+    if (silent && kept) throw e;
     return { detail, film: "unreadable", ...(silent ? { silent } : {}) };
   }
   // Never shown as a size: `bytes` is where the stamp looks for a change.

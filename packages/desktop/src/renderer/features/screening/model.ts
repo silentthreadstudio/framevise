@@ -172,18 +172,33 @@ const listed = (files: readonly RoomFile[], truncated: boolean): RoomSubmission 
   truncated,
 });
 
+/**
+ * A video whose frames were not read. It is refused for exact frames (`unread`), so no look at it
+ * another way can turn Approve on.
+ */
+const unframed = (file: RoomFile, load: Load | undefined, seen: Seen | undefined) =>
+  file.kind === "video" && load === "unchecked" && !(seen?.size && seen.facts);
+
 /** The files to be looked at another way, once everything has settled. */
 export const toLookAt = (
   files: readonly RoomFile[],
   loads: ReadonlyMap<string, Load>,
-  retried?: ReadonlySet<string>,
-): string[] => boardToLookAt(listed(files, false), loads, retried);
+  retried: ReadonlySet<string> | undefined,
+  seen: ReadonlyMap<string, Seen>,
+): string[] => {
+  const ticked = boardToLookAt(listed(files, false), loads, retried);
+  return ticked.filter(
+    (path) => !files.some((f) => f.path === path && unframed(f, loads.get(path), seen.get(path))),
+  );
+};
 
 export interface Material {
   online: boolean;
   film: Film | "loading" | "unreadable";
   /** The engine did not answer when film.json was read. */
   silent?: boolean;
+  /** The engine did not answer the last read, so what is on screen is from the one before. */
+  stale?: boolean;
   truncated: boolean;
   programme: Programme;
   loads: ReadonlyMap<string, Load>;
@@ -194,6 +209,15 @@ export interface Material {
   unpicked: boolean;
 }
 
+/** The loads the board judges: a video refused for its frames is said by the room alone. */
+const judged = (m: Material) =>
+  new Map([
+    ...m.loads,
+    ...watched(m.programme)
+      .filter((f) => unframed(f, m.loads.get(f.path), m.seen.get(f.path)))
+      .map((f): [string, Load] => [f.path, "ready"]),
+  ]);
+
 /**
  * The files' own loads are judged by the board's rules. It reads a shape only for styleframes, which
  * the room never screens.
@@ -202,7 +226,7 @@ const forBoard = (m: Material) => ({
   online: m.online,
   submission: listed(watched(m.programme), m.truncated),
   styleframes: false,
-  loads: m.loads,
+  loads: judged(m),
   shape: "unreadable" as const,
   seenOutside: m.seenOutside,
   retried: m.retried ?? new Set<string>(),
@@ -218,6 +242,9 @@ export function readiness(m: Material): Readiness {
   const board = some ? boardReadiness(forBoard(m)) : {};
   if (board.all) return board;
   const approve =
+    (m.stale
+      ? "The engine did not answer the last read. Approve waits until it does."
+      : undefined) ??
     // A list cut short is said first: what else is missing may only be unlisted.
     (m.truncated && some ? undefined : unfit(m.programme, m.film)) ??
     board.approve ??

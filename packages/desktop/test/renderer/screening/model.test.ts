@@ -11,9 +11,10 @@ import {
   readiness,
   screenedGate,
   timecode,
+  toLookAt,
   watched,
 } from "../../../src/renderer/features/screening/model.ts";
-import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
+import { NO_ANSWER, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { fileSize } from "../../../src/renderer/shared/engine/size.ts";
 
 const film: Film = {
@@ -237,6 +238,27 @@ describe("when Approve is possible", () => {
     expect(says(stuck)).toEqual(["1 file still did not show after loading again."]);
   });
 
+  test("a video whose frames were not read gets no tick, and is said to be made again", () => {
+    const change = { seen: new Map([[files[0]?.path ?? "", whole(files[0]?.path ?? "")]]) };
+    const unframed = { ...with_("unchecked"), ...change };
+    expect(toLookAt(files, unframed.loads, new Set(), unframed.seen)).toEqual([]);
+    for (const seenOutside of [false, true]) {
+      expect(readiness({ ...unframed, seenOutside }).approve).toContain("Make it again");
+      const held = holding({ ...unframed, seenOutside, pending: true }).map((h) => h.say);
+      expect(held.join(" ")).toContain("Make it again");
+      expect(held.join(" ")).not.toContain("tick");
+    }
+    // One whose frames were read and whose end cannot be checked may still be ticked.
+    const framed = with_("unchecked");
+    expect(toLookAt(files, framed.loads, new Set(), framed.seen)).toEqual([second]);
+    expect(readiness({ ...framed, seenOutside: true })).toEqual({});
+  });
+
+  test("a read that got no answer holds Approve until a fresh one", () => {
+    expect(readiness(material({ stale: true })).approve).toContain("Approve waits");
+    expect(readiness(material({ stale: false }))).toEqual({});
+  });
+
   test("unshown after Load again may be ticked; a pick is owed", () => {
     const unshown = with_("unshown");
     const retried = new Set([second]);
@@ -270,6 +292,19 @@ test("a file's size is asked with one byte, and a missing file has none", async 
   expect(await fileSize("u", answer(416, "bytes */0"))).toBe(0);
   expect(await fileSize("u", answer(404))).toBeUndefined();
   await expect(fileSize("u", answer(500))).rejects.toThrow("500");
+});
+
+test("a silent film.json is no answer where the film was already read", async () => {
+  const silent = {
+    film: async () => ({ film: "tide", mode: "film", gates: [], decisions: [] }),
+    text: async () => {
+      throw new Error(NO_ANSWER);
+    },
+  } as unknown as RoomClient;
+  const read = (kept: boolean) =>
+    readScreening(silent, "tide", "tide.beat", "beat", fileSize, kept);
+  expect(await read(false)).toMatchObject({ film: "unreadable", silent: true });
+  await expect(read(true)).rejects.toThrow(NO_ANSWER);
 });
 
 test("the film gate reads its renders from the declared formats", async () => {

@@ -60,10 +60,12 @@ export function ScreeningRoom(props: ScreeningProps) {
   if (state.status === "online") epoch.current = state.epoch;
   /** How often the owner asked for a gate that had not answered: each is read afresh. */
   const [tries, setTries] = useState(0);
+  /** film.json is on screen as read, and stays while the engine says nothing about it. */
+  const shaped = useRef(false);
   const reading = useResource(
     connection,
     `${gateId}#${tries}`,
-    (engine) => readScreening(engine, film, gateId, gate),
+    (engine) => readScreening(engine, film, gateId, gate, undefined, shaped.current),
     (event) => event.film === film,
   );
   const films = useResource(
@@ -86,6 +88,8 @@ export function ScreeningRoom(props: ScreeningProps) {
       }),
     [connection, gateId],
   );
+
+  shaped.current = reading.data !== undefined && reading.data.film !== "unreadable";
 
   const row = reading.data?.detail.gates.find((g) => g.gate.gate_id === gateId);
   if (!reading.data || !row || !client) {
@@ -296,7 +300,7 @@ export function Room(props: RoomProps) {
     const paths = stillRetried(retried, loads);
     if (paths.size < retried.size) setTried({ round, paths });
   });
-  const toLook = toLookAt(files, loads, retried);
+  const toLook = toLookAt(files, loads, retried, seen);
   const ticked = tickKey(`${stamp} ${revision}`, toLook);
   const [seenOn, setSeenOn] = useState<string>();
   useEffect(() => setSeenOn((on) => (on === ticked ? on : undefined)), [ticked]);
@@ -325,6 +329,7 @@ export function Room(props: RoomProps) {
     online,
     film: reading.film,
     silent: reading.silent ?? false,
+    stale: props.stale === NO_ANSWER,
     truncated: submission?.truncated ?? false,
     programme: shown,
     loads,
@@ -431,7 +436,8 @@ export function Room(props: RoomProps) {
     const said = draft.note;
     try {
       // The decision is checked against the room's own reading, renders and film.json included.
-      const reread = async () => (await readScreening(client, film, gateId, gate)).detail;
+      const reread = async () =>
+        (await readScreening(client, film, gateId, gate, undefined, shape !== undefined)).detail;
       await send({
         client: { ...client, film: reread },
         film,
@@ -487,6 +493,17 @@ export function Room(props: RoomProps) {
       return load && load !== "ready" && load !== "loading" ? [{ where, path: video.path }] : [];
     }),
   );
+  // The notices speak of what is watched; a list cut short counts what the engine listed. With
+  // film.json unread nothing is watched, so they are given what the engine lists. It lists nothing
+  // for the film stage, where film.json stands in so that no absence is claimed.
+  const noticed =
+    reading.film !== "unreadable"
+      ? submission?.truncated
+        ? submission
+        : { files, truncated: false }
+      : gate === "film" && !submission?.files.length
+        ? { files: [{ path: "film.json", kind: "document" as const, bytes: 0 }], truncated: false }
+        : submission;
   const declared = format ? shape?.formats[format] : undefined;
   const picture = file ? seen.get(file.path)?.size : undefined;
   const title = gate === "animatic" ? "rough cut" : gate;
@@ -531,8 +548,7 @@ export function Room(props: RoomProps) {
           notes={detail.notes.filter((n) => n.state !== "closed")}
           where={() => undefined}
           onReread={props.onReread}
-          // The notices speak of what is watched; a list cut short counts what the engine listed.
-          submission={submission?.truncated ? submission : { files, truncated: false }}
+          submission={noticed}
           planUnread={false}
         />
         {reading.film === "unreadable" && (

@@ -33,6 +33,8 @@ test.skipIf(!runnable).each([
   ["plays each gate frame by frame and decides it", "scenario.cjs"],
   ["keeps what it read when an older reading finishes last", "stale.cjs"],
   ["gives no frame number it cannot stand behind", "odd.cjs"],
+  ["claims no missing files while film.json is silent", "silent-open.cjs"],
+  ["keeps the player and the words over a silent re-read", "silent-reread.cjs"],
 ])(
   "the built app %s",
   async (_, scenario) => {
