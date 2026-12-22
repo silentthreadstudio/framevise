@@ -6,11 +6,14 @@
  * Only another document is waited for. Whatever the page does within its own document runs on the
  * film's clock, which stands during a wait: a router's handler that waited for a timer or an answer
  * would never end. The browser calls such a handler "loading" too, so that word is not listened to.
- * It says a frame started towards another document before it answers any call made later.
+ *
+ * A page may ask to go from a task it queued: a `javascript:` link, a form. The browser has nothing
+ * to say before that task has run, so the page is given its turn first, and asked afterwards: it
+ * says a frame started towards another document before it answers a call made from then on.
  */
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
-import type { ClockWindow } from "./init.ts";
+import type { ClockWindow, RecorderWindow } from "./init.ts";
 
 /** A navigation of the page's own, let go and not yet settled. */
 export interface Leave {
@@ -155,7 +158,7 @@ export class Navigation {
         expression: `(() => {
           let storing = 0;
           try { storing = window.frames[0].__storing || 0; } catch {}
-          return { loads: window.__loads || 0, ticks: performance.now(), storing,
+          return { loads: window.__loads || 0, ticks: window.__recorder.now(), storing,
             opened: window.__opened?.splice(0) ?? [] };
         })()`,
       });
@@ -247,7 +250,7 @@ export class Navigation {
       const page = window as unknown as ClockWindow;
       // The run the driver started there, if it did; a timer of the page's that threw is its own.
       await page.__running?.catch(() => {});
-      const left = to - performance.now();
+      const left = to - (window as unknown as Required<RecorderWindow>).__recorder.now();
       if (left > 0) await page.__pwClock?.controller.runFor(left);
     }, ticks);
   }
@@ -278,6 +281,8 @@ export class Navigation {
     );
     let went = false;
     let parked = 0;
+    /** The page in front has had its turn since it was last let go of. */
+    let heard = false;
     for (;;) {
       const { loads, storing } = await this.#told();
       if (failed) throw failed.error;
@@ -285,6 +290,7 @@ export class Navigation {
       if (waiting) {
         this.#waiting = undefined;
         went = true;
+        heard = false;
         const rig = loads > this.#loads;
         this.#loads = loads;
         this.#settled();
@@ -341,6 +347,12 @@ export class Navigation {
         await this.#wait("the rig to load the page");
         continue;
       }
+      // What the last input or clock step queued in the page may still ask to go.
+      if (!heard) {
+        heard = true;
+        await this.#turns();
+        continue;
+      }
       this.#stall = undefined;
       return went;
     }
@@ -367,18 +379,14 @@ export class Navigation {
       return pending && !pending.documentId && !this.#scheduled && !this.#leaving && !this.#waiting;
     };
     if (!asked()) return false;
-    await this.#ask(async () => {
-      for (let i = 0; i < 3; i++) {
-        await new Promise((done) => {
-          const channel = new MessageChannel();
-          channel.port1.onmessage = done;
-          channel.port2.postMessage(0);
-        });
-      }
-    });
+    await this.#turns();
     await this.#told();
     if (asked()) this.#tracker.frameAbortedNavigation(this.#id, "the page stopped it");
     return true;
+  }
+
+  async #turns(): Promise<void> {
+    await this.#ask(() => (window as unknown as RecorderWindow).__recorder?.turns());
   }
 
   /** Runs `read` in the page's document; undefined between two documents. */

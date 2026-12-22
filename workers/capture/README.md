@@ -173,6 +173,8 @@ Not supported, as before this recorder could change pages:
 - A `javascript:` address that gives back a string, which replaces the document, is not followed as a
   navigation: it has no `navigate` event, and a take can fail on it.
 - A page that calls `window.stop()` while it loads runs to the step limit.
+- A page with timers that replaces `MessageChannel` with one that delivers nothing runs to the step
+  limit: the browser driver's own clock posts on it.
 
 Not repeatable, and not detected:
 

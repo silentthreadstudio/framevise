@@ -7,6 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import type { RecorderWindow } from "./init.ts";
 import { sha256 } from "./measure.ts";
 import type { Film, Leave, Navigation } from "./navigation.ts";
 import type { Point } from "./rhythm.ts";
@@ -307,13 +308,7 @@ export class Take implements Film {
     for (;;) {
       // A few turns of the event loop, on a channel the fake clock does not hold.
       const busy = await this.app.evaluate(async () => {
-        for (let i = 0; i < 3; i++) {
-          await new Promise((done) => {
-            const channel = new MessageChannel();
-            channel.port1.onmessage = done;
-            channel.port2.postMessage(0);
-          });
-        }
+        await (window as unknown as RecorderWindow).__recorder?.turns();
         // A font or an image first used by this frame is waited for, or the frame shows a stand-in.
         // Reading the height lays the page out, which is what asks for a font.
         document.body?.offsetHeight;

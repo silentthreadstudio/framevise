@@ -14,6 +14,22 @@ export interface ClockWindow {
 }
 
 /**
+ * What the recorder reads and waits with in a document, taken before the page's scripts run: a page
+ * may replace `performance.now` or `MessageChannel` with its own, and the take's time and its waits
+ * must not come from those.
+ */
+export interface Recorder {
+  /** The page's `performance.now()`, on the film's clock. */
+  now(): number;
+  /** Lets the tasks the page has queued run: three message tasks, one after another. */
+  turns(): Promise<void>;
+}
+
+export interface RecorderWindow {
+  __recorder?: Recorder;
+}
+
+/**
  * Runs in every document before its own scripts, after the fake clock is installed. Playwright
  * sends the function's source to the browser, so it uses nothing from outside itself.
  */
@@ -31,6 +47,21 @@ export function prepareDocument([seed, marker]: [number, string]): void {
   for (const name of ["mark", "measure", "clearMarks", "clearMeasures"] as const) {
     (performance as unknown as Record<string, unknown>)[name] ??= () => {};
   }
+
+  const Channel = window.MessageChannel;
+  const turn = (then: () => void) => {
+    const channel = new Channel();
+    channel.port1.onmessage = then;
+    channel.port2.postMessage(0);
+  };
+  const recorder: Recorder = {
+    now: performance.now.bind(performance),
+    async turns() {
+      for (let i = 0; i < 3; i++) await new Promise<void>(turn);
+    },
+  };
+  // Neither writable nor listed: a page cannot put its own in its place.
+  Object.defineProperty(window, "__recorder", { value: Object.freeze(recorder) });
 
   // The driver moves this clock by a call that it gives up, or never makes, when the page asks for
   // another document on the way. The run is kept here, so that the recorder can see it through.
@@ -104,13 +135,10 @@ export function prepareDocument([seed, marker]: [number, string]): void {
   // counts the requests that carry a mark, so the worker can tell which of its own the page awaits.
   const page = window as unknown as { __busy: number };
   page.__busy = 0;
-  const done = () => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
+  const done = () =>
+    turn(() => {
       page.__busy -= 1;
-    };
-    channel.port2.postMessage(0);
-  };
+    });
 
   // IndexedDB answers in real time, and a page often goes on, to another document even, once it
   // has. The recorder waits, after each input and before each frame, until no database is being
@@ -123,11 +151,9 @@ export function prepareDocument([seed, marker]: [number, string]): void {
       if (!waiting) return;
       waiting = false;
       // In a task of its own, after the page's handlers for the same event have run.
-      const channel = new MessageChannel();
-      channel.port1.onmessage = () => {
+      turn(() => {
         stored.__storing = (stored.__storing as number) - 1;
-      };
-      channel.port2.postMessage(0);
+      });
     };
     for (const event of events) target.addEventListener(event, over);
   };
