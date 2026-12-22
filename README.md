@@ -22,12 +22,37 @@ How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Develop
 
-Requires [Bun](https://bun.sh) 1.5 or later. Node 24 or later is supported too.
+Requires [Bun](https://bun.sh) 1.5 or later, Node 24 or later, [uv](https://docs.astral.sh/uv/) and `ffmpeg`
+on the PATH.
 
 ```sh
 bun install
-bun run gate   # typecheck, lint, dependency rules, tests
+bun run gate   # typecheck, lint, dependency rules, every test
 ```
+
+The gate stops at the first step that fails, and its last lines name everything that did not run and why, one
+tab-separated line each:
+
+```text
+did-not-run	test	<runner>	<file>	<test>	<reason>
+did-not-run	step	<step>	-	-	<reason>
+gate: passed; did not run: 3 tests, 0 steps
+```
+
+What the gate fetches, each at its locked version and once per machine (later runs use the cache):
+
+- **On macOS, the Electron binary** (about 115 MB), by Electron's own installer, which checks its checksum. The
+  desktop app's built test runs it hidden, with no window and no Dock icon; it also needs `ffmpeg`.
+- **On Apple silicon, the audio worker's speaking group** (see [workers/audio](workers/audio/README.md)).
+
+It never downloads a model. The two tests that load one run when the engine home already holds both (set
+`FV_AUDIO_MODELS` to use another folder) and memory pressure is at level 1. The capture tests need the headless
+browser, which `bun run --cwd workers/capture browser` fetches.
+
+A clean Linux machine needs Bun, Node, uv and `ffmpeg`, and network access for the first install. uv fetches the
+Python the audio worker pins when the machine has none. For the capture tests, also fetch the headless browser
+and install the system libraries it needs. The desktop app test and the speaking group are for macOS, so the
+gate lists them as not run there.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
