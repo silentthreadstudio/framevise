@@ -133,7 +133,7 @@ test("a run past its timeout is killed with its whole process group", {
     const run = await exec("/bin/sh", ["-c", `sleep 30 & echo $! > ${pidFile}; wait`], {
       cwd: dir,
       env: process.env,
-      timeoutMs: 500,
+      timeoutMs: 5_000, // the shell has written the pid by then, on a busy machine too
     });
     assert.equal(run.timedOut, true);
     const child = Number(readFileSync(pidFile, "utf8"));
