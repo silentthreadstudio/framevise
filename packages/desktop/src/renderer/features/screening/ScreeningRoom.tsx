@@ -183,10 +183,20 @@ export function Room(props: RoomProps) {
   const offered = row.options ?? [];
 
   const [draft, update] = useDraft(gateId, stamp);
-  const [loads, report] = useLoads(revision);
+  const [loads, hold] = useLoads(revision);
+  // Only the revision on screen is reported on: a late answer about another would wipe this one's.
+  const current = useRef(revision);
+  current.current = revision;
+  const report = useCallback<typeof hold>(
+    (path, load, of) => {
+      if (of === current.current) hold(path, load, of);
+    },
+    [hold],
+  );
   const [seenOf, setSeenOf] = useState({ revision, map: new Map<string, Seen>() });
   const seen = seenOf.revision === revision ? seenOf.map : new Map<string, Seen>();
   const onSeen = useCallback((path: string, of: string, part: Seen) => {
+    if (of !== current.current) return;
     setSeenOf((last) => {
       const map = new Map(last.revision === of ? last.map : []);
       return { revision: of, map: map.set(path, { ...map.get(path), ...part }) };

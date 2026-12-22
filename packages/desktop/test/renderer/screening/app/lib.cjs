@@ -1,0 +1,96 @@
+/** What the scenarios share: waiting, reading the page, pictures and the fixtures' steps. */
+const { execFileSync } = require("node:child_process");
+const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const { ROOT, SHOTS } = process.env;
+
+module.exports = ({ app, win }, films = "films.ts") => {
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const js = (code) => win().webContents.executeJavaScript(code);
+  const until = async (code, what) => {
+    const end = Date.now() + 25_000;
+    let last;
+    while (Date.now() < end) {
+      try {
+        if (await js(`!!(${code})`)) return;
+      } catch (error) {
+        last = error;
+      }
+      await pause(50);
+    }
+    const page = await js("document.body.innerText").catch(() => "(no page)");
+    await shot("failure").catch(() => {});
+    throw new Error(`never ${what}${last ? ` (${last.message})` : ""}\n${page}`);
+  };
+  const expect = async (code, what) => {
+    if (!(await js(`!!(${code})`))) {
+      throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
+    }
+  };
+  const step = (name) =>
+    execFileSync(process.env.BUN, [join(__dirname, films), name, ROOT], { stdio: "inherit" });
+  const journal = (film, stage) =>
+    JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
+      .decisions;
+
+  const shot = async (name, width = 1280, height = 860) => {
+    if (!SHOTS) return;
+    mkdirSync(SHOTS, { recursive: true });
+    win().setContentSize(width, height);
+    await pause(500);
+    // A hidden window answers the first capture with what it painted last.
+    await win().webContents.capturePage();
+    await pause(200);
+    const image = await win().webContents.capturePage();
+    writeFileSync(join(SHOTS, `${name}.png`), image.toPNG());
+  };
+  const both = async (name) => {
+    await shot(`${name}-wide`);
+    await shot(`${name}-narrow`, 720, 900);
+    win().setContentSize(1280, 860);
+    await pause(200);
+  };
+
+  const approve = "document.querySelector('.verdicts .primary')";
+  const changes = "document.querySelector('.verdicts .secondary')";
+  const click = (code) => js(`(${code}).click()`);
+  const type = (selector, text) =>
+    js(`(() => {
+      const e = document.querySelector(${JSON.stringify(selector)});
+      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, ${JSON.stringify(text)});
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  const press = (key, shift = false) =>
+    js(`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',
+      { key: ${JSON.stringify(key)}, shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
+  const go = async (gate, ready) => {
+    app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
+    await until(`location.hash === '#gate/${gate}' && (${ready})`, `opened ${gate}`);
+  };
+  const loaded =
+    "document.getElementById('why-not') && !/^(Loading|Reading)/.test(document.getElementById('why-not').textContent)";
+  const readout = "document.querySelector('.readout')";
+  const atFrame = (n) => until(`${readout}?.dataset.frame === '${n}'`, `on frame ${n}`);
+
+  return {
+    pause,
+    js,
+    until,
+    expect,
+    step,
+    journal,
+    shot,
+    both,
+    approve,
+    changes,
+    click,
+    type,
+    press,
+    go,
+    loaded,
+    readout,
+    atFrame,
+  };
+};

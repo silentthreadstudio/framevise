@@ -28,6 +28,17 @@ export function Screen(props: ScreenProps) {
   const url = client.mediaUrl(film, file.path, revision);
   const held = useRef(props);
   held.current = props;
+  // The check runs on after the screen is taken away; what it finds then is about another revision.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const seen = (part: Seen) => {
+    if (!gone.current) held.current.onSeen(file.path, revision, part);
+  };
   const { onShown, onFailed, broken } = useWhole(
     async () => {
       const read = (from: number, to: number) =>
@@ -35,7 +46,7 @@ export function Screen(props: ScreenProps) {
       const whole = await wholeMedia(read, file.bytes);
       if (whole !== "whole") return whole;
       const facts = await probe(read, file.bytes);
-      if (facts) held.current.onSeen(file.path, revision, { facts });
+      if (facts) seen({ facts });
       return endDecodes(url, "video");
     },
     (load) => held.current.report(file.path, load, revision),
@@ -63,7 +74,7 @@ export function Screen(props: ScreenProps) {
       onLoadedData={(event) => {
         const { videoWidth: w, videoHeight: h } = event.currentTarget;
         if (!w) return onFailed();
-        held.current.onSeen(file.path, revision, { size: { w, h } });
+        seen({ size: { w, h } });
         onShown();
       }}
       onError={onFailed}

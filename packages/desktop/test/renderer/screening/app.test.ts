@@ -16,25 +16,33 @@ const runnable =
   existsSync(ELECTRON) &&
   spawnSync("ffmpeg", ["-version"]).status === 0;
 
-const root = mkdtempSync(join(tmpdir(), "fv-screen-"));
+const roots: string[] = [];
 
 afterAll(() => {
-  // The engine the films started runs on; it is stopped by the PID in its own lock.
-  const lock = join(root, "home", "engine.lock");
-  try {
-    process.kill((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid, "SIGTERM");
-  } catch {}
-  rmSync(root, { recursive: true, force: true });
+  for (const root of roots) {
+    // The engine the films started runs on; it is stopped by the PID in its own lock.
+    const lock = join(root, "home", "engine.lock");
+    try {
+      process.kill((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid, "SIGTERM");
+    } catch {}
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-test.skipIf(!runnable)(
-  "the built app plays each gate frame by frame and decides it",
-  async () => {
+test.skipIf(!runnable).each([
+  ["plays each gate frame by frame and decides it", "scenario.cjs"],
+  ["keeps what it read when an older reading finishes last", "stale.cjs"],
+])(
+  "the built app %s",
+  async (_, scenario) => {
+    const root = mkdtempSync(join(tmpdir(), "fv-screen-"));
+    roots.push(root);
     expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);
     mkdirSync(join(root, "tmp"));
     const { FRAMEVISE_MEASURE, FRAMEVISE_SHOTS } = process.env;
     const env = {
       ...process.env,
+      SCENARIO: scenario,
       ROOT: root,
       DESKTOP,
       BUN: process.execPath,

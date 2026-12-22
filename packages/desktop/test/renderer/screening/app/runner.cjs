@@ -34,7 +34,7 @@ require(`${process.env.DESKTOP}/dist/main/index.cjs`);
 
 app.whenReady().then(async () => {
   try {
-    await require("./scenario.cjs")({ app, win: () => made });
+    await require(`./${process.env.SCENARIO}`)({ app, win: () => made });
     console.log("SCENARIO done");
     app.exit(0);
   } catch (error) {
