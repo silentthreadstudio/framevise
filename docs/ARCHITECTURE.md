@@ -43,6 +43,21 @@ refused.
 9. Bun-only APIs (`bun:sqlite`, `Bun.spawn`, `Bun.serve`) appear only in the engine's runtime adapters
    (`journal/db/`, `jobs/proc/`, `api/transport/`), each with a Node twin.
 
+## Inside the director's room
+
+`packages/desktop/src/renderer` has three layers, and tests in `packages/desktop/test/renderer` hold them:
+
+- **`app/`** starts the room, routes a link to a screen and draws the bar. It may use everything below it.
+- **`features/<name>/`** is one screen, with its own style file. A feature never imports another feature:
+  what two of them need moves to `shared`.
+- **`shared/`** imports neither a feature nor the app. `shared/engine` talks to the engine, `shared/review`
+  is what every review screen does (load, show files, decide, say what changed), and `shared/ui` is the parts.
+
+`shared/ui/tokens.css` is the only file with a colour in it. Vermilion means a decision, yellow the director
+and blue the agent, each beside a word; an error or a warning takes no hue, only a mark and words. A pair of
+colours that may be used together is listed in `tokens.test.ts`, which computes its contrast. The fonts are
+files in the app (`shared/ui/fonts/SOURCE.md`); nothing is fetched.
+
 ## Determinism
 
 Every frame is a pure function of time. Motion replays from time, never from per-frame deltas, and renders are
