@@ -5,10 +5,20 @@
  */
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { clientOn, enginePaths } from "@framevise/engine/client";
 import {
   createSandbox,
   enginePid,
@@ -44,6 +54,54 @@ const until = async (ready: () => boolean) => {
   }
 };
 
+/** The relayed request's events; with two @types/node versions installed, ClientRequest loses them. */
+interface UpstreamEvents {
+  once(event: "error" | "finish", listener: () => void): void;
+}
+
+/**
+ * Takes the engine socket's place and passes every request on to the engine, so the test sees a
+ * `gate wait` arrive: `held` resolves once the engine has that request and has answered one sent
+ * after it. `remove` puts the engine's own socket back where it was.
+ */
+async function relay(engineHome: string) {
+  const paths = enginePaths(engineHome);
+  const real = join(engineHome, "real.sock");
+  renameSync(paths.socket, real);
+  let arrived = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  const server = createServer((req, res) => {
+    const { method, url: path, headers } = req;
+    const upstream = request({ socketPath: real, method, path, headers }, (reply) => {
+      res.writeHead(reply.statusCode ?? 502, reply.headers);
+      reply.pipe(res);
+    });
+    const events = upstream as unknown as UpstreamEvents;
+    // The engine died: the caller's connection is cut, as on the engine's own socket.
+    events.once("error", () => res.destroy());
+    if (path === "/v0/gate/wait") {
+      events.once("finish", () =>
+        clientOn({ ...paths, socket: real })
+          .info()
+          .then(arrived),
+      );
+    }
+    req.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => server.listen(paths.socket, resolve));
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    server.closeAllConnections();
+    server.close();
+    renameSync(real, paths.socket);
+  };
+  return { held, remove };
+}
+
 test("a decision made while the engine and the host are dead comes back once", {
   timeout: 90_000,
 }, async () => {
@@ -55,6 +113,7 @@ test("a decision made while the engine and the host are dead comes back once", {
   );
   chmodSync(fake, 0o755);
   const sandbox = createSandbox({ host: "claude", hostBin: fake });
+  let between: Awaited<ReturnType<typeof relay>> | undefined;
   try {
     // The host runs as a terminal job does: in a process group of its own.
     const host = spawn(sandbox.session, [], {
@@ -76,8 +135,12 @@ test("a decision made while the engine and the host are dead comes back once", {
     writeFileSync(join(sandbox.film, "research", "subject.md"), "the subject");
     assert.equal((await framevise(sandbox, "submit", "research")).code, 0);
     assert.equal((await framevise(sandbox, "gate", "open", "research")).code, 0);
+    between = await relay(sandbox.engineHome);
     const holding = framevise(sandbox, "gate", "wait", "rt.research", "--max", "30");
-    await new Promise((resolve) => setTimeout(resolve, 1_000)); // the wait is held by now
+    const ended = holding.then((run) => {
+      throw new Error(`the wait ended before the engine held it: ${JSON.stringify(run)}`);
+    });
+    await Promise.race([between.held, ended]);
 
     const killed = killAll(sandbox);
     assert.equal(killed.host, host.pid);
@@ -85,6 +148,7 @@ test("a decision made while the engine and the host are dead comes back once", {
     assert.equal(await hostEnded, "SIGKILL");
     const cut = await holding;
     assert.notEqual(cut.code, 0, "the held wait ends with its engine");
+    between.remove(); // the dead engine's socket is left behind, as the kill left it
 
     const decide = await framevise(
       sandbox,
@@ -108,6 +172,7 @@ test("a decision made while the engine and the host are dead comes back once", {
     const journal = await readJournal(sandbox);
     assert.equal(journal.decisions.filter((d) => d.gate_id === "rt.research").length, 1);
   } finally {
+    between?.remove();
     await stopEngine(sandbox.engineHome);
     rmSync(sandbox.root, { recursive: true, force: true });
     rmSync(fakes, { recursive: true, force: true });
