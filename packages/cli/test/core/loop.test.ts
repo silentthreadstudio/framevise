@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { connect, EngineError, enginePaths } from "@framevise/engine/client";
 import type { Note } from "@framevise/spec";
+import { relay } from "../relay.ts";
 import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
@@ -128,13 +129,22 @@ describe("framevise loop", () => {
       assert.equal((await run("submit", "research")).code, 0);
       assert.equal((await run("gate", "open", "research")).code, 0);
 
-      const started = Date.now();
+      const between = await relay(home);
+      let started: number;
       let answered = false;
-      const waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
-        answered = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      assert.equal(answered, false, "the wait holds while the gate is pending");
+      let waiting: ReturnType<typeof run>;
+      try {
+        started = Date.now();
+        waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
+          answered = true;
+        });
+        await between.held(waiting);
+        // Held, and still held a second on: the engine does not give up on it early.
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        assert.equal(answered, false, "the wait holds while the gate is pending");
+      } finally {
+        between.remove(); // a held wait stays connected
+      }
 
       const decide = await run("gate", "decide", RESEARCH, "changes", "--note", "redo the hook");
       assert.equal(decide.code, 0, decide.stdout);
