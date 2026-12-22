@@ -493,6 +493,26 @@ describe("runChecks over a film folder", () => {
     assert.equal(f?.ok, true, f?.message);
   });
 
+  test("fails an effect timed in what is far under its own file's peak", {
+    timeout: 60_000,
+  }, async () => {
+    // A hit at -18 dBFS and then `after`, an amplitude, to the end; the effect plays 1 s to 1.3 s.
+    const hitThen = async (name: string, after: number) => {
+      const source = `aevalsrc=if(lt(t\\,0.1)\\,0.125*sin(2*PI*2000*t)\\,${after}*sin(2*PI*5000*t)):d=2:s=48000`;
+      return (await onsetsOf(name, source, "anull", { in: 1, dur: 0.3 })).findings[0];
+    };
+    // -56 dBFS: over the floor, 38 dB under the hit.
+    const hiss = await hitThen("timed-in-hiss", 0.0016);
+    assert.equal(hiss?.ok, false, hiss?.message);
+    assert.match(
+      hiss?.message ?? "",
+      /3[78]\.\d dB under the file's own peak.*tick\.wav from 1 s to 1\.3 s/,
+    );
+    // 30 dB under, as far as an approved effect goes: it is timed like any other.
+    const tail = await hitThen("timed-in-tail", 0.0039);
+    assert.doesNotMatch(tail?.message ?? "", /under the file's own peak/);
+  });
+
   test("fails a file that holds more than one stream of what a check reads", {
     timeout: 120_000,
   }, async () => {
@@ -597,7 +617,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "912b1f910667496a",
+      "6aeea4513b0a5476",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

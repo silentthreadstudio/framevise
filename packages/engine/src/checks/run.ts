@@ -105,6 +105,12 @@ const CUE_REACH = 0.05;
  */
 export const EFFECT_FLOOR_DBFS = -60;
 /**
+ * How far under its own file's peak an effect's played span may peak, dB: further, and what it plays
+ * is the hiss before or after the sound. Of the hash map's 223 effects, the furthest under is 29.1
+ * (a key click played for 83 ms); hiss at -56 dBFS after a -18 dBFS hit is 38 under.
+ */
+export const EFFECT_UNDER_PEAK_DB = 34;
+/**
  * The same span once its `gainDb` is applied: under it nobody hears the effect. The hash map's
  * quietest effect as mixed peaks at -55 dBFS.
  */
@@ -116,7 +122,7 @@ export const HEARD_FLOOR_DBFS = -80;
 export const FLOORS_SOURCE = "cd474b2db49ce78a";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 2;
+const RULES = 3;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -126,7 +132,8 @@ export const CHECKS_VERSION = createHash("sha256")
     JSON.stringify([
       RULES,
       FLOORS_SOURCE,
-      [EFFECT_FLOOR_DBFS, HEARD_FLOOR_DBFS, HIT_LEVEL, HARD_RISE, ATTACK_WINDOW],
+      [EFFECT_FLOOR_DBFS, EFFECT_UNDER_PEAK_DB, HEARD_FLOOR_DBFS, HIT_LEVEL, HARD_RISE],
+      [ATTACK_WINDOW],
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
@@ -563,6 +570,7 @@ const onsets: Check = async (context) => {
   const out: Finding[] = [];
   const effects: OnsetEffect[] = [];
   const seen = new Set<string>();
+  const tops = new Map<string, number>();
   for (const format of formats) {
     for (const [beat, b] of Object.entries(beats)) {
       for (const sfx of b.sfx) {
@@ -593,6 +601,15 @@ const onsets: Check = async (context) => {
           unfit(
             false,
             `holds no sound above ${EFFECT_FLOOR_DBFS} dBFS in the span played, ${played}: check its in and dur, or replace the file`,
+          );
+          continue;
+        }
+        const top = tops.get(found.file) ?? (await spanPeak(found.file, {}, exec));
+        tops.set(found.file, top);
+        if (top - peak > EFFECT_UNDER_PEAK_DB) {
+          unfit(
+            false,
+            `is timed in what is ${(top - peak).toFixed(1)} dB under the file's own peak, ${played}, which is not its sound: check its in and dur`,
           );
           continue;
         }
