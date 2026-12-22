@@ -14,7 +14,8 @@ PACK = 200  # sentences share a chunk up to this; the model's memory grows fast 
 STRESS = "ˈˌ"
 # Characters whose silence loses nothing. Any other that gets no sound means the word is only partly said.
 SILENT = frozenset(".,;:!?…—–-_/\"'“”‘’()[]{}`")
-CURRENCIES = {"$": "dˈɑləɹ", "£": "pˈWnd", "€": "jˈʊɹ"}  # a sign is said only as its unit's name
+# A sign is said only as its unit's name, in the American and the British voice.
+CURRENCIES = {"$": ("dˈɑləɹ", "dˈɒlə"), "£": ("pˈWnd",), "€": ("jˈʊɹ", "jˈʊəɹQ")}
 SENTENCE_END = frozenset(".!?…")
 
 HINT = "give its spoken form in input.spoken, or write it in the script as it is said"
@@ -59,7 +60,7 @@ def _misread(word: str, tokens: list) -> str | None:
         # A punctuation or symbol token with no sound, inside or beside the word.
         if not t.phonemes and any(c not in SILENT and c not in CURRENCIES for c in t.text):
             return partly
-    if any(sign in word and unit not in out for sign, unit in CURRENCIES.items()):
+    if any(sign in word and not any(u in out for u in units) for sign, units in CURRENCIES.items()):
         return "is an amount that would be said without its currency, which misaki moves to the next word"
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"

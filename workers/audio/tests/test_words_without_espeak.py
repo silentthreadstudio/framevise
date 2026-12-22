@@ -271,3 +271,8 @@ def test_a_piece_with_no_word_is_silence_and_never_reaches_the_model(kokoro, tmp
     quiet = int(fv_audio.speak.PAUSE * fv_audio.speak.RATE)
     assert len(take) == quiet + 2400 + quiet
     assert not take[:quiet].any() and not take[-quiet:].any() and take[quiet:-quiet].all()
+
+
+def test_the_british_voice_says_dollar_and_euro_amounts():
+    english = phonemes.g2p(british=True)
+    assert [ps for _, ps in phonemes.words(english, "$5 or €5")] == ["fˈIv dˈɒləz", "ɔː", "fˈIv jˈʊəɹQz"]
