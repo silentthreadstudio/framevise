@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { probe } from "../../../src/renderer/features/screening/mp4.ts";
-import { createTransport, type Video } from "../../../src/renderer/features/screening/transport.ts";
+import {
+  createTransport,
+  UNCONFIRMED_MS,
+  type Video,
+} from "../../../src/renderer/features/screening/transport.ts";
 
 /** A video element that presents a frame only when told to. */
 function fake() {
@@ -108,7 +112,31 @@ test("an MP4's index says its frames, rate and sound", async () => {
     const bytes = Buffer.concat([box("ftyp", words(0)), box("moov", ...traks), box("mdat")]);
     return probe(async (from, to) => new Uint8Array(bytes.subarray(from, to)), bytes.length);
   };
-  expect(await file(trak("vide"), trak("soun"))).toEqual({ frames: 90, rate: 30, sound: true });
+  expect(await file(trak("vide"), trak("soun"))).toEqual({
+    frames: 90,
+    rate: 30,
+    sound: true,
+    exact: true,
+    variable: false,
+  });
   expect(await file(trak("vide"))).toMatchObject({ sound: false });
   expect(await file()).toBeUndefined();
+});
+
+test("a seek that is never confirmed does not lose what was asked for meanwhile", async () => {
+  const { video, sought, present } = fake();
+  const events = new Map<string, () => void>();
+  video.addEventListener = (type: string, listener: () => void) => events.set(type, listener);
+  const transport = createTransport(30);
+  transport.attach(video, 300);
+  present(0);
+  transport.go(1);
+  transport.go(40);
+  // No frame comes, after the seek or after it is asked once more.
+  events.get("seeked")?.();
+  await new Promise((done) => setTimeout(done, UNCONFIRMED_MS + 50));
+  events.get("seeked")?.();
+  await new Promise((done) => setTimeout(done, UNCONFIRMED_MS + 50));
+  expect(sought.at(-1)).toBe(40.5 / 30);
+  expect(transport.current()).toMatchObject({ wanted: 40, shown: undefined });
 });

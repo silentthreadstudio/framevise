@@ -132,6 +132,10 @@ export interface Facts {
   /** Frames a second. */
   rate: number;
   sound: boolean;
+  /** Its first frame is at zero and no edit list cuts it: frame n is at n / rate. */
+  exact: boolean;
+  /** Its frames do not all last the same. */
+  variable: boolean;
 }
 
 export interface Seen {
@@ -207,7 +211,9 @@ function flaw(m: Material, film: Film, of: (load: Load) => number): string | und
   return parts.flatMap((part) =>
     formatsIn(film).flatMap((format) => {
       const file = part.files[format];
-      const wrong = file && mismatch(format, film, m.seen.get(file.path));
+      const seen = file && m.seen.get(file.path);
+      const wrong =
+        file && (mismatch(format, film, seen) ?? unread(format, m.loads.get(file.path), seen));
       return wrong ? [wrong] : [];
     }),
   )[0];
@@ -224,7 +230,17 @@ export function mismatch(format: FormatId, film: Film, seen: Seen | undefined): 
     const rate = Math.round(facts.rate * 100) / 100;
     return `The ${format} file runs at ${rate} fps; film.json says ${film.fps}.`;
   }
+  if (facts && !facts.exact) {
+    return `The ${format} file does not start at zero, or an edit list cuts it, so it cannot be stepped exactly. Make it again with framevise.`;
+  }
   return undefined;
+}
+
+/** A video that loaded and was not read: nothing about it has been checked. */
+export function unread(format: FormatId, load: Load | undefined, seen: Seen | undefined) {
+  if (load !== "ready" && load !== "unchecked") return undefined;
+  if (seen?.size && seen.facts) return undefined;
+  return `The frames of the ${format} file could not be read, so it cannot be stepped exactly. Make it again with framevise.`;
 }
 
 /** `00:00:01:15`: hours, minutes, seconds and the frame within the second. */

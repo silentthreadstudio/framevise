@@ -34,6 +34,7 @@ import {
   type Screened,
   type Seen,
   toLookAt,
+  unread,
   watched,
 } from "./model.ts";
 import { Screen } from "./Screen.tsx";
@@ -225,10 +226,14 @@ export function Room(props: RoomProps) {
   }, []);
   const [muted, setMuted] = useState(false);
   const transport = useMemo(() => createTransport(fps ?? 1), [fps]);
+  // A file at another rate is counted in its own, so the number is still the picture's.
+  const rate = facts && fps && Math.abs(facts.rate - fps) > 0.01 ? facts.rate : (fps ?? 1);
+  // Frame numbers are said only of a file known to start at zero and to be whole.
+  const numbered = facts?.exact === true;
   const position = useSyncExternalStore(transport.subscribe, transport.current, transport.current);
   const element = file && loads.get(file.path) !== "failed" ? elements.get(file.path) : undefined;
   const length = facts?.frames;
-  useEffect(() => transport.attach(element, length), [transport, element, length]);
+  useEffect(() => transport.attach(element, length, rate), [transport, element, length, rate]);
   useEffect(() => () => transport.attach(undefined), [transport]);
 
   const heading = useRef<HTMLHeadingElement>(null);
@@ -322,7 +327,8 @@ export function Room(props: RoomProps) {
     });
     if (!told || event.defaultPrevented) return;
     event.preventDefault();
-    if (told.do === "step") transport.step(told.by * (told.second ? Math.round(fps ?? 1) : 1));
+    if (!numbered && ["step", "first", "last"].includes(told.do)) return;
+    if (told.do === "step") transport.step(told.by * (told.second ? Math.round(rate) : 1));
     if (told.do === "toggle" && !event.repeat) transport.toggle();
     if (told.do === "first") transport.go(0);
     if (told.do === "last") transport.go(transport.current().frames - 1);
@@ -405,7 +411,8 @@ export function Room(props: RoomProps) {
       const load = video && loads.get(video.path);
       const wrong = video && shape && mismatch(f, shape, seen.get(video.path));
       if (!video) return [{ where, missing: true }];
-      if (wrong) return [{ where, wrong }];
+      const flawed = wrong || (shape && unread(f, load, seen.get(video.path)));
+      if (flawed) return [{ where, wrong: flawed }];
       return load && load !== "ready" && load !== "loading" ? [{ where, path: video.path }] : [];
     }),
   );
@@ -536,6 +543,7 @@ export function Room(props: RoomProps) {
                 {parts.length > 1 && `${part.label} · `}
                 {picture && `${picture.w} × ${picture.h} · `}
                 {Math.round((facts?.rate ?? fps) * 100) / 100} fps
+                {facts?.variable && " · variable frame rate"}
               </p>
             </div>
             {/* A click on the picture is the Play button again, for the mouse. */}
@@ -573,7 +581,9 @@ export function Room(props: RoomProps) {
             <Controls
               transport={transport}
               position={position}
-              fps={fps}
+              fps={rate}
+              numbered={numbered}
+              checking={file !== undefined && loads.get(file.path) === undefined}
               muted={muted}
               onMute={setMuted}
               silent={facts?.sound === false}

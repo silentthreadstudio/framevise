@@ -107,13 +107,18 @@ describe("what is watched", () => {
 
 describe("when Approve is possible", () => {
   const files = formats.map((f) => video(`film/renders/tide-${f}.mp4`));
+  const facts = { frames: 90, rate: 30, sound: true, exact: true, variable: false };
+  const whole = (path: string) => ({
+    size: path.includes("16x9") ? { w: 640, h: 360 } : { w: 360, h: 640 },
+    facts,
+  });
   const material = (change: Partial<Material> = {}): Material => ({
     online: true,
     film,
     truncated: false,
     programme: programme("film", "tide", submission(...files), formats),
     loads: new Map(files.map((f) => [f.path, "ready" as Load])),
-    seen: new Map(),
+    seen: new Map(files.map((f) => [f.path, whole(f.path)])),
     seenOutside: false,
     unpicked: false,
     ...change,
@@ -139,13 +144,21 @@ describe("when Approve is possible", () => {
   });
 
   test("a file of another rate or shape than film.json's holds it up", () => {
-    const seen = (part: object) => material({ seen: new Map([[second, part]]) });
-    const facts = { frames: 75, rate: 25, sound: true };
-    expect(readiness(seen({ facts })).approve).toContain("25 fps");
+    const seen = (part: object) =>
+      material({ seen: new Map([...material().seen, [second, part]]) });
+    expect(readiness(seen({ facts: { ...facts, rate: 25 } })).approve).toContain("25 fps");
     expect(readiness(seen({ size: { w: 1920, h: 1080 } })).approve).toContain("shape");
-    expect(readiness(seen({ size: { w: 360, h: 640 }, facts: { ...facts, rate: 30 } }))).toEqual(
-      {},
-    );
+    expect(readiness(seen(whole(second)))).toEqual({});
+  });
+
+  test("a file that is not stepped exactly, or was never read, holds it up", () => {
+    const seen = (part: object) =>
+      readiness(material({ seen: new Map([...material().seen, [second, part]]) }));
+    const size = whole(second).size;
+    expect(seen({ size, facts: { ...facts, exact: false } }).approve).toContain("framevise");
+    expect(seen({ size }).approve).toContain("could not be read");
+    expect(seen({ facts }).approve).toContain("could not be read");
+    expect(seen({ size, facts: { ...facts, variable: true } })).toEqual({});
   });
 
   test("unshown after Load again may be ticked; a pick is owed", () => {

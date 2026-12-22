@@ -34,6 +34,72 @@ const child = (b: Uint8Array | undefined, ...path: string[]): Uint8Array | undef
     b,
   );
 
+/** `mvhd` and `mdhd`: version 1 keeps 64-bit dates ahead of the timescale. */
+const timescaleOf = (header: Uint8Array) => view(header).getUint32(header[0] === 1 ? 20 : 12);
+
+/** A table of runs: how many frames, and the number they share. A shift may be negative. */
+function runs(box: Uint8Array): [number, number][] {
+  const table = view(box);
+  const found: [number, number][] = [];
+  for (let i = 0, at = 8; i < table.getUint32(4) && at + 8 <= box.length; i++, at += 8) {
+    found.push([table.getUint32(at), table.getInt32(at + 4)]);
+  }
+  return found;
+}
+
+/** When the earliest frame is presented and the latest one ends, in the track's own time. */
+function shown(lasts: [number, number][], shifts: [number, number][]) {
+  let decoded = 0;
+  let first = Number.POSITIVE_INFINITY;
+  let end = Number.NEGATIVE_INFINITY;
+  let run = 0;
+  let used = 0;
+  for (const [count, delta] of lasts) {
+    for (let i = 0; i < count; i++) {
+      while (run < shifts.length && used >= (shifts[run]?.[0] ?? 0)) {
+        run++;
+        used = 0;
+      }
+      const at = decoded + (shifts[run]?.[1] ?? 0);
+      used++;
+      first = Math.min(first, at);
+      end = Math.max(end, at + delta);
+      decoded += delta;
+    }
+  }
+  return { first, end };
+}
+
+/**
+ * Whether the picture is presented from zero and whole. With no edit list the first frame must be at
+ * zero; with one, it must be a single edit that starts on the first frame and reaches the last.
+ */
+function startsAtZero(
+  list: Uint8Array | undefined,
+  first: number,
+  end: number,
+  slack: number,
+  /** Movie ticks to one tick of the track. */
+  scale: number,
+): boolean {
+  if (!list) return Math.abs(first) < slack;
+  const table = view(list);
+  const count = table.getUint32(4);
+  if (count === 0) return Math.abs(first) < slack;
+  const long = list[0] === 1;
+  if (count !== 1 || list.length < 8 + (long ? 20 : 12) || !scale) return false;
+  const length = long ? Number(table.getBigUint64(8)) : table.getUint32(8);
+  // -1 is an empty edit: a wait before the picture starts.
+  const from = long ? Number(table.getBigInt64(16)) : table.getInt32(12);
+  const speed = table.getInt16(long ? 24 : 16);
+  return (
+    from >= 0 &&
+    speed === 1 &&
+    Math.abs(from - first) < slack &&
+    length / scale > end - from - slack
+  );
+}
+
 /** The top-level index, read box header by box header so the picture data is never fetched. */
 async function moov(read: ReadRange, size: number): Promise<Uint8Array | undefined> {
   for (let at = 0; at + 8 <= size; ) {
@@ -56,7 +122,9 @@ async function moov(read: ReadRange, size: number): Promise<Uint8Array | undefin
 export async function probe(read: ReadRange, size: number): Promise<Facts | undefined> {
   const index = await moov(read, size);
   if (!index) return undefined;
-  let picture: { frames: number; rate: number } | undefined;
+  const movie = child(index, "mvhd");
+  const movieScale = movie ? timescaleOf(movie) : 0;
+  let picture: Omit<Facts, "sound"> | undefined;
   let sound = false;
   for (const { type, body } of boxes(index)) {
     if (type !== "trak") continue;
@@ -68,17 +136,27 @@ export async function probe(read: ReadRange, size: number): Promise<Facts | unde
     const header = child(media, "mdhd");
     const times = child(media, "minf", "stbl", "stts");
     if (!header || !times) continue;
-    // Version 1 keeps 64-bit dates ahead of the timescale.
-    const timescale = view(header).getUint32(header[0] === 1 ? 20 : 12);
+    const timescale = timescaleOf(header);
+    const lasts = runs(times);
     let frames = 0;
     let ticks = 0;
-    const table = view(times);
-    for (let i = 0, at = 8; i < table.getUint32(4) && at + 8 <= times.length; i++, at += 8) {
-      frames += table.getUint32(at);
-      ticks += table.getUint32(at) * table.getUint32(at + 4);
+    for (const [count, delta] of lasts) {
+      frames += count;
+      ticks += count * delta;
     }
     // A fragmented file keeps its frames elsewhere and lists none here.
-    if (frames && ticks) picture = { frames, rate: (frames * timescale) / ticks };
+    if (!frames || !ticks) continue;
+    const shift = child(media, "minf", "stbl", "ctts");
+    const { first, end } = shown(lasts, shift ? runs(shift) : []);
+    const list = child(body, "edts", "elst");
+    // The last frame of a file is often given a length of its own.
+    const steady = lasts.at(-1)?.[0] === 1 ? lasts.slice(0, -1) : lasts;
+    picture = {
+      frames,
+      rate: (frames * timescale) / ticks,
+      exact: startsAtZero(list, first, end, ticks / frames / 2, movieScale / timescale),
+      variable: new Set(steady.map(([, delta]) => delta)).size > 1,
+    };
   }
   return picture && { ...picture, sound };
 }

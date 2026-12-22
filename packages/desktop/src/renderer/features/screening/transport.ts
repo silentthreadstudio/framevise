@@ -33,7 +33,7 @@ export interface Transport {
   current(): Position;
   subscribe(listener: () => void): () => void;
   /** The element on screen, or none. The frame asked for is kept across a change. */
-  attach(video: Video | undefined, frames?: number): void;
+  attach(video: Video | undefined, frames?: number, rate?: number): void;
   go(frame: number): void;
   step(by: number): void;
   toggle(): void;
@@ -44,7 +44,9 @@ export const UNCONFIRMED_MS = 400;
 
 export const seekTime = (frame: number, fps: number) => (frame + 0.5) / fps;
 
-export function createTransport(fps: number): Transport {
+export function createTransport(film: number): Transport {
+  /** The rate of the file on screen, which is the film's unless the file differs. */
+  let fps = film;
   let video: Video | undefined;
   let position: Position = { shown: undefined, wanted: 0, playing: false, frames: 0 };
   /** The frame of the seek under way. */
@@ -64,8 +66,9 @@ export function createTransport(fps: number): Transport {
     video.currentTime = seekTime(frame, fps);
   };
 
-  const attach = (next: Video | undefined, frames?: number) => {
+  const attach = (next: Video | undefined, frames?: number, rate = film) => {
     detach?.();
+    fps = rate;
     detach = undefined;
     video = next;
     pending = undefined;
@@ -98,8 +101,11 @@ export function createTransport(fps: number): Transport {
           next.currentTime = seekTime(pending, fps) + 0.001 / fps;
           return;
         }
+        const sought = pending;
         pending = undefined;
         set({ shown: undefined });
+        // What was asked for meanwhile is still asked for.
+        if (position.wanted !== sought) seek(position.wanted);
       }, UNCONFIRMED_MS);
     };
     const onReady = () => {
