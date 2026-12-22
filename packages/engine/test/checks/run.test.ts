@@ -481,14 +481,23 @@ describe("runChecks over a film folder", () => {
     assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
   });
 
+  test("judges each beat render, made one after the other", async () => {
+    const dir = folder("beat-by-beat");
+    for (const beat of ["b1", "b2"]) {
+      await sleep(20);
+      await render(dir, `beats/${beat}/renders/${beat}-16x9.mp4`, DUR);
+    }
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [true, true] });
+  });
+
   test("does not judge a render when a file of the film was removed since", async () => {
     const dir = folder("removed");
-    put(dir, "beats/b1/logo.png", "in the picture");
+    put(dir, "beats/b1/assets/logo.png", "in the picture");
     await sleep(20);
     await render(dir, DELIVERABLE, 2);
     assert.deepEqual(told(await run(dir, ["length"])), { length: [true] });
     await sleep(20);
-    rmSync(join(dir, "beats/b1/logo.png"));
+    rmSync(join(dir, "beats/b1/assets/logo.png"));
     assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
   });
 

@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
+  existsSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -34,8 +35,11 @@ const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
 /** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT =
   /^(critique|decisions|notes|styleframes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/;
-/** Folders whose own times change when something is made in them. */
-const MADE_IN = /^$|^sound(\/|$)/;
+/**
+ * Folders whose own times change when something is made in them, beside any that holds a renders
+ * folder: the root (the cue table) and the stem's.
+ */
+const MADE_IN = /^$|^sound(\/stems)?$/;
 
 export interface FilmState {
   /** One hash over the path and bytes of every file counted, and the target of every link. */
@@ -47,8 +51,8 @@ export interface FilmState {
   seen: Map<string, string>;
   /**
    * The file or folder of the film a render is made from that changed last, by the later of its
-   * modified and changed times: a file put there with an old date still counts as new, and a
-   * removed one changes its folder.
+   * modified and changed times: a file put there with an old date still counts as new, and one
+   * removed changes its folder, unless things are made in that folder (`MADE_IN`).
    */
   newest: { path: string; at: number } | undefined;
 }
@@ -117,7 +121,9 @@ export function filmState(dir: string, digests: Map<string, string> = new Map())
         const real = realpathSync(full);
         // A link to a folder is followed once, and never to one that holds the film.
         if (link !== undefined && (held.has(real) || real === root || inside(real, root))) continue;
-        if (!renders && !MADE_IN.test(path)) aged(path, target);
+        if (!renders && !MADE_IN.test(path) && !existsSync(join(full, "renders"))) {
+          aged(path, target);
+        }
         walk(path, renders, link === undefined ? held : new Set([...held, real]));
       }
     }
