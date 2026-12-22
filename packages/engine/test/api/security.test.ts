@@ -4,6 +4,7 @@
  * resolve only to registered folders.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -17,10 +18,11 @@ import { request } from "node:http";
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { serve } from "../../src/api/index.ts";
 import { runtimeListen } from "../../src/api/transport/index.ts";
 import { connect, type EngineClient, EngineError, enginePaths } from "../../src/client/index.ts";
-import { stopEngine, withHome } from "./helpers.ts";
+import { readLock, stopEngine, withHome } from "./helpers.ts";
 
 interface Raw {
   port?: number;
@@ -116,6 +118,64 @@ function withInProcessHome(fn: (home: string) => Promise<void>) {
   });
 }
 
+const MAIN = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+
+/** The PID in the lock file; undefined while there is none or it is half written. */
+function lockPid(home: string): number | undefined {
+  try {
+    return readLock(home)?.pid;
+  } catch {
+    return undefined;
+  }
+}
+
+const { openDb } = process.versions.bun
+  ? await import("../../src/journal/db/bun.ts")
+  : await import("../../src/journal/db/node.ts");
+
+/** The spawned engine's exit; with two @types/node versions installed, ChildProcess loses it. */
+interface Exits {
+  once(event: "exit", listener: () => void): void;
+}
+
+/** Starts an engine on `home` and blocks this thread until it has written its lock. */
+function startBlocking(home: string) {
+  const engine = spawn(process.execPath, [MAIN, "serve"], {
+    cwd: home,
+    env: { ...process.env, FRAMEVISE_HOME: home },
+    stdio: "ignore",
+  });
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + 20_000;
+  while (lockPid(home) !== engine.pid) {
+    if (Date.now() > deadline) {
+      engine.kill("SIGKILL");
+      throw new Error("the second engine wrote no lock");
+    }
+    Atomics.wait(pause, 0, 0, 10);
+  }
+  return engine;
+}
+
+/**
+ * A database for the first engine that starts a second one on `home` at the point where the first
+ * releases its journal, and holds the first there until the second answers.
+ */
+function startingOnRelease(home: string) {
+  let second: ReturnType<typeof startBlocking> | undefined;
+  const open: typeof openDb = (path) => {
+    const db = openDb(path);
+    return {
+      ...db,
+      close: () => {
+        db.close();
+        second ??= startBlocking(home);
+      },
+    };
+  };
+  return { openDb: open, second: () => second };
+}
+
 async function gateStatus(client: EngineClient, film: string) {
   return (await client.status({ film })).gates[0]?.status;
 }
@@ -195,6 +255,62 @@ describe("engine security", () => {
         await second.stop();
       }
     }));
+
+  const stops: [string, (home: string, db: typeof openDb) => Promise<void>][] = [
+    [
+      "stop",
+      async (home, db) => {
+        const engine = await serve({ home, openDb: db, log: () => {} });
+        await engine.stop();
+      },
+    ],
+    [
+      "a failed start",
+      (home, db) =>
+        assert.rejects(
+          serve({
+            home,
+            openDb: db,
+            log: () => {},
+            listen: async (options, handler) => {
+              if (!("unix" in options)) return runtimeListen(options, handler);
+              throw new Error("no socket");
+            },
+          }),
+          /no socket/,
+        ),
+    ],
+  ];
+  for (const [label, stopping] of stops) {
+    const name = `${label} leaves the files of an engine that takes the journal from it`;
+    test(name, { timeout: 30_000 }, () =>
+      withHome(async ({ home }) => {
+        const paths = enginePaths(home);
+        const release = startingOnRelease(home);
+        try {
+          await stopping(home, release.openDb);
+          const second = release.second();
+          assert.ok(second, "the journal was never released");
+          for (const file of [paths.socket, paths.token, paths.lock]) {
+            assert.equal(existsSync(file), true, `${file} of the second engine is gone`);
+          }
+          assert.equal(lockPid(home), second.pid);
+          const client = await connect({ home, autostart: false });
+          assert.equal((await client.info()).pid, second.pid);
+        } finally {
+          const second = release.second();
+          if (second && second.exitCode === null) {
+            const exited = new Promise<void>((resolve) =>
+              (second as unknown as Exits).once("exit", resolve),
+            );
+            if (second.kill("SIGTERM")) await exited;
+          }
+          // A lock naming this process would have `withHome` signal the test runner.
+          if (lockPid(home) === process.pid) rmSync(paths.lock, { force: true });
+        }
+      }),
+    );
+  }
 
   test("the page answers only its own loopback Host", () =>
     withOpenGate(async ({ url, port }) => {

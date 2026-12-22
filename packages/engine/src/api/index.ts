@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
-import { type Journal, JournalBusyError, openJournal } from "../journal/index.ts";
+import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { openFilms } from "./films.ts";
 import { createPage } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
@@ -36,6 +36,8 @@ export interface ServeOptions {
   home?: string;
   /** The transport; defaults to this runtime's. */
   listen?: Listen;
+  /** Opens the journal's database; defaults to this runtime's. */
+  openDb?: OpenDb;
   /** Where the engine logs; defaults to stderr. */
   log?: (message: string) => void;
   /** How renders run: the HyperFrames CLI and the machine; the real ones when absent. */
@@ -46,7 +48,7 @@ export interface Engine {
   readonly info: EngineInfo;
   /** The gate page's TCP port on 127.0.0.1. */
   readonly pagePort: number;
-  /** Stops both listeners, closes the journal and removes the socket, the token, then the lock. */
+  /** Stops both listeners, removes the socket, the token, then the lock, and closes the journal. */
   stop(): Promise<void>;
 }
 
@@ -63,11 +65,11 @@ const logToStderr = (message: string) => {
  */
 const TAKE_JOURNAL_MS = 1_500;
 
-async function takeJournal(paths: EnginePaths): Promise<Journal> {
+async function takeJournal(paths: EnginePaths, openDb?: OpenDb): Promise<Journal> {
   const deadline = Date.now() + TAKE_JOURNAL_MS;
   for (;;) {
     try {
-      return openJournal(paths.journal);
+      return openJournal(paths.journal, openDb);
     } catch (e) {
       if (!(e instanceof JournalBusyError) || liveLock(paths) || Date.now() >= deadline) throw e;
     }
@@ -95,7 +97,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const events = createEvents();
   // Every writer goes through this one, so the room hears of every change.
-  const journal = publishing(await takeJournal(paths), events.publish);
+  const journal = publishing(await takeJournal(paths, options.openDb), events.publish);
   const listeners: Listener[] = [];
   let work: Work | undefined;
   const cleanup = async () => {
@@ -103,11 +105,16 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
     await work?.close();
-    journal.close();
-    rmSync(paths.socket, { force: true });
-    rmSync(paths.token, { force: true });
-    // Last, so that a missing lock means every file is gone.
-    rmSync(paths.lock, { force: true });
+    // The journal closes after the files are gone: until then no other engine can start, so this
+    // one never removes a newer engine's files.
+    try {
+      rmSync(paths.socket, { force: true });
+      rmSync(paths.token, { force: true });
+      // Last, so that a missing lock means every file is gone.
+      rmSync(paths.lock, { force: true });
+    } finally {
+      journal.close();
+    }
   };
 
   try {
