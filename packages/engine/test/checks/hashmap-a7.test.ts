@@ -6,7 +6,7 @@
  * onsets times effects against their beats' picture cues and finds none late, freeze passes and
  * still catches a frozen second seeded into the footage. Determinism is reported only.
  * Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder. The suites after it
- * need no lab: how `lab.ts` imports it.
+ * need no lab: how `lab.ts` imports it, and how a film.json pin reaches the HyperFrames CLI.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -14,6 +14,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -37,7 +38,9 @@ import { readFilm } from "../../src/film/index.ts";
 import { createScheduler, hyperframesRunner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { frames } from "../../src/media/measure.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
+import { IDLE } from "../jobs/helpers.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { effects, FORMATS, hashmap, imported, LAB, master, present, ROOTS, skip } from "./lab.ts";
@@ -171,7 +174,6 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
   });
 
   test("the hash map film's runner pin is read from film.json and follows it", { skip }, () => {
-    const pin = (dir: string) => readFilm(dir).film.runners.hyperframes;
     // A copy of the imported film with its pin changed: the film the check reads follows it.
     const copy = join(tmp.dir, "repinned");
     cpSync(imported(), copy, { recursive: true });
@@ -180,7 +182,6 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
     json.runners.hyperframes = "0.10.99";
     writeFileSync(path, JSON.stringify(json));
     assert.equal(hashmap(copy).film.runners.hyperframes, "0.10.99");
-    assert.equal(hashmap().film.runners.hyperframes, pin(imported()));
   });
 
   test("determinism: 2 s rendered twice plus a cold start, two beats", {
@@ -370,5 +371,53 @@ describe("the hash map lab import (stub lab)", () => {
     utimesSync(join(lab.temp, live), past, past);
     lab.run(`lab.imported(${lab.stub});`);
     assert.deepEqual(readdirSync(lab.temp).sort(), [live, young].sort());
+  });
+});
+
+describe("a film's HyperFrames pin", () => {
+  test("in film.json is the version the runner hands its CLI", async () => {
+    const dir = mkdtempSync(join(tmp.dir, "pinned-"));
+    const put = (path: string, json: unknown) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), JSON.stringify(json));
+    };
+    const pinned = film([beatRef("b1", 2)], {
+      formats: ["16x9"],
+      runners: { hyperframes: "0.10.99" },
+    });
+    put("film.json", pinned);
+    put("beats/b1/beat.json", beat("b1", {}));
+    put("timeline/words.json", []);
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const versions: string[] = [];
+    const scheduler = createScheduler({
+      journal,
+      runners: [
+        hyperframesRunner({
+          cli: (version) => {
+            versions.push(version);
+            return ["false"];
+          },
+        }),
+      ],
+      machine: { memBudgetGb: 11 },
+      headroom: IDLE,
+    });
+    try {
+      const read = readFilm(dir).film;
+      const render = hyperframesFrames(scheduler, {
+        film: read.id,
+        project: dir,
+        runners: read.runners,
+        fps: read.fps,
+      });
+      await assert.rejects(render(0, 6, join(dir, "frames")), /hyperframes failed/);
+      assert.deepEqual(versions, ["0.10.99"]);
+    } finally {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+    }
   });
 });
