@@ -71,6 +71,10 @@ verdict. The two JSON examples below are checked against those types by
   plays the file to its end. Every voice take and effect file is peak-normalised before its gain.
 - With more than one take, each is then brought to the loudness of the first clip's take, measured over
   what the film plays of it: a take with one knock in it would otherwise end quieter than the rest.
+- The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
+  playing). Music that plays under less than half of the voiced time, such as a track that enters as the
+  voice ends or is silent under it, keeps its own level instead, and stays 10 LU or more under the voice
+  where they meet. A very quiet stretch under the voice raises the music 6 dB over its own level at most.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - `holds` are deliberate silences: voice and music are zero there; effects ring through.

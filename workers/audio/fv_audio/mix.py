@@ -49,7 +49,7 @@ from .follow import (
     save,
     true_peak,
 )
-from .loudness import SILENT
+from .loudness import SILENT, kweight
 
 # The proven chain's settings (projects/hashmap/film/build.py).
 VOICE_REF_DB = -3.0  # the voice take is peak-normalised, then set 3 dB under full scale
@@ -57,6 +57,11 @@ VOICE_PLR, EFFECTS_PLR = 11.0, 12.0  # bus peak ceilings, dB over the voice's lo
 EFFECTS_UNDER = 6.0  # inside the voice, an effect's momentary peak sits at least this far under the voice's
 MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced spans
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
+MUSIC_CLEAR = 10.5  # LU (10 asked, and room for measuring): music that plays under less than PART of the voiced time stays this far under it
+PART = 0.5
+MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
+AUDIBLE = 1e-4  # -80 dBFS: the music plays where it passes this ...
+REST_S = 1.0  # ... and through a rest shorter than this
 HOLD_T, BRIDGE = 0.15, 0.70  # the duck holds 0.15 s past a span; words closer than BRIDGE s join
 
 DELIVERABLES = ("film", "share", "short")
@@ -543,6 +548,67 @@ def music_track(path: Path, start: float, n: int) -> Signal:
     return Signal(n, read)
 
 
+def playing(mb: Signal) -> Signal:
+    """Where the music plays: a boolean per sample, by stretches of 10 ms, rests under REST_S included."""
+    frame = int(0.01 * SR)
+    loud = np.zeros(mb.n // frame + 1, bool)
+    for k in range(0, len(loud), 1000):
+        x = np.abs(mb.read(k * frame, min(mb.n, (k + 1000) * frame))).max(axis=1)
+        x = np.pad(x, (0, -len(x) % frame))
+        loud[k : k + len(x) // frame] = x.reshape(-1, frame).max(axis=1) > AUDIBLE
+    at = np.flatnonzero(loud)
+    for a, b in zip(at[:-1], at[1:], strict=True):
+        if 1 < b - a <= REST_S * SR / frame:
+            loud[a:b] = True
+    return Signal(mb.n, lambda i, j: loud[np.arange(i, j) // frame])
+
+
+def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> float:
+    """The most gain, in dB, that leaves `under` MUSIC_CLEAR LU under the voice wherever both play: in
+    stretches of 0.4 s at most, each against the voice as loud as it is over the 0.4 s that end with it, or as
+    its whole if that is quieter. No stretch is measured against a pause over 10 LU under the voice."""
+    window, warm = int(0.4 * SR), int(0.1 * SR)
+
+    def level(x: Signal, a: int, b: int) -> float:
+        first = max(0, a - warm)
+        y = kweight(x.read(first, b))[a - first :]
+        return -0.691 + 10 * math.log10((y**2).sum(axis=1).mean() + 1e-20)
+
+    most = math.inf
+    for i, j in blocks(0, under.n):
+        edges = np.flatnonzero(np.diff(np.r_[False, both.read(i, j), False]))
+        for a, b in zip(i + edges[::2], i + edges[1::2], strict=True):
+            for s in range(a, b, window):
+                e = min(s + window, b)
+                there = max(voice - MUSIC_CLEAR, min(voice, level(vbus, max(0, e - window), e)))
+                most = min(most, there - MUSIC_CLEAR - level(under, s, e))
+    return most
+
+
+def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[Span], voice: float,
+               both: Signal) -> tuple[float, bool]:
+    """(The music's gain in dB, whether the music is the voice's bed). A bed, one that plays under PART of the
+    voiced time or more, is set MUSIC_UNDER the voice over the time both play. Any other keeps its own level,
+    as if that had played under the voice, and MUSIC_CLEAR under it where they meet. The level a bed's quiet
+    stretch asks for is never over its own by more than MUSIC_LIFT."""
+    n = vbus.n
+    shared, voiced = Meter(), 0
+    met = 0
+    for i, j in blocks(0, n):
+        said = voiced_mask(spans, i, j)
+        meet = said & both.read(i, j)
+        voiced, met = voiced + int(said.sum()), met + int(meet.sum())
+        if meet.any():
+            shared.add(under.read(i, j)[meet])
+    whole = lufs(mb)
+    own = None if whole <= SILENT else (voice - MUSIC_UNDER) - (whole - job.duck.db)
+    if met >= PART * voiced:
+        g = (voice - MUSIC_UNDER) - shared.lufs(gated=False)
+        return (g if own is None else min(g, own + MUSIC_LIFT)), True
+    g = 0.0 if own is None else own
+    return (min(g, clear_of_voice(vbus, under, both, voice)) if met else g), False
+
+
 def build_music(job: MixJob, vbus: Track) -> Track:
     n = vbus.n
     if job.music_file is None:
@@ -556,12 +622,20 @@ def build_music(job: MixJob, vbus: Track) -> Track:
         env = duck_env(spans, job.sections, n, extra, job.duck)
         return Signal(n, lambda i, j: mb.read(i, j) * env.read(i, j)[:, None] * gain)
 
-    def level(x: Signal, lo: float = 0.0, hi: float = math.inf, gated: bool = True) -> float | None:
-        """The loudness of `x` over the voiced samples within [lo, hi] film seconds; None where none is."""
+    on = playing(mb)
+    both = Signal(n, lambda i, j: voiced_mask(spans, i, j) & on.read(i, j))
+
+    def level(
+        x: Signal, lo: float = 0.0, hi: float = math.inf, gated: bool = True, where: Signal | None = None
+    ) -> float | None:
+        """The loudness of `x` over the voiced samples within [lo, hi] film seconds, and only where `where`
+        is true if given; None where there are none."""
         m = Meter()
         first = min(n, int(lo * SR))
         for i, j in blocks(first, n if hi == math.inf else max(first, min(n, int(hi * SR)))):
             mask = voiced_mask(spans, i, j, lo, hi)
+            if where is not None:
+                mask &= where.read(i, j)
             if mask.any():
                 m.add(x.read(i, j)[mask])
         return m.lufs(gated) if m.n else None
@@ -570,13 +644,12 @@ def build_music(job: MixJob, vbus: Track) -> Track:
     voice = level(vbus)
     if voice is None:
         raise JobError("no voice word falls inside the film")
-    under = ducked(flat)
-    g = (voice - MUSIC_UNDER) - level(under, gated=False)
+    g, bed = music_gain(job, vbus, mb, ducked(flat), spans, voice, both)
     md = ducked(flat, 10 ** (g / 20))
-    extra = []
-    for sec in job.sections:
-        here = level(md, sec.start, sec.end, gated=False)
-        deepen = 0.0 if here is None else (here - level(vbus, sec.start, sec.end)) + MUSIC_CAP
+    extra = [] if bed else flat
+    for sec in job.sections if bed else []:
+        here = level(md, sec.start, sec.end, gated=False, where=on)
+        deepen = 0.0 if here is None else (here - level(vbus, sec.start, sec.end, where=on)) + MUSIC_CAP
         extra.append(round(max(0.0, deepen), 2))
     out = ducked(extra, 10 ** (g / 20))
     return keep(Signal(n, lambda i, j: zeroed(out.read(i, j), i, job.holds)))
