@@ -13,16 +13,7 @@ const expects = (definition: ProcessDefinition) =>
 
 const REPO = join(import.meta.dirname, "../../../..");
 /** Stages whose skill is not written yet: T31, T47 and T48 take theirs off this list. */
-const NO_SKILL_YET = [
-  "script",
-  "beat",
-  "build",
-  "assemble",
-  "critique",
-  "film",
-  "package",
-  "publish",
-];
+const NO_SKILL_YET = ["beat", "build", "assemble", "critique", "film", "package", "publish"];
 const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
 
 describe("stageGraph", () => {

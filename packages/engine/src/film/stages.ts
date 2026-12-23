@@ -154,6 +154,7 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   // The script step ends with the grey film: every beat as boxes, watched before its look.
   script: {
     agent: "fv-director",
+    skill: "fv-beat-plan",
     gate: "animatic",
     allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND],
   },

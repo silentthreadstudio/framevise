@@ -9,13 +9,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe } from "node:test";
 import type { Beat, BeatFilm } from "@framevise/spec";
 import { timesMisses } from "../../src/api/cues.ts";
+import { checkContinuity } from "../../src/checks/continuity.ts";
+import { checkReadingTime } from "../../src/checks/reading.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
+import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { type Home, reach, withHome } from "./helpers.ts";
@@ -386,5 +390,45 @@ describe("a submit's times.js", () => {
       authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } });
       const [miss] = timesMisses(h.film, stage);
       assert.match(miss?.message ?? "", /cues\/late \(unknown-mark\).*run framevise cues build/);
+    }));
+});
+
+/** The files of the script skill's example, by path: each `## \`path\`` heading and its block. */
+function example(): [string, string][] {
+  const at = join(import.meta.dirname, "../../../../skills/fv-beat-plan/references/example.md");
+  const blocks = readFileSync(at, "utf8").matchAll(/^## (`.+`)\n\n```\w+\n([\s\S]*?)^```$/gm);
+  return [...blocks].flatMap(([, paths = "", text = ""]) =>
+    [...paths.matchAll(/`([^`]+)`/g)].map(([, path = ""]): [string, string] => [path, text]),
+  );
+}
+
+describe("the script skill's example", () => {
+  test("is a film the spec, the step's submit and the checks take whole", () =>
+    withHome(async (h) => {
+      const files = example();
+      assert.equal(files.length, 10);
+      for (const [path, text] of files) {
+        mkdirSync(dirname(join(h.film, path)), { recursive: true });
+        writeFileSync(join(h.film, path), text);
+      }
+      writeFileSync(join(h.film, "idea.md"), "why bread rises");
+      const script = stageGraph().stages.find((s) => s.id === "script");
+      assert.ok(script);
+      assert.deepEqual(
+        timesMisses(h.film, script).map((m) => m.path),
+        ["beats/hook/times.js", "beats/answer/times.js"],
+      );
+      const engine = await reach({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      assert.deepEqual(timesMisses(h.film, script), []);
+      assert.deepEqual(checkOutputs(h.film, script), []);
+      const folder = readFilm(h.film);
+      for (const report of [checkContinuity(folder), checkReadingTime(folder)]) {
+        assert.deepEqual(
+          report.findings.filter((f) => f.ok !== true),
+          [],
+          report.kind,
+        );
+      }
     }));
 });

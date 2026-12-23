@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { ConceptOption, DEFAULT_STAGES, Measurement, TextLine } from "@framevise/spec";
+import { MIN_TEXT_CAP_PX } from "../../src/checks/floors.ts";
+import { MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE } from "../../src/checks/renders.ts";
 import { BRIEF_MAX_LINES, BRIEFS, briefFor } from "../../src/film/briefs/index.ts";
 
 /** A line that wraps more than once would make the brief longer than a screen. */
@@ -32,6 +34,10 @@ describe("stage briefs", () => {
     assert.match(script, /carries across a join is the same box on both sides/);
     assert.match(script, /framevise render all.*framevise mix.*framevise assemble/);
     assert.match(script, /facts\.json/);
+    assert.match(script, /framevise cues build/);
+    assert.match(script, new RegExp(`under ${MIN_TEXT_CAP_PX} px`));
+    assert.match(script, new RegExp(`over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill`));
+    assert.match(script, new RegExp(`at most ${MAX_STILL_SHARE * 100} %`));
   });
 
   for (const stage of ["assemble", "film"]) {
