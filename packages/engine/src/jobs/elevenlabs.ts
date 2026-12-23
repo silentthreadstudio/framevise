@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
-import { filmPath, filmRelative } from "../film/confine.ts";
+import { filmPath, filmRelative, realTarget } from "../film/confine.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { RunContext, Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
@@ -97,7 +97,7 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
   const api = options.api ?? API;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const turn = turns(REQUESTS_AT_ONCE);
-  /** The folders being asked for, by the job that asks. Lowercased: macOS reads one for two. */
+  /** The folders being asked for, by the job that asks: each as the disk has it. */
   const asked = new Map<string, string>();
   return {
     kind: ELEVENLABS_KIND,
@@ -123,7 +123,9 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       const held = [take, words].find((path) => existsSync(path));
       if (held) throw new Error(`${held} already holds a take: give this one another folder`);
       // Claimed and queued before anything is awaited, so both keep the order of the submits.
-      const claim = folder.toLowerCase();
+      // The real folder, whatever link or letters spell it: macOS reads two cases or two
+      // Unicode forms of a name as one.
+      const claim = realTarget(folder).normalize("NFC").toLowerCase();
       const by = asked.get(claim);
       if (by !== undefined) {
         throw new Error(

@@ -1096,3 +1096,39 @@ describe("voice-elevenlabs requests at once", () => {
     assert.equal(posts(s.seen).length, 2);
   });
 });
+
+describe("voice-elevenlabs one folder by two spellings", () => {
+  const slow: Speak = (text, res) => void setTimeout(() => spoken(text, res), 100);
+  /** Two jobs at once, each a film folder and an out folder under the test's own folder. */
+  const spellings: [string, [string, string], [string, string]][] = [
+    ["a link to the film", ["film", "film/a"], ["link", "link/a"]],
+    ["a link to the film, for the out folder only", ["film", "film/a"], ["link", "film/a"]],
+    ["a link inside the film", ["film", "film/sub/a"], ["film", "film/alias/a"]],
+    ["composed and decomposed letters", ["film", "film/caf\u00e9"], ["film", "film/cafe\u0301"]],
+  ];
+  for (const [name, one, two] of spellings) {
+    test(`sends one take once through ${name}`, async (t) => {
+      const s = await setup(t, { speak: slow });
+      mkdirSync(join(s.dir, "film", "sub"), { recursive: true });
+      symlinkSync(join(s.dir, "film"), join(s.dir, "link"));
+      symlinkSync(join(s.dir, "film", "sub"), join(s.dir, "film", "alias"));
+      const jobs = [one, two].map(([film, out]) =>
+        s.speak({ film: join(s.dir, film), out: join(s.dir, out) }),
+      );
+      const [first, second] = await Promise.all(jobs.map((j) => j.done));
+      assert.equal(first?.job.status, "done", first?.job.reason);
+      assert.equal(second?.job.status, "failed");
+      assert.equal(second?.job.credits, undefined);
+      assert.equal(posts(s.seen).length, 1);
+    });
+  }
+
+  test("sends two honest takes in a row, both", async (t) => {
+    const s = await setup(t);
+    for (const name of ["caf\u00e9", "cafe"]) {
+      const { job } = await s.speak({ out: join(s.dir, "film", name) }).done;
+      assert.equal(job.status, "done", job.reason);
+    }
+    assert.equal(posts(s.seen).length, 2);
+  });
+});
