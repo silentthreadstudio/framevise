@@ -129,7 +129,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const spawn = options.spawn ?? runtimeSpawn;
   const headroom: Headroom = { ...DEFAULT_HEADROOM, ...options.headroom };
   const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
-  const log = options.log ?? ((message) => console.error(`framevise engine: ${message}`));
+  const sink = options.log ?? ((message) => console.error(`framevise engine: ${message}`));
+  /** A log that throws must not cut short what the engine does next, such as keeping a figure. */
+  const log = (message: string) => {
+    try {
+      sink(message);
+    } catch {
+      // There is nowhere left to say it.
+    }
+  };
   const runners = new Map(options.runners.map((r) => [r.kind, r]));
   const ports = portPool();
 
@@ -167,12 +175,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     // Local work has no account: no cap counts what it reports.
     let said = reported;
     if (provider !== undefined) {
-      said +=
-        capOf(job) === undefined
-          ? `: check your ${provider} usage page`
-          : `: all of it counts against the film's cap; ${advice(provider)}`;
+      said += capped(job)
+        ? `: all of it counts against the film's cap; ${advice(provider)}`
+        : `: check your ${provider} usage page`;
     }
     return reason ? `${reason}; ${said}` : said;
+  };
+
+  /**
+   * Whether the job has a cap to speak of, asked while its row is written: one that cannot be read,
+   * such as from a half edited film, counts as none here, so the figure is written all the same.
+   */
+  const capped = (job: LiveJob): boolean => {
+    try {
+      return capOf(job) !== undefined;
+    } catch {
+      return false;
+    }
   };
 
   /** What the owner can do about a cap that the count has reached. */
@@ -527,7 +546,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       try {
         beforeStart?.();
       } catch (e) {
-        job.failure = e instanceof Error ? e.message : String(e);
+        job.failure = messageOf(e);
         cancel(job);
         return { ...CANCELLED, error: job.failure };
       }
@@ -609,7 +628,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();
       if (job.overCap) return end({ status: "refused", reason: job.overCap });
-      return end({ status: "failed", reason: e instanceof Error ? e.message : String(e) });
+      return end({ status: "failed", reason: messageOf(e) });
     } finally {
       leave(job);
       for (const port of job.ports) ports.release(port);
@@ -684,8 +703,16 @@ function creditsOf(provider: string | undefined, { credits }: Job): string | und
   return `${credits} ${provider} credits`;
 }
 
+/**
+ * What was thrown, in words. Anything can be thrown, and a throw here would leave the job's last
+ * row, and the figure on it, unwritten.
+ */
 function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  try {
+    return String(e instanceof Error ? e.message : e);
+  } catch {
+    return "an error with no message";
+  }
 }
 
 function round(gb: number): number {

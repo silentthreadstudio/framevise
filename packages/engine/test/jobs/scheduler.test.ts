@@ -1376,3 +1376,110 @@ describe("a local job whose last row the journal refuses", () => {
     }
   });
 });
+
+describe("what may throw between a charge and its row", () => {
+  /** A job estimated at 3 that does `body`, over a journal that refuses rows while `full`. */
+  const paid = (body: Runner["run"], options: Partial<SchedulerOptions> = {}) => {
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const disk = { full: false };
+    const scheduler = createScheduler({
+      journal: {
+        ...journal,
+        appendJob: (film, job) => {
+          if (disk.full) throw new Error("database or disk is full");
+          return journal.appendJob(film, job);
+        },
+      },
+      runners: [{ ...cloud, run: body }],
+      machine: { memBudgetGb: 11 },
+      headroom: { ...IDLE, recheckMs: 10 },
+      log: () => {},
+      ...options,
+    });
+    return {
+      disk,
+      run: () => scheduler.submit(spend("a", 3, 0)).done,
+      kept: () => journal.jobs(FILM)[0]?.credits,
+      async end() {
+        await scheduler.close();
+        journal.close();
+        cleanup();
+      },
+    };
+  };
+
+  test("keeps a charge far above its estimate when the film's cap cannot be read", async () => {
+    const film = { halfEdited: false };
+    let atOnce: number | undefined;
+    const s = paid(
+      async (_, ctx) => {
+        ctx.spend(3, true);
+        film.halfEdited = true;
+        ctx.spend(9999);
+        atOnce = s.kept();
+        return { credits: 9999 };
+      },
+      {
+        creditCaps: () => {
+          if (film.halfEdited) throw new SyntaxError("film.json is not JSON");
+          return { "comfy-cloud": 100 };
+        },
+      },
+    );
+    try {
+      const { job } = await s.run();
+      assert.equal(atOnce, 9999);
+      assert.deepEqual([job.status, job.credits, s.kept()], ["done", 9999, 9999]);
+      assert.match(job.reason ?? "", /reported 9999 credits.*check your comfy-cloud usage page$/);
+    } finally {
+      await s.end();
+    }
+  });
+
+  test("keeps a refused figure when the runner then throws what has no words", async () => {
+    for (const thrown of [Object.create(null), Object.assign(new Error(), { message: 7 })]) {
+      const s = paid(async (_, ctx) => {
+        ctx.spend(3, true);
+        s.disk.full = true;
+        try {
+          ctx.spend(9999);
+        } catch {
+          // As a voice runner does: what was paid for is still read.
+        }
+        s.disk.full = false;
+        throw thrown;
+      });
+      try {
+        const { job } = await s.run();
+        assert.deepEqual([job.status, job.credits, s.kept()], ["failed", 9999, 9999]);
+      } finally {
+        await s.end();
+      }
+    }
+  });
+
+  test("writes a refused figure on its own when the log throws", async () => {
+    const s = paid(
+      async () => {
+        s.disk.full = true;
+        return { credits: 9999 };
+      },
+      {
+        log: () => {
+          throw new Error("the log is closed");
+        },
+      },
+    );
+    // The queued row is written before the runner runs, so only the figure is refused.
+    try {
+      const { job } = await s.run();
+      assert.deepEqual([job.status, job.credits], ["done", 9999]);
+      s.disk.full = false;
+      assert.ok(await until(() => s.kept() === 9999), `the journal holds ${s.kept()}`);
+    } finally {
+      s.disk.full = false;
+      await s.end();
+    }
+  });
+});
