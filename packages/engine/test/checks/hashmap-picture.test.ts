@@ -23,8 +23,11 @@ describe("AC5's picture on the hash map's masters (local-only)", () => {
   for (const format of FORMATS) {
     const beats = h?.film.beats ?? [];
     const read = beats.map((b) => ({ path: beatRender(b.id, format), format }));
+    const why = unfit([...masters([format]), ...read]);
+    // Only the 16:9 beats have been drawn for this: a skip of another format says so.
+    const skip = why && format !== "16x9" ? `the picture comparison covers 16:9 only: ${why}` : why;
     test(`picture ${format}: the engine's assembly from the beat renders matches the master (SSIM >= 0.99)`, {
-      skip: unfit([...masters([format]), ...read]),
+      skip,
       timeout: 450_000,
     }, async () => {
       if (!h) return;

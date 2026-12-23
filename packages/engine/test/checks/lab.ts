@@ -7,7 +7,8 @@
  *
  * The tests that judge rendered files read them from the lab, or from the folder
  * FV_HASHMAP_MASTERS names: `renders/hashmap-<format>.mp4` and `-share.mp4` (the masters and their
- * share copies) and `beats/<beat>-<format>.mp4` (each beat's render). A test skips, saying why,
+ * share copies), `beats/<beat>-<format>.mp4` (each beat's render) and `joins.json` (the masters'
+ * own joins, read by `hashmap-ac5.test.ts`). A test skips, saying why,
  * when one of its files is missing or not at the film's size.
  */
 import assert from "node:assert/strict";
