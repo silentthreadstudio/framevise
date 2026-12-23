@@ -50,8 +50,10 @@ export const Job = z.strictObject({
   reason: z.string().optional(),
   /** From 0 to 1. */
   progress: z.number().min(0).max(1).optional(),
-  /** Credits the runner reports as spent. */
+  /** Credits the runner reports as spent, on a job however it ended or still under way. */
   credits: z.number().nonnegative().optional(),
+  /** The provider gave no figure, so `credits` is the estimate made before the request. */
+  estimated: z.boolean().optional(),
   /** The files a done job made. */
   made: z.array(MadeFile).optional(),
 });

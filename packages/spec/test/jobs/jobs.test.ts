@@ -5,6 +5,17 @@ import { Job } from "../../src/index.ts";
 const done = { id: "j1", kind: "assemble", status: "done" } as const;
 const file = { path: "film/renders/a-16x9.mp4", sha256: "a".repeat(64) };
 
+describe("a job's credits", () => {
+  test("may be marked as an estimate, on a job that failed too", () => {
+    const failed = { ...done, status: "failed", credits: 25, estimated: true } as const;
+    assert.deepEqual(Job.parse(failed), failed);
+  });
+
+  test("written before the mark still parse", () => {
+    assert.deepEqual(Job.parse({ ...done, credits: 21 }), { ...done, credits: 21 });
+  });
+});
+
 describe("a job's made files", () => {
   test("a row written before them still parses", () => {
     assert.deepEqual(Job.parse(done), done);
