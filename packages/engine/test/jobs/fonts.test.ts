@@ -14,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ import {
   KEPT_FONTS,
   MOST_FILES,
 } from "../../src/jobs/fonts/serve.ts";
+import { hyperframesRunner } from "../../src/jobs/hyperframes.ts";
 
 const woff2 = (fill = 0) => {
   const bytes = Buffer.alloc(64, fill);
@@ -237,4 +239,44 @@ describe("the fonts kept with a film", () => {
       assert.deepEqual(drawnWith(frames), { letters: [], standIns: [], notes: [] }, forged);
     }
   });
+});
+
+test("a render whose font server cannot listen fails with a sentence and leaves nothing", async () => {
+  const at = mkdtempSync(join(tmpdir(), "fv-listen-"));
+  mkdirSync(join(at, "p"));
+  writeFileSync(join(at, "p/index.html"), "x");
+  const own = Object.getOwnPropertyDescriptor(Server.prototype, "listen");
+  Server.prototype.listen = function (this: Server) {
+    process.nextTick(() => this.emit("error", new Error("listen EMFILE: too many open files")));
+    return this;
+  };
+  const caches = () =>
+    readdirSync(tmpdir()).filter((n) => n.startsWith(`framevise-extract-${process.pid}-`));
+  const before = caches();
+  try {
+    const runner = hyperframesRunner({ cli: () => ["true"], freeDiskGb: () => 100 });
+    const input = {
+      project: join(at, "p"),
+      runners: { hyperframes: "0.10.52" },
+      fps: 25,
+      from: 0,
+      to: 1,
+      frames: join(at, "frames.noindex"),
+      film: at,
+    };
+    const context = {
+      exec: async () => ({ code: 0, signal: null, stderr: "" }),
+      progress() {},
+      signal: new AbortController().signal,
+    };
+    await assert.rejects(
+      runner.run(input, context as unknown as Parameters<typeof runner.run>[1]),
+      /could not open the port this render gets its fonts from \(listen EMFILE/,
+    );
+    assert.deepEqual(caches(), before);
+  } finally {
+    if (own) Object.defineProperty(Server.prototype, "listen", own);
+    else delete (Server.prototype as { listen?: unknown }).listen;
+    rmSync(at, { recursive: true, force: true });
+  }
 });

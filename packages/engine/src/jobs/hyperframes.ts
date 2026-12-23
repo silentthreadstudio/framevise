@@ -334,7 +334,10 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     // Fonts are asked for only when there are frames to draw, and kept only with a film.
     const fonts =
       input.film && undrawn > 0
-        ? await fontServer(input.film, options.fontFetch ?? fetch)
+        ? await fontServer(input.film, options.fontFetch ?? fetch).catch((e: unknown) => {
+            discard(cache);
+            throw e;
+          })
         : undefined;
     const inherited = childEnv();
     const hook = join(cache, "framevise-preload.mjs");

@@ -332,7 +332,16 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
       refuse(response, 400);
     }
   });
-  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
+  // Listened to for as long as it runs: an error it meets must never end the engine.
+  await new Promise<void>((go, failed) => {
+    server.on("error", (e) => {
+      const what = "framevise could not open the port this render gets its fonts from";
+      failed(
+        new Error(`${what} (${e.message}): close programs you do not need, then render again`),
+      );
+    });
+    server.listen(0, "127.0.0.1", go);
+  });
   server.unref();
 
   return {
