@@ -814,8 +814,15 @@ function otherwiseDrawn(frame: Picture, copy: PageCopy, lines: readonly Box[]): 
   return other > REST_SHARE * known.length;
 }
 
+/**
+ * The note on a line that could not be told because the frame's page was not seen: no copy of it,
+ * or one that does not match. A still is not passed on it.
+ */
+export const PAGE_UNSEEN = "page not seen";
+
 /** What the page says a line under the floor is. */
-type Says = { is: "text"; words: string } | { is: "drawn" } | { is: "untold"; why: string };
+type Says =
+  { is: "text"; words: string } | { is: "drawn" } | { is: "untold"; why: string; unseen?: true };
 
 const NOT_ALIKE = "the page drawn again does not match the frame";
 
@@ -844,9 +851,9 @@ async function lookedUp(
   for (const s of seen) {
     const frame = pictures.get(s.at) as Picture;
     const copy = unread[frames.indexOf(s.at)] ?? { why: "no frame was drawn" };
-    if ("why" in copy) says.set(s, { is: "untold", why: copy.why });
+    if ("why" in copy) says.set(s, { is: "untold", why: copy.why, unseen: true });
     else if (copy.w !== frame.w || copy.h !== frame.h) {
-      says.set(s, { is: "untold", why: NOT_ALIKE });
+      says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
     } else {
       const { ink } = inkOf(frame, s.worst);
       const gone = ink.filter((i) => changed(frame, copy, i)).length;
@@ -859,7 +866,7 @@ async function lookedUp(
       matches.set(s.at, match);
       const held = copy.elements.filter((e) => meets(pixels(e.box, frame), s.worst));
       const picture = held.find((e) => /^(canvas|img|video)$/.test(e.tag));
-      if (!match) says.set(s, { is: "untold", why: NOT_ALIKE });
+      if (!match) says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
       else if (picture) says.set(s, { is: "untold", why: `a ${picture.tag} stands there` });
       else if (held.some((e) => e.kind === "text")) {
         says.set(s, { is: "untold", why: "the page has text there that would not unpaint" });
@@ -872,7 +879,7 @@ async function lookedUp(
     const frame = pictures.get(s.at) as Picture;
     const copy = bare[again.indexOf(s.at)] ?? { why: "no frame was drawn" };
     if ("why" in copy) {
-      says.set(s, { is: "untold", why: copy.why });
+      says.set(s, { is: "untold", why: copy.why, unseen: true });
       continue;
     }
     const { ink } = inkOf(frame, s.worst);
@@ -898,7 +905,8 @@ function untold(
     const message =
       `could not tell at ${clock(s.at / fps)} whether this is text: ${said.why}. If it is, it is ` +
       `too small: ${described(s.worst, floor)}${again(s)}; the floor is ${floor} px cap`;
-    return [{ ok: null, subject: `frame ${s.at}`, format, message }];
+    const unseen = said.unseen ? { note: PAGE_UNSEEN } : {};
+    return [{ ok: null, subject: `frame ${s.at}`, format, message, ...unseen }];
   });
 }
 
