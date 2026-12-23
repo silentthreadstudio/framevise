@@ -561,3 +561,58 @@ describe("a film.json that failed", () => {
     });
   }
 });
+
+describe("a submit of a step that draws scenes", () => {
+  test("misses a scene whose times.js is not the film's", async () => {
+    const home = join(tmp, "home");
+    const dir = join(tmp, "promo");
+    const box = { x: 0, y: 0, w: 64, h: 96 };
+    const floors = { textPx: 24, labelCapPx: 24 };
+    const file = (path: string, text: string) => writeFileSync(join(dir, path), text);
+    mkdirSync(join(dir, "beats/b1"), { recursive: true });
+    file(
+      "film.json",
+      JSON.stringify({
+        $schema: "film.v0.json",
+        specVersion: 0,
+        id: "promo",
+        title: "promo",
+        fps: 25,
+        runners: { hyperframes: "0.10.52" },
+        formats: {
+          "9x16": { w: 64, h: 96, safe: { title: box, action: box, captions: box }, floors },
+        },
+        world: { seed: 0, tokens: {}, text: {} },
+        beats: [{ id: "b1", dur: 1, dir: "beats/b1" }],
+        sound: {
+          mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
+        },
+      }),
+    );
+    const roots = { "9x16": "beats/b1/9x16.html" };
+    const beat = { id: "b1", triggers: {}, cues: { in: { t: 0.2 } }, sfx: [], roots };
+    file("beats/b1/beat.json", JSON.stringify(beat));
+    file("beats/b1/9x16.html", "<html></html>");
+    writeRegistry([{ dir, definition: stageGraph() }], home);
+    for (const stage of stageGraph().stages) {
+      if (stage.id === "build") break;
+      journal.appendStage("promo", stage);
+      if (!stage.gate) continue;
+      const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+      const gate = { gate_id: `promo.${stage.gate}`, stage: stage.id };
+      journal.appendGate("promo", { ...gate, status: "decided", decision });
+    }
+    const film = films(join(home, "films.json")).byDir(dir);
+    const answer = await film.process.submit("build");
+    assert.ok(!answer.ok);
+    assert.deepEqual(
+      answer.misses.map((m) => m.path),
+      ["beats/b1/times.js"],
+    );
+    assert.match(answer.misses[0]?.message ?? "", /run framevise cues build/);
+    file("beats/b1/times.js", "window.TIMES = {};\n");
+    const stale = await film.process.submit("build");
+    assert.ok(!stale.ok);
+    assert.match(stale.misses[0]?.message ?? "", /does not hold the film's times/);
+  });
+});

@@ -5,12 +5,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
 import type { Beat, BeatFilm } from "@framevise/spec";
+import { timesMisses } from "../../src/api/cues.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
@@ -253,4 +255,136 @@ describe("the cues build route", () => {
       },
       null,
     ));
+});
+
+/** The `window.TIMES` a scene's `times.js` sets. */
+function timesOf(dir: string, beatDir = "beats/b2") {
+  const window: { TIMES?: Record<string, unknown> } = {};
+  new Function("window", readFileSync(join(dir, beatDir, "times.js"), "utf8"))(window);
+  return window.TIMES;
+}
+
+/** b2 with a cue a format moves, a list, a trigger on a cue of b1, an effect and a text. */
+const TIMED: Partial<Beat> = {
+  triggers: { from: { mark: "beat:b1.cue:open", offset: 0.75 } },
+  cues: { open: { t: 0.5, formats: { "9x16": { t: 0.7 } } }, ticks: [{ t: 0.1 }, { t: 0.2 }] },
+  sfx: [{ id: "on", at: { t: 0.2 }, asset: "tick", gainDb: 0, what: "lands", kind: "action" }],
+  text: [{ id: "title", on: { mark: "beat:b2.cue:open" }, off: { t: 0.9 } }],
+};
+
+const twoFormats = () =>
+  film([beatRef("b1", 1), beatRef("b2", 1)], {
+    formats: ["16x9", "9x16"],
+    driver: { kind: "authored" },
+  });
+
+/** `authored` with the text `TIMED` shows. */
+function timed(dir: string, b2: Partial<Beat> = TIMED): void {
+  const spec = twoFormats();
+  spec.world.text = { title: { en: "Hi" } };
+  authored(dir, b2, spec);
+}
+
+describe("a scene's times.js", () => {
+  test("holds its times in its own seconds, per format, and says who writes it", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      const engine = await reach({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      const text = readFileSync(join(h.film, "beats/b2/times.js"), "utf8");
+      assert.match(text.split("\n")[0] ?? "", /Written by `framevise cues build`/);
+      const wide = {
+        dur: 1,
+        triggers: { from: 0.266667 },
+        cues: { open: 0.5, ticks: [0.1, 0.2] },
+        sfx: { on: 0.2 },
+        text: { title: [{ on: 0.5, off: 0.9 }] },
+      };
+      const times = timesOf(h.film) as Record<string, typeof wide>;
+      assert.deepEqual(times["16x9"]?.cues, wide.cues);
+      assert.deepEqual(times["16x9"]?.sfx, wide.sfx);
+      assert.deepEqual(times["16x9"]?.text, wide.text);
+      // b1's cue at 0.5 s of the film, 0.75 s on, in a scene that starts at 1 s.
+      assert.equal(times["16x9"]?.triggers.from, 0.266667);
+      assert.equal(times["9x16"]?.cues.open, 0.7);
+      assert.deepEqual(times["9x16"]?.text.title, [{ on: 0.7, off: 0.9 }]);
+      assert.deepEqual(timesOf(h.film, "beats/b1"), {
+        "16x9": { dur: 1, triggers: {}, cues: { open: 0.5 }, sfx: {}, text: {} },
+        "9x16": { dur: 1, triggers: {}, cues: { open: 0.5 }, sfx: {}, text: {} },
+      });
+    }));
+
+  test("is left alone while its bytes stay, so its scene is not drawn again", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      const engine = await reach({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      const path = join(h.film, "beats/b1/times.js");
+      const before = statSync(path, { bigint: true });
+      await engine.cuesBuild({ film: h.film });
+      const after = statSync(path, { bigint: true });
+      assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs]);
+    }));
+
+  test("is not written, nor cues.json, when a text follows a mark that is not there", () =>
+    refused(
+      (h) =>
+        timed(h.film, {
+          text: [{ id: "title", on: { mark: "beat:b2.cue:gone" }, off: { t: 0.9 } }],
+        }),
+      (e) => assert.match(said(e), /beats\/b2\/beat\.json\/text\/0\/on \(unknown-mark\)/),
+    ));
+
+  test("is refused where it is a link", () =>
+    refused(
+      (h) => {
+        authored(h.film);
+        writeFileSync(join(h.root, "outside.js"), OLD);
+        symlinkSync(join(h.root, "outside.js"), join(h.film, "beats/b1/times.js"));
+      },
+      (e) => assert.match(said(e), /beats\/b1\/times\.js is a link/),
+      null,
+    ));
+});
+
+describe("a submit's times.js", () => {
+  const stage = { id: "beat", allowedJobs: ["hyperframes"] };
+
+  test("misses a scene with times and none, and a stale one, naming the command", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      const absent = timesMisses(h.film, stage);
+      assert.deepEqual(
+        absent.map((m) => m.path),
+        ["beats/b1/times.js", "beats/b2/times.js"],
+      );
+      assert.match(absent[0]?.message ?? "", /is missing: run framevise cues build/);
+      const engine = await reach({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      assert.deepEqual(timesMisses(h.film, stage), []);
+      timed(h.film, { ...TIMED, cues: { open: { t: 0.6 } } });
+      const stale = timesMisses(h.film, stage);
+      assert.deepEqual(
+        stale.map((m) => m.path),
+        ["beats/b2/times.js"],
+      );
+      assert.match(stale[0]?.message ?? "", /run framevise cues build, then framevise submit beat/);
+    }));
+
+  test("asks none of a scene with no time, nor of a step that draws nothing", () =>
+    withHome(async (h) => {
+      authored(h.film, { cues: {} });
+      const own = { ...beat("b1", {}), roots: ROOTS };
+      writeFileSync(join(h.film, "beats/b1/beat.json"), JSON.stringify(own));
+      assert.deepEqual(timesMisses(h.film, stage), []);
+      timed(h.film);
+      assert.deepEqual(timesMisses(h.film, { id: "research", allowedJobs: [] }), []);
+    }));
+
+  test("names a cue that resolves to nothing", () =>
+    withHome(async (h) => {
+      authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } });
+      const [miss] = timesMisses(h.film, stage);
+      assert.match(miss?.message ?? "", /cues\/late \(unknown-mark\).*run framevise cues build/);
+    }));
 });

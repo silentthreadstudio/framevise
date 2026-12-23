@@ -17,6 +17,7 @@ import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
+import { timesMisses } from "./cues.ts";
 import { keepRecord } from "./room/submission.ts";
 import { judgesMade, showsVideo, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
@@ -137,7 +138,7 @@ export function openFilms(options: FilmsOptions): Films {
       definition,
       onProjectionError,
       checkOutputs: (stage) => {
-        const misses = checkOutputs(dir, stage);
+        const misses = [...checkOutputs(dir, stage), ...timesMisses(dir, stage)];
         return misses.length > 0 || !hashed(stage) ? misses : found;
       },
       briefFor,

@@ -1,5 +1,7 @@
 /**
  * `framevise cues build`: the route that writes `cues.json`, the cue table the film's files give.
+ * It also writes each scene's own times into its folder as `times.js`, which the scene's page loads
+ * with a plain script tag: a page reads only its own folder. A submit holds them to the film's.
  * No step limits it and it starts no job. The film is untrusted: its beat files and words are held
  * to a size before they are read, and its names to a length before it is validated, which repeats
  * them; and a table larger than a check reads is not written. The table
@@ -7,16 +9,39 @@
  * name of it is written to.
  */
 import { randomUUID } from "node:crypto";
-import { renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CuesBuildResponse, Film, voiceSource } from "@framevise/spec";
+import {
+  type BeatFilm,
+  type CuesBuildResponse,
+  type CueTime,
+  Film,
+  type FormatId,
+  type Miss,
+  type Stage,
+  voiceSource,
+} from "@framevise/spec";
 import { CUES_MAX_BYTES } from "../checks/run.ts";
-import { beatFile, buildCues, type CueIssue, longNames } from "../cues/index.ts";
+import {
+  beatFile,
+  buildCues,
+  type CueIssue,
+  type CueTable,
+  longNames,
+  type Resolved,
+  toFrame,
+} from "../cues/index.ts";
 import { codeOf, filmPath } from "../film/confine.ts";
-import { readFilm, readFilmJson } from "../film/read.ts";
+import { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
+import { HYPERFRAMES_KIND } from "../jobs/hyperframes.ts";
+import { beatSpans } from "../media/assemble.ts";
 import { RefusalError } from "../process/index.ts";
 
 const CUES = "cues.json";
+const TIMES = "times.js";
+const TIMES_HEADER =
+  "// Written by `framevise cues build`: never edit it. Change beat.json or film.json, then run it again.\n" +
+  "// Seconds from the start of this scene, for each format.\n";
 /** The most the beat files and the words may hold together. The hash map's hold under 200 kB. */
 const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
 
@@ -24,6 +49,54 @@ const refuse = (message: string) => new RefusalError({ error: "validation", mess
 const AGAIN = "then run framevise cues build again";
 
 export function buildCueFile(dir: string): CuesBuildResponse {
+  const { film, root, table, scenes } = resolveFilm(dir);
+  const text = `${JSON.stringify(table, null, 2)}\n`;
+  if (Buffer.byteLength(text) > CUES_MAX_BYTES) {
+    throw refuse(
+      `the cue table is larger than 4 MiB, the most a check reads: use fewer cues, ${AGAIN}`,
+    );
+  }
+  replace(root, CUES, text);
+  // A file written again is drawn again, so one whose bytes stay is left alone.
+  for (const scene of scenes) {
+    if (kept(root, scene.path) !== scene.text) replace(root, scene.path, scene.text);
+  }
+  return {
+    film: film.id,
+    written: CUES,
+    marks: Object.keys(table.marks).length,
+    cues: table.cues.length,
+  };
+}
+
+/**
+ * A miss for each scene whose `times.js` is not what `cues build` would write now: stale, or absent
+ * where the scene has a time to read. A film the other checks refuse is left to them.
+ */
+export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
+  if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
+  const then = `run framevise cues build, then framevise submit ${stage.id}`;
+  try {
+    const { root, scenes } = resolveFilm(dir);
+    return scenes.flatMap(({ path, text, timed }) => {
+      const found = kept(root, path);
+      if (found === text || (found === undefined && !timed)) return [];
+      const why = found === undefined ? "is missing" : "does not hold the film's times as they are";
+      return [{ path, message: `${path} ${why}: ${then}, after rendering the scene again` }];
+    });
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    // A cue that resolves to nothing: the command names it.
+    const unresolvable = (e.body.misses ?? []).filter((m) => UNRESOLVED.test(m.message));
+    return unresolvable.map((m) => ({ ...m, message: `${m.message}; fix it, then ${then}` }));
+  }
+}
+
+/** A miss of `unresolved`: it names the file, the field and the rule. */
+const UNRESOLVED = /beat\.json\S* \([a-z-]+\): /;
+
+/** The film's cue table and each scene's `times.js`, or the refusal that says why there are none. */
+function resolveFilm(dir: string) {
   const refs = screen(dir);
   const { film, beats, words, dir: root } = namingBeatFiles(refs, () => readFilm(dir));
   if (!("beats" in film)) {
@@ -34,19 +107,86 @@ export function buildCueFile(dir: string): CuesBuildResponse {
   }
   const { table, issues } = buildCues({ film, beats, words });
   if (issues.length > 0) throw unresolved(issues);
-  const text = `${JSON.stringify(table, null, 2)}\n`;
-  if (Buffer.byteLength(text) > CUES_MAX_BYTES) {
-    throw refuse(
-      `the cue table is larger than 4 MiB, the most a check reads: use fewer cues, ${AGAIN}`,
-    );
+  return { film, root, table, scenes: sceneTimes(film, beats, table) };
+}
+
+const markOf = (cue: CueTable["cues"][number]) => `beat:${cue.beat}.cue:${cue.name}`;
+
+/**
+ * Each scene's `times.js`: its triggers, cues and effects as the table has them, and when each of
+ * its texts comes and goes, in seconds from the frame the scene starts on. A scene draws its frame
+ * `n` at `n / fps`, so each time lands on the frame the table gives it.
+ */
+function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable) {
+  const formats = Object.keys(film.formats) as FormatId[];
+  const spans = beatSpans(film.beats, film.fps);
+  const named = new Map<string, Resolved>(Object.entries(table.marks));
+  const own = new Map<string, CueTable["cues"]>();
+  for (const cue of table.cues) {
+    if (cue.kind === "cue" && cue.index === undefined) named.set(markOf(cue), cue);
+    const list = own.get(cue.beat) ?? [];
+    list.push(cue);
+    own.set(cue.beat, list);
   }
-  replace(root, text);
-  return {
-    film: film.id,
-    written: CUES,
-    marks: Object.keys(table.marks).length,
-    cues: table.cues.length,
-  };
+  const issues: CueIssue[] = [];
+  let start = 0;
+  const scenes = film.beats.map((ref, i) => {
+    const began = start;
+    start += ref.dur;
+    const beat = beats[ref.id];
+    const cues = own.get(ref.id) ?? [];
+    const local = (frame: number) =>
+      Number(((frame - (spans[i]?.from ?? 0)) / film.fps).toFixed(6));
+    /** A text's time in a format; 0, with an issue, when it names nothing. */
+    const textTime = (time: CueTime, format: FormatId, path: string): number => {
+      if ("t" in time) return local(toFrame(began + time.t, film.fps));
+      const found = named.get(time.mark);
+      if (!found) {
+        const file = beatFile(ref);
+        const message = `"${time.mark}" names no mark of a source and no single beat cue`;
+        issues.push({ rule: "unknown-mark", file, path, message });
+        return 0;
+      }
+      const t = (found.formats?.[format] ?? found.t) + (time.offset ?? 0);
+      return local(toFrame(t, film.fps));
+    };
+    const times = (format: FormatId) => {
+      const at = (cue: CueTable["cues"][number]) => local(cue.frames[format] ?? 0);
+      const of = (kind: "trigger" | "cue" | "sfx") => cues.filter((c) => c.kind === kind);
+      const lists = new Map<string, number | number[]>();
+      for (const cue of of("cue")) {
+        if (cue.index === undefined) lists.set(cue.name, at(cue));
+        else lists.set(cue.name, [...((lists.get(cue.name) as number[]) ?? []), at(cue)]);
+      }
+      const texts = new Map<string, { on: number; off: number }[]>();
+      for (const [n, text] of (beat?.text ?? []).entries()) {
+        const on = textTime(text.on, format, `/text/${n}/on`);
+        const off = textTime(text.off, format, `/text/${n}/off`);
+        texts.set(text.id, [...(texts.get(text.id) ?? []), { on, off }]);
+      }
+      return {
+        dur: ref.dur,
+        triggers: Object.fromEntries(of("trigger").map((c) => [c.name, at(c)])),
+        cues: Object.fromEntries(lists),
+        sfx: Object.fromEntries(of("sfx").map((c) => [c.name, at(c)])),
+        text: Object.fromEntries(texts),
+      };
+    };
+    const lines = formats.map((f) => `  ${JSON.stringify(f)}: ${JSON.stringify(times(f))},\n`);
+    return {
+      path: beatFile(ref).replace(/beat\.json$/, TIMES),
+      text: `${TIMES_HEADER}window.TIMES = {\n${lines.join("")}};\n`,
+      timed: cues.length > 0 || (beat?.text?.length ?? 0) > 0,
+    };
+  });
+  if (issues.length > 0) throw unresolved(issues);
+  return scenes;
+}
+
+/** What lies at `path` of the film; undefined when no file is there. A link is refused. */
+function kept(root: string, path: string): string | undefined {
+  if (!lstatSync(filmPath(root, path), { throwIfNoEntry: false })?.isFile()) return undefined;
+  return readFilmFile(root, path).toString("utf8");
 }
 
 const unresolved = (issues: readonly CueIssue[]) =>
@@ -124,19 +264,22 @@ function namingBeatFiles<T>(refs: readonly Ref[], read: () => T): T {
   }
 }
 
-/** Writes `cues.json` through `filmPath`, which refuses a link, by a rename over the old file. */
-function replace(dir: string, text: string): void {
+/**
+ * Writes `path` of the film through `filmPath`, which refuses a link, by a rename over the old
+ * file. The new file is made at the film's root under one name, which a later write clears.
+ */
+function replace(dir: string, path: string, text: string): void {
   const temp = `.${CUES}.${randomUUID()}.tmp`;
-  filmPath(dir, CUES);
+  filmPath(dir, path);
   try {
     writeFileSync(filmPath(dir, temp), text, { flag: "wx" });
-    renameSync(filmPath(dir, temp), filmPath(dir, CUES));
+    renameSync(filmPath(dir, temp), filmPath(dir, path));
   } catch (e) {
     rmSync(filmPath(dir, temp), { force: true });
     if (e instanceof RefusalError) throw e;
     throw refuse(
-      `${CUES} cannot be written (${String(codeOf(e))}): make the film folder writable, and ` +
-        `remove a folder at ${CUES}, ${AGAIN}`,
+      `${path} cannot be written (${String(codeOf(e))}): make its folder writable, and ` +
+        `remove a folder at ${path}, ${AGAIN}`,
     );
   }
 }
