@@ -109,20 +109,27 @@ class Pool:
         self.file = tempfile.TemporaryFile(buffering=0)
 
 
+# What ffmpeg logs when it reads a damaged or cut-short file as far as it can, and succeeds.
+DAMAGE = ("[error]", "[fatal]", "Packet corrupt", "filesize and duration do not match")
+
+
 def decode(path: Path, channels: int = 1, pool: Pool | None = None) -> Signal:
-    """audio_io.load() without holding the file: the same samples, decoded onto the end of the pool's file."""
+    """audio_io.load() without holding the file: the same samples, decoded onto the end of the pool's file.
+    The signal's `damaged` says that ffmpeg could read only part of it, or read it with errors."""
     if not path.is_file():
         raise AudioError(f"no such sound file: {path}")
     out = (pool or Pool()).file
     start = out.seek(0, 2)
-    args = ["-v", "error", "-format_whitelist", FORMATS, "-i", str(path)]
+    args = ["-v", "level+warning", "-format_whitelist", FORMATS, "-i", str(path)]
     args += ["-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"]
     try:
-        _ffmpeg(args, subprocess.DEVNULL, out, LOAD_SECONDS)
+        log = _ffmpeg(args, subprocess.DEVNULL, out, LOAD_SECONDS)
     except AudioError as e:
         if "not on whitelist" in str(e):
             raise AudioError(f"{path} is not an audio file that can be read here (a playlist is not one)") from None
-        raise
+        if str(e).startswith("ffmpeg "):
+            raise
+        raise AudioError(f"{path} cannot be read as sound: it is empty, cut short or not audio") from None
     n = (out.seek(0, 2) - start) // (4 * channels)
 
     def read(i: int, j: int) -> np.ndarray:
@@ -132,7 +139,9 @@ def decode(path: Path, channels: int = 1, pool: Pool | None = None) -> Signal:
         x = x.astype(np.float64)
         return x if channels > 1 else x[:, 0]
 
-    return Signal(n, read)
+    sound = Signal(n, read)
+    sound.damaged = any(sign in log for sign in DAMAGE)
+    return sound
 
 
 def filtered(x: Track, af: str) -> Track:

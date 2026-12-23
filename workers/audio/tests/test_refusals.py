@@ -73,3 +73,49 @@ def test_an_absurd_number_is_refused_by_name(tmp_path, job, name):
 def test_an_integer_too_large_for_a_float_is_refused_by_name(tmp_path, job):
     job["input"]["effects"][0]["at"] = 10**400
     assert "input.effects[0].at" in refused(tmp_path, job)
+
+
+BROKEN = {"empty": b"", "text": b"not a sound at all\n", "a header only": b"RIFF\x24\x00\x00\x00WAVE"}
+
+
+@pytest.mark.parametrize("content", BROKEN)
+@pytest.mark.parametrize(
+    "field", ["input.voice.file", "input.voice.clips[0].file", "input.music.file", "input.effects[0].file"]
+)
+def test_a_file_that_cannot_be_read_is_refused_with_the_jobs_field(tmp_path, job, content, field):
+    (tmp_path / "broken.wav").write_bytes(BROKEN[content])
+    inp = job["input"]
+    holder = {
+        "input.voice.file": inp["voice"],
+        "input.voice.clips[0].file": inp["voice"]["clips"][0],
+        "input.music.file": inp["music"],
+        "input.effects[0].file": inp["effects"][0],
+    }[field]
+    holder["file"] = "broken.wav"
+    error = refused(tmp_path, job)
+    assert field in error and "broken.wav" in error
+
+
+def noted(tmp_path: Path, job: dict) -> list[str]:
+    assert main(["--in", str(write_job(tmp_path, job)), "--out", str(tmp_path / "result.json")]) == 0
+    return json.loads((tmp_path / "result.json").read_text())["output"].get("notes", [])
+
+
+def test_a_sound_file_cut_in_half_is_mixed_and_noted_once(tmp_path, job, sounds):
+    whole = sounds["music"].read_bytes()
+    (tmp_path / "half.wav").write_bytes(whole[: len(whole) // 2 + 1])
+    job["input"]["music"]["file"] = "half.wav"
+    notes = noted(tmp_path, job)
+    assert len(notes) == 1 and "input.music.file" in notes[0] and "half.wav" in notes[0]
+
+
+def test_a_start_past_a_files_end_is_noted(tmp_path, job):
+    job["input"]["music"]["from"] = 60.0
+    job["input"]["effects"][0]["in"] = 3.0
+    music, effect = sorted(noted(tmp_path, job), reverse=True)
+    assert "input.music.from" in music and "6 s" in music
+    assert "input.effects[0].in" in effect and "0.08 s" in effect
+
+
+def test_whole_files_have_no_notes(tmp_path, job):
+    assert noted(tmp_path, job) == []

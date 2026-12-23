@@ -122,6 +122,7 @@ class Clip:
     start: float
     end: float
     at: float
+    field: str = "input.voice.file"  # where the job names the take
 
 
 @dataclass(frozen=True)
@@ -278,7 +279,8 @@ def _voice(v: object, base: Path) -> tuple[list[Clip], list[Span]]:
     for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
         w = f"input.voice.clips[{i}]"
         s = _span(c, w, lo=0.0, more=("at", "file"))
-        clips.append(Clip(_path(c, "file", w, base) if "file" in c else shared, s.start, s.end, _num(c, "at", w)))
+        own = (_path(c, "file", w, base), f"{w}.file") if "file" in c else (shared, "input.voice.file")
+        clips.append(Clip(own[0], s.start, s.end, _num(c, "at", w), own[1]))
     words = [
         _span(x, f"input.voice.words[{i}]", "start", "end")
         for i, x in enumerate(_list(voice, "words", "input.voice", required=True))
@@ -420,9 +422,20 @@ def duck_env(
     return Signal(n, read)
 
 
-def load_take(path: Path, pool: Pool) -> Signal:
+def sound(path: Path, field: str, notes: list[str], channels: int = 1, pool: Pool | None = None) -> Signal:
+    """decode() of a file the job names in `field`: a refusal names the field, and a damaged file is noted."""
+    try:
+        x = decode(path, channels, pool)
+    except AudioError as e:
+        raise AudioError(f"{e} ({field})") from None
+    if x.damaged:
+        notes.append(f"{field} is cut short or damaged, and was mixed as far as it reads: {path}")
+    return x
+
+
+def load_take(path: Path, field: str, notes: list[str], pool: Pool) -> Signal:
     """A voice take, peak-normalised to VOICE_REF_DB."""
-    take = decode(path, pool=pool)
+    take = sound(path, field, notes, pool=pool)
     top = peak(take)
     if top == 0:
         raise JobError(f"the voice take is silent: {path}")
@@ -457,7 +470,7 @@ def take_matches(takes: dict[Path, Signal], clips: list[Clip]) -> dict[Path, flo
     return {f: 10 ** ((first - x) / 20) if min(first, x) > SILENT else 1.0 for f, x in loud.items()}
 
 
-def build_voice(job: MixJob, n: int) -> Track:
+def build_voice(job: MixJob, n: int, notes: list[str]) -> Track:
     """The clips, compressed and peak-limited; silence when the film has no voice."""
     vbus = Track(n)
     if not job.clips:
@@ -465,7 +478,7 @@ def build_voice(job: MixJob, n: int) -> Track:
     pool, takes = Pool(), {}
     for c in job.clips:
         if c.file not in takes:
-            takes[c.file] = load_take(c.file, pool)
+            takes[c.file] = load_take(c.file, c.field, notes, pool)
     for i, c in enumerate(job.clips):
         if int(round(c.start * SR)) >= takes[c.file].n:
             raise JobError(
@@ -518,16 +531,16 @@ def ends_with_film(x: Signal, t: float, n: int) -> Signal:
     return Signal(x.n, read)
 
 
-def normalised(path: Path, voiced: bool, where: str, pool: Pool) -> Signal:
+def normalised(path: Path, voiced: bool, where: str, notes: list[str], pool: Pool) -> Signal:
     """An effect's file peak-normalised to 1, as the builders' loaders did."""
-    a = decode(path, pool=pool)
+    a = sound(path, f"{where}.file", notes, pool=pool)
     if voiced and not a.n:
         raise JobError(f"{where}.file holds no sound: {path}")
     top = peak(a)
     return Signal(a.n, lambda i, j: a.read(i, j) / (top + 1e-12))
 
 
-def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) -> Track:
+def build_effects(job: MixJob, vbus: Track, notes: list[str], peaks: list[float] | None = None) -> Track:
     """Each effect at its gain. With a voice, also trimmed under it and the bus limited against it."""
     voice = meter(vbus)
     tv, lv_all = voice.momentary()
@@ -537,7 +550,12 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
     pool, sources = Pool(), {}
     for k, e in enumerate(job.effects):
         if e.file not in sources:
-            sources[e.file] = normalised(e.file, bool(job.clips), f"input.effects[{k}]", pool)
+            sources[e.file] = normalised(e.file, bool(job.clips), f"input.effects[{k}]", notes, pool)
+        if 0 < sources[e.file].n <= int(e.start * SR):
+            notes.append(
+                f"input.effects[{k}].in is {e.start:g} s, past the end of its "
+                f"{sources[e.file].n / SR:g} s file: the effect is not heard"
+            )
         x = effect_sound(sources[e.file], e, bool(job.clips))
         if not x.n:
             if peaks is not None:
@@ -566,10 +584,12 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
     return keep(Signal(sbus.n, lambda i, j: sbus.read(i, j) * curve.read(i, j)[:, None]))
 
 
-def music_track(path: Path, start: float, n: int) -> Signal:
+def music_track(path: Path, start: float, n: int, notes: list[str]) -> Signal:
     """The track from `start` seconds on, over the film's `n` samples: silence once it has run out."""
-    m = decode(path, 2)
+    m = sound(path, "input.music.file", notes, 2)
     first = min(m.n, int(round(start * SR)))
+    if start and first == m.n:
+        notes.append(f"input.music.from is {start:g} s, past the end of its {m.n / SR:g} s track: no music is heard")
 
     def read(i: int, j: int) -> np.ndarray:
         x = np.zeros((j - i, 2))
@@ -654,11 +674,11 @@ def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[
     return (min(g, clear_of_voice(vbus, under, both, voice)) if met else g), False
 
 
-def build_music(job: MixJob, vbus: Track) -> Track:
+def build_music(job: MixJob, vbus: Track, notes: list[str]) -> Track:
     n = vbus.n
     if job.music_file is None:
         return Track(n)
-    mb = music_track(job.music_file, job.music_from, n)
+    mb = music_track(job.music_file, job.music_from, n, notes)
     if not job.clips:  # at its own level: there is nothing to duck under
         return keep(Signal(n, lambda i, j: mb.read(i, j) * soft_env(job.holds, n, i, j)[:, None]))
     spans = voiced_spans(job.words)
@@ -874,14 +894,15 @@ def run(job: MixJob) -> dict:
     if not n:
         raise JobError(f"input.duration is {job.duration:g} s, shorter than one sample at 48 kHz")
     refuse_absurd(job)
+    notes: list[str] = []
     progress(0.0, "voice bus")
-    vbus = build_voice(job, n)
+    vbus = build_voice(job, n, notes)
     progress(0.3, "music bus")
-    mus = build_music(job, vbus)
+    mus = build_music(job, vbus, notes)
     progress(0.5, "effects bus")
     peaks: list[float] = []
     # Read off each effect only where one can be named as holding the mix down.
-    sbus = build_effects(job, vbus, peaks if not job.clips and job.music_file else None)
+    sbus = build_effects(job, vbus, notes, peaks if not job.clips and job.music_file else None)
     parts_peak = None
     if not job.clips:
         parts_peak = Signal(n, lambda i, j: np.maximum(np.abs(mus.read(i, j)), np.abs(sbus.read(i, j))).max(axis=1))
@@ -910,6 +931,7 @@ def run(job: MixJob) -> dict:
         held = too_loud(job, peaks, mus)
     return {
         **({"tooLoud": held} if held else {}),
+        **({"notes": notes} if notes else {}),
         "deliverable": job.deliverable,
         "targetLufs": job.target_lufs,
         "lufs": round(loud, 2),

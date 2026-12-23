@@ -87,7 +87,10 @@ verdict. The two JSON examples below are checked against those types by
   optional object (`voice`, `music`, `voiceBus`, `duck`) is left out, never `null`.
 - The worker also refuses, by name: a clip that starts past the end of its file; with a voice, an effect file
   that holds no sound; a film shorter than one sample; and a number no film has (a time past 1,000,000 s, a
-  level or a duck depth past 200 dB).
+  level or a duck depth past 200 dB). A sound file that cannot be read is refused with the job's field.
+- What is mixed though it looks wrong is said in the result's `notes`, one sentence each: a sound file that
+  is damaged or cut short and was read as far as it goes (where ffmpeg can tell; an Ogg file cut short reads
+  as a shorter one), and `music.from` or an effect's `in` past the end of its file.
 
 ### With no voice
 
@@ -140,7 +143,7 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
 
 The mix runs a block at a time, its buses in temporary files that the system removes, so its memory does not
 grow with the film: 0.5 GB for 3 minutes, 0.7 GB for 15 (macOS "peak memory footprint"). Those files take a
-few GB of disk for a 15 minute film.
+few GB of disk for a 15 minute film. On a full disk the job says so, and no half-written WAV is left.
 
 `lufs` and `dbtp` are measured on the 24-bit samples written to `mix.wav`. `flags` names what the mix could
 not deliver: `target-lufs-missed` (more than 0.1 LU from the target, e.g. a target too loud for the

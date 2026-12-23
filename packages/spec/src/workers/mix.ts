@@ -45,7 +45,7 @@ const MixParts = z.strictObject({
   maxDbtp: z.number().optional(),
   voiceBus: VoiceBus.optional(),
   duck: Duck.optional(),
-  /** Every bus is held in memory, so a film runs 900 s at most. */
+  /** A film runs 900 s at most. */
   duration: z.number().positive().max(900),
   outDir: z.string().min(1),
   /** Absent in a film with no voice: nothing is ducked or trimmed. */
@@ -115,6 +115,8 @@ export const MixOutput = z.strictObject({
     music: z.string().min(1),
     effects: z.string().min(1),
   }),
+  /** What was mixed though it looks wrong, one sentence each: a file cut short, a start past a file's end. */
+  notes: z.array(z.string().min(1)).optional(),
   /**
    * With music and no voice, the effects that hold the whole mix under its target, the worst first:
    * each by its place in `effects`, and how many dB too loud it is.
