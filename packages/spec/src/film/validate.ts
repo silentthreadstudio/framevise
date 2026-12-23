@@ -29,7 +29,9 @@ export type IssueRule =
   | "window-overlap"
   | "black-range"
   | "still-range"
-  | "still-order";
+  | "still-order"
+  /** The line that counts the issues an answer leaves out. */
+  | "more";
 
 export interface Issue {
   rule: IssueRule;
@@ -63,38 +65,89 @@ export const MISSES_MAX = 100;
 /** The most names one message lists, before it says how many more there are. */
 const NAMES_MAX = 10;
 
-/** `name` as a message repeats it: whole up to `max` characters, else its start and `…`. */
-export function shortName(name: string, max: number = NAME_MAX): string {
-  return name.length <= max ? name : `${name.slice(0, 40)}…`;
+/** The end of a cut name that is kept, so that names alike at the start stay apart. */
+const TAIL = 15;
+/** Far enough before a cut to find where the character there starts. */
+const AROUND = 256;
+const characters = new Intl.Segmenter();
+
+/** Whether a regional indicator, half of a flag, starts at `i`. */
+function halfFlag(text: string, i: number): boolean {
+  const low = text.charCodeAt(i + 1);
+  return text.charCodeAt(i) === 0xd83c && low >= 0xdde6 && low <= 0xddff;
+}
+
+/**
+ * The character, as a reader sees one, that holds position `at`: where it starts and ends. Only
+ * what stands around `at` is segmented, so a cut costs the same however long the text is.
+ */
+function characterAt(text: string, at: number): [start: number, end: number] {
+  let from = Math.max(0, at - AROUND);
+  // Flags pair up from the start of their run.
+  if (halfFlag(text, from - 1)) from--;
+  while (from > 0 && halfFlag(text, from - 2)) from -= 2;
+  const found = characters.segment(text.slice(from, at + AROUND)).containing(at - from);
+  if (!found) return [at, at];
+  return [from + found.index, from + found.index + found.segment.length];
+}
+
+/** `at`, moved off the second half of a surrogate pair. */
+const codePoint = (text: string, at: number) =>
+  (text.codePointAt(at - 1) ?? 0) > 0xffff ? at - 1 : at;
+
+/**
+ * `name` as a message repeats it: whole up to `max` characters, else its first `head` and its last
+ * few with `…` between, cut between characters as a reader sees them. A single character longer
+ * than what is kept is cut between code points.
+ */
+export function shortName(name: string, max: number = NAME_MAX, head = 24): string {
+  if (name.length <= max) return name;
+  const [before] = characterAt(name, head);
+  const start = before > 0 ? before : codePoint(name, head);
+  const tail = name.length - TAIL;
+  const [first, next] = characterAt(name, tail);
+  const end = first === tail ? tail : next < name.length ? next : codePoint(name, tail);
+  return `${name.slice(0, start)}…${name.slice(end)}`;
 }
 
 /** A JSON Pointer (RFC 6901), each name in it cut as `shortName` cuts it. */
 export const jsonPointer = (path: readonly PropertyKey[]) =>
   path.map((p) => `/${shortName(String(p)).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 
+/** A caller may keep only these, so they are listed and counted apart from the rest. */
+const ofForm = (rule: string) => rule === "shape" || rule === "source";
+
 /**
- * The issues or misses of one answer: the first `MISSES_MAX`, then one that counts the rest. When
- * some are left out, the first of each rule leads, so no kind of fault hides behind another.
+ * The issues or misses of one answer: at most `MISSES_MAX` of film.json's shape and sources and as
+ * many of the rest, then a line for each that counts what it leaves out. When some are left out,
+ * the first of each rule leads, so no kind of fault hides behind another. It holds what it may
+ * list and counts the others, so an answer is all it is for: what decides or looks up reads the
+ * misses as they are made.
  */
 export class Misses<T extends { rule: string; file: string; path: string; message: string }> {
   private readonly kept: T[] = [];
-  /** The first of each rule that came after the kept ones were full. */
+  /** The first of each rule that came after its group was full. */
   private readonly late: T[] = [];
   private readonly rules = new Set<string>();
-  private total = 0;
+  private form = 0;
+  private rest = 0;
 
-  add(...misses: readonly T[]): void {
-    for (const miss of misses) {
-      this.total++;
-      const fresh = !this.rules.has(miss.rule);
-      this.rules.add(miss.rule);
-      if (this.kept.length < MISSES_MAX) this.kept.push(miss);
-      else if (fresh) this.late.push(miss);
-    }
+  add(miss: T): void {
+    const total = ofForm(miss.rule) ? ++this.form : ++this.rest;
+    const fresh = !this.rules.has(miss.rule);
+    this.rules.add(miss.rule);
+    if (total <= MISSES_MAX) this.kept.push(miss);
+    else if (fresh) this.late.push(miss);
+  }
+
+  /** How many misses are held. */
+  get held(): number {
+    return this.kept.length + this.late.length;
   }
 
   list(): T[] {
-    if (this.total <= MISSES_MAX) return this.kept;
+    const { form, rest } = this;
+    if (form <= MISSES_MAX && rest <= MISSES_MAX) return this.kept;
     const seen = new Set<string>();
     const firsts: T[] = [];
     const others: T[] = [];
@@ -102,12 +155,19 @@ export class Misses<T extends { rule: string; file: string; path: string; messag
       (seen.has(miss.rule) ? others : firsts).push(miss);
       seen.add(miss.rule);
     }
-    const shown = [...firsts, ...others].slice(0, MISSES_MAX);
-    // The count takes the rule of a fault in film.json's own shape when one is listed, so that a
-    // caller which keeps only those keeps the count too.
-    const like = shown.find((m) => m.rule === "shape" || m.rule === "source") ?? (shown[0] as T);
-    const message = `and ${this.total - shown.length} more are not listed: fix these first`;
-    return [...shown, { ...like, path: "", message }];
+    const room = { form: MISSES_MAX, rest: MISSES_MAX };
+    const shown = [...firsts, ...others].filter(
+      (m) => room[ofForm(m.rule) ? "form" : "rest"]-- > 0,
+    );
+    const count = (rule: string, total: number, what: string) => {
+      if (total <= MISSES_MAX) return;
+      const message = `and ${total - MISSES_MAX} more ${what}are not listed: fix these first`;
+      shown.push({ ...(shown[0] as T), rule, file: FILM, path: "", message });
+    };
+    // Under the rule `shape`, so that a caller which keeps the form's faults keeps their count.
+    count("shape", form, "shape or source faults ");
+    count("more", rest, "");
+    return shown;
   }
 }
 
@@ -156,8 +216,8 @@ function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Iss
 }
 
 /**
- * Returns the issues found; an empty list means the film is valid. At most `MISSES_MAX` are listed,
- * and then one more says how many were left out.
+ * Returns the issues found; an empty list means the film is valid. The list is an answer for a
+ * reader, bounded as `Misses` bounds it.
  */
 export function validateFilm(input: FilmInput): Issue[] {
   const issues = new Misses<Issue>();
@@ -166,7 +226,6 @@ export function validateFilm(input: FilmInput): Issue[] {
     for (const issue of film.issues) issues.add(issue);
     return issues.list();
   }
-  /** One at a time: a file of bad items holds more issues than a call takes arguments. */
   const add = (found: readonly Issue[]) => {
     for (const issue of found) issues.add(issue);
   };

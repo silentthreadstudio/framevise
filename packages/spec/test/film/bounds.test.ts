@@ -1,14 +1,23 @@
 /** What a message repeats of a film from a stranger is bounded: names are cut, lists are counted. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Issue, MISSES_MAX, NAME_MAX, validateFilm } from "../../src/index.ts";
+import {
+  type Issue,
+  MISSES_MAX,
+  Misses,
+  NAME_MAX,
+  shortName,
+  validateFilm,
+} from "../../src/index.ts";
 import { loadFixture } from "../load-fixture.ts";
 
 type Json = Record<string, unknown>;
 const long = "n".repeat(NAME_MAX + 1);
-const cut = `${"n".repeat(40)}…`;
+const cut = `${"n".repeat(24)}…${"n".repeat(15)}`;
 const bad = (n: number) => Array.from({ length: n }, () => ({ mark: "nope:x" }));
 const size = (issues: Issue[]) => JSON.stringify(issues).length;
+
+const film1 = () => structuredClone(loadFixture("valid/beat-film").film) as Json;
 
 /** The beat film fixture with `change` made to its first beat and its film.json. */
 function broken(change: (beat: Json, film: Json) => void): Issue[] {
@@ -58,7 +67,7 @@ describe("a name longer than 200 characters", () => {
       for (let i = 0; i < 5000; i++) beat[`${long}${i}`] = 1;
     });
     assert.ok(size(keys) < 2_000, `${size(keys)} characters`);
-    assert.match(keys[0]?.message ?? "", /^Unrecognized keys: "n{40}…".* and 4990 more$/);
+    assert.match(keys[0]?.message ?? "", /^Unrecognized keys: "n{24}…n+0".* and 4990 more$/);
   });
 });
 
@@ -84,10 +93,129 @@ describe("a list of more than 100 issues", () => {
   });
 
   test("lists one of each kind first, so none hides behind another", () => {
-    const issues = broken((beat) => {
-      beat.cues = { a: bad(500) };
-      beat.text = [{ id: "nowhere", on: { t: 0 }, off: { t: 1 } }];
-    });
+    // The second beat's text comes after all of the first beat's marks.
+    const input = loadFixture("valid/beat-film");
+    const beats = structuredClone(input.beats) as Record<string, Json>;
+    const [first, second] = (input.film as { beats: { id: string }[] }).beats.map((b) => b.id);
+    (beats[first as string] as Json).cues = { a: bad(500) };
+    (beats[second as string] as Json).text = [{ id: "nowhere", on: { t: 0 }, off: { t: 1 } }];
+    const issues = validateFilm({ film: input.film, beats, marks: input.marks });
     assert.ok(issues.some((i) => i.rule === "unknown-text"));
+  });
+
+  test("counts on a line of its own, under film.json", () => {
+    const count = many(500).at(-1);
+    assert.deepEqual([count?.rule, count?.file, count?.path], ["more", "film.json", ""]);
+  });
+
+  test("holds no more than it lists", () => {
+    const misses = new Misses();
+    for (let i = 0; i < 10_000; i++) misses.add({ rule: "r", file: "f", path: "", message: "m" });
+    assert.equal(misses.held, MISSES_MAX);
+  });
+});
+
+/** A caller may keep only the faults of film.json's own form, as `submit` does. */
+describe("the faults of shape and sources", () => {
+  const form = (issues: Issue[]) => issues.filter((i) => i.rule === "shape" || i.rule === "source");
+  const reserved = { id: "beat", kind: "recording", tape: "t" };
+  const beats = Array.from({ length: 150 }, (_, i) => ({ id: `b${i}`, dur: 1, dir: "x" }));
+  const film = () => {
+    const f = structuredClone(loadFixture("valid/beat-film").film) as Json;
+    delete f.timeline;
+    return f;
+  };
+
+  test("are not counted short by the other issues", () => {
+    const [only, ...more] = form(validateFilm({ film: { ...film(), beats, sources: [reserved] } }));
+    assert.match(only?.message ?? "", /is reserved/);
+    assert.deepEqual(more, []);
+  });
+
+  test("are not hidden behind the other issues", () => {
+    const intendedBlack = Array.from({ length: 120 }, () => ({ from: 3, to: 1 }));
+    const sources = Array.from({ length: 4 }, () => reserved);
+    const issues = validateFilm({ film: { ...film(), intendedBlack, sources } });
+    assert.equal(form(issues).length, 7);
+  });
+
+  test("are counted by themselves when they are too many", () => {
+    const sources = Array.from({ length: 150 }, () => reserved);
+    const listed = form(validateFilm({ film: { ...film(), sources } }));
+    assert.equal(listed.length, MISSES_MAX + 1);
+    // 150 reserved ids and 149 used twice.
+    assert.equal(
+      listed.at(-1)?.message,
+      "and 199 more shape or source faults are not listed: fix these first",
+    );
+  });
+});
+
+describe("a cut name", () => {
+  const whole = (s: string) => (s as string & { isWellFormed(): boolean }).isWellFormed();
+  const graphemes = (s: string) => [...new Intl.Segmenter().segment(s)].map((x) => x.segment);
+
+  test("keeps both ends, so names alike at the start stay apart", () => {
+    const start = "opening-title-of-a-very-long-chapter-".repeat(6);
+    assert.notEqual(shortName(`${start}left`), shortName(`${start}right`));
+  });
+
+  for (const [what, one] of [
+    ["emoji", "\u{1F600}"],
+    ["accented letter", "e\u0301"],
+    ["family", "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}"],
+    ["flag", "\u{1F1E8}\u{1F1F4}"],
+  ] as const) {
+    test(`splits no ${what}`, () => {
+      for (const lead of ["", "a", "ab", "abc"]) {
+        for (const size of [150, 20_000]) {
+          const cut = shortName(`${lead}${one.repeat(size)}`);
+          assert.ok(whole(cut) && cut.length <= 40, cut);
+          const [head = "", tail = ""] = cut.split("\u2026");
+          for (const x of graphemes(head.slice(lead.length))) assert.equal(x, one);
+          for (const x of graphemes(tail)) assert.equal(x, one);
+        }
+      }
+    });
+  }
+
+  test("splits no flag before a tail that starts anywhere in one", () => {
+    const flag = "\u{1F1E8}\u{1F1F4}";
+    for (const trail of ["", "a", "ab", "abc", "abcd", "abcde"]) {
+      const [, tail = ""] = shortName(`${flag.repeat(200)}${trail}`).split("\u2026");
+      for (const x of graphemes(tail.slice(0, tail.length - trail.length))) assert.equal(x, flag);
+    }
+  });
+
+  test("stays short when one character is longer than the cut", () => {
+    const cut = shortName(`a${"\u0301".repeat(100_000)}`);
+    assert.ok(cut.length <= 40 && cut.length > 20, String(cut.length));
+  });
+
+  test("is cut as a window id, a text id and a source id", () => {
+    const long = `${"w".repeat(300)}`;
+    const said = `"${shortName(long)}"`;
+    const f = film1();
+    const windows = [
+      { id: long, from: 2, to: 1 },
+      { id: long, from: 0, to: 5 },
+    ];
+    const composition = { roots: {}, windows };
+    const { beats: _, ...rest } = f;
+    const windowed = validateFilm({ film: { ...rest, composition } }).map((i) => i.message);
+    assert.ok(windowed.includes(`window ${said} ends at 1, not after its start at 2`));
+    assert.ok(windowed.includes(`window id ${said} is used twice`));
+    const text = broken((beat) => {
+      beat.text = [{ id: long, on: { t: 0 }, off: { t: 1 } }];
+    }).map((i) => i.message);
+    assert.ok(text.includes(`${said} is not a key of world.text in film.json`));
+    delete (f as Json).timeline;
+    const voice = { id: long, kind: "voice", take: "t", words: "w.json" };
+    const sources = [{ ...voice, aligner: { model: "m", stepMs: 80 } }];
+    const named = validateFilm({ film: { ...f, sources } }).map((i) => i.message);
+    assert.ok(
+      named.some((m) => m.startsWith(`a voice named ${said}:`)),
+      named.join("\n"),
+    );
   });
 });
