@@ -4,6 +4,20 @@
  * a file, a variable, a script or the `font:` shorthand is one case. A letter is measured in the
  * family with `fv-none` behind it, a font of ours holding every character as an empty glyph 3 em
  * wide: what the family lacks measures exactly that.
+ *
+ * Asked about: every text node shown in the frame, in the page, its shadow roots and its frames;
+ * `::before`, `::after`, `::first-letter`, `::first-line`, `::marker`; what a form control, a
+ * `details` without a summary and a broken picture's `alt` write; and `fillText` on a canvas.
+ *
+ * Known limits, what the browser can paint that is not asked about, so a stand-in there passes:
+ * - a closed shadow root written in the HTML (no script can reach it);
+ * - text of a worker's canvas (told as unchecked), of `drawElementImage`, and of WebGL drawn from
+ *   glyphs of the page's own making;
+ * - an SVG or other picture file, also as a background or through `object` and `embed`;
+ * - the browser's own controls inside `video` and `audio`, their captions, and validation bubbles;
+ * - `::scroll-marker`, `::scroll-button`, `@page` margin boxes;
+ * - text outside the frame whose shadow or reflection falls inside it;
+ * - a font the renderer draws in another's place under the name asked (Helvetica from Inter).
  */
 
 /**
@@ -33,6 +47,8 @@ export interface Said {
   there: boolean;
   /** Whether a loaded face has this weight and style; true of a font of the Mac. */
   exact: boolean;
+  /** Whether it is there and the browser left it out: `font-display: optional`. */
+  skipped: boolean;
   /** Whether its faces are the ones the renderer put in the page. */
   own: boolean;
   /** Its letters by the first named family that holds each; `""` for those none holds. */
@@ -76,7 +92,8 @@ const SCRIPT = String.raw`
   const shadows = new Set();
   const unseen = new Set();
   const judge = (list, weight, style, text) => {
-    const chars = [...new Set(text.normalize("NFC"))].filter((c) => !/[\p{Z}\p{C}\p{M}\p{Emoji_Presentation}\uFE0F]/u.test(c));
+    // Private-use letters stay: they are what an icon font draws.
+    const chars = [...new Set(text.normalize("NFC"))].filter((c) => !/[\p{Z}\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{M}\p{Emoji_Presentation}\uFE0F]/u.test(c));
     if (!chars.length) return;
     const key = [list, weight, style, chars.sort().join("")].join("|");
     if (good.has(key)) return;
@@ -86,6 +103,8 @@ const SCRIPT = String.raw`
       named.push(f.trim());
     }
     if (!named.length) return void good.add(key);
+    // A page may clear its fonts, and ours with them.
+    document.fonts.add(face);
     const faces = [...document.fonts].filter((f) => same(f.family, named[0]));
     const loaded = faces.filter((f) => f.status === "loaded");
     const there = loaded.length > 0 || (!faces.length && [...chars, "A", "a"].some((c) => has(named[0], weight, style, c)));
@@ -100,8 +119,10 @@ const SCRIPT = String.raw`
       const [a, b = a] = f.weight.replace("normal", "400").replace("bold", "700").split(" ").map(Number);
       return w >= a && w <= b && (f.style === "normal") === (style === "normal");
     });
-    const said = { named: named.map(plain), weight, style, there, exact, own: faces.length > 0 && renderers(named[0]), by };
-    if (there && exact && !by[""]) good.add(key);
+    const skipped = loaded.length > 0 && loaded.every((f) => f.display === "optional") &&
+      ![...chars, "A", "a"].some((c) => has(named[0], weight, style, c));
+    const said = { named: named.map(plain), weight, style, there, exact, skipped, own: faces.length > 0 && renderers(named[0]), by };
+    if (there && exact && !skipped && !by[""]) good.add(key);
     bad.set(key, said);
   };
   for (const P of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
@@ -129,21 +150,95 @@ const SCRIPT = String.raw`
   const cased = (s, t) => (s.textTransform === "none" && !/small/.test(s.fontVariantCaps) ? t : t + t.toUpperCase() + t.toLowerCase());
   // One range, let go after each walk: every live range is moved at each change of the page.
   const range = document.createRange();
-  const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  /** The slot each slotted node is drawn in: assignedSlot hides those of a closed root. */
+  let slots = new Map();
+  const slotsOf = (root) => {
+    for (const s of root.querySelectorAll("slot")) for (const n of s.assignedNodes()) slots.set(n, s);
+  };
+  const above = (n) => slots.get(n) ?? n.parentElement ?? n.getRootNode().host;
+  /** Whether what e writes in style s is seen: a display: contents element has no box of its own. */
+  const shown = (e, s) => {
+    if (s.visibility !== "visible") return false;
+    while (e && getComputedStyle(e).display === "contents") e = above(e);
+    return !!e?.checkVisibility({ opacityProperty: true });
+  };
+  const styled = (s, text) => judge(s.fontFamily, s.fontWeight, s.fontStyle, cased(s, text));
+  /** What a computed content writes: its strings, a counter's digits and the quote marks. */
+  const written = (content) => {
+    if (content === "none" || content === "normal") return "";
+    const value = content.replace(/url\("(?:[^"\\]|\\.)*"\)/g, "");
+    let text = (value.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => q.slice(1, -1).replace(
+      /\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, hex, c) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : c))).join("");
+    if (/counters?\(/.test(value)) text += "0123456789";
+    if (/-quote/.test(value)) text += "\u201C\u201D\u2018\u2019";
+    return text;
+  };
+  // Symbol markers are drawn as shapes, by no font.
+  const SHAPES = /^(none|disc|circle|square|disclosure-open|disclosure-closed)$/;
+  const pseudos = (n, s) => {
+    for (const p of ["::before", "::after"]) {
+      const g = getComputedStyle(n, p);
+      if (g.display !== "none" && shown(n, g)) styled(g, written(g.content));
+    }
+    if (s.display.includes("list-item")) {
+      const m = getComputedStyle(n, "::marker");
+      const type = s.listStyleType;
+      const own = m.content !== "normal" ? written(m.content)
+        : SHAPES.test(type) || s.listStyleImage !== "none" ? ""
+        : /^["']/.test(type) ? type.slice(1, -1) : "0123456789.";
+      if (shown(n, m)) styled(m, own);
+    }
+    if (s.display !== "inline" && s.display !== "contents") {
+      for (const p of ["::first-letter", "::first-line"]) {
+        const f = getComputedStyle(n, p);
+        const other = f.fontFamily !== s.fontFamily || f.fontWeight !== s.fontWeight || f.fontStyle !== s.fontStyle;
+        if (other && shown(n, f)) styled(f, n.textContent);
+      }
+    }
+  };
+  /** What the browser itself writes for an element. */
+  const widget = (n, s) => {
+    const name = n.localName;
+    if (name === "input" || name === "textarea") {
+      const type = n.type;
+      if (/^(hidden|checkbox|radio|range|color|image|password)$/.test(type) || !shown(n, s)) return;
+      if (type === "file") return styled(getComputedStyle(n, "::file-selector-button"), "Choose File No file chosen");
+      if (/^(submit|reset|button)$/.test(type)) {
+        return styled(s, n.hasAttribute("value") ? n.value : type === "submit" ? "Submit" : type === "reset" ? "Reset" : "");
+      }
+      if (/^(date|time|month|week|datetime-local)$/.test(type)) return styled(s, "0123456789");
+      if (n.value) return styled(s, n.value);
+      if (n.placeholder) styled(getComputedStyle(n, "::placeholder"), n.placeholder);
+    } else if (name === "select") {
+      if (!shown(n, s)) return;
+      const list = n.multiple || n.size > 1;
+      for (const o of list ? n.querySelectorAll("option, optgroup") : n.selectedOptions) {
+        styled(list ? getComputedStyle(o) : s, o.label);
+      }
+    } else if (name === "details") {
+      if (!n.querySelector(":scope > summary") && shown(n, s)) styled(s, "Details");
+    } else if (name === "img") {
+      if (n.alt && n.complete && !n.naturalWidth && shown(n, s)) styled(s, n.alt);
+    }
+  };
   const walk = (root) => {
     const walker = document.createTreeWalker(root, 5);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.nodeType === 3) {
-        const e = n.parentElement ?? root.host;
-        if (!n.data.trim() || !e || /^(script|style|title|noscript|template)$/i.test(e.localName) || !shown(e)) continue;
+        const e = above(n);
+        if (!n.data.trim() || !e || /^(script|style|title|noscript|template)$/i.test(n.parentElement?.localName)) continue;
+        const s = getComputedStyle(e);
+        if (!shown(e, s)) continue;
         range.selectNodeContents(n);
         const b = range.getBoundingClientRect();
         if (b.right <= 0 || b.bottom <= 0 || b.left >= innerWidth || b.top >= innerHeight || !b.width) continue;
-        const s = getComputedStyle(e);
-        judge(s.fontFamily, s.fontWeight, s.fontStyle, cased(s, n.data));
+        styled(s, n.data);
         continue;
       }
-      if (n.shadowRoot) shadows.add(n.shadowRoot);
+      if (n.shadowRoot) {
+        shadows.add(n.shadowRoot);
+        slotsOf(n.shadowRoot);
+      }
       if (/^i?frame$/.test(n.localName)) {
         try {
           const inner = n.contentWindow.__fvFonts();
@@ -153,17 +248,15 @@ const SCRIPT = String.raw`
           unseen.add("a frame " + String(n.id || n.src).slice(0, 60));
         }
       }
-      for (const p of ["::before", "::after"]) {
-        const s = getComputedStyle(n, p);
-        if (/^["']/.test(s.content) && shown(n)) judge(s.fontFamily, s.fontWeight, s.fontStyle, s.content.slice(1, -1));
-      }
-      if (/^(input|textarea)$/.test(n.localName) && shown(n)) {
-        const s = getComputedStyle(n);
-        judge(s.fontFamily, s.fontWeight, s.fontStyle, n.value || n.placeholder || "");
-      }
+      if (/^(head|script|style|meta|link|title|template|noscript|br|hr)$/.test(n.localName)) continue;
+      const s = getComputedStyle(n);
+      widget(n, s);
+      if (!/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s);
     }
   };
   window.__fvFonts = () => {
+    slots = new Map();
+    for (const s of shadows) if (s.host.isConnected) slotsOf(s);
     walk(document);
     for (const s of shadows) if (s.host.isConnected) walk(s);
     range.selectNodeContents(document.head);

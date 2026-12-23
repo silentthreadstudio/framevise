@@ -32,6 +32,9 @@ const notThere = (family: string) =>
   `${family} is on neither this Mac nor in the film, so its text was drawn in another font: name ` +
   "it in a <style> of the page and framevise fetches it, or put its file in fonts/ beside the " +
   "page with @font-face";
+const skipping = (family: string) =>
+  `${family} was not drawn: its @font-face says font-display: optional, which lets the browser ` +
+  "skip a font that is not there at once: write font-display: block";
 
 export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
   const standIns = new Set<string>();
@@ -39,7 +42,7 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
   const broken = new Set<string>();
   const among = (list: readonly string[], family: string) =>
     list.some((f) => f.toLowerCase() === family.toLowerCase());
-  for (const { named, weight, style, there, exact, own, by } of said) {
+  for (const { named, weight, style, there, exact, own, skipped, by } of said) {
     const [first] = named;
     if (first === undefined) continue;
     const face = (family: string) =>
@@ -56,6 +59,10 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
       standIns.add(asked ? notFetched(face(first)) : notThere(first));
       continue;
     }
+    if (skipped) {
+      standIns.add(skipping(first));
+      continue;
+    }
     // The renderer's own faces of a family it could not complete: Inter for Helvetica 600.
     if (own && !among(served, first) && failed.length > 0 && (!exact || past(1) !== "")) {
       standIns.add(notFetched(face(first)));
@@ -67,7 +74,9 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
       continue;
     }
     if (!exact) notes.add(`${face(first)} has no face of its own, so the browser made one up`);
-    const lacking = past(1).replace(/[^\p{L}\p{N}]/gu, "");
+    const lacking = past(1)
+      .replace(/[^\p{L}\p{N}\p{Co}]/gu, "")
+      .replace(/\p{Co}/gu, (c) => `U+${c.codePointAt(0)?.toString(16).toUpperCase()}`);
     if (lacking) notes.add(`${first} has no ${lacking}, drawn in another font`);
   }
   for (const host of web) {

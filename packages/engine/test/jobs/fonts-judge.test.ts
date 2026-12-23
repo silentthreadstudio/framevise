@@ -12,6 +12,7 @@ const said = (named: string, over: Partial<Said> = {}): Said => {
     style: "normal",
     there: true,
     exact: true,
+    skipped: false,
     own: false,
     by: { [families[0] as string]: "Ag" },
     ...over,
@@ -65,6 +66,11 @@ const TABLE: [string, Heard, RegExp[]][] = [
     "a letter the first lacks, a later one holds it",
     heard(said("Own,Zz,Kana", { by: { Own: "A", Kana: "日" } }), "", "Zz"),
     [/Zz 400 could not be fetched/],
+  ],
+  [
+    "a font its file lets the browser skip",
+    heard(said("Own", { by: { "": "Ag" }, skipped: true })),
+    [/^Own was not drawn.*font-display: optional.*font-display: block/],
   ],
   ["an arrow the font never had", heard(said("Lora", { by: { Lora: "Go", "": "→" } })), []],
 ];

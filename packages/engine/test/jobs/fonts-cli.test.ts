@@ -350,6 +350,42 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
       undefined,
       ttf,
     ],
+    [
+      "a drop cap of a family not downloaded",
+      page("serif", { css: `#root::first-letter{font-family:${Z};font-size:40px}` }),
+      "offline",
+      /Zzfv Test 400 could not be fetched/,
+    ],
+    [
+      "a counter",
+      page("serif", {
+        css: `i{counter-increment:n 42}i::before{content:counter(n);font-family:${N}}`,
+        body: "<i></i>",
+      }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "a list marker",
+      page("serif", { css: `li::marker{font-family:${N}}`, body: "<ol><li>x</li></ol>" }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "text in display:contents",
+      page("serif", { body: `<span style="display:contents;font-family:${N}">Ag</span>` }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "an icon font whose file is missing",
+      page("serif", {
+        css: '@font-face{font-family:Icons;src:url("fonts/none.ttf")}i::before{content:"\\f015";font-family:Icons}',
+        body: "<i></i>",
+      }),
+      "online",
+      /Icons is on neither/,
+    ],
     ["Inter 400", page("Inter, sans-serif"), "offline"],
     ["Helvetica", page("Helvetica, sans-serif"), "offline"],
     ["Georgia", page("Georgia, serif"), "offline"],

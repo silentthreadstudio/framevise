@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,80 @@ function chrome(): string | undefined {
 const cli = await cliScript(dir);
 const exe = chrome();
 const COURIER = "/System/Library/Fonts/Supplemental/Courier New.ttf";
+
+/** What the page at `/` answers in the renderer's Chrome, 800 ms after `then` of its files. */
+async function ask(
+  html: string,
+  file: (url: string, response: ServerResponse) => void,
+  after_ = "",
+): Promise<Answer> {
+  const server = createServer((request, response) => {
+    if (request.url !== "/") return file(request.url ?? "", response);
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(html);
+  });
+  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
+  const script = join(dir, "script.js");
+  const asker = join(dir, "ask.cjs");
+  writeFileSync(script, pageScript());
+  writeFileSync(
+    asker,
+    `const [cli, exe, url, script, after] = process.argv.slice(2);
+const puppeteer = require(require("module").createRequire(cli).resolve("puppeteer-core"));
+(async () => {
+  const browser = await (puppeteer.default ?? puppeteer).launch({ executablePath: exe, headless: "shell", pipe: true, args: ["--disable-gpu"] });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 2400 });
+    await page.evaluateOnNewDocument(require("fs").readFileSync(script, "utf8"));
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await new Promise((go) => setTimeout(go, 800));
+    if (after) await page.evaluate(after);
+    console.log(JSON.stringify(await page.evaluate(() => window.__fvFonts())));
+  } finally {
+    await browser.close();
+  }
+})();
+`,
+  );
+  try {
+    const { port } = server.address() as AddressInfo;
+    const args = [asker, cli as string, exe as string, `http://127.0.0.1:${port}/`, script, after_];
+    const { stdout } = await run("node", args, { timeout: 60_000 });
+    return JSON.parse(stdout) as Answer;
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+/** Every way but plain text the browser paints a letter; each in a family nobody has. */
+const PAINTED: Record<string, string> = {
+  First: `<style>#a::first-letter{font-family:'Zzfv First',serif;font-size:60px}</style><p id="a">Quick</p>`,
+  Line: `<style>#b::first-line{font-family:'Zzfv Line',serif}</style><p id="b">Quick</p>`,
+  Number: `<style>#c li::marker{font-family:'Zzfv Number',serif}</style><ol id="c"><li>Quick</li></ol>`,
+  Marked: `<style>#d li::marker{font-family:'Zzfv Marked',serif;content:"Qg "}</style><ul id="d"><li>Quick</li></ul>`,
+  Counter: `<style>#e{counter-increment:n 42}#e::before{content:counter(n);font-family:'Zzfv Counter',serif}</style><i id="e"></i>`,
+  Attr: `<style>#f::before{content:attr(data-t);font-family:'Zzfv Attr',serif}</style><i id="f" data-t="Quick"></i>`,
+  Contents: `<span style="display:contents;font-family:'Zzfv Contents',serif">Quick</span>`,
+  Icon: `<i style="font-family:'Zzfv Icon'">&#xf015;</i>`,
+  IconBefore: `<style>#g::before{content:"\\f015";font-family:'Zzfv IconBefore'}</style><i id="g"></i>`,
+  Slot: `<div id="h"></div><script>h.attachShadow({mode:"closed"}).innerHTML="<slot style=\\"font-family:'Zzfv Slot',serif\\">Quick</slot>"</script>`,
+  Slotted: `<div id="j">Quick</div><script>j.attachShadow({mode:"closed"}).innerHTML="<slot style=\\"font-family:'Zzfv Slotted',serif\\"></slot>"</script>`,
+  Select: `<select style="font:30px 'Zzfv Select',serif"><option>Quick</select>`,
+  Button: `<input type="submit" style="font:30px 'Zzfv Button',serif">`,
+  Placeholder: `<style>#k::placeholder{font-family:'Zzfv Placeholder',serif}</style><input id="k" placeholder="Quick">`,
+  Summary: `<details style="font-family:'Zzfv Summary',serif"></details>`,
+  Alt: `<img src="/none.png" alt="Quick" width="200" height="40" style="font-family:'Zzfv Alt',serif">`,
+};
+
+/** What draws no glyph of a font: asking about it would fail a right film. */
+const UNPAINTED = `<ul style="list-style:disc"><li style="font-family:serif">x</li></ul>
+<style>#u li::marker{font-family:'Zzfv Disc'}#n::first-letter{font-family:'Zzfv Empty'}</style>
+<ul id="u"><li>y</li></ul><p id="n"></p><input type="checkbox" style="font-family:'Zzfv Box'">
+<input type="hidden" value="v" style="font-family:'Zzfv Hid'">
+<span style="display:contents;visibility:hidden;font-family:'Zzfv Unseen'">z</span>
+<div style="display:none"><span style="display:contents;font-family:'Zzfv Away'">z</span></div>`;
 
 /** Each text: its id, its style, the letters, and what the page is to say of its first family. */
 const TEXTS: [string, string, string, string][] = [
@@ -71,51 +145,21 @@ ${TEXTS.map(([id, style, text]) => `<p id="${id}" style="${style}">${text}</p>`)
 <iframe srcdoc="<p style=&quot;font-family:'Zzfv Frame',serif&quot;>In</p>"></iframe>
 <p style="opacity:0;font-family:'Zzfv Hidden'">unseen</p>
 <script>document.getElementById("host").attachShadow({mode:"closed"}).innerHTML="<p style=\\"font-family:'Zzfv Shadow',serif\\">Sh</p>"</script>`;
-    const server = createServer((request, response) => {
-      if (request.url === "/own.ttf") return response.end(font);
-      if (request.url === "/slow.ttf") return setTimeout(() => response.end(font), 30_000);
-      if (request.url === "/junk.ttf") return response.end("not a font");
-      if (request.url === "/404.ttf") response.statusCode = 404;
-      response.setHeader("content-type", "text/html; charset=utf-8");
-      response.end(request.url === "/" ? html : "");
-    });
-    await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
-    const ask = join(dir, "ask.cjs");
-    writeFileSync(join(dir, "script.js"), pageScript());
-    writeFileSync(
-      ask,
-      `const [cli, exe, url, script] = process.argv.slice(2);
-const puppeteer = require(require("module").createRequire(cli).resolve("puppeteer-core"));
-(async () => {
-  const browser = await (puppeteer.default ?? puppeteer).launch({ executablePath: exe, headless: "shell", pipe: true, args: ["--disable-gpu"] });
-  try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1200, height: 2400 });
-    await page.evaluateOnNewDocument(require("fs").readFileSync(script, "utf8"));
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await new Promise((go) => setTimeout(go, 800));
-    await page.evaluate(() => {
-      const c = document.createElement("canvas").getContext("2d");
-      c.font = "20px 'Zzfv Canvas', serif";
-      c.fillText("Canvas", 0, 20);
-    });
-    console.log(JSON.stringify(await page.evaluate(() => window.__fvFonts())));
-  } finally {
-    await browser.close();
-  }
-})();
-`,
+    const answer = await ask(
+      html,
+      (url, response) => {
+        if (url === "/own.ttf") return void response.end(font);
+        if (url === "/slow.ttf") return void setTimeout(() => response.end(font), 30_000);
+        if (url === "/junk.ttf") return void response.end("not a font");
+        if (url === "/404.ttf") response.statusCode = 404;
+        response.end("");
+      },
+      `(() => {
+        const c = document.createElement("canvas").getContext("2d");
+        c.font = "20px 'Zzfv Canvas', serif";
+        c.fillText("Canvas", 0, 20);
+      })()`,
     );
-    let answer: Answer;
-    try {
-      const { port } = server.address() as AddressInfo;
-      const args = [ask, cli as string, exe as string, `http://127.0.0.1:${port}/`];
-      const { stdout } = await run("node", [...args, join(dir, "script.js")], { timeout: 60_000 });
-      answer = JSON.parse(stdout) as Answer;
-    } finally {
-      server.closeAllConnections();
-      server.close();
-    }
     assert.equal(answer.blankOk, true);
     /** The answer for the text whose letters are these: each text has its own second letter. */
     const of = (text: string) =>
@@ -141,5 +185,50 @@ const puppeteer = require(require("module").createRequire(cli).resolve("puppetee
     const gone = new Set(answer.said.filter((s) => !s.there).map((s) => s.named[0]));
     for (const where of ELSEWHERE) assert.ok(gone.has(`Zzfv ${where}`), where);
     assert.ok(!gone.has("Zzfv Hidden"), "text that is not shown is not asked about");
+  });
+
+  test("asks about every way a letter is painted, and about nothing else", {
+    timeout: 90_000,
+  }, async () => {
+    const html = `<!doctype html><meta charset="utf-8">${Object.values(PAINTED).join("")}${UNPAINTED}`;
+    const answer = await ask(html, (_, response) => {
+      response.statusCode = 404;
+      response.end();
+    });
+    const gone = answer.said.filter((s) => !s.there).map((s) => s.named[0]);
+    assert.deepEqual(
+      [...new Set(gone)].sort(),
+      Object.keys(PAINTED)
+        .map((name) => `Zzfv ${name}`)
+        .sort(),
+    );
+  });
+
+  test("asks a canvas and a page after the page drops every font", {
+    timeout: 90_000,
+  }, async () => {
+    const html = `<!doctype html><p style="font-family:'Zzfv Cleared',serif">Quick</p>
+<script>document.fonts.clear()</script>`;
+    const answer = await ask(
+      html,
+      (_, response) => response.end(),
+      `(() => {
+        document.fonts.clear();
+        const c = document.createElement("canvas").getContext("2d");
+        c.font = "20px 'Zzfv Dropped', serif";
+        c.fillText("Canvas", 0, 20);
+      })()`,
+    );
+    const gone = new Set(answer.said.filter((s) => !s.there).map((s) => s.named[0]));
+    assert.deepEqual([...gone].sort(), ["Zzfv Cleared", "Zzfv Dropped"]);
+  });
+
+  test("says which font its file lets the browser skip", { timeout: 90_000 }, async () => {
+    const html = `<!doctype html><style>@font-face{font-family:Own;src:url(/own.ttf);
+font-display:optional}</style><p style="font-family:Own,serif">Quick</p>`;
+    const font = readFileSync(COURIER);
+    const answer = await ask(html, (_, response) => void setTimeout(() => response.end(font), 500));
+    const own = answer.said.find((s) => s.named[0] === "Own");
+    assert.equal(own?.skipped, true, JSON.stringify(answer.said));
   });
 });
