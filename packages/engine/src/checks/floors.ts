@@ -838,8 +838,14 @@ function appeared(frame: Picture, copy: Picture, line: Box): boolean {
       const i = y * frame.w + x;
       if (changed(frame, copy, i) && marked(copy, i) && !marked(frame, i)) fresh++;
     }
-  return fresh > TEXT_SHARE * ink.length;
+  return fresh > limit(ink, line);
 }
+
+/**
+ * The most pixels that may differ on a line without saying anything: a share of its ink, and for a
+ * speck half its height, so that no pixel or two decides.
+ */
+const limit = (ink: readonly number[], line: Box) => Math.max(TEXT_SHARE * ink.length, line.h / 2);
 
 /** Whether a copy differs from its frame outside the judged lines and the text its page lists. */
 function otherwiseDrawn(frame: Picture, copy: PageCopy, lines: readonly Box[]): boolean {
