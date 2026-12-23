@@ -52,7 +52,7 @@ import { FONT_PRELOAD } from "./fonts/preload.ts";
 import { FONT_RECORD, FONTS_ASKED, recordDrawn } from "./fonts/record.ts";
 import { type FontFetch, fontServer } from "./fonts/serve.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
-import { CopyRefused, copyProject } from "./page-copy.ts";
+import { CopyRefused, copyProject, type FilmBorder } from "./page-copy.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import { childEnv } from "./proc/port.ts";
@@ -69,6 +69,9 @@ export { DEFAULT_HYPERFRAMES_VERSION };
 
 /** The owner's call: renders never send HyperFrames telemetry. Set over the inherited env. */
 const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
+
+/** The CLI else keeps a history of what it draws in the person's own cache: every run sets this. */
+const historyIn = (dir: string) => ({ HYPERFRAMES_HISTORY_ROOT: join(dir, "history") });
 
 /**
  * HyperFrames keeps the frames it extracts from a video in a cache that tells files apart by path,
@@ -401,10 +404,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         HYPERFRAMES_FONT_SEED_CACHE_DIR: "",
       }),
       ...NO_TELEMETRY,
+      ...historyIn(cache),
       HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
       HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
-      // The CLI else keeps a history of what it draws in the person's own cache.
-      HYPERFRAMES_HISTORY_ROOT: join(cache, "history"),
     };
     const standIns = new Set<string>();
     const notes = new Set<string>();
@@ -798,6 +800,8 @@ export interface PageCopy {
   w: number;
   h: number;
   elements: { kind: string; tag: string; label: string | null; box: number[] }[];
+  /** What of the project the copy was made without, in sentences that say how to mend it. */
+  leftOut?: string;
 }
 
 /**
@@ -818,6 +822,8 @@ export type PageCopies = (
 
 /** Where a frame of the judged file is drawn: a composition, and the frame's number in it. */
 export interface PageFrame {
+  /** The film folder, as the command found it: nothing outside it is copied. */
+  film: FilmBorder;
   project: string;
   composition: string;
   frame: number;
@@ -997,7 +1003,7 @@ export function pageCopies(
         out[i] = page;
         continue;
       }
-      const key = `${page.project}\0${page.composition}`;
+      const key = `${page.film.ino}\0${page.project}\0${page.composition}`;
       const known = pages.get(key) ?? { page, frames: [] };
       known.frames.push([i, page.frame]);
       pages.set(key, known);
@@ -1031,7 +1037,7 @@ function readLimited(dir: string, path: string, max: number, what: string): stri
 }
 
 async function drawCopy(
-  { project, composition }: PageFrame,
+  { film, project, composition }: PageFrame,
   frames: readonly [number, number][],
   unpaint: Unpaint,
   { version, fps }: { version: string; fps: number },
@@ -1042,7 +1048,7 @@ async function drawCopy(
   try {
     const copy = join(scratch, "project");
     const held = realpathSync.native(scratch);
-    copyProject(project, copy, held);
+    const leftOut = copyProject(film, { project, composition }, copy, held);
     const file = join(copy, composition);
     // The one write into the copy goes to a real path inside the scratch folder, or not at all.
     if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
@@ -1055,11 +1061,7 @@ async function drawCopy(
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
-    const env = {
-      ...childEnv(),
-      ...NO_TELEMETRY,
-      HYPERFRAMES_HISTORY_ROOT: join(scratch, "history"),
-    };
+    const env = { ...childEnv(), ...NO_TELEMETRY, ...historyIn(scratch) };
     const exit = await exec(
       [
         ...cli(version),
@@ -1091,7 +1093,14 @@ async function drawCopy(
       const picture = await decode(shot.path, [0], exec);
       try {
         const rgb = picture.read(0).slice();
-        drawn.set(frame, { rgb, w: picture.w, h: picture.h, elements: shot.elements });
+        const { elements } = shot;
+        drawn.set(frame, {
+          rgb,
+          w: picture.w,
+          h: picture.h,
+          elements,
+          ...(leftOut === undefined ? {} : { leftOut }),
+        });
       } finally {
         picture.close();
       }

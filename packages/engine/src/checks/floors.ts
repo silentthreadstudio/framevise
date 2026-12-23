@@ -1075,6 +1075,8 @@ async function lookedUp(
   page: PageCopies,
   read: (frame: number) => Picture,
   exec: Exec,
+  /** Hears of what a copy was made without. */
+  leftOut: Set<string>,
 ): Promise<Map<Sighting, Says>> {
   const says = new Map<Sighting, Says>();
   const pages = new Map<number, Page>();
@@ -1099,7 +1101,9 @@ async function lookedUp(
       const frames = [...asked];
       const drawn = await page(unpaint, frames, exec);
       for (const [i, f] of frames.entries()) {
-        (pages.get(f) as Page).copies[unpaint] = drawn[i] ?? { why: "no frame was drawn" };
+        const copy = drawn[i] ?? { why: "no frame was drawn" };
+        if (!("why" in copy) && copy.leftOut) leftOut.add(copy.leftOut);
+        (pages.get(f) as Page).copies[unpaint] = copy;
       }
     }
   }
@@ -1334,7 +1338,12 @@ export async function checkFloors(
       );
       try {
         const read = (f: number) => ({ rgb: stood.read(f).slice(), w: stood.w, h: stood.h });
-        says = await lookedUp(small, page, read, exec);
+        const leftOut = new Set<string>();
+        says = await lookedUp(small, page, read, exec, leftOut);
+        // Said whatever was found, so what a page asked for and did not get can be mended.
+        for (const message of leftOut) {
+          findings.push({ ok: true, subject: "the page's copy", format, message });
+        }
       } finally {
         stood.close();
       }

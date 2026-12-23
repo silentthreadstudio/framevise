@@ -57,6 +57,7 @@ import type { Origin, SoundOrigin } from "../film/made.ts";
 import { beatRoots, parts, sources } from "../film/picture.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { type PageCopies, type PageFrame, pageCopies } from "../jobs/hyperframes.ts";
+import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec, run as runProgram } from "../media/exec.ts";
 import {
@@ -165,10 +166,10 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "0991a231c39ead51";
+export const FLOORS_SOURCE = "989e3e0af24f1083";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 11;
+const RULES = 12;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -216,6 +217,8 @@ export interface CheckRunOptions {
 
 interface Context {
   folder: FilmFolder;
+  /** The film folder as it was when the run began. */
+  border: FilmBorder;
   formats: FormatId[];
   exec: Exec;
   /** The paths of the files the kind running has judged. */
@@ -535,7 +538,8 @@ async function pagesOf(
       );
       if (!part) return { why: "no beat of the film holds this frame" };
       const roots = part.dir === undefined ? part.roots : beatRoots(dir, part);
-      return { ...sources(dir, { ...part, roots }, format), frame: frame - part.offset };
+      const drawn = sources(dir, { ...part, roots }, format);
+      return { film: context.border, ...drawn, frame: frame - part.offset };
     } catch (e) {
       return { why: e instanceof Error ? e.message : String(e) };
     }
@@ -1056,6 +1060,8 @@ export async function runChecks(
   const here = (text: string) => text.replaceAll(`${folder.dir}/`, "");
   const out: CheckReport[] = [];
   const { signal, maxBytes = FILM_MAX_BYTES } = options;
+  // Which folder the film is, before anything of it is drawn.
+  const border = filmBorder(folder.dir);
   let tooLarge: string | undefined;
   try {
     if (!options.state) await filmState(folder.dir, { signal, maxBytes });
@@ -1081,6 +1087,7 @@ export async function runChecks(
       else
         findings = await CHECKS[kind]({
           folder,
+          border,
           formats,
           exec,
           judged: used,

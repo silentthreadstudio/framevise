@@ -1,12 +1,13 @@
 /**
  * The copy of a project that a page is drawn again from. The page's own script can read and send
  * whatever is in it, and a film may come from a stranger: so only what really lies inside the film
- * folder goes in. A file is judged on the descriptor it is then read from, not on its name, so one
- * swapped for a link meanwhile is not copied.
+ * folder goes in. That folder is the one the command was given, taken before anything of the film
+ * is drawn, never searched for. A file is judged on the descriptor it is then read from, not on its
+ * name, so one swapped for a link meanwhile is not copied. What may not go in is left out and
+ * named, so the page is answered as for a file that is not there.
  */
 import {
   closeSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -16,7 +17,7 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileFault, printable } from "../client/registry.ts";
 import { inside, openSource } from "../film/confine.ts";
 
@@ -27,15 +28,41 @@ const CHUNK_BYTES = 2 ** 20;
 /** Why a project is not copied: one sentence that names what it found and says what to do. */
 export class CopyRefused extends Error {}
 
-/**
- * The film folder a project lies in: the nearest folder, from the project up, with a `film.json`;
- * the project itself where none has one, so that nothing outside it is taken.
- */
-function filmOf(project: string): string {
-  for (let dir = project; dirname(dir) !== dir; dir = dirname(dir)) {
-    if (existsSync(join(dir, "film.json"))) return dir;
-  }
-  return project;
+/** A film folder as a command found it: the border of every copy the command takes. */
+export interface FilmBorder {
+  /** As the command was given it, which is how a copy's answer names what lies in it. */
+  dir: string;
+  /** Its real path, and which folder was there. */
+  root: string;
+  dev: number;
+  ino: number;
+}
+
+/** The border of the film at `dir`; taken at the start of a command, before anything is drawn. */
+export function filmBorder(dir: string): FilmBorder {
+  const root = realpathSync.native(dir);
+  const { dev, ino } = statSync(root);
+  return { dir: resolve(dir), root, dev, ino };
+}
+
+/** Refuses a border whose path no longer holds the folder that was there. */
+function stillThere({ root, dev, ino }: FilmBorder): void {
+  const now = statSync(root, { throwIfNoEntry: false });
+  if (now?.dev === dev && now.ino === ino) return;
+  throw new CopyRefused(
+    "the film folder is not the one this command began with, so framevise copies nothing of " +
+      "it: run the command again",
+  );
+}
+
+/** What a copy did not take: the path it has in the project, and why. */
+interface LeftOut {
+  at: string;
+  name: string;
+  why: string;
+  mend: string;
+  /** The `node_modules` it lies in, when it is one of the folder's hard links. */
+  folder?: string | undefined;
 }
 
 interface Copy {
@@ -43,40 +70,84 @@ interface Copy {
   root: string;
   /** What links may still lead to, in bytes. */
   left: number;
+  leftOut: LeftOut[];
   opening: (path: string) => void;
 }
 
+/** Version control and Python's environment: no page draws from them. */
+const NOT_DRAWN_FROM = /^\.(git|hg|svn|venv)$/i;
+/** The most left out things an answer names before it counts the rest. */
+const NAMED = 3;
+
 /**
  * Copies `project` to `to` with no link in it: what a link points to is copied in its place, so
- * that nothing written in the copy can reach the film. Refuses a link that leads outside the film,
- * nowhere, or back to a folder that holds it; a hard link; anything that is no file or folder; and
- * links that lead to more than `LINKED_MAX_BYTES`. `held` is the real path of the folder the copy
- * is made in, which the copy never enters. `opening` runs between the judging of a file's name and
- * its opening; a test swaps a link there.
+ * that nothing written in the copy can reach the film. Left out, and said in the answer when there
+ * are any: a link that leads outside the film, nowhere, or back to a folder that holds it; a hard
+ * link; and anything that is no file or folder. Refused: a project folder that is one of those, one
+ * whose `composition` is, links that lead to more than `LINKED_MAX_BYTES`, and a film folder that
+ * is no longer the one `border` was taken of. `held` is the real path of the folder the copy is
+ * made in, which the copy never enters. `opening` runs between the judging of a file's name and its
+ * opening; a test swaps a link there.
  */
 export function copyProject(
-  project: string,
+  border: FilmBorder,
+  { project, composition }: { project: string; composition: string },
   to: string,
   held: string,
   opening: (path: string) => void = () => {},
-): void {
+): string | undefined {
+  stillThere(border);
   const at = resolve(project);
-  const film = filmOf(at);
-  const copy = { root: realpathSync.native(film), left: LINKED_MAX_BYTES, opening };
-  copyEntry(copy, at, relative(film, at), to, [held], false);
+  const copy: Copy = { root: border.root, left: LINKED_MAX_BYTES, leftOut: [], opening };
+  copyEntry(copy, at, { name: relative(border.dir, at), at: "" }, to, [held], false);
+  stillThere(border);
+  const page = copy.leftOut.find((l) => composition === l.at || composition.startsWith(`${l.at}/`));
+  if (page) {
+    throw new CopyRefused(
+      `${page.name} ${page.why}, so framevise copies nothing of it: ${page.mend}`,
+    );
+  }
+  return told(copy.leftOut);
 }
 
-/** `from` is where it is read, `name` how the film spells it, which is what a refusal says. */
+/** One sentence for each thing left out, or for each `node_modules` of hard links. */
+function told(leftOut: readonly LeftOut[]): string | undefined {
+  const said = new Set(
+    leftOut.map(({ name, why, mend, folder }) =>
+      folder === undefined
+        ? `${name} ${why}, so it is left out of the page's copy: ${mend}`
+        : `${folder} holds files with other hard links, so they are left out of the page's copy: ` +
+          `to mend them all, copy the folder with \`cp -R\` and put the copy in its place`,
+    ),
+  );
+  if (said.size === 0) return undefined;
+  const more = said.size - NAMED;
+  return [...said].slice(0, NAMED).join("; ") + (more > 0 ? `; and ${more} more` : "");
+}
+
+/** How an entry is known: as the film spells it, and its path in the project. */
+interface Entry {
+  name: string;
+  at: string;
+}
+
+/** `from` is where the entry is read. */
 function copyEntry(
   copy: Copy,
   from: string,
-  name: string,
+  entry: Entry,
   to: string,
   open: readonly string[],
   linked: boolean,
 ): void {
-  const said = printable(name || "the project folder");
-  const refuse = (why: string) => new CopyRefused(`${said} ${why}`);
+  const name = printable(entry.name || "the project folder");
+  const leaveOut = (why: string, mend: string, folder?: string) => {
+    // The project folder itself left out is no copy at all.
+    if (entry.at === "") {
+      throw new CopyRefused(`${name} ${why}, so framevise copies nothing through it: ${mend}`);
+    }
+    copy.leftOut.push({ at: entry.at, name, why, mend, folder });
+  };
   let through: boolean;
   let real: string;
   try {
@@ -85,47 +156,67 @@ function copyEntry(
   } catch (e) {
     const { code } = e as NodeJS.ErrnoException;
     if (code !== "ENOENT" && code !== "ELOOP") throw e;
-    throw refuse("is a link that leads nowhere: remove it");
+    leaveOut("is a link that leads nowhere", "remove it");
+    return;
   }
   if (real !== copy.root && !inside(copy.root, real)) {
-    throw refuse(
-      "is a link that leads outside the film, so framevise copies nothing through it: remove " +
-        "the link, or put a copy of what it leads to in its place",
+    leaveOut(
+      "is a link that leads outside the film",
+      "remove the link, or put a copy of what it leads to in its place",
     );
+    return;
   }
   const stat = statSync(real);
   if (stat.isDirectory()) {
     if (open.some((o) => o === real || inside(real, o))) {
-      throw refuse("leads back to a folder that holds it: remove the link");
+      leaveOut("leads back to a folder that holds it", "remove the link");
+      return;
     }
     mkdirSync(to);
-    for (const entry of readdirSync(real)) {
+    for (const child of readdirSync(real)) {
       // The renderer's own output and framevise's cache, which the drawing does not read.
-      if (entry === "renders" || (open.length === 1 && /^\.(hyperframes|fv)$/.test(entry))) {
+      if (child === "renders" || (open.length === 1 && /^\.(hyperframes|fv)$/.test(child))) {
         continue;
       }
-      const next = join(real, entry);
-      copyEntry(copy, next, join(name, entry), join(to, entry), [...open, real], through);
+      if (NOT_DRAWN_FROM.test(child)) continue;
+      const next = { name: join(entry.name, child), at: join(entry.at, child) };
+      copyEntry(copy, join(real, child), next, join(to, child), [...open, real], through);
     }
     return;
   }
   const fault = fileFault(stat);
-  if (fault) throw refuse(fault);
+  if (fault) {
+    const modules = stat.isFile() ? nodeModules(entry.name) : undefined;
+    const [why = fault, mend = "replace it"] = fault.split("; ");
+    leaveOut(why, mend, modules);
+    return;
+  }
   copy.opening(real);
   const source = openSource(copy.root, real);
   if ("why" in source) {
-    throw refuse("could not be read as the file it was: check it and run again");
+    leaveOut("could not be read as the file it was", "check it and run again");
+    return;
   }
   try {
     if (through) copy.left -= Math.max(source.stat.size, 4096);
     if (copy.left < 0) {
       const most = LINKED_MAX_BYTES / 2 ** 20;
-      throw refuse(`is reached through a link, and links lead to more than ${most} MB`);
+      throw new CopyRefused(
+        `${name} is reached through a link, and links lead to more than ${most} MB`,
+      );
     }
     writeFrom(source.fd, to);
   } finally {
     closeSync(source.fd);
   }
+}
+
+/** The `node_modules` folder a path lies in, or undefined. */
+function nodeModules(name: string): string | undefined {
+  for (let dir = dirname(name); dir !== dirname(dir); dir = dirname(dir)) {
+    if (basename(dir) === "node_modules") return printable(dir);
+  }
+  return undefined;
 }
 
 /** Writes what the open file `fd` holds to `to`, which must not be there yet. */

@@ -25,6 +25,7 @@ import {
   type PageCopy,
   pageCopies,
 } from "../../src/jobs/hyperframes.ts";
+import { filmBorder } from "../../src/jobs/page-copy.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
 
@@ -342,6 +343,23 @@ describe("checkFloors with the page of its frames", () => {
     assert.equal(r.ok, false, JSON.stringify(r.findings));
   });
 
+  test("says what a copy was made without, whatever it found", async () => {
+    const elements: PageCopy["elements"] = [];
+    const made = page(two, two, elements);
+    const copies: PageCopies = async (unpaint, frames, exec) =>
+      (await made.pages["16x9"](unpaint, frames, exec)).map((c) => ({
+        ...c,
+        leftOut: "beats/a/x is left out",
+      }));
+    const file = await video("left-out", still(two));
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages: { "16x9": copies } });
+    const said = r.findings.filter((f) => f.message === "beats/a/x is left out");
+    assert.deepEqual(
+      said.map((f) => f.ok),
+      [true],
+    );
+  });
+
   test("asks no page about a clean file", async () => {
     const file = await video("clean", still(picture([40], 48)));
     const { pages, asked } = page(two);
@@ -411,7 +429,12 @@ describe("a copy of a page is never written into the film", () => {
       make(film, outside);
       const before = held(tmp.dir);
       const copies = pageCopies(
-        () => ({ project: join(film, "beat"), composition: "comps/index.html", frame: 0 }),
+        () => ({
+          film: filmBorder(film),
+          project: join(film, "beat"),
+          composition: "comps/index.html",
+          frame: 0,
+        }),
         { version: "x", fps: 30 },
         () => ["sh", "-c", stub, "sh"],
       );
@@ -436,7 +459,7 @@ describe("a copy of a page is never written into the film", () => {
     assert.match(why, /links=0 <html><body>/);
   });
 
-  test("a folder that is a link out of the film refuses the copy", async () => {
+  test("a folder that is a link out of the film refuses the copy of a page in it", async () => {
     const why = await drawn((film, outside) => {
       pageIn(outside);
       symlinkSync(outside, join(film, "beat", "comps"));
@@ -445,7 +468,7 @@ describe("a copy of a page is never written into the film", () => {
     assert.doesNotMatch(why, /links=/);
   });
 
-  test("a link out of the film reached through a link refuses the copy", async () => {
+  test("a link out of the film reached through a link refuses the copy of that page", async () => {
     const why = await drawn((film, outside) => {
       pageIn(outside);
       mkdirSync(join(film, "shared"));
@@ -496,7 +519,12 @@ describe("a copy of a page is never written into the film", () => {
       hyperframesRunner({ scratch: chunks });
       const where = async () => {
         const copies = pageCopies(
-          () => ({ project: project.dir, composition: "comps/index.html", frame: 0 }),
+          () => ({
+            film: filmBorder(project.dir),
+            project: project.dir,
+            composition: "comps/index.html",
+            frame: 0,
+          }),
           { version: "x", fps: 30 },
           () => ["sh", "-c", 'echo "at=$2" >&2; exit 1', "sh"],
         );
@@ -514,14 +542,13 @@ describe("a copy of a page is never written into the film", () => {
     }
   });
 
-  test("a link that leads nowhere, or back to a folder that holds it, refuses the copy", async () => {
+  test("a link that leads nowhere, or back to a folder that holds it, is not copied", async () => {
     for (const target of ["gone.png", "..", "."]) {
       const why = await drawn((film) => {
         pageIn(join(film, "beat", "comps"));
         symlinkSync(target, join(film, "beat", "link"));
       });
-      assert.match(why, /could not be drawn again/, target);
-      assert.doesNotMatch(why, /links=/, target);
+      assert.match(why, /links=0 <html><body>/, target);
     }
   });
 });
@@ -610,7 +637,12 @@ describe("copies drawn by the real CLI", {
     const film = beatFilm({ a: 1 }, { "1x1": format });
     try {
       const copies = pageCopies(
-        () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+        () => ({
+          film: filmBorder(project.dir),
+          project: project.dir,
+          composition: "index.html",
+          frame: 0,
+        }),
         { version: VERSION, fps: 30 },
       );
       const file = join(tmp.dir, "traps.png");
@@ -689,7 +721,12 @@ describe("copies drawn by the real CLI", {
       );
       try {
         const copies = pageCopies(
-          () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+          () => ({
+            film: filmBorder(project.dir),
+            project: project.dir,
+            composition: "index.html",
+            frame: 0,
+          }),
           { version: VERSION, fps: 30 },
         );
         const [plain] = await copies("none", [0]);
@@ -739,7 +776,12 @@ describe("copies drawn by the real CLI", {
     );
     try {
       const copies = pageCopies(
-        () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+        () => ({
+          film: filmBorder(project.dir),
+          project: project.dir,
+          composition: "index.html",
+          frame: 0,
+        }),
         { version: VERSION, fps: 30 },
       );
       execFileSync("bunx", [
@@ -955,7 +997,12 @@ describe("copies drawn by the real CLI", {
     );
     try {
       const copies = pageCopies(
-        () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+        () => ({
+          film: filmBorder(project.dir),
+          project: project.dir,
+          composition: "index.html",
+          frame: 0,
+        }),
         { version: VERSION, fps: 30 },
       );
       const [whole] = await copies("text", [0]);

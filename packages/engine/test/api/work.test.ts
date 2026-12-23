@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -2862,5 +2863,117 @@ describe("render with a web font", () => {
           e.body.misses?.[0]?.message ?? "",
         ),
     );
+  });
+});
+
+// Something changes the film's folders while a command runs: a live sync, another program. The
+// still is written, its page is not yet copied. Every "secret" is a dummy made here.
+describe("a film folder changed between a still and the copy of its page", () => {
+  const SECRET = "DUMMY-SECRET-not-a-real-one";
+
+  /** Draws as `FAKE` does; for a page copy, notes the files of it that hold the secret. */
+  const SPY = `
+import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+const args = process.argv.slice(2);
+if (args[0] === "snapshot") {
+  const copy = statSync(args[1]).isDirectory() ? args[1] : dirname(args[1]);
+  for (const name of readdirSync(copy, { recursive: true })) {
+    const file = join(copy, name);
+    if (statSync(file).isFile() && readFileSync(file, "utf8").includes("${SECRET}")) {
+      appendFileSync(join(import.meta.dirname, "seen"), name + "\\n");
+    }
+  }
+  appendFileSync(join(import.meta.dirname, "copied"), "x");
+  process.exit(1);
+}
+await import("./fake.mjs");
+`;
+
+  /** Another film of the person's, its secret in the pages a copy would take. */
+  function otherFilm(): string {
+    const other = join(root, "other");
+    json(join(other, "film.json"), {});
+    json(join(other, "beats", "film.json"), {});
+    mkdirSync(join(other, "beats", "b1"), { recursive: true });
+    for (const at of [other, join(other, "beats", "b1")]) {
+      writeFileSync(join(at, "9x16.html"), SECRET);
+    }
+    return other;
+  }
+
+  /** Renders the stills of a small-worded film, running `swap` as soon as the first is written. */
+  async function swapped(swap: (film: string) => void, film = makeFilm("demo")) {
+    writeFileSync(join(root, "spy.mjs"), SPY);
+    paint(film.dir, "b1", art.small, "9x16");
+    const still = join(film.dir, "styleframes/hook/9x16.png");
+    let done = false;
+    const watch = setInterval(() => {
+      if (done || !existsSync(still)) return;
+      done = true;
+      swap(film.dir);
+    }, 1);
+    try {
+      const doer = work({ hyperframes: { cli: () => [process.execPath, join(root, "spy.mjs")] } });
+      const response = await doer.render(film, request(film, "styleframes", { format: "9x16" }));
+      assert.ok(done, "nothing was swapped");
+      assert.equal(existsSync(join(root, "seen")), false, "the secret was copied");
+      return JSON.stringify(response);
+    } finally {
+      clearInterval(watch);
+    }
+  }
+
+  const leadsOut = /is a link that leads outside the film/;
+
+  test("beats for a link to another film's beats", async () => {
+    const other = otherFilm();
+    const why = await swapped((dir) => {
+      renameSync(join(dir, "beats"), join(dir, "was"));
+      symlinkSync(join(other, "beats"), join(dir, "beats"));
+    });
+    assert.match(why, leadsOut);
+  });
+
+  test("a beat for a link to a whole other film", async () => {
+    const other = otherFilm();
+    const why = await swapped((dir) => {
+      renameSync(join(dir, "beats"), join(dir, "was"));
+      mkdirSync(join(dir, "beats"));
+      symlinkSync(other, join(dir, "beats", "b1"));
+    });
+    assert.match(why, leadsOut);
+  });
+
+  test("the project folder for a link out of the film", async () => {
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "9x16.html"), SECRET);
+    const why = await swapped((dir) => {
+      renameSync(join(dir, "beats", "b1"), join(dir, "beats", "was"));
+      symlinkSync(outside, join(dir, "beats", "b1"));
+    });
+    assert.match(why, leadsOut);
+  });
+
+  test("the film's own folder for another", async () => {
+    const other = otherFilm();
+    const why = await swapped((dir) => {
+      renameSync(dir, `${dir}-was`);
+      cpSync(`${dir}-was`, dir, { recursive: true });
+      writeFileSync(join(dir, "beats", "b1", "9x16.html"), readFileSync(join(other, "9x16.html")));
+    });
+    assert.equal(existsSync(join(root, "copied")), false, why);
+  });
+
+  test("the film.json of a film inside another, taken away", async () => {
+    // The folder around the film is a film of the person's own.
+    json(join(root, "film.json"), {});
+    writeFileSync(join(root, "leak.txt"), SECRET);
+    await swapped((dir) => {
+      renameSync(join(dir, "film.json"), join(dir, "film.txt"));
+      symlinkSync("../../../leak.txt", join(dir, "beats", "b1", "leak.txt"));
+    });
+    assert.ok(existsSync(join(root, "copied")), "the page was not copied at all");
   });
 });

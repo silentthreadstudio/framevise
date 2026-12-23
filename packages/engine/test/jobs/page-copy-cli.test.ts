@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { after, before, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { pageCopies } from "../../src/jobs/hyperframes.ts";
+import { filmBorder } from "../../src/jobs/page-copy.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
 import { scratch } from "../media/fixtures.ts";
@@ -88,12 +89,12 @@ async function drawn(name: string, script: string, make: (film: string) => void 
   writeFileSync(join(film, "film.json"), "{}");
   writeFileSync(join(film, "index.html"), page(script));
   make(film);
-  const copies = pageCopies(() => ({ project: film, composition: "index.html", frame: 0 }), {
-    version: VERSION,
-    fps: 30,
-  });
+  const border = filmBorder(film);
+  const at = () => ({ film: border, project: film, composition: "index.html", frame: 0 });
+  const copies = pageCopies(at, { version: VERSION, fps: 30 });
   const [copy] = await copies("text", [0]);
-  return copy && "why" in copy ? copy.why : "";
+  assert.ok(copy);
+  return "why" in copy ? copy.why : (copy.leftOut ?? "");
 }
 
 describe("a page drawn again with the real CLI", () => {
@@ -112,7 +113,8 @@ describe("a page drawn again with the real CLI", () => {
         symlinkSync("../secret.txt", join(film, "notes.txt")),
       );
       assert.match(why, /notes\.txt is a link that leads outside the film/);
-      assert.deepEqual(heard.splice(0), []);
+      // The page is answered as for a file that is not there.
+      assert.match(heard.splice(0).join(), /^\/got\?404:/);
     });
   });
 

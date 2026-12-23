@@ -19,7 +19,7 @@ import {
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { pageCopies } from "../../src/jobs/hyperframes.ts";
-import { copyProject } from "../../src/jobs/page-copy.ts";
+import { copyProject, filmBorder } from "../../src/jobs/page-copy.ts";
 import { scratch } from "../media/fixtures.ts";
 
 const SECRET = "DUMMY-SECRET-not-a-real-one";
@@ -53,8 +53,10 @@ async function drawn(make: (at: Film) => void, stub = SPY, through?: "a link"): 
       film = join(tmp.dir, "alias");
       symlinkSync(real, film);
     }
+    const border = filmBorder(film);
+    const project = join(film, "beat");
     const copies = pageCopies(
-      () => ({ project: join(film, "beat"), composition: "comps/index.html", frame: 0 }),
+      () => ({ film: border, project, composition: "comps/index.html", frame: 0 }),
       { version: "x", fps: 30 },
       () => ["sh", "-c", stub, "sh"],
     );
@@ -65,68 +67,42 @@ async function drawn(make: (at: Film) => void, stub = SPY, through?: "a link"): 
   }
 }
 
-/** The one sentence that refuses `name` for leading out of the film. */
-const leadsOut = (name: string) =>
-  new RegExp(
-    `\\(${name} is a link that leads outside the film, so framevise copies nothing through ` +
-      "it: remove the link, or put a copy of what it leads to in its place\\)$",
-  );
-
-describe("a link that leads out of the film refuses the copy, by its name", () => {
-  test("a link to a file", async () => {
-    const why = await drawn(({ film, outside }) => {
-      symlinkSync(join(outside, "secret.txt"), join(film, "beat", "notes.txt"));
-    });
-    assert.match(why, leadsOut("beat/notes\\.txt"));
-  });
-
-  test("a link to a folder", async () => {
-    const why = await drawn(({ film, outside }) => {
-      symlinkSync(outside, join(film, "beat", "assets"));
-    });
-    assert.match(why, leadsOut("beat/assets"));
-  });
-
-  test("a link inside a linked folder of the film", async () => {
-    const why = await drawn(({ film, outside }) => {
-      mkdirSync(join(film, "shared"));
-      symlinkSync(join(outside, "secret.txt"), join(film, "shared", "s.txt"));
-      symlinkSync("../shared", join(film, "beat", "lib"));
-    });
-    assert.match(why, leadsOut("beat/lib/s\\.txt"));
-  });
-
-  test("a chain of links that ends outside", async () => {
-    const why = await drawn(({ film, outside }) => {
-      symlinkSync(join(outside, "secret.txt"), join(film, "far"));
-      symlinkSync("../far", join(film, "beat", "near"));
-    });
-    assert.match(why, leadsOut("beat/near"));
-  });
-
-  test("a relative link that climbs out", async () => {
-    const why = await drawn(({ film }) => {
-      symlinkSync("../../outside/secret.txt", join(film, "beat", "up.txt"));
-    });
-    assert.match(why, leadsOut("beat/up\\.txt"));
-  });
-
-  test("a project folder that is itself a link out of the film", async () => {
-    const why = await drawn(({ film, outside }) => {
-      mkdirSync(join(outside, "comps"));
-      writeFileSync(join(outside, "comps", "index.html"), SECRET);
-      symlinkSync(join(outside, "comps"), join(film, "beat", "more"));
-    });
-    assert.match(why, leadsOut("beat/more"));
-  });
-
-  test("a hard link, which cannot be told from a file outside, is refused too", async () => {
-    const why = await drawn(({ film, outside }) => {
-      linkSync(join(outside, "secret.txt"), join(film, "beat", "same.txt"));
-    });
-    assert.match(why, /\(beat\/same\.txt has other hard links; replace it with a copy\)$/);
-  });
-});
+/** A film with a dummy secret beside it, as `make` leaves it, and the copy of its `beat/`. */
+function copied(
+  make: (at: Film) => void,
+  { composition = "comps/index.html", opening = (_path: string, _at: Film) => {} } = {},
+) {
+  const tmp = scratch("fv-copy-direct-");
+  try {
+    const film = join(tmp.dir, "film");
+    const outside = join(tmp.dir, "outside");
+    const held = join(tmp.dir, "held");
+    mkdirSync(join(film, "beat", "comps"), { recursive: true });
+    for (const dir of [outside, held]) mkdirSync(dir);
+    writeFileSync(join(film, "beat", "comps", "index.html"), "<html></html>");
+    writeFileSync(join(outside, "secret.txt"), SECRET);
+    make({ film, outside });
+    const to = join(held, "project");
+    const border = filmBorder(film);
+    const said = copyProject(
+      border,
+      { project: join(film, "beat"), composition },
+      to,
+      realpathSync.native(held),
+      (path) => opening(path, { film: realpathSync.native(film), outside }),
+    );
+    const all = texts(held);
+    const there = new Set(readdirSync(to, { recursive: true }).map(String));
+    assert.equal(all.filter((text) => text.includes(SECRET)).length, 0, "the secret was copied");
+    return {
+      said,
+      marks: all.filter((text) => text.includes(MARK)).length,
+      has: (path: string) => there.has(path),
+    };
+  } finally {
+    tmp.cleanup();
+  }
+}
 
 /** Every file under `dir`, links not followed, as text. */
 function texts(dir: string): string[] {
@@ -137,37 +113,142 @@ function texts(dir: string): string[] {
   });
 }
 
+const outOfFilm = (name: string) =>
+  `${name} is a link that leads outside the film, so it is left out of the page's copy: remove ` +
+  "the link, or put a copy of what it leads to in its place";
+
+describe("a link that leads out of the film is left out of the copy, by its name", () => {
+  const cases: [string, string, (at: Film) => void][] = [
+    [
+      "a link to a file",
+      "notes.txt",
+      ({ film, outside }) =>
+        symlinkSync(join(outside, "secret.txt"), join(film, "beat", "notes.txt")),
+    ],
+    [
+      "a link to a folder",
+      "assets",
+      ({ film, outside }) => symlinkSync(outside, join(film, "beat", "assets")),
+    ],
+    [
+      "a link inside a linked folder of the film",
+      "lib/s.txt",
+      ({ film, outside }) => {
+        mkdirSync(join(film, "shared"));
+        symlinkSync(join(outside, "secret.txt"), join(film, "shared", "s.txt"));
+        symlinkSync("../shared", join(film, "beat", "lib"));
+      },
+    ],
+    [
+      "a chain of links that ends outside",
+      "near",
+      ({ film, outside }) => {
+        symlinkSync(join(outside, "secret.txt"), join(film, "far"));
+        symlinkSync("../far", join(film, "beat", "near"));
+      },
+    ],
+    [
+      "a relative link that climbs out",
+      "up.txt",
+      ({ film }) => symlinkSync("../../outside/secret.txt", join(film, "beat", "up.txt")),
+    ],
+  ];
+  for (const [what, path, make] of cases) {
+    test(what, () => {
+      const copy = copied(make);
+      assert.equal(copy.said, outOfFilm(`beat/${path}`));
+      assert.equal(copy.has(path), false);
+      assert.equal(copy.has("comps/index.html"), true);
+    });
+  }
+
+  test("a page that is itself reached through one refuses the copy", () => {
+    assert.throws(
+      () =>
+        copied(
+          ({ film, outside }) => {
+            writeFileSync(join(outside, "index.html"), SECRET);
+            symlinkSync(outside, join(film, "beat", "more"));
+          },
+          { composition: "more/index.html" },
+        ),
+      /^Error: beat\/more is a link that leads outside the film, so framevise copies nothing of it/,
+    );
+  });
+
+  test("a project folder that is itself one refuses the copy", () => {
+    assert.throws(
+      () =>
+        copied(({ film, outside }) => {
+          rmSync(join(film, "beat"), { recursive: true });
+          symlinkSync(outside, join(film, "beat"));
+        }),
+      /^Error: beat is a link that leads outside the film, so framevise copies nothing through it/,
+    );
+  });
+
+  test("a hard link, which cannot be told from a file outside", () => {
+    const copy = copied(({ film, outside }) =>
+      linkSync(join(outside, "secret.txt"), join(film, "beat", "same.txt")),
+    );
+    assert.equal(
+      copy.said,
+      "beat/same.txt has other hard links, so it is left out of the page's copy: " +
+        "replace it with a copy",
+    );
+  });
+
+  test("the hard links of a node_modules are one sentence, which mends the folder", () => {
+    const copy = copied(({ film, outside }) => {
+      mkdirSync(join(film, "beat", "node_modules", "pkg"), { recursive: true });
+      for (const name of ["a.css", "b.css"]) {
+        linkSync(join(outside, "secret.txt"), join(film, "beat", "node_modules", "pkg", name));
+      }
+    });
+    assert.equal(
+      copy.said,
+      "beat/node_modules holds files with other hard links, so they are left out of the page's " +
+        "copy: to mend them all, copy the folder with `cp -R` and put the copy in its place",
+    );
+  });
+
+  test("more than three things left out are counted", () => {
+    const copy = copied(({ film }) => {
+      for (const name of ["a", "b", "c", "d", "e"]) symlinkSync("gone", join(film, "beat", name));
+    });
+    assert.match(copy.said ?? "", /leads nowhere.*; and 2 more$/);
+  });
+
+  test("links that lead back to a folder that holds them", () => {
+    for (const target of ["..", "."]) {
+      const copy = copied(({ film }) => symlinkSync(target, join(film, "beat", "back")));
+      assert.match(copy.said ?? "", /^beat\/back leads back to a folder that holds it/, target);
+      assert.equal(copy.has("back"), false, target);
+    }
+  });
+});
+
 describe("a link swapped in between the judging of a name and its opening", () => {
   /** Copies a film whose `beat/data/a.txt` `swap` changes just as it is about to be opened. */
   function swapped(swap: (beat: string, outside: string) => void) {
-    const tmp = scratch("fv-copy-swap-");
-    try {
-      const film = join(tmp.dir, "film");
-      const beat = join(film, "beat");
-      const outside = join(tmp.dir, "outside");
-      const held = join(tmp.dir, "held");
-      for (const dir of [join(beat, "data"), outside, held]) mkdirSync(dir, { recursive: true });
-      writeFileSync(join(film, "film.json"), "{}");
-      writeFileSync(join(beat, "data", "a.txt"), MARK);
-      writeFileSync(join(outside, "a.txt"), SECRET);
-      let done = false;
-      assert.throws(
-        () =>
-          copyProject(beat, join(held, "project"), realpathSync.native(held), (path) => {
-            if (done || !path.endsWith("a.txt")) return;
-            done = true;
-            swap(realpathSync.native(beat), outside);
-          }),
-        /^Error: data\/a\.txt could not be read as the file it was|^Error: beat\/data\/a\.txt could/,
-      );
-      assert.ok(done);
-      assert.deepEqual(
-        texts(held).filter((text) => text.includes(SECRET)),
-        [],
-      );
-    } finally {
-      tmp.cleanup();
-    }
+    let done = false;
+    const copy = copied(
+      ({ film }) => {
+        mkdirSync(join(film, "beat", "data"));
+        writeFileSync(join(film, "beat", "data", "a.txt"), MARK);
+        writeFileSync(join(film, "..", "outside", "a.txt"), SECRET);
+      },
+      {
+        opening: (path, { film, outside }) => {
+          if (done || !path.endsWith("a.txt")) return;
+          done = true;
+          swap(join(film, "beat"), outside);
+        },
+      },
+    );
+    assert.ok(done);
+    assert.match(copy.said ?? "", /^beat\/data\/a\.txt could not be read as the file it was/);
+    assert.equal(copy.has("data/a.txt"), false);
   }
 
   test("the file, for a link to a file outside", () => {
@@ -190,6 +271,19 @@ describe("a link swapped in between the judging of a name and its opening", () =
       linkSync(join(outside, "a.txt"), join(beat, "data", "a.txt"));
     });
   });
+
+  test("the film folder, for another, refuses the copy", () => {
+    assert.throws(
+      () =>
+        copied(() => {}, {
+          opening: (_path, { film }) => {
+            renameSync(film, `${film}-was`);
+            mkdirSync(join(film, "beat", "comps"), { recursive: true });
+          },
+        }),
+      /^Error: the film folder is not the one this command began with/,
+    );
+  });
 });
 
 describe("what lies inside the film is still copied", () => {
@@ -208,12 +302,19 @@ describe("what lies inside the film is still copied", () => {
     assert.match(await drawn(inFilm, SPY, "a link"), /secret=0 mark=2/);
   });
 
-  test("a film under a folder that is itself a link, as /tmp is on a Mac", async () => {
-    const tmp = scratch("fv-copy-real-");
-    // The scratch folder's own path goes through a link on a Mac; elsewhere this asks no more.
-    assert.ok(realpathSync.native(tmp.dir));
-    tmp.cleanup();
-    assert.match(await drawn(inFilm), /mark=2/);
+  test("version control and Python's environment are not, and nothing is said of them", () => {
+    const copy = copied(({ film, outside }) => {
+      for (const dir of [".git", join(".venv", "bin"), join("node_modules", ".pnpm")]) {
+        mkdirSync(join(film, "beat", dir), { recursive: true });
+      }
+      linkSync(join(outside, "secret.txt"), join(film, "beat", ".git", "object"));
+      symlinkSync(join(outside, "secret.txt"), join(film, "beat", ".venv", "bin", "python"));
+      writeFileSync(join(film, "beat", "node_modules", ".pnpm", "a.js"), MARK);
+    });
+    assert.equal(copy.said, undefined);
+    assert.equal(copy.has(".git"), false);
+    assert.equal(copy.has(".venv"), false);
+    assert.equal(copy.marks, 1);
   });
 });
 

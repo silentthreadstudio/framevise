@@ -93,6 +93,7 @@ import {
   pageCopies,
 } from "../jobs/hyperframes.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
+import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
@@ -146,6 +147,8 @@ interface Unit {
 interface Asked {
   picture: (unit: Unit) => string;
   now: (unit: Unit) => Promise<string>;
+  /** The film folder as the command found it, which no page copy goes outside. */
+  border: FilmBorder;
 }
 
 /** A render running or finished but not yet answered. */
@@ -343,7 +346,7 @@ export function createWork({
       frame: join(frames, frameFile(unit.from)),
       job: handle.id,
       page: pageCopies(
-        () => ({ project, composition, frame: unit.from }),
+        () => ({ film: asked.border, project, composition, frame: unit.from }),
         { version: spec.runners.hyperframes, fps: spec.fps },
         options.hyperframes?.cli,
       ),
@@ -437,6 +440,8 @@ export function createWork({
   return {
     async render(film, request) {
       film.process.checkJob(HYPERFRAMES_KIND);
+      // Which folder the film is, before anything of it is drawn.
+      const border = filmBorder(film.dir);
       const spec = readFilm(film.dir).film;
       const units = plan(film.dir, spec, request);
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
@@ -465,7 +470,7 @@ export function createWork({
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
         const picture = (unit: Unit) => pictures.get(unit) as string;
-        render = start(film, spec, units, { picture, now });
+        render = start(film, spec, units, { picture, now, border });
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
