@@ -94,6 +94,8 @@ const frames = (take: Take, ms: number) => Math.max(1, Math.round((ms * take.fps
 
 export async function runStep(context: StepContext, step: TapeStep): Promise<void> {
   const { take, random } = context;
+  // A mark does nothing to the page; every other step ends a run of pages going on by themselves.
+  if (step.do !== "mark") take.scripted();
   switch (step.do) {
     case "hold":
       return take.advance(step.ms);

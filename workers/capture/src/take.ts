@@ -130,8 +130,8 @@ export class Take implements Film {
   #boundary = 0;
   /** Where an ending has just sent the page, until that navigation is brought in. */
   #hop: string | undefined;
-  /** The page whose ending led to the one shown; undefined when something else did. */
-  #hoppedFrom: string | undefined;
+  /** The steps endings have made one after another, with nothing of the tape's in between. */
+  #chain: [from: string, to: string][] = [];
   readonly #counts = new Map<string, number>();
   /** Where the page's shared count stood at a request or an `open`, by the line's id. */
   readonly #sent = new Map<string, number>();
@@ -200,7 +200,7 @@ export class Take implements Film {
   }
 
   leaving(method: string, url: string): Leave {
-    this.#hoppedFrom = url === this.#hop ? this.navigation?.page() : undefined;
+    if (url !== this.#hop) this.#chain = [];
     this.#hop = undefined;
     // Logged before the new page can send anything, and taken back if there is none.
     const event = this.event("navigate", { method, url });
@@ -217,6 +217,29 @@ export class Take implements Film {
         this.#counts.set("navigate", (this.#counts.get("navigate") as number) - 1);
       },
     };
+  }
+
+  /** The tape does something: what endings did before it is no part of what they do after. */
+  scripted(): void {
+    this.#chain = [];
+  }
+
+  /**
+   * An ending sends the page on to `to`. Pages that did the same before, with nothing of the
+   * tape's since, would go round for ever: at once, as endings are here.
+   */
+  #hopping(to: string): void {
+    const from = this.navigation?.page() ?? "/";
+    const start = this.#chain.findIndex(([a, b]) => a === from && b === to);
+    if (start >= 0) {
+      const pages = [...new Set(this.#chain.slice(start).map(([page]) => page))];
+      throw new Error(
+        `the pages of a loop, ${pages.join(", ")}, go on to each other each time an animation or ` +
+          `transition ends, which in a take is at once; go on from a timer in ${from} instead`,
+      );
+    }
+    this.#chain.push([from, to]);
+    this.#hop = to;
   }
 
   replaced(url: string): void {
@@ -415,17 +438,12 @@ export class Take implements Film {
           return { ended: await screen?.round(end), left: screen?.left() };
         }, end);
         end = false;
-        // One such step is filmed. Two in a row may be pages that move each other on for ever.
+        // The page that is leaving is photographed first: it is brought in for the next frame.
+        // So no page is passed over whole, however soon its ending sends it on.
         if (left !== undefined) {
-          if (this.#hoppedFrom !== undefined) {
-            const here = this.navigation?.page();
-            throw new Error(
-              `the page at ${this.#hoppedFrom} went to ${here} when an animation or transition ` +
-                `ended, and ${here} goes on to ${left} the same way; in a take both are at once, ` +
-                "so go on from a timer instead",
-            );
-          }
-          this.#hop = left;
+          this.#hopping(left);
+          await this.page.evaluate(() => (window as unknown as EndingsWindow).__ends?.round(false));
+          return;
         }
         // What the page did on hearing of it is waited for like anything else.
         if (!ended) return;
@@ -518,6 +536,7 @@ export class Take implements Film {
   async act(input: () => Promise<unknown>): Promise<void> {
     if (this.#boundary - this.now < Math.min(17, 500 / this.fps)) await this.nextFrame();
     await this.arrive();
+    this.scripted();
     await input();
     await this.arrive();
   }

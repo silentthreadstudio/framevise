@@ -184,12 +184,23 @@ timer or `requestAnimationFrame` if it must be seen. The browser's clock for the
 frame first ends those there are: a finite one is finished, an endless one cancelled, whatever their
 length or delay. So `animationend`, `animationcancel`, `transitionend`, `finished` and `onfinish` reach
 the page for the first frame after the start. One started by the page on hearing that is shown at its
-start on that frame, and ends on the next. A page may go to another one, or reload, from the handler
-of such an ending; if the page it lands on does so again the same way, the take is refused by name, so
-go on from a timer there. A handler that fetches or waits before it goes on is not seen by that rule.
-An ending the browser delivered later than the recorder expects would escape it too. An endless animation is cancelled on the
-first frame that meets it and stays cancelled: it is not in `getAnimations()` after, and its
-`animationcancel` handler runs once.
+start on that frame, and ends on the next. An endless
+animation is cancelled on the first frame that meets it and stays cancelled: it is not in
+`getAnimations()` after, and its `animationcancel` handler runs once.
+
+A page may go to another one, or reload, from the handler of such an ending, as a splash screen does.
+Such a page is seen for one frame today, however long its animation: start the next page from a timer
+to film it in full. Pages that send the visitor round a loop that way, with no step of the tape in
+between, are refused by name.
+
+Known limits of that rule:
+
+- Once, two pages that moved to each other that way gave takes that differed, on a heavily loaded
+  machine.
+- Why is not known: it has not happened again, however it was provoked.
+- A loop the rule does not see is not refused: its takes may differ, or run to the step limit. It
+  does not see a handler that fetches or waits before it goes on, or an ending the browser delivers
+  later than the recorder expects.
 
 `document.startViewTransition` is the recorder's own, not the browser's: it calls the update in a task
 of its own and is `finished` on the next frame, with `ready` rejected as the browser rejects it. A take

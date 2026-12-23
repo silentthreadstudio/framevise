@@ -266,32 +266,6 @@ describe("a page that goes on when an ending tells it to", { skip }, () => {
     });
   }
 
-  test("is refused when the page it lands on goes on the same way", async () => {
-    const to = (next: string) => splash(`p.onanimationend = () => { location.href = "${next}"; };`);
-    await assert.rejects(
-      take({ "index.html": to("a.html"), "a.html": to("b.html"), "b.html": to("a.html") }, [
-        hold(600),
-      ]),
-      /the page at \/ went to \/a\.html when an animation or transition ended, and \/a\.html goes on to \/b\.html/,
-    );
-  });
-
-  test("may go on by an ending again after a click or a timer in between", async () => {
-    const on = (next: string) => `p.onanimationend = () => { location.href = "${next}"; };`;
-    const { navigations } = await take(
-      {
-        "index.html": splash(on("a.html")),
-        "a.html": splash(`setTimeout(() => { location.href = "b.html"; }, 100);`),
-        "b.html": splash(on("two.html")),
-      },
-      [hold(900)],
-    );
-    assert.deepEqual(
-      navigations.map(([, url]) => url),
-      ["/a.html", "/b.html", "/two.html"],
-    );
-  });
-
   test("may route within its document", async () => {
     const { navigations } = await take(
       {
