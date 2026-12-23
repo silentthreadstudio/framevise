@@ -32,6 +32,10 @@ export const FormatCueTime = z.union([
 ]);
 export type FormatCueTime = z.infer<typeof FormatCueTime>;
 
+/** One showing of an on-screen text: a `world.text` key, and when it comes and goes. */
+export const BeatText = z.strictObject({ id: RecordKey, on: CueTime, off: CueTime });
+export type BeatText = z.infer<typeof BeatText>;
+
 export const Beat = z.strictObject({
   id: Slug,
   /** Picture cues the critics check against their words. */
@@ -39,6 +43,8 @@ export const Beat = z.strictObject({
   /** Beat-local animation cues the composition reads; others reference them as `beat:<id>.cue:<name>`. */
   cues: ownKeys(z.record(RecordKey, z.union([FormatCueTime, z.array(CueTime)]))),
   sfx: z.array(SfxEvent),
+  /** The text on screen that is there to be read, judged by the reading-time check. */
+  text: z.array(BeatText).optional(),
   /** One HyperFrames root per format. */
   roots: FormatRoots,
 });

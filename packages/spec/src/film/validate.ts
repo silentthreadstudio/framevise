@@ -23,6 +23,7 @@ export type IssueRule =
   | "undeclared-format"
   | "unknown-mark"
   | "unknown-source"
+  | "unknown-text"
   | "source"
   | "window-range"
   | "window-overlap"
@@ -148,6 +149,7 @@ export function validateFilm(input: FilmInput): Issue[] {
   for (const [id, beat] of beats) {
     issues.push(...missingRoots(beatFile(id), "/roots", beat.roots, declared));
     issues.push(...undeclaredFormats(beatFile(id), beat, declared));
+    issues.push(...unknownText(beatFile(id), beat, film.data.world.text));
     for (const [path, time] of cueTimes(beat, declared)) {
       if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
         const prefix = time.mark.slice(0, time.mark.indexOf(":"));
@@ -233,7 +235,7 @@ function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId
 
 /**
  * Every cue time a beat references, with its JSON Pointer: triggers, cues with their times in the
- * declared formats, and sfx.
+ * declared formats, sfx and text.
  */
 function cueTimes(beat: Beat, declared: readonly FormatId[]): [string, CueTime][] {
   const out: [string, CueTime][] = [];
@@ -249,7 +251,26 @@ function cueTimes(beat: Beat, declared: readonly FormatId[]): [string, CueTime][
     }
   }
   for (const [i, s] of beat.sfx.entries()) out.push([pointer(["sfx", i, "at"]), s.at]);
+  for (const [i, x] of (beat.text ?? []).entries()) {
+    out.push([pointer(["text", i, "on"]), x.on], [pointer(["text", i, "off"]), x.off]);
+  }
   return out;
+}
+
+/** A beat's on-screen text is named by its key in `world.text`. */
+function unknownText(file: string, beat: Beat, text: Film["world"]["text"]): Issue[] {
+  return (beat.text ?? []).flatMap(({ id }, i) =>
+    Object.hasOwn(text, id)
+      ? []
+      : [
+          {
+            rule: "unknown-text" as const,
+            file,
+            path: `/text/${i}/id`,
+            message: `"${id}" is not a key of world.text in film.json`,
+          },
+        ],
+  );
 }
 
 /** Windows are half-open spans [from, to): touching windows do not overlap. */
