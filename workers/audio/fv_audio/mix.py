@@ -1,7 +1,8 @@
 """The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
 
 A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of the
-takes, matched by loudness where there is more than one, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
+takes, matched by loudness where there is more than one (before the compressor and once more after the
+limiter), a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
 bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
 voice's, then a transient limit 12 dB over the voice loudness); the music ducked 4 dB under every voiced
 span, set 9 LU under the voice and never closer than 8.5 LU in any one section; then one master gain to the
@@ -62,6 +63,7 @@ MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced 
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
 MUSIC_CLEAR = 10.5  # LU (10 asked, and room for measuring): music that plays under less than PART of the voiced time stays this far under it
 PART = 0.5
+AGREE = 0.5  # LU: takes this close after the compressor and limiter are not corrected
 SHORT_VOICE = 2.0  # s of voiced time
 SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
@@ -470,6 +472,42 @@ def take_matches(takes: dict[Path, Signal], clips: list[Clip]) -> dict[Path, flo
     return {f: 10 ** ((first - x) / 20) if min(first, x) > SILENT else 1.0 for f, x in loud.items()}
 
 
+def closing_gains(loud: dict, peaks: dict, first, ceil: float) -> dict:
+    """The gain in dB for each take that brings them all to one loudness, from each one's loudness and true
+    peak after the limiter: to the first take's, or as near it as lifts no take's peak over `ceil`. Empty
+    where the takes are within AGREE of each other."""
+    if len(loud) < 2 or max(loud.values()) - min(loud.values()) <= AGREE:
+        return {}
+    to = loud[first] if first in loud else max(loud.values())
+    to = min([to, *(x + max(0.0, ceil - peaks[take]) for take, x in loud.items())])
+    return {take: to - x for take, x in loud.items()}
+
+
+def match_again(voice: Track, job: MixJob, takes: dict[Path, Signal], ceil: float) -> Track:
+    """The compressor and the limiter take more off one take than another, a knock or a cough in it: each
+    take is measured again as it came out of them, and corrected once (closing_gains)."""
+    where = []  # each clip's place in the film
+    for c in job.clips:
+        i, n = int(round(c.at * SR)), voice_clip(takes[c.file], c).n
+        where.append((c.file, max(0, i), min(voice.n, i + n)))
+    loud, peaks = {}, {}
+    for file in takes:
+        heard, top = Meter(), -math.inf
+        for f, a, b in where:
+            if f == file and b > a:
+                part = Signal(b - a, lambda i, j, a=a: voice.read(a + i, a + j))
+                for i, j in blocks(0, part.n):
+                    heard.add(part.read(i, j))
+                top = max(top, true_peak(part))
+        if heard.lufs() > SILENT:
+            loud[file], peaks[file] = heard.lufs(), top
+    for file, a, b in where:
+        db = closing_gains(loud, peaks, job.clips[0].file, ceil).get(file, 0.0)
+        for i, j in blocks(a, max(a, b)):
+            voice.write(i, voice.read(i, j) * 10 ** (db / 20))
+    return voice
+
+
 def build_voice(job: MixJob, n: int, notes: list[str]) -> Track:
     """The clips, compressed and peak-limited; silence when the film has no voice."""
     vbus = Track(n)
@@ -501,7 +539,8 @@ def build_voice(job: MixJob, n: int, notes: list[str]) -> Track:
     makeup = 10 ** ((loud - lufs(y)) / 20)
     level = Signal(n, lambda i, j: y.read(i, j) * makeup)
     curve = limit(level, loud + VOICE_PLR)
-    return keep(Signal(n, lambda i, j: zeroed(level.read(i, j) * curve.read(i, j)[:, None], i, job.holds)))
+    voice = keep(Signal(n, lambda i, j: zeroed(level.read(i, j) * curve.read(i, j)[:, None], i, job.holds)))
+    return voice if len(takes) == 1 else match_again(voice, job, takes, loud + VOICE_PLR)
 
 
 def effect_sound(source: Signal, e: Effect, voiced: bool) -> Signal:

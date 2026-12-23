@@ -70,7 +70,10 @@ verdict. The two JSON examples below are checked against those types by
 - `music` starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
   plays the file to its end. Every voice take and effect file is peak-normalised before its gain.
 - With more than one take, each is then brought to the loudness of the first clip's take, measured over
-  what the film plays of it: a take with one knock in it would otherwise end quieter than the rest.
+  what the film plays of it: a take with one knock in it would otherwise end quieter than the rest. The
+  compressor and limiter move takes apart again, by more for one with a knock or a cough, so where they come
+  out over 0.5 LU apart each is corrected once. No take is lifted over the voice's peak limit: where the
+  quieter one has no room, the others come down to it.
 - The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
   playing). Music that plays under less than half of the voiced time, such as a track that enters as the
   voice ends or is silent under it, keeps its own level instead, and stays 10 LU or more under the voice

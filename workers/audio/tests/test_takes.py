@@ -9,7 +9,7 @@ from conftest import speechy, write_job
 
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import lufs
-from fv_audio.mix import main
+from fv_audio.mix import closing_gains, main
 
 
 def two_takes(tmp_path: Path, seconds: float = 3.0, spike: float = 8.0) -> dict:
@@ -64,3 +64,33 @@ def test_a_take_whose_clip_is_too_short_to_measure_is_matched_over_the_whole_tak
     voice = load(Path(result["output"]["stems"]["voice"]), 2)
     rms = lambda x: 10 * np.log10((x**2).mean())  # noqa: E731
     assert abs(rms(voice[: int(0.35 * SR)]) - rms(voice[4 * SR : int(4.35 * SR)])) < 2.0
+
+
+@pytest.mark.parametrize("knocked_first", [False, True])
+def test_takes_that_the_limiter_moves_apart_are_brought_together_again(tmp_path, knocked_first):
+    """A knock 12 dB over the speech, matched before the compressor and limiter, ends over 1 LU apart once
+    they have taken it down. No take is lifted over the voice's peak limit to close the gap."""
+    job = two_takes(tmp_path)
+    even, other = speechy(3.0, 1) * 0.1, speechy(3.0, 2) * 0.1
+    t = np.arange(int(0.03 * SR)) / SR
+    knock = np.sin(2 * np.pi * 400 * t) * np.hanning(len(t)) * np.abs(other).max() * 10 ** (12 / 20)
+    other[SR : SR + len(t)] += knock
+    write_wav(tmp_path / "even.wav", other if knocked_first else even)
+    write_wav(tmp_path / "knocked.wav", even if knocked_first else other)
+    job["input"]["voice"]["words"] = [{"start": 0, "end": 3.0}, {"start": 4.0, "end": 7.0}]
+    assert apart(tmp_path, job) < 0.5
+
+
+def test_no_take_is_lifted_over_the_peak_limit():
+    # the quieter take already peaks at the limit, so the other comes down to it
+    gains = closing_gains({"a": -20.0, "b": -22.0}, {"a": -12.0, "b": -9.0}, first="a", ceil=-9.0)
+    assert gains == {"a": -2.0, "b": 0.0}
+    # with room over its peak, the quieter take comes up to the first and nothing comes down
+    gains = closing_gains({"a": -20.0, "b": -22.0}, {"a": -12.0, "b": -12.0}, first="a", ceil=-9.0)
+    assert gains == {"a": 0.0, "b": 2.0}
+    assert {take: -12.0 + g <= -9.0 for take, g in gains.items()} == {"a": True, "b": True}
+
+
+def test_takes_that_already_agree_are_left_as_they_are():
+    assert closing_gains({"a": -20.0, "b": -20.5}, {"a": -12.0, "b": -12.0}, first="a", ceil=-9.0) == {}
+    assert closing_gains({"a": -20.0}, {"a": -12.0}, first="a", ceil=-9.0) == {}
