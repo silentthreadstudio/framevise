@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { type Note, SAY_MAX } from "@framevise/spec";
 import { send } from "../../src/client/http.ts";
-import { connect, type EngineClient, EngineError } from "../../src/client/index.ts";
+import { clientOn, connect, type EngineClient, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
+import { runtimeListen as listen } from "../../src/api/transport/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { type Home, SLUG, withHome } from "./helpers.ts";
 
@@ -141,5 +142,32 @@ describe("gate/link", () => {
       await client.submit({ film, step: "concept" });
       await client.gateOpen({ film, stage: "concept" });
       assert.equal((await client.gateLink({ film })).gate_id, `${SLUG}.concept`);
+    }));
+});
+
+describe("an engine still running from before", () => {
+  test("is named, with what to do, instead of having its answers refused", () =>
+    withHome(async ({ root, film }) => {
+      const socket = join(root, "old.sock");
+      const old = await listen({ unix: socket, maxBody: 1024 }, async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/v0/info") return Response.json({ protocol: 0, version: "0.0.0", pid: 4242 });
+        if (path === "/v0/gate/open") {
+          return Response.json({ gate_id: `${SLUG}.research`, url: "u", status: "pending" });
+        }
+        return Response.json(
+          { error: "not_found", message: `no route POST ${path}` },
+          { status: 404 },
+        );
+      });
+      try {
+        const client = clientOn({ ...enginePaths(join(root, "home")), socket });
+        const say = /older than this framevise: restart the engine \(stop process 4242,/;
+        await assert.rejects(client.gateOpen({ film, stage: "research" }), say);
+        await assert.rejects(client.gateLink({ film }), say);
+        await assert.rejects(client.noteReady({ film, note_id: "n", fix: "f", say: "s" }), say);
+      } finally {
+        await old.stop();
+      }
     }));
 });

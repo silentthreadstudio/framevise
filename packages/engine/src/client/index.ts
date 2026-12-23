@@ -232,6 +232,29 @@ export function clientOn(paths: EnginePaths): EngineClient {
   };
   const post = (path: string, body: unknown) => call("POST", `/v0/${path}`, body);
 
+  /**
+   * An engine started before this client was installed speaks the same protocol and lacks what was
+   * added since, so it is told apart by what it answers: no such route, or a field left out.
+   */
+  const outdated = async () => {
+    const { pid } = EngineInfo.parse(await call("GET", "/v0/info"));
+    return new Error(
+      "the engine that is running is older than this framevise: restart the engine " +
+        `(stop process ${pid}, then run the command again)`,
+    );
+  };
+  /** `post`, to a route an older engine may lack. */
+  const added = async (path: string, body: unknown) => {
+    try {
+      return await post(path, body);
+    } catch (e) {
+      if (e instanceof EngineError && e.body.message?.startsWith("no route ")) {
+        throw await outdated();
+      }
+      throw e;
+    }
+  };
+
   return {
     paths,
     info: async () => {
@@ -249,10 +272,14 @@ export function clientOn(paths: EnginePaths): EngineClient {
       return body === null ? null : Step.parse(body);
     },
     submit: async (request) => SubmitResponse.parse(await post("submit", request)),
-    gateOpen: async (request) => GateOpenResponse.parse(await post("gate/open", request)),
-    gateLink: async (request) => GateLinkResponse.parse(await post("gate/link", request)),
+    gateOpen: async (request) => {
+      const body = await post("gate/open", request);
+      if ((body as { link?: unknown }).link === undefined) throw await outdated();
+      return GateOpenResponse.parse(body);
+    },
+    gateLink: async (request) => GateLinkResponse.parse(await added("gate/link", request)),
     gateWait: async (request) => GateWaitResponse.parse(await post("gate/wait", request)),
-    noteReady: async (request) => Note.parse(await post("note/ready", request)),
+    noteReady: async (request) => Note.parse(await added("note/ready", request)),
     import: async (request) => ImportResponse.parse(await post("import", request)),
     newFilm: async (request) => NewFilmResponse.parse(await post("films/new", request)),
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
