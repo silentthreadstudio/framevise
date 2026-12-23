@@ -174,9 +174,48 @@ const NONE_FREE =
   "reports no free space: if Finder shows room there, it is not telling how much, so keep the " +
   "film on another disk";
 
-const NOT_ASKED =
-  "framevise could not check the fonts of this render, so it is not kept as done: update " +
-  `framevise, or pin HyperFrames ${DEFAULT_HYPERFRAMES_VERSION}`;
+/**
+ * Why a picture was not asked about, from what the preload wrote to `file`, and what to do about
+ * that: a newer framevise or the tested HyperFrames only where the question could not be put to it.
+ */
+function notAsked(file: string, version: string): string {
+  let lines: string[] = [];
+  try {
+    lines = readFileSync(file, "utf8").trim().split("\n");
+  } catch {}
+  const said = lines.flatMap((line) => {
+    try {
+      return [JSON.parse(line) as Partial<Record<"start" | "page" | "send", string>>];
+    } catch {
+      return [];
+    }
+  });
+  const first = (kind: "start" | "page" | "send") =>
+    said
+      .find((s) => s[kind] !== undefined)
+      ?.[kind]?.split("\n")[0]
+      ?.slice(0, 200);
+  const update =
+    version === DEFAULT_HYPERFRAMES_VERSION
+      ? "update framevise"
+      : `update framevise, or pin HyperFrames ${DEFAULT_HYPERFRAMES_VERSION} in film.json`;
+  const start = first("start");
+  const page = first("page");
+  const send = first("send");
+  const reason =
+    start !== undefined
+      ? `this HyperFrames does not let framevise ask (${start}): ${update}`
+      : page !== undefined
+        ? `the question failed in the page (${page}): take out what its scripts change there`
+        : send !== undefined
+          ? `the renderer could not reach framevise on 127.0.0.1 (${send}): let programs on this ` +
+            "Mac connect to it, then render again"
+          : said.length > 0
+            ? "framevise's measuring font did not load in the page: take out what its scripts " +
+              "change about fonts"
+            : `no picture was asked about: ${update}`;
+  return `framevise could not check the fonts of this render, so it is not kept as done: ${reason}`;
+}
 
 /** The first line of `-version` of the ffmpeg the CLI draws with. */
 async function ffmpegVersion(): Promise<string> {
@@ -340,6 +379,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           })
         : undefined;
     const inherited = childEnv();
+    /** Hosts asked directly, whatever proxy is set: the job's server is on this Mac. */
+    const direct = [inherited.NO_PROXY, inherited.no_proxy, "127.0.0.1"].filter(Boolean).join(",");
+    const unasked = join(cache, "framevise-unasked");
     const hook = join(cache, "framevise-preload.mjs");
     if (fonts) writeFileSync(hook, FONT_PRELOAD);
     const env = {
@@ -351,6 +393,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           .join(" "),
         BUN_OPTIONS: [inherited.BUN_OPTIONS, `--preload=${hook}`].filter(Boolean).join(" "),
         FRAMEVISE_FONT_PROXY: fonts.address,
+        FRAMEVISE_FONT_WHY: unasked,
+        NO_PROXY: direct,
+        no_proxy: direct,
         HYPERFRAMES_FONT_CACHE_DIR: join(cache, "fonts"),
         HYPERFRAMES_FONT_SEED_CACHE_DIR: "",
       }),
@@ -393,6 +438,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const renderIn = async (out: string, chunk: Chunk) => {
       const stdout: string[] = [];
       fonts?.begin();
+      rmSync(unasked, { force: true });
       const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
         env,
         beforeStart,
@@ -403,7 +449,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
       const files = written(out, chunk);
       const drawn = files.map((file) => join(out, file));
-      if (fonts && mustAsk && !allAsked(drawn, fonts.asked())) throw new Error(NOT_ASKED);
+      if (fonts && mustAsk && !allAsked(drawn, fonts.asked())) {
+        throw new Error(notAsked(unasked, version));
+      }
       const why = await blank(out, files, input, chunk, exec);
       short.signal.throwIfAborted();
       // Before its frames are placed, so none is there without what it was drawn with.

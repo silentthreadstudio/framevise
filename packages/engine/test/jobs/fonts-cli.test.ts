@@ -238,6 +238,89 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
     assert.equal(job.status, "failed");
     assert.match(job.reason ?? "", /could not check the fonts of this render/);
     assert.equal(f.pictures().length, 0);
+    // The real reason: here what is loaded into the CLI cannot start in it.
+    const node = await f.render({ cli: () => ["node", stub], askPage: true });
+    assert.match(node.reason ?? "", /does not let framevise ask \(.*puppeteer-core/);
+    assert.doesNotMatch(node.reason ?? "", /pin HyperFrames/);
+  });
+
+  test("asks behind a proxy that refuses this Mac's own addresses", {
+    timeout: 120_000,
+  }, async () => {
+    const seen: string[] = [];
+    const proxy = createServer((request, response) => {
+      seen.push(request.url ?? "");
+      response.statusCode = 403;
+      response.end("blocked by the office proxy");
+    });
+    proxy.on("connect", (request, socket) => {
+      seen.push(request.url ?? "");
+      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+    });
+    await new Promise<void>((go) => proxy.listen(0, "127.0.0.1", go));
+    const at = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    const names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+    const set = [...names, ...names.map((n) => n.toLowerCase()), "NODE_USE_ENV_PROXY"];
+    const before = set.map((name) => [name, process.env[name]] as const);
+    try {
+      for (const name of set) process.env[name] = /no_proxy/i.test(name) ? "example.com" : at;
+      process.env.NODE_USE_ENV_PROXY = "1";
+      const job = await film(page("serif")).render();
+      assert.equal(job.status, "done", job.reason);
+      assert.deepEqual(
+        seen.filter((url) => /\/[0-9a-f]{32}\//.test(url)),
+        [],
+      );
+    } finally {
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      proxy.closeAllConnections();
+      proxy.close();
+    }
+  });
+
+  // A document's and a form's own names hide its properties from a script.
+  const HIDING: [string, string][] = [
+    ...["fonts", "createTreeWalker", "styleSheets", "adoptedStyleSheets", "head"].map(
+      (n): [string, string] => [`an img named ${n}`, `<img name="${n}" alt="">`],
+    ),
+    [
+      "a form whose fields are named as its properties",
+      "<form style='display:contents'>Ag" +
+        [
+          "shadowRoot",
+          "localName",
+          "parentElement",
+          "getRootNode",
+          "checkVisibility",
+          "textContent",
+        ]
+          .map((n) => `<input type="hidden" name="${n}">`)
+          .join("") +
+        "</form>",
+    ],
+    ["an img named host beside bare text", '<img name="host" alt="">'],
+  ];
+  for (const [name, body] of HIDING) {
+    test(`asks a page with ${name}`, { timeout: 120_000 }, async () => {
+      const css = ".w{display:contents} .w::first-line{font-weight:700}";
+      const f = film(page("'Zz Nowhere', serif", { css, body: `<div class="w">Ag${body}</div>` }));
+      const job = await f.render();
+      assert.equal(job.status, "done", job.reason);
+      assert.match(job.standIns.join(), /Zz Nowhere is on neither/);
+    });
+  }
+
+  test("says why where the question fails in the page all the same", {
+    timeout: 120_000,
+  }, async () => {
+    const body = script('String.prototype.normalize=()=>{throw new Error("mine")}');
+    const job = await film(page("serif", { body })).render();
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /the question failed in the page \(Error: mine\)/);
+    assert.doesNotMatch(job.reason ?? "", /update framevise/);
   });
 
   // The renderer takes one picture for a stretch where the timeline holds still.

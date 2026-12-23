@@ -24,6 +24,9 @@ const SETTINGS = [
   "HYPERFRAMES_FONT_CACHE_DIR",
   "HYPERFRAMES_FONT_SEED_CACHE_DIR",
   "FRAMEVISE_FONT_PROXY",
+  // Where the renderer writes why it could not ask, and the hosts it asks past any proxy.
+  "FRAMEVISE_FONT_WHY",
+  "NO_PROXY",
 ];
 
 /** A provider's name in quotes, such as a runner would pass to `readSecrets`. */

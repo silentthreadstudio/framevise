@@ -76,15 +76,34 @@ export interface Answer {
 const SCRIPT = String.raw`
 (() => {
   if (window.__fvFonts) return;
+  // Taken before the page's own elements: a document or a form gives their names in place of its
+  // own properties (<img name="fonts">).
+  const doc = document;
+  const fontSet = doc.fonts;
+  const reader = (proto, name) => {
+    const { get, value } = Object.getOwnPropertyDescriptor(proto, name);
+    return get ? (on) => get.call(on) : (on, ...args) => value.apply(on, args);
+  };
+  const find = reader(Document.prototype, "querySelectorAll");
+  const walkerOf = reader(Document.prototype, "createTreeWalker");
+  const headOf = reader(Document.prototype, "head");
+  const ofDocument = ["styleSheets", "adoptedStyleSheets"].map((n) => reader(Document.prototype, n));
+  const tagOf = reader(Element.prototype, "localName");
+  const idOf = reader(Element.prototype, "id");
+  const shadowOf = reader(Element.prototype, "shadowRoot");
+  const visible = reader(Element.prototype, "checkVisibility");
+  const parentOf = reader(Node.prototype, "parentElement");
+  const textOf = reader(Node.prototype, "textContent");
+  const rootOf = reader(Node.prototype, "getRootNode");
   const NONE = "fv-none";
   const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|math|emoji|fangsong|-apple-system|BlinkMacSystemFont|-webkit-[a-z-]+)$/i;
   const face = new FontFace(NONE, Uint8Array.from(atob("@@FONT@@"), (c) => c.charCodeAt(0)));
   let blankOk = false;
   face.load().then(() => { blankOk = true; }, () => {});
-  document.fonts.add(face);
+  fontSet.add(face);
   const ctx = new OffscreenCanvas(1, 1).getContext("2d");
   const measure = ctx.measureText.bind(ctx);
-  const parsed = document.createElement("i").style;
+  const parsed = doc.createElement("i").style;
   const has = (family, weight, style, c) => {
     ctx.font = style + " " + weight + " 100px " + family + ", " + NONE;
     return Math.abs(measure(c).width - 300) > 0.01;
@@ -93,7 +112,7 @@ const SCRIPT = String.raw`
   const plain = (f) => f.trim().replace(/^["']|["']$/g, "");
   const same = (a, b) => plain(a).toLowerCase() === plain(b).toLowerCase();
   const OURS = "style[data-hyperframes-deterministic-fonts]";
-  const renderers = (family) => [...document.querySelectorAll(OURS)].some((s) =>
+  const renderers = (family) => [...find(doc, OURS)].some((s) =>
     [...(s.sheet?.cssRules ?? [])].some((r) => same(r.style?.getPropertyValue("font-family") ?? "", family)));
   /** Every rule of a sheet, those of its imports and groups among them; undefined if unreadable. */
   const rulesOf = (sheet) => {
@@ -101,7 +120,8 @@ const SCRIPT = String.raw`
       ...(r.cssRules ? all(r.cssRules) : [])]);
     try { return all(sheet.cssRules); } catch {}
   };
-  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets];
+  const sheetsOf = (root) => (root === doc ? ofDocument.flatMap((sheets) => [...sheets(doc)])
+    : [...root.styleSheets, ...root.adoptedStyleSheets]);
   const weights = (w) => w.replace(/normal/g, "400").replace(/bold/g, "700").split(" ").map(Number);
   /** How far a face is from a weight and style in CSS's order of choice: the lower is taken. */
   const far = (f, w, upright) => {
@@ -120,7 +140,7 @@ const SCRIPT = String.raw`
   /** The files the rules of these faces name, as written. */
   const filesOf = (family, faces) => {
     const wanted = new Set(faces.map((f) => described(f.weight, f.style, f.unicodeRange)));
-    const rules = [document, ...shadows].flatMap(sheetsOf).flatMap((s) => rulesOf(s) ?? []);
+    const rules = [doc, ...shadows].flatMap(sheetsOf).flatMap((s) => rulesOf(s) ?? []);
     return [...new Set(rules.flatMap((r) => {
       if (!(r instanceof CSSFontFaceRule)) return [];
       const get = (p) => r.style.getPropertyValue(p);
@@ -147,8 +167,8 @@ const SCRIPT = String.raw`
     }
     if (!named.length) return void good.add(key);
     // A page may clear its fonts, and ours with them.
-    document.fonts.add(face);
-    const faces = [...document.fonts].filter((f) => same(f.family, named[0]));
+    fontSet.add(face);
+    const faces = [...fontSet].filter((f) => same(f.family, named[0]));
     const loaded = faces.filter((f) => f.status === "loaded");
     const there = loaded.length > 0 || (!faces.length && [...chars, "A", "a"].some((c) => has(named[0], weight, style, c)));
     const by = {};
@@ -201,18 +221,23 @@ const SCRIPT = String.raw`
   };
   const cased = (s, t) => (s.textTransform === "none" && !/small/.test(s.fontVariantCaps) ? t : t + t.toUpperCase() + t.toLowerCase());
   // One range, let go after each walk: every live range is moved at each change of the page.
-  const range = document.createRange();
+  const range = doc.createRange();
   /** The slot each slotted node is drawn in: assignedSlot hides those of a closed root. */
   let slots = new Map();
   const slotsOf = (root) => {
     for (const s of root.querySelectorAll("slot")) for (const n of s.assignedNodes()) slots.set(n, s);
   };
-  const above = (n) => slots.get(n) ?? n.parentElement ?? n.getRootNode().host;
+  const above = (n) => {
+    const known = slots.get(n) ?? parentOf(n);
+    if (known) return known;
+    const root = rootOf(n);
+    return root === doc ? undefined : root.host;
+  };
   /** Whether what e writes in style s is seen: a display: contents element has no box of its own. */
   const shown = (e, s) => {
     if (s.visibility !== "visible") return false;
     while (e && getComputedStyle(e).display === "contents") e = above(e);
-    return !!e?.checkVisibility({ opacityProperty: true });
+    return !!e && visible(e, { opacityProperty: true });
   };
   const styled = (s, text) => judge(s.fontFamily, s.fontWeight, s.fontStyle, cased(s, text));
   /** What a computed content writes: its strings, a counter's digits and the quote marks. */
@@ -249,17 +274,18 @@ const SCRIPT = String.raw`
       for (const p of ["::first-letter", "::first-line"]) {
         const f = getComputedStyle(n, p);
         const other = f.fontFamily !== s.fontFamily || f.fontWeight !== s.fontWeight || f.fontStyle !== s.fontStyle;
-        if (other && shown(n, f)) styled(f, n.textContent);
+        if (other && shown(n, f)) styled(f, textOf(n));
       }
     }
   };
   const walk = (root) => {
-    const walker = document.createTreeWalker(root, 5);
+    const walker = walkerOf(doc, root, 5);
     const lettered = sheetsOf(root).some(firsts);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.nodeType === 3) {
         const e = above(n);
-        if (!n.data.trim() || !e || /^(script|style|title|noscript|template)$/i.test(n.parentElement?.localName)) continue;
+        const inside = parentOf(n);
+        if (!n.data.trim() || !e || /^(script|style|title|noscript|template)$/i.test(inside && tagOf(inside))) continue;
         const s = getComputedStyle(e);
         if (!shown(e, s)) continue;
         range.selectNodeContents(n);
@@ -268,36 +294,38 @@ const SCRIPT = String.raw`
         styled(s, n.data);
         continue;
       }
-      if (n.shadowRoot) {
-        shadows.add(n.shadowRoot);
-        slotsOf(n.shadowRoot);
+      const shadow = shadowOf(n);
+      if (shadow) {
+        shadows.add(shadow);
+        slotsOf(shadow);
       }
-      if (/^i?frame$/.test(n.localName) && getComputedStyle(n).opacity !== "0") {
+      const tag = tagOf(n);
+      if (/^i?frame$/.test(tag) && getComputedStyle(n).opacity !== "0") {
         try {
           const inner = n.contentWindow.__fvFonts();
           for (const x of inner.said) bad.set("frame" + JSON.stringify(x), x);
           for (const x of inner.unseen) unseen.add(x);
         } catch {
-          unseen.add("a frame " + String(n.id || n.src).slice(0, 60));
+          unseen.add("a frame " + String(idOf(n) || n.src).slice(0, 60));
         }
       }
-      if (/^(head|script|style|meta|link|title|template|noscript|br)$/.test(n.localName)) continue;
+      if (/^(head|script|style|meta|link|title|template|noscript|br)$/.test(tag)) continue;
       const s = getComputedStyle(n);
-      const field = /^(input|textarea)$/.test(n.localName);
-      const boxed = /^(checkbox|radio)$/.test(n.type);
+      const field = /^(input|textarea)$/.test(tag);
+      const boxed = field && /^(checkbox|radio)$/.test(n.type);
       if (field && !boxed && !/^(hidden|range|color|image|password)$/.test(n.type) && shown(n, s)) {
         styled(s, n.value || n.placeholder || "");
       }
       // A replaced element draws no pseudo-element; a tick box and a radio button do.
-      if (boxed || !/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s, lettered);
+      if (boxed || !/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(tag)) pseudos(n, s, lettered);
     }
   };
   window.__fvFonts = () => {
     slots = new Map();
     for (const s of shadows) if (s.host.isConnected) slotsOf(s);
-    walk(document);
+    walk(doc);
     for (const s of shadows) if (s.host.isConnected) walk(s);
-    range.selectNodeContents(document.head);
+    range.selectNodeContents(headOf(doc));
     const said = [...bad.values()];
     bad = new Map();
     return { blankOk, said, unseen: [...unseen] };
