@@ -77,9 +77,20 @@ export interface LoudnessLimits {
 /** How far from its target loudness may be, LU (AC5). */
 export const LOUDNESS_TOLERANCE = 0.5;
 
+/**
+ * How far under the ceiling a mix of clicks may peak and still be taken to stand at it, dB: the
+ * master's limiter holds its peaks there, and the encode moves them by less.
+ */
+export const CLICK_PEAK_ROOM = 1;
+
 /** Each file's integrated loudness and true peak against the limits. */
 export async function checkLoudness(
-  input: { files: readonly string[]; limits: LoudnessLimits },
+  input: {
+    files: readonly string[];
+    limits: LoudnessLimits;
+    /** The film has effects and neither voice nor music: a few sharp clicks cannot reach a target. */
+    clicksOnly?: boolean;
+  },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const { target, maxDbtp } = input.limits;
@@ -87,10 +98,17 @@ export async function checkLoudness(
   const findings: Finding[] = [];
   for (const file of input.files) {
     const l = await loudness(file, exec);
+    const asClicks =
+      input.clicksOnly === true &&
+      l.lufs < target - tolerance &&
+      l.dbtp <= maxDbtp &&
+      l.dbtp >= maxDbtp - CLICK_PEAK_ROOM;
     findings.push({
-      ok: Math.abs(l.lufs - target) <= tolerance && l.dbtp <= maxDbtp,
+      ok: asClicks || (Math.abs(l.lufs - target) <= tolerance && l.dbtp <= maxDbtp),
       subject: file,
-      message: `${fixed(l.lufs, 1)} LUFS (${target} ± ${tolerance}), ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp})`,
+      message: asClicks
+        ? `${fixed(l.lufs, 1)} LUFS, as loud as its clicks allow: its peaks stand at the ceiling, ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp}), and it has no voice or music to carry ${target}`
+        : `${fixed(l.lufs, 1)} LUFS (${target} ± ${tolerance}), ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp})`,
     });
   }
   return report("loudness", findings);

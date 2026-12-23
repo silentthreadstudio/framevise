@@ -4,12 +4,15 @@
  * by content, from the list a render reads (`picture.ts`). Nothing here reads a file's time.
  */
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { posix, relative } from "node:path";
 import type { Film, FormatId, MadeFile } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { beatSpans } from "../media/assemble.ts";
-import { DELIVERABLE_RENDERS } from "./fingerprint.ts";
+import { SILENT, SOUND_FILES, soundFolder, soundOf, VOICE_PART } from "../media/sound.ts";
+import { RefusalError } from "../process/index.ts";
+import { filmPath } from "./confine.ts";
+import { DELIVERABLE_RENDERS, fileDigest as printDigest } from "./fingerprint.ts";
 import {
   beatRoots,
   contentHash,
@@ -22,6 +25,7 @@ import {
   parts,
   pictureInputs,
 } from "./picture.ts";
+import { readFilm } from "./read.ts";
 
 /** What a film that is one composition needs before it can be assembled. */
 export const TO_BEATS =
@@ -46,6 +50,63 @@ export function madeRecord(journal: Journal, film: string): MadeRecord {
 export function recordOf(record: MadeRecord, path: string, sha256: string): MadeFile | undefined {
   return record.get(path)?.findLast((made) => made.sha256 === sha256);
 }
+
+/** The files of the latest done job that recorded these bytes at this path: they belong together. */
+export function madeTogether(
+  journal: Journal,
+  film: string,
+  path: string,
+  sha256: string,
+): readonly MadeFile[] {
+  const job = journal
+    .jobs(film)
+    .findLast(
+      (j) => j.status === "done" && j.made?.some((f) => f.path === path && f.sha256 === sha256),
+    );
+  return job?.made ?? [];
+}
+
+/** One file of a video's sound folder as it lies there; undefined when it is not a plain file. */
+export async function soundFile(dir: string, path: string): Promise<string | undefined> {
+  const file = filmPath(dir, path);
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return undefined;
+  return printDigest(file);
+}
+
+/**
+ * The mix that lies in the sound folder of the video at `mp4`: its hash and its four files. Each
+ * file must be what one job recorded, all of one sound; anything less is no mix at all.
+ */
+export async function keptMix(
+  journal: Journal,
+  film: string,
+  dir: string,
+  mp4: string,
+): Promise<{ hash: string; files: (MadeFile & { path: string })[] } | undefined> {
+  const record = madeRecord(journal, film);
+  const files: MadeFile[] = [];
+  for (const name of SOUND_FILES) {
+    const path = `${soundFolder(mp4)}/${name}`;
+    const sha256 = await soundFile(dir, path);
+    const made = sha256 === undefined ? undefined : recordOf(record, path, sha256);
+    if (!made?.from?.sound) return undefined;
+    files.push(made);
+  }
+  const hash = files[0]?.from?.sound as string;
+  return files.every((f) => f.from?.sound === hash) ? { hash, files } : undefined;
+}
+
+/** What may be said of the sound of a video framevise made. */
+export type SoundOrigin =
+  /** Do not judge its sound, and why. */
+  | { unjudged: string }
+  | {
+      /** The voice part that is in this video, when it is kept. */
+      voice?: { path: string; sha256: string };
+      /** The files and assets the judging rests on. */
+      files?: string[];
+      assets?: { id: string; path: string }[];
+    };
 
 /** A video framevise makes of a film: the film's own, or one beat's. */
 interface Video {
@@ -159,9 +220,9 @@ export async function staleDraw(
 /** What the record says of a file a check is about to judge. */
 export type Origin =
   /** Judge it: made from the film as it is now, or, with a note, not made by framevise. */
-  | { note?: string }
+  | { note?: string; sound?: () => Promise<SoundOrigin> }
   /** Do not judge it, and why. */
-  | { unjudged: string };
+  | { unjudged: string; sound?: () => Promise<SoundOrigin> };
 
 export interface Provenance {
   journal: Journal;
@@ -184,7 +245,15 @@ export function originOf(
   const record = madeRecord(journal, slug);
   const videos = videosOf(spec);
   const pictures = new Map<string, Promise<string>>();
-  return async (path, sha256) => {
+  const hashes = new Map<string, string>();
+  const pictureNow = ({ format, beat }: Video) => {
+    const key = `${format} ${beat ?? ""}`;
+    const known =
+      pictures.get(key) ?? pictureOf(journal, { slug, dir }, spec, format, beat, digests);
+    pictures.set(key, known);
+    return known;
+  };
+  const picture = async (path: string, sha256: string): Promise<Origin> => {
     const made = recordOf(record, path, sha256);
     const video = videos.get(path.toLowerCase());
     if (!made) {
@@ -195,14 +264,10 @@ export function originOf(
         : "this build has no command that makes it";
       return { unjudged: `framevise did not make it, so it may show another film: ${how}` };
     }
-    const picture = made.from?.picture;
-    if (!video || picture === undefined) return {};
+    const was = made.from?.picture;
+    if (!video || was === undefined) return {};
     const { format, beat } = video;
-    const key = `${format} ${beat ?? ""}`;
-    const known =
-      pictures.get(key) ?? pictureOf(journal, { slug, dir }, spec, format, beat, digests);
-    pictures.set(key, known);
-    if ((await known) !== picture) {
+    if ((await pictureNow(video)) !== was) {
       if (!("beats" in spec)) {
         return {
           unjudged: `made from another picture, and the film is one composition now: ${TO_BEATS}`,
@@ -215,5 +280,59 @@ export function originOf(
     }
     const stale = await staleDraw(provenance, dir, spec, format, beat, digests);
     return stale === undefined ? {} : { unjudged: stale };
+  };
+
+  /**
+   * What the record says of the sound of a video: it is judged only while what lies in it is what
+   * the film's files give now.
+   */
+  const soundIn = async (path: string, sha256: string, video: Video): Promise<SoundOrigin> => {
+    const made = recordOf(record, path, sha256);
+    if (!made) return {};
+    const { format, beat } = video;
+    const only = beat ? ` --beat ${beat}` : "";
+    let today: Awaited<ReturnType<typeof soundOf>>;
+    try {
+      today = await soundOf(readFilm(dir), beat, format, hashes);
+    } catch (e) {
+      if (!(e instanceof RefusalError)) throw e;
+      return { unjudged: `${e.message}, then run framevise mix${only}` };
+    }
+    const mix = await keptMix(journal, slug, dir, path);
+    const heard = madeTogether(journal, slug, path, sha256);
+    const part = (name: string) => heard.find((f) => f.path === `${soundFolder(path)}/${name}`);
+    const same = mix?.files.every((f) =>
+      heard.some((h) => h.path === f.path && h.sha256 === f.sha256),
+    );
+    const remixed = today.hash !== SILENT && mix?.hash === today.hash;
+    if ((made.from?.sound ?? SILENT) !== today.hash || (remixed && !same)) {
+      // A new mix, or silence, needs only the video made again.
+      const commands = [
+        ...((await pictureNow(video)) === made.from?.picture
+          ? []
+          : [`framevise render ${beat ?? "all"}`]),
+        ...(today.hash === SILENT || remixed ? [] : [`framevise mix${only}`]),
+        `framevise assemble${only}`,
+      ];
+      return {
+        unjudged: `its sound is not the film's as it is now: run ${commands.join(", then ")}`,
+      };
+    }
+    const voice = part(VOICE_PART);
+    const kept =
+      voice !== undefined && (await soundFile(dir, voice.path)) === voice.sha256
+        ? voice
+        : undefined;
+    return {
+      ...(kept ? { voice: { path: kept.path, sha256: kept.sha256 } } : {}),
+      files: SOUND_FILES.map((name) => `${soundFolder(path)}/${name}`),
+      assets: today.assets,
+    };
+  };
+
+  return async (path, sha256) => {
+    const video = videos.get(path.toLowerCase());
+    const origin = await picture(path, sha256);
+    return video ? { ...origin, sound: () => soundIn(video.path, sha256, video) } : origin;
   };
 }

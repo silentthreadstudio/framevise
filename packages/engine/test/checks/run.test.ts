@@ -10,6 +10,7 @@ import {
   linkSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   symlinkSync,
   truncateSync,
   utimesSync,
@@ -161,7 +162,8 @@ describe("runChecks over a film folder", () => {
       reports.map((r) => r.kind),
       CHECK_KINDS,
     );
-    for (const r of reports) {
+    // The film has no effect, so that check has nothing to judge and holds nothing back.
+    for (const r of reports.filter((r) => r.kind !== "onsets")) {
       assert.equal(r.ok, false, r.kind);
       assert.ok(r.findings.length > 0, r.kind);
       assert.deepEqual(
@@ -170,6 +172,10 @@ describe("runChecks over a film folder", () => {
         r.kind,
       );
     }
+    assert.deepEqual(
+      reports.find((r) => r.kind === "onsets")?.findings.map((f) => [f.ok, f.message]),
+      [[true, "does not apply: the film has no effect"]],
+    );
   });
 
   test("passes a spoken beat beside a drawn one, and says what it did not judge", {
@@ -202,7 +208,8 @@ describe("runChecks over a film folder", () => {
       JSON.stringify(by["word-cuts"]),
     );
     assert.deepEqual(by.motion, [true, true]);
-    for (const kind of ["joins", "picture", "determinism", "fade-boxes", "onsets"]) {
+    assert.deepEqual(by.onsets, [true]);
+    for (const kind of ["joins", "picture", "determinism", "fade-boxes"]) {
       assert.deepEqual(by[kind], [null], kind);
     }
     assert.deepEqual(
@@ -299,7 +306,7 @@ describe("runChecks over a film folder", () => {
     const dir = folder("stale");
     putCues(dir);
     put(dir, "beats/b1/beat.json", beat("b1", { triggers: { hook: { t: 0.7 } } }));
-    const reports = await run(dir, ["sync", "cue-range", "onsets"]);
+    const reports = await run(dir, ["sync", "cue-range"]);
     for (const r of reports) {
       assert.deepEqual(
         r.findings.map((f) => f.ok),
@@ -357,7 +364,10 @@ describe("runChecks over a film folder", () => {
     }
     // No cue at all, and a render too short for floors to read a frame of.
     putCues(sound);
-    assert.deepEqual(told(await run(sound, ["cue-range"]))["cue-range"], [null]);
+    assert.deepEqual(
+      (await run(sound, ["cue-range"]))[0]?.findings.map((f) => [f.ok, f.message]),
+      [[true, "does not apply: the film has no cue"]],
+    );
     const short = folder("short");
     await render(short, DELIVERABLE, 0.3);
     assert.deepEqual(told(await run(short, ["floors"])).floors, [null]);
@@ -599,6 +609,33 @@ describe("runChecks over a film folder", () => {
     }
   });
 
+  test("fails sound that stops before the picture, and silence where sound is planned", {
+    timeout: 120_000,
+  }, async () => {
+    const short = folder("short-sound");
+    await render(short, DELIVERABLE, 4, { silent: true });
+    const silent = join(short, DELIVERABLE);
+    const track = (seconds: number, source: string, out: string) =>
+      ffmpeg([
+        ...["-i", silent, "-f", "lavfi", "-t", String(seconds), "-i", source],
+        ...["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", out],
+      ]);
+    const tmpFile = `${silent}.new.mp4`;
+    await track(1, "sine=f=997:r=48000", tmpFile);
+    renameSync(tmpFile, silent);
+    const [early] = await run(short, ["loudness"]);
+    assert.equal(early?.findings[0]?.ok, false);
+    assert.match(
+      early?.findings[0]?.message ?? "",
+      /the sound stops at 1\.0\d s and the picture at 4/,
+    );
+    await track(4, "anullsrc=r=48000:cl=stereo", tmpFile);
+    renameSync(tmpFile, silent);
+    const [none] = await run(short, ["loudness"]);
+    assert.equal(none?.findings[0]?.ok, false);
+    assert.match(none?.findings[0]?.message ?? "", /holds no sound .* run framevise mix/);
+  });
+
   test("holds the judging code to what CHECKS_VERSION was made for", () => {
     const src = join(import.meta.dirname, "../../src");
     const hash = (paths: string[]) => {
@@ -622,10 +659,11 @@ describe("runChecks over a film folder", () => {
       ...["checks/reading.ts", "checks/report.ts", "checks/run.ts"],
       ...["checks/voice.ts", "checks/words.ts"],
       ...["cues/build.ts", "cues/sources.ts", "cues/voice.ts", "media/measure.ts", "media/mix.ts"],
+      ...["film/made.ts", "film/picture.ts", "media/sound.ts"],
     ];
     assert.equal(
       hash(judging),
-      "7d31c58f905af386",
+      "321748a5f55927a0",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

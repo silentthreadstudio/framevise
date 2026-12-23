@@ -4,6 +4,7 @@ export {
   type AssembleInput,
   assemble,
   type BeatRender,
+  replaceTrack,
 } from "./assemble.ts";
 export { type Exec, localExec } from "./exec.ts";
 export {
@@ -47,6 +48,15 @@ export {
   type RunMixOptions,
   runMix,
 } from "./mix.ts";
+export {
+  SILENT,
+  SOUND_FILES,
+  SOUND_ROOT,
+  soundFolder,
+  soundOf,
+  sounds,
+  type VideoSound,
+} from "./sound.ts";
 export {
   parseRecipe,
   type RenderedSynth,

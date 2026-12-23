@@ -34,6 +34,14 @@ export {
   hyperframesRunner,
   RENDER_STAMP,
 } from "./hyperframes.ts";
+export {
+  AUDIO_WORKER,
+  MIX_KIND,
+  type MixJobInput,
+  type MixJobOutput,
+  type MixRunnerOptions,
+  mixRunner,
+} from "./mix.ts";
 export { declared, PEAKS, type Peak } from "./peaks.ts";
 export { type PortPool, portPool } from "./ports.ts";
 export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";

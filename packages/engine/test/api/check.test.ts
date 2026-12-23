@@ -58,6 +58,29 @@ function bare(dir: string): void {
   writeFileSync(join(dir, "beats/b1/beat.json"), JSON.stringify({ ...beat("b1", {}), roots }));
 }
 
+/** Gives the bare film a voice and a trigger, so that its sync and cue checks have something to read. */
+function timed(dir: string): void {
+  const spec = {
+    ...film([beatRef("b1", 1, { slice: [0, 1], at: 0 })], { formats: ["16x9", "9x16"] }),
+  };
+  writeFileSync(join(dir, "film.json"), JSON.stringify({ ...spec, id: "toy" }));
+  const roots = { "16x9": "beats/b1/16x9.html", "9x16": "beats/b1/9x16.html" };
+  const own = beat("b1", { triggers: { hook: { t: 0.2 } } });
+  writeFileSync(join(dir, "beats/b1/beat.json"), JSON.stringify({ ...own, roots }));
+  mkdirSync(join(dir, "timeline"), { recursive: true });
+  writeFileSync(
+    join(dir, "timeline/words.json"),
+    JSON.stringify([{ id: "w1", text: "one", start: 0.2, end: 0.5 }]),
+  );
+}
+
+/** The kinds that passed are those the film has nothing of: no file was judged and passed. */
+function onlyAbsent(reports: CheckSummary["reports"]): void {
+  for (const r of reports.filter((r) => r.verdict === "passed")) {
+    for (const f of r.findings) assert.match(f.message, /^does not apply: /, r.kind);
+  }
+}
+
 describe("the check route", () => {
   test("runs every kind, writes a dated report, and judges nothing that is not there", () =>
     withHome(async (h) => {
@@ -67,11 +90,10 @@ describe("the check route", () => {
       assert.equal(first.status, "done");
       if (first.status !== "done") return;
       assert.equal(first.verdict, "not judged");
-      assert.deepEqual([first.passed, first.failed], [0, 0]);
+      assert.equal(first.failed, 0);
+      onlyAbsent(first.reports);
       // Fifteen kinds, the ones of a format once for each of the two.
-      assert.ok(first.notJudged >= first.reports.length && first.reports.length > 15);
-      assert.equal(first.missing.length, first.reports.length);
-      for (const r of first.reports) assert.equal(r.verdict, "not judged", r.kind);
+      assert.ok(first.reports.length > 15);
       assert.equal(first.written, "critique/checks.json");
       const { status: _, ...summary } = first;
       assert.deepEqual(stored(h.film), summary);
@@ -111,6 +133,7 @@ describe("the check route", () => {
   test("answers pending and hands over the same run's result when asked for it", () =>
     withHome(async (h) => {
       bare(h.film);
+      timed(h.film);
       writeFileSync(join(h.film, "cues.json"), "not json");
       const engine = await connect({ home: h.home });
       let response = await engine.check({ film: h.film, kind: "sync", maxMs: 1 });
@@ -199,6 +222,7 @@ describe("the check report and its queue", () => {
     timeout: 60_000,
   }, async () => {
     const dir = await rendered("edited");
+    timed(dir);
     const checks = createChecks();
     const before = await ask(checks, dir, { kind: "length" });
     assert.equal(cell(before, "length", "16x9")?.verdict, "passed");
@@ -485,6 +509,7 @@ describe("how a check reads and writes a film's files", () => {
   const hostile = (put: (dir: string) => void, then: (s: CheckSummary, dir: string) => void) =>
     withHome(async (h) => {
       bare(h.film);
+      timed(h.film);
       mkdirSync(join(h.film, "film/renders"), { recursive: true });
       mkdirSync(join(h.film, "sound/stems"), { recursive: true });
       mkdirSync(join(h.film, "critique"), { recursive: true });
@@ -533,7 +558,7 @@ describe("how a check reads and writes a film's files", () => {
           (s) => {
             assert.match(said(s, "length"), why);
             assert.match(said(s, "cue-range"), why);
-            assert.equal(s.passed, 0);
+            onlyAbsent(s.reports);
           },
         ),
     );
@@ -566,6 +591,7 @@ describe("how a check reads and writes a film's files", () => {
 
   test("reads no cue table or report past its size limit", { timeout: 60_000 }, async () => {
     const dir = made("large-records");
+    timed(dir);
     mkdirSync(join(dir, "critique"));
     for (const path of ["cues.json", "critique/checks.json"]) {
       writeFileSync(join(dir, path), "");

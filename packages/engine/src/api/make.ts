@@ -1,24 +1,30 @@
 /**
- * `framevise assemble`: the film, or one beat, as a video made from rendered frames, in one format
- * or all of them. Only frames whose stamp is the hash of today's picture are used; any other beat
- * is refused by name before a job starts. The table of beats is computed here, in memory: nothing
- * but the videos is written. Each video is one job, after the film's renders in its queue, and is
- * answered as a render is: within 45 s, and the same request made again waits on it.
+ * `framevise mix` and `framevise assemble`: the sound of the film, or one beat, and the video made
+ * from rendered frames with that sound in it, in one format or all of them. `mix` writes sound only;
+ * `assemble` alone writes videos. Only frames whose stamp is the hash of today's picture are used,
+ * or, when they are gone, the picture of a video whose record says it is today's; a film with sound
+ * takes only a mix of the sound it has now. Anything else is refused by name before a job starts.
+ * Nothing is written but by the jobs. Each video or mix is one job, after the film's renders in its
+ * queue, and is answered as a render is: within 45 s, and the same request made again waits on it.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join, posix } from "node:path";
+import { delimiter, join, posix } from "node:path";
 import {
+  type AssembleOutput as AssembleOutputRow,
   type AssembleRequest,
   type AssembleResponse,
   type BeatFilm,
   type FormatId,
+  type MadeFile,
   type Miss,
+  type MixedFile,
+  type MixRequest,
+  type MixResponse,
   RENDER_WAIT_MS,
-  voiceSource,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
-import { CUE_LEFTOVER, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
-import { pictureOf, staleDraw, TO_BEATS } from "../film/made.ts";
+import { CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
+import { keptMix, madeRecord, pictureOf, recordOf, staleDraw, TO_BEATS } from "../film/made.ts";
 import {
   beatRoots,
   type Digests,
@@ -31,9 +37,17 @@ import {
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
 import { frameFile } from "../jobs/hyperframes.ts";
+import {
+  AUDIO_WORKER,
+  MIX_KIND,
+  type MixJobInput,
+  type MixJobOutput,
+  type MixRunnerOptions,
+} from "../jobs/mix.ts";
 import type { Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import type { BeatRender } from "../media/assemble.ts";
+import { SILENT, soundFolder, soundOf, sounds, type VideoSound } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 import type { Film } from "./films.ts";
 
@@ -42,25 +56,41 @@ export interface MakeOptions {
   scheduler: Scheduler;
   /** Runs `task`, which never rejects, after whatever the film is already making. */
   queue: (film: string, task: () => Promise<void>) => Promise<void>;
+  /** How the audio worker is run; its own folder and `uv` when absent. */
+  mix?: MixRunnerOptions & { searchPath?: string };
 }
 
-export type Make = (film: Film, request: AssembleRequest) => Promise<AssembleResponse>;
+export interface Make {
+  assemble: (film: Film, request: AssembleRequest) => Promise<AssembleResponse>;
+  mix: (film: Film, request: MixRequest) => Promise<MixResponse>;
+}
 
-/** One video to make. */
-interface Target {
+/** One video, by the format and beat it is of. */
+interface Video {
   format: FormatId;
   beat?: string;
-  /** The film, or its one beat asked for. */
-  spec: BeatFilm;
   path: string;
-  picture: string;
+  sound: VideoSound;
 }
 
-interface Run {
+/** One video to make. */
+interface Target extends Video {
+  /** The film, or its one beat asked for. */
+  spec: BeatFilm;
+  picture: string;
+  /** Its frames are gone, and the picture of the video at `path` is copied. */
+  copy: boolean;
+  /** The mix it takes; absent for a silent video. */
+  mix?: readonly MadeFile[];
+}
+
+/** The videos or mixes of one request, made one after the other. */
+interface Run<T> {
   film: string;
   total: number;
   job?: string;
-  outputs: Extract<AssembleResponse, { status: "done" }>["outputs"];
+  outputs: T[];
+  notes: string[];
   misses: Miss[];
   settled: boolean;
   finished: Promise<void>;
@@ -72,6 +102,10 @@ const refuse = (message: string, misses?: Miss[]) =>
 const there = (film: Film, path: string) =>
   lstatSync(join(film.dir, path), { throwIfNoEntry: false })?.isFile() === true;
 
+const onlyBeat = (beat: string | undefined) => (beat === undefined ? "" : ` --beat ${beat}`);
+const nameOf = ({ beat, format }: { beat?: string; format: FormatId }) =>
+  `${beat ? `beat ${beat}` : "the film"} in ${format}`;
+
 /** Removes what an engine stopped while writing the cue table left behind, before the next write. */
 export function clearCueLeftovers(dir: string): void {
   for (const file of readdirSync(dir)) {
@@ -80,9 +114,9 @@ export function clearCueLeftovers(dir: string): void {
   }
 }
 
-export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
-  const runs = new Map<string, Run>();
+export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeOptions): Make {
   const digests: Digests = new Map();
+  const hashes = new Map<string, string>();
 
   /**
    * The beats of `spec`, or the one `beat`, whose kept frames are not all there and of today's
@@ -119,12 +153,13 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     return misses;
   };
 
-  const targetsOf = async (film: Film, request: AssembleRequest): Promise<Target[]> => {
-    const { film: spec } = readFilm(film.dir);
+  /** The film, the beat and the formats a request names; refused when it has no such one. */
+  const selection = (film: Film, request: MixRequest, command: "mix" | "assemble") => {
+    const folder = readFilm(film.dir);
+    const { film: spec } = folder;
     if ("composition" in spec) {
-      throw refuse(
-        `the film is one composition, and assemble builds a film from its beats: ${TO_BEATS}`,
-      );
+      const what = command === "mix" ? "mix mixes" : "assemble builds";
+      throw refuse(`the film is one composition, and ${what} a film from its beats: ${TO_BEATS}`);
     }
     const declared = Object.keys(spec.formats) as FormatId[];
     if (request.format && !declared.includes(request.format)) {
@@ -133,40 +168,99 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     const ref = spec.beats.find((b) => b.id === request.beat);
     if (request.beat !== undefined && !ref) {
       const ids = spec.beats.map((b) => b.id).join(", ");
-      throw refuse(`assemble names no beat ${request.beat}; there are ${ids}`);
+      throw refuse(`${command} names no beat ${request.beat}; there are ${ids}`);
     }
-    const own: BeatFilm = ref ? { ...spec, beats: [ref] } : spec;
     const formats = request.format ? [request.format] : declared;
+    const videos = formats.map((format) => {
+      const at = ref ? posix.join(ref.dir, "renders") : DELIVERABLE_RENDERS;
+      return { format, path: `${at}/${ref?.id ?? spec.id}-${format}.mp4` };
+    });
+    return { folder, spec, ref, videos };
+  };
+
+  /** What the video sounds of now; a cue or an asset at fault is refused with the way on. */
+  const soundNow = async (film: Film, beat: string | undefined, format: FormatId) => {
+    try {
+      return await soundOf(readFilm(film.dir), beat, format, hashes);
+    } catch (e) {
+      if (!(e instanceof RefusalError)) throw e;
+      const message = `${e.message}, then run framevise mix${onlyBeat(beat)}`;
+      throw new RefusalError({ ...e.body, message });
+    }
+  };
+
+  /** Whether the video at `path` is there with a record of today's picture, so it can be copied. */
+  const pictureKept = async (film: Film, path: string, picture: string) => {
+    if (!lstatSync(filmPath(film.dir, path), { throwIfNoEntry: false })?.isFile()) return false;
+    const sha256 = await fileDigest(filmPath(film.dir, path));
+    return recordOf(madeRecord(journal, film.slug), path, sha256)?.from?.picture === picture;
+  };
+
+  /** The mix of the video that is of its sound now; undefined when there is none. */
+  const mixNow = async (film: Film, path: string, sound: VideoSound) => {
+    const mix = await keptMix(journal, film.slug, film.dir, path);
+    return mix?.hash === sound.hash ? mix.files : undefined;
+  };
+
+  const targetsOf = async (film: Film, request: AssembleRequest): Promise<Target[]> => {
+    const { spec, ref, videos } = selection(film, request, "assemble");
+    const own: BeatFilm = ref ? { ...spec, beats: [ref] } : spec;
+    const beat = ref?.id;
+    const targets: Target[] = [];
     const misses: Miss[] = [];
-    for (const format of formats) {
-      misses.push(...(await unrendered(film, spec, format, ref?.id)));
+    const unmixed: Miss[] = [];
+    for (const { format, path } of videos) {
+      const missed = await unrendered(film, spec, format, beat);
+      const picture = await pictureOf(journal, film, spec, format, beat, digests).catch((e) => {
+        // A beat with no page to draw is one of the misses.
+        if (missed.length > 0) return undefined;
+        throw e;
+      });
+      const copy =
+        missed.length > 0 && picture !== undefined && (await pictureKept(film, path, picture));
+      if (missed.length > 0 && !copy) misses.push(...missed);
+      const sound = await soundNow(film, beat, format);
+      const mix = sound.hash === SILENT ? undefined : await mixNow(film, path, sound);
+      if (sound.hash !== SILENT && !mix) {
+        unmixed.push({
+          message: `${nameOf({ ...(beat ? { beat } : {}), format })} has sound and no mix of it as it is now: run framevise mix${onlyBeat(beat)}`,
+        });
+      }
+      targets.push({
+        format,
+        ...(beat ? { beat } : {}),
+        spec: own,
+        path,
+        sound,
+        picture: picture ?? "",
+        copy,
+        ...(mix ? { mix } : {}),
+      });
     }
     if (misses.length > 0) {
-      throw refuse("assemble uses only frames rendered from today's picture", misses);
+      throw refuse("assemble uses only frames rendered from today's picture", [
+        ...misses,
+        ...unmixed,
+      ]);
+    }
+    if (unmixed.length > 0) {
+      throw refuse(
+        `assemble makes no silent video of sound: run framevise mix${onlyBeat(beat)}`,
+        unmixed,
+      );
     }
     const provenance = { journal, slug: film.slug, lab: film.process.mode === "lab" };
-    for (const format of formats) {
-      const stale = await staleDraw(provenance, film.dir, spec, format, ref?.id, digests);
+    for (const { format } of targets) {
+      const stale = await staleDraw(provenance, film.dir, spec, format, beat, digests);
       if (stale !== undefined) {
         throw refuse("assemble takes no beat that draws an old video", [{ message: stale }]);
       }
     }
-    const targets: Target[] = [];
-    for (const format of formats) {
-      const folder = ref ? posix.join(ref.dir, "renders") : DELIVERABLE_RENDERS;
-      targets.push({
-        format,
-        ...(ref ? { beat: ref.id } : {}),
-        spec: own,
-        path: `${folder}/${ref?.id ?? spec.id}-${format}.mp4`,
-        picture: await pictureOf(journal, film, spec, format, ref?.id, digests),
-      });
-    }
     return targets;
   };
 
-  const encode = async (film: Film, target: Target, run: Run) => {
-    const { format, beat, spec, path, picture } = target;
+  const encode = async (film: Film, target: Target, run: Run<AssembleOutputRow>) => {
+    const { format, beat, spec, path, picture, sound, copy, mix } = target;
     const renders = Object.fromEntries(
       parts(spec).map((part): [string, BeatRender] => [
         part.id,
@@ -177,8 +271,10 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
       const { film: now } = readFilm(film.dir);
       const same =
         !("composition" in now) &&
-        (await unrendered(film, now, format, beat)).length === 0 &&
-        (await pictureOf(journal, film, now, format, beat, digests)) === picture;
+        (copy || (await unrendered(film, now, format, beat)).length === 0) &&
+        (await pictureOf(journal, film, now, format, beat, digests)) === picture &&
+        (await soundNow(film, beat, format)).hash === sound.hash &&
+        (!mix || (await mixNow(film, path, sound)) !== undefined);
       if (!same) {
         throw new Error(
           "the film changed while it was assembled, so this is not kept; run the command again",
@@ -189,102 +285,233 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
       dir: film.dir,
       spec,
       format,
-      renders,
+      ...(copy ? {} : { renders }),
+      ...(mix ? { sound: { mix: `${soundFolder(path)}/mix.wav`, files: mix } } : {}),
       path,
-      from: { picture },
+      from: { picture, sound: sound.hash },
       unchanged,
     };
     const handle = scheduler.submit({ film: film.slug, kind: ASSEMBLE_KIND, input });
     run.job = handle.id;
     const { job, output } = await handle.done;
     if (job.status !== "done") {
-      const what = `${beat ? `beat ${beat}` : "the film"} in ${format}`;
-      throw new Error(`${what}: the assembly ${job.status}: ${job.reason ?? "no reason"}`);
+      throw new Error(
+        `${nameOf(target)}: the assembly ${job.status}: ${job.reason ?? "no reason"}`,
+      );
     }
     const { frames } = output as AssembleOutput;
     run.outputs.push({ ...(beat ? { beat } : {}), format, path, frames });
   };
 
-  const start = (film: Film, targets: Target[]): Run => {
-    const run: Run = {
-      film: film.slug,
-      total: targets.length,
-      outputs: [],
-      misses: [],
-      settled: false,
-      finished: Promise.resolve(),
+  /** Why `mix` cannot run here, in one sentence; undefined when it can. */
+  const cannotMix = (): string | undefined => {
+    if (audio.command) return undefined;
+    const worker = audio.worker ?? AUDIO_WORKER;
+    if (!existsSync(join(worker, "pyproject.toml"))) {
+      return `framevise mix needs the audio worker's folder, and there is none at ${worker}: run the engine from a framevise checkout`;
+    }
+    const places = (audio.searchPath ?? process.env.PATH ?? "").split(delimiter);
+    if (!places.some((place) => place !== "" && existsSync(join(place, "uv")))) {
+      return "framevise mix needs uv to run the audio worker, and there is none on the engine's PATH: install uv and start the engine again";
+    }
+    return undefined;
+  };
+
+  /** What the person is told of a mix that did not deliver all it was asked for. */
+  const said = (film: Film, video: Video, out: MixJobOutput): string[] => {
+    const what = nameOf(video);
+    const at = `${what} is mixed to ${out.lufs} LUFS`;
+    const under = `${at}, under its target of ${out.targetLufs}`;
+    const notes: string[] = [];
+    const [worst, ...more] = out.tooLoud ?? [];
+    if (worst) {
+      const rest = more.length > 0 ? `, and ${more.length} more are too loud too` : "";
+      notes.push(
+        `${under}: effect "${worst.id}" of beat ${worst.beat} is too loud for the music by ${worst.overDb} dB${rest}; lower its gainDb by that much`,
+      );
+    } else if (out.flags.includes("gain-capped")) {
+      notes.push(
+        `${under}: a mix is raised 30 dB at most and this sound is quieter than that, so use louder files or raise the effects' gainDb`,
+      );
+    } else if (out.flags.includes("target-lufs-missed")) {
+      const { film: spec, beats } = readFilm(film.dir);
+      const clicks =
+        out.lufs < out.targetLufs &&
+        !sounds({ film: spec, beats: {} }, video.beat) &&
+        sounds({ film: spec, beats }, video.beat);
+      notes.push(
+        clicks
+          ? `${at}, as loud as its clicks allow (the target is ${out.targetLufs})`
+          : `${at}, not its target of ${out.targetLufs}`,
+      );
+    }
+    if (out.flags.includes("clipped")) notes.push(`${what} clips: lower what is loudest in it`);
+    return notes;
+  };
+
+  const mixOne = async (film: Film, video: Video, run: Run<MixedFile>) => {
+    const { format, beat, sound, path } = video;
+    const folder = soundFolder(path);
+    const input: MixJobInput = {
+      dir: film.dir,
+      folder,
+      plan: sound.plan as MixJobInput["plan"],
+      sound: sound.hash,
+      unchanged: async () => {
+        if ((await soundNow(film, beat, format)).hash !== sound.hash) {
+          throw new Error(
+            "the film's sound changed while it was mixed, so this is not kept; run the command again",
+          );
+        }
+      },
     };
-    run.finished = queue(film.slug, async () => {
-      try {
-        for (const target of targets) await encode(film, target, run);
-      } catch (e) {
-        run.misses.push({ message: e instanceof Error ? e.message : String(e) });
-      } finally {
-        run.settled = true;
-      }
+    const handle = scheduler.submit({ film: film.slug, kind: MIX_KIND, input });
+    run.job = handle.id;
+    const { job, output } = await handle.done;
+    if (job.status !== "done") {
+      throw new Error(`${nameOf(video)}: the mix ${job.status}: ${job.reason ?? "no reason"}`);
+    }
+    const out = output as MixJobOutput;
+    run.notes.push(...said(film, video, out));
+    run.outputs.push({
+      ...(beat ? { beat } : {}),
+      format,
+      path: folder,
+      lufs: out.lufs,
+      dbtp: out.dbtp,
     });
-    return run;
   };
 
-  /** What the answer says of the sound: no sound is mixed yet, so every track is silent. */
-  const note = (film: Film) => {
-    const { film: spec, beats } = readFilm(film.dir);
-    const sounded =
-      voiceSource(spec) !== undefined ||
-      spec.sound.music !== undefined ||
-      Object.values(beats).some((b) => b.sfx.length > 0);
-    return sounded
-      ? "the track is silent: this build mixes no sound yet, so the film's voice, music and effects are not in it"
-      : "the film has no sound, so the track is silent";
-  };
-
-  const answer = (film: Film, run: Run): AssembleResponse => {
-    const { outputs, total } = run;
-    if (run.settled) {
-      const gone = outputs.filter((o) => !there(film, o.path));
-      const misses = [
-        ...run.misses,
-        ...gone.map((o) => ({ message: `${o.path} is not there: run framevise assemble again` })),
-      ];
-      return misses.length > 0
-        ? { status: "failed", misses, outputs }
-        : { status: "done", outputs, note: note(film) };
-    }
-    const job = journal.jobs(run.film).find((j) => j.id === run.job);
-    const reason = run.job ? job?.reason : "waiting behind other work on this film";
-    return {
-      status: "pending",
-      ...(run.job ? { job: run.job } : {}),
-      ...(reason ? { reason } : {}),
-      done: outputs.length,
-      total,
+  /**
+   * The runs of one command: `make` is called for each of `targets`, and the answer is what is made
+   * within the request's time. `made` names the file an output is, which must still be there.
+   */
+  const runner = <T extends object>(command: "mix" | "assemble", made: (output: T) => string) => {
+    const runs = new Map<string, Run<T>>();
+    return async <V>(
+      film: Film,
+      key: string,
+      targets: readonly V[],
+      make: (target: V, run: Run<T>) => Promise<void>,
+      maxMs: number | undefined,
+    ) => {
+      let run = runs.get(key);
+      // A file deleted since it was made, and before this was answered, is made again.
+      if (run?.settled && !run.outputs.every((o) => there(film, made(o)))) run = undefined;
+      if (!run) {
+        for (const [other, r] of runs) {
+          if (r.film === film.slug && r.settled) runs.delete(other);
+        }
+        const fresh: Run<T> = {
+          film: film.slug,
+          total: targets.length,
+          outputs: [],
+          notes: [],
+          misses: [],
+          settled: false,
+          finished: Promise.resolve(),
+        };
+        fresh.finished = queue(film.slug, async () => {
+          try {
+            for (const target of targets) await make(target, fresh);
+          } catch (e) {
+            fresh.misses.push({ message: e instanceof Error ? e.message : String(e) });
+          } finally {
+            fresh.settled = true;
+          }
+        });
+        run = fresh;
+        runs.set(key, run);
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        run.finished,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.min(maxMs ?? RENDER_WAIT_MS, RENDER_WAIT_MS));
+        }),
+      ]);
+      clearTimeout(timer);
+      if (run.settled) {
+        runs.delete(key);
+        const gone = run.outputs.filter((o) => !there(film, made(o)));
+        const misses = [
+          ...run.misses,
+          ...gone.map((o) => ({
+            message: `${made(o)} is not there: run framevise ${command} again`,
+          })),
+        ];
+        return misses.length > 0
+          ? { status: "failed" as const, misses, outputs: run.outputs }
+          : { status: "done" as const, outputs: run.outputs, notes: run.notes };
+      }
+      const job = journal.jobs(run.film).find((j) => j.id === run.job);
+      const reason = run.job ? job?.reason : "waiting behind other work on this film";
+      return {
+        status: "pending" as const,
+        ...(run.job ? { job: run.job } : {}),
+        ...(reason ? { reason } : {}),
+        done: run.outputs.length,
+        total: run.total,
+      };
     };
   };
 
-  return async (film, request) => {
-    film.process.checkJob(ASSEMBLE_KIND);
-    const targets = await targetsOf(film, request);
-    const key = JSON.stringify([film.dir, targets.map((t) => [t.path, t.picture])]);
-    let run = runs.get(key);
-    // A video deleted since it was made, and before this was answered, is made again.
-    if (run?.settled && !run.outputs.every((o) => there(film, o.path))) run = undefined;
-    if (!run) {
-      for (const [other, r] of runs) {
-        if (r.film === film.slug && r.settled) runs.delete(other);
+  const assembling = runner<AssembleOutputRow>("assemble", (o) => o.path);
+  const mixing = runner<MixedFile>("mix", (o) => `${o.path}/mix.wav`);
+
+  return {
+    assemble: async (film, request) => {
+      film.process.checkJob(ASSEMBLE_KIND);
+      const targets = await targetsOf(film, request);
+      const key = JSON.stringify([
+        film.dir,
+        targets.map((t) => [t.path, t.picture, t.sound.hash, t.mix?.map((f) => f.sha256)]),
+      ]);
+      const response = await assembling(
+        film,
+        key,
+        targets,
+        (target, run) => encode(film, target, run),
+        request.maxMs,
+      );
+      if (response.status !== "done") return response;
+      const silent = targets.filter((t) => t.sound.hash === SILENT).length;
+      const note =
+        silent === targets.length
+          ? `${request.beat ? `beat ${request.beat}` : "the film"} has no sound, so the track is silent`
+          : "the track holds the mix of the voice, music and effects";
+      return { status: "done", outputs: response.outputs, note };
+    },
+    mix: async (film, request) => {
+      film.process.checkJob(MIX_KIND);
+      const { spec, ref, videos } = selection(film, request, "mix");
+      const targets: Video[] = [];
+      for (const { format, path } of videos) {
+        const sound = await soundNow(film, ref?.id, format);
+        if (sound.hash === SILENT) continue;
+        targets.push({ format, ...(ref ? { beat: ref.id } : {}), path, sound });
       }
-      run = start(film, targets);
-      runs.set(key, run);
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      run.finished,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, Math.min(request.maxMs ?? RENDER_WAIT_MS, RENDER_WAIT_MS));
-      }),
-    ]);
-    clearTimeout(timer);
-    const response = answer(film, run);
-    if (response.status !== "pending") runs.delete(key);
-    return response;
+      const what = ref ? `beat ${ref.id}` : `the film ${spec.id}`;
+      if (targets.length === 0) {
+        const note = `${what} has no voice, music or effects, so there is nothing to mix: run framevise assemble${onlyBeat(ref?.id)} for its silent track`;
+        return { status: "done", outputs: [], note };
+      }
+      const why = cannotMix();
+      if (why !== undefined) throw refuse(why);
+      const key = JSON.stringify([film.dir, targets.map((t) => [t.path, t.sound.hash])]);
+      const response = await mixing(
+        film,
+        key,
+        targets,
+        (video, run) => mixOne(film, video, run),
+        request.maxMs,
+      );
+      if (response.status !== "done") return response;
+      const note = [
+        ...response.notes,
+        `run framevise assemble${onlyBeat(ref?.id)} to put the sound on the picture`,
+      ].join("; ");
+      return { status: "done", outputs: response.outputs, note };
+    },
   };
 }

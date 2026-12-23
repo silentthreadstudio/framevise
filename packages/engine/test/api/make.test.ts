@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   copyFileSync,
@@ -20,23 +21,30 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
-import { type AssembleResponse, DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import {
+  type AssembleResponse,
+  type BeatFilm,
+  DEFAULT_HYPERFRAMES_VERSION,
+  type MixResponse,
+} from "@framevise/spec";
 import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
 import { serve } from "../../src/api/index.ts";
 import { clearCueLeftovers } from "../../src/api/make.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
 import { enginePaths, writeRegistry } from "../../src/client/index.ts";
-import { fileDigest } from "../../src/film/fingerprint.ts";
+import { buildCues } from "../../src/cues/index.ts";
+import { fileDigest, filmState } from "../../src/film/fingerprint.ts";
 import { madeRecord, pictureOf, recordOf } from "../../src/film/made.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { localExec, run } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
+import { soundFolder } from "../../src/media/sound.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
-import { ffmpeg } from "../media/fixtures.ts";
+import { ffmpeg, speech, tone } from "../media/fixtures.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fv-make-"));
 const open: Work[] = [];
@@ -165,7 +173,9 @@ async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp 
   };
   const assemble = (request: { beat?: string; format?: "9x16" | "16x9" } = {}) =>
     work.assemble(film, { film: dir, ...request });
-  return { dir, id, journal, film, work, render, assemble };
+  const mix = (request: { beat?: string; format?: "9x16" | "16x9" } = {}) =>
+    work.mix(film, { film: dir, ...request });
+  return { dir, id, journal, film, work, render, assemble, mix };
 }
 
 function done(response: AssembleResponse) {
@@ -404,6 +414,12 @@ function oneComposition(dir: string): void {
   json(join(dir, "film.json"), { ...spec, composition: { roots, windows } });
 }
 
+/** The cue table the film's files give now, as `framevise cues build` writes it. */
+function buildCueTable(dir: string) {
+  const { film, beats, words } = readFilm(dir);
+  return buildCues({ film: film as BeatFilm, beats, words }).table;
+}
+
 const old = (lines: string[]) => lines.filter((line) => /older picture/.test(line));
 
 describe("what check says of the videos", () => {
@@ -496,7 +512,7 @@ interface Told {
 
 /** The commands a refusal or a finding tells its reader to run. */
 const TOLD =
-  /framevise (next|render [a-z0-9-]+|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
+  /framevise (next|render [a-z0-9-]+|mix(?: --beat [a-z0-9-]+)?|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
 const told = (out: unknown) => [...JSON.stringify(out).matchAll(TOLD)].map((m) => m[1] as string);
 
 /**
@@ -549,9 +565,9 @@ async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
     assert.equal(again.code, 0, `${args}, after ${named.join("; ")}: ${JSON.stringify(again.out)}`);
   };
 
-  /** What `check length` says of each video it judges. */
-  const judge = async () => {
-    const { out } = await fv("check length");
+  /** What a check says of each video it judges. */
+  const judge = async (kind: string) => {
+    const { out } = await fv(`check ${kind}`);
     type Finding = { ok: boolean | null; message: string };
     assert.ok(out.reports, JSON.stringify(out));
     const reports = out.reports as { findings: Finding[] }[];
@@ -559,9 +575,9 @@ async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
   };
 
   /** Follows what `check` says until every video it judges is current. */
-  const current = async () => {
-    for (const command of (await judge()).flatMap((f) => told(f.message))) await obey(command);
-    const after = await judge();
+  const current = async (kind = "length") => {
+    for (const command of (await judge(kind)).flatMap((f) => told(f.message))) await obey(command);
+    const after = await judge(kind);
     // Where only some beats have a video, the film's is not judged, which is no beat out of date.
     const off = after.filter(
       (f) => f.ok !== true && !/have no render of their own/.test(f.message),
@@ -597,7 +613,7 @@ interface Walker {
   dir: string;
   fv: (args: string) => Promise<Told>;
   obey: (args: string) => Promise<void>;
-  current: () => Promise<void>;
+  current: (kind?: string) => Promise<void>;
   edit: (beat: string) => void;
   add: (beat: string) => void;
   remove: (beat: string) => void;
@@ -679,4 +695,410 @@ describe("following only the messages ends in a current film", () => {
       await w.current();
     }),
   );
+});
+
+/** What a film may sound of, and in which beats it speaks. */
+interface Sounds {
+  effects?: boolean;
+  music?: boolean;
+  voice?: string[];
+}
+
+/** A click whose loudest sample comes early, with silence after it. */
+const click = (path: string, hz = 900) =>
+  ffmpeg(["-f", "lavfi", "-i", `aevalsrc=0.8*sin(2*PI*${hz}*t)*exp(-t*30):s=48000:d=0.4`, path]);
+
+/** Gives a film of `writeFilm` its sounds: each file, its manifest row and the spec naming it. */
+async function addSound(dir: string, { effects, music, voice = [] }: Sounds) {
+  mkdirSync(join(dir, "sound"), { recursive: true });
+  const rows: string[] = [];
+  const asset = async (id: string, make: (path: string) => Promise<unknown>) => {
+    const path = `sound/${id}.wav`;
+    await make(join(dir, path));
+    rows.push(
+      JSON.stringify({
+        id,
+        kind: "audio",
+        files: [{ path, sha256: await fileDigest(join(dir, path)) }],
+        tool: "ffmpeg",
+        capability: "sfx",
+        provider: "user",
+        cost: { credits: 0 },
+        licence: { id: "own", commercial: "yes" },
+        made: { at: "2026-01-01T00:00:00Z" },
+      }),
+    );
+  };
+  const film = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+  if (music) {
+    await asset("track", (path) => tone(path, 6, 220));
+    film.sound.music = { asset: "track" };
+  }
+  if (voice.length > 0) {
+    const words = [
+      [0.2, 0.5],
+      [1.2, 1.5],
+    ] as const;
+    await asset("take", (path) =>
+      speech(path, { seconds: 3, words: words.map(([a, b]): [number, number] => [a, b]) }),
+    );
+    film.sources = [
+      {
+        id: "voice",
+        kind: "voice",
+        take: "take",
+        words: "timeline/words.json",
+        aligner: { model: "test", stepMs: 10 },
+      },
+    ];
+    const placed = words.map(([start, end], i) => ({ id: `w${i}`, text: "one", start, end }));
+    json(join(dir, "timeline/words.json"), placed);
+    for (const [i, beat] of film.beats.entries()) {
+      if (voice.includes(beat.id)) beat.voice = { slice: [i, i + 0.7], at: 0.1 };
+    }
+  }
+  if (effects) {
+    await asset("click", click);
+    for (const { id } of film.beats) {
+      const file = join(dir, `beats/${id}/beat.json`);
+      const beat = JSON.parse(readFileSync(file, "utf8"));
+      const tap = { id: "tap", at: { t: 0.3 }, asset: "click", gainDb: -6, kind: "action" };
+      json(file, { ...beat, sfx: [{ ...tap, what: "a tap" }] });
+    }
+  }
+  json(join(dir, "film.json"), film);
+  writeFileSync(join(dir, "manifest.jsonl"), `${rows.join("\n")}\n`);
+}
+
+/** Gives the asset's manifest row the digest of the file as it is now. */
+function rehash(dir: string, id: string) {
+  const file = join(dir, "manifest.jsonl");
+  const rows = readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  for (const row of rows.filter((r) => r.id === id)) {
+    for (const f of row.files)
+      f.sha256 = createHash("sha256")
+        .update(readFileSync(join(dir, f.path)))
+        .digest("hex");
+  }
+  writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+}
+
+async function soundFilm(id: string, sounds: Sounds, at = "beat") {
+  const f = await newFilm(id, at, { durs: [1, 2] });
+  await addSound(f.dir, sounds);
+  return f;
+}
+
+function mixed(response: MixResponse) {
+  assert.equal(response.status, "done", JSON.stringify(response));
+  return response as Extract<MixResponse, { status: "done" }>;
+}
+
+/** Every finding of one check, as `check` answers it. */
+async function findings(
+  f: Awaited<ReturnType<typeof newFilm>>,
+  kind: "loudness" | "voice-cuts" | "word-cuts" | "sync" | "onsets" | "cue-range",
+) {
+  const checks = createChecks();
+  const provenance = { journal: f.journal, slug: f.id, lab: false };
+  let response = await checks.check(f.dir, { film: f.dir, kind }, provenance);
+  while (response.status === "pending") {
+    response = await checks.check(f.dir, { film: f.dir, run: response.run }, provenance);
+  }
+  return response.reports.filter((r) => r.kind === kind).flatMap((r) => r.findings);
+}
+
+const SOUND_CHECKS = ["loudness", "voice-cuts", "word-cuts"] as const;
+const PARTS = ["effects.wav", "mix.wav", "music.wav", "voice.wav"];
+const sound = (dir: string, mp4: string) => join(dir, soundFolder(mp4));
+const digests = (folder: string) =>
+  Promise.all(PARTS.map((name) => fileDigest(join(folder, name))));
+
+describe("following only the messages ends in a film that holds its sound", () => {
+  test("mixed, changed, its frames gone, then held at the film gate", { timeout: 600_000 }, () =>
+    walk("heard", "assemble", async (w) => {
+      await addSound(w.dir, { effects: true, music: true });
+      // Each refusal names the next command: assemble asks for a render and a mix.
+      await w.obey("assemble");
+      await w.current("loudness");
+      // A louder effect file: the check says to mix, the mix says to assemble.
+      await click(join(w.dir, "sound/click.wav"), 1400);
+      rehash(w.dir, "click");
+      await w.current("loudness");
+      // With the frames gone the picture of the video there is today's, and is kept.
+      rmSync(join(w.dir, ".fv/frames"), { recursive: true });
+      await click(join(w.dir, "sound/click.wav"), 700);
+      rehash(w.dir, "click");
+      await w.current("loudness");
+      assert.equal(existsSync(join(w.dir, ".fv/frames")), false, "nothing was rendered");
+      await w.obey("submit assemble");
+      await w.obey("submit film");
+      await w.obey("gate open film");
+      w.edit("b2");
+      await w.obey("gate decide heard.film changes");
+      await w.current("loudness");
+      await w.obey("mix --beat b1");
+      await w.obey("assemble --beat b1");
+    }),
+  );
+
+  test("a cue, a beat, a format, an asset or the sound itself changed", { timeout: 600_000 }, () =>
+    walk("recued", "assemble", async (w) => {
+      const change = (path: string, edit: (value: ReturnType<typeof JSON.parse>) => void) => {
+        const value = JSON.parse(readFileSync(join(w.dir, path), "utf8"));
+        edit(value);
+        json(join(w.dir, path), value);
+      };
+      await addSound(w.dir, { effects: true, music: true });
+      await w.obey("assemble");
+      change("beats/b1/beat.json", (b) => {
+        b.sfx[0].gainDb = -9;
+      });
+      await w.current("loudness");
+      w.add("b3");
+      await w.current("loudness");
+      w.remove("b1");
+      await w.current("loudness");
+      change("film.json", (f) => {
+        f.formats["16x9"] = f.formats["9x16"];
+      });
+      await w.obey("assemble");
+      await w.current("loudness");
+      rmSync(join(w.dir, ".fv/sound"), { recursive: true });
+      await w.obey("assemble");
+
+      const rows = readFileSync(join(w.dir, "manifest.jsonl"), "utf8");
+      writeFileSync(join(w.dir, "manifest.jsonl"), rows.replace(/.*"id":"click".*\n/, ""));
+      const lost = await w.fv("mix");
+      assert.equal(lost.code, 4, JSON.stringify(lost.out));
+      assert.match(
+        JSON.stringify(lost.out),
+        /asset .{0,3}click.{0,3} has no file in manifest.jsonl/,
+      );
+      writeFileSync(join(w.dir, "manifest.jsonl"), rows);
+      await w.obey("assemble");
+
+      // All sound taken out: the video still holds it until it is assembled again.
+      change("film.json", (f) => {
+        delete f.sound.music;
+      });
+      for (const beat of ["b2", "b3"]) {
+        change(`beats/${beat}/beat.json`, (b) => {
+          b.sfx = [];
+        });
+      }
+      await w.current("loudness");
+    }),
+  );
+});
+
+describe("the sound of a film", { timeout: 600_000 }, () => {
+  test("is never judged when it is not in the file", { timeout: 600_000 }, async () => {
+    const f = await soundFilm("unheard", { effects: true, music: true, voice: ["b1", "b2"] });
+    await f.render();
+    mixed(await f.mix({ format: "9x16" }));
+    done(await f.assemble({ format: "9x16" }));
+    for (const kind of SOUND_CHECKS) {
+      const found = (await findings(f, kind)).filter((x) => x.format !== "16x9");
+      assert.ok(
+        found.length > 0 && found.every((x) => x.ok === true),
+        `${kind}: ${JSON.stringify(found)}`,
+      );
+    }
+    await click(join(f.dir, "sound/click.wav"), 1800);
+    const before = await fileDigest(join(f.dir, "film/renders/unheard-9x16.mp4"));
+    for (const again of [false, true]) {
+      if (again) mixed(await f.mix({ format: "9x16" }));
+      for (const kind of SOUND_CHECKS) {
+        const found = (await findings(f, kind)).filter((x) => x.format !== "16x9");
+        const what = `${kind}: ${JSON.stringify(found)}`;
+        assert.ok(found.length > 0 && found.every((x) => x.ok === null), what);
+        const way = again ? /run framevise assemble/ : /run framevise mix, then framevise assemble/;
+        assert.ok(
+          found.every((x) => way.test(x.message)),
+          what,
+        );
+      }
+    }
+    assert.equal(await fileDigest(join(f.dir, "film/renders/unheard-9x16.mp4")), before);
+    done(await f.assemble({ format: "9x16" }));
+    assert.ok((await findings(f, "voice-cuts")).every((x) => x.ok === true));
+  });
+
+  test("keeps the old parts whole when the engine dies between them", {
+    timeout: 600_000,
+  }, async () => {
+    const f = await soundFilm("killed", { effects: true });
+    await f.render();
+    mixed(await f.mix({ format: "9x16" }));
+    const folder = sound(f.dir, "film/renders/killed-9x16.mp4");
+    const old = await digests(folder);
+    // Writes the first part where the job asks, then never ends.
+    const half = join(tmp, "half.mjs");
+    writeFileSync(
+      half,
+      `import { readFileSync, writeFileSync } from "node:fs";
+const job = JSON.parse(readFileSync(process.argv[process.argv.indexOf("--in") + 1], "utf8"));
+writeFileSync(job.input.outDir + "/voice.wav", "half");
+writeFileSync(${JSON.stringify(join(tmp, "half.done"))}, "");
+setInterval(() => {}, 1000);
+`,
+    );
+    const dying = createWork({
+      journal: f.journal,
+      log: () => {},
+      ...standIn(f.id),
+      mix: { command: (argv) => [process.execPath, half, ...argv.slice(5)] },
+    });
+    await click(join(f.dir, "sound/click.wav"), 1800);
+    const request = { film: f.dir, format: "9x16" as const, maxMs: 1 };
+    await dying.mix(f.film, request);
+    while (!existsSync(join(tmp, "half.done"))) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(await digests(folder), old, "while the second part is not there");
+    await dying.close();
+    assert.deepEqual(await digests(folder), old, "after the engine stopped");
+    assert.deepEqual(readdirSync(dirname(folder)), ["killed-9x16"]);
+    await assert.rejects(
+      f.assemble({ format: "9x16" }),
+      refused("validation", /run framevise mix/),
+    );
+    // What an engine killed outright leaves is cleared by the next mix.
+    mkdirSync(join(dirname(folder), ".killed-9x16.dead.tmp"));
+    mixed(await f.mix({ format: "9x16" }));
+    assert.deepEqual(readdirSync(dirname(folder)), ["killed-9x16"]);
+    done(await f.assemble({ format: "9x16" }));
+  });
+
+  const HAS: [string, Sounds][] = [
+    ["effects", { effects: true }],
+    ["music", { music: true }],
+    ["voice", { voice: ["b1", "b2"] }],
+    ["some", { voice: ["b2"], effects: true }],
+    ["none", {}],
+  ];
+  for (const [name, sounds] of HAS) {
+    test(`takes what the film has: ${name}`, { timeout: 600_000 }, async () => {
+      const f = await soundFilm(`has-${name}`, sounds);
+      await f.render();
+      const path = `film/renders/has-${name}-9x16.mp4`;
+      const silent = name === "none";
+      const made = mixed(await f.mix({ format: "9x16" }));
+      assert.equal(made.outputs.length, silent ? 0 : 1);
+      assert.equal(existsSync(sound(f.dir, path)), !silent);
+      done(await f.assemble({ format: "9x16" }));
+      assert.ok((await probe(join(f.dir, path))).audio);
+      const kinds = [...SOUND_CHECKS, "sync", "onsets", "cue-range"] as const;
+      for (const kind of kinds) {
+        if (kind !== "loudness" && kind !== "voice-cuts" && kind !== "word-cuts") {
+          json(join(f.dir, "cues.json"), buildCueTable(f.dir));
+        }
+        const found = (await findings(f, kind)).filter((x) => x.format !== "16x9");
+        const what = `${kind}: ${JSON.stringify(found)}`;
+        if (!sounds.voice && /voice|word|sync/.test(kind)) {
+          assert.ok(
+            found.every((x) => x.ok === true && /does not apply/.test(x.message)),
+            what,
+          );
+        }
+        if (silent)
+          assert.ok(
+            found.every((x) => x.ok === true),
+            what,
+          );
+      }
+    });
+  }
+
+  test("lists the parts beside the video, keeps the film's fingerprint, and mixes no silent beat", async () => {
+    const f = await soundFilm("listed", { effects: true });
+    const beat = join(f.dir, "beats/b1/beat.json");
+    json(beat, { ...JSON.parse(readFileSync(beat, "utf8")), sfx: [] });
+    await f.render();
+    const silent = mixed(await f.mix({ beat: "b1" }));
+    assert.deepEqual(silent.outputs, []);
+    assert.match(silent.note, /beat b1 has no voice, music or effects/);
+    assert.match(done(await f.assemble({ beat: "b1" })).note, /beat b1 has no sound/);
+
+    const before = (await filmState(f.dir)).fingerprint;
+    mixed(await f.mix({ format: "9x16" }));
+    done(await f.assemble({ format: "9x16" }));
+    assert.equal((await filmState(f.dir)).fingerprint, before);
+    const path = "film/renders/listed-9x16.mp4";
+    const made = madeRecord(f.journal, f.id);
+    for (const file of [path, ...PARTS.map((name) => `${soundFolder(path)}/${name}`)]) {
+      const sha256 = await fileDigest(join(f.dir, file));
+      assert.ok(recordOf(made, file, sha256), file);
+    }
+  });
+
+  test("says in one sentence why it cannot mix, and what kept a mix from its target", async () => {
+    const f = await soundFilm("said", { effects: true, music: true });
+    const served = async (mix: Parameters<typeof createWork>[0]["mix"]) => {
+      const work = createWork({
+        journal: f.journal,
+        log: () => {},
+        ...standIn(f.id),
+        ...(mix ? { mix } : {}),
+      });
+      open.push(work);
+      return work.mix(f.film, { film: f.dir, format: "9x16" });
+    };
+    await assert.rejects(
+      served({ worker: join(tmp, "nowhere") }),
+      refused(
+        "validation",
+        /audio worker's folder, and there is none at .*nowhere: run the engine/,
+      ),
+    );
+    await assert.rejects(
+      served({ searchPath: tmp }),
+      refused("validation", /needs uv .*: install uv and start the engine again/),
+    );
+    const stub = join(tmp, "said.mjs");
+    writeFileSync(
+      stub,
+      `import { readFileSync, writeFileSync } from "node:fs";
+const [out, , job, , result] = process.argv.slice(2);
+const { id, input } = JSON.parse(readFileSync(job, "utf8"));
+const file = (name) => input.outDir + "/" + name + ".wav";
+for (const name of ["voice", "music", "effects", "mix"]) writeFileSync(file(name), out);
+const stems = { voice: file("voice"), music: file("music"), effects: file("effects") };
+writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliverable: "film",
+  targetLufs: -16, dbtp: -2, samples: 1, sampleRate: 48000, mix: file("mix"), stems,
+  ...JSON.parse(out) } }));
+`,
+    );
+    const said = async (out: object) => {
+      const command = (argv: readonly string[]) => [
+        ...[process.execPath, stub, JSON.stringify(out)],
+        ...argv.slice(5),
+      ];
+      // A new level each time, so that each answer is a mix of its own.
+      const spec = join(f.dir, "film.json");
+      const film = JSON.parse(readFileSync(spec, "utf8"));
+      film.sound.mix.maxDbtp -= 0.1;
+      json(spec, film);
+      return mixed(await served({ command })).note;
+    };
+    const missed = { lufs: -18, flags: ["target-lufs-missed"] };
+    assert.match(
+      await said({ ...missed, tooLoud: [{ effect: 1, overDb: 2.5 }] }),
+      /under its target of -16: effect "tap" of beat b2 is too loud for the music by 2\.5 dB; lower its gainDb/,
+    );
+    assert.match(
+      await said({ lufs: -30, flags: ["target-lufs-missed", "gain-capped"] }),
+      /a mix is raised 30 dB at most/,
+    );
+    assert.match(
+      await said(missed),
+      /mixed to -18 LUFS, not its target of -16; run framevise assemble/,
+    );
+    const film = JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8"));
+    delete film.sound.music;
+    json(join(f.dir, "film.json"), film);
+    assert.match(await said(missed), /as loud as its clicks allow \(the target is -16\)/);
+  });
 });

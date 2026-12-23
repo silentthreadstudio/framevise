@@ -25,6 +25,8 @@ import {
   GateWaitResponse,
   type ImportRequest,
   ImportResponse,
+  type MixRequest,
+  MixResponse,
   type NewFilmRequest,
   NewFilmResponse,
   type NextRequest,
@@ -144,6 +146,8 @@ export interface EngineClient {
   render(request: RenderRequest): Promise<RenderResponse>;
   /** Makes the film's or a beat's video; `pending` means make the same request again. */
   assemble(request: AssembleRequest): Promise<AssembleResponse>;
+  /** Mixes the film's or a beat's sound; `pending` means make the same request again. */
+  mix(request: MixRequest): Promise<MixResponse>;
   /** Runs the film's checks; `pending` means ask again with the run it names. */
   check(request: CheckRequest): Promise<CheckResponse>;
   /** Writes the film's `cues.json`. */
@@ -245,6 +249,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     status: async (request) => StatusResponse.parse(await post("status", request)),
     render: async (request) => RenderResponse.parse(await post("render", request)),
     assemble: async (request) => AssembleResponse.parse(await post("assemble", request)),
+    mix: async (request) => MixResponse.parse(await post("mix", request)),
     check: async (request) => CheckResponse.parse(await post("check", request)),
     cuesBuild: async (request) => CuesBuildResponse.parse(await post("cues/build", request)),
   };

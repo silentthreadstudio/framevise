@@ -94,6 +94,34 @@ export interface Track {
   silent?: boolean;
 }
 
+const SOUND_ENCODE = ["-c:a", "aac", "-b:a", "320k", "-ar", "48000"];
+
+const trackInput = ({ mix, silent }: Track) =>
+  mix ? ["-i", mix] : silent ? ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"] : [];
+
+/**
+ * A video with the picture stream of `video` as it is, byte for byte, and a new track: a video can
+ * take a new mix with no render on disk.
+ */
+export async function replaceTrack(
+  { video, file, mix, silent }: Track & { video: string; file: string },
+  fps: number,
+  exec: Exec = localExec,
+): Promise<number> {
+  const total = (await probe(video, exec)).video?.frames ?? 0;
+  const source = trackInput({ ...(mix ? { mix } : {}), ...(silent ? { silent } : {}) });
+  await run(exec, [
+    ...["ffmpeg", "-v", "error", "-y", "-i", video],
+    ...source,
+    ...["-map", "0:v:0", "-map", "1:a", "-c:v", "copy"],
+    ...SOUND_ENCODE,
+    ...["-t", String(total / fps), "-movflags", "+faststart", file],
+  ]);
+  const made = (await probe(file, exec)).video?.frames ?? 0;
+  if (made !== total) throw new Error(`the copy has ${made} frames, the video had ${total}`);
+  return total;
+}
+
 /** One format's video of `film`, encoded to `file`. */
 export async function assembleFormat(
   film: BeatFilm,
@@ -135,11 +163,7 @@ export async function assembleFormat(
   }
   const n = chains.length;
   const graph = [...chains, `${chains.map((_, k) => `[v${k}]`).join("")}concat=n=${n}:v=1:a=0[v]`];
-  const source = mix
-    ? ["-i", mix]
-    : silent
-      ? ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-      : [];
+  const source = trackInput({ ...(mix ? { mix } : {}), ...(silent ? { silent } : {}) });
   await run(exec, [
     "ffmpeg",
     "-v",
@@ -151,9 +175,7 @@ export async function assembleFormat(
     graph.join(";"),
     "-map",
     "[v]",
-    ...(source.length > 0
-      ? ["-map", `${n}:a`, "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
-      : ["-an"]),
+    ...(source.length > 0 ? ["-map", `${n}:a`, ...SOUND_ENCODE] : ["-an"]),
     ...ENCODE,
     "-g",
     String(Math.max(1, Math.floor(film.fps / 2))),

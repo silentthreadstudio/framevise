@@ -191,6 +191,20 @@ describe("checkLoudness", () => {
     const hot = await checkLoudness({ files: [file], limits: { target: -21, maxDbtp: -19 } });
     assert.equal(hot.ok, false);
   });
+
+  test("passes clicks alone that stand at the ceiling, and no other quiet file", async () => {
+    const file = await tone(at("c.wav"), 3, 1000); // -21.1 LUFS, -18.1 dBTP
+    const judge = async (maxDbtp: number, clicksOnly: boolean) => {
+      const limits = { target: -16, maxDbtp };
+      return (await checkLoudness({ files: [file], limits, clicksOnly })).findings[0];
+    };
+    const clicks = await judge(-18, true);
+    assert.equal(clicks?.ok, true, clicks?.message);
+    assert.match(clicks?.message ?? "", /as loud as its clicks allow/);
+    assert.equal((await judge(-18, false))?.ok, false, "a film with voice or music");
+    assert.equal((await judge(-2, true))?.ok, false, "peaks far under the ceiling");
+    assert.equal((await judge(-19, true))?.ok, false, "peaks over the ceiling");
+  });
 });
 
 describe("checkJoins", () => {

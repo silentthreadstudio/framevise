@@ -15,6 +15,7 @@ import {
   GateWaitRequest,
   ImportRequest,
   type ImportResponse,
+  MixRequest,
   NewFilmRequest,
   type NewFilmResponse,
   NextRequest,
@@ -42,7 +43,7 @@ export interface ApiOptions {
   films: Films;
   /**
    * The renders and videos, which go through the scheduler; without it there is no `render` and no
-   * `assemble` route.
+   * `assemble` or `mix` route.
    */
   work?: Work;
   /** The engine home: a new or imported film joins its registry. */
@@ -114,6 +115,10 @@ export function createApi(options: ApiOptions): Handler {
     routes.assemble = (body) => {
       const request = parseRecord(AssembleRequest, body, "request");
       return work.assemble(films.byDir(request.film), request);
+    };
+    routes.mix = (body) => {
+      const request = parseRecord(MixRequest, body, "request");
+      return work.mix(films.byDir(request.film), request);
     };
   }
 

@@ -85,6 +85,7 @@ import {
   type HyperframesOptions,
   hyperframesRunner,
 } from "../jobs/hyperframes.ts";
+import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
 import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
@@ -111,13 +112,16 @@ export interface WorkOptions {
   totalMemGb?: number;
   /** Free disk on the volume holding `dir`, GB; measured when absent. */
   freeDiskGb?: (dir: string) => number;
+  /** How the audio worker is run; its own folder and `uv` when absent. */
+  mix?: MixRunnerOptions & { searchPath?: string };
   /** Told after each listing of a folder a render hashes; a test moves the film there. */
   onListed?: () => void;
 }
 
 export interface Work {
   render(film: Film, request: RenderRequest): Promise<RenderResponse>;
-  assemble: Make;
+  assemble: Make["assemble"];
+  mix: Make["mix"];
   /** Cancels every job and waits for its processes to exit. */
   close(): Promise<void>;
 }
@@ -165,7 +169,7 @@ export function createWork({
   const scheduler = createScheduler({
     journal,
     log,
-    runners: [hyperframesRunner(options.hyperframes), assembleRunner()],
+    runners: [hyperframesRunner(options.hyperframes), mixRunner(options.mix), assembleRunner()],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
     machine: { memBudgetGb: Math.max(budgetGb, Number.MIN_VALUE), gpuSlots: 1 },
     ...(options.spawn ? { spawn: options.spawn } : {}),
@@ -187,7 +191,12 @@ export function createWork({
     last.set(film, finished);
     return finished;
   };
-  const assemble = createMake({ journal, scheduler, queue });
+  const { assemble, mix } = createMake({
+    journal,
+    scheduler,
+    queue,
+    ...(options.mix ? { mix: options.mix } : {}),
+  });
 
   const ensureFits = (dir: string) => {
     const needs = PEAKS.hyperframes.memGb;
@@ -410,6 +419,7 @@ export function createWork({
       return response;
     },
     assemble,
+    mix,
     close: () => scheduler.close(),
   };
 }

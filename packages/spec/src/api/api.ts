@@ -364,6 +364,50 @@ export const AssembleResponse = z.discriminatedUnion("status", [
 ]);
 export type AssembleResponse = z.infer<typeof AssembleResponse>;
 
+/**
+ * `framevise mix`: the sound of the film, or of one beat, mixed for one format or all of them. It
+ * writes sound only; `assemble` puts it on the picture. The same request made again while it runs
+ * waits on it.
+ */
+export const MixRequest = FilmScoped.extend({
+  /** One beat's sound; the whole film's when absent. */
+  beat: Slug.optional(),
+  /** One of the film's formats; all of them when absent. */
+  format: FormatId.optional(),
+  /** The longest the engine holds the request, at most `RENDER_WAIT_MS`, which is the default. */
+  maxMs: z.int().positive().optional(),
+});
+export type MixRequest = z.infer<typeof MixRequest>;
+
+/** One mix made: the folder that holds it and its parts, and what the mix measures. */
+export const MixedFile = z.strictObject({
+  beat: Slug.optional(),
+  format: FormatId,
+  path: Path,
+  lufs: z.number(),
+  dbtp: z.number(),
+});
+export type MixedFile = z.infer<typeof MixedFile>;
+
+/** `pending` while it mixes; `done`, saying what is left to do, or `failed` with every miss. */
+export const MixResponse = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("pending"),
+    job: JobId.optional(),
+    reason: z.string().optional(),
+    /** Mixes finished, of `total`. */
+    done: z.int().nonnegative(),
+    total: z.int().positive(),
+  }),
+  z.strictObject({ status: z.literal("done"), outputs: z.array(MixedFile), note: z.string() }),
+  z.strictObject({
+    status: z.literal("failed"),
+    misses: z.array(Miss).min(1),
+    outputs: z.array(MixedFile),
+  }),
+]);
+export type MixResponse = z.infer<typeof MixResponse>;
+
 /** The longest one `check` call is held before it answers `pending`, ms. */
 export const CHECK_WAIT_MS = 45_000;
 

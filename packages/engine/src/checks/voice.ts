@@ -1,6 +1,6 @@
 /**
  * Voice cuts land in silence (lab round 7 § 3): a beat boundary inside "one point one / No"
- * clipped a word. The check reads the film's voice stem around every beat boundary; `quietest`
+ * clipped a word. The check reads the film's voice part around every beat boundary; `quietest`
  * (media/measure) gives the point an assembler snaps a cut to.
  */
 import type { BeatFilm } from "@framevise/spec";

@@ -14,6 +14,9 @@ export interface Peak extends Resources {
   source: string;
 }
 
+/** What a mix holds over `PEAKS.mix`, GB a minute of film: every bus is in memory. */
+export const MIX_GB_PER_MINUTE = 1.4;
+
 export const PEAKS = {
   hyperframes: {
     memGb: 1,
@@ -31,6 +34,14 @@ export const PEAKS = {
       "0.47 GB, ffmpeg's peak footprint encoding 90 frames of 1080x1920 testsrc2 with the output " +
       "settings (libx264 medium, crf 15) on 8 cores (2026-12-22); declared at 1 GB for longer " +
       "films and larger formats",
+  },
+  mix: {
+    memGb: 0.3,
+    gpu: "none",
+    source:
+      "the audio worker's peak footprint on the imported hash map film, 223 effects with voice and " +
+      "music: 2.05 GB at 88 s and 7.3 GB at 352 s (2026-12-23); declared as 0.3 GB and 1.4 GB a " +
+      "minute (MIX_GB_PER_MINUTE)",
   },
   "voice-elevenlabs": {
     memGb: 0,

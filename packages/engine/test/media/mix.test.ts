@@ -224,11 +224,19 @@ describe("mixJob", () => {
     }
   });
 
-  test("refuses a film with no voice, and an asset with no file", async () => {
+  test("mixes what a film with no voice has, and refuses one with nothing", async () => {
     const p = await plan();
+    const silent: typeof p.film = { ...p.film, timeline: { driver: { kind: "authored" } } };
+    const { input } = await mixJob("j", { ...p, film: silent });
+    assert.equal(input.voice, undefined);
+    assert.ok((input.effects as unknown[]).length > 0);
+    const bare = Object.fromEntries(
+      Object.entries(p.beats).map(([id, b]) => [id, { ...b, sfx: [] }]),
+    );
+    const { music: _music, ...sound } = silent.sound;
     await assert.rejects(
-      mixJob("j", { ...p, film: { ...p.film, timeline: { driver: { kind: "authored" } } } }),
-      /needs a voice/,
+      mixJob("j", { ...p, film: { ...silent, sound }, beats: bare }),
+      /has no voice, music or effects to mix/,
     );
     const { click: _, ...assets } = p.assets;
     await assert.rejects(mixJob("j", { ...p, assets }), /effect "tap": asset "click" has no file/);

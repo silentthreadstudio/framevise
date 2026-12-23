@@ -9,14 +9,19 @@
  * - `<beat dir>/renders/<beat>-<format>.mp4`: a beat's render, judged for length, blank, freeze,
  *   motion and floors in a format that has no deliverable;
  * - `cues.json`: the cue table, which must be what the film's files give now;
- * - `sound/stems/voice.wav`: the voice stem.
+ * - `.fv/sound/<video>/voice.wav`: the voice part that is in a video (`media/sound.ts`), or, where
+ *   no video has a kept part, `sound/stems/voice.wav`, the voice stem of an imported film.
  *
  * Loudness is read on deliverables only (D68). Joins and picture compare against a published table
  * and an approved render, which a film folder does not hold, and determinism renders compositions:
  * none of the three is judged here.
  *
+ * What a film does not have does not apply, said in one line and passed: no voice, no trigger, no
+ * effect, or a silence the film's own files plan. What could not be judged is never passed.
+ *
  * A render or stem is judged by the record of what it was made from (`origin`), never by its
- * times: one made from an older picture, or in a new film not made by framevise, is not judged.
+ * times: one made from an older picture, or in a new film not made by framevise, is not judged, nor
+ * is the sound of a video that does not hold what the film's files give now.
  * Sound that ffmpeg cannot decode without an error fails the check that reads it. A file that may
  * not be read is not judged. What a check reads in `manifest.jsonl` is listed in its report.
  * A file is read only as the film reader reads one (`find`): a regular file inside the folder, with
@@ -48,10 +53,10 @@ import {
   TEXT_MAX_BYTES,
   unreadable,
 } from "../film/fingerprint.ts";
-import type { Origin } from "../film/made.ts";
+import type { Origin, SoundOrigin } from "../film/made.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
-import { type Exec, localExec } from "../media/exec.ts";
+import { type Exec, localExec, run as runProgram } from "../media/exec.ts";
 import {
   ATTACK_WINDOW,
   BLANK_TOLERANCE,
@@ -62,6 +67,7 @@ import {
   LEVEL_BLOCK,
   MOTION_RATE,
   MOTION_SIDE,
+  loudness as measureLoudness,
   ONSET_LEVEL,
   probe,
   REGION_SIDE,
@@ -72,6 +78,7 @@ import {
   wholeSound,
 } from "../media/measure.ts";
 import { beatStarts, filmSeconds, type MixPlan, placeEffects } from "../media/mix.ts";
+import { sounds } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 import { checkContinuity } from "./continuity.ts";
 import { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
@@ -92,6 +99,7 @@ import {
   READING_WORDS_PER_SECOND,
 } from "./reading.ts";
 import {
+  CLICK_PEAK_ROOM,
   checkBlank,
   checkFreeze,
   checkLength,
@@ -151,8 +159,10 @@ export const EFFECT_MAX_SECONDS = 600;
  */
 export const FLOORS_SOURCE = "bcc37e5b3fdb0a9a";
 
+/** At or under this, LUFS, a file is silent: no block of it passes the meter's gate. */
+const SILENT_LUFS = -70;
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 5;
+const RULES = 6;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -167,6 +177,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
+      [CLICK_PEAK_ROOM],
       [SILENCE_DBFS, CUT_WINDOW, LEVEL_BLOCK, SAMPLE_RATE, WORD_TOLERANCE],
       [MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX, CAP_PER_X],
       [BOX_CELL, BOX_SHARE, BOX_SPREAD, BOX_TONE, REGION_SIDE],
@@ -338,6 +349,41 @@ async function stale(context: Context, path: string): Promise<Finding | undefine
 const deliverable = (film: Film, format: FormatId, share = false) =>
   `${DELIVERABLES_DIR}/${film.id}-${format}${share ? "-share" : ""}.mp4`;
 
+/** A finding on what the film does not have: it does not apply, and holds nothing back. */
+const absent = (film: Film, why: string): Finding => ({
+  ok: true,
+  subject: film.id,
+  message: `does not apply: ${why}`,
+});
+
+/** What the record says of the sound of the video at `path`; nothing without a record. */
+async function soundOrigin(context: Context, path: string): Promise<SoundOrigin> {
+  const origin = await context.origin(path);
+  return origin.sound ? origin.sound() : {};
+}
+
+/** Keeps what a judging of sound rests on, so its cell stops counting when that changes. */
+function heard(context: Context, sound: SoundOrigin): void {
+  if ("unjudged" in sound) return;
+  for (const file of sound.files ?? []) context.judged.add(file);
+  for (const { id, path } of sound.assets ?? []) context.assets.set(id, path);
+}
+
+/** Why the sound of a video stops before its picture ends, when it does. */
+async function endsEarly(file: string, exec: Exec): Promise<string | undefined> {
+  const video = (await probe(file, exec)).video;
+  if (!video) return undefined;
+  const { lines } = await runProgram(exec, [
+    ...["ffprobe", "-v", "error", "-select_streams", "a:0"],
+    ...["-show_entries", "stream=duration", "-of", "csv=p=0", file],
+  ]);
+  const sound = Number(lines[0]);
+  const picture = video.frames / video.fps;
+  // A frame of rounding, and no less than one block of the sound's codec.
+  if (!(sound < picture - Math.max(1 / video.fps, 0.05))) return undefined;
+  return `the sound stops at ${sound.toFixed(2)} s and the picture at ${picture.toFixed(2)} s`;
+}
+
 /** A check of rendered files: the film as those files hold it, and one file per format. */
 type FileCheck = (
   film: Film,
@@ -480,6 +526,8 @@ const floors: Check = onRenders(async (film, files, _whole, exec) => {
 const loudness: Check = async (context) => {
   const { folder, formats, exec, judged: used } = context;
   const { dir, film } = folder;
+  const planned = sounds(folder);
+  const clicksOnly = planned && !sounds({ film, beats: {} });
   const { targetLufs, maxDbtp } = film.sound.mix;
   const out: Finding[] = [];
   const one = async (path: string, target: number): Promise<Finding[]> => {
@@ -487,6 +535,9 @@ const loudness: Check = async (context) => {
     const found = find(dir, path, context.maxBytes);
     if (!found) return [unjudged(path, "no deliverable of this format")];
     if ("why" in found) return [barred(path, found)];
+    const sound = await soundOrigin(context, path);
+    heard(context, sound);
+    if ("unjudged" in sound) return [unjudged(path, sound.unjudged)];
     const old = await stale(context, path);
     if (old) return [old];
     if (!(await probe(found.file, exec)).audio) {
@@ -494,8 +545,19 @@ const loudness: Check = async (context) => {
     }
     const broken = await unsound(found.file, exec);
     if (broken) return [failed(found.file, broken)];
+    const early = await endsEarly(found.file, exec);
+    if (early) return [failed(found.file, early)];
     const limits = { target, maxDbtp };
-    return (await checkLoudness({ files: [found.file], limits }, exec)).findings;
+    const [measured] = (await checkLoudness({ files: [found.file], limits, clicksOnly }, exec))
+      .findings;
+    if (!measured || measured.ok) return measured ? [measured] : [];
+    const { lufs } = await measureLoudness(found.file, exec);
+    if (lufs > SILENT_LUFS) return [measured];
+    if (!planned) {
+      return [{ ...measured, ok: true, message: "the film has no sound by plan: it is silent" }];
+    }
+    const message = `holds no sound and the film has some: run framevise mix, then framevise assemble`;
+    return [failed(found.file, message)];
   };
   for (const format of formats) {
     const findings = await one(deliverable(film, format), targetLufs.film);
@@ -600,6 +662,13 @@ function cueTable({ folder: { dir, film, beats, words }, judged: used }: Context
 
 const sync: Check = async (context) => {
   const { folder } = context;
+  const cut = beatFilm(folder.film);
+  if (cut) {
+    if (!voiceSource(cut)) return [absent(cut, "the film has no voice")];
+    if (cut.beats.every((b) => Object.keys(folder.beats[b.id]?.triggers ?? {}).length === 0)) {
+      return [absent(cut, "the film has no trigger to hold to a word")];
+    }
+  }
   const t = cueTable(context);
   if ("none" in t) return [t.none];
   const { words, beats } = folder;
@@ -607,6 +676,17 @@ const sync: Check = async (context) => {
 };
 
 const cueRange: Check = async (context) => {
+  const { film, beats } = context.folder;
+  const timed = (b: { id: string }) => {
+    const beat = beats[b.id];
+    return (
+      beat !== undefined &&
+      Object.keys(beat.triggers).length + Object.keys(beat.cues).length + beat.sfx.length > 0
+    );
+  };
+  if (beatFilm(film) && !beatFilm(film)?.beats.some(timed)) {
+    return [absent(film, "the film has no cue")];
+  }
   const t = cueTable(context);
   if ("none" in t) return [t.none];
   // With no cue at all, "every cue is inside the film" would pass on nothing.
@@ -637,6 +717,10 @@ export function assetFiles(dir: string): Map<string, string> {
  */
 const onsets: Check = async (context) => {
   const { folder, formats, exec, judged: used } = context;
+  const cut = beatFilm(folder.film);
+  if (cut?.beats.every((b) => (folder.beats[b.id]?.sfx.length ?? 0) === 0)) {
+    return [absent(cut, "the film has no effect")];
+  }
   const t = cueTable(context);
   if ("none" in t) return [t.none];
   const { dir, beats } = folder;
@@ -742,32 +826,83 @@ const onsets: Check = async (context) => {
   return [...out, ...r.findings];
 };
 
-/** A voice check on the voice stem, when the film is cut from beats and the stem is there. */
-function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<CheckReport>): Check {
+type VoiceRun = (film: BeatFilm, voice: string, c: Context) => Promise<CheckReport>;
+
+/** A voice check on one voice part or stem, at `path` of the film. */
+async function onVoiceFile(
+  context: Context,
+  cut: BeatFilm,
+  path: string,
+  run: VoiceRun,
+  remedy: string,
+): Promise<Finding[]> {
+  context.judged.add(path);
+  const found = find(context.folder.dir, path, context.maxBytes);
+  if (!found) return [unjudged(path, `not there: ${remedy}`)];
+  if ("why" in found) return [barred(path, found)];
+  if (!(await probe(found.file, context.exec)).audio) {
+    return [unjudged(path, `has no sound: ${remedy}`)];
+  }
+  const broken = await unsound(found.file, context.exec);
+  if (broken) return [failed(path, broken)];
+  const [long, whole] = [(await probe(found.file, context.exec)).duration, filmSeconds(cut)];
+  // One of another length is another film's, or an old take's: its cuts are not this one's.
+  if (long > 0 && Math.abs(long - whole) > 1 / cut.fps + 1e-3) {
+    const message = `is ${long.toFixed(2)} s long and the film ${whole.toFixed(2)} s: ${remedy}`;
+    return [unjudged(path, message)];
+  }
+  const { findings } = await run(cut, found.file, context);
+  // One beat has no cut, so there was nothing to judge.
+  return findings.map((f) => (f.message.startsWith("one beat:") ? { ...f, ok: null } : f));
+}
+
+/**
+ * A voice check on the voice part of each format's video, and, where no video has a kept part, on
+ * the voice stem. A video whose sound is not the film's is said, and nothing stands in for it.
+ */
+function onVoice(run: VoiceRun): Check {
   return async (context) => {
     const { dir, film } = context.folder;
     const cut = beatFilm(film);
     if (!cut) return [unjudged(film.id, NO_BEATS)];
-    context.judged.add(VOICE_STEM);
-    const found = find(dir, VOICE_STEM, context.maxBytes);
-    if (!found) return [unjudged(VOICE_STEM, "not there: no voice stem to read")];
-    if ("why" in found) return [barred(VOICE_STEM, found)];
-    const old = await stale(context, VOICE_STEM);
-    if (old) return [old];
-    if (!(await probe(found.file, context.exec)).audio) {
-      return [unjudged(VOICE_STEM, "has no sound: make the stem again")];
+    if (!voiceSource(film) || !cut.beats.some((b) => b.voice)) {
+      return [absent(film, "no voice")];
     }
-    const broken = await unsound(found.file, context.exec);
-    if (broken) return [failed(VOICE_STEM, broken)];
-    const [long, whole] = [(await probe(found.file, context.exec)).duration, filmSeconds(cut)];
-    // A stem of another length is another film's, or an old take's: its cuts are not this one's.
-    if (long > 0 && Math.abs(long - whole) > 1 / cut.fps + 1e-3) {
-      const message = `is ${long.toFixed(2)} s long and the film ${whole.toFixed(2)} s: make the stem again`;
+    const out: Finding[] = [];
+    /** Parts judged already, by their bytes: the formats' are often the same. */
+    const seen = new Set<string>();
+    for (const format of context.formats) {
+      const path = deliverable(film, format);
+      if (!find(dir, path, context.maxBytes)) continue;
+      context.judged.add(path);
+      const sound = await soundOrigin(context, path);
+      if ("unjudged" in sound) {
+        out.push({ ...unjudged(path, sound.unjudged), format });
+        continue;
+      }
+      if (!sound.voice || seen.has(sound.voice.sha256)) {
+        heard(context, sound);
+        continue;
+      }
+      const old = await stale(context, path);
+      if (old) {
+        out.push({ ...old, format });
+        continue;
+      }
+      seen.add(sound.voice.sha256);
+      heard(context, sound);
+      const remedy = "run framevise mix, then framevise assemble";
+      out.push(...(await onVoiceFile(context, cut, sound.voice.path, run, remedy)));
+    }
+    if (out.length > 0) return out;
+    if (!find(dir, VOICE_STEM, context.maxBytes)) {
+      context.judged.add(VOICE_STEM);
+      const message = "not there: no voice to read; run framevise mix, then framevise assemble";
       return [unjudged(VOICE_STEM, message)];
     }
-    const { findings } = await run(cut, found.file, context);
-    // One beat has no cut, so there was nothing to judge.
-    return findings.map((f) => (f.message.startsWith("one beat:") ? { ...f, ok: null } : f));
+    const old = await stale(context, VOICE_STEM);
+    if (old) return [old];
+    return onVoiceFile(context, cut, VOICE_STEM, run, "make the stem again");
   };
 }
 
@@ -798,15 +933,15 @@ const CHECKS: Record<CheckKind, Check> = {
   sync,
   "cue-range": cueRange,
   onsets,
-  "voice-cuts": onStem(async (film, stem, { exec }) => {
+  "voice-cuts": onVoice(async (film, stem, { exec }) => {
     // Every cut of a silent stem lands in silence, and says nothing about the voice.
     if (!((await spanPeak(stem, {}, exec)) > SILENCE_DBFS)) {
       const message = `holds no sound above ${SILENCE_DBFS} dBFS, so no voice to cut: make the stem again`;
-      return judged("voice-cuts", [unjudged(VOICE_STEM, message)]);
+      return judged("voice-cuts", [unjudged(stem, message)]);
     }
     return checkVoiceCuts({ film, stem }, exec);
   }),
-  "word-cuts": onStem((film, stem, { folder, exec }) =>
+  "word-cuts": onVoice((film, stem, { folder, exec }) =>
     checkWordCuts({ film, words: folder.words, stem }, exec),
   ),
   determinism: notHere("determinism renders the compositions, which check does not do yet"),

@@ -34,6 +34,8 @@ export interface MixPlan {
   format: FormatId;
   /** Where the worker writes `mix.wav` and the stems. */
   outDir: string;
+  /** One beat alone, on its own clock: its voice, its effects and the music from its own place. */
+  beat?: string;
 }
 
 /** One effect where the mix plays it, with the picture cue it belongs to. */
@@ -60,7 +62,12 @@ export interface MixOutput {
   lufs: number;
   dbtp: number;
   /** What the mix could not deliver; empty when it delivered everything. */
-  flags: ("target-lufs-missed" | "clipped")[];
+  flags: ("target-lufs-missed" | "clipped" | "gain-capped")[];
+  /**
+   * With music and no voice, the effects that hold the whole mix under its target, the worst
+   * first: each by its place in the job's `effects`, and how many dB too loud it is.
+   */
+  tooLoud?: { effect: number; overDb: number }[];
   samples: number;
   sampleRate: number;
   mix: string;
@@ -133,28 +140,77 @@ export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promi
   return out;
 }
 
+/** A film window `[from, to)` on the clock of one that starts at `from`; empty ones are dropped. */
+function within<T extends { from: number; to: number }>(
+  spans: readonly T[],
+  start: number,
+  dur: number,
+): { from: number; to: number }[] {
+  return spans.flatMap((s) => {
+    const from = Math.max(0, s.from - start);
+    const to = Math.min(dur, s.to - start);
+    return to > from ? [{ ...s, from, to }] : [];
+  });
+}
+
+/** What a mix of `film` or of one of its beats speaks, on that mix's own clock. */
+export function voicePlan(film: BeatFilm, table: CueTable, beat?: string) {
+  if (!voiceSource(film)) return undefined;
+  const starts = beatStarts(film);
+  const only = beat === undefined ? undefined : film.beats.find((b) => b.id === beat);
+  const from = beat === undefined ? 0 : (starts.get(beat) ?? 0);
+  const clips = film.beats.flatMap((b) =>
+    b.voice && (beat === undefined || b.id === beat)
+      ? [
+          {
+            from: b.voice.slice[0],
+            to: b.voice.slice[1],
+            at: (starts.get(b.id) ?? 0) - from + b.voice.at,
+          },
+        ]
+      : [],
+  );
+  if (clips.length === 0) return undefined;
+  const words = Object.entries(table.marks)
+    .filter(([mark]) => mark.startsWith("voice:") && mark.endsWith(".start"))
+    .map(([mark, start]) => ({ start: start.t, end: table.marks[`${mark.slice(0, -6)}.end`]?.t }))
+    .filter((w): w is { start: number; end: number } => w.end !== undefined)
+    .sort((a, b) => a.start - b.start);
+  // The worker ducks the music under words; slices that hold none are held to be spoken whole.
+  const spoken = clips.map((c) => ({ start: c.at, end: c.at + (c.to - c.from) }));
+  if (!only) return { clips, words: words.length > 0 ? words : spoken };
+  const own = words.flatMap((w) => {
+    const start = Math.max(0, w.start - from);
+    const end = Math.min(only.dur, w.end - from);
+    return end > start ? [{ start, end }] : [];
+  });
+  return { clips, words: own.length > 0 ? own : spoken };
+}
+
 /** The worker job that mixes `plan`: `{id, task: "mix", input}`. */
 export async function mixJob(
   id: string,
   plan: MixPlan,
   exec: Exec = localExec,
 ): Promise<{ id: string; task: "mix"; input: Record<string, unknown> }> {
-  const { film, table } = plan;
-  const voice = voiceSource(film);
-  if (!voice) throw new Error("the mix needs a voice: a film without one is not mixed yet");
+  const { film, table, beat } = plan;
+  const source = voiceSource(film);
+  const voice = voicePlan(film, table, beat);
   const starts = beatStarts(film);
-  const clips = film.beats.flatMap((b) =>
-    b.voice
-      ? [{ from: b.voice.slice[0], to: b.voice.slice[1], at: (starts.get(b.id) ?? 0) + b.voice.at }]
-      : [],
-  );
-  const words = Object.entries(table.marks)
-    .filter(([mark]) => mark.startsWith("voice:") && mark.endsWith(".start"))
-    .map(([mark, start]) => ({ start: start.t, end: table.marks[`${mark.slice(0, -6)}.end`]?.t }))
-    .filter((w): w is { start: number; end: number } => w.end !== undefined)
-    .sort((a, b) => a.start - b.start);
+  const only = beat === undefined ? undefined : film.beats.find((b) => b.id === beat);
+  if (beat !== undefined && !only) throw new Error(`the film has no beat ${beat} to mix`);
+  const from = beat === undefined ? 0 : (starts.get(beat) ?? 0);
+  const duration = only ? only.dur : filmSeconds(film);
   const { mix } = film.sound;
   const music = film.sound.music;
+  const placed = await placeEffects(
+    only ? { ...plan, beats: { [only.id]: plan.beats[only.id] as Beat } } : plan,
+    exec,
+  );
+  if (!voice && !music && placed.length === 0) {
+    throw new Error(`${beat ? `beat ${beat}` : "the film"} has no voice, music or effects to mix`);
+  }
+  const holds = film.sound.holds ?? [];
   return {
     id,
     task: "mix",
@@ -164,23 +220,34 @@ export async function mixJob(
       maxDbtp: mix.maxDbtp,
       ...(mix.voiceBus ? { voiceBus: mix.voiceBus } : {}),
       ...(mix.duck ? { duck: mix.duck } : {}),
-      duration: filmSeconds(film),
+      duration,
       outDir: plan.outDir,
-      voice: { file: assetPath(plan, voice.take, "the voice take"), clips, words },
-      ...(music ? { music: { file: assetPath(plan, music.asset, "the music") } } : {}),
-      effects: (await placeEffects(plan, exec)).map((e) => ({
+      ...(voice && source
+        ? { voice: { file: assetPath(plan, source.take, "the voice take"), ...voice } }
+        : {}),
+      ...(music
+        ? {
+            music: {
+              file: assetPath(plan, music.asset, "the music"),
+              ...(from > 0 ? { from } : {}),
+            },
+          }
+        : {}),
+      effects: placed.map((e) => ({
         file: e.file,
-        at: e.at,
+        at: e.at - from,
         in: e.in,
         dur: e.dur,
         gainDb: e.gainDb,
         pan: e.pan,
       })),
-      sections: film.beats.map((b) => {
-        const from = starts.get(b.id) ?? 0;
-        return { from, to: from + b.dur };
-      }),
-      holds: film.sound.holds ?? [],
+      sections: only
+        ? [{ from: 0, to: duration }]
+        : film.beats.map((b) => {
+            const at = starts.get(b.id) ?? 0;
+            return { from: at, to: at + b.dur };
+          }),
+      holds: only ? within(holds, from, duration) : holds,
     },
   };
 }

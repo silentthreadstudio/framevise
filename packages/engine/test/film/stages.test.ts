@@ -78,8 +78,8 @@ describe("stageGraph", () => {
     const allowed = Object.fromEntries(stageGraph().stages.map((s) => [s.id, s.allowedJobs]));
     const assembling = Object.keys(allowed).filter((id) => allowed[id]?.includes("assemble"));
     assert.deepEqual(assembling, ["beat", "assemble", "film"]);
-    assert.deepEqual(allowed.assemble, ["hyperframes", "assemble"]);
-    assert.deepEqual(allowed.film, ["hyperframes", "assemble"]);
+    assert.deepEqual(allowed.assemble, ["hyperframes", "mix", "assemble"]);
+    assert.deepEqual(allowed.film, ["hyperframes", "mix", "assemble"]);
   });
 
   test("leaves the lab import graph as it was", () => {
