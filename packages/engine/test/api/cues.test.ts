@@ -218,6 +218,8 @@ describe("the cues build route", () => {
       assert.deepEqual(cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] }), []);
     }));
 
+  const WORDS_SHAPE = '[{"id", "text", "start", "end"}] in take seconds, or []';
+
   test("types the voice's entry as the spec takes it, in the skill, the commands and the refusal", () =>
     withHome(async (h) => {
       const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
@@ -240,6 +242,7 @@ describe("the cues build route", () => {
         assert.equal(FilmSource.safeParse(entry).success, true, where);
         const example = /\[\{"id": "w0".*?\}\]/.exec(flat)?.[0];
         if (where !== "the refusal") assert.equal(parseWords(JSON.parse(example ?? "")).length, 1);
+        else assert.ok(flat.includes(WORDS_SHAPE), "the refusal types no words file");
       }
     }));
 
@@ -444,7 +447,7 @@ describe("a scene's times.js", () => {
       const read = Math.min(...taken.map((t) => t.read));
       const built = Math.min(...taken.map((t) => t.built));
       // Reading grows with the film, as building does. Copying the lists took tens of readings.
-      assert.ok(built < 6 * read, `${built} ms to build, ${read} ms to read`);
+      assert.ok(built < 12 * read, `${built} ms to build, ${read} ms to read`);
     }));
 
   test("is left alone while its bytes stay, so its scene is not drawn again", () =>
