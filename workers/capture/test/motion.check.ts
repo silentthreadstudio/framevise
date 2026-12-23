@@ -369,7 +369,7 @@ describe("what a take cannot time", { skip }, () => {
 });
 
 describe("the page's animation frames", { skip }, () => {
-  const run = (script: string, ms = 900) =>
+  const run = (script: string, more: { fps?: number } = {}) =>
     same(
       {
         "index.html": html(`<button id="go">go</button><script>
@@ -378,10 +378,22 @@ ${script}</script>`),
         "two.html": BLACK,
         "server.mjs": server(""),
       },
-      [...click("#go"), hold(ms)],
-      {},
+      [...click("#go"), hold(1200)],
+      more,
       TAKES,
     );
+
+  for (const fps of [24, 50]) {
+    test(`they run 60 times a second at ${fps} frames a second`, async () => {
+      const { said } = await run(
+        `let calls = 0;
+const f = () => { calls++; requestAnimationFrame(f); };
+go.onclick = () => { requestAnimationFrame(f); setTimeout(() => said(calls), 1000); };`,
+        { fps },
+      );
+      near(said[0], 60, 3, "in a second");
+    });
+  }
 
   const at = "/#there";
   for (const [to, navigations] of [

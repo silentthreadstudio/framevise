@@ -469,8 +469,9 @@ export class Take implements Film {
         this.waiting = "the browser to hand over its hidden parts";
         if (end) await this.parts();
         this.waiting = "the page to run what is due on this frame";
-        // One for each paint a screen at 60 a second makes in a frame's time.
-        const passes = arrived ? 0 : Math.max(1, Math.round(60 / this.fps));
+        // One for each paint a screen at 60 a second has made since the last frame.
+        const painted = (frame: number) => Math.floor((frame * 60) / this.fps);
+        const passes = arrived ? 0 : painted(this.frame) - painted(this.frame - 1);
         const { ended, left } = await this.page.evaluate(
           async ([end, passes]) => {
             const screen = (window as unknown as EndingsWindow).__ends;
