@@ -19,8 +19,12 @@ import { addAsset } from "../manifest/add.ts";
 import { readManifest } from "../manifest/index.ts";
 import type { Film } from "./films.ts";
 
-export async function addToFilm(film: Film, request: AssetAddRequest): Promise<AssetAddResponse> {
-  return { film: film.slug, asset: await addAsset(film.dir, film.slug, request) };
+export async function addToFilm(
+  film: Film,
+  request: AssetAddRequest,
+  home: string,
+): Promise<AssetAddResponse> {
+  return { film: film.slug, asset: await addAsset(film.dir, film.slug, request, home) };
 }
 
 /** The latest row of each id that names a file, the manifest held to what a check reads of it. */

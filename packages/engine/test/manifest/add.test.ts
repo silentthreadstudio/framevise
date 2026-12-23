@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -19,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, test } from "node:test";
 import { ASSET_MAX_BYTES, ASSET_VIDEO_MAX_BYTES, type AssetAddRequest } from "@framevise/spec";
 import { type AddOptions, addAsset } from "../../src/manifest/add.ts";
@@ -54,7 +55,13 @@ async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
         return path;
       },
       add: (request, options) =>
-        addAsset(film, "one", { film, capability: "sfx", ...request } as AssetAddRequest, options),
+        addAsset(
+          film,
+          "one",
+          { film, capability: "sfx", ...request } as AssetAddRequest,
+          join(root, "home"),
+          options,
+        ),
     });
   } finally {
     // Some tests lock files: unlock before removing.
@@ -93,6 +100,25 @@ async function untouched(root: string, add: () => Promise<unknown>, message: Reg
 /** A name as framevise gives its own staged copies. */
 const LEFT = (n: number) => `.fv/asset/add-${String(n).padStart(16, "0")}.wav`;
 const darwin = { skip: process.platform !== "darwin" };
+
+/** The note an engine holds of a copy it staged in the film. */
+function note(root: string, film: string, n: number, holds: object | string): void {
+  mkdirSync(join(root, "home/staged"), { recursive: true });
+  const body =
+    typeof holds === "string"
+      ? holds
+      : JSON.stringify({ film: realpathSync.native(film), ...holds });
+  writeFileSync(join(root, "home/staged", `${basename(LEFT(n))}.json`), body);
+}
+
+/** A staged copy a killed engine left, `bytes` of it made, with its note. */
+function leftover(root: string, film: string, n: number, bytes = "half"): void {
+  mkdirSync(join(film, ".fv/asset"), { recursive: true });
+  writeFileSync(join(film, LEFT(n)), bytes);
+  note(root, film, n, { size: 100 });
+}
+
+const notes = (root: string) => readdirSync(join(root, "home/staged"));
 
 /** Every file of the film but the staging folder's, which must be empty. */
 function files(film: string): string[] {
@@ -199,13 +225,13 @@ describe("adding a file", () => {
     }));
 
   test("takes the id of an add that was killed before its row", () =>
-    withRig(async ({ film, source, add }) => {
+    withRig(async ({ root, film, source, add }) => {
       const file = source("a.wav");
       const path = `sound/a-${sha(BEEP).slice(0, 8)}.wav`;
       mkdirSync(join(film, "sound"));
       writeFileSync(join(film, path), BEEP);
       mkdirSync(join(film, ".fv/asset"), { recursive: true });
-      writeFileSync(join(film, LEFT(11)), "half");
+      leftover(root, film, 11);
       const row = await add({ file, id: "a" });
       assert.equal(row.files[0]?.path, path);
       assert.deepEqual(files(film), ["manifest.jsonl", path]);
@@ -252,6 +278,60 @@ describe("adding a file", () => {
       assert.equal(readFileSync(join(film, ".fv/asset/mine.wav"), "utf8"), "mine");
     }));
 
+  test("keeps a person's file that has one of its own names", () =>
+    withRig(async ({ root, film, source, add }) => {
+      mkdirSync(join(film, ".fv/asset"), { recursive: true });
+      const theirs = join(film, ".fv/asset/add-0123456789abcdef.wav");
+      writeFileSync(theirs, "theirs");
+      await add({ file: source("a.wav"), id: "a" });
+      await add({ synth: "tick", capability: undefined });
+      assert.equal(readFileSync(theirs, "utf8"), "theirs");
+      assert.deepEqual(notes(root), []);
+    }));
+
+  test("drops a note whose file is not the one it made, and keeps that file", () =>
+    withRig(async ({ root, film, source, add }) => {
+      // Longer than the copy could be, and another file than the copy it made.
+      leftover(root, film, 1, "x".repeat(101));
+      leftover(root, film, 2);
+      const { dev, ino } = statSync(join(film, LEFT(2)));
+      note(root, film, 2, { size: 4, dev, ino: ino + 1 });
+      // Gone already, as after a kill before the copy or after the row.
+      note(root, film, 3, { size: 4 });
+      await add({ file: source("a.wav"), id: "a" });
+      assert.ok(existsSync(join(film, LEFT(1))) && existsSync(join(film, LEFT(2))));
+      assert.deepEqual(notes(root), []);
+    }));
+
+  test("leaves a leftover whose note is lost, damaged or another film's", () =>
+    withRig(async ({ root, film, source, add }) => {
+      for (const n of [1, 2, 3]) leftover(root, film, n);
+      rmSync(join(root, "home/staged", `${basename(LEFT(1))}.json`));
+      note(root, film, 2, "{ not json");
+      note(root, film, 3, { film: root, size: 100 });
+      await add({ file: source("a.wav"), id: "a" });
+      for (const n of [1, 2, 3]) assert.ok(existsSync(join(film, LEFT(n))), String(n));
+    }));
+
+  test("notes a staged copy before it is made, and the file it made after", () =>
+    withRig(async ({ root, source, add }) => {
+      const held = () =>
+        notes(root).map((n) => JSON.parse(readFileSync(join(root, "home/staged", n), "utf8")));
+      const seen: { size: number; ino?: number }[] = [];
+      await add(
+        { file: source("a.wav"), id: "a" },
+        { looked: () => seen.push(...held()), copied: () => void seen.push(...held()) },
+      );
+      assert.deepEqual(
+        seen.map((n) => [n.size, typeof n.ino]),
+        [
+          [BEEP.length, "undefined"],
+          [BEEP.length, "number"],
+        ],
+      );
+      assert.deepEqual(notes(root), []);
+    }));
+
   test("refuses to write over another file at the name it would take", () =>
     withRig(async ({ root, film, source, add }) => {
       const file = source("a.wav");
@@ -281,10 +361,9 @@ describe("adding a file", () => {
     }));
 
   test("clears the locked copies a killed engine left", darwin, () =>
-    withRig(async ({ film, source, add }) => {
-      mkdirSync(join(film, ".fv/asset"), { recursive: true });
+    withRig(async ({ root, film, source, add }) => {
       for (const [i, flag] of ["uchg", "uappnd"].entries()) {
-        writeFileSync(join(film, LEFT(i)), "half");
+        leftover(root, film, i);
         execFileSync("chflags", [flag, join(film, LEFT(i))]);
       }
       const row = await add({ file: source("a.wav"), id: "a" });
@@ -293,10 +372,11 @@ describe("adding a file", () => {
   );
 
   test("adds past a leftover that will not go, never unlocking a file of two names", darwin, () =>
-    withRig(async ({ film, source, add }) => {
+    withRig(async ({ root, film, source, add }) => {
       mkdirSync(join(film, ".fv/asset"), { recursive: true });
       const theirs = source("theirs.wav");
       linkSync(theirs, join(film, LEFT(1)));
+      note(root, film, 1, { size: BEEP.length });
       execFileSync("chflags", ["uchg", theirs]);
       await add({ file: source("a.wav"), id: "a" });
       await add({ synth: "tick", capability: undefined });
@@ -443,8 +523,13 @@ describe("adding one of the engine's effects", () => {
       mkdirSync(other);
       for (const synth of ["tick", "knock", "swish"] as const) {
         const one = await add({ synth, capability: undefined });
-        const two = await addAsset(other, "two", { film: other, synth });
-        const again = await addAsset(other, "one", { film: other, synth, id: `again-${synth}` });
+        const two = await addAsset(other, "two", { film: other, synth }, join(root, "home"));
+        const again = await addAsset(
+          other,
+          "one",
+          { film: other, synth, id: `again-${synth}` },
+          join(root, "home"),
+        );
         assert.equal(one.id, `synth-${synth}`);
         assert.equal(again.files[0]?.sha256, one.files[0]?.sha256, synth);
         assert.notEqual(two.files[0]?.sha256, one.files[0]?.sha256, synth);
@@ -463,7 +548,7 @@ describe("adding one of the engine's effects", () => {
       for (const name of ["one", "two", "three", "four", "five", "six"]) {
         const dir = join(root, name);
         mkdirSync(dir);
-        const row = await addAsset(dir, name, { film: dir, synth: "knock" });
+        const row = await addAsset(dir, name, { film: dir, synth: "knock" }, join(root, "home"));
         pitches.push((row.params as { f0: number }).f0);
       }
       assert.ok(

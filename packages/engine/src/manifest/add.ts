@@ -7,7 +7,8 @@
  * its file, and adding again takes the same id.
  *
  * An add changes and deletes only what framevise made: its own staged copy, and one an earlier add
- * left. The source, and any other file of the film, is read at most.
+ * left, which the engine knows by the note it wrote in its home. The source, and any other file of
+ * the film, is read at most.
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -15,10 +16,13 @@ import {
   chmodSync,
   closeSync,
   constants,
+  existsSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   renameSync,
   rmSync,
@@ -46,7 +50,7 @@ import { appendAssets, MANIFEST, readManifest } from "./write.ts";
 
 /** Where a file waits while it is copied: under `.fv`, which no fingerprint counts. */
 const STAGING = ".fv/asset";
-/** The names framevise gives its staged copies: no other file there is its to remove. */
+/** The shape of a staged copy's name. A name makes no file framevise's: only a note does. */
 const OWN = /^add-[0-9a-f]{16}\.[a-z0-9]+$/;
 /** How long a copy may take: this long, and as long again for a slow disk's read of the file. */
 const COPY_MS = 60_000;
@@ -152,22 +156,104 @@ function discard(path: string): void {
   } catch {}
 }
 
+/** What the engine notes of a staged copy: its film, its size and, once made, which file it is. */
+interface Note {
+  film: string;
+  size: number;
+  dev?: number;
+  ino?: number;
+}
+
 /**
- * An unused name in the film's staging folder, after removing the copies a killed engine left
- * there, but never the file `source`, by any name.
+ * Where the notes are, in the engine's home and not in the film: a film that is passed on brings no
+ * note with it, so no folder can say which of its files to remove.
  */
-function stage(dir: string, ext: string, source?: Stats): string {
-  mkdirSync(filmPath(dir, STAGING), { recursive: true });
-  const folder = filmPath(dir, STAGING);
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    const left = join(folder, entry.name);
-    if (!entry.isFile() || !OWN.test(entry.name) || staged.has(left)) continue;
-    const at = lstatSync(left, { throwIfNoEntry: false });
-    if (at && !(source && one(at, source))) discard(left);
+const notesIn = (home: string) => join(home, "staged");
+
+/** Writes the note of the staged copy `name` whole, and to the disk, before it returns. */
+function writeNote(home: string, name: string, note: Note): void {
+  const folder = notesIn(home);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const path = join(folder, `${name}.json`);
+  writeFileSync(`${path}.tmp`, JSON.stringify(note), { flush: true });
+  renameSync(`${path}.tmp`, path);
+  const fd = openSync(folder, constants.O_RDONLY);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
   }
-  const temp = join(folder, `add-${randomBytes(8).toString("hex")}.${ext}`);
+}
+
+/** The note at `path`, or undefined when it cannot be read as one. */
+function readNote(path: string): Note | undefined {
+  try {
+    const note = JSON.parse(readFileSync(path, "utf8")) as Note | null;
+    return typeof note?.film === "string" && typeof note.size === "number" ? note : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the file seen is the copy the note is of: the very file, or, for an engine killed before
+ * it could say which, one no longer than the copy would be.
+ */
+const noted = (at: Stats, note: Note) =>
+  at.isFile() &&
+  (note.ino === undefined
+    ? at.size <= note.size
+    : at.ino === note.ino && at.dev === note.dev && at.size === note.size);
+
+/** Drops the note of `name` once no file is left under it. */
+function settle(home: string, left: string, name: string): void {
+  if (!lstatSync(left, { throwIfNoEntry: false })) discard(join(notesIn(home), `${name}.json`));
+}
+
+/**
+ * Removes the copies a killed engine left in the film's staging folder: those the engine noted and
+ * no other, whatever their names, and never the file `source`. A note whose file is gone, or is not
+ * the one noted, is dropped. A lost or damaged note leaves its file where it is.
+ */
+function clearLeft(dir: string, home: string, source?: Stats): void {
+  if (!existsSync(notesIn(home))) return;
+  const film = realTarget(dir);
+  const folder = filmPath(dir, STAGING);
+  for (const entry of readdirSync(notesIn(home))) {
+    // A note half written by a killed engine: notes are written without a pause.
+    if (entry.endsWith(".tmp")) discard(join(notesIn(home), entry));
+    const name = entry.slice(0, -".json".length);
+    const left = join(folder, name);
+    if (!entry.endsWith(".json") || !OWN.test(name) || staged.has(left)) continue;
+    const note = readNote(join(notesIn(home), entry));
+    if (note?.film !== film) continue;
+    const at = lstatSync(left, { throwIfNoEntry: false });
+    if (at && noted(at, note)) {
+      if (source && one(at, source)) continue;
+      discard(left);
+      settle(home, left, name);
+    } else {
+      discard(join(notesIn(home), entry));
+    }
+  }
+}
+
+/** An unused name in the film's staging folder, noted before anything is put there. */
+function stage(dir: string, home: string, ext: string, size: number, source?: Stats): string {
+  mkdirSync(filmPath(dir, STAGING), { recursive: true });
+  clearLeft(dir, home, source);
+  const name = `add-${randomBytes(8).toString("hex")}.${ext}`;
+  const temp = join(filmPath(dir, STAGING), name);
+  writeNote(home, name, { film: realTarget(dir), size });
   staged.add(temp);
   return temp;
+}
+
+/** Removes what is left of a staged copy, and its note with it. */
+function unstage(home: string, temp: string): void {
+  discard(temp);
+  settle(home, temp, basename(temp));
+  staged.delete(temp);
 }
 
 /** Refuses a source in the staging folder, or below it: what is there is framevise's to remove. */
@@ -295,6 +381,7 @@ const day = (at: string) => at.slice(0, 10);
 async function addFile(
   dir: string,
   request: AssetAddRequest,
+  home: string,
   { exec = localExec, copyMs, looked, copied: made }: AddOptions,
 ): Promise<Asset> {
   const { file, id, capability } = request;
@@ -324,7 +411,7 @@ async function addFile(
   if (source.size > most) throw tooLarge();
 
   outsideStaging(dir, file);
-  const temp = stage(dir, ext, source);
+  const temp = stage(dir, home, ext, source.size, source);
   try {
     looked?.();
     try {
@@ -333,9 +420,11 @@ async function addFile(
       if (e instanceof RefusalError) throw e;
       throw refuse(`${name} could not be copied (${String((e as { code?: unknown }).code)})`);
     }
+    const copied = lstatSync(temp);
+    const { dev, ino } = copied;
+    writeNote(home, basename(temp), { film: realTarget(dir), size: copied.size, dev, ino });
     await made?.();
     const after = sourceAt(file);
-    const copied = lstatSync(temp);
     const same = after.ino === source.ino && after.dev === source.dev;
     if (!same || after.mtimeMs !== source.mtimeMs || copied.size !== source.size) {
       throw refuse(`${name} changed while it was copied: add it again`);
@@ -376,8 +465,7 @@ async function addFile(
       sha256,
     );
   } finally {
-    discard(temp);
-    staged.delete(temp);
+    unstage(home, temp);
   }
 }
 
@@ -389,7 +477,13 @@ function recipeOf(name: SynthName, seed: number): SynthRecipe {
   return { recipe: "swish" };
 }
 
-function addSynth(dir: string, film: string, name: SynthName, request: AssetAddRequest): Asset {
+function addSynth(
+  dir: string,
+  film: string,
+  name: SynthName,
+  request: AssetAddRequest,
+  home: string,
+): Asset {
   const extra = (
     ["file", "capability", "provider", "licence", "licence_url", "source", "author"] as const
   ).find((key) => request[key] !== undefined);
@@ -399,7 +493,7 @@ function addSynth(dir: string, film: string, name: SynthName, request: AssetAddR
   const seed = createHash("sha256").update(`${film}\0${name}`).digest().readUInt32BE(0);
   const recipe = recipeOf(name, seed);
   const bytes = wav(synthesize(recipe, seed));
-  const temp = stage(dir, "wav");
+  const temp = stage(dir, home, "wav", bytes.length);
   try {
     writeFileSync(temp, bytes, { flag: "wx" });
     const at = new Date().toISOString();
@@ -423,19 +517,22 @@ function addSynth(dir: string, film: string, name: SynthName, request: AssetAddR
       createHash("sha256").update(bytes).digest("hex"),
     );
   } finally {
-    discard(temp);
-    staged.delete(temp);
+    unstage(home, temp);
   }
 }
 
-/** Adds what `request` names to the film at `dir`, whose id is `film`, and returns its row. */
+/**
+ * Adds what `request` names to the film at `dir`, whose id is `film`, and returns its row. `home`
+ * is the engine's, where staged copies are noted.
+ */
 export async function addAsset(
   dir: string,
   film: string,
   request: AssetAddRequest,
+  home: string,
   options: AddOptions = {},
 ): Promise<Asset> {
   return request.synth
-    ? addSynth(dir, film, request.synth, request)
-    : addFile(dir, request, options);
+    ? addSynth(dir, film, request.synth, request, home)
+    : addFile(dir, request, home, options);
 }

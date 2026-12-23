@@ -120,7 +120,7 @@ export function createApi(options: ApiOptions): Handler {
       newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
     "asset/add": (body) => {
       const request = parseRecord(AssetAddRequest, body, "request");
-      return addToFilm(films.byDir(request.film), request);
+      return addToFilm(films.byDir(request.film), request, home);
     },
     check: async (body) => {
       const request = parseRecord(CheckRequest, body, "request");
