@@ -63,9 +63,9 @@ Mac, keeps and renders them. The app:
 
 The window's page runs sandboxed, with context isolation on and no Node.js access. It reaches the app only
 through a narrow bridge: the path of a dropped file, the gate links, the engine's address and token, the two
-menu choices **All Films** and **Next Waiting**, and a request to start the engine. That request carries
-nothing: the page cannot say what is run. The app answers the token and the start only to the window's own
-page.
+menu choices **All Films** and **Next Waiting**, which of the two the menu offers, and a request to start the engine. That request carries
+nothing: the page cannot say what is run. The app answers the token and the start, and changes the menu, only
+for the window's own page.
 
 ## Films and provider keys
 

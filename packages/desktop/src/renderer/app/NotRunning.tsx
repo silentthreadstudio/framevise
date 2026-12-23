@@ -4,25 +4,24 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon } from "../shared/ui/index.ts";
+import type { Start } from "./use-start.ts";
 
 /** What to run by hand: any command in a film's folder starts the engine. */
 export const START_BY_HAND = "framevise status";
 
-/** How long an engine that was started has to be found before the button is offered again. */
-const FOUND_MS = 8_000;
-
 export function NotRunning({
   stopped,
-  start,
+  asked,
+  onStart,
 }: {
   /** It ran while this window was open, and stopped. */
   stopped: boolean;
-  start: () => Promise<boolean>;
+  /** Where the last press of the button has got to. */
+  asked: Start;
+  onStart: () => void;
 }) {
-  const [asked, setAsked] = useState<"no" | "starting" | "failed">("no");
   const [copied, setCopied] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const before = document.activeElement;
@@ -30,18 +29,15 @@ export function NotRunning({
     for (const media of document.querySelectorAll<HTMLMediaElement>("video, audio")) media.pause();
     heading.current?.focus({ preventScroll: true });
     return () => {
-      clearTimeout(timer.current);
       if (before instanceof HTMLElement && before.isConnected)
         before.focus({ preventScroll: true });
     };
   }, []);
 
-  const ask = async () => {
-    setAsked("starting");
+  const starting = asked === "starting" || asked === "answered";
+  const ask = () => {
     setCopied("");
-    const started = await start().catch(() => false);
-    if (!started) return setAsked("failed");
-    timer.current = setTimeout(() => setAsked("no"), FOUND_MS);
+    onStart();
   };
   const copy = () =>
     navigator.clipboard.writeText(START_BY_HAND).then(
@@ -54,7 +50,12 @@ export function NotRunning({
     <main className="not-running" onKeyDown={(event) => event.stopPropagation()}>
       <div>
         <Icon name="alert" />
-        <h1 ref={heading} tabIndex={-1}>
+        {/* The screen may arrive already failed, which no alert announces: the heading says it. */}
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          aria-describedby={asked === "failed" ? "did-not-start" : undefined}
+        >
           {stopped ? "framevise has stopped" : "framevise is not running"}
         </h1>
         <p>
@@ -70,14 +71,14 @@ export function NotRunning({
           <Button
             variant="light"
             large
-            aria-disabled={asked === "starting" || undefined}
-            onClick={asked === "starting" ? undefined : ask}
+            aria-disabled={starting || undefined}
+            onClick={starting ? undefined : ask}
           >
-            {asked === "starting" ? "Starting framevise" : "Start framevise"}
+            {starting ? "Starting framevise" : "Start framevise"}
           </Button>
           {asked === "failed" && (
             <div className="by-hand" role="alert">
-              <p>
+              <p id="did-not-start">
                 <strong>framevise did not start.</strong> To start it yourself, open Terminal in a
                 film's folder and run this. This window then connects by itself.
               </p>

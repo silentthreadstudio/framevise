@@ -19,6 +19,14 @@ export const START_CHANNEL = "fv:start";
 export const COMMANDS = ["all-films", "next-waiting"] as const;
 export type MenuCommand = (typeof COMMANDS)[number];
 
+/** The page tells main on this channel which of the menu's choices would do something. */
+export const MENU_CHANNEL = "fv:menu";
+
+export interface MenuState {
+  allFilms: boolean;
+  nextWaiting: boolean;
+}
+
 /** How to reach the running engine's HTTP listener on 127.0.0.1. */
 export interface RoomHandover {
   origin: string;
@@ -35,6 +43,8 @@ export interface FrameviseBridge {
   room(): Promise<RoomHandover | null>;
   /** Calls `listener` with each choice made in the menu; returns the unsubscribe. */
   onCommand(listener: (command: MenuCommand) => void): () => void;
+  /** Turns the menu's two choices on or off. */
+  setMenu(state: MenuState): void;
   /** Starts the engine as the command does, unless one already answers; false when it did not start. */
   startEngine(): Promise<boolean>;
 }

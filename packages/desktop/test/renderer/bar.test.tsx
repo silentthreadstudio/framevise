@@ -101,6 +101,28 @@ describe("the bar", () => {
     expect(html.match(/<button/g)).toHaveLength(1);
   });
 
+  test("marks the current approval as the agent's when no gate waits", () => {
+    expect(bar(films, "kite.beat")).toContain('class="now" aria-current="step"');
+    expect(bar(films, "kite.beat")).toContain(", waiting for you</span></li>");
+    const html = bar([film("kite", 3, rendering(0.4), false)], "kite.styleframes");
+    expect(html).toContain('class="theirs" aria-current="step"');
+    expect(html).not.toContain('class="now"');
+    expect(html).toContain(", with your agent</span></li>");
+  });
+
+  test("counts what waits up to 99, and keeps the space with nothing to count", () => {
+    const many = (n: number) =>
+      bar(
+        Array.from({ length: n }, (_, i) => film(`f${i}`, 0)),
+        "f0.research",
+      );
+    expect(many(99)).toContain('class="count" aria-hidden="true">99</span>');
+    expect(many(100)).toContain('class="count" aria-hidden="true">99+</span>');
+    expect(many(100)).toContain(", 100 waiting for you");
+    const none = bar([film("kite", 6)], "kite.film");
+    expect(none).toContain('class="count" aria-hidden="true" data-none="true"></span>');
+  });
+
   test("on the films has no button and no approvals", () => {
     const html = bar(films, null);
     expect(html).toContain("2 wait for you");
@@ -118,7 +140,7 @@ describe("the bar", () => {
 
 describe("the not-running screen", () => {
   const screen = (stopped: boolean) =>
-    renderToStaticMarkup(<NotRunning stopped={stopped} start={async () => true} />);
+    renderToStaticMarkup(<NotRunning stopped={stopped} asked="no" onStart={() => {}} />);
 
   test("has one button, and says whether it ran", () => {
     expect(screen(false)).toContain("framevise is not running");

@@ -31,21 +31,27 @@
   gap: 7px;
 }
 
+/* One width, that of "99+". */
 .count {
   display: inline-grid;
   place-items: center;
-  min-width: 20px;
+  width: 28px;
   height: 18px;
-  padding: 0 5px;
   border-radius: 4px;
   background: var(--owner);
   color: var(--deck);
   font: 600 11px / 1 var(--mono);
 }
 
+.count[data-none] {
+  visibility: hidden;
+}
+
+/* A long title takes what a wide window has beside the seven names, and no more. */
 .bar-title {
-  flex: 0 0 196px;
-  min-width: 0;
+  flex: 0 0 auto;
+  min-width: 180px;
+  max-width: clamp(180px, calc(100vw - 1040px), 420px);
   line-height: 1.25;
 }
 
@@ -124,6 +130,16 @@
 
 .approvals li.now::before {
   background: var(--owner);
+}
+
+/* Not `.work`, which lays out a whole review. */
+.approvals li.theirs {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+.approvals li.theirs::before {
+  background: var(--agent);
 }
 
 .approvals-count {
@@ -220,6 +236,8 @@
 
   .bar-title {
     flex: 1;
+    min-width: 0;
+    max-width: none;
   }
 
   .bar-middle {

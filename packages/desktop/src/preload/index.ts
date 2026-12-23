@@ -6,6 +6,7 @@ import {
   COMMAND_CHANNEL,
   type FrameviseBridge,
   GATE_CHANNEL,
+  MENU_CHANNEL,
   type MenuCommand,
   ROOM_CHANNEL,
   START_CHANNEL,
@@ -24,6 +25,7 @@ const bridge: FrameviseBridge = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   onGate: (listener) => listen<string>(GATE_CHANNEL, listener),
   onCommand: (listener) => listen<MenuCommand>(COMMAND_CHANNEL, listener),
+  setMenu: ({ allFilms, nextWaiting }) => ipcRenderer.send(MENU_CHANNEL, { allFilms, nextWaiting }),
   startEngine: () => ipcRenderer.invoke(START_CHANNEL),
   room: () => ipcRenderer.invoke(ROOM_CHANNEL),
 };

@@ -21,6 +21,7 @@ function harness(hash = "") {
     },
     room: async () => null,
     onCommand: () => () => {},
+    setMenu: () => {},
     startEngine: async () => false,
   };
   return { page, bridge, send: (gateId: string) => listener(gateId) };

@@ -9,6 +9,7 @@ import { type Connection, useConnection, useResource } from "../shared/engine/in
 import { Bar } from "./Bar.tsx";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
+import { useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
 
 export function App({
@@ -18,7 +19,7 @@ export function App({
 }: {
   route: Route;
   connection: Connection;
-  bridge: Pick<FrameviseBridge, "onCommand" | "startEngine">;
+  bridge: Pick<FrameviseBridge, "onCommand" | "setMenu" | "startEngine">;
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const state = useConnection(connection);
@@ -30,6 +31,11 @@ export function App({
   );
   const screened = gateId === null ? undefined : screenedGate(gateId);
   const offline = state.status === "offline";
+  const start = useStart(state.status === "online", () => bridge.startEngine());
+  // The menu offers only what would do something.
+  const allFilms = !offline && gateId !== null;
+  const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
+  useEffect(() => bridge.setMenu({ allFilms, nextWaiting: next }), [bridge, allFilms, next]);
   useEffect(() => {
     document.title = titleOf(gateId);
   }, [gateId]);
@@ -69,7 +75,7 @@ export function App({
         )}
       </div>
       {offline && (
-        <NotRunning stopped={state.client !== undefined} start={() => bridge.startEngine()} />
+        <NotRunning stopped={state.client !== undefined} asked={start.state} onStart={start.ask} />
       )}
     </div>
   );

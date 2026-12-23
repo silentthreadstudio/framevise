@@ -5,7 +5,7 @@
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { app, BrowserWindow, ipcMain, Menu, protocol } from "electron";
-import { COMMAND_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
+import { COMMAND_CHANNEL, MENU_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
@@ -20,7 +20,7 @@ import {
   registerRoomScheme,
   roomProtocolHandler,
 } from "./room-protocol.ts";
-import { menuTemplate } from "./window/menu.ts";
+import { menuStateHandler, menuTemplate } from "./window/menu.ts";
 import { keepButtonsInTheBar, TITLE_BAR, zoom } from "./window/title-bar.ts";
 
 const check = checkFromEnv(process.env);
@@ -97,14 +97,14 @@ function start() {
   ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
   const start = engineStarter({ appPath: app.getAppPath(), resources: process.resourcesPath });
   ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(
-      menuTemplate({
-        command: (command) => win.webContents.send(COMMAND_CHANNEL, command),
-        zoom: (by) => zoom(win, by),
-      }),
-    ),
+  const menu = Menu.buildFromTemplate(
+    menuTemplate({
+      command: (command) => win.webContents.send(COMMAND_CHANNEL, command),
+      zoom: (by) => zoom(win, by),
+    }),
   );
+  Menu.setApplicationMenu(menu);
+  ipcMain.on(MENU_CHANNEL, menuStateHandler(win.webContents, menu));
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.

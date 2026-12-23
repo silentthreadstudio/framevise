@@ -55,6 +55,7 @@ mock.module("electron", () => ({
     },
   },
   ipcMain: {
+    on: (channel: string) => note("on", channel),
     handle: (channel: string, fn: typeof handler) => {
       note("handle", channel);
       if (channel === "fv:room") handler = fn;
@@ -115,6 +116,7 @@ describe("main", () => {
     // A frame that is not the window's own starts nothing.
     expect(calls).toContainEqual(["handle", "fv:start"]);
     expect(await starter?.({ senderFrame: {} })).toBe(false);
+    expect(calls).toContainEqual(["on", "fv:menu"]);
 
     const window = calls.find(([name]) => name === "window")?.[1];
     expect(window).toMatchObject({

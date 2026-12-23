@@ -40,28 +40,36 @@ export function Bar({
         <Button variant="quiet" className="films-button" title="All films" onClick={onFilms}>
           <span className="sr-only">All films</span>
           <Icon name="films" />
-          {waiting > 0 && (
-            <>
-              <span className="count" aria-hidden="true">
-                {waiting}
-              </span>
-              <span className="sr-only">, {waiting} waiting for you</span>
-            </>
-          )}
+          {/* Its space is kept with nothing in it, so that the bar never moves for it. */}
+          <span className="count" aria-hidden="true" data-none={waiting === 0 || undefined}>
+            {waiting > 99 ? "99+" : waiting || ""}
+          </span>
+          {waiting > 0 && <span className="sr-only">, {waiting} waiting for you</span>}
         </Button>
       )}
       <div className="bar-title">
         <p title={title}>{title}</p>
         <p>{line}</p>
       </div>
-      <div className="bar-middle">{film && <Approvals approvals={film.approvals} />}</div>
+      <div className="bar-middle">
+        {film && <Approvals approvals={film.approvals} waits={film.gate !== null} />}
+      </div>
       <Agent line={agentLine(status, onScreen)} />
     </header>
   );
 }
 
-/** The approvals as one list, with the current one marked. They are read, not pressed. */
-function Approvals({ approvals: { done, of, now, steps } }: { approvals: RoomApprovals }) {
+/**
+ * The approvals as one list, with the current one marked: yellow when it waits for the owner, the
+ * agent's blue while the agent has it. They are read, not pressed.
+ */
+function Approvals({
+  approvals: { done, of, now, steps },
+  waits,
+}: {
+  approvals: RoomApprovals;
+  waits: boolean;
+}) {
   if (of === 0) return null;
   const at = steps.findIndex((step) => step.id === now);
   return (
@@ -72,11 +80,19 @@ function Approvals({ approvals: { done, of, now, steps } }: { approvals: RoomApp
           return (
             <li
               key={step.id}
-              className={current ? "now" : step.approved ? "given" : undefined}
+              className={current ? (waits ? "now" : "theirs") : step.approved ? "given" : undefined}
               aria-current={current ? "step" : undefined}
             >
               <span>{approvalName(step.id)}</span>
-              <span className="sr-only">{step.approved ? ", approved" : ", not approved"}</span>
+              <span className="sr-only">
+                {current
+                  ? waits
+                    ? ", waiting for you"
+                    : ", with your agent"
+                  : step.approved
+                    ? ", approved"
+                    : ", not approved"}
+              </span>
             </li>
           );
         })}

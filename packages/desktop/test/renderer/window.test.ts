@@ -1,6 +1,7 @@
 /** The window's title bar and the one start: what main does for the bar and the not-running screen. */
 import { describe, expect, test } from "bun:test";
 import { engineFor, engineStarter, startHandler } from "../../src/main/room/start.ts";
+import { menuStateHandler } from "../../src/main/window/menu.ts";
 import { buttonPosition, zoomStep } from "../../src/main/window/title-bar.ts";
 
 const checkout = { appPath: "/repo/packages/desktop", resources: "/res" };
@@ -108,5 +109,22 @@ describe("starting", () => {
     expect(started).toBe(0);
     expect(await handle({ senderFrame: mainFrame })).toBe(true);
     expect(started).toBe(1);
+  });
+});
+
+describe("the menu's two choices", () => {
+  test("are turned on and off by the window's main frame and no other", () => {
+    const items = { "all-films": { enabled: false }, "next-waiting": { enabled: false } };
+    const mainFrame = {} as never;
+    const handle = menuStateHandler({ mainFrame }, {
+      getMenuItemById: (id: string) => items[id as keyof typeof items],
+    } as never);
+    const on = () => [items["all-films"].enabled, items["next-waiting"].enabled];
+    handle({ senderFrame: {} as never }, { allFilms: true, nextWaiting: true });
+    expect(on()).toEqual([false, false]);
+    handle({ senderFrame: mainFrame }, { allFilms: true, nextWaiting: "yes" });
+    expect(on()).toEqual([true, false]);
+    handle({ senderFrame: mainFrame }, null);
+    expect(on()).toEqual([false, false]);
   });
 });
