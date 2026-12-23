@@ -1,10 +1,10 @@
 """The align task: `uv run --project workers/audio align --in job.json --out result.json`. Any audio and
-its text to words.json, with times in file seconds. One job aligns two minutes at most (LIMIT). words.json
-is made whole or not at all, and an existing one is never written over.
+its text to words.json, with times in file seconds. One job aligns two minutes at most (LIMIT).
+words.json is made whole or not at all, and an existing one is never written over.
 
-A mark standing alone (spoken.MARKS) is not given to the aligner: it is a word with no length, at the end
-of the word before it. Words said as one by a spoken form (spoken.units), a mark among them included, share
-the time of that form by their length. As for speak, a currency amount needs a form."""
+A mark standing alone (spoken.MARKS) is not given to the aligner: it is a word with no length, at the
+end of the word before it. Words said as one by a spoken form (spoken.units), a mark among them
+included, share the time of that form by their length. As for speak, a currency amount needs a form."""
 
 import contextlib
 import json
@@ -46,9 +46,8 @@ def parse_job(inp: object, base: Path) -> AlignJob:
 
 RATE = 16000  # the aligner hears 16 kHz
 # The most one job aligns. Memory grows with the audio, and the model card's five minutes is not to be
-# relied on: one run of
-# 271 s of repeating speech answered with times wrong by up to two minutes. 209 s that did not repeat was
-# accurate, so the cause is not known.
+# relied on: one run of 271 s of repeating speech answered with times wrong by up to two minutes. 209 s
+# that did not repeat was accurate, so the cause is not known.
 LIMIT = 120.0
 
 

@@ -115,7 +115,7 @@ describe("the results", () => {
   });
 
   test("an error result carries no output", () => {
-    const failed = { id: "job-2", ok: false, error: "speak is not built yet", credits: 0 };
+    const failed = { id: "job-2", ok: false, error: "no sound to align", credits: 0 };
     agree(SpeakResult, speakResult, failed, true);
     agree(AlignResult, alignResult, failed, true);
   });
