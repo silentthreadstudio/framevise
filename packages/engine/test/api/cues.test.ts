@@ -15,13 +15,13 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe } from "node:test";
-import type { Beat, BeatFilm } from "@framevise/spec";
+import { type Beat, type BeatFilm, FilmSource } from "@framevise/spec";
 import { buildCueFile, timesMisses } from "../../src/api/cues.ts";
 import { checkContinuity } from "../../src/checks/continuity.ts";
 import { checkReadingTime } from "../../src/checks/reading.ts";
 import { checkFreeze, checkMotion } from "../../src/checks/renders.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
-import { buildCues } from "../../src/cues/index.ts";
+import { buildCues, parseWords } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -193,6 +193,31 @@ describe("the cues build route", () => {
         assert.match(said(e), LISTED);
       },
     ));
+
+  test("types the voice's entry as the spec takes it, in the skill, the commands and the refusal", () =>
+    withHome(async (h) => {
+      const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
+        formats: ["16x9"],
+        driver: { kind: "authored" },
+      });
+      authored(h.film, {}, spec);
+      const [refusal] = timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
+      const root = join(import.meta.dirname, "../../../..");
+      const page = (path: string) => readFileSync(join(root, path), "utf8");
+      for (const [where, text] of [
+        ["the skill", page("skills/fv-beat-plan/SKILL.md")],
+        ["the commands", page("skills/fv-directing/references/commands.md")],
+        ["the refusal", refusal?.message ?? ""],
+      ] as const) {
+        const flat = text.replace(/\s+/g, " ");
+        const typed = /"sources": (\[\{.*?\}\}\])/.exec(flat)?.[1];
+        assert.ok(typed, `${where} types no entry`);
+        const [entry] = JSON.parse(typed.replace("<asset id>", "take"));
+        assert.equal(FilmSource.safeParse(entry).success, true, where);
+        const example = /\[\{"id": "w0".*?\}\]/.exec(flat)?.[0];
+        if (where !== "the refusal") assert.equal(parseWords(JSON.parse(example ?? "")).length, 1);
+      }
+    }));
 
   test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
     refused(
