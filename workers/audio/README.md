@@ -14,10 +14,11 @@ uv run --project workers/audio pytest workers/audio
 uv run --project workers/audio mix --in job.json --out result.json
 ```
 
-Mixes one deliverable at 48 kHz: a voice bus (clips of one take, a 3:1 RMS compressor, a peak limit), an
+Mixes one deliverable at 48 kHz: a voice bus (clips of the takes, a 3:1 RMS compressor, a peak limit), an
 effects bus (each effect trimmed down where it would crowd the voice, then a transient limit), the music
 ducked under every voiced span, and one master gain to the deliverable's loudness target with a
-4x-oversampled look-ahead limiter at the true-peak ceiling. Progress goes to stdout as JSON lines.
+4x-oversampled look-ahead limiter at the true-peak ceiling. A film may have any of voice, music and effects
+(see below for one with no voice). Progress goes to stdout as JSON lines.
 
 The job and its result are typed in `packages/spec`: `MixJob` and `MixResult` in
 [`src/workers/workers.ts`](../../packages/spec/src/workers/workers.ts), with the task's `MixInput` and
@@ -61,9 +62,12 @@ verdict. The two JSON examples below are checked against those types by
 - `voiceBus` (the voice compressor) and `duck` (how many dB the music dips under the voice, and its ramps
   down before a span and back up after it) are optional, as in the Film Spec's `sound.mix`. The defaults
   are the values shown, the hash map's proven ones.
-- `voice.clips` are slices of the take in take seconds, each placed at film second `at`. `voice.words` are
-  the placed words; words less than 0.7 s apart form one voiced span, and the music ducks under each span.
-- `music` is optional and starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
+- `voice`, `music` and `effects` are each optional, and at least one of them holds something: a job with
+  none is refused.
+- `voice.clips` are slices of a take in take seconds, each placed at film second `at`. A clip is cut from
+  its own `file`, or from `voice.file` when it names none. `voice.words` are the placed words; words less
+  than 0.7 s apart form one voiced span, and the music ducks under each span.
+- `music` starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
   plays the file to its end. Every voice take and effect file is peak-normalised before its gain.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
@@ -73,7 +77,23 @@ verdict. The two JSON examples below are checked against those types by
   effect's `in` 0 or more, `dur` above 0 (or `null`), `gainDb` from −120 to +24, `pan` from −1 to 1; clips,
   sections and holds start at 0 or later and end no earlier than they start. A value outside them is refused,
   and so is a field the spec does not name, in the job (only `id`, `task` and `input`) or in its input. An
-  optional object (`music`, `voiceBus`, `duck`) is left out, never `null`.
+  optional object (`voice`, `music`, `voiceBus`, `duck`) is left out, never `null`.
+
+### With no voice
+
+The voice is the level everything else is set against. Without one:
+
+- the music sits at its file's level, with no dip (`duck`, `sections` and `voiceBus` change nothing), and is
+  zero in `holds`;
+- each effect sits at its `gainDb`, neither trimmed nor limited as a bus, and rings through `holds`. So its
+  level against the music is what the two files and `gainDb` say;
+- the master gain brings their sum to the target. Loudness is gated, so the silence between sparse sounds
+  does not count against them, and digital silence stays silence;
+- the master limiter takes 6 dB at most off a peak. Sounds too short and sharp to reach the target within
+  that stay quieter than it, and the result says `target-lufs-missed`.
+
+A mix in which nothing is louder than -70 LUFS (or a film under 0.4 s) is refused: no gain makes a loudness
+of silence. A part the film does not have, or one with no sound, is written as a silent stem of full length.
 
 `result.json` on success. Any failure, including an unexpected one, gives `ok: false` with an `error` and
 exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with no result.
@@ -107,7 +127,8 @@ ceiling) and `clipped` (samples beyond full scale were clipped on writing). A `m
 `maxDbtp` fails the job.
 
 The mix and the three stems are 24-bit stereo WAV, written every run. The stems carry the master gain but
-not the master limiter, so they sum to the mix wherever the limiter is idle.
+not the master limiter, so they sum to the mix wherever the limiter is idle. With no voice a stem's peak can
+pass full scale where the limiter works, and is clipped in that stem.
 
 The test `tests/test_hashmap_lab.py` re-mixes the hash map film against its approved master. It needs the
 private lab and skips unless `FV_HASHMAP_LAB` points at its `projects/hashmap` folder.

@@ -5,11 +5,12 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from conftest import write_job
+import pytest
+from conftest import tone, write_job
 
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import lufs, true_peak
-from fv_audio.mix import main
+from fv_audio.mix import fade, main, panned, place
 
 
 def mix(tmp_path: Path, job: dict) -> tuple[int, dict]:
@@ -207,3 +208,203 @@ def test_the_mix_command_reports_progress_as_json_lines(tmp_path, job):
     assert lines and all(0 <= x["progress"] <= 1 for x in lines)
     assert lines[-1]["progress"] == 1.0
     assert json.loads((tmp_path / "result.json").read_text())["ok"] is True
+
+
+# ---------------------------------------------------------------- films with no voice
+
+
+def click(seconds: float = 0.08, decay: float = 60.0) -> np.ndarray:
+    t = np.arange(int(seconds * SR)) / SR
+    return np.sin(2 * np.pi * 2000 * t) * np.exp(-t * decay) * 0.5
+
+
+def four_clicks(tmp_path: Path) -> dict:
+    """A 12 s film of effects only: four clicks, and nothing at all from 4.2 to 10 s."""
+    write_wav(tmp_path / "tick.wav", click())
+    return {
+        "id": "job-1",
+        "task": "mix",
+        "input": {
+            "deliverable": "film",
+            "duration": 12.0,
+            "outDir": str(tmp_path / "out"),
+            "effects": [{"file": "tick.wav", "at": at, "gainDb": -6} for at in (1.0, 2.5, 4.0, 10.0)],
+        },
+    }
+
+
+def stem(result: dict, name: str) -> np.ndarray:
+    return load(Path(result["output"]["stems"][name]), 2)
+
+
+def at_target(result: dict, target: float = -16.0) -> None:
+    out = result["output"]
+    assert abs(out["lufs"] - target) <= 0.1, out
+    assert abs(lufs(load(Path(out["mix"]), 2)) - target) <= 0.1
+    assert out["dbtp"] <= -2.3 + 0.05
+    assert out["flags"] == []
+
+
+def span(x: np.ndarray, t0: float, t1: float) -> np.ndarray:
+    return x[int(t0 * SR) : int(t1 * SR)]
+
+
+def test_four_clicks_alone_reach_the_target_unlimited_with_their_silence(tmp_path):
+    code, result = mix(tmp_path, four_clicks(tmp_path))
+    assert code == 0, result
+    at_target(result)
+    out = load(Path(result["output"]["mix"]), 2)
+    assert not span(out, 4.2, 9.9).any()  # the silence is still silence: nothing was raised into it
+    np.testing.assert_array_equal(out, stem(result, "effects"))  # the master limiter never acted
+    for name in ("voice", "music"):
+        assert stem(result, name).shape == (12 * SR, 2) and not stem(result, name).any()
+
+
+def music_only(tmp_path: Path) -> dict:
+    write_wav(tmp_path / "bed.wav", np.stack([tone(6.0, 220.0, -20), tone(6.0, 330.0, -20)], 1))
+    return {
+        "id": "job-1",
+        "task": "mix",
+        "input": {
+            "deliverable": "film",
+            "duration": 8.0,
+            "outDir": str(tmp_path / "out"),
+            "music": {"file": "bed.wav"},
+            "holds": [{"from": 2.0, "to": 2.5}],
+            "sections": [{"from": 0.0, "to": 8.0}],
+            "duck": {"db": 12, "downMs": 250, "upMs": 500},
+        },
+    }
+
+
+def test_music_alone_keeps_its_own_level_and_is_silent_in_a_hold(tmp_path):
+    code, result = mix(tmp_path, music_only(tmp_path))
+    assert code == 0, result
+    at_target(result)
+    music = stem(result, "music")
+    assert not span(music, 2.0, 2.5)[1:-1].any()
+    assert not span(music, 6.0, 8.0).any()  # the 6 s bed is not looped
+    bed = load(tmp_path / "bed.wav", 2)
+    heard = np.r_[0 : int(2.0 * SR), int(2.5 * SR) : len(bed)]
+    gain = np.abs(music[heard]).max() / np.abs(bed[heard]).max()
+    np.testing.assert_allclose(music[heard], bed[heard] * gain, atol=1e-5)  # one gain: no dip anywhere
+    assert stem(result, "voice").shape == stem(result, "effects").shape == (8 * SR, 2)
+    assert not stem(result, "voice").any() and not stem(result, "effects").any()
+
+
+def test_music_and_effects_without_a_voice_reach_the_target(tmp_path):
+    job = music_only(tmp_path)
+    write_wav(tmp_path / "tick.wav", click())
+    job["input"]["effects"] = [{"file": "tick.wav", "at": at, "gainDb": -6} for at in (1.0, 2.2, 7.0)]
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    at_target(result)
+    assert not span(stem(result, "music"), 2.0, 2.5)[1:-1].any()
+    assert span(stem(result, "effects"), 2.2, 2.3).any()  # effects ring through the hold
+    assert not stem(result, "voice").any()
+
+
+def test_without_a_voice_effects_keep_their_own_levels(tmp_path):
+    job = four_clicks(tmp_path)
+    for e, db in zip(job["input"]["effects"], (0, -20, 0, -20), strict=True):
+        e["gainDb"] = db
+    _, result = mix(tmp_path, job)
+    fx = stem(result, "effects")
+    loud, soft = np.abs(span(fx, 1.0, 1.1)).max(), np.abs(span(fx, 2.5, 2.6)).max()
+    assert abs(20 * np.log10(loud / soft) - 20.0) < 0.05
+
+
+def test_a_spike_is_not_limited_flat_to_reach_the_target(tmp_path):
+    """A 4 ms tick holds too little energy for the target: the limiter takes 6 dB at most and the miss is
+    flagged. The second, 30 dB quieter tick is under the limiter's reach, so it shows the master gain."""
+    job = four_clicks(tmp_path)
+    write_wav(tmp_path / "tick.wav", np.concatenate([np.zeros(int(0.005 * SR)), click(0.004, 1000.0)]))
+    job["input"]["effects"] = [
+        {"file": "tick.wav", "at": 1.0, "gainDb": 0},
+        {"file": "tick.wav", "at": 6.0, "gainDb": -30},
+    ]
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    out = result["output"]
+    assert out["flags"] == ["target-lufs-missed"]
+    assert -60 < out["lufs"] < -16.1 and out["dbtp"] <= -2.3 + 0.05
+    raw = np.zeros((12 * SR, 2))
+    source = load(tmp_path / "tick.wav")
+    place(raw, panned(fade(source / np.abs(source).max()), 0.0), 1.0)  # the first tick at its own gain, 0 dB
+    gain = 20 * np.log10(np.abs(span(stem(result, "effects"), 6.0, 6.1)).max() / np.abs(raw).max()) + 30
+    assert abs(gain - (-2.3 - true_peak(raw)) - 6.0) < 0.2
+
+
+def test_a_part_with_no_sound_is_silence_and_the_rest_is_mixed(tmp_path):
+    job = four_clicks(tmp_path)
+    write_wav(tmp_path / "nothing.wav", np.zeros(SR))
+    write_wav(tmp_path / "empty.wav", np.zeros(0))
+    job["input"]["music"] = {"file": "nothing.wav"}
+    job["input"]["effects"].append({"file": "empty.wav", "at": 5.0, "gainDb": 0})
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    at_target(result)
+    assert stem(result, "music").shape == (12 * SR, 2) and not stem(result, "music").any()
+
+
+def test_music_silent_under_the_voice_gets_no_endless_gain(tmp_path, job):
+    late = np.concatenate([np.zeros(int(4.0 * SR)), tone(1.0, 220.0, -20)])
+    write_wav(tmp_path / "late.wav", late)
+    job["input"]["music"]["file"] = "late.wav"
+    job["input"]["holds"] = []
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    assert rms_db(stem(result, "music")) < rms_db(stem(result, "voice"))
+
+
+@pytest.mark.parametrize("part", ["silent music", "an effect past the end", "a film too short to measure"])
+def test_a_job_with_nothing_to_hear_is_refused_by_name(tmp_path, part):
+    job = four_clicks(tmp_path)
+    if part == "silent music":
+        write_wav(tmp_path / "nothing.wav", np.zeros(SR))
+        job["input"]["effects"] = []
+        job["input"]["music"] = {"file": "nothing.wav"}
+    elif part == "an effect past the end":
+        job["input"]["effects"] = [{"file": "tick.wav", "at": 20.0, "gainDb": 0}]
+    else:
+        job["input"]["duration"] = 0.3
+        job["input"]["effects"] = [{"file": "tick.wav", "at": 0.0, "gainDb": 0}]
+    code, result = mix(tmp_path, job)
+    assert code == 1 and "the mix is silent" in result["error"], result
+    assert not (tmp_path / "out" / "mix.wav").exists()
+
+
+@pytest.mark.parametrize("effects", [None, []])
+def test_a_job_with_no_voice_music_or_effects_is_refused_by_name(tmp_path, effects):
+    job = four_clicks(tmp_path)
+    del job["input"]["effects"]
+    if effects is not None:
+        job["input"]["effects"] = effects
+    code, result = mix(tmp_path, job)
+    assert code == 1 and "no voice, music or effects" in result["error"], result
+
+
+def test_two_clips_from_two_files_land_each_from_its_own(tmp_path, job):
+    for name, at in (("one.wav", 1.0), ("two.wav", 2.0)):
+        take = np.zeros(int(3.0 * SR))
+        take[int(0.2 * SR) : int(2.8 * SR)] = 0.05 * np.sin(np.arange(int(2.6 * SR)) * 0.3)
+        take[int(at * SR)] = 1.0
+        write_wav(tmp_path / name, take)
+    job["input"]["voice"] = {
+        "file": "one.wav",
+        "clips": [{"from": 0.5, "to": 1.5, "at": 0.5}, {"file": "two.wav", "from": 1.5, "to": 2.5, "at": 3.0}],
+        "words": [{"start": 0.6, "end": 1.4}, {"start": 3.1, "end": 3.9}],
+    }
+    job["input"]["holds"] = []
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    voice = np.abs(stem(result, "voice")[:, 0])
+    assert np.argmax(span(voice, 0.0, 2.0)) == int(round(1.0 * SR))
+    assert np.argmax(span(voice, 3.0, 4.0)) == int(round(0.5 * SR))  # 2.0 s in its take, 1.5 s the cut
+
+
+def test_a_silent_take_among_two_is_named(tmp_path, job):
+    write_wav(tmp_path / "mute.wav", np.zeros(SR))
+    job["input"]["voice"]["clips"].append({"file": "mute.wav", "from": 0.0, "to": 1.0, "at": 3.6})
+    code, result = mix(tmp_path, job)
+    assert code == 1 and "mute.wav" in result["error"]

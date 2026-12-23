@@ -16,16 +16,22 @@ const Window = z
   .strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative() })
   .refine((w) => w.to >= w.from, ordered);
 
-/** A slice of the voice take, in take seconds, placed at film second `at`. */
+/** A slice of a voice take, in take seconds, placed at film second `at`. */
 const Clip = z
-  .strictObject({ from: z.number().nonnegative(), to: z.number().nonnegative(), at: z.number() })
+  .strictObject({
+    /** The take this slice is cut from; `voice.file` when absent. */
+    file: z.string().min(1).optional(),
+    from: z.number().nonnegative(),
+    to: z.number().nonnegative(),
+    at: z.number(),
+  })
   .refine((c) => c.to >= c.from, ordered);
 
 const Word = z
   .strictObject({ start: z.number(), end: z.number() })
   .refine((w) => w.end >= w.start, ordered);
 
-export const MixInput = z.strictObject({
+const MixParts = z.strictObject({
   deliverable: Deliverable,
   /** Overrides the house targets (−16 film, −16 share, −14 short LUFS); the deliverable picks one. */
   targetLufs: z
@@ -42,12 +48,15 @@ export const MixInput = z.strictObject({
   /** Every bus is held in memory, so a film runs 900 s at most. */
   duration: z.number().positive().max(900),
   outDir: z.string().min(1),
-  voice: z.strictObject({
-    file: z.string().min(1),
-    clips: z.array(Clip).min(1),
-    /** The placed words; the music ducks under each voiced span. */
-    words: z.array(Word).min(1),
-  }),
+  /** Absent in a film with no voice: nothing is ducked or trimmed. */
+  voice: z
+    .strictObject({
+      file: z.string().min(1),
+      clips: z.array(Clip).min(1),
+      /** The placed words; the music ducks under each voiced span. */
+      words: z.array(Word).min(1),
+    })
+    .optional(),
   music: z.strictObject({ file: z.string().min(1) }).optional(),
   effects: z
     .array(
@@ -69,6 +78,12 @@ export const MixInput = z.strictObject({
   /** Deliberate silences: voice and music are zero there, effects ring through. */
   holds: z.array(Hold).optional(),
 });
+
+/** JSON Schema cannot say that one of the three is needed; the worker refuses such a job too. */
+export const MixInput = MixParts.refine(
+  (i) => i.voice !== undefined || i.music !== undefined || (i.effects?.length ?? 0) > 0,
+  { message: "has no voice, music or effects: nothing to mix" },
+);
 export type MixInput = z.infer<typeof MixInput>;
 
 /** What the mix could not deliver: the loudness target, or samples within full scale. */

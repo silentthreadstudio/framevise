@@ -1,13 +1,17 @@
 """The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
 
-A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of one
-take, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
+A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of the
+takes, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
 bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
 voice's, then a transient limit 12 dB over the voice loudness); the music ducked 4 dB under every voiced
 span, set 9 LU under the voice and never closer than 8.5 LU in any one section; then one master gain to the
 deliverable's loudness target with a 4x-oversampled look-ahead limiter at the true-peak ceiling. No
 compression on the master, no ambience bed. The job may set the compressor (voiceBus) and the duck (duck).
 The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
+
+A film with no voice has no level to set the others against: nothing is ducked, the music sits at its own
+level, each effect at its gain, neither trimmed nor limited, and the master alone brings their sum to the
+target, its limiter taking MAX_LIMITING dB at most.
 
 The job's shape is `MixJob` in packages/spec (src/workers/mix.ts). parse_job holds the same bounds by hand,
 and tests/test_parity.py runs sample jobs through both.
@@ -24,7 +28,7 @@ import numpy as np
 from scipy.ndimage import uniform_filter1d
 
 from .audio_io import PCM24_FULL, SR, AudioError, ffmpeg_filter, load, pcm24, write_wav
-from .loudness import limit, lufs, momentary, true_peak
+from .loudness import SILENT, limit, lufs, momentary, true_peak
 
 # The proven chain's settings (projects/hashmap/film/build.py).
 VOICE_REF_DB = -3.0  # the voice take is peak-normalised, then set 3 dB under full scale
@@ -39,6 +43,7 @@ HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
 MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak meter oversamples it 4x
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
+MAX_LIMITING = 6.0  # dB: with no voice, the most the master limiter takes off a peak to reach the target
 TARGET_TOLERANCE = 0.1  # LU: a delivered loudness further than this from the target is flagged
 CEILING_TOLERANCE = 0.05  # dB: a delivered true peak further than this over the ceiling fails the job
 VOICE_RATIO = (1.0, 20.0)  # the compressor ranges ffmpeg accepts: ratio,
@@ -75,8 +80,9 @@ class JobError(Exception):
 
 @dataclass(frozen=True)
 class Clip:
-    """A slice [start, end) of the voice take, in take seconds, placed at film second `at`."""
+    """A slice [start, end) of a voice take, in take seconds, placed at film second `at`."""
 
+    file: Path
     start: float
     end: float
     at: float
@@ -107,8 +113,7 @@ class MixJob:
     max_dbtp: float
     duration: float
     out_dir: Path
-    voice_file: Path
-    clips: list[Clip]
+    clips: list[Clip]  # none when the film has no voice
     words: list[Span]  # film seconds
     music_file: Path | None
     effects: list[Effect]
@@ -181,16 +186,7 @@ def parse_job(inp: object, base: Path) -> MixJob:
     out_dir = _path(o, "outDir", "input", base)
     if out_dir.exists() and not out_dir.is_dir():
         raise JobError(f"input.outDir is a file, not a folder: {out_dir}")
-    voice = _obj(o.get("voice"), "input.voice", ("file", "clips", "words"))
-    clips = []
-    for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
-        w = f"input.voice.clips[{i}]"
-        s = _span(c, w, lo=0.0, more=("at",))
-        clips.append(Clip(s.start, s.end, _num(c, "at", w)))
-    words = [
-        _span(x, f"input.voice.words[{i}]", "start", "end")
-        for i, x in enumerate(_list(voice, "words", "input.voice", required=True))
-    ]
+    clips, words = _voice(o["voice"], base) if "voice" in o else ([], [])
     effects = []
     for i, e in enumerate(_list(o, "effects", "input")):
         w = f"input.effects[{i}]"
@@ -208,13 +204,14 @@ def parse_job(inp: object, base: Path) -> MixJob:
                 _num(e, "pan", w, 0.0, lo=-1.0, hi=1.0),
             )
         )
+    if not clips and "music" not in o and not effects:
+        raise JobError("input has no voice, music or effects: nothing to mix")
     return MixJob(
         deliverable=deliverable,
         target_lufs=_num(targets, deliverable, "input.targetLufs"),
         max_dbtp=_num(o, "maxDbtp", "input", HOUSE_MAX_DBTP),
         duration=duration,
         out_dir=out_dir,
-        voice_file=_path(voice, "file", "input.voice", base),
         clips=clips,
         words=words,
         music_file=_path(_obj(o["music"], "input.music", ("file",)), "file", "input.music", base)
@@ -228,6 +225,22 @@ def parse_job(inp: object, base: Path) -> MixJob:
         voice_bus=_voice_bus(o["voiceBus"]) if "voiceBus" in o else VoiceBus(),
         duck=_duck(o["duck"]) if "duck" in o else Duck(),
     )
+
+
+def _voice(v: object, base: Path) -> tuple[list[Clip], list[Span]]:
+    """The clips, each from its own `file` or else the voice's, and the placed words."""
+    voice = _obj(v, "input.voice", ("file", "clips", "words"))
+    shared = _path(voice, "file", "input.voice", base)
+    clips = []
+    for i, c in enumerate(_list(voice, "clips", "input.voice", required=True)):
+        w = f"input.voice.clips[{i}]"
+        s = _span(c, w, lo=0.0, more=("at", "file"))
+        clips.append(Clip(_path(c, "file", w, base) if "file" in c else shared, s.start, s.end, _num(c, "at", w)))
+    words = [
+        _span(x, f"input.voice.words[{i}]", "start", "end")
+        for i, x in enumerate(_list(voice, "words", "input.voice", required=True))
+    ]
+    return clips, words
 
 
 def _voice_bus(v: object) -> VoiceBus:
@@ -321,15 +334,23 @@ def duck_env(
     return 10 ** ((-duck.db - ex) * sh / 20)
 
 
-def build_voice(job: MixJob, n: int) -> np.ndarray:
-    take = load(job.voice_file)
-    peak = np.abs(take).max() if len(take) else 0.0
+def load_take(path: Path) -> np.ndarray:
+    """A voice take, peak-normalised to VOICE_REF_DB."""
+    take = load(path)
+    peak = np.abs(take).max(initial=0.0)
     if peak == 0:
-        raise JobError(f"the voice take is silent: {job.voice_file}")
-    take = take / peak * 10 ** (VOICE_REF_DB / 20)
+        raise JobError(f"the voice take is silent: {path}")
+    return take / peak * 10 ** (VOICE_REF_DB / 20)
+
+
+def build_voice(job: MixJob, n: int) -> np.ndarray:
+    """The clips, compressed and peak-limited; silence when the film has no voice."""
     vbus = np.zeros((n, 2))
+    if not job.clips:
+        return vbus
+    takes = {f: load_take(f) for f in dict.fromkeys(c.file for c in job.clips)}
     for c in job.clips:
-        x = take[int(round(c.start * SR)) : int(round(c.end * SR))]
+        x = takes[c.file][int(round(c.start * SR)) : int(round(c.end * SR))]
         if len(x):
             place(vbus, panned(fade(x, 0.01, 0.03), 0.0), c.at)
     loud = lufs(vbus)
@@ -349,6 +370,7 @@ def build_voice(job: MixJob, n: int) -> np.ndarray:
 
 
 def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
+    """Each effect at its gain. With a voice, also trimmed under it and the bus limited against it."""
     tv, lv_all = momentary(vbus)
     v_loud = lufs(vbus)
     v_floor = v_loud - 20
@@ -357,13 +379,16 @@ def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     for e in job.effects:
         if e.file not in sources:  # every source file peak-normalised to 1, as the builders' loaders did
             a = load(e.file)
-            sources[e.file] = a / (np.abs(a).max() + 1e-12)
+            sources[e.file] = a / (np.abs(a).max(initial=0.0) + 1e-12)
         a = sources[e.file]
         i0 = int(e.start * SR)
         x = a[i0:] if e.dur is None else a[i0 : i0 + int(e.dur * SR)]
         if not len(x):
             continue
         x = panned(fade(x), e.pan) * 10 ** (e.gain_db / 20)
+        if not job.clips:
+            place(sbus, x, e.at)
+            continue
         pre = int(0.4 * SR)
         buf = np.zeros((len(x) + 2 * pre, 2))
         buf[pre : pre + len(x)] = x
@@ -374,7 +399,8 @@ def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
         lv = lv_all[wv].max() if wv.any() else -200
         trim = min(0.0, (lv - EFFECTS_UNDER) - ls[w].max()) if (lv > v_floor and w.any()) else 0.0
         place(sbus, x, e.at, trim)
-    sbus, _ = limit(sbus, v_loud + EFFECTS_PLR)
+    if job.clips:
+        sbus, _ = limit(sbus, v_loud + EFFECTS_PLR)
     return sbus
 
 
@@ -385,13 +411,19 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
         return mb
     m = load(job.music_file, 2)[:n]
     mb[: len(m)] = m
+    if not job.clips:  # at its own level: there is nothing to duck under
+        gate(mb, job.holds)
+        return mb
     spans = voiced_spans(job.words)
     vm = voiced_mask(spans, n)
     if not vm.any():
         raise JobError("no voice word falls inside the film")
     flat = [0.0] * len(job.sections)
     md = mb * duck_env(spans, job.sections, n, flat, job.duck)[:, None]
-    g = (lufs(vbus[vm]) - MUSIC_UNDER) - lufs(md[vm], gated=False)
+    under = lufs(md[vm], gated=False)
+    if under <= -70 and vm.sum() >= 0.4 * SR:  # no music under the voice to level it by: the whole bed
+        under = lufs(mb)
+    g = (lufs(vbus[vm]) - MUSIC_UNDER) - under
     md *= 10 ** (g / 20)
     extra = []
     for sec in job.sections:
@@ -403,17 +435,25 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     return out
 
 
-def master(mix: np.ndarray, target: float, ceil: float) -> tuple[np.ndarray, float]:
+def master(
+    mix: np.ndarray, target: float, ceil: float, max_limiting: float | None = None
+) -> tuple[np.ndarray, float]:
     """One static gain to the target, the limiter at the ceiling when the true peak passes it; the gain
-    is re-solved until the limited mix sits within 0.03 LU of the target. Returns (mix, gain dB)."""
+    is re-solved until the limited mix sits within 0.03 LU of the target. `max_limiting` holds the gain
+    where the limiter would take more than that many dB off the peak, short of the target.
+    Returns (mix, gain dB)."""
     g = target - lufs(mix)
+    top, rounds = math.inf, 8
+    if max_limiting is not None:  # the limited loudness climbs slowly on sharp sounds: more rounds
+        top, rounds = ceil - true_peak(mix) + max_limiting, 30
     out = mix
-    for _ in range(8):
+    for _ in range(rounds):
+        g = min(g, top)
         out = mix * 10 ** (g / 20)
         if true_peak(out) > ceil:
             out, _ = limit(out, ceil)
         loud = lufs(out)
-        if abs(loud - target) < 0.03:
+        if abs(loud - target) < 0.03 or (g == top and loud < target):
             break
         g += target - loud
     return out, g
@@ -438,8 +478,12 @@ def run(job: MixJob) -> dict:
     mus = build_music(job, vbus)
     progress(0.5, "effects bus")
     sbus = build_effects(job, vbus)
+    total = vbus + sbus + mus
+    if lufs(total) <= SILENT:  # no gain brings silence to a target
+        raise JobError("the mix is silent, or under 0.4 s long: there is no loudness to set")
     progress(0.7, "master")
-    mix, g = master(vbus + sbus + mus, job.target_lufs, job.max_dbtp)
+    limiting = None if job.clips else MAX_LIMITING
+    mix, g = master(total, job.target_lufs, job.max_dbtp, limiting)
     gain = 10 ** (g / 20)
     files = {"mix": mix, "voice": vbus * gain, "music": mus * gain, "effects": sbus * gain}
     paths = {k: job.out_dir / f"{k}.wav" for k in files}

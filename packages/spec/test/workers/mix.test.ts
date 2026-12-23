@@ -109,6 +109,37 @@ describe("the mix job", () => {
     agree(MixJob, jobSchema, { ...job, task: "render" }, false, "task render");
   });
 
+  const { voice: _voice, music: _music, effects: _effects, ...bare } = job.input;
+  const takes = job.input.voice as NonNullable<MixJob["input"]["voice"]>;
+
+  for (const [label, parts, ok] of [
+    ["effects alone", { effects: job.input.effects }, true],
+    ["music alone", { music: job.input.music }, true],
+    ["music and effects", { music: job.input.music, effects: job.input.effects }, true],
+    [
+      "a clip with its own file",
+      { voice: { ...takes, clips: [{ file: "b.wav", from: 0, to: 1, at: 2 }] } },
+      true,
+    ],
+    [
+      "a clip with an empty file",
+      { voice: { ...takes, clips: [{ file: "", from: 0, to: 1, at: 2 }] } },
+      false,
+    ],
+  ] as const) {
+    test(`${label} is ${ok ? "accepted" : "refused"} by both`, () => {
+      agree(MixJob, jobSchema, { ...job, input: { ...bare, ...parts } }, ok, label);
+    });
+  }
+
+  test("Zod refuses a job with no voice, music or effects, by name", () => {
+    for (const input of [bare, { ...bare, effects: [] }]) {
+      const parsed = MixJob.safeParse({ ...job, input });
+      assert.equal(parsed.success, false);
+      assert.match(parsed.error?.message ?? "", /no voice, music or effects/);
+    }
+  });
+
   test("Zod refuses a span that ends before it starts, which JSON Schema cannot express", () => {
     const bad = structuredClone(job);
     bad.input.holds = [{ from: 63.05, to: 61.6 }];
