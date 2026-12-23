@@ -255,7 +255,8 @@ export class Take implements Film {
       throw new Error(
         this.onFilmClock
           ? `${what} again and again when an animation or transition ends, ${LOOPS} times with ` +
-              `no step of the tape in between; let ${from} stay, or go on from a click or a key`
+              `no step of the tape in between; let ${from} stay, or go on from a click or a key. ` +
+              "If it is meant to go round, split a long hold: each step starts the count again"
           : `${what} each time an animation or transition ends, which in a take is at once; ` +
               `go on from a timer in ${from} instead`,
       );

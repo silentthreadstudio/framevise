@@ -202,7 +202,8 @@ onanimationend="location.reload()">wait</p>`,
       ),
     };
     await assert.rejects(record(app(files), [hold(5000)]), {
-      message: /this page reloads itself again and again .*10 times with no step of the tape/,
+      message:
+        /this page reloads itself again and again .*10 times with no step .*split a long hold/,
     });
   });
 });
