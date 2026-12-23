@@ -17,12 +17,12 @@ import {
   closeSync,
   constants,
   existsSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   readSync,
   renameSync,
   rmSync,
@@ -40,7 +40,7 @@ import {
   type AssetCapability,
   type SynthName,
 } from "@framevise/spec";
-import { fileFault, printable } from "../client/registry.ts";
+import { fileFault, printable, readAtMost } from "../client/registry.ts";
 import { filmPath, realTarget } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import { type Exec, localExec, withSignal } from "../media/exec.ts";
@@ -55,6 +55,8 @@ const OWN = /^add-[0-9a-f]{16}\.[a-z0-9]+$/;
 /** How long a copy may take: this long, and as long again for a slow disk's read of the file. */
 const COPY_MS = 60_000;
 const SLOW_BYTES_PER_MS = 5 * 1024;
+/** The most a note is read to: it holds a film's path and three numbers. */
+const NOTE_MAX_BYTES = 64 * 1024;
 
 export interface AddOptions {
   /** Runs the copy's program. */
@@ -170,9 +172,21 @@ interface Note {
  */
 const notesIn = (home: string) => join(home, "staged");
 
+/**
+ * The notes' folder, when it is one framevise may use: a folder, or nothing yet. Behind a link is
+ * someone else's folder, so nothing there is read, listed, written or removed, and an add goes on
+ * without notes.
+ */
+function ownNotes(home: string): string | undefined {
+  const folder = notesIn(home);
+  const at = lstatSync(folder, { throwIfNoEntry: false });
+  return !at || at.isDirectory() ? folder : undefined;
+}
+
 /** Writes the note of the staged copy `name` whole, and to the disk, before it returns. */
 function writeNote(home: string, name: string, note: Note): void {
-  const folder = notesIn(home);
+  const folder = ownNotes(home);
+  if (!folder) return;
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const path = join(folder, `${name}.json`);
   writeFileSync(`${path}.tmp`, JSON.stringify(note), { flush: true });
@@ -185,13 +199,22 @@ function writeNote(home: string, name: string, note: Note): void {
   }
 }
 
-/** The note at `path`, or undefined when it cannot be read as one. */
+/**
+ * The note at `path`, or undefined when it cannot be read as one. Only an ordinary, small file is
+ * read: a link is not followed, and a pipe is not waited on.
+ */
 function readNote(path: string): Note | undefined {
+  let fd: number | undefined;
   try {
-    const note = JSON.parse(readFileSync(path, "utf8")) as Note | null;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const bytes = fstatSync(fd).isFile() ? readAtMost(fd, NOTE_MAX_BYTES) : undefined;
+    if (!bytes) return undefined;
+    const note = JSON.parse(bytes.toString("utf8")) as Note | null;
     return typeof note?.film === "string" && typeof note.size === "number" ? note : undefined;
   } catch {
     return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -207,7 +230,17 @@ const noted = (at: Stats, note: Note) =>
 
 /** Drops the note of `name` once no file is left under it. */
 function settle(home: string, left: string, name: string): void {
-  if (!lstatSync(left, { throwIfNoEntry: false })) discard(join(notesIn(home), `${name}.json`));
+  const notes = ownNotes(home);
+  if (notes && !lstatSync(left, { throwIfNoEntry: false })) discard(join(notes, `${name}.json`));
+}
+
+/**
+ * Whether `entry` is a note a killed engine began: notes are written without a pause, under this
+ * name until they are whole. Any other file in the folder is not framevise's to remove.
+ */
+function halfWritten(notes: string, entry: string): boolean {
+  if (!entry.endsWith(".json.tmp") || !OWN.test(entry.slice(0, -".json.tmp".length))) return false;
+  return lstatSync(join(notes, entry), { throwIfNoEntry: false })?.isFile() === true;
 }
 
 /**
@@ -216,16 +249,16 @@ function settle(home: string, left: string, name: string): void {
  * the one noted, is dropped. A lost or damaged note leaves its file where it is.
  */
 function clearLeft(dir: string, home: string, source?: Stats): void {
-  if (!existsSync(notesIn(home))) return;
+  const notes = ownNotes(home);
+  if (!notes || !existsSync(notes)) return;
   const film = realTarget(dir);
   const folder = filmPath(dir, STAGING);
-  for (const entry of readdirSync(notesIn(home))) {
-    // A note half written by a killed engine: notes are written without a pause.
-    if (entry.endsWith(".tmp")) discard(join(notesIn(home), entry));
+  for (const entry of readdirSync(notes)) {
+    if (halfWritten(notes, entry)) discard(join(notes, entry));
     const name = entry.slice(0, -".json".length);
     const left = join(folder, name);
     if (!entry.endsWith(".json") || !OWN.test(name) || staged.has(left)) continue;
-    const note = readNote(join(notesIn(home), entry));
+    const note = readNote(join(notes, entry));
     if (note?.film !== film) continue;
     const at = lstatSync(left, { throwIfNoEntry: false });
     if (at && noted(at, note)) {
@@ -233,7 +266,7 @@ function clearLeft(dir: string, home: string, source?: Stats): void {
       discard(left);
       settle(home, left, name);
     } else {
-      discard(join(notesIn(home), entry));
+      discard(join(notes, entry));
     }
   }
 }
@@ -294,7 +327,9 @@ function commit(
   // A file at the name already is kept if it is this one, as a killed add leaves it, and is never
   // written over.
   const there = lstatSync(dest, { throwIfNoEntry: false });
-  if (there && (fileFault(there) !== undefined || digestNow(dest) !== sha256)) {
+  // One of another size is not this file, and is not read: it may be of any length.
+  const same = () => there?.size === lstatSync(temp).size && digestNow(dest) === sha256;
+  if (there && (fileFault(there) !== undefined || !same())) {
     throw refuse(
       `${path} is already there and is not this file: move it away, or give another --id`,
     );

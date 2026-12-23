@@ -1,6 +1,6 @@
 /** What comes into a film by `addAsset`: what is copied, what is refused and what a row says. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -303,6 +303,84 @@ describe("adding a file", () => {
       assert.deepEqual(notes(root), []);
     }));
 
+  test("reads, lists and removes nothing behind a staged folder that is a link", () =>
+    withRig(async ({ root, film, source, add }) => {
+      const theirs = join(root, "docs");
+      mkdirSync(theirs);
+      mkdirSync(join(root, "home"));
+      symlinkSync(theirs, join(root, "home/staged"));
+      leftover(root, film, 1);
+      writeFileSync(join(theirs, `${basename(LEFT(2))}.json.tmp`), "mine");
+      writeFileSync(join(theirs, "draft.tmp"), "mine");
+      const before = snapshot(theirs);
+      await add({ file: source("a.wav"), id: "a" });
+      await add({ synth: "tick", capability: undefined });
+      assert.deepEqual(snapshot(theirs), before);
+      // Its note is there to read, and was not.
+      assert.ok(existsSync(join(film, LEFT(1))));
+    }));
+
+  test("adds past a staged folder that is a link leading nowhere", () =>
+    withRig(async ({ root, source, add }) => {
+      mkdirSync(join(root, "home"));
+      symlinkSync(join(root, "nowhere"), join(root, "home/staged"));
+      await add({ file: source("a.wav"), id: "a" });
+      assert.ok(!existsSync(join(root, "nowhere")));
+    }));
+
+  test("removes of the half-written files only the notes framevise began", () =>
+    withRig(async ({ root, source, add }) => {
+      const staged = join(root, "home/staged");
+      mkdirSync(staged, { recursive: true });
+      const ours = `${basename(LEFT(1))}.json.tmp`;
+      const theirs = [
+        "draft.tmp",
+        "draft.json.tmp",
+        "add-mine.wav.json.tmp",
+        `${basename(LEFT(2))}.tmp`,
+        `my-${ours}`,
+      ];
+      for (const name of [ours, ...theirs]) writeFileSync(join(staged, name), "{");
+      const link = `${basename(LEFT(3))}.json.tmp`;
+      symlinkSync(source("target.txt", "mine"), join(staged, link));
+      await add({ file: source("a.wav"), id: "a" });
+      assert.deepEqual(notes(root).sort(), [...theirs, link].sort());
+    }));
+
+  test("reads a note only when it is an ordinary, small file", () =>
+    withRig(async ({ root, film, source, add }) => {
+      // Each would name its leftover for removal, were it read.
+      for (const n of [1, 2, 3]) leftover(root, film, n);
+      const at = (n: number) => join(root, "home/staged", `${basename(LEFT(n))}.json`);
+      const elsewhere = join(root, "note.json");
+      writeFileSync(elsewhere, readFileSync(at(1)));
+      rmSync(at(1));
+      symlinkSync(elsewhere, at(1));
+      writeFileSync(at(2), `${" ".repeat(1 << 20)}${readFileSync(at(2), "utf8")}`);
+      rmSync(at(3));
+      mkdirSync(at(3));
+      await add({ file: source("a.wav"), id: "a" });
+      for (const n of [1, 2, 3]) assert.ok(existsSync(join(film, LEFT(n))), String(n));
+    }));
+
+  test("does not wait on a named pipe where a note would be", darwin, () =>
+    withRig(async ({ root, film, source, add }) => {
+      leftover(root, film, 1);
+      const pipe = join(root, "home/staged", `${basename(LEFT(1))}.json`);
+      const held = readFileSync(pipe, "utf8");
+      rmSync(pipe);
+      execFileSync("mkfifo", [pipe]);
+      // Writes the note to whoever reads the pipe, so a read of it fails here and does not hang.
+      const writer = spawn("/bin/sh", ["-c", 'printf %s "$1" > "$2"', "sh", held, pipe]);
+      try {
+        await add({ file: source("a.wav"), id: "a" });
+        assert.ok(existsSync(join(film, LEFT(1))));
+      } finally {
+        writer.kill("SIGKILL");
+      }
+    }),
+  );
+
   test("leaves a leftover whose note is lost, damaged or another film's", () =>
     withRig(async ({ root, film, source, add }) => {
       for (const n of [1, 2, 3]) leftover(root, film, n);
@@ -338,6 +416,16 @@ describe("adding a file", () => {
       mkdirSync(join(film, "sound"));
       writeFileSync(join(film, `sound/a-${sha(BEEP).slice(0, 8)}.wav`), "my own file");
       await untouched(root, () => add({ file, id: "a" }), /is already there/);
+    }));
+
+  test("refuses a file of another size at its name without reading it", () =>
+    withRig(async ({ film, source, add }) => {
+      const file = source("a.wav");
+      mkdirSync(join(film, "sound"));
+      const there = join(film, `sound/a-${sha(BEEP).slice(0, 8)}.wav`);
+      writeFileSync(there, "my own file", { mode: 0o000 });
+      await refused(add({ file, id: "a" }), /is already there/);
+      chmodSync(there, 0o644);
     }));
 
   test("leaves the file it is given where it already has its name", () =>
