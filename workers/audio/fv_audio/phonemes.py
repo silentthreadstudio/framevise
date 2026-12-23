@@ -61,7 +61,7 @@ def _misread(word: str, tokens: list) -> str | None:
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
     core = spoken.split(word)[1]
-    if spoken.dashed(word) and core.lower() not in DASH_NAMES:
+    if spoken.joined(word) and core.lower() not in DASH_NAMES:
         return f"joins numbers with a dash and is no range that is read here: {spoken.written_out(core)}"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"

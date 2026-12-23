@@ -72,9 +72,9 @@ const Amounts = z
   .optional();
 
 /**
- * Each line that holds a dashed number that is read, such as `101-105` or `Q1-Q4`, in script order: as
- * the script writes it and as it is said. Read it before the audio is used: a part number or a score
- * that looks like a range is read as one, and shows only here. Absent when no line holds one.
+ * Each line that holds a word with a digit and a dash, such as `101-105`, `Q1-Q4` or `GPT-4`, in script
+ * order: as the script writes it and as it is said. Read it before the audio is used: a part number or a
+ * score that looks like a range is read as one, and shows only here. Absent when no line holds one.
  */
 const Numbers = z
   .array(z.strictObject({ line: z.string().min(1), said: z.string().min(1) }))

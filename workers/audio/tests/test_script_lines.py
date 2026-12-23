@@ -131,6 +131,7 @@ def test_every_dashed_number_that_was_read_is_listed():
     assert spoken.said_lines(lines, film, spoken.dashed) == [
         {"line": lines[0], "said": "Pages 101 to 105, then Q1 to Q4 and noon to 5 p.m.."},
         {"line": lines[1], "said": "Open nine to five on x86-64 for five to ten dollars."},
+        {"line": lines[2], "said": lines[2]},
         {"line": lines[3], "said": "A 10 to 20 lot, then 3-1."},
     ]
 
@@ -162,6 +163,8 @@ HINTS = [
     ("3.8-3.11", None),
     ("1.000-2.000", None),
     ("5k-10k", None),
+    ("5000-10000", ["five zero zero zero, one zero zero zero zero", "five thousand to ten thousand"]),
+    ("2020-2010", ["two zero two zero, two zero one zero", "twenty twenty twenty ten"]),
     ("1" * 40 + "-2", None),
     ("H1-H2", ["H1 to H2"]),
     ("5pm-late", ["5pm to late"]),
@@ -194,6 +197,53 @@ def test_no_range_is_read_without_its_to(english, word):
 def test_a_number_too_long_to_say_is_refused(english, line):
     with pytest.raises(JobError, match="too long to say"):
         phonemes.words(english, line)
+
+
+@pytest.mark.parametrize(
+    "word",
+    "noon-close 9-late 9-close midnight-close 9-dusk dawn-noon noon-late 9-end 3-end 9-dawn 11-midday 5-sunset".split()
+    + ["dusk-midnight", "17-late", "9pm-close", "noon\u2013Close", "9\u2011late"],
+)
+def test_an_open_ended_time_is_refused(english, word):
+    with pytest.raises(JobError) as e:
+        phonemes.words(english, f"Open {word}, daily.")
+    assert f"the word {word + ','!r}" in str(e.value)
+
+
+@pytest.mark.parametrize("word", ["9-closer", "late-90s", "2020-present", "GPT-3-GPT-5", "Q1-end", "3-A5", "end-user"])
+def test_what_is_no_time_is_still_read(english, word):
+    assert phonemes.words(english, f"At {word}, then.")
+
+
+@pytest.mark.parametrize(
+    "line",
+    "GPT-4 24-hour 2020-present GPT-3-GPT-5 Q1-end 3-A5 x86-64 COVID-19 A4-size".split()
+    + ["It took 5 -10 days."],
+)
+def test_a_dashed_word_with_a_digit_that_is_read_is_listed(english, line):
+    assert phonemes.words(english, line)
+    assert [entry["line"] for entry in spoken.said_lines([line], {}, spoken.dashed)] == [line]
+
+
+def test_no_reading_of_a_dashed_word_with_a_digit_is_missing_from_the_list(english):
+    rng = random.Random(1846)
+    words = "noon midnight late close end dawn GPT v Q FY A hour size present x s am pm k".split()
+    dashes = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d\u00ad"
+    read = 0
+    for _ in range(6000):
+        parts = [rng.choice([str(rng.randint(0, 10 ** rng.randint(1, 4))), rng.choice(words)]) for _ in range(3)]
+        word = rng.choice(["", "", "+", "(", "$"]) + parts[0] + rng.choice(dashes) + rng.choice(["", parts[1]])
+        word += rng.choice(["", "", rng.choice(dashes) + parts[2], parts[2], "%", ",", "."])
+        if not any(c.isdigit() for c in word):
+            continue
+        line = f"At {rng.choice(['', '5 '])}{word} then."
+        try:
+            phonemes.words(english, line)
+        except JobError:
+            continue
+        read += 1
+        assert [entry["line"] for entry in spoken.said_lines([line], {}, spoken.dashed)] == [line], word
+    assert read > 500, "too few were read to prove anything"
 
 
 @pytest.mark.parametrize("word", ["FY2023-FY2025", "after-noon", "midnight-blue", "9-to-5"])

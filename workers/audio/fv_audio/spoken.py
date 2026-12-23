@@ -74,9 +74,12 @@ _NAMED = frozenset(("7-11", "9-11"))  # names that go up like a range
 _DASH = r"[-‐‑‒–—―−]+"
 _JOINED = re.compile(rf"\d(?:[^\W\d_]|[%°.)'\"’”′″])*{_DASH}[+~($#]*\d")
 # The same with a word where a number would be: noon or midnight, two numbers with letters on them (H1-H2,
-# v2-v4), and a time with a word (5pm-late, dawn-5pm).
+# v2-v4), a time with a word (5pm-late, dawn-5pm), and an open-ended time (9-late, noon-close, dawn-noon).
+_HOUR_OR_NOON = r"(?:noon|midnight|(?<![\w.,:])(?:2[0-4]|1\d|0?[1-9])(?::\d\d)?(?:\s?[ap]\.?m\.?)?)(?!\w)"
+_END = r"\b(?:late|close|end|dusk|dawn|midday|sunset)\b"
 _WORDED = re.compile(
-    rf"(?:noon|midnight){_DASH}(?:\d|late\b)|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
+    rf"{_HOUR_OR_NOON}{_DASH}{_END}|{_END}{_DASH}{_HOUR_OR_NOON}"
+    rf"|(?:noon|midnight){_DASH}\d|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
     rf"|[^\W\d_]\.?\d+{_DASH}#?[^\W\d_]+\.?\d"
     rf"|\d[ap]\.?m\.?{_DASH}[^\W\d_]|[^\W\d_]{_DASH}\d+(?::\d\d)?[ap]\.?m(?![^\W\d_])",
     re.IGNORECASE,
@@ -175,6 +178,12 @@ def _noon(unit: str | None) -> str:
 
 
 def dashed(word: str) -> bool:
+    """Whether a word holds a digit and a dash of any kind, whatever its shape: each such word that is read
+    is listed, so that none is read untold."""
+    return any(c.isnumeric() for c in word) and any(unicodedata.category(c) == "Pd" or c in "−\u00ad" for c in word)
+
+
+def joined(word: str) -> bool:
     """Whether a word holds numbers joined by a dash, or a range with a word for one of them."""
     plain = word.translate(HYPHENS)
     return bool(_JOINED.search(plain) or _WORDED.search(plain))
@@ -239,11 +248,15 @@ def _pair(first: str, second: str) -> tuple[list[tuple[str, str]], bool]:
         clock = " to ".join(_clock(t) if t else _number(p) for t, p in zip(times, (first, second)))
         return [(clock, "if these are times"), (f"{_number(first)} to {_number(second)}", "if numbers")], True
     offers = [(digits, "")] if shaped else []
-    # Five digits or more are no amount of anything, as a rule: a zip code or a phone number.
-    if rising and max(len(first), len(second)) < 5:
+    if rising:
         offers.append((f"{_number(first)} to {_number(second)}", "if it is a range" if shaped or toll_free else ""))
         if (first, second) in (("7", "11"), ("9", "11")):
             offers.append((f"{_number(first)} {_number(second)}", "if it is a name"))
+    # A falling pair of years may be a phone number too: both are offered, neither with "to".
+    years = [p for p in (first, second) if re.fullmatch(r"1\d\d\d|20\d\d", p)]
+    if len(years) == 2 and values[0] >= values[1]:
+        offers.append((" ".join(_year(int(p)) for p in years), "if these are years"))
+        return offers, True
     if not offers and whole and len(first) <= 2 and len(second) <= 2:
         return [(f"{_number(first)} {_number(second)}", "if it is said as two numbers")], True
     return offers, not offers
