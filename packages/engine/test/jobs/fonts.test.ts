@@ -1,13 +1,11 @@
 /**
- * A film's web fonts: fetched once, kept with it, and never drawn from anything else. The server is
- * tried by itself first; then the real CLI renders, with the source played by a server on this Mac:
- * run it at each HyperFrames upgrade. That part is skipped when bunx cannot reach the CLI.
+ * The server a render's CLI asks for fonts, and the film's copy of them: fetched once, kept with
+ * the film, and read back only where it is whole and a font. `fonts-cli.test.ts` holds it to the
+ * real CLI.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,184 +14,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
-import { promisify } from "node:util";
+import { after, describe, test } from "node:test";
+import { drawnWith, FONT_RECORD, recordDrawn, replacedSince } from "../../src/jobs/fonts/record.ts";
 import {
-  FONT_PRELOAD,
   type FontFetch,
   fontServer,
   hasWhole,
   KEPT_FONTS,
   MOST_FILES,
-  type Pages,
-  readPages,
-  recordDrawn,
-  replacedSince,
-} from "../../src/jobs/fonts.ts";
-import {
-  createScheduler,
-  DEFAULT_HYPERFRAMES_VERSION,
-  HYPERFRAMES_KIND,
-  hyperframesRunner,
-  type Spawn,
-} from "../../src/jobs/index.ts";
-import { openJournal } from "../../src/journal/index.ts";
-import { tempJournal } from "../journal/adapters.ts";
-import { IDLE, SPAWNS } from "./helpers.ts";
-
-const spawn = SPAWNS[0]?.spawn as Spawn;
-const VERSION = DEFAULT_HYPERFRAMES_VERSION;
-const reachable = await promisify(execFile)("bunx", [`hyperframes@${VERSION}`, "--version"], {
-  timeout: 60_000,
-}).then(
-  () => true,
-  () => false,
-);
-
-const page = (style: string, family: string) => `<!doctype html>
-<html lang="en">
-  <head><style>${style}</style></head>
-  <body style="margin: 0">
-    <div id="root" data-composition-id="main" data-start="0" data-duration="0.1" data-width="64"
-      data-height="36" style="position: absolute; inset: 0; background: #123456; color: #fff;
-      font-family: '${family}'">Ag</div>
-  </body>
-</html>
-`;
-
-describe("a web font, with the real CLI", {
-  skip: reachable ? false : `bunx cannot reach hyperframes@${VERSION} (offline?)`,
-}, () => {
-  const dir = mkdtempSync(join(tmpdir(), "fv-fonts-"));
-  /** What the server answers for the stylesheet and the font file, and what it was asked. */
-  const answers = { css: 200, file: 200 };
-  const font = Buffer.alloc(48);
-  font.writeUInt32BE(0x774f4632, 0);
-  font.writeUInt32BE(48, 8);
-  const asked: string[] = [];
-  const server = createServer((request, response) => {
-    const url = request.url ?? "";
-    asked.push(url);
-    const css = url.startsWith("/fonts.googleapis.com/");
-    const status = css ? answers.css : answers.file;
-    response.statusCode = status;
-    response.end(
-      status !== 200
-        ? "no"
-        : css
-          ? "@font-face { font-style: normal; font-weight: 400; " +
-            "src: url(https://fonts.gstatic.com/s/zzfvtest/v1/a.woff2) format('woff2'); }"
-          : font,
-    );
-  });
-  const kept = { ...process.env };
-  const fontFetch = (url: string) => {
-    const to = new URL(url);
-    const port = (server.address() as AddressInfo).port;
-    return fetch(`http://127.0.0.1:${port}/${to.hostname}${to.pathname}${to.search}`);
-  };
-
-  before(async () => {
-    await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
-  });
-  after(async () => {
-    for (const name of ["HYPERFRAMES_FONT_CACHE_DIR"]) {
-      if (kept[name] === undefined) delete process.env[name];
-      else process.env[name] = kept[name];
-    }
-    server.closeAllConnections();
-    await new Promise((go) => server.close(go));
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  let films = 0;
-  /** A project of one page; a new font cache, so nothing is known from before. */
-  function film(html: string) {
-    const at = join(dir, `film-${++films}`);
-    mkdirSync(join(at, "project", "fonts"), { recursive: true });
-    writeFileSync(join(at, "project", "index.html"), html);
-    process.env.HYPERFRAMES_FONT_CACHE_DIR = join(at, "cache");
-    const frames = join(at, "16x9.noindex");
-    const render = async () => {
-      const { path, cleanup } = tempJournal();
-      const journal = openJournal(path);
-      const scheduler = createScheduler({
-        journal,
-        runners: [hyperframesRunner({ fontFetch })],
-        machine: { memBudgetGb: 11 },
-        spawn,
-        headroom: IDLE,
-      });
-      try {
-        const input = {
-          project: join(at, "project"),
-          runners: { hyperframes: VERSION },
-          fps: 30,
-          from: 0,
-          to: 3,
-          frames,
-          film: at,
-        };
-        return (await scheduler.submit({ film: "fonts", kind: HYPERFRAMES_KIND, input }).done).job;
-      } finally {
-        await scheduler.close();
-        journal.close();
-        cleanup();
-      }
-    };
-    const drawn = () =>
-      existsSync(frames) ? readdirSync(frames).filter((f) => f.endsWith(".png")).length : 0;
-    return { at, render, drawn };
-  }
-
-  test("keeps the family with the film, and draws from it with no network", {
-    timeout: 120_000,
-  }, async () => {
-    const f = film(page("", "Zzfv Test"));
-    asked.length = 0;
-    const first = await f.render();
-    assert.equal(first.status, "done", first.reason);
-    assert.equal(f.drawn(), 3);
-    assert.ok(asked.length > 0 && asked.every((url) => !url.includes("text=")), asked.join());
-    assert.ok(existsSync(join(f.at, KEPT_FONTS, "zzfv-test", "whole.css")));
-    rmSync(join(f.at, "16x9.noindex"), { recursive: true });
-    asked.length = 0;
-    const again = await f.render();
-    assert.equal(again.status, "done", again.reason);
-    assert.deepEqual(asked, []);
-  });
-
-  test("refuses a first family nothing has, and keeps no frame", {
-    timeout: 120_000,
-  }, async () => {
-    answers.css = 400;
-    try {
-      const f = film(page("", "Zzfv Nowhere").replace("font-family: ", "font-family:"));
-      const job = await f.render();
-      assert.equal(job.status, "failed");
-      assert.match(job.reason ?? "", /no font Zzfv Nowhere/);
-      assert.equal(f.drawn(), 0);
-    } finally {
-      answers.css = 200;
-    }
-  });
-
-  test("asks nothing of the web for a font in the film's folder", {
-    timeout: 120_000,
-  }, async () => {
-    const face = '@font-face { font-family: "Own"; src: url("fonts/own.woff2"); }';
-    const f = film(page(face, "Own"));
-    writeFileSync(join(f.at, "project", "fonts", "own.woff2"), "not really a font");
-    asked.length = 0;
-    const job = await f.render();
-    assert.equal(job.status, "done", job.reason);
-    assert.deepEqual(asked, []);
-  });
-});
+} from "../../src/jobs/fonts/serve.ts";
 
 const woff2 = (fill = 0) => {
   const bytes = Buffer.alloc(64, fill);
@@ -238,11 +69,9 @@ describe("the fonts kept with a film", () => {
   const offline = async (): Promise<Response> => {
     throw new TypeError("fetch failed");
   };
-  const plain: Pages = { first: new Set(), weights: [400], letters: false };
-
   /** Asks as the CLI does: the stylesheet, then each file it names. */
-  async function drawn(at: string, query: string, fetcher: FontFetch, pages = plain) {
-    const server = await fontServer(at, pages, fetcher);
+  async function drawn(at: string, query: string, fetcher: FontFetch) {
+    const server = await fontServer(at, fetcher);
     try {
       const ask = (path: string) => fetch(`${server.address}/${path}`);
       const css = await ask(`${CSS}${query}`);
@@ -267,7 +96,7 @@ describe("the fonts kept with a film", () => {
     assert.match(note, /Zz Test, weight 400, https:\/\/fonts\.gstatic\.com\/.*, fetched on \d{4}-/);
     const later = await drawn(at, "Zz+Test:wght@400&text=AB", offline);
     assert.equal(later.fonts.length, 2);
-    assert.deepEqual(later.use.standIns, []);
+    assert.deepEqual(later.use.failed, []);
   });
 
   test("copies the renderer's cache as it is, until a new letter gets the family whole", async () => {
@@ -285,11 +114,17 @@ describe("the fonts kept with a film", () => {
     const first = await drawn(at, query, offline);
     assert.equal(first.body, face("A"));
     assert.deepEqual(first.fonts, [woff2(7)]);
-    assert.deepEqual(first.use, { letters: ["Zz Test"], standIns: [], unknown: [] });
-    recordDrawn(at, "b1", "16x9", first.use);
-    assert.equal(replacedSince(at, "b1", "16x9"), false);
+    assert.deepEqual(first.use, {
+      letters: ["Zz Test"],
+      served: ["Zz Test"],
+      failed: [],
+      whole: [],
+    });
+    const frames = join(at, ".fv/frames/b1");
+    recordDrawn(frames, { letters: first.use.letters, standIns: [] });
+    assert.deepEqual(replacedSince(at, frames), []);
     await drawn(at, "Zz+Test&text=AB", source());
-    assert.equal(replacedSince(at, "b1", "16x9"), true);
+    assert.deepEqual(replacedSince(at, frames), ["Zz Test"]);
     const again = await drawn(at, query, offline);
     assert.equal(again.body, face("whole0"), "the whole family is used for all of the film");
   });
@@ -300,7 +135,7 @@ describe("the fonts kept with a film", () => {
     assert.equal(got.body, face("A"));
     assert.equal(hasWhole(at, "Zz Test"), false);
     const offlineNew = await drawn(at, "Zz+Test&text=AB", offline);
-    assert.match(offlineNew.use.standIns[0] ?? "", /Zz Test 400 could not be fetched/);
+    assert.deepEqual(offlineNew.use.failed, ["Zz Test"]);
   });
 
   test("never uses what is not a font, a link, or a stylesheet naming another host", async () => {
@@ -315,77 +150,56 @@ describe("the fonts kept with a film", () => {
     symlinkSync(join(dir, "outside.woff2"), join(kept, file));
     assert.deepEqual((await drawn(at, "Zz+Test&text=A", offline)).fonts, []);
     writeFileSync(join(kept, "whole.css"), face("x", 400, "example.com"));
-    assert.equal((await drawn(at, "Zz+Test&text=A", offline)).status, 503);
+    assert.equal((await drawn(at, "Zz+Test&text=A", offline)).status, 400);
   });
 
-  test("names a stand-in only where the renderer lacks the weight asked", async () => {
+  test("answers 400 to what it cannot give, and says which families failed", async () => {
     const { at } = made();
-    assert.deepEqual((await drawn(at, "Inter&text=A", offline)).use.standIns, []);
-    const heavy = { ...plain, weights: [400, 500] };
-    const got = await drawn(at, "Inter&text=A", offline, heavy);
-    assert.match(got.use.standIns[0] ?? "", /because Inter 500 could not be fetched/);
+    const none = async () => new Response("no", { status: 400 });
+    const unknown = await drawn(at, "Zzfv+Nowhere", none);
+    assert.deepEqual([unknown.status, unknown.use.failed], [400, []]);
+    for (const status of [403, 500]) {
+      const got = await drawn(at, "Zzfv+Test", async () => new Response("no", { status }));
+      assert.deepEqual([got.status, got.use.failed], [400, ["Zzfv Test"]]);
+    }
     const cut = async (url: string) =>
       url.includes("googleapis") ? new Response(face("c")) : new Response(woff2().subarray(0, 50));
     const half = await drawn(at, "Zz+Cut&text=A", cut);
-    assert.deepEqual(half.fonts, []);
-    assert.equal(half.use.standIns.length, 1);
+    assert.deepEqual([half.fonts, half.use.failed, half.use.served], [[], ["Zz Cut"], []]);
   });
 
-  test("tells a first family nothing has, and passes over a later one", async () => {
+  test("fetches from the two font hosts only, whatever the request says it wrote", async () => {
     const { at } = made();
-    const none = async () => new Response("no", { status: 400 });
-    const pages = { ...plain, first: new Set(["zzfv nowhere"]) };
-    assert.deepEqual((await drawn(at, "Zzfv+Nowhere", none, pages)).use.unknown, ["Zzfv Nowhere"]);
-    assert.deepEqual((await drawn(at, "Zzfv+Later", none, pages)).use.unknown, []);
+    asked.length = 0;
+    const server = await fontServer(at, source());
+    try {
+      await fetch(`${server.address}/${CSS}Zz+Test`, {
+        headers: { "x-framevise-url": "https://example.com/css2?family=Zz+Test" },
+      });
+    } finally {
+      server.close();
+    }
+    assert.deepEqual(
+      asked.map((url) => new URL(url).host),
+      ["fonts.googleapis.com"],
+    );
   });
 
-  test("refuses, by file and line, a font by web address or outside the page's folder", () => {
-    const project = join(made().at, "beats/b1");
-    mkdirSync(project, { recursive: true });
-    const refused = (text: string, message: RegExp) => {
-      writeFileSync(join(project, "a.css"), `body {}\n${text}`);
-      assert.throws(() => readPages(project), message);
-    };
-    refused('@import url("https://fonts.googleapis.com/css2?family=Lora");', /a\.css line 2 names/);
-    refused("@font-face { src: url(https://example.com/a.woff2) }", /web address/);
-    refused(
-      'src: url("../../fonts/own.woff2")',
-      /a\.css line 2 names \.\.\/\.\.\/fonts\/own\.woff2/,
-    );
-    writeFileSync(join(project, "a.css"), "p { font-family: 'Lora', serif; font-weight: 600 }");
-    const pages = readPages(project);
-    assert.deepEqual([...pages.first], ["lora"]);
-    assert.deepEqual(pages.weights, [400, 600]);
-  });
-});
-
-test("the CLI's own process tells the server the address as the renderer wrote it", async () => {
-  // The renderer's cache is keyed by that string, and `new URL` would spell an apostrophe anew.
-  const asked: unknown[] = [];
-  const server = createServer((request, response) => {
-    asked.push(request.headers["x-framevise-url"]);
-    response.end();
-  });
-  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
-  const address = "https://fonts.googleapis.com/css2?family=Zz&text=it's(1)";
-  try {
-    await promisify(execFile)(
-      "node",
-      [
-        `--import=data:text/javascript,${encodeURIComponent(FONT_PRELOAD)}`,
-        "-e",
-        `fetch(${JSON.stringify(address)})`,
-      ],
-      {
-        env: {
-          ...process.env,
-          FRAMEVISE_FONT_PROXY: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-        },
-        timeout: 20_000,
-      },
-    );
-  } finally {
+  test("drops the film's copy of a family, so it is fetched again", async () => {
+    const { at } = made();
+    await drawn(at, "Zz+Test&text=A", source());
+    const server = await fontServer(at, offline);
+    server.drop("Zz Test");
     server.close();
-  }
-  assert.deepEqual(asked, [address]);
+    assert.equal(hasWhole(at, "Zz Test"), false);
+  });
+
+  test("reads no record it did not write", () => {
+    const { at } = made();
+    const frames = join(at, ".fv/frames/b1");
+    for (const forged of ['{"letters":5}', '{"letters":[null],"standIns":{}}', "[null]", "no"]) {
+      writeFileSync(join(frames, FONT_RECORD), forged);
+      assert.deepEqual(drawnWith(frames), { letters: [], standIns: [] }, forged);
+    }
+  });
 });

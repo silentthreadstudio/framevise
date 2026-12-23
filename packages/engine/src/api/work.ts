@@ -77,7 +77,7 @@ import {
 } from "../film/picture.ts";
 import { readFilm, readFilmJson } from "../film/read.ts";
 import { assembleRunner } from "../jobs/assemble.ts";
-import { drawnWith, forgetDrawn, recordDrawn, replacedSince } from "../jobs/fonts.ts";
+import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
   diskOf,
@@ -88,7 +88,6 @@ import {
   HYPERFRAMES_KIND,
   type HyperframesInput,
   type HyperframesOptions,
-  type HyperframesOutput,
   hyperframesRunner,
   pageCopies,
 } from "../jobs/hyperframes.ts";
@@ -257,10 +256,8 @@ export function createWork({
     const stamp = () => filmPath(film.dir, framesStamp(part.id, format));
     // Nor are frames drawn with a stand-in, or letter by letter from a family since got whole.
     const fontsChanged =
-      replacedSince(film.dir, part.id, format) ||
-      drawnWith(film.dir, part.id, format).standIns.length > 0;
+      replacedSince(film.dir, frames).length > 0 || drawnWith(frames).standIns.length > 0;
     if (!framesMatch(stamp(), hash) || fontsChanged) {
-      forgetDrawn(film.dir, part.id, format);
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
     }
@@ -281,8 +278,7 @@ export function createWork({
     };
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
-    const { job, output } = await handle.done;
-    const fonts = (output as HyperframesOutput | undefined)?.fonts;
+    const { job } = await handle.done;
     // Frames are kept only for the picture they were drawn from, so it is looked at after every
     // job, one that failed among them.
     let unread: unknown;
@@ -305,11 +301,6 @@ export function createWork({
     const ours = written === undefined || written === hash || written === drawing(hash);
     if (edited || !ours) throw stale();
     if (written === drawing(hash)) writeFileSync(stamp(), hash);
-    if (fonts) recordDrawn(film.dir, part.id, format, fonts);
-    for (const why of fonts?.standIns ?? []) {
-      const message = `${what}: ${why}`;
-      if (!render.misses.some((miss) => miss.message === message)) render.misses.push({ message });
-    }
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -369,7 +360,8 @@ export function createWork({
         // A letter one part gained can get the film a family whole, after others were drawn from
         // letter-by-letter copies of it: those are drawn again, so no film mixes the two.
         for (const unit of units) {
-          if (!replacedSince(film.dir, unit.part.id, unit.format)) continue;
+          const folder = filmPath(film.dir, framesFolder(unit.part.id, unit.format));
+          if (replacedSince(film.dir, folder).length === 0) continue;
           render.outputs = render.outputs.filter(
             (o) =>
               o.beat !== unit.part.id ||

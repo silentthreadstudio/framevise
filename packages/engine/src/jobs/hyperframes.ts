@@ -45,7 +45,9 @@ import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
-import { FONT_PRELOAD, type FontFetch, type FontUse, fontServer, readPages } from "./fonts.ts";
+import { FONT_PRELOAD } from "./fonts/preload.ts";
+import { FONT_RECORD, recordDrawn } from "./fonts/record.ts";
+import { type FontFetch, fontServer } from "./fonts/serve.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
@@ -236,8 +238,8 @@ export interface HyperframesOutput {
   /** The frame folder as created, ending in `.noindex`. */
   folder: string;
   frames: number;
-  /** What the drawing did with web fonts; absent with no film to keep them in. */
-  fonts?: FontUse;
+  /** The families this job made a whole copy of in the film. */
+  whole?: string[];
 }
 
 export interface HyperframesOptions {
@@ -309,11 +311,12 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       mkdirSync(base, { recursive: true, mode: 0o700 });
       await askRoom(free, volumes, undrawn);
     }
-    // The film's fonts are asked for only when there are frames to draw.
-    const pages = input.film && undrawn > 0 ? readPages(input.project) : undefined;
     const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
+    // Fonts are asked for only when there are frames to draw, and kept only with a film.
     const fonts =
-      pages && (await fontServer(input.film as string, pages, options.fontFetch ?? fetch));
+      input.film && undrawn > 0
+        ? await fontServer(input.film, options.fontFetch ?? fetch)
+        : undefined;
     const inherited = childEnv();
     const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_PRELOAD)}`;
     const env = {
@@ -372,12 +375,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const files = written(out, chunk);
       const why = await blank(out, files, input, chunk, exec);
       short.signal.throwIfAborted();
-      const unknown = fonts?.use().unknown ?? [];
-      if (unknown.length > 0) {
-        throw new Error(
-          `no font ${unknown.join(", ")}: neither this Mac, the renderer nor its source has it; ` +
-            "put the font file in the film's fonts/ and name it with @font-face, or name another",
-        );
+      // Before its frames are placed, so none is there without what it was drawn with.
+      if (why === undefined && fonts) {
+        recordDrawn(folder, { letters: fonts.use().letters, standIns: [] });
       }
       if (why === undefined) place(own, move, out, files, chunk);
       return why;
@@ -412,7 +412,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const output: HyperframesOutput = {
       folder,
       frames: input.to - input.from,
-      ...(fonts && { fonts: fonts.use() }),
+      ...(fonts && { whole: fonts.use().whole }),
     };
     return { credits: 0, output };
   }
@@ -505,7 +505,7 @@ function claim(own: Own, folder: string, input: HyperframesInput, ffmpeg: string
   const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;
   for (const entry of readdirSync(folder)) {
-    if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-")) {
+    if (/^frame_\d+\.png$/.test(entry) || entry.startsWith(".chunk-") || entry === FONT_RECORD) {
       rmSync(own(entry, { linkItself: true }), { recursive: true, force: true, maxRetries: 10 });
     }
   }

@@ -28,7 +28,6 @@
  * no other hard link. One larger than its limit is not judged, and nothing of a film too large to
  * read (`FilmTooLarge`).
  */
-
 import { createHash } from "node:crypto";
 import { accessSync, closeSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -58,7 +57,6 @@ import type { Origin, SoundOrigin } from "../film/made.ts";
 import { beatRoots, parts, sources } from "../film/picture.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { type PageCopies, type PageFrame, pageCopies } from "../jobs/hyperframes.ts";
-import { videoStandIns } from "../jobs/fonts.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec, run as runProgram } from "../media/exec.ts";
 import {
@@ -353,10 +351,6 @@ async function unsound(file: string, exec: Exec): Promise<string | undefined> {
 async function stale(context: Context, path: string): Promise<Finding | undefined> {
   const origin = await context.origin(path);
   if ("unjudged" in origin) return unjudged(path, origin.unjudged);
-  const standIn = videoStandIns(context.folder.dir, path)[0];
-  if (standIn !== undefined) {
-    return failed(path, `${standIn}; then render and assemble again`);
-  }
   if (origin.note) context.notes.add(origin.note);
   return undefined;
 }

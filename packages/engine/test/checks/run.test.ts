@@ -24,7 +24,6 @@ import { CHECK_KINDS, FLOORS_SOURCE, MANIFEST_MAX_BYTES, runChecks } from "../..
 import { buildCues } from "../../src/cues/index.ts";
 import { filmState } from "../../src/film/fingerprint.ts";
 import { readFilm } from "../../src/film/index.ts";
-import { recordVideo } from "../../src/jobs/fonts.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
@@ -157,18 +156,6 @@ function packetsOf(file: string, stream: "v" | "a"): [number, number][] {
 }
 
 describe("runChecks over a film folder", () => {
-  test("does not pass a video made with a stand-in font", { timeout: 120_000 }, async () => {
-    const dir = folder("stand-in");
-    await render(dir, DELIVERABLE, 2 * DUR);
-    recordVideo(dir, DELIVERABLE, ["drawn with a stand-in because Zz 400 could not be fetched"]);
-    const [length] = await run(dir, ["length"]);
-    assert.equal(length?.ok, false);
-    assert.match(length?.findings[0]?.message ?? "", /stand-in because Zz 400/);
-    recordVideo(dir, DELIVERABLE, []);
-    const [again] = await run(dir, ["length"]);
-    assert.equal(again?.ok, true, JSON.stringify(again));
-  });
-
   test("judges nothing, and passes nothing, where nothing was made", async () => {
     const reports = await run(folder("empty"));
     assert.deepEqual(

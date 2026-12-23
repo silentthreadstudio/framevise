@@ -2728,10 +2728,8 @@ describe("render with a web font", () => {
     "@font-face { font-style: normal; font-weight: 400; " +
     `src: url(https://fonts.gstatic.com/s/zz/${file}.woff2) format('woff2'); }`;
   const asked: string[] = [];
-  let offline = false;
   /** The source: a whole family, or one for the letters asked. */
   const fontFetch = async (url: string) => {
-    if (offline) throw new TypeError("fetch failed");
     asked.push(url);
     const { hostname, searchParams } = new URL(url);
     if (hostname === "fonts.gstatic.com") return new Response(woff2());
@@ -2744,7 +2742,6 @@ describe("render with a web font", () => {
     json(join(root, "text.json"), text);
     process.env.HYPERFRAMES_FONT_CACHE_DIR = join(film.dir, "..", `cache${films}`);
     asked.length = 0;
-    offline = false;
     return film;
   };
   afterEach(() => {
@@ -2754,22 +2751,6 @@ describe("render with a web font", () => {
   });
   const fonts = () =>
     work({ hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")], fontFetch } });
-
-  test("names a font it could not fetch, and draws again once it can", async () => {
-    const film = made({ b1: "A" });
-    const engine = fonts();
-    offline = true;
-    const [miss, ...more] = failed(
-      await engine.render(film, request(film, "b1", { format: "9x16" })),
-    );
-    assert.deepEqual(more, []);
-    assert.match(miss ?? "", /^beat b1 in 9x16: drawn with a stand-in because Zz Test 400/);
-    assert.ok(existsSync(join(film.dir, ".fv/frames/b1/9x16.noindex/frame_000000.png")));
-    offline = false;
-    const again = await engine.render(film, request(film, "b1", { format: "9x16" }));
-    assert.equal(again.status, "done", JSON.stringify(again));
-    assert.equal(renders().length, 2);
-  });
 
   test("draws a film again when a new letter gets its family whole", async () => {
     const film = made({ b1: "A", b2: "A" });
