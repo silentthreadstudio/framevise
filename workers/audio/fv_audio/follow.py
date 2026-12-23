@@ -159,7 +159,7 @@ class Meter:
         y, self.shelf = lfilter(*SHELF, x, axis=0, zi=self.shelf)
         y, self.high = lfilter(*HIGH_PASS, y, axis=0, zi=self.high)
         c = np.cumsum(np.concatenate([[self.sum], (y**2).sum(axis=1)]))
-        self.marks.append(c[HOP - self.n % HOP :: HOP])
+        self.marks.append(c[HOP - self.n % HOP :: HOP].copy())  # a view would keep the whole block's sum
         self.sum, self.n = c[-1], self.n + len(x)
 
     def lufs(self, gated: bool = True) -> float:

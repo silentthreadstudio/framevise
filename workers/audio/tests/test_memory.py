@@ -47,3 +47,17 @@ def test_a_long_film_is_mixed_without_holding_it_in_memory(tmp_path, monkeypatch
         tracemalloc.stop()
     assert code == 0, json.loads((tmp_path / "result.json").read_text())
     assert peak < 150e6, f"{peak / 1e6:.0f} MB"
+
+
+def test_a_meter_keeps_only_its_marks(monkeypatch):
+    """Each block's marks were a view of that block's whole running sum: 344 MB a meter at 900 s."""
+    x = np.random.default_rng(1).normal(0, 0.1, (follow.BLOCK, 2))
+    tracemalloc.start()
+    try:
+        meter = follow.Meter()
+        for _ in range(20):
+            meter.add(x)
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert held < 2e6, f"{held / 1e6:.0f} MB"
