@@ -5,7 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { copyFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
@@ -86,15 +93,18 @@ describe("checkFloors with the page of its frames", () => {
     assert.deepEqual(asked, ["text 1", "shapes 1"]);
   });
 
-  test("could not tell what survives both copies, and says where and how small", async () => {
+  test("could not tell what survives both copies: one finding for a frame and reason", async () => {
     const file = await video("kept", still(two));
     const { pages } = page(two);
     const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
     assert.deepEqual(
       r.findings.map((f) => f.ok),
-      [null, null],
+      [null],
     );
-    assert.match(r.findings[0]?.message ?? "", /could not tell at 0:00 .* too small: 20 px cap/);
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /could not tell at 0:00 whether these 2 lines are text: .* the worst 20 px cap at 40,40 /,
+    );
   });
 
   test("could not tell when the copy differs elsewhere, or cannot be drawn", async () => {
@@ -102,15 +112,21 @@ describe("checkFloors with the page of its frames", () => {
     // The lines stay, and something else of the picture moved.
     const moved = two.slice();
     moved.fill(0, 0, W * 3 * 20);
+    // The lines go with the text, and the rest moved too.
+    const gone = picture([]);
+    gone.fill(0, 0, W * 3 * 20);
     for (const copies of [
       page(moved, picture([])).pages["16x9"],
+      page(gone).pages["16x9"],
+      // The lines stand a few pixels lower: ink where the frame had none.
+      page(picture([47, 157])).pages["16x9"],
       (async (_, frames) => frames.map(() => ({ why: "no page" }))) as PageCopies,
     ]) {
       const pages = { "16x9": copies };
       const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
       assert.deepEqual(
         r.findings.map((f) => f.ok),
-        [null, null],
+        [null],
       );
     }
   });
@@ -135,6 +151,18 @@ describe("a line judged at rest", () => {
     const file = await video("reveal", reveal(48));
     const r = await checkFloors({ film: spec, files: { "16x9": file } });
     assert.equal(r.ok, true, JSON.stringify(r.findings));
+    assert.doesNotMatch(r.findings[0]?.message ?? "", /-[\d.]+ px/);
+  });
+
+  test("a line that settles too small after an overshoot fails", async () => {
+    // 33 px, up to 41 a third of a second later, then back to 36 to rest.
+    const caps = (f: number) =>
+      f < 16 ? 33 : f < 32 ? Math.min(41, 17 + f) : Math.max(36, 73 - f);
+    const frames = Array.from({ length: 90 }, (_, f) => picture([100], caps(f)));
+    const file = await video("overshoot", frames);
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.equal(r.ok, false, JSON.stringify(r.findings));
+    assert.match(r.findings[0]?.message ?? "", /^36 px cap/);
   });
 
   test("a line still under the floor at rest fails with its size at rest", async () => {
@@ -142,6 +170,86 @@ describe("a line judged at rest", () => {
     const r = await checkFloors({ film: spec, files: { "16x9": file } });
     assert.equal(r.ok, false);
     assert.match(r.findings[0]?.message ?? "", /^30 px cap/);
+  });
+});
+
+/** Every file under `dir`, links not followed, with its bytes. */
+function held(dir: string): [string, string][] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e): [string, string][] => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return held(path);
+    return e.isFile() ? [[path, readFileSync(path, "utf8")]] : [];
+  });
+}
+
+describe("a copy of a page is never written into the film", () => {
+  const PAGE = "<html><body>the owner's own page</body></html>";
+  /** Says on stderr how many links the copy holds and what its page reads, and fails. */
+  const SPY =
+    'echo "links=$(find "$(dirname "$2")" -type l | wc -l | tr -d " ") $(head -c 12 "$2")" >&2; exit 1';
+
+  async function drawn(make: (film: string, outside: string) => void) {
+    const tmp = scratch("fv-page-links-");
+    try {
+      const film = join(tmp.dir, "film");
+      const outside = join(tmp.dir, "outside");
+      mkdirSync(join(film, "beat"), { recursive: true });
+      mkdirSync(outside);
+      make(film, outside);
+      const before = held(tmp.dir);
+      const copies = pageCopies(
+        () => ({ project: join(film, "beat"), composition: "comps/index.html", frame: 0 }),
+        { version: "x", fps: 30 },
+        () => ["sh", "-c", SPY, "sh"],
+      );
+      const [copy] = await copies("text", [0]);
+      assert.deepEqual(held(tmp.dir), before);
+      return copy && "why" in copy ? copy.why : "";
+    } finally {
+      tmp.cleanup();
+    }
+  }
+
+  const pageIn = (dir: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "index.html"), PAGE);
+  };
+
+  test("a folder that is a link inside the film is copied as a folder", async () => {
+    const why = await drawn((film) => {
+      pageIn(join(film, "shared"));
+      symlinkSync("../shared", join(film, "beat", "comps"));
+    });
+    assert.match(why, /links=0 <html><body>/);
+  });
+
+  test("a folder that is a link out of the film is copied as a folder", async () => {
+    const why = await drawn((film, outside) => {
+      pageIn(outside);
+      symlinkSync(outside, join(film, "beat", "comps"));
+    });
+    assert.match(why, /links=0 <html><body>/);
+  });
+
+  test("a link reached through a link is copied as what it points to", async () => {
+    const why = await drawn((film, outside) => {
+      pageIn(outside);
+      mkdirSync(join(film, "shared"));
+      symlinkSync(join(outside, "index.html"), join(film, "shared", "index.html"));
+      symlinkSync("../shared", join(film, "beat", "comps"));
+    });
+    assert.match(why, /links=0 <html><body>/);
+  });
+
+  test("a link that leads nowhere, or back to a folder that holds it, refuses the copy", async () => {
+    for (const target of ["gone.png", "..", "."]) {
+      const why = await drawn((film) => {
+        pageIn(join(film, "beat", "comps"));
+        symlinkSync(target, join(film, "beat", "link"));
+      });
+      assert.match(why, /could not be drawn again/, target);
+      assert.doesNotMatch(why, /links=/, target);
+    }
   });
 });
 
@@ -238,6 +346,76 @@ describe("copies drawn by the real CLI", {
       const expected = (kind: string) => ROWS.filter((row) => row[1] === kind).map(([n]) => n);
       assert.deepEqual(rowsOf(false), expected("fails"), JSON.stringify(r.findings, null, 1));
       assert.deepEqual(rowsOf(null), expected("untold"), JSON.stringify(r.findings, null, 1));
+    } finally {
+      project.cleanup();
+    }
+  });
+
+  /** Letters cut out of, or laid on, a box or a simple shape, which its copy must keep. */
+  const CUT = "M4 4h6v11h8v-11h6v28h-6v-11h-8v11h-6zM32 4h20v6h-7v22h-6v-22h-7z";
+  const BOX = "width:90px;height:40px;background-color:#fff";
+  const MASK = `url(&quot;data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='90' height='40'><path d='${CUT}'/></svg>`)}&quot;)`;
+  const rect = (more: string) =>
+    `<svg width="90" height="40"><rect width="90" height="40" fill="#fff" ${more}/></svg>`;
+  const SHAPES: [string, "kept" | "gone", string][] = [
+    ["a rect clipped by text", "kept", rect('clip-path="url(#ct)"')],
+    ["a rect clipped by outlines", "kept", rect('clip-path="url(#cp)"')],
+    ["a rect filled with a pattern", "kept", rect('style="fill:url(#pt)"')],
+    ["a clip path", "kept", `<div style="${BOX};clip-path:path('${CUT}')"></div>`],
+    ["a mask", "kept", `<div style="${BOX};-webkit-mask-image:${MASK}"></div>`],
+    [
+      "an ancestor's clip",
+      "kept",
+      `<div style="clip-path:path('${CUT}')"><div style="${BOX}"></div></div>`,
+    ],
+    [
+      "a child cut out of its parent's colour",
+      "kept",
+      `<div style="background-color:#fff"><div style="${BOX};background-color:inherit;clip-path:path('${CUT}')"></div></div>`,
+    ],
+    [
+      "shadows for pixels",
+      "kept",
+      `<div style="width:6px;height:6px;box-shadow:0 0 #fff,12px 0 #fff,24px 0 #fff,12px 12px #fff"></div>`,
+    ],
+    ["a filtered box", "kept", `<div style="${BOX};filter:blur(1px)"></div>`],
+    ["a box", "gone", `<div style="${BOX}"></div>`],
+    ["a box with one shadow", "gone", `<div style="${BOX};box-shadow:4px 4px #fff"></div>`],
+    ["a rect", "gone", rect("")],
+  ];
+
+  test("only what nothing gives another outline is unpainted", { timeout: 120_000 }, async () => {
+    const project = scratch("fv-page-shapes-");
+    const rows = SHAPES.map(
+      ([, , html], k) =>
+        `<div style="position:absolute;left:40px;top:${20 + 80 * k}px;width:200px">${html}</div>`,
+    );
+    const defs = `<svg width="0" height="0" style="position:absolute"><clipPath id="ct"><text y="34" style="${BIG}">Clip</text></clipPath><clipPath id="cp"><path d="${CUT}"/></clipPath><pattern id="pt" width="90" height="40" patternUnits="userSpaceOnUse"><path d="${CUT}" fill="#fff"/></pattern></svg>`;
+    // The ground has a picture of its own, which does not keep what stands on it.
+    writeFileSync(
+      join(project.dir, "index.html"),
+      `<!doctype html><html><body style="margin:0;background:#101010"><div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1080" data-height="1080" style="position:absolute;width:1080px;height:1080px;background:linear-gradient(#101010,#111)">${defs}${rows.join("")}</div></body></html>`,
+    );
+    try {
+      const copies = pageCopies(
+        () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+        { version: VERSION, fps: 30 },
+      );
+      const [whole] = await copies("text", [0]);
+      const [bare] = await copies("shapes", [0]);
+      assert.ok(whole && bare && "rgb" in whole && "rgb" in bare, JSON.stringify([whole, bare]));
+      /** The pale pixels of a row. */
+      const pale = ({ rgb, w }: PageCopy, k: number) => {
+        let n = 0;
+        for (let y = 10 + 80 * k; y < 90 + 80 * k; y++)
+          for (let x = 30; x < 260; x++) if ((rgb[3 * (y * w + x)] ?? 0) > 128) n++;
+        return n;
+      };
+      for (const [k, [name, what]] of SHAPES.entries()) {
+        const before = pale(whole, k);
+        assert.ok(before > 50, `${name} is not drawn`);
+        assert.equal(pale(bare, k), what === "kept" ? before : 0, name);
+      }
     } finally {
       project.cleanup();
     }

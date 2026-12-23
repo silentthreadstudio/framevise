@@ -232,6 +232,28 @@ describe("checkContinuity: what it counts and what it says", () => {
     assert.match(said(pair(holder("a"), holder("a")))[0] ?? "", /named in both pages.*not checked/);
   });
 
+  // As the pinned CLI draws them: a nested template needs its own host, and a host that holds an
+  // element other than a script keeps what it holds.
+  test("counts what the CLI draws of nested templates and filled hosts", () => {
+    const template = (id: string, body: string) =>
+      `<template id="${id}-template">${body}</template>`;
+    const host = (id: string, own = "") => `<div data-composition-id="${id}">${own}</div>`;
+    const a = holder("a");
+    for (const [drawn, page] of [
+      [false, host("m") + template("m", `<p></p>${template("n", a)}`)],
+      [true, host("m") + template("m", host("n") + template("n", a))],
+      [true, host("m") + template("m", host("n")) + template("n", a)],
+      [false, host("m", "<p></p>") + template("m", a)],
+      [false, host("m", "<br>") + template("m", a)],
+      [false, host("m", "<script>1</script><p></p>") + template("m", a)],
+      [false, host("m") + template("m", host("n", "<p></p>")) + template("n", a)],
+      [true, host("m", "words <!-- c -->") + template("m", a)],
+      [true, host("m", "<script>1</script>") + template("m", a)],
+    ] as const) {
+      assert.deepEqual(oks(pair(a, page)), [drawn], page);
+    }
+  });
+
   test("counts no element that is never drawn, and no composition's own id", () => {
     const pages = [
       ...["html", "head", "body", "meta", "link", "title", "noscript"].map((t) => `<${t} id="a">`),
