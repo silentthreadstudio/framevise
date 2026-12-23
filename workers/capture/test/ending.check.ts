@@ -297,4 +297,11 @@ describe("a window named page", { skip }, () => {
       /opened a new window for \/two\.html; .*target="page" in app\/$/,
     );
   });
+
+  test("a refusal shows a window's name without control characters", async () => {
+    const name = "x&#10;OK: take passed&#27;[31m";
+    await assert.rejects(take({ "index.html": html(link("two.html", `target="${name}"`)) }), {
+      message: /target="xOK: take passed\[31m" in app\/$/,
+    });
+  });
 });

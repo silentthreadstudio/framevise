@@ -106,6 +106,9 @@ const path = (url: string) => {
   return pathname + search;
 };
 
+/** A name the page chose, as a message shows it: it can neither break the line nor colour it. */
+const printable = (name: string) => name.replace(/\p{Cc}/gu, "");
+
 /**
  * Why the browser put a page of its own in place of the one at `url`. The headless one leaves that
  * page blank, so nothing on a frame would say it.
@@ -249,7 +252,7 @@ export class Navigation {
       if (!navigation.film || !/^https?:/.test(url)) return;
       navigation.#refusal ??=
         `the page opened a new window for ${path(url)}; a take records one page, so remove the ` +
-        `link's, form's or <base>'s target="${windowName || "_blank"}" in app/`;
+        `link's, form's or <base>'s target="${printable(windowName) || "_blank"}" in app/`;
     });
     return navigation;
   }
