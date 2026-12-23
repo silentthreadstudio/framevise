@@ -33,7 +33,13 @@ export const FormatCueTime = z.union([
 export type FormatCueTime = z.infer<typeof FormatCueTime>;
 
 /** One showing of an on-screen text: a `world.text` key, and when it comes and goes. */
-export const BeatText = z.strictObject({ id: RecordKey, on: CueTime, off: CueTime });
+export const BeatText = z.strictObject({
+  id: RecordKey,
+  on: CueTime,
+  off: CueTime,
+  /** Why this text is seen and not read: the reading-time check lists it and never fails it. */
+  glance: z.string().regex(/\S/).optional(),
+});
 export type BeatText = z.infer<typeof BeatText>;
 
 export const Beat = z.strictObject({

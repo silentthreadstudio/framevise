@@ -67,6 +67,51 @@ describe("checkReadingTime", () => {
     assert.deepEqual(oks(folder(TWO, [{ text: [span("label", 0.2, 1.3 - 1 / 30)] }])), [false]);
   });
 
+  test("offers both ways out of a failure", () => {
+    const [f] = check(folder(TWO, [{ text: [span("label", 0, 0.5)] }]));
+    assert.match(f?.message ?? "", /hold it longer.*`glance`/);
+  });
+
+  test("never fails a text marked glance, and lists its times and reason", () => {
+    const glance = "passes as a rhythm";
+    const dir = folder(TWO, [{ text: [{ ...span("label", 0.5, 0.9), glance }] }, {}]);
+    const found = check(dir);
+    assert.deepEqual(
+      found.map((f) => f.ok),
+      [true, true],
+    );
+    assert.equal(found[0]?.note, `not meant to be read: ${glance}`);
+    assert.match(found[0]?.message ?? "", /0\.40 s from 0\.50 s.*would need 1\.10 s.*rhythm/);
+    assert.match(found[1]?.message ?? "", /every text is marked `glance`/);
+    assert.equal(checkReadingTime(readFilm(dir)).ok, true);
+  });
+
+  test("lists a glance in a language with no reading speed, not as unjudged", () => {
+    const text = { ja: { ja: "こんにちは" } };
+    const [f] = check(folder(text, [{ text: [{ ...span("ja", 0, 1), glance: "a sign" }] }]));
+    assert.equal(f?.ok, true);
+    assert.match(f?.message ?? "", /cannot be told.*a sign/);
+  });
+
+  test("reads a showing when any of the entries it joins is to be read", () => {
+    const glance = { ...span("label", 0, 0.3), glance: "a flash" };
+    const [f, ...rest] = check(folder(TWO, [{ text: [glance, span("label", 0.3, 0.6)] }]));
+    assert.equal(rest.length, 0);
+    assert.equal(f?.ok, false);
+  });
+
+  test("names the world.text keys no beat lists, five and then a count", () => {
+    const keys = ["a", "b", "c", "d", "e", "f", "g"];
+    const text = Object.fromEntries([...keys, "label"].map((k) => [k, { en: "word" }]));
+    const found = check(folder(text, [{ text: [span("label", 0, 2)] }]));
+    assert.deepEqual(
+      found.map((f) => f.ok),
+      [true, true],
+    );
+    assert.match(found[1]?.message ?? "", /"a", "b", "c", "d", "e" and 2 more/);
+    assert.doesNotMatch(found[1]?.message ?? "", /"f"|"label"/);
+  });
+
   test("counts words with a letter or a digit, so bare signs are not read", () => {
     const sum = { sum: { en: "90 + 111 = 201" }, url: { en: "framevise.dev/docs" } };
     const [a, b] = check(folder(sum, [{ text: [span("sum", 0, 1.4), span("url", 0, 0.8)] }]));

@@ -42,6 +42,8 @@ describe("a beat plan's on-screen text", () => {
     ["no on", { id: shown.id, off: shown.off }],
     ["no off", { id: shown.id, on: shown.on }],
     ["an unknown key", { ...shown, dur: 1 }],
+    ["a blank glance", { ...shown, glance: "  " }],
+    ["a glance that is no sentence", { ...shown, glance: true }],
   ];
   for (const [label, entry] of refused) {
     test(`refuses ${label}, in Zod and in the JSON Schema`, () => {
@@ -50,6 +52,13 @@ describe("a beat plan's on-screen text", () => {
       assert.equal(jsonSchema(beat), false);
     });
   }
+
+  test("may be marked as seen and not read, with the reason", () => {
+    const input = withText([{ ...shown, glance: "one of three sums that pass as a rhythm" }]);
+    assert.deepEqual(validateFilm(input), []);
+    assert.equal(jsonSchema(input.beats[ID]), true);
+    assert.match(Beat.parse(input.beats[ID]).text?.[0]?.glance ?? "", /rhythm/);
+  });
 
   test("an id world.text does not have is an issue", () => {
     for (const id of ["nope", "constructor"]) {
