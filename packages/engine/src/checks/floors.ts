@@ -11,7 +11,8 @@
  *   ascenders, and a tall mark that rises over the x-height as a single stem (b d h k l t) is an
  *   ascender, not measured;
  * - a line of one height is capitals and digits when its glyphs stand tall and narrow, or when one
- *   of them has a shape only a capital has (`capitals.ts`), else lowercase;
+ *   of them has a shape only a capital has (`capitals.ts`), else lowercase. Told by shape, its
+ *   cap is the middle glyph's height: round capitals overshoot it;
  * - a line with no capital or digit has no cap on screen: it fails only when even the upper
  *   declared cap-to-x-height ratio leaves it under the floor;
  * - a label of one or two glyphs counts when it reads as a capital or numeral, has clear ground
@@ -288,7 +289,9 @@ function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "x
   if (tallest <= X_BAND * shortest) {
     // One height on the baseline: a run of capitals and digits, or of lowercase.
     const narrow = median(base.map((m) => height(m) / width(m))) >= CAP_ASPECT;
-    if (narrow || base.some((m) => capitalOnly(glyph(ink, m)))) return { capPx: tallest };
+    if (narrow) return { capPx: tallest };
+    // Round capitals stand a little over the cap; the flat ones are most of a line.
+    if (base.some((m) => capitalOnly(glyph(ink, m)))) return { capPx: median(heights) };
     xPx = median(heights);
     capitals = [];
   } else {

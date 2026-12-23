@@ -149,7 +149,7 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `floors.ts`, whose limits are its own: a change to them changes `CHECKS_VERSION`
  * through it. `run.test.ts` holds it to the file.
  */
-export const FLOORS_SOURCE = "b747b0c37dcf0bce";
+export const FLOORS_SOURCE = "c435f9ef615dbd4c";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 5;

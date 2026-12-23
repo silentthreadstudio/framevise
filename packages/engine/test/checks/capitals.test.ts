@@ -52,6 +52,13 @@ const SHAPES: Record<string, [number, number, number, number][]> = {
     [5.2, 6, 1.2, 2],
     [1.6, 5, 3.2, 1],
   ],
+  // A round capital, a little over and under the cap.
+  O: [
+    [1.2, -0.25, 4, 1.2],
+    [1.2, 7.05, 4, 1.2],
+    [0, 0.95, 1.2, 6.1],
+    [5.2, 0.95, 1.2, 6.1],
+  ],
   // Lowercase (and what draws like it).
   n: [
     [0, 0, 1.2, 8],
@@ -114,6 +121,10 @@ describe("capitals of one height", () => {
   test("a line under the floor measures under it, one over it over it", () => {
     assert.equal(word("HEHE", 36)[0]?.capPx, 36);
     assert.equal(word("HEHE", 44)[0]?.capPx, 44);
+  });
+
+  test("round capitals standing over the cap do not lift the measure", () => {
+    assert.equal(word("HOH", 32)[0]?.capPx, 32);
   });
 
   test("lowercase shapes keep their range of caps", () => {
