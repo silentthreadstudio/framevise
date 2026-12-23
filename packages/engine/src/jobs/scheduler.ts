@@ -295,9 +295,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   };
 
   /** Shows why a queued job waits; a running job between two processes keeps its record. */
-  const note = (job: LiveJob, reason: string) => {
+  const note = (job: LiveJob, reason: string | undefined) => {
     if (job.record.status === "queued" && job.record.reason !== reason) {
-      write(job, { status: "queued", reason });
+      write(job, { status: "queued", ...(reason ? { reason } : {}) });
     }
   };
 
@@ -506,6 +506,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           // send: nothing is counted. Any other figure may have been taken, and stays.
           if (estimated && !before.spent) ({ spent: job.spent, record: job.record } = before);
           throw e;
+        }
+      },
+      waiting: (why) => {
+        try {
+          note(job, why);
+        } catch {
+          // Only the shown reason is lost; the job still waits its turn.
         }
       },
     };

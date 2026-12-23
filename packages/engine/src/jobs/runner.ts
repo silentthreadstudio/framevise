@@ -48,6 +48,11 @@ export interface RunContext {
    * first estimate throws, nothing is counted: the runner must then send nothing.
    */
   spend(credits: number, estimated?: boolean): void;
+  /**
+   * Shows why the job, still queued, waits for something its runner holds back, such as a limit of
+   * its own; `undefined` once it waits no more.
+   */
+  waiting(why: string | undefined): void;
 }
 
 /** What a run returns: its output and the credits it spent (A19; 0 for local work). */

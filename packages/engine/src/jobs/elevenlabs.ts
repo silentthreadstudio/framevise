@@ -13,6 +13,9 @@
  * `failed-voice/<job id>` in the engine home, and the error says why, where and what it cost.
  * Nothing is retried.
  *
+ * At most `REQUESTS_AT_ONCE` jobs ask at once; the rest wait in the order they were submitted, and
+ * a second job for a folder that one already asks for is refused with nothing sent.
+ *
  * Credits: the estimate is journaled before the speech request is sent, and replaced by the
  * `character-cost` of whatever answers. Without that header a 4xx counts 0; a 5xx, a 200, a
  * redirect and no answer at all keep the estimate, since the voice may have been made; only an
@@ -36,6 +39,12 @@ export const ELEVENLABS_PROVIDER = "elevenlabs";
 export { ELEVENLABS_KEY, ELEVENLABS_VOICE };
 /** How long one request may take: 4 minutes, far more than a short script needs to be spoken. */
 export const REQUEST_TIMEOUT_MS = 240_000;
+/**
+ * How many jobs may have requests open at once: 2, what ElevenLabs' smallest plan allows
+ * (https://elevenlabs.io/docs/help-center/technical/api-error-code-429), so a queue of takes is not
+ * answered with HTTP 429 and a mistake spends at most two at a time.
+ */
+export const REQUESTS_AT_ONCE = 2;
 
 const API = "https://api.elevenlabs.io";
 
@@ -87,6 +96,9 @@ export interface ElevenLabsOptions {
 export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
   const api = options.api ?? API;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const turn = turns(REQUESTS_AT_ONCE);
+  /** The folders being asked for, by the job that asks. Lowercased: macOS reads one for two. */
+  const asked = new Map<string, string>();
   return {
     kind: ELEVENLABS_KIND,
     provider: ELEVENLABS_PROVIDER,
@@ -110,73 +122,128 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       for (const file of [take, words]) own(join(under, basename(file)));
       const held = [take, words].find((path) => existsSync(path));
       if (held) throw new Error(`${held} already holds a take: give this one another folder`);
-
-      const [key, voice] = readSecrets([ELEVENLABS_KEY, ELEVENLABS_VOICE], options.env) as [
-        string,
-        string,
-      ];
-      if (!/^[A-Za-z0-9_-]+$/.test(voice)) {
-        throw new Error(`${ELEVENLABS_VOICE} is not a voice id: set it again`);
-      }
-      /** A request's signal, and what to say once its time limit is what ended it. */
-      const within = (): Limit => {
-        const timer = AbortSignal.timeout(timeoutMs);
-        return {
-          signal: AbortSignal.any([ctx.signal, timer]),
-          late: () =>
-            timer.aborted ? `ElevenLabs timed out after ${timeoutMs / 1000} s` : undefined,
-        };
-      };
-
-      const listing = within();
-      const models = await call(`${api}/v1/models`, key, listing);
-      checkModel(await json(models, listing), input.model, text);
-      const speech = within();
-      const response = await call(
-        `${api}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
-        key,
-        speech,
-        { text, model_id: input.model },
-        { estimate: estimate(text, input.model), spend: ctx.spend },
-      );
-      const charged = costOf(response);
-      const arrived = await receive(response, speech);
-      try {
-        const spoken = read(arrived, text);
-        ctx.signal.throwIfAborted();
-        mkdirSync(own(under), { recursive: true });
-        writeFileSync(own(join(under, "take.mp3")), spoken.audio, { flag: "wx" });
-        const list = `${JSON.stringify(spoken.words, null, 2)}\n`;
-        writeFileSync(own(join(under, "words.json")), list, { flag: "wx" });
-      } catch (e) {
-        const spent =
-          charged === null
-            ? `an estimated ${estimate(text, input.model)} credits (no character-cost header)`
-            : `${charged} credits`;
-        const aside = `${under}.failed-${ctx.job}`;
-        const home = join(engineHome(options.env), "failed-voice", ctx.job);
-        const kept = keepSomewhere(
-          [
-            [`${folder}.failed-${ctx.job}`, (name) => own(join(aside, name))],
-            [home, (name) => join(home, name)],
-          ],
-          arrived,
-          [key, voice],
+      // Claimed and queued before anything is awaited, so both keep the order of the submits.
+      const claim = folder.toLowerCase();
+      const by = asked.get(claim);
+      if (by !== undefined) {
+        throw new Error(
+          `${folder} is already being asked for by job ${by}: nothing was sent; ` +
+            "wait for that job, or give this one another folder",
         );
-        throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
+      }
+      asked.set(claim, ctx.job);
+      let done: (() => void) | undefined;
+      try {
+        done = await turn(ctx);
+        return await ask();
+      } finally {
+        asked.delete(claim);
+        done?.();
       }
 
-      const output: ElevenLabsOutput = {
-        take,
-        words,
-        model: input.model,
-        characters: [...text].length,
-        estimate: estimate(text, input.model),
-        charged,
-      };
-      return { credits: charged ?? output.estimate, estimated: charged === null, output };
+      async function ask() {
+        const [key, voice] = readSecrets([ELEVENLABS_KEY, ELEVENLABS_VOICE], options.env) as [
+          string,
+          string,
+        ];
+        if (!/^[A-Za-z0-9_-]+$/.test(voice)) {
+          throw new Error(`${ELEVENLABS_VOICE} is not a voice id: set it again`);
+        }
+        /** A request's signal, and what to say once its time limit is what ended it. */
+        const within = (): Limit => {
+          const timer = AbortSignal.timeout(timeoutMs);
+          return {
+            signal: AbortSignal.any([ctx.signal, timer]),
+            late: () =>
+              timer.aborted ? `ElevenLabs timed out after ${timeoutMs / 1000} s` : undefined,
+          };
+        };
+
+        const listing = within();
+        const models = await call(`${api}/v1/models`, key, listing);
+        checkModel(await json(models, listing), input.model, text);
+        const speech = within();
+        const response = await call(
+          `${api}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
+          key,
+          speech,
+          { text, model_id: input.model },
+          { estimate: estimate(text, input.model), spend: ctx.spend },
+        );
+        const charged = costOf(response);
+        const arrived = await receive(response, speech);
+        try {
+          const spoken = read(arrived, text);
+          ctx.signal.throwIfAborted();
+          mkdirSync(own(under), { recursive: true });
+          writeFileSync(own(join(under, "take.mp3")), spoken.audio, { flag: "wx" });
+          const list = `${JSON.stringify(spoken.words, null, 2)}\n`;
+          writeFileSync(own(join(under, "words.json")), list, { flag: "wx" });
+        } catch (e) {
+          const spent =
+            charged === null
+              ? `an estimated ${estimate(text, input.model)} credits (no character-cost header)`
+              : `${charged} credits`;
+          const aside = `${under}.failed-${ctx.job}`;
+          const home = join(engineHome(options.env), "failed-voice", ctx.job);
+          const kept = keepSomewhere(
+            [
+              [`${folder}.failed-${ctx.job}`, (name) => own(join(aside, name))],
+              [home, (name) => join(home, name)],
+            ],
+            arrived,
+            [key, voice],
+          );
+          throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
+        }
+
+        const output: ElevenLabsOutput = {
+          take,
+          words,
+          model: input.model,
+          characters: [...text].length,
+          estimate: estimate(text, input.model),
+          charged,
+        };
+        return { credits: charged ?? output.estimate, estimated: charged === null, output };
+      }
     },
   };
+}
+
+/**
+ * Lets `limit` jobs through at once, the rest in the order they asked. Resolves with what gives the
+ * turn back; rejects, leaving the line, when the job is cancelled first.
+ */
+function turns(limit: number): (ctx: RunContext) => Promise<() => void> {
+  const line: (() => void)[] = [];
+  let open = 0;
+  const giveBack = () => {
+    const next = line.shift();
+    if (next) next();
+    else open--;
+  };
+  return (ctx) =>
+    new Promise((resolve, reject) => {
+      ctx.signal.throwIfAborted();
+      if (open < limit) {
+        open++;
+        resolve(giveBack);
+        return;
+      }
+      const leave = () => {
+        line.splice(line.indexOf(start), 1);
+        reject(ctx.signal.reason);
+      };
+      const start = () => {
+        ctx.signal.removeEventListener("abort", leave);
+        ctx.waiting(undefined);
+        resolve(giveBack);
+      };
+      line.push(start);
+      ctx.signal.addEventListener("abort", leave, { once: true });
+      ctx.waiting(`waiting for a voice request slot: ${limit} are open at once at most`);
+    });
 }
 
 /** The text sent: one line of the script per line. */

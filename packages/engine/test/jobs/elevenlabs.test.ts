@@ -23,7 +23,7 @@ import { createInterface } from "node:readline";
 import { describe, type TestContext, test } from "node:test";
 import type { Job } from "@framevise/spec";
 import { parseWords } from "../../src/cues/index.ts";
-import { neverSent } from "../../src/jobs/elevenlabs.ts";
+import { neverSent, REQUESTS_AT_ONCE } from "../../src/jobs/elevenlabs.ts";
 import {
   createScheduler,
   ELEVENLABS_KIND,
@@ -664,6 +664,7 @@ describe("voice-elevenlabs credits", () => {
       exec: () => Promise.reject(new Error("no process")),
       port: () => Promise.reject(new Error("no port")),
       progress: () => {},
+      waiting: () => {},
       spend: (_, estimated) => {
         if (!estimated) throw new Error("the disk is full");
       },
@@ -1016,5 +1017,77 @@ describe("voice-elevenlabs a figure far above its estimate", () => {
     const { job } = await s.speak().done;
     assert.match(job.reason ?? "", /^ElevenLabs answered HTTP 422; elevenlabs reported 501 /);
     assert.equal(job.reason?.split("more than 20 times").length, 2);
+  });
+});
+
+describe("voice-elevenlabs requests at once", () => {
+  /** A server that holds each speech request until the test answers it. */
+  const holding = async (t: TestContext) => {
+    const held: { text: string; answer: () => void }[] = [];
+    const s = await setup(t, {
+      speak: (text, res) => {
+        held.push({ text, answer: () => spoken(text, res) });
+      },
+    });
+    const take = (n: number) =>
+      s.speak({ lines: [`take ${n}`], out: join(s.dir, "film", `take-${n}`) });
+    const record = (id: string) => s.journal.jobs(FILM).find((j) => j.id === id);
+    return { s, held, take, record };
+  };
+
+  test("holds no more than the limit open, in submit order, and a waiting one cancels", async (t) => {
+    const { s, held, take, record } = await holding(t);
+    const [first, second, third, fourth, fifth] = [1, 2, 3, 4, 5].map(take) as [
+      ReturnType<typeof take>,
+      ReturnType<typeof take>,
+      ReturnType<typeof take>,
+      ReturnType<typeof take>,
+      ReturnType<typeof take>,
+    ];
+    // Two requests under way may reach the server in either order; a later turn may not.
+    const answer = (text: string) => held.find((h) => h.text === text)?.answer();
+    assert.equal(REQUESTS_AT_ONCE, 2);
+    assert.ok(await until(() => held.length === 2));
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(s.seen.length, 4, "two model lists and two speech requests, no more");
+    assert.deepEqual(
+      [record(third.id)?.status, record(third.id)?.reason],
+      ["queued", "waiting for a voice request slot: 2 are open at once at most"],
+    );
+    third.cancel();
+    assert.equal((await third.done).job.status, "cancelled");
+    answer("take 1");
+    assert.equal((await first.done).job.status, "done");
+    assert.ok(await until(() => held.length === 3));
+    assert.equal(held[2]?.text, "take 4");
+    assert.equal(record(fourth.id)?.reason, undefined);
+    answer("take 2");
+    assert.ok(await until(() => held.length === 4));
+    assert.equal(held[3]?.text, "take 5");
+    answer("take 4");
+    answer("take 5");
+    for (const job of [second, fourth, fifth]) assert.equal((await job.done).job.status, "done");
+  });
+
+  test("sends the same take asked twice at once only once", async (t) => {
+    const { s, held, take } = await holding(t);
+    const first = take(1);
+    for (const out of ["take-1", "Take-1"]) {
+      const { job } = await s.speak({ out: join(s.dir, "film", out) }).done;
+      assert.equal(job.status, "failed");
+      assert.ok(job.reason?.includes(`already being asked for by job ${first.id}`), job.reason);
+      assert.match(job.reason ?? "", /nothing was sent; wait for that job/);
+      assert.equal(job.credits, undefined);
+    }
+    assert.ok(await until(() => held.length === 1));
+    held[0]?.answer();
+    assert.equal((await first.done).job.status, "done");
+    assert.equal(posts(s.seen).length, 1);
+  });
+
+  test("lets a take be asked again once its job is over", async (t) => {
+    const s = await setup(t, { speak: (_, res) => send(res, 401, {}) });
+    for (const _ of [1, 2]) assert.match((await s.speak().done).job.reason ?? "", /HTTP 401/);
+    assert.equal(posts(s.seen).length, 2);
   });
 });
