@@ -150,6 +150,19 @@ describe("the cues build route", () => {
       assert.equal(done.marks, 2);
     }));
 
+  test("names the field a scene takes its part of the voice in, when none plays a word", () =>
+    refused(
+      (h) => {
+        const spec = film([beatRef("b1", 1), beatRef("b2", 1)], { formats: ["16x9"] });
+        authored(h.film, { cues: { go: { mark: "voice:w0.start" } } }, spec);
+        words(h.film);
+      },
+      (e) => {
+        assert.match(said(e), /no beat's voice slice plays it/);
+        assert.match(said(e), /in film\.json, "voice": \{"slice": \[from, to\], "at": 0\}/);
+      },
+    ));
+
   test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
     refused(
       (h) => authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } }),

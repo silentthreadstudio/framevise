@@ -231,11 +231,17 @@ function kept(root: string, path: string): string | undefined {
   return readFilmFile(root, path).toString("utf8");
 }
 
+/** A word no one scene plays is put right in film.json, not where the cue names it. */
+const SLICES = `; each scene names its part of the take in film.json, "voice": {"slice": [from, to], "at": 0}`;
+
 const unresolved = (issues: readonly CueIssue[]) =>
   new RefusalError({
     error: "validation",
     message: `the cues do not resolve, so ${CUES} was not written: fix each miss, ${AGAIN}`,
-    misses: issues.map((i) => ({ message: `${i.file}${i.path} (${i.rule}): ${i.message}` })),
+    misses: issues.map((i) => {
+      const how = i.rule === "unplaced-word" ? SLICES : "";
+      return { message: `${i.file}${i.path} (${i.rule}): ${i.message}${how}` };
+    }),
   });
 
 /** A beat's entry in film.json, before the film is validated. */
