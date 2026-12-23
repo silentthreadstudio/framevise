@@ -264,6 +264,11 @@ export class Navigation {
     return this.#shown;
   }
 
+  /** The status that page was answered with. */
+  status(): number {
+    return this.#status;
+  }
+
   /** What a step that ran out of time was waiting for here, and since when. */
   waiting(): string | undefined {
     if (!this.#stall) return undefined;

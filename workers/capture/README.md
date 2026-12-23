@@ -38,7 +38,8 @@ Nothing waits and nothing is guessed: a missing element, a line out of view or a
 
 The first frame has the code in its final colours, those of a language inside another too (CSS and
 JavaScript in HTML, a Markdown fence), and so does a language typed into the file during a take. The
-recorder waits for the editor to load it, and after 30 s fails, naming the file.
+recorder waits for the editor to load it, and after 30 s fails, naming the file. A file too large for the
+editor to colour (over 300,000 lines or 20 MB) is recorded plain, and the worker says so.
 
 ## How long an answer takes
 
@@ -137,8 +138,10 @@ This holds for a link, `location` set by a script, `location.reload()`, a form, 
 `<meta>` refresh of no delay, and back and forward by `history` or `navigation`. A page that sends the
 visitor on at once is followed to where it stops. `events.json` gets one `navigate` event for each new
 document, with its `method`, its `url` (path and query), the answer's `status`, `t` and the first frame
-that shows it. After a redirect `url` is still the address asked for, and `shown` is that of the page on
-screen. Those made while the first page loads are followed and not logged. A `blob:`, `data:`
+that shows it. After a redirect `url` is still the address asked for, and `shown` is the one it landed
+on; what the page then does to its own address (`pushState`, `replaceState`) is not followed. Those made
+while the first page loads are followed, and logged as one line, `url` `/` on frame 0, only when they end
+at another address. A `blob:`, `data:`
 or `about:blank` document has one too, with no `status`, and `blob:` or `data:` alone as its `url`.
 
 The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation

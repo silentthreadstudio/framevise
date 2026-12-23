@@ -184,7 +184,9 @@ link.onclick = (event) => event.preventDefault();
       const run = await eight({ "index.html": html(on), "two.html": TWO }, [
         { do: "hold", ms: 100 },
       ]);
-      assert.deepEqual(run.navigations, []);
+      // One line, since it left the address the take opened.
+      assert.deepEqual(run.navigations, [["GET", "/"]]);
+      assert.equal(run.events.find((e) => e.kind === "navigate")?.shown, "/two.html");
       assert.equal(run.frame(0), run.frame(run.frames - 1));
       assert.equal(run.said.length, 0, "what a page sends as it first loads is not logged");
     });

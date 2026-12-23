@@ -308,6 +308,12 @@ export async function capture(
     );
     take = t;
     if (navigation) navigation.film = t;
+    // Nothing asked for the first load, so it has a line only when it ended at another address.
+    const landed = navigation?.page();
+    if (landed && landed !== "/") {
+      const status = navigation?.status();
+      t.event("navigate", { method: "GET", url: "/", status, shown: landed });
+    }
     const marks: Record<string, Mark> = {};
     const context: StepContext = { take: t, random: seeded(tape.seed), marks };
     await run("load", () => t.advance(0));

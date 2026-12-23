@@ -86,4 +86,15 @@ describe("a page reached through a redirect", { skip }, () => {
   test("and one reached directly has no second address", async () => {
     assert.deepEqual(await logged(link("/plain")), [["/plain", undefined]]);
   });
+
+  test("on the first load has one line, from the address the take opened", async () => {
+    const script = `<script>location.replace("/logout")</script>`;
+    const files = { "index.html": html(script), "server.mjs": server(HOME) };
+    const run = await record(app(files), []);
+    const lines = run.events.filter((e) => e.kind === "navigate");
+    assert.deepEqual(
+      lines.map((e) => [e.url, e.shown, e.status, e.frame]),
+      [["/", "/home?out", 200, 0]],
+    );
+  });
 });
