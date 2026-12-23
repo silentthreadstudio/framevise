@@ -41,7 +41,7 @@ import {
   type SynthName,
 } from "@framevise/spec";
 import { fileFault, printable, readAtMost } from "../client/registry.ts";
-import { filmPath, realTarget } from "../film/confine.ts";
+import { codeOf, filmPath, realTarget } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import { type Exec, localExec, withSignal } from "../media/exec.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/synth.ts";
@@ -271,9 +271,19 @@ function clearLeft(dir: string, home: string, source?: Stats): void {
   }
 }
 
+/** Makes the film's folder `path`, saying what to do when a file is in the way. */
+function makeFolder(dir: string, path: string): void {
+  try {
+    mkdirSync(filmPath(dir, path), { recursive: true });
+  } catch (e) {
+    if (codeOf(e) !== "EEXIST" && codeOf(e) !== "ENOTDIR") throw e;
+    throw refuse(`a file is where the folder ${path} goes: move or remove it, then add again`);
+  }
+}
+
 /** An unused name in the film's staging folder, noted before anything is put there. */
 function stage(dir: string, home: string, ext: string, size: number, source?: Stats): string {
-  mkdirSync(filmPath(dir, STAGING), { recursive: true });
+  makeFolder(dir, STAGING);
   clearLeft(dir, home, source);
   const name = `add-${randomBytes(8).toString("hex")}.${ext}`;
   const temp = join(filmPath(dir, STAGING), name);
@@ -291,8 +301,10 @@ function unstage(home: string, temp: string): void {
 
 /** Refuses a source in the staging folder, or below it: what is there is framevise's to remove. */
 function outsideStaging(dir: string, file: string): void {
-  const staging = statSync(filmPath(dir, STAGING), { throwIfNoEntry: false });
-  if (!staging) return;
+  const path = filmPath(dir, STAGING);
+  // Not `throwIfNoEntry`: under Bun it still throws where a file stands for `.fv`.
+  if (!existsSync(path)) return;
+  const staging = statSync(path);
   // By identity, so that no other spelling of the folder passes.
   for (let at = realTarget(dirname(file)); ; at = dirname(at)) {
     if (one(statSync(at), staging)) {
@@ -322,7 +334,7 @@ function commit(
 ): Asset {
   const path = `${folder}/${row.id}-${sha256.slice(0, 8)}${extname(temp)}`;
   freeId(dir, row.id);
-  mkdirSync(filmPath(dir, folder), { recursive: true });
+  makeFolder(dir, folder);
   const dest = filmPath(dir, path);
   // A file at the name already is kept if it is this one, as a killed add leaves it, and is never
   // written over.

@@ -418,6 +418,21 @@ describe("adding a file", () => {
       await untouched(root, () => add({ file, id: "a" }), /is already there/);
     }));
 
+  test("refuses in words a film where a file stands where a folder goes", () =>
+    withRig(async ({ source, add, root, film }) => {
+      const file = source("a.wav");
+      for (const path of ["sound", ".fv", ".fv/asset"]) {
+        rmSync(join(film, ".fv"), { recursive: true, force: true });
+        rmSync(join(film, "sound"), { recursive: true, force: true });
+        if (path.includes("/")) mkdirSync(join(film, ".fv"));
+        writeFileSync(join(film, path), "mine");
+        const named = path === "sound" ? "sound" : ".fv/asset";
+        const message = new RegExp(`a file is where the folder ${named} goes: move`);
+        await untouched(root, () => add({ file, id: "a" }), message);
+        await untouched(root, () => add({ synth: "tick", capability: undefined }), message);
+      }
+    }));
+
   test("refuses a file of another size at its name without reading it", () =>
     withRig(async ({ film, source, add }) => {
       const file = source("a.wav");
