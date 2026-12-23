@@ -118,10 +118,12 @@ button[aria-pressed="true"]:active:not(:disabled) {
     inset 0 -2px 0 var(--text);
 }
 
+/* Pressed, a dark ring is drawn inside it: a darker vermilion alone is hard to tell from rest. */
 button.primary:active:not(:disabled) {
   background: var(--go-down);
   box-shadow:
-    inset 0 2px 5px var(--go-shade),
+    inset 0 0 0 3px var(--on-stamp),
+    inset 0 3px 6px 3px var(--go-shade),
     0 0 0 1px var(--go-ring);
 }
 
