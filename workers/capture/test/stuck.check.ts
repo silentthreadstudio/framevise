@@ -4,14 +4,19 @@ import { describe, test } from "node:test";
 import { app, click, html, link, record, server, skip } from "./pages.ts";
 
 const limitMs = 6000;
+/**
+ * For a take that must get as far as the click. The load before it has the same limit, and beside
+ * the other files the editor alone can take longer than 6 s.
+ */
+const toClickMs = 20_000;
 
 /** The message of a take that runs out of time. */
 async function overrun(files: Record<string, string>) {
-  const error = await record(app(files), click("#go"), { limitMs }).then(
+  const error = await record(app(files), click("#go"), { limitMs: toClickMs }).then(
     () => assert.fail("the take ran to its end"),
     (error: Error) => error.message,
   );
-  assert.match(error, /^step 3 \(click\): ran past its limit of 6000 ms: /);
+  assert.match(error, /^step 3 \(click\): ran past its limit of 20000 ms: /);
   return error;
 }
 
