@@ -47,4 +47,13 @@ describe("a take that runs out of time", { skip, concurrency: 3 }, () => {
       /still waiting for http:\/\/capture\.localhost\/x \(server\.mjs has not answered it\)$/,
     );
   });
+
+  test("says a step still recording did not finish in its time, not that the page is at fault", async () => {
+    const folder = app({ "index.html": html("x") });
+    await assert.rejects(record(folder, [{ do: "hold", ms: 600_000 }], { limitMs }), {
+      message:
+        "step 2 (hold): did not finish in its time: it was still taking frames at 6000 ms, the " +
+        "tape's limitMs; raise limitMs",
+    });
+  });
 });

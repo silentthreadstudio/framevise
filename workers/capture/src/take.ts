@@ -124,6 +124,8 @@ export class Take implements Film {
   readonly events: TakeEvent[] = [];
   readonly frameHashes: string[] = [];
   screenshotMs = 0;
+  /** The real time the last frame was taken. */
+  shotAt = 0;
   #boundary = 0;
   readonly #counts = new Map<string, number>();
   /** Where the page's shared count stood at a request or an `open`, by the line's id. */
@@ -441,6 +443,7 @@ export class Take implements Film {
       cursor: this.cursor,
       ...state,
     });
+    this.shotAt = Date.now();
     this.frame += 1;
     this.#boundary = Math.round((this.frame * 1000) / this.fps);
   }

@@ -110,14 +110,25 @@ async function guarded<T>(
     /** The page the film is on; undefined before there is one. */
     page(): string | undefined;
     navigating(): string | undefined;
+    /** The real time of the last frame; 0 before the first. */
+    shotAt(): number;
     refused(): string | undefined;
   },
   work: () => Promise<T>,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
-  /** `server.mjs` is named only when a call to it is what has not come back. */
+  /**
+   * A step that was still taking frames was only too long. Of one that had stopped, what had not
+   * come back is named, and `server.mjs` only when that is a call to it.
+   */
   const overran = () => {
+    if (Date.now() - site.shotAt() < Math.min(5000, limitMs / 2)) {
+      return new Error(
+        `did not finish in its time: it was still taking frames at ${limitMs} ms, the tape's ` +
+          "limitMs; raise limitMs",
+      );
+    }
     const { server, request } = site.stuck(Math.min(1000, limitMs / 2));
     const page = site.page();
     let cause: string | undefined;
@@ -129,7 +140,7 @@ async function guarded<T>(
     } else if (page) {
       cause =
         `the page at ${page} never came to rest; look in app/ for a loop that does not end, a ` +
-        "reload, or a request sent again on every answer (if the step is only long, raise limitMs)";
+        "reload, or a request sent again on every answer";
     }
     const why = [site.navigating(), cause].filter(Boolean).join(", ");
     return new Error(`ran past its limit of ${limitMs} ms${why ? `: ${why}` : ""}`);
@@ -201,6 +212,7 @@ export async function capture(
   let browser: Browser | undefined;
   let gate: Gate | undefined;
   let navigation: Navigation | undefined;
+  let take: Take | undefined;
   const run = <T>(name: string, work: () => Promise<T>) =>
     guarded(
       name,
@@ -211,6 +223,7 @@ export async function capture(
         stuck: (ms) => site?.stuck(ms) ?? { server: undefined, request: undefined },
         page: () => navigation?.page(),
         navigating: () => navigation?.waiting(),
+        shotAt: () => take?.shotAt ?? 0,
         refused: () => navigation?.refusal(),
       },
       work,
@@ -225,7 +238,6 @@ export async function capture(
     launching.then((b) => (browser = b)).catch(() => {});
     const chrome = await run("launch", () => launching);
     let saved: string | null = null;
-    let take: Take | undefined;
     const pageErrors: string[] = [];
 
     const loaded = await run("load", async () => {
