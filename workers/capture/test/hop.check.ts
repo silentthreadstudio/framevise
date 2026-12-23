@@ -149,19 +149,19 @@ document.body.className="out"};document.body.onanimationend=()=>{location.href="
     });
   });
 
-  /** A page that starts a fade from a timer and reloads at its end, again and again. */
-  const reloading = doc(`<p id="p" style="width:200px;height:60px">page</p>
-<script>setTimeout(()=>{p.className="out";p.onanimationend=()=>location.reload()},1000)</script>`);
-
-  test("counts a wait of the tape between two such hops", async () => {
-    const { navigations } = await take({ "index.html": reloading }, [hold(900), hold(1000)]);
-    assert.deepEqual(wentTo(navigations), ["/", "/"]);
+  test("records a page that goes there and back once by itself", async () => {
+    const once = doc(`<main onanimationend="if(!sessionStorage.n){sessionStorage.n=1;
+location.href='/b.html'}" style="animation:f 1.2s">a</main>`);
+    const { navigations } = await take({ "index.html": once, "b.html": logo("/") }, [hold(2000)]);
+    assert.deepEqual(wentTo(navigations), ["/b.html", "/"]);
   });
 
-  test("counts an input that a hop arrives just before", async () => {
-    const steps: TapeStep[] = [hold(1426), { do: "move", to: { page: "#p" }, ms: 100 }];
-    const { navigations } = await take({ "index.html": reloading }, steps);
-    assert.deepEqual(wentTo(navigations), ["/", "/"]);
+  test("records a handler that changes its page and asks the server before going", async () => {
+    const busy = doc(`<main id="m" style="animation:f 1.2s" onanimationend="m.textContent=
+'leaving '+performance.now();fetch('/ping').then(()=>m.textContent='answered');
+location.href='/b.html'">a</main>`);
+    const { navigations } = await take({ "index.html": busy, "b.html": next }, [hold(1500)]);
+    assert.deepEqual(wentTo(navigations), ["/b.html"]);
   });
 
   /** A page that starts a fade from a timer and reloads at its end, again and again. */
