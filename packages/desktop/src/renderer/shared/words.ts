@@ -56,7 +56,9 @@ export function fileTitle(path: string): string {
   const stem = name.replace(/(?<=.)\.[^.]+$/, "");
   // A still is named for its format, in a folder named for its picture.
   if (folder && FORMATS[stem]) return `${words(folder)}, ${FORMATS[stem]}`;
-  return FILES[path] ?? words(stem);
+  if (FILES[path]) return FILES[path];
+  const [, what, format] = /^(.+)[-_](\d+x\d+)$/.exec(stem) ?? [];
+  return what && format && FORMATS[format] ? `${words(what)}, ${FORMATS[format]}` : words(stem);
 }
 
 /** What the critic doubts, after "The critic doubts". */

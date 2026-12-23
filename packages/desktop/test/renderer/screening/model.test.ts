@@ -200,7 +200,7 @@ describe("when Approve is possible", () => {
   test("a format with no file, a list cut short and no file at all hold it up", () => {
     const one = programme("film", "tide", submission(files[0] as RoomFile), formats);
     expect(readiness(material({ programme: one })).approve).toBe("No file for 9x16.");
-    expect(readiness(material({ truncated: true })).approve).toContain("cut short");
+    expect(readiness(material({ truncated: true })).approve).toContain("the whole list of files");
     const none = programme("film", "tide", submission(), formats);
     expect(readiness(material({ programme: none })).approve).toContain("no film to watch");
     expect(readiness(material({ film: "unreadable" })).approve).toContain("film.json");

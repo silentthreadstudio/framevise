@@ -66,7 +66,10 @@ describe("the styleframes board", () => {
         expect(html).toContain(`/media/tide/styleframes/${moment.id}/${format}.png?token=t`);
       }
     }
-    expect(html.match(/<img crossorigin="anonymous"/gi)).toHaveLength(12);
+    // The strip draws one more of each moment, with no words of its own.
+    expect(html.match(/<img crossorigin="anonymous"[^>]*alt="Picture \d+ still/gi)).toHaveLength(
+      12,
+    );
     expect(html).toContain("6 pictures × 2 formats");
   });
 
@@ -91,7 +94,7 @@ describe("the styleframes board", () => {
     expect(html.indexOf(extra.path)).toBeGreaterThan(html.indexOf('class="file-names"'));
     expect(html).toContain(extra.path);
     expect(html).not.toContain(`/media/tide/${extra.path}`);
-    expect(html.match(/<img /g)).toHaveLength(12);
+    expect(html.match(/alt="Picture \d+ still/g)).toHaveLength(12);
   });
 
   test("opens fitted to the window, with true pixels one click away", () => {
@@ -491,7 +494,9 @@ describe("what follows a verdict", () => {
       />,
     );
     expect(html.match(/class="next-up"/g)).toHaveLength(1);
-    expect(html.match(/On this page/g)).toHaveLength(2);
+    // The strip is the pictures' own index, so no second one lists them.
+    expect(html).not.toContain("On this page");
+    expect(html.match(/class="strip"/g)).toHaveLength(1);
   });
 });
 

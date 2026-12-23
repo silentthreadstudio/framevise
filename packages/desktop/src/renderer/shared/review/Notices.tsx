@@ -2,7 +2,7 @@
 import type { Note, RoomSubmission } from "@framevise/spec";
 import { Notice } from "../../shared/ui/index.ts";
 import { formatName } from "../words.ts";
-import { count, PLAN_UNREAD } from "./model.ts";
+import { count, noteWords, PLAN_UNREAD } from "./model.ts";
 
 /** Stays on screen, and keeps the focus, while what it asked for is on its way. */
 export function LoadAgain({ busy, onPress }: { busy: boolean; onPress(): void }) {
@@ -79,20 +79,30 @@ export function Notices(props: {
         <details className="notice yours">
           <summary>{count(notes.length, "open note")} on this film</summary>
           <ul>
-            {notes.map((note) => (
-              <li key={note.id}>
-                {note.where.format && (
-                  <span className="muted">{formatName(note.where.format)} · </span>
-                )}
-                {note.text} <span className="muted">({note.state})</span>
-                {note.where.region && <span className="muted">, {props.where(note)}</span>}
-              </li>
-            ))}
+            {notes.map((note) => {
+              // Only a note on a format was made on a still.
+              const said = noteWords(
+                note.text,
+                note.where.format ? submission?.moments : undefined,
+              );
+              return (
+                <li key={note.id}>
+                  {said.picture && <span className="muted">{said.picture} · </span>}
+                  {note.where.format && (
+                    <span className="muted">{formatName(note.where.format)} · </span>
+                  )}
+                  {said.text} <span className="muted">({note.state})</span>
+                  {note.where.region && <span className="muted">, {props.where(note)}</span>}
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}
       {submission?.truncated && (
-        <Notice tone="bad">Not every submitted file or still is listed here.</Notice>
+        <Notice tone="bad">
+          The list of submitted files is cut short, so some files or stills are not listed.
+        </Notice>
       )}
       {(!submission || submission.files.length === 0) && (
         <Notice tone="bad">

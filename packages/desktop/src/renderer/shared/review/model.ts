@@ -188,7 +188,7 @@ export interface Hold {
 export const PLAN_UNREAD = "The styleframe plan could not be read.";
 
 /** What holds the approval while the plan does not read; the notice above the files says why. */
-export const PLAN_OFF = "Approve is off until the styleframe plan can be read.";
+export const PLAN_OFF = "Waiting for a plan that can be read.";
 
 /** A step that keeps no plan has no key pictures to approve. */
 export const NO_STILLS = "No key pictures are set out to approve.";
@@ -237,7 +237,7 @@ function flaw(
   const some = (n: number, one: string, many: string) =>
     `${count(n, "submitted file")} ${n === 1 ? one : many}.`;
   if (submission.truncated) {
-    return "The list of submitted files is cut short, so some files or stills are not listed.";
+    return "Waiting for the whole list of files.";
   }
   if (of("short")) return some(of("short"), "is not all there", "are not all there");
   if (of("failed")) return some(of("failed"), "did not load", "did not load");
@@ -308,4 +308,20 @@ export function boxProblem({ x, y, w, h }: Box, source: Size): string | undefine
     return `The region must lie inside ${source.w} × ${source.h}.`;
   }
   return undefined;
+}
+
+/**
+ * A note on a still is sent with its moment's id in front, for the agent. The owner reads the
+ * picture's number there instead.
+ */
+export function noteWords(
+  text: string,
+  moments: readonly { id: string }[] | undefined,
+): { picture?: string; text: string } {
+  const lead = /^([a-z0-9]+(?:-[a-z0-9]+)*): /.exec(text);
+  if (!lead || !moments?.length) return { text };
+  const at = moments.findIndex((moment) => moment.id === lead[1]);
+  const rest = text.slice(lead[0].length);
+  // A picture dropped since the note was made has no number; its id still says nothing.
+  return at < 0 ? { text: rest } : { picture: `Picture ${at + 1}`, text: rest };
 }

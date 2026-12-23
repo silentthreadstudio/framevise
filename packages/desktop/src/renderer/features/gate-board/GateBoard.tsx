@@ -33,6 +33,7 @@ import {
   readiness,
   regionWords,
   setAside,
+  shownAs,
   tickKey,
   toLookAt,
 } from "../../shared/review/model.ts";
@@ -46,7 +47,7 @@ import { fileTitle, formatName, ideaTitle, stepTitle } from "../../shared/words.
 import { Ideas } from "./Ideas.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
-import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
+import { filmTime, type Scale, Styleframes } from "./Styleframes.tsx";
 
 function useRatio(): number {
   const [ratio, setRatio] = useState(() => globalThis.devicePixelRatio || 1);
@@ -241,6 +242,25 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const [error, setError] = useState<{ text: string; epoch: string | undefined }>();
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** The picture on screen, and the pictures that have been, in this round. */
+  const [chosen, setChosen] = useState<string>();
+  const [looked, setLooked] = useState<{ round: string; ids: ReadonlySet<string> }>({
+    round: "",
+    ids: new Set(),
+  });
+  const side = useRef<HTMLElement>(null);
+  const [atDecision, setAtDecision] = useState(false);
+  useEffect(() => {
+    const element = side.current;
+    if (!element) return;
+    // The bar that leads to the decision goes once the decision is there to see.
+    const watch = new IntersectionObserver(
+      ([entry]) => setAtDecision(Boolean(entry?.isIntersecting)),
+      { rootMargin: "0px 0px -96px 0px" },
+    );
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
   // A link can change the gate under a scrolled page.
   useEffect(() => {
     scrollTo(0, 0);
@@ -273,7 +293,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         ]
       : [],
   );
-  const others = toRead.filter((file) => !carded.has(file.path));
+  const others = inReadingOrder(toRead.filter((file) => !carded.has(file.path)));
   const aside = submission ? setAside(submission) : [];
   const moments = submission?.moments ?? [];
   const formats = submission ? formatsOf(submission, known) : [];
@@ -287,6 +307,23 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     seenOutside,
     retried,
   });
+  const onScreen =
+    moments.find((m) => m.id === chosen) ??
+    moments.find((m) => m.id === draft.open?.moment) ??
+    moments[0];
+  const settled = onScreen?.stills.every((s) => (loads.get(s.path) ?? "loading") !== "loading");
+  const seenPictures = new Set(looked.round === round ? looked.ids : []);
+  if (onScreen && settled) seenPictures.add(onScreen.id);
+  const due = onScreen && settled && !(looked.round === round && looked.ids.has(onScreen.id));
+  useEffect(() => {
+    if (due && onScreen) setLooked({ round, ids: new Set([...seenPictures, onScreen.id]) });
+  });
+  const unseen = moments.flatMap((m, i) => (seenPictures.has(m.id) ? [] : [`Picture ${i + 1}`]));
+  // Every picture is looked at before it can be approved, as when they all stood on the page.
+  const waits =
+    pending && unseen.length > 0 && !ready.all && !ready.approve
+      ? { approve: `Look at each picture first. Still to see: ${unseen.join(", ")}.` }
+      : ready;
   const unshown = [...loads].flatMap(([path, load]) => (load === "unshown" ? [path] : []));
   /** Something that loading again may put right. */
   const trouble =
@@ -383,10 +420,19 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     target?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: true });
   };
-  const entries = [
-    ...moments.map((m, i) => ({ id: momentId(m.id), label: `Picture ${i + 1}` })),
-    ...others.map((f) => ({ id: fileId(f.path), label: fileTitle(named(f.path)) })),
-  ];
+  // The pictures have their strip; this lists only what stands further down the page.
+  const entries = others.map((f) => ({ id: fileId(f.path), label: fileTitle(named(f.path)) }));
+  const what =
+    moments.length > 0
+      ? `${count(moments.length, "picture")} in ${count(formats.length, "format")}.`
+      : others.length > 0
+        ? `${[
+            ["document", others.filter((f) => shownAs(f) === "text").length],
+            ["other file", others.filter((f) => shownAs(f) !== "text").length],
+          ]
+            .flatMap(([one, n]) => (n ? [count(n as number, one as string)] : []))
+            .join(" and ")} to look at.`
+        : undefined;
   const stillName = (moment: string, format: string) => {
     const at = moments.findIndex((m) => m.id === moment);
     return `${at < 0 ? "an earlier picture" : `Picture ${at + 1}`}, ${formatName(format)}`;
@@ -445,6 +491,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             drafts={draft.notes}
             notes={detail.notes}
             open={draft.open}
+            selected={onScreen?.id}
+            onSelect={setChosen}
+            seen={seenPictures}
             onOpen={(open) => update(({ open: _, ...d }) => (open ? { ...d, open } : d))}
             {...(pending
               ? {
@@ -468,18 +517,19 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             <SubmittedFile key={file.path} file={file} source={source} />
           ),
         )}
-        <div className="dock">
+        <div className="dock" data-away={atDecision ? "" : undefined}>
           {cards && <p>{pickedName ?? "No idea picked yet"}</p>}
           <Button onClick={() => jump(DECISION_ID)}>Go to the decision</Button>
         </div>
       </main>
-      <aside className="side" id={DECISION_ID} tabIndex={-1} aria-label="Decision">
+      <aside className="side" ref={side} id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
+        {!cards && what && <p className="muted side-what">{what}</p>}
         <Decision
           gate={row}
           draft={draft}
           onDraft={update}
-          readiness={ready}
+          readiness={waits}
           toLook={toLook.map(named)}
           seenOutside={seenOutside}
           onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
@@ -497,7 +547,10 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             const moment = stillOf(word);
             update((d) => putBack(d, word.key, moment && filmTime(known, moment)));
           }}
-          onShowOpen={focusNote}
+          onShowOpen={() => {
+            setChosen(draft.open?.moment);
+            requestAnimationFrame(focusNote);
+          }}
           where={(note) => wordsFor(note.format, note.region)}
           label={stillName}
           {...(cards && options.length > 0
@@ -519,6 +572,17 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
       </aside>
     </div>
   );
+}
+
+/** The subject before its audience, then what was found about them. */
+const READING = ["research/subject.md", "research/audience.md", "research/inspiration.md"];
+
+function inReadingOrder(files: readonly RoomFile[]): RoomFile[] {
+  const rank = (file: RoomFile) => {
+    const at = READING.indexOf(file.path);
+    return at < 0 ? READING.length : at;
+  };
+  return [...files].sort((a, b) => rank(a) - rank(b));
 }
 
 /** The one place file names are listed, for when one has to be found in the folder. */

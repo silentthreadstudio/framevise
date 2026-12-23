@@ -4,11 +4,11 @@
  * a note.
  */
 import type { Box, FormatId, Note, RoomMoment } from "@framevise/spec";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import type { DraftNote, OpenNote } from "../../shared/review/draft.ts";
 import type { Source } from "../../shared/review/Files.tsx";
 import type { FilmShape } from "../../shared/review/film-json.ts";
-import { count } from "../../shared/review/model.ts";
+import { count, noteWords } from "../../shared/review/model.ts";
 import { Button, Segmented } from "../../shared/ui/index.ts";
 import { clock, formatName } from "../../shared/words.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
@@ -31,6 +31,10 @@ export interface StyleframesProps {
   /** The note form left open, if one is. */
   open: OpenNote | undefined;
   onOpen(open: OpenNote | undefined): void;
+  /** The picture on screen. The others are loaded and wait, out of sight. */
+  selected: string | undefined;
+  onSelect(moment: string): void;
+  seen: ReadonlySet<string>;
   /** Absent once the gate takes no more notes. */
   onNote?: (note: Omit<DraftNote, "key">) => void;
 }
@@ -43,7 +47,8 @@ export function filmTime(shape: FilmShape | undefined, moment: RoomMoment): numb
 }
 
 export function Styleframes(props: StyleframesProps) {
-  const { moments, formats, shape, scale, onScale } = props;
+  const { moments, formats, shape, scale, onScale, selected, onSelect } = props;
+  useStripKeys(moments, selected, onSelect);
   return (
     <div className="styleframes">
       <div className="scale">
@@ -66,10 +71,104 @@ export function Styleframes(props: StyleframesProps) {
           {...props}
           moment={moment}
           number={i + 1}
+          shown={moment.id === selected}
           time={filmTime(shape, moment)}
         />
       ))}
+      {moments.length > 1 && <Strip {...props} />}
     </div>
+  );
+}
+
+/** Left and Right move along the strip from anywhere that does not use them itself. */
+function useStripKeys(
+  moments: readonly RoomMoment[],
+  selected: string | undefined,
+  onSelect: (moment: string) => void,
+) {
+  const held = useRef({ moments, selected, onSelect });
+  held.current = { moments, selected, onSelect };
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      const { moments, selected, onSelect } = held.current;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.shiftKey) return;
+      const target = event.target as HTMLElement;
+      if (target.closest("textarea, input, select, video, .still-scroll[tabindex], [inert]"))
+        return;
+      const strip = target.closest(".strip");
+      const at = moments.findIndex((moment) => moment.id === selected);
+      const to =
+        event.key === "ArrowLeft"
+          ? at - 1
+          : event.key === "ArrowRight"
+            ? at + 1
+            : // Home and End scroll the page, unless the strip holds the focus.
+              strip && event.key === "Home"
+              ? 0
+              : strip && event.key === "End"
+                ? moments.length - 1
+                : undefined;
+      const next = to === undefined ? undefined : moments[to];
+      if (!next) return;
+      event.preventDefault();
+      onSelect(next.id);
+      if (strip) document.getElementById(stripId(next.id))?.focus();
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, []);
+}
+
+const stripId = (moment: string) => `strip-${moment}`;
+
+function Strip(props: StyleframesProps) {
+  const { moments, formats, shape, files, selected, onSelect, seen, drafts } = props;
+  return (
+    <nav className="strip" aria-label="Pictures, moved with Left and Right">
+      {moments.map((moment, i) => {
+        const still = moment.stills.find((s) => s.format === formats[0]) ?? moment.stills[0];
+        const time = filmTime(shape, moment);
+        const noted = drafts.some((d) => d.moment === moment.id);
+        const current = moment.id === selected;
+        return (
+          <button
+            key={moment.id}
+            id={stripId(moment.id)}
+            type="button"
+            className="strip-one"
+            aria-current={current ? "true" : undefined}
+            tabIndex={current ? 0 : -1}
+            onClick={() => onSelect(moment.id)}
+          >
+            <span className="strip-thumb">
+              {still && (
+                <img
+                  crossOrigin="anonymous"
+                  src={files.client.mediaUrl(files.film, still.path, files.revision)}
+                  alt=""
+                  onError={(event) => {
+                    event.currentTarget.style.visibility = "hidden";
+                  }}
+                />
+              )}
+            </span>
+            <span className="strip-name">
+              Picture {i + 1}
+              {time !== undefined && <span className="muted"> · {clock(time)}</span>}
+            </span>
+            <span className="strip-state">
+              {noted ? (
+                <span className="strip-noted">Your note</span>
+              ) : (
+                <span className="muted">{seen.has(moment.id) ? "Seen" : "Not seen yet"}</span>
+              )}
+            </span>
+            <span className="sr-only">{moment.why}</span>
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -81,12 +180,19 @@ const fieldsOf = (box: Box | undefined): OpenNote["fields"] => ({
 });
 
 function Moment(
-  props: StyleframesProps & { moment: RoomMoment; number: number; time: number | undefined },
+  props: StyleframesProps & {
+    moment: RoomMoment;
+    number: number;
+    time: number | undefined;
+    shown: boolean;
+  },
 ) {
   const {
     moment,
     number,
     time,
+    shown,
+    onSelect,
     formats,
     shape,
     scale,
@@ -107,8 +213,11 @@ function Moment(
       if (box) onOpen({ ...open, fields: fieldsOf(box) });
     } else if (!open?.text.trim()) {
       onOpen({ moment: moment.id, format, text: "", fields: fieldsOf(box) });
+    } else {
+      // The open note is on another picture: show it, so the focus has somewhere to go.
+      onSelect(open.moment);
     }
-    focusNote();
+    requestAnimationFrame(focusNote);
   };
   const close = () => {
     const opener = mine && document.getElementById(`note-${moment.id}-${mine.format}`);
@@ -120,6 +229,7 @@ function Moment(
       className="moment"
       id={momentId(moment.id)}
       tabIndex={-1}
+      hidden={!shown}
       aria-label={`${name}: ${moment.why}`}
     >
       <header>
@@ -145,7 +255,14 @@ function Moment(
           const marks = [
             ...notes.flatMap(({ where, id, state, text }) =>
               state !== "closed" && where.format === format && where.time === time && where.region
-                ? [{ key: id, box: where.region, old: true, text }]
+                ? [
+                    {
+                      key: id,
+                      box: where.region,
+                      old: true,
+                      text: noteWords(text, props.moments).text,
+                    },
+                  ]
                 : [],
             ),
             ...drafts

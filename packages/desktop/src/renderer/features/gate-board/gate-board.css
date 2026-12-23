@@ -37,9 +37,14 @@
   font-size: var(--type-heading);
 }
 
+.moment[hidden] {
+  display: none;
+}
+
 .stills {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: flex-start;
   gap: var(--space-4);
 }
@@ -54,7 +59,10 @@
   flex: var(--ratio) 1 0;
   min-width: min(100%, 220px);
   /* No taller than most of the window, and never past its own pixels (the well's rim is added). */
-  max-width: min(calc(var(--w) + var(--space-5)), calc(72vh * var(--ratio) + var(--space-5)));
+  max-width: min(
+    calc(var(--w) + var(--space-5)),
+    calc(max(240px, 100vh - 340px) * var(--ratio) + var(--space-5))
+  );
 }
 
 .stills figcaption {
@@ -70,6 +78,117 @@
 .stills figcaption .muted {
   font-family: var(--mono);
   font-size: var(--type-mono);
+}
+
+/* The moments, in the order of the film. */
+.strip {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  overflow-x: auto;
+}
+
+.strip button.strip-one {
+  display: grid;
+  flex: 0 0 148px;
+  justify-items: start;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: var(--space-2);
+  text-align: left;
+}
+
+.strip button.strip-one[aria-current] {
+  background: var(--raise);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.strip-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 76px;
+  background: var(--well);
+}
+
+.strip-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.strip-state {
+  font-size: var(--type-label);
+}
+
+.strip-noted {
+  color: var(--owner);
+  font-weight: 600;
+}
+
+/* A sketch's own controls, under its picture and never over it. */
+.sketch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sketch button.sketch-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  min-height: var(--control);
+  padding: 0;
+}
+
+.sketch-toggle::before {
+  content: "";
+  border-block: 6px solid transparent;
+  border-left: 10px solid currentcolor;
+  margin-left: 2px;
+}
+
+.sketch-toggle[data-playing]::before {
+  width: 10px;
+  height: 11px;
+  border-block: 0;
+  border-inline: 3px solid currentcolor;
+  margin-left: 0;
+}
+
+.sketch input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-small);
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sketch input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--text) var(--at), var(--lit) var(--at));
+}
+
+.sketch input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.sketch-time {
+  color: var(--text-2);
+  font: 400 var(--type-mono) / 1 var(--mono);
+}
+
+.side-what {
+  margin-top: calc(-1 * var(--space-3));
+  padding: 0 var(--space-4);
 }
 
 .stills figure > .notice,
@@ -159,16 +278,62 @@
   margin: var(--space-3) var(--space-4);
 }
 
-.ideas {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
-  grid-template-rows: repeat(5, auto) 1fr;
-  /* Short of the window by a line, so that what is as written shows under the cards. */
-  min-height: calc(100vh - var(--bar-height) - var(--space-7));
+/* The columns follow the width of the pane the cards are in, not the window's. */
+.board[data-board="ideas"] .work {
+  container: ideas / inline-size;
 }
 
-.ideas[data-pictures] {
-  grid-template-rows: repeat(6, auto) 1fr;
+.ideas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Under 720 px of window they stand one under another, however wide the pane then is. */
+@media (min-width: 720px) {
+  @container ideas (min-width: 600px) {
+    .ideas {
+      grid-template-rows: repeat(5, auto) 1fr;
+      /* Short of the window by a line, so that what is as written shows under the cards. */
+      min-height: calc(100vh - var(--bar-height) - var(--space-7));
+    }
+
+    .ideas[data-pictures] {
+      grid-template-rows: repeat(6, auto) 1fr;
+    }
+
+    .ideas:has(> :nth-child(2)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ideas:has(> :nth-child(3)) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    /* Never a card alone beside a hole: the last one takes what is left of its row. */
+    .ideas:has(> :nth-child(5)) > .idea:last-child:nth-child(3n + 1) {
+      grid-column: span 3;
+    }
+
+    .ideas:has(> :nth-child(5)) > .idea:last-child:nth-child(3n + 2) {
+      grid-column: span 2;
+    }
+
+    .ideas:has(> :nth-child(4):last-child) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container ideas (min-width: 900px) {
+    .ideas:has(> :nth-child(4):last-child) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+}
+
+@container ideas (max-width: 599px) {
+  .idea-pick {
+    position: static;
+  }
 }
 
 .idea {
@@ -313,10 +478,16 @@
 .idea-pick {
   position: sticky;
   bottom: 0;
-  align-self: end;
+  /* In a card with no picture among pictured ones, the card is a column: the button fills it. */
+  align-self: stretch;
   margin-top: auto;
-  padding: var(--space-2) 0 var(--space-4);
+  border-top: 1px solid var(--line);
+  padding: var(--space-3) 0 var(--space-4);
   background: inherit;
+}
+
+.ideas[data-aligned] > .idea > .idea-pick {
+  align-self: end;
 }
 
 .idea-pick button {
@@ -363,12 +534,6 @@
 }
 
 @media (max-width: 719px) {
-  .ideas,
-  .ideas[data-pictures] {
-    grid-template-rows: none;
-    min-height: 0;
-  }
-
   .idea-pick {
     position: static;
   }
@@ -385,6 +550,10 @@
     padding: var(--space-2) var(--space-4);
     border-top: 1px solid var(--edge);
     background: var(--panel);
+  }
+
+  .board[data-board] .dock[data-away] {
+    display: none;
   }
 
   .board[data-board="work"] .dock {

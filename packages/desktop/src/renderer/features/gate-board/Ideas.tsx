@@ -134,7 +134,7 @@ function Card(props: {
       style={{ "--idea": number } as CSSProperties}
       onClick={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest("button, summary, details, video, a")) return;
+        if (target.closest("button, summary, details, video, a, .sketch")) return;
         // Words being marked to copy are not a pick.
         if (!window.getSelection()?.isCollapsed) return;
         onPick?.(id);

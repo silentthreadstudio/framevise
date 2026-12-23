@@ -520,3 +520,61 @@
   border-radius: 50%;
   background: var(--owner);
 }
+
+/* A document is a sheet: a measure that reads well, centred on the dark desk. */
+.paper {
+  justify-self: center;
+  width: 100%;
+  max-width: 680px;
+  padding: var(--space-7) clamp(var(--space-4), 6%, var(--space-7));
+  border-radius: var(--radius-paper);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.paper > h2 {
+  margin-bottom: var(--space-4);
+  font-size: var(--type-title);
+  line-height: 1.3;
+}
+
+.paper .prose h3,
+.paper .prose h4,
+.paper .prose h5,
+.paper .prose h6 {
+  color: var(--ink);
+}
+
+.paper .muted,
+.paper .doc-mark {
+  color: var(--ink-2);
+}
+
+.paper .file-mark {
+  color: var(--ink);
+}
+
+.paper .notice {
+  border-color: var(--ink-2);
+  margin-bottom: var(--space-4);
+}
+
+.paper pre,
+.paper code {
+  background: var(--paper-2);
+}
+
+.paper .prose blockquote {
+  border-left-color: var(--ink-2);
+}
+
+.paper :focus-visible {
+  outline-color: var(--ink);
+}
+
+/* The title stands over its sheet. */
+.work:has(.paper):not(:has(.file > h2)) > .board-head {
+  justify-self: center;
+  width: 100%;
+  max-width: 680px;
+}

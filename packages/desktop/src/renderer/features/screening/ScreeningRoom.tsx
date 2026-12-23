@@ -27,7 +27,7 @@ import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/rel
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
-import { stepTitle } from "../../shared/words.ts";
+import { formatName, stepTitle } from "../../shared/words.ts";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
@@ -424,7 +424,7 @@ export function Room(props: RoomProps) {
   const problems = parts.flatMap((p) =>
     formats.flatMap((f): Problem[] => {
       const video = p.files[f];
-      const where = parts.length > 1 ? `${p.label} · ${f}` : f;
+      const where = parts.length > 1 ? `${p.label} · ${formatName(f)}` : f;
       const load = video && loads.get(video.path);
       const wrong = video && shape && mismatch(f, shape, seen.get(video.path));
       if (!video) return [{ where, missing: true }];
@@ -468,10 +468,7 @@ export function Room(props: RoomProps) {
         }}
       >
         <header className="board-head">
-          <p className="muted">
-            {film}
-            {detail.mode === "lab" && " · lab"}
-          </p>
+          {detail.mode === "lab" && <p className="muted">Lab film</p>}
           <h1 ref={heading} tabIndex={-1}>
             {title}
           </h1>
@@ -561,7 +558,7 @@ export function Room(props: RoomProps) {
                       data-load={load}
                       onClick={() => setChosen((c) => ({ ...c, format: f }))}
                     >
-                      {f}
+                      {formatName(f)}
                       {load !== "ready" && <span className="state"> {STATES[load]}</span>}
                     </button>
                   );
@@ -590,7 +587,7 @@ export function Room(props: RoomProps) {
                     client={client}
                     film={film}
                     file={video}
-                    label={`${film} ${named(video.path)}`}
+                    label={`${title}, ${format ? formatName(format) : "the film"}`}
                     revision={revision}
                     active={video.path === file?.path}
                     muted={muted}
@@ -599,7 +596,7 @@ export function Room(props: RoomProps) {
                     onElement={onElement}
                   />
                 ))}
-              {!file && <p className="missing">No {format} file to show.</p>}
+              {!file && <p className="missing">No {format && formatName(format)} file to show.</p>}
               {file && loads.get(file.path) === undefined && !picture && (
                 <p className="screen-wait muted">Loading.</p>
               )}

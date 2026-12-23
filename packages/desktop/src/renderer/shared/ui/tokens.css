@@ -33,6 +33,12 @@
   /* The agent's and the critic's words. */
   --agent: #8db4e2;
 
+  /* Documents are read on paper, never beside a picture. */
+  --paper: #efe7d5;
+  --paper-2: #e4dac4;
+  --ink: #24201a;
+  --ink-2: #5c5448;
+
   --focus: #ffffff;
   /* Keeps a mark drawn on a picture readable over any colour. */
   --mark-edge: #000000;

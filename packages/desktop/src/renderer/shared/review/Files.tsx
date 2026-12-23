@@ -1,9 +1,9 @@
 /** The submitted files that are not a moment's still: documents to read, pictures, sound and video. */
 import type { RoomFile } from "@framevise/spec";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { Notice, Well } from "../../shared/ui/index.ts";
+import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
+import { Notice, Paper, Well } from "../../shared/ui/index.ts";
 import type { RoomClient } from "../engine/index.ts";
-import { fileTitle } from "../words.ts";
+import { clock, fileTitle } from "../words.ts";
 import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
 import { type Load, named, shownAs } from "./model.ts";
@@ -43,18 +43,47 @@ export function size(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+const PROSE = /\.(md|txt)$/i;
+
+/** A document's own first heading heads its sheet, so nothing is said twice. */
+export function headed(text: string, title: string): { heading: string; body: string } {
+  const lead = /^\s*#{1,2}[ \t]+(.*)(\r?\n|$)/.exec(text);
+  const heading = lead?.[1]?.trim();
+  return lead && heading
+    ? { heading, body: text.slice(lead[0].length) }
+    : { heading: title, body: text };
+}
+
 export function SubmittedFile({ file, source }: { file: RoomFile; source: Source }) {
   const shown = shownAs(file);
   const { client, film, revision } = source;
   const url = client.mediaUrl(film, file.path, revision);
   const title = fileTitle(named(file.path));
+  const paper = shown === "text" && PROSE.test(file.path);
   return (
     <section className="file" id={fileId(file.path)} tabIndex={-1} aria-label={title}>
-      <h2>{title}</h2>
-      {shown === "text" && <TextFile key={url} file={file} source={source} />}
-      <FileMedia file={file} source={source} />
-      {shown === "none" && <p className="muted file-note">Cannot be shown here</p>}
+      {paper ? (
+        <Document key={url} file={file} source={source} title={title} />
+      ) : (
+        <>
+          <h2>{title}</h2>
+          {shown === "text" && <TextFile key={url} file={file} source={source} />}
+          <FileMedia file={file} source={source} />
+          {shown === "none" && <p className="muted file-note">Cannot be shown here</p>}
+        </>
+      )}
     </section>
+  );
+}
+
+function Document({ file, source, title }: { file: RoomFile; source: Source; title: string }) {
+  const read = useText(file, source);
+  const { heading, body } = headed(read.text ?? "", title);
+  return (
+    <Paper>
+      <h2 dir="auto">{heading}</h2>
+      <TextBody path={file.path} read={read.text ? { ...read, text: body } : read} />
+    </Paper>
   );
 }
 
@@ -106,6 +135,18 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
   const Tag = video ? "video" : "audio";
   // Only a picture needs the neutral ground; sound has none to keep.
   const Ground = video ? Well : Fragment;
+  const own = video && silent;
+  const element = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  const [length, setLength] = useState(0);
+  const toggle = () => {
+    const tag = element.current;
+    if (!tag) return;
+    if (tag.paused) tag.play().catch(() => setPlaying(false));
+    else tag.pause();
+  };
+  const name = fileTitle(named(file.path));
   const { onShown, onFailed } = useWhole(
     async () => {
       const read = (from: number, to: number) =>
@@ -121,28 +162,60 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
       <FileNotice load={source.loads.get(file.path)} />
       <Ground>
         <Tag
-          controls
-          // A sketch plays in its card, without sound and with no way out of it.
-          {...(silent
+          {...(own
             ? {
+                ref: element,
                 muted: true,
                 disablePictureInPicture: true,
-                controlsList: "nodownload nofullscreen noremoteplayback noplaybackrate",
+                onClick: toggle,
+                onPlay: () => setPlaying(true),
+                onPause: () => setPlaying(false),
+                onTimeUpdate: () => setAt(element.current?.currentTime ?? 0),
               }
-            : {})}
+            : { controls: true })}
           preload="auto"
           crossOrigin="anonymous"
           src={url}
-          aria-label={fileTitle(named(file.path))}
+          aria-label={name}
           // A video whose picture cannot be decoded may still load its sound.
           onLoadedData={(event) => {
-            const element = event.currentTarget;
-            if (element instanceof HTMLVideoElement && !element.videoWidth) onFailed();
-            else onShown();
+            const tag = event.currentTarget;
+            if (tag instanceof HTMLVideoElement && !tag.videoWidth) return onFailed();
+            setLength(Number.isFinite(tag.duration) ? tag.duration : 0);
+            onShown();
           }}
           onError={onFailed}
         />
       </Ground>
+      {own && (
+        <div className="sketch">
+          <button
+            type="button"
+            className="sketch-toggle"
+            aria-label={`${playing ? "Pause" : "Play"} ${name}`}
+            data-playing={playing ? "" : undefined}
+            disabled={!length}
+            onClick={toggle}
+          />
+          <input
+            type="range"
+            aria-label={`Position in ${name}`}
+            aria-valuetext={`${clock(at)} of ${clock(length)}`}
+            min={0}
+            max={length}
+            step="any"
+            value={at}
+            disabled={!length}
+            style={{ "--at": `${length ? (at / length) * 100 : 0}%` } as CSSProperties}
+            onChange={(event) => {
+              const to = Number(event.target.value);
+              if (element.current) element.current.currentTime = to;
+              setAt(to);
+            }}
+          />
+          <span className="sketch-time">{clock(length)}</span>
+        </div>
+      )}
     </>
   );
 }
