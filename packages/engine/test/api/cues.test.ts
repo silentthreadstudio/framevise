@@ -163,6 +163,37 @@ describe("the cues build route", () => {
       },
     ));
 
+  /** The shape of the entry that lists a voice, as a refusal gives it. */
+  const LISTED = /film\.json "sources": \[\{"id": "voice", "kind": "voice", "take": "<asset id>"/;
+
+  test("refuses a scene's voice slice in a film that lists no voice, at submit too", () =>
+    withHome(async (h) => {
+      const spec = film([beatRef("b1", 1), beatRef("b2", 1, { slice: [0, 1], at: 0 })], {
+        formats: ["16x9"],
+        driver: { kind: "authored" },
+      });
+      authored(h.film, {}, spec);
+      const engine = await reach({ home: h.home });
+      await assert.rejects(engine.cuesBuild({ film: h.film }), (e) => {
+        assert.ok(e instanceof EngineError, String(e));
+        assert.match(said(e), /film\.json\/beats\/1\/voice \(no-voice-source\): .*"b2"/);
+        assert.match(said(e), LISTED);
+        return true;
+      });
+      assert.equal(existsSync(join(h.film, "cues.json")), false);
+      const misses = timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
+      assert.match(misses[0]?.message ?? "", /no-voice-source/);
+    }));
+
+  test("says how to list the voice when a cue names a word and no voice is listed", () =>
+    refused(
+      (h) => authored(h.film, { cues: { go: { mark: "voice:w0.start" } } }),
+      (e) => {
+        assert.match(said(e), /beat\.json\/cues\/go \(unknown-source\)/);
+        assert.match(said(e), LISTED);
+      },
+    ));
+
   test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
     refused(
       (h) => authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } }),
@@ -433,8 +464,19 @@ describe("a submit's times.js", () => {
       assert.equal(
         timesMisses(h.film, all)[1]?.message,
         "beats/b2/times.js is missing: run framevise cues build, then framevise render b2, " +
-          "then framevise assemble, then framevise submit assemble",
+          "then framevise mix, then framevise assemble, then framevise submit assemble",
       );
+    }));
+
+  test("names the beat step's own assemble, and mix when the film has sound", () =>
+    withHome(async (h) => {
+      const jobs = ["hyperframes", "mix", "assemble"];
+      const said = (id: string) => timesMisses(h.film, { id, allowedJobs: jobs })[1]?.message ?? "";
+      timed(h.film, { ...TIMED, sfx: [] });
+      assert.match(said("beat"), /render b2, then framevise assemble --beat b2, then/);
+      timed(h.film);
+      assert.match(said("assemble"), /render b2, then framevise mix, then framevise assemble, /);
+      assert.match(said("beat"), /mix --beat b2, then framevise assemble --beat b2, then/);
     }));
 
   test("names no command the step refuses", () =>

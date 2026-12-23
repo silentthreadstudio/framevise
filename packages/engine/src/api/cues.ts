@@ -35,7 +35,9 @@ import { codeOf, filmPath } from "../film/confine.ts";
 import { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../jobs/hyperframes.ts";
+import { MIX_KIND } from "../jobs/mix.ts";
 import { beatSpans } from "../media/assemble.ts";
+import { sounds } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 
 const CUES = "cues.json";
@@ -48,6 +50,10 @@ const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 const AGAIN = "then run framevise cues build again";
+/** A film's voice as `film.json` lists it: without this a take and its slices are never heard. */
+const LIST_VOICE =
+  'list the take in film.json "sources": [{"id": "voice", "kind": "voice", "take": "<asset id>", ' +
+  '"words": "timeline/words.json", "aligner": {"model": "<what timed the words>", "stepMs": 20}}]';
 
 export function buildCueFile(dir: string): CuesBuildResponse {
   const { film, root, table, scenes } = resolveFilm(dir);
@@ -76,15 +82,25 @@ export function buildCueFile(dir: string): CuesBuildResponse {
  */
 export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
+  let folder: Pick<FilmFolder, "film" | "beats"> | undefined;
   // What puts a miss right, in the order to run it, naming only what this step allows.
   const then = (scene: string) => {
     const drawn = stage.id === "styleframes" ? "styleframes" : scene;
-    const assemble = stage.allowedJobs.includes(ASSEMBLE_KIND) ? ["assemble"] : [];
-    const steps = ["cues build", `render ${drawn}`, ...assemble, `submit ${stage.id}`];
+    // The beat step judges the scene's own video, the other steps the film's.
+    const own = stage.id === "beat" && scene !== "all" ? scene : undefined;
+    const only = own === undefined ? "" : ` --beat ${own}`;
+    const mix = folder && sounds(folder, own) && stage.allowedJobs.includes(MIX_KIND);
+    const video = [
+      ...(mix ? [`mix${only}`] : []),
+      ...(stage.allowedJobs.includes(ASSEMBLE_KIND) ? [`assemble${only}`] : []),
+    ];
+    const steps = ["cues build", `render ${drawn}`, ...video, `submit ${stage.id}`];
     return `run ${steps.map((step) => `framevise ${step}`).join(", then ")}`;
   };
   try {
-    const { root, scenes } = resolveFilm(dir);
+    const resolved = resolveFilm(dir);
+    folder = resolved;
+    const { root, scenes } = resolved;
     // Each scene on its own, so one that cannot be read hides no other.
     return scenes.flatMap(({ id, path, text, timed }) => {
       const miss = (why: string) => [{ path, message: why }];
@@ -117,8 +133,8 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
   }
 }
 
-/** A miss of `unresolved`: it names the file, the field and the rule. */
-const UNRESOLVED = /beat\.json\S* \([a-z-]+\): /;
+/** A miss of `unresolved` or of a slice with no voice: it names the file, the field and the rule. */
+const UNRESOLVED = /(beat\.json\S*|film\.json\/beats\/\d+\/voice) \([a-z-]+\): /;
 
 /** The film's cue table and each scene's `times.js`, or the refusal that says why there are none. */
 function resolveFilm(dir: string) {
@@ -131,9 +147,23 @@ function resolveFilm(dir: string) {
     );
   }
   oneFolderEach(root, film.beats);
+  listedVoice(film);
   const { table, issues } = buildCues({ film, beats, words });
   if (issues.length > 0) throw unresolved(issues);
-  return { film, root, table, scenes: sceneTimes(film, beats, table) };
+  return { film, beats, root, table, scenes: sceneTimes(film, beats, table) };
+}
+
+/** A slice of a voice no source lists would be dropped, and the film would be silent. */
+function listedVoice(film: BeatFilm): void {
+  if (voiceSource(film)) return;
+  const misses = film.beats.flatMap((ref, i) => {
+    if (!ref.voice) return [];
+    const why = `the scene "${ref.id}" has a slice of a voice and the film lists none`;
+    return [{ message: `film.json/beats/${i}/voice (no-voice-source): ${why}; ${LIST_VOICE}` }];
+  });
+  if (misses.length === 0) return;
+  const message = `the film lists no voice: fix each miss, ${AGAIN}`;
+  throw new RefusalError({ error: "validation", message, misses });
 }
 
 /** Two scenes in one folder would write one `times.js` over the other. */
@@ -315,10 +345,11 @@ function namingBeatFiles<T>(refs: readonly Ref[], read: () => T): T {
   } catch (e) {
     if (!(e instanceof RefusalError) || !e.body.misses) throw e;
     const own = new Map(refs.map((r) => [beatFile({ id: r.id }), beatFile(r)]));
-    const misses = e.body.misses.map((m) => ({
-      ...m,
-      message: m.message.replace(/^beats\/[^/]*\/beat\.json/, (f) => own.get(f) ?? f),
-    }));
+    const misses = e.body.misses.map((m) => {
+      const message = m.message.replace(/^beats\/[^/]*\/beat\.json/, (f) => own.get(f) ?? f);
+      const unlisted = message.includes('(unknown-source): "voice:');
+      return { ...m, message: unlisted ? `${message}; ${LIST_VOICE}` : message };
+    });
     throw new RefusalError({ ...e.body, misses });
   }
 }
