@@ -1,5 +1,11 @@
 /** engine/jobs: the scheduler every heavy job passes through, and its runners (ADR 008, S4). */
 export {
+  ASSEMBLE_KIND,
+  type AssembleJob,
+  type AssembleOutput,
+  assembleRunner,
+} from "./assemble.ts";
+export {
   ELEVENLABS_KEY,
   ELEVENLABS_KIND,
   ELEVENLABS_PROVIDER,

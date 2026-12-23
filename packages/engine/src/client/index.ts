@@ -10,6 +10,8 @@
 import { rmSync } from "node:fs";
 import {
   ApiError,
+  type AssembleRequest,
+  AssembleResponse,
   type CheckRequest,
   CheckResponse,
   type CuesBuildRequest,
@@ -140,6 +142,8 @@ export interface EngineClient {
   status(request: StatusRequest): Promise<StatusResponse>;
   /** Renders beats or styleframe stills; `pending` means make the same request again. */
   render(request: RenderRequest): Promise<RenderResponse>;
+  /** Makes the film's or a beat's video; `pending` means make the same request again. */
+  assemble(request: AssembleRequest): Promise<AssembleResponse>;
   /** Runs the film's checks; `pending` means ask again with the run it names. */
   check(request: CheckRequest): Promise<CheckResponse>;
   /** Writes the film's `cues.json`. */
@@ -240,6 +244,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
     status: async (request) => StatusResponse.parse(await post("status", request)),
     render: async (request) => RenderResponse.parse(await post("render", request)),
+    assemble: async (request) => AssembleResponse.parse(await post("assemble", request)),
     check: async (request) => CheckResponse.parse(await post("check", request)),
     cuesBuild: async (request) => CuesBuildResponse.parse(await post("cues/build", request)),
   };

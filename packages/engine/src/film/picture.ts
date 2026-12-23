@@ -387,13 +387,16 @@ export async function hashInputs(
   { settings, entries }: ReturnType<typeof pictureInputs>,
   written: Written,
   digests: Digests,
+  /** Whether a file counts with its inode and times, and a link with its own. */
+  identified = true,
 ): Promise<string> {
   const hash = createHash("sha256");
   const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
   add(settings);
   for (const entry of await counted(entries)) {
     if ("link" in entry) {
-      add(entry.link);
+      // A link's line is its path, its identity, the arrow and where it points.
+      add(identified ? entry.link : entry.link.filter((_, i) => i !== 1));
       continue;
     }
     const { path, full, id } = entry;
@@ -404,10 +407,22 @@ export async function hashInputs(
       known.catch(() => digests.delete(key));
       return known;
     };
-    if (!(await written(path, digest))) add([path, id, await digest()]);
+    if (!(await written(path, digest))) {
+      add(identified ? [path, id, await digest()] : [path, await digest()]);
+    }
   }
   return hash.digest("hex");
 }
+
+/**
+ * What a video was made from: `hashInputs` by content alone, so that a touch, a re-save or a copy
+ * of the film changes nothing. It reads the list a render reads.
+ */
+export const contentHash = (
+  inputs: ReturnType<typeof pictureInputs>,
+  written: Written,
+  digests: Digests,
+) => hashInputs(inputs, written, digests, false);
 
 /** `hashInputs` of a part as it is now, listed again while its files move under the reading. */
 export async function pictureHash(

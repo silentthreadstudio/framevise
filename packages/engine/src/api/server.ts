@@ -4,6 +4,7 @@
  * journal see it (T4 verify N4). A refusal answers with its `ApiError` body as is.
  */
 import {
+  AssembleRequest,
   CheckRequest,
   CuesBuildRequest,
   type CuesBuildResponse,
@@ -28,6 +29,7 @@ import { createChecks } from "./checks.ts";
 import { buildCueFile } from "./cues.ts";
 import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
+import { clearCueLeftovers } from "./make.ts";
 import { newFilm } from "./new.ts";
 import { pageUrl } from "./page.ts";
 import { refusalStatus } from "./status.ts";
@@ -38,7 +40,10 @@ export interface ApiOptions {
   info: EngineInfo;
   journal: Journal;
   films: Films;
-  /** The renders, which go through the scheduler; without it there is no `render` route. */
+  /**
+   * The renders and videos, which go through the scheduler; without it there is no `render` and no
+   * `assemble` route.
+   */
   work?: Work;
   /** The engine home: a new or imported film joins its registry. */
   home: string;
@@ -82,7 +87,9 @@ export function createApi(options: ApiOptions): Handler {
     },
     "cues/build": (body): CuesBuildResponse => {
       const { film } = parseRecord(CuesBuildRequest, body, "request");
-      return buildCueFile(films.byDir(film).dir);
+      const { dir } = films.byDir(film);
+      clearCueLeftovers(dir);
+      return buildCueFile(dir);
     },
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
@@ -102,6 +109,10 @@ export function createApi(options: ApiOptions): Handler {
     routes.render = (body) => {
       const request = parseRecord(RenderRequest, body, "request");
       return work.render(films.byDir(request.film), request);
+    };
+    routes.assemble = (body) => {
+      const request = parseRecord(AssembleRequest, body, "request");
+      return work.assemble(films.byDir(request.film), request);
     };
   }
 

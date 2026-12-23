@@ -3,6 +3,7 @@
  * state a job is in (S4, ADR 008). The runners themselves live in the engine.
  */
 import { z } from "zod";
+import { Path } from "../film/common.ts";
 
 export const JobId = z.string().min(1);
 export type JobId = z.infer<typeof JobId>;
@@ -28,6 +29,19 @@ export type JobRequest = z.infer<typeof JobRequest>;
 export const JobStatus = z.enum(["queued", "running", "done", "failed", "cancelled", "refused"]);
 export type JobStatus = z.infer<typeof JobStatus>;
 
+/**
+ * A file a job made: its path in the film folder, its bytes and what it was made from, each part a
+ * hash. A file is framevise's own when a done job of its film recorded its path and its hash.
+ */
+export const MadeFile = z.strictObject({
+  path: Path,
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  from: z
+    .strictObject({ picture: z.string().min(1).optional(), sound: z.string().min(1).optional() })
+    .optional(),
+});
+export type MadeFile = z.infer<typeof MadeFile>;
+
 export const Job = z.strictObject({
   id: JobId,
   kind: z.string().min(1),
@@ -38,5 +52,7 @@ export const Job = z.strictObject({
   progress: z.number().min(0).max(1).optional(),
   /** Credits the runner reports as spent. */
   credits: z.number().nonnegative().optional(),
+  /** The files a done job made. */
+  made: z.array(MadeFile).optional(),
 });
 export type Job = z.infer<typeof Job>;

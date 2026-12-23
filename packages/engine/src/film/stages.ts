@@ -7,7 +7,7 @@
  * order. A new film's graph is in film mode, with the film folder's own paths.
  */
 import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
-import { HYPERFRAMES_KIND } from "../jobs/index.ts";
+import { ASSEMBLE_KIND, HYPERFRAMES_KIND } from "../jobs/index.ts";
 
 type StageId = (typeof DEFAULT_STAGES)[number];
 
@@ -52,7 +52,7 @@ const STAGES: Record<StageId, Omit<Stage, "id" | "refs">> = {
     agent: "beat-builder",
     skill: "beat",
     expects: ["beats/"],
-    allowedJobs: [HYPERFRAMES_KIND],
+    allowedJobs: [HYPERFRAMES_KIND, ASSEMBLE_KIND],
     gate: "beat",
   },
   build: {
@@ -62,9 +62,21 @@ const STAGES: Record<StageId, Omit<Stage, "id" | "refs">> = {
     allowedJobs: [HYPERFRAMES_KIND],
     parallel: true,
   },
-  assemble: { agent: "editor", skill: "assemble", expects: ["film/"], allowedJobs: [] },
+  assemble: {
+    agent: "editor",
+    skill: "assemble",
+    expects: ["film/"],
+    allowedJobs: [ASSEMBLE_KIND],
+  },
   critique: { agent: "critic", skill: "critique", expects: ["critique/"], allowedJobs: [] },
-  film: { agent: "editor", skill: "film", expects: [], allowedJobs: [], gate: "film" },
+  // Fix rounds render and assemble again.
+  film: {
+    agent: "editor",
+    skill: "film",
+    expects: [],
+    allowedJobs: [HYPERFRAMES_KIND, ASSEMBLE_KIND],
+    gate: "film",
+  },
   package: {
     agent: "editor",
     skill: "package",

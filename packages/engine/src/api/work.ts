@@ -1,3 +1,23 @@
+/**
+ * The film work the engine does itself, through the job scheduler: beat renders and styleframe
+ * stills, and the videos assembled from them (`make.ts`). One render request runs its jobs one
+ * after the other, format by format (D69), and a film's requests run one at a time, so two never
+ * write the same frames. A request is answered within 45 s; while it renders, the same request made again waits on it and submits nothing.
+ *
+ * Frames are cached in `.fv/frames/<beat>/<format>.noindex` with a hash of what draws them
+ * (`pictureHash`): HyperFrames is told to draw nothing from outside a composition's project folder,
+ * so that folder and the render's settings are all of it. When the hash differs the folder is
+ * cleared and the frames rendered again. A render during which the picture changes is answered as
+ * failed, and its frames are not kept. The stamp beside them holds the hash only once a job is done
+ * and the picture is found unchanged after it, and `rendering <hash>` from before the job until
+ * then: a kill, a cancel or a failed job leaves it, and the next request for the same picture keeps
+ * the finished chunks and draws the rest. A picture seen changed, or one that could not be checked,
+ * leaves `rendering` alone, which matches nothing.
+ *
+ * `.fv/frames/.stills/<moment>/<format>.json` records how each still's last check went: the picture
+ * and floors it was checked against, and whether it passed. It is emptied when a render of the still
+ * is asked for and again before its job, and `stillMisses` reads it at submit.
+ */
 import {
   type BigIntStats,
   closeSync,
@@ -53,6 +73,7 @@ import {
   sources,
 } from "../film/picture.ts";
 import { readFilm, readFilmJson } from "../film/read.ts";
+import { assembleRunner } from "../jobs/assemble.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
   frameFile,
@@ -69,6 +90,7 @@ import type { Journal } from "../journal/index.ts";
 import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film } from "./films.ts";
+import { createMake, type Make } from "./make.ts";
 
 /**
  * Memory left to the owner and the system, GB (GiB). Renders get the rest of the machine: 11 GB on
@@ -95,6 +117,7 @@ export interface WorkOptions {
 
 export interface Work {
   render(film: Film, request: RenderRequest): Promise<RenderResponse>;
+  assemble: Make;
   /** Cancels every job and waits for its processes to exit. */
   close(): Promise<void>;
 }
@@ -142,7 +165,7 @@ export function createWork({
   const scheduler = createScheduler({
     journal,
     log,
-    runners: [hyperframesRunner(options.hyperframes)],
+    runners: [hyperframesRunner(options.hyperframes), assembleRunner()],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
     machine: { memBudgetGb: Math.max(budgetGb, Number.MIN_VALUE), gpuSlots: 1 },
     ...(options.spawn ? { spawn: options.spawn } : {}),
@@ -154,8 +177,17 @@ export function createWork({
   const digests: Digests = new Map();
   /** The names each file of a one-composition film writes, kept as its digest is. */
   const named: Named = new Map();
-  /** Each film's last render, which the next one waits for. */
+  /** Each film's last render or assembly, which the next one waits for. */
   const last = new Map<string, Promise<void>>();
+
+  /** Runs `task`, which never rejects, after whatever the film is already making. */
+  const queue = (film: string, task: () => Promise<void>) => {
+    const before = last.get(film);
+    const finished = before ? before.then(task) : task();
+    last.set(film, finished);
+    return finished;
+  };
+  const assemble = createMake({ journal, scheduler, queue });
 
   const ensureFits = (dir: string) => {
     const needs = PEAKS.hyperframes.memGb;
@@ -308,9 +340,7 @@ export function createWork({
         render.settled = true;
       }
     };
-    const before = last.get(film.slug);
-    render.finished = before ? before.then(work) : work();
-    last.set(film.slug, render.finished);
+    render.finished = queue(film.slug, work);
     return render;
   };
 
@@ -379,6 +409,7 @@ export function createWork({
       if (response.status !== "pending") renders.delete(key);
       return response;
     },
+    assemble,
     close: () => scheduler.close(),
   };
 }

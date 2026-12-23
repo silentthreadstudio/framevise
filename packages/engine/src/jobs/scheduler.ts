@@ -384,7 +384,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     try {
       const result = await runner.run(input, ctx);
       if (job.abort.signal.aborted) return stopped();
-      const done = end({ status: "done", progress: 1, credits: result.credits });
+      const made = result.made ? { made: result.made } : {};
+      const done = end({ status: "done", progress: 1, credits: result.credits, ...made });
       return result.output === undefined ? done : { ...done, output: result.output };
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();

@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { Job } from "../../src/index.ts";
+
+const done = { id: "j1", kind: "assemble", status: "done" } as const;
+const file = { path: "film/renders/a-16x9.mp4", sha256: "a".repeat(64) };
+
+describe("a job's made files", () => {
+  test("a row written before them still parses", () => {
+    assert.deepEqual(Job.parse(done), done);
+  });
+
+  test("keep a path, a hash and what the file was made from", () => {
+    const made = [file, { ...file, from: { picture: "p", sound: "s" } }];
+    assert.deepEqual(Job.parse({ ...done, made }).made, made);
+  });
+
+  test("are refused with a path out of the film or a hash that is none", () => {
+    for (const bad of [{ path: "../a.mp4" }, { sha256: "abc" }]) {
+      assert.equal(Job.safeParse({ ...done, made: [{ ...file, ...bad }] }).success, false);
+    }
+  });
+});

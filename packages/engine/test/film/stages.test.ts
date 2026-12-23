@@ -74,6 +74,13 @@ describe("stageGraph", () => {
     assert.deepEqual(paths.script, ["script.md"]);
   });
 
+  test("allows assemble at the beat, assemble and film steps, and render again at film", () => {
+    const allowed = Object.fromEntries(stageGraph().stages.map((s) => [s.id, s.allowedJobs]));
+    const assembling = Object.keys(allowed).filter((id) => allowed[id]?.includes("assemble"));
+    assert.deepEqual(assembling, ["beat", "assemble", "film"]);
+    assert.deepEqual(allowed.film, ["hyperframes", "assemble"]);
+  });
+
   test("leaves the lab import graph as it was", () => {
     const lab = importedDefinition();
     assert.equal(lab.mode, "lab");

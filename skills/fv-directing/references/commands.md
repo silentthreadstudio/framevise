@@ -68,6 +68,14 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
     `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
+- `{{profile.cli.name}} assemble [--beat <id>] [--format <id>] --json`: makes the video from rendered frames: the
+  whole film at `film/renders/<film>-<format>.mp4`, or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
+  format unless `--format` names one. Only the beat, assemble and film steps allow it; the film step also allows
+  `render`, for fix rounds. It uses only frames rendered from today's picture: any other beat exits 4 with
+  `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
+  command again. `done` returns `outputs[]` and a `note` about the sound: the track is silent for now, so tell the
+  owner. Every beat enters on a straight cut. A film that is one composition has no beats to assemble. The engine
+  records what each video was made from in its own journal, not in the film folder.
 - `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,
   in film seconds and frames for each format, from the beats and the film's voice if it has one. Returns
   `{film, written, marks, cues}`. Run it after a beat's times, a length or the voice changes: the `sync`,

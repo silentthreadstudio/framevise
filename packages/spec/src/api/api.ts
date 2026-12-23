@@ -318,6 +318,52 @@ export const RenderResponse = z.discriminatedUnion("status", [
 ]);
 export type RenderResponse = z.infer<typeof RenderResponse>;
 
+/**
+ * `framevise assemble`: the film, or one beat, as a video made from rendered frames, in one format
+ * or all of them. The same request made again while it runs waits on it.
+ */
+export const AssembleRequest = FilmScoped.extend({
+  /** One beat's video; the whole film when absent. */
+  beat: Slug.optional(),
+  /** One of the film's formats; all of them when absent. */
+  format: FormatId.optional(),
+  /** The longest the engine holds the request, at most `RENDER_WAIT_MS`, which is the default. */
+  maxMs: z.int().positive().optional(),
+});
+export type AssembleRequest = z.infer<typeof AssembleRequest>;
+
+/** One video made: the whole film's, or one beat's. */
+export const AssembleOutput = z.strictObject({
+  beat: Slug.optional(),
+  format: FormatId,
+  path: Path,
+  frames: z.int().positive(),
+});
+export type AssembleOutput = z.infer<typeof AssembleOutput>;
+
+/** `pending` while it encodes; `done`, saying what the sound is, or `failed` with every miss. */
+export const AssembleResponse = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("pending"),
+    job: JobId.optional(),
+    reason: z.string().optional(),
+    /** Videos finished, of `total`. */
+    done: z.int().nonnegative(),
+    total: z.int().positive(),
+  }),
+  z.strictObject({
+    status: z.literal("done"),
+    outputs: z.array(AssembleOutput),
+    note: z.string(),
+  }),
+  z.strictObject({
+    status: z.literal("failed"),
+    misses: z.array(Miss).min(1),
+    outputs: z.array(AssembleOutput),
+  }),
+]);
+export type AssembleResponse = z.infer<typeof AssembleResponse>;
+
 /** The longest one `check` call is held before it answers `pending`, ms. */
 export const CHECK_WAIT_MS = 45_000;
 

@@ -24,6 +24,14 @@ export const PEAKS = {
       "(1080x1920, SVG filters) in software raster (--no-browser-gpu), HyperFrames 0.10.52 " +
       "with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
   },
+  assemble: {
+    memGb: 1,
+    gpu: "none",
+    source:
+      "0.47 GB, ffmpeg's peak footprint encoding 90 frames of 1080x1920 testsrc2 with the output " +
+      "settings (libx264 medium, crf 15) on 8 cores (2026-12-22); declared at 1 GB for longer " +
+      "films and larger formats",
+  },
   "voice-elevenlabs": {
     memGb: 0,
     gpu: "none",

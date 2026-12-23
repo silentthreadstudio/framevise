@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { buildCues } from "../../src/cues/index.ts";
-import { assemble } from "../../src/media/assemble.ts";
-import { localExec } from "../../src/media/exec.ts";
-import { joins, probe } from "../../src/media/measure.ts";
+import { assemble, assembleFormat } from "../../src/media/assemble.ts";
+import { localExec, run } from "../../src/media/exec.ts";
+import { joins, probe, spanPeak } from "../../src/media/measure.ts";
 import { beat } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat, tone, video } from "./fixtures.ts";
@@ -24,6 +24,15 @@ const { table } = buildCues({
     turn: beat("turn", { triggers: { there: { t: 0.2 } } }),
   },
 });
+
+/** The numbers of the frames a video holds whole, as ffprobe reads them back from the file. */
+async function keyframes(file: string): Promise<number[]> {
+  const { lines } = await run(localExec, [
+    ...["ffprobe", "-v", "error", "-select_streams", "v:0"],
+    ...["-show_entries", "frame=key_frame", "-of", "csv=p=0", file],
+  ]);
+  return lines.flatMap((line, i) => (line.startsWith("1") ? [i] : []));
+}
 
 describe("assemble", () => {
   test("joins the beat renders on a straight cut, muxes the mix and writes cues.json", async () => {
@@ -150,7 +159,51 @@ describe("assemble", () => {
     assert.equal(existsSync(join(out, "cue-test-16x9.mp4")), false);
   });
 
-  test("refuses a missing render, an undeclared format and a transition device", async () => {
+  test("joins a beat that enters through a transition on a straight cut", async () => {
+    const device = beatFilm({ open: 1, turn: 0.5 }, { "16x9": smallFormat(64, 36) });
+    device.beats[1] = {
+      ...(device.beats[1] as (typeof device.beats)[number]),
+      transitionIn: { kind: "device", device: "wipe", dur: 0.2 },
+    };
+    const made = await assembleFormat(
+      device,
+      "16x9",
+      {
+        open: {
+          video: await video(at("d1.mp4"), { ...SMALL, frames: 30, color: "red" }),
+        },
+        turn: {
+          video: await video(at("d2.mp4"), { ...SMALL, frames: 15, color: "blue" }),
+        },
+      },
+      { file: at("device.mp4") },
+    );
+    assert.equal(made.frames, 45);
+    const [cut] = await joins(made.file, [30]);
+    assert.ok((cut?.pct ?? 0) > 99 && cut?.before === 0, JSON.stringify(cut));
+  });
+
+  test("keeps a full picture at least every half second, and a silent track when asked", async () => {
+    const long = beatFilm({ open: 2, turn: 1 }, { "16x9": smallFormat(64, 36) });
+    const file = at("seek.mp4");
+    await assembleFormat(
+      long,
+      "16x9",
+      {
+        open: { video: await video(at("s1.mp4"), { ...SMALL, frames: 60 }) },
+        turn: { video: await video(at("s2.mp4"), { ...SMALL, frames: 30 }) },
+      },
+      { file, silent: true },
+    );
+    const full = (await keyframes(file)).map(Number);
+    const gaps = full.slice(1).map((f, i) => f - (full[i] as number));
+    assert.ok(full.length >= 6 && Math.max(...gaps, 90 - (full.at(-1) as number)) <= 15, `${full}`);
+    const p = await probe(file);
+    assert.equal(p.audio?.sampleRate, 48000);
+    assert.ok((await spanPeak(file, {})) < -90);
+  });
+
+  test("refuses a missing render and an undeclared format", async () => {
     const open = { video: await video(at("o4.mp4"), { ...SMALL, frames: 30 }) };
     await assert.rejects(
       assemble({ film, renders: { "16x9": { open } }, cues: table, out: at("bad4") }),
@@ -159,20 +212,6 @@ describe("assemble", () => {
     await assert.rejects(
       assemble({ film, renders: { "1x1": { open } }, cues: table, out: at("bad5") }),
       /declares no 1x1 format/,
-    );
-    const device = beatFilm({ open: 1, turn: 0.5 }, { "16x9": smallFormat(64, 36) });
-    device.beats[1] = {
-      ...(device.beats[1] as (typeof device.beats)[number]),
-      transitionIn: { kind: "device", device: "wipe", dur: 0.2 },
-    };
-    await assert.rejects(
-      assemble({
-        film: device,
-        renders: { "16x9": { open, turn: open } },
-        cues: table,
-        out: at("bad6"),
-      }),
-      /beat turn enters through a device/,
     );
   });
 });

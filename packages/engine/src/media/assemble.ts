@@ -1,9 +1,13 @@
 /**
  * Assembly (plan § 2.2, stage 8): each format's beat renders joined on straight cuts, in film
- * order, with the mix muxed in, and the cue table written beside them as `cues.json`. A render
- * must hold exactly its beat's frames: the beats were built so the last frame of one meets the
- * first of the next, and nothing is trimmed to make them fit. Transition devices are not
- * assembled yet.
+ * order, with the mix muxed in, or a silent track. A render must hold exactly its beat's frames:
+ * the beats were built so the last frame of one meets the first of the next, and nothing is
+ * trimmed to make them fit. A transition lies inside the incoming beat, so its picture is that
+ * beat's own and every beat enters on a straight cut. A full picture comes at least every half
+ * second, so a player finds any time at once.
+ *
+ * `assemble` writes the cue table beside the videos, as the lab's importer and comparisons read it;
+ * the engine's job encodes with `assembleFormat`, which writes the video and nothing else.
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,17 +60,26 @@ export async function assemble(
     FormatId,
     Readonly<Record<string, BeatRender>>,
   ][]) {
-    files.push(await assembleFormat(film, format, renders, input, exec));
+    const file = join(input.out, `${film.id}-${format}.mp4`);
+    const sound = input.mix ? { mix: input.mix } : {};
+    files.push(await assembleFormat(film, format, renders, { file, ...sound }, exec));
   }
   return { files, cues };
 }
 
-async function assembleFormat(
+/** The track of a video: the mix, else silence when `silent`, else none. */
+export interface Track {
+  mix?: string;
+  silent?: boolean;
+}
+
+/** One format's video of `film`, encoded to `file`. */
+export async function assembleFormat(
   film: BeatFilm,
   format: FormatId,
   renders: Readonly<Record<string, BeatRender>>,
-  input: AssembleInput,
-  exec: Exec,
+  { file, mix, silent }: Track & { file: string },
+  exec: Exec = localExec,
 ): Promise<Assembled> {
   const size = film.formats[format];
   if (!size) throw new Error(`the film declares no ${format} format`);
@@ -76,9 +89,6 @@ async function assembleFormat(
   for (const ref of film.beats) {
     const render = Object.hasOwn(renders, ref.id) ? renders[ref.id] : undefined;
     if (!render) throw new Error(`${format}: beat ${ref.id} has no render`);
-    if (ref.transitionIn && ref.transitionIn.kind !== "cut") {
-      throw new Error(`${format}: beat ${ref.id} enters through a device; only cuts assemble`);
-    }
     const frames = toFrame(ref.dur, film.fps);
     await checkRender(render, frames, size, `${format}: beat ${ref.id}`, exec);
     args.push(
@@ -97,20 +107,28 @@ async function assembleFormat(
     ...film.beats.map((_, k) => `[${k}:v]setpts=PTS-STARTPTS,fps=${film.fps}[v${k}]`),
     `${film.beats.map((_, k) => `[v${k}]`).join("")}concat=n=${n}:v=1:a=0[v]`,
   ].join(";");
-  const file = join(input.out, `${film.id}-${format}.mp4`);
+  const source = mix
+    ? ["-i", mix]
+    : silent
+      ? ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+      : [];
   await run(exec, [
     "ffmpeg",
     "-v",
     "error",
     "-y",
     ...args,
-    ...(input.mix ? ["-i", input.mix] : []),
+    ...source,
     "-filter_complex",
     graph,
     "-map",
     "[v]",
-    ...(input.mix ? ["-map", `${n}:a`, "-c:a", "aac", "-b:a", "320k", "-ar", "48000"] : ["-an"]),
+    ...(source.length > 0
+      ? ["-map", `${n}:a`, "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
+      : ["-an"]),
     ...ENCODE,
+    "-g",
+    String(Math.max(1, Math.floor(film.fps / 2))),
     "-r",
     String(film.fps),
     "-t",
