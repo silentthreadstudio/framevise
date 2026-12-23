@@ -3,6 +3,7 @@
  * run (Node's `fetch` cannot reach a Unix socket).
  */
 import { request } from "node:http";
+import { resolve } from "node:path";
 
 export interface Reply {
   status: number;
@@ -14,16 +15,25 @@ export class EngineUnavailableError extends Error {
   override name = "EngineUnavailableError";
 }
 
-/** The longest path of a Unix socket the system connects to, in bytes. */
-export const SOCKET_PATH_MAX = process.platform === "linux" ? 107 : 104;
+/** The longest socket path the system connects to, in bytes, its closing NUL left out. */
+export const SOCKET_PATH_MAX = process.platform === "linux" ? 107 : 103;
 
-/** What to tell the person when `socket` is a longer path than that; nothing when it is not. */
+/** The socket's path is longer than that: no engine can be reached on this home. */
+export class SocketPathError extends Error {
+  override name = "SocketPathError";
+}
+
+/**
+ * What to tell the person when `socket`, resolved, is too long a path; nothing when it is not. A
+ * relative one is measured resolved, as the engine a client starts gets it.
+ */
 export function socketPathFault(socket: string): string | undefined {
-  const over = Buffer.byteLength(socket) - SOCKET_PATH_MAX;
+  const path = resolve(socket);
+  const over = Buffer.byteLength(path) - SOCKET_PATH_MAX;
   if (over <= 0) return undefined;
   return (
-    `the path of the engine's socket is too long for this system, by ${over} ` +
-    `byte${over === 1 ? "" : "s"}: choose a shorter engine home (FRAMEVISE_HOME)`
+    `the engine socket path ${path} is too long for this system, by ${over} ` +
+    `byte${over === 1 ? "" : "s"}: set FRAMEVISE_HOME to a shorter folder`
   );
 }
 
@@ -40,7 +50,7 @@ export function send(socket: string, method: string, path: string, body?: unknow
   return new Promise((resolve, reject) => {
     // Not an absent engine: starting one would not help.
     const fault = socketPathFault(socket);
-    if (fault) return reject(new Error(fault));
+    if (fault) return reject(new SocketPathError(fault));
     const req = request(
       {
         socketPath: socket,

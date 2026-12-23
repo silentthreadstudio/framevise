@@ -15,8 +15,8 @@ describe("a socket path too long to reach", () => {
       const home = homeOfSocketBytes(root, SOCKET_PATH_MAX + 1);
 
       await assert.rejects(connect({ home }), {
-        name: "Error",
-        message: /too long.* by 1 byte:.*shorter engine home/,
+        name: "SocketPathError",
+        message: /too long.* by 1 byte:.*set FRAMEVISE_HOME to a shorter folder/,
       });
 
       assert.equal(existsSync(enginePaths(home).log), false);

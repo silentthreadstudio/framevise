@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
-import { socketPathFault } from "../client/http.ts";
+import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
@@ -21,12 +21,7 @@ import { createApi } from "./server.ts";
 import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
 import { createWork, type Work, type WorkOptions } from "./work.ts";
 
-export { JournalBusyError };
-
-/** No client could reach an engine on this home: its socket's path is too long. */
-export class SocketPathError extends Error {
-  override name = "SocketPathError";
-}
+export { JournalBusyError, SocketPathError };
 
 export const ENGINE_VERSION = "0.0.0";
 

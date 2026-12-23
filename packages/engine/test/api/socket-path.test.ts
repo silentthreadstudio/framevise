@@ -32,7 +32,7 @@ describe("the engine's socket path", () => {
         assert.equal(engine.outcome, 1, engine.stderr);
         assert.match(
           engine.stderr,
-          /^framevise engine: .*too long.* by 2 bytes.*shorter engine home.*\n$/,
+          /^framevise engine: .*too long.* by 2 bytes.*set FRAMEVISE_HOME to a shorter folder.*\n$/,
         );
       } finally {
         await stop(engine);

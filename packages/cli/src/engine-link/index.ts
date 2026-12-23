@@ -14,9 +14,6 @@ import {
 import { hasControl, quoted } from "../control/index.ts";
 import { UsageError } from "../output/index.ts";
 
-/** macOS keeps a Unix socket path in 104 bytes, its closing NUL included. */
-export const SOCKET_PATH_MAX = 103;
-
 /**
  * The film folder, absolute: `flag` resolved against `cwd`, else the nearest folder at or above
  * `cwd` holding a `film.json`. An empty `--film=` is refused rather than read as `cwd`, and so is a
@@ -48,13 +45,13 @@ function nearestFilm(cwd: string): string {
  * answers: `FRAMEVISE_ENGINE` when set, else the engine's `main.ts` on this runtime.
  */
 export async function linkEngine(): Promise<EngineClient> {
-  const paths = enginePaths(engineHome());
-  const bytes = Buffer.byteLength(paths.socket);
-  if (bytes > SOCKET_PATH_MAX) {
-    throw new EngineUnavailableError(
-      `the engine socket ${paths.socket} is ${bytes} bytes, over macOS's ${SOCKET_PATH_MAX}: ` +
-        "set FRAMEVISE_HOME to a shorter folder",
-    );
+  try {
+    return await connect({ home: enginePaths(engineHome()).home });
+  } catch (e) {
+    // The client's own sentence. No engine can answer there, so it exits as for one that does not.
+    if (e instanceof Error && e.name === "SocketPathError") {
+      throw new EngineUnavailableError(e.message);
+    }
+    throw e;
   }
-  return connect({ home: paths.home });
 }
