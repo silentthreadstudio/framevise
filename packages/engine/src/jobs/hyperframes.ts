@@ -22,6 +22,7 @@
 import {
   constants,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -33,10 +34,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative } from "../film/confine.ts";
-import { type Blanks, blanks, ShortReadError } from "../media/measure.ts";
+import { type Exec, localExec } from "../media/exec.ts";
+import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
@@ -560,4 +562,197 @@ function parseInput(input: unknown): HyperframesInput {
   ].filter(Boolean);
   if (bad.length > 0) throw new Error(`hyperframes input: bad or missing ${bad.join(", ")}`);
   return i as unknown as HyperframesInput;
+}
+
+/**
+ * A frame's page drawn again with one thing left unpainted: its pixels, and what the CLI's element
+ * list says stands on it (boxes as fractions of the frame).
+ */
+export interface PageCopy {
+  rgb: Uint8Array;
+  w: number;
+  h: number;
+  elements: { kind: string; tag: string; label: string | null; box: number[] }[];
+}
+
+export type Unpaint = "text" | "shapes";
+
+/**
+ * Draws the pages of `frames` again, numbered as the judged file numbers them; for each, the copy,
+ * or why there is none.
+ */
+export type PageCopies = (
+  unpaint: Unpaint,
+  frames: readonly number[],
+  exec?: Exec,
+) => Promise<(PageCopy | { why: string })[]>;
+
+/** Where a frame of the judged file is drawn: a composition, and the frame's number in it. */
+export interface PageFrame {
+  project: string;
+  composition: string;
+  frame: number;
+}
+
+/*
+ * Only paint is taken away, never layout, so a script that measures text finds what it found. Text
+ * is unpainted by its fill, not by `color`, which borders and shapes may take theirs from.
+ */
+const TEXT_STYLE =
+  "*,*::before,*::after{-webkit-text-fill-color:transparent!important;" +
+  "-webkit-text-stroke-color:transparent!important;text-shadow:none!important;" +
+  "text-decoration-color:transparent!important;text-emphasis-color:transparent!important;" +
+  "caret-color:transparent!important}::marker{color:transparent!important}" +
+  "text,text *{fill:transparent!important;stroke:transparent!important}";
+
+/* Text painted by its background is text: that background goes with it. */
+const TEXT_EACH = `const s = getComputedStyle(e);
+  if (String(s.backgroundClip || s.webkitBackgroundClip).includes("text")) set(e, "background", "none");`;
+
+/*
+ * Boxes and simple shapes. A ground (a quarter of the frame or more) stays, so that what survives
+ * is still seen against it; paths, polygons, pictures and canvases are never unpainted.
+ */
+const SHAPES_EACH = `const r = e.getBoundingClientRect();
+  if (e instanceof HTMLElement) {
+    set(e, "border-color", "transparent");
+    set(e, "outline-color", "transparent");
+    if (r.width * r.height < innerWidth * innerHeight / 4) {
+      set(e, "background-color", "transparent");
+      set(e, "box-shadow", "none");
+    }
+  } else if (/^(circle|ellipse|rect|line)$/.test(e.localName) &&
+    !e.closest("defs,symbol,clipPath,mask,pattern,marker") && !used(e) &&
+    r.width * r.height < innerWidth * innerHeight / 4) {
+    set(e, "fill", "transparent");
+    set(e, "stroke", "transparent");
+  }`;
+
+/** What is added to a copy of a page: it runs again each frame, after whatever the film sets. */
+function unpainting(unpaint: Unpaint): string {
+  const each = unpaint === "text" ? TEXT_EACH : SHAPES_EACH;
+  const style = unpaint === "text" ? `<style>${TEXT_STYLE}</style>` : "";
+  return `${style}<script>(() => {
+const set = (e, name, value) => e.style.setProperty(name, value, "important");
+const used = (e) => [...document.querySelectorAll("use")].some((u) => {
+  const id = (u.getAttribute("href") || u.getAttribute("xlink:href") || "").slice(1);
+  return id && e.closest("[id='" + CSS.escape(id) + "']");
+});
+const run = () => {
+  for (const e of document.querySelectorAll("body *")) {
+    if (e.localName === "script" || e.localName === "style" || !e.style) continue;
+    e.removeAttribute("data-layout-ignore");
+    ${each}
+  }
+};
+const again = () => { run(); requestAnimationFrame(again); };
+addEventListener("DOMContentLoaded", run);
+again();
+})();</script>`;
+}
+
+/**
+ * Copies of the pages a film's frames are drawn from, taken with the pinned CLI's `snapshot`, which
+ * draws as its render does. The project is copied out of the film first, so the film is only read.
+ * The frames of one composition share one run of the CLI.
+ */
+export function pageCopies(
+  at: (frame: number) => PageFrame | { why: string },
+  input: { version: string; fps: number },
+  cli: (version: string) => string[] = (version) => ["bunx", `hyperframes@${version}`],
+): PageCopies {
+  return async (unpaint, asked, exec = localExec) => {
+    const out: (PageCopy | { why: string })[] = asked.map(() => ({ why: "no page draws it" }));
+    const pages = new Map<string, { page: PageFrame; frames: [number, number][] }>();
+    for (const [i, frame] of asked.entries()) {
+      const page = at(frame);
+      if ("why" in page) {
+        out[i] = page;
+        continue;
+      }
+      const key = `${page.project}\0${page.composition}`;
+      const known = pages.get(key) ?? { page, frames: [] };
+      known.frames.push([i, page.frame]);
+      pages.set(key, known);
+    }
+    for (const { page, frames } of pages.values()) {
+      const copies = await drawCopy(page, frames, unpaint, input, cli, exec).catch((e: unknown) => {
+        const why = (e instanceof Error ? e.message : String(e)).split("\n")[0]?.slice(0, 200);
+        return frames.map(() => ({ why: `its page could not be drawn again (${why})` }));
+      });
+      for (const [k, [i]] of frames.entries()) out[i] = copies[k] ?? { why: "no frame was drawn" };
+    }
+    return out;
+  };
+}
+
+async function drawCopy(
+  { project, composition }: PageFrame,
+  frames: readonly [number, number][],
+  unpaint: Unpaint,
+  { version, fps }: { version: string; fps: number },
+  cli: (version: string) => string[],
+  exec: Exec,
+): Promise<PageCopy[]> {
+  const scratch = mkdtempSync(join(tmpdir(), "fv-page-"));
+  try {
+    const copy = join(scratch, "project");
+    cpSync(project, copy, {
+      recursive: true,
+      mode: constants.COPYFILE_FICLONE,
+      filter: (from) => {
+        const top = relative(project, from);
+        return top !== ".hyperframes" && basename(from) !== "renders";
+      },
+    });
+    const file = join(copy, composition);
+    const html = readFileSync(join(project, composition), "utf8");
+    // Never written through a link the copy may hold: the name is removed, then made anew.
+    rmSync(file, { force: true });
+    const added = unpainting(unpaint);
+    const end = html.lastIndexOf("</body>");
+    const marked = end < 0 ? html + added : html.slice(0, end) + added + html.slice(end);
+    writeFileSync(file, marked, { flag: "wx" });
+    const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
+    const shots = join(scratch, "shots");
+    const listed = join(scratch, "elements.json");
+    const env = { ...childEnv(), ...NO_TELEMETRY };
+    const exit = await exec(
+      [
+        ...cli(version),
+        "snapshot",
+        composition === "index.html" ? copy : file,
+        "--at",
+        times.map((f) => String(f / fps)).join(","),
+        "--no-end",
+        "--no-browser-gpu",
+        "--output",
+        shots,
+        "--elements",
+        listed,
+      ],
+      { env },
+    );
+    if (exit.code !== 0 || exit.error) {
+      throw new Error(exit.error ?? (exit.stderr.trim() || `snapshot exit ${exit.code}`));
+    }
+    const list = JSON.parse(readFileSync(listed, "utf8")) as {
+      frames: { path: string; elements: PageCopy["elements"] }[];
+    };
+    if (list.frames.length !== times.length) throw new Error("not every frame was drawn");
+    const drawn = new Map<number, PageCopy>();
+    for (const [i, frame] of times.entries()) {
+      const shot = list.frames[i] as (typeof list.frames)[number];
+      const picture = await decode(shot.path, [0], exec);
+      try {
+        const rgb = picture.read(0).slice();
+        drawn.set(frame, { rgb, w: picture.w, h: picture.h, elements: shot.elements });
+      } finally {
+        picture.close();
+      }
+    }
+    return frames.map(([, f]) => drawn.get(f) as PageCopy);
+  } finally {
+    discard(scratch);
+  }
 }

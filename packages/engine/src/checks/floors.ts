@@ -26,6 +26,13 @@
  * A line under the floor that stays in one place with the same ink is reported once, at its smallest
  * sighting, with the frames it was seen on.
  *
+ * Where framevise draws the frame itself, a line under the floor is looked up in its page: the frame
+ * is drawn again with every text unpainted, and if the line's place changes it is text and fails,
+ * with its words. If it does not, it is drawn again with boxes and simple shapes unpainted: what
+ * goes then (a circle, ellipse, rect, line, border or box) is a drawing and no finding. Anything
+ * else (a path, a polygon, a canvas, a picture, a video), and a copy that cannot be made or does
+ * not match the frame, is "could not tell", never a pass. With no page the pixels judge alone.
+ *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
  *
@@ -53,6 +60,7 @@
  * - text partly hidden by a mask mid-reveal is measured by the part that shows.
  */
 import type { Film, Format, FormatId } from "@framevise/spec";
+import type { PageCopies, PageCopy } from "../jobs/hyperframes.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
 import { capitalShape, type Glyph } from "./capitals.ts";
@@ -662,6 +670,169 @@ function byFrame(
 /** Seconds as `m:ss`, the time a person looks for. */
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+/** A pixel whose luma moves this far between a frame and its copy has changed. */
+const CHANGED = 32;
+/** A place is text when this share of its ink changes with the text unpainted. */
+const TEXT_SHARE = 0.05;
+/** A drawing is gone when this share of its ink changes with the shapes unpainted. */
+const GONE_SHARE = 0.9;
+/** A copy matches its frame when no more than this share of the rest of it changed. */
+const REST_SHARE = 0.0005;
+
+type Box = Pick<TextLine, "x" | "y" | "w" | "h">;
+
+interface Picture {
+  rgb: Uint8Array;
+  w: number;
+  h: number;
+}
+
+const luma = ({ rgb }: Picture, i: number) =>
+  0.299 * (rgb[3 * i] ?? 0) + 0.587 * (rgb[3 * i + 1] ?? 0) + 0.114 * (rgb[3 * i + 2] ?? 0);
+
+/** The pixels of a box's ink (far from the box's most common tone), and its range of tones. */
+function inkOf(p: Picture, box: Box): { ink: number[]; range: number } {
+  const tones: number[] = [];
+  const counts = new Uint32Array(256);
+  for (let y = box.y; y < box.y + box.h; y++)
+    for (let x = box.x; x < box.x + box.w; x++) {
+      const tone = Math.round(luma(p, y * p.w + x));
+      tones.push(tone);
+      counts[tone] = (counts[tone] ?? 0) + 1;
+    }
+  let ground = 0;
+  for (let v = 1; v < 256; v++) if ((counts[v] ?? 0) > (counts[ground] ?? 0)) ground = v;
+  const ink: number[] = [];
+  let low = 255;
+  let high = 0;
+  for (const [k, tone] of tones.entries()) {
+    low = Math.min(low, tone);
+    high = Math.max(high, tone);
+    if (Math.abs(tone - ground) > INK_CONTRAST) {
+      ink.push((box.y + Math.floor(k / box.w)) * p.w + box.x + (k % box.w));
+    }
+  }
+  return { ink, range: high - low };
+}
+
+const changed = (a: Picture, b: Picture, i: number) => Math.abs(luma(a, i) - luma(b, i)) > CHANGED;
+
+/** A box of the CLI's element list in pixels. */
+const pixels = ([x0 = 0, y0 = 0, x1 = 0, y1 = 0]: readonly number[], p: Picture): Box => ({
+  x: Math.floor(x0 * p.w),
+  y: Math.floor(y0 * p.h),
+  w: Math.ceil((x1 - x0) * p.w),
+  h: Math.ceil((y1 - y0) * p.h),
+});
+
+const meets = (a: Box, b: Box) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Whether a copy differs from its frame outside the judged lines and the text its page lists. */
+function otherwiseDrawn(frame: Picture, copy: PageCopy, lines: readonly Box[]): boolean {
+  const known = new Uint8Array(frame.w * frame.h);
+  const texts = copy.elements.filter((e) => e.kind !== "media").map((e) => pixels(e.box, frame));
+  for (const b of [...lines, ...texts]) {
+    // Room for a stroke or a shadow round the letters.
+    const pad = 8 + Math.ceil(b.h / 2);
+    for (let y = Math.max(0, b.y - pad); y < Math.min(frame.h, b.y + b.h + pad); y++) {
+      const from = y * frame.w + Math.max(0, b.x - pad);
+      known.fill(1, from, y * frame.w + Math.min(frame.w, b.x + b.w + pad));
+    }
+  }
+  let other = 0;
+  for (let i = 0; i < known.length; i++) if (!known[i] && changed(frame, copy, i)) other++;
+  return other > REST_SHARE * known.length;
+}
+
+/** What the page says a line under the floor is. */
+type Says = { is: "text"; words: string } | { is: "drawn" } | { is: "untold"; why: string };
+
+const NOT_ALIKE = "the page drawn again does not match the frame";
+
+/** The words the page lists where a line stands. */
+function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
+  const at = copy.elements.filter((e) => e.kind === "text" && meets(pixels(e.box, frame), line));
+  const words = at.flatMap((e) => (e.label ? [e.label] : [])).join(" ");
+  return words.length > 60 ? `${words.slice(0, 59)}…` : words;
+}
+
+/**
+ * What each line under the floor is, by its frame's page; the lines of one frame share its copies.
+ */
+async function lookedUp(
+  seen: readonly Sighting[],
+  page: PageCopies,
+  read: (frame: number) => Picture,
+  exec: Exec,
+): Promise<Map<Sighting, Says>> {
+  const says = new Map<Sighting, Says>();
+  const frames = [...new Set(seen.map((s) => s.at))];
+  const pictures = new Map(frames.map((f) => [f, read(f)]));
+  const matches = new Map<number, boolean>();
+  const unread = await page("text", frames, exec);
+  const rest: Sighting[] = [];
+  for (const s of seen) {
+    const frame = pictures.get(s.at) as Picture;
+    const copy = unread[frames.indexOf(s.at)] ?? { why: "no frame was drawn" };
+    if ("why" in copy) says.set(s, { is: "untold", why: copy.why });
+    else if (copy.w !== frame.w || copy.h !== frame.h) {
+      says.set(s, { is: "untold", why: NOT_ALIKE });
+    } else {
+      const { ink } = inkOf(frame, s.worst);
+      const gone = ink.filter((i) => changed(frame, copy, i)).length;
+      if (gone > TEXT_SHARE * ink.length) {
+        says.set(s, { is: "text", words: wordsAt(frame, copy, s.worst) });
+        continue;
+      }
+      const lines = seen.filter((o) => o.at === s.at).map((o) => o.worst);
+      const match = matches.get(s.at) ?? !otherwiseDrawn(frame, copy, lines);
+      matches.set(s.at, match);
+      const held = copy.elements.filter((e) => meets(pixels(e.box, frame), s.worst));
+      const picture = held.find((e) => /^(canvas|img|video)$/.test(e.tag));
+      if (!match) says.set(s, { is: "untold", why: NOT_ALIKE });
+      else if (picture) says.set(s, { is: "untold", why: `a ${picture.tag} stands there` });
+      else if (held.some((e) => e.kind === "text")) {
+        says.set(s, { is: "untold", why: "the page has text there that would not unpaint" });
+      } else rest.push(s);
+    }
+  }
+  const again = [...new Set(rest.map((s) => s.at))];
+  const bare = again.length > 0 ? await page("shapes", again, exec) : [];
+  for (const s of rest) {
+    const frame = pictures.get(s.at) as Picture;
+    const copy = bare[again.indexOf(s.at)] ?? { why: "no frame was drawn" };
+    if ("why" in copy) {
+      says.set(s, { is: "untold", why: copy.why });
+      continue;
+    }
+    const { ink } = inkOf(frame, s.worst);
+    const gone = ink.filter((i) => changed(frame, copy, i)).length;
+    const flat = inkOf(copy, s.worst).range <= INK_CONTRAST;
+    const why = "it may be a path, a picture or a canvas, which could hold letters";
+    says.set(s, flat && gone >= GONE_SHARE * ink.length ? { is: "drawn" } : { is: "untold", why });
+  }
+  return says;
+}
+
+/** One finding for each line the page could not tell from text. */
+function untold(
+  seen: readonly Sighting[],
+  says: ReadonlyMap<Sighting, Says>,
+  format: FormatId,
+  floor: number,
+  fps: number,
+): Finding[] {
+  return seen.flatMap((s) => {
+    const said = says.get(s);
+    if (said?.is !== "untold") return [];
+    const message =
+      `could not tell at ${clock(s.at / fps)} whether this is text: ${said.why}. If it is, it is ` +
+      `too small: ${described(s.worst, floor)}${again(s)}; the floor is ${floor} px cap`;
+    return [{ ok: null, subject: `frame ${s.at}`, format, message }];
+  });
+}
+
 /** One warning for the lines that are under the floor only if they are all capitals. */
 function warning(
   doubtful: readonly Sighting[],
@@ -684,7 +855,13 @@ function warning(
  * cap on screen, the most cap its x-height allows) is more than the tolerance under the floor.
  */
 export async function checkFloors(
-  input: { film: Pick<Film, "formats">; files: FormatFiles; every?: number },
+  input: {
+    film: Pick<Film, "formats">;
+    files: FormatFiles;
+    every?: number;
+    /** The pages of the files framevise drew itself. */
+    pages?: Partial<Record<FormatId, PageCopies>>;
+  },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
   const findings: Finding[] = [];
@@ -704,7 +881,8 @@ export async function checkFloors(
     let least: TextLine | undefined;
     let leastX: TextLine | undefined;
     let noCap = 0;
-    const small: Sighting[] = [];
+    let small: Sighting[] = [];
+    let says = new Map<Sighting, Says>();
     const doubtful: Sighting[] = [];
     try {
       for (const frame of sample) {
@@ -721,17 +899,31 @@ export async function checkFloors(
           } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
         }
       }
+      // The page is asked only for what is under the floor: a clean file costs nothing more.
+      const page = input.pages?.[format];
+      if (page && small.length > 0) {
+        const read = (f: number) => ({ rgb: decoded.read(f).slice(), w: decoded.w, h: decoded.h });
+        says = await lookedUp(small, page, read, exec);
+      }
     } finally {
       decoded.close();
     }
     const named = floorNamed(spec);
-    const failed = (s: Sighting) => `${described(s.worst, floor)}${again(s)}`;
+    const doubts = untold(small, says, format, floor, v.fps);
+    const drawn = small.filter((s) => says.get(s)?.is === "drawn").length;
+    small = small.filter((s) => (says.get(s)?.is ?? "text") === "text");
+    const failed = (s: Sighting) => {
+      const said = says.get(s);
+      const words = said?.is === "text" && said.words ? `${JSON.stringify(said.words)}: ` : "";
+      return `${words}${described(s.worst, floor)}${again(s)}`;
+    };
     const failures = byFrame(small, format, failed, named);
-    findings.push(...failures, ...warning(doubtful, format, floor, v.fps));
-    if (failures.length > 0) continue;
+    findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, v.fps));
+    if (failures.length > 0 || doubts.length > 0) continue;
     const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
     const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";
-    const message = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${named}`;
+    const shapes = drawn > 0 ? `; ${drawn} under the floor drawn, not text` : "";
+    const message = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}${shapes}; ${named}`;
     findings.push({ ok: true, subject: file, format, message });
   }
   return report("floors", findings);

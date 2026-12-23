@@ -84,6 +84,7 @@ import {
   type HyperframesInput,
   type HyperframesOptions,
   hyperframesRunner,
+  pageCopies,
 } from "../jobs/hyperframes.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
 import { PEAKS } from "../jobs/peaks.ts";
@@ -305,6 +306,11 @@ export function createWork({
       format,
       frame: join(frames, frameFile(unit.from)),
       job: handle.id,
+      page: pageCopies(
+        () => ({ project, composition, frame: unit.from }),
+        { version: spec.runners.hyperframes, fps: spec.fps },
+        options.hyperframes?.cli,
+      ),
     });
     render.outputs.push({
       beat: part.id,
@@ -321,6 +327,7 @@ export function createWork({
       ...(still.ok
         ? { sha256: await fileDigest(join(frames, frameFile(unit.from))) }
         : { missed: still.message }),
+      ...(still.doubt ? { doubt: still.doubt } : {}),
     });
   };
 
@@ -465,6 +472,8 @@ type Checked = Partial<{
   sha256: string;
   /** What a still under its floor missed. */
   missed: string;
+  /** What on it could not be told from text. */
+  doubt: string;
 }>;
 
 function markStill(dir: string, moment: string, format: string, checked: Checked = {}): void {

@@ -30,7 +30,7 @@
  */
 import { createHash } from "node:crypto";
 import { accessSync, closeSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   type BeatFilm,
@@ -54,7 +54,9 @@ import {
   unreadable,
 } from "../film/fingerprint.ts";
 import type { Origin, SoundOrigin } from "../film/made.ts";
+import { beatRoots, parts, sources } from "../film/picture.ts";
 import type { FilmFolder } from "../film/read.ts";
+import { type PageCopies, type PageFrame, pageCopies } from "../jobs/hyperframes.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec, run as runProgram } from "../media/exec.ts";
 import {
@@ -162,7 +164,7 @@ export const EFFECT_MAX_SECONDS = 600;
 export const FLOORS_SOURCE = "bcc37e5b3fdb0a9a";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 6;
+const RULES = 7;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -219,6 +221,8 @@ interface Context {
   maxBytes: number;
   /** What the record says beside the renders the kind running judged. */
   notes: Set<string>;
+  /** Whether there is a record, so a render it says nothing against is one framevise drew. */
+  recorded: boolean;
 }
 
 type Check = (context: Context) => Promise<Finding[]>;
@@ -390,6 +394,7 @@ type FileCheck = (
   files: FormatFiles,
   whole: boolean,
   exec: Exec,
+  context: Context,
 ) => Promise<CheckReport | Finding[]>;
 
 const findingsOf = (r: CheckReport | Finding[]) => (Array.isArray(r) ? r : r.findings);
@@ -405,8 +410,9 @@ async function onPicture(
   format: FormatId,
   file: string,
   whole: boolean,
-  exec: Exec,
+  context: Context,
 ): Promise<Finding[]> {
+  const { exec } = context;
   if (!(await probe(file, exec)).video) return [{ ...failed(file, "has no picture"), format }];
   const many = await manyStreams(file, "picture", exec);
   if (many) return [{ ...failed(file, many), format }];
@@ -416,7 +422,7 @@ async function onPicture(
     if (!(e instanceof ShortReadError)) throw e;
     return [{ ...failed(file, e.message), format }];
   }
-  return findingsOf(await run(film, { [format]: file }, whole, exec));
+  return findingsOf(await run(film, { [format]: file }, whole, exec, context));
 }
 
 /** A span of film seconds as seconds of a render that starts at `start` and lasts `dur`. */
@@ -435,7 +441,7 @@ function within<T extends { from: number; to: number }>(
 /** Each format's deliverable, else each of its beat renders, through one check of files. */
 function onRenders(run: FileCheck): Check {
   return async (context) => {
-    const { folder, formats, exec, judged: used } = context;
+    const { folder, formats, judged: used } = context;
     const { dir, film } = folder;
     const out: Finding[] = [];
     /** One render: not there to read, older than the film, or judged. */
@@ -449,7 +455,7 @@ function onRenders(run: FileCheck): Check {
       if ("why" in found) return [{ ...barred(path, found), format }];
       const old = await stale(context, path);
       if (old) return [{ ...old, format }];
-      return onPicture(run, own, format, found.file, whole, exec);
+      return onPicture(run, own, format, found.file, whole, context);
     };
     for (const format of formats) {
       const path = deliverable(film, format);
@@ -502,15 +508,48 @@ const motion: Check = onRenders(async (film, files, whole, exec) => {
   return [...findings, ...share];
 });
 
+/**
+ * The pages the frames of a render are drawn from, when the record says framevise drew it from the
+ * film as it is. A finished file it did not make has none, and its pixels judge alone.
+ */
+async function pagesOf(
+  context: Context,
+  film: Film,
+  format: FormatId,
+  file: string,
+): Promise<PageCopies | undefined> {
+  if (!context.recorded) return undefined;
+  const { dir } = context.folder;
+  const origin = await context.origin(relative(dir, file));
+  if ("unjudged" in origin || origin.note) return undefined;
+  const at = (frame: number): PageFrame | { why: string } => {
+    try {
+      // The frame's beat or window, by the number the film gives the frame.
+      const part = parts(film).find(
+        (p) => p.offset + p.first <= frame && frame < p.offset + p.first + p.count,
+      );
+      if (!part) return { why: "no beat of the film holds this frame" };
+      const roots = part.dir === undefined ? part.roots : beatRoots(dir, part);
+      return { ...sources(dir, { ...part, roots }, format), frame: frame - part.offset };
+    } catch (e) {
+      return { why: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  return pageCopies(at, { version: film.runners.hyperframes, fps: film.fps });
+}
+
 /** Floors reads a frame a second from half a second in: a shorter file has none to read. */
-const floors: Check = onRenders(async (film, files, _whole, exec) => {
+const floors: Check = onRenders(async (film, files, _whole, exec, context) => {
   const out: Finding[] = [];
   for (const [format, file] of Object.entries(files) as [FormatId, string][]) {
     const v = (await probe(file, exec)).video;
     if (v && v.frames <= Math.floor(Math.round(v.fps) / 2)) {
       out.push({ ...unjudged(file, "too short for a frame to be read"), format });
     } else {
-      const { findings } = await checkFloors({ film, files: { [format]: file } }, exec);
+      const page = await pagesOf(context, film, format, file);
+      const pages = page ? { pages: { [format]: page } } : {};
+      const input = { film, files: { [format]: file }, ...pages };
+      const { findings } = await checkFloors(input, exec);
       // Frames with no text on them say nothing about its size.
       out.push(
         ...findings.map((f) =>
@@ -1020,6 +1059,7 @@ export async function runChecks(
           assets,
           origin: options.origin ?? (async () => ({})),
           notes,
+          recorded: options.origin !== undefined,
           maxBytes,
         });
     } catch (e) {

@@ -9,6 +9,7 @@ import { dirname } from "node:path";
 import type { Film, FormatId } from "@framevise/spec";
 import { checkFloors } from "../checks/floors.ts";
 import { filmPath } from "../film/confine.ts";
+import type { PageCopies } from "../jobs/hyperframes.ts";
 import { appendAssets, MANIFEST, readManifest } from "../manifest/index.ts";
 
 export interface StillInput {
@@ -24,6 +25,8 @@ export interface StillInput {
   frame: string;
   /** The job that rendered it. */
   job: string;
+  /** The page it was drawn from, asked about anything under the floor. */
+  page?: PageCopies;
 }
 
 export interface SavedStill {
@@ -33,6 +36,8 @@ export interface SavedStill {
   ok: boolean;
   /** What the floor check found. */
   message: string;
+  /** What could not be told from text, for the owner to look at. */
+  doubt?: string;
 }
 
 export async function saveStill(input: StillInput): Promise<SavedStill> {
@@ -47,8 +52,11 @@ export async function saveStill(input: StillInput): Promise<SavedStill> {
   renameSync(filmPath(dir, temp), filmPath(dir, path));
   record(input, path, createHash("sha256").update(bytes).digest("hex"));
   const files = { [format]: filmPath(dir, path) };
-  const floors = await checkFloors({ film: input.film, files, every: 1 });
-  return { path, ok: floors.ok, message: floors.findings.map((f) => f.message).join("; ") };
+  const pages = input.page ? { pages: { [format]: input.page } } : {};
+  const floors = await checkFloors({ film: input.film, files, every: 1, ...pages });
+  const said = floors.findings.map((f) => f.message).join("; ");
+  const doubt = floors.findings.flatMap((f) => (f.ok === null ? [f.message] : [])).join("; ");
+  return { path, ok: floors.ok, message: said, ...(doubt ? { doubt } : {}) };
 }
 
 /** A manifest row for the still, unless its latest row already holds these bytes. */
