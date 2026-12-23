@@ -2,16 +2,17 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import type { CheckAnswer } from "@framevise/spec";
-import { connect, type EngineClient, EngineError, writeRegistry } from "../../src/client/index.ts";
+import { type EngineClient, EngineError, writeRegistry } from "../../src/client/index.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { placeEffects } from "../../src/media/mix.ts";
 import { soundOf } from "../../src/media/sound.ts";
 import { synthesize, wav } from "../../src/media/synth.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
+import { test } from "../helpers/spawning.ts";
 import { toy } from "../process/toy.ts";
-import { type Home, withHome } from "./helpers.ts";
+import { type Home, reach, withHome } from "./helpers.ts";
 
 const BEEP = wav(synthesize({ recipe: "knock", f0: 500 }, 1));
 
@@ -47,7 +48,7 @@ async function withFilms(
       h.home,
     );
     writeFileSync(join(h.root, "beep.wav"), BEEP);
-    await fn(await connect({ home: h.home }), { one, two }, h);
+    await fn(await reach({ home: h.home }), { one, two }, h);
   });
 }
 

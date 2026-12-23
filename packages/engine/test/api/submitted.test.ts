@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
 import {
   DEFAULT_HYPERFRAMES_VERSION,
   type Miss,
@@ -38,6 +38,7 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
+import { test } from "../helpers/deadline.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));

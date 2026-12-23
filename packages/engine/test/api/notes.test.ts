@@ -2,14 +2,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { type Note, SAY_MAX } from "@framevise/spec";
 import { runtimeListen as listen } from "../../src/api/transport/index.ts";
 import { send } from "../../src/client/http.ts";
-import { clientOn, connect, type EngineClient, EngineError } from "../../src/client/index.ts";
+import { clientOn, type EngineClient, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { type Home, SLUG, withHome } from "./helpers.ts";
+import { test } from "../helpers/spawning.ts";
+import { type Home, reach, SLUG, withHome } from "./helpers.ts";
 
 const note = (id: string, state: Note["state"] = "open"): Note => ({
   id,
@@ -30,7 +31,7 @@ async function withNotes(
     for (const one of notes) journal.appendNote(SLUG, one);
     journal.close();
     writeFileSync(join(h.film, "fixed.html"), "fixed");
-    await fn(await connect({ home: h.home }), h);
+    await fn(await reach({ home: h.home }), h);
   });
 }
 
@@ -112,7 +113,7 @@ describe("note/ready", () => {
 describe("routes", () => {
   test("are only the table's own names", () =>
     withHome(async ({ home }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       for (const name of ["constructor", "__proto__", "toString"]) {
         const reply = await send(client.paths.socket, "POST", `/v0/${name}`, {});
         assert.equal(reply.status, 404, name);
@@ -123,7 +124,7 @@ describe("routes", () => {
 describe("gate/link", () => {
   test("answers the app's link and the page for a named or a waiting gate", () =>
     withHome(async ({ home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       const none = await refusal(client.gateLink({ film }));
       assert.equal(none.body.error, "out_of_order");
 
@@ -140,7 +141,7 @@ describe("gate/link", () => {
 
   test("takes a film's waiting gate, never one already decided", () =>
     withHome(async ({ home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       await client.submit({ film, step: "research" });
       const { gate_id } = await client.gateOpen({ film, stage: "research" });
       await client.gateDecide({ gate_id, verdict: "approve" });
