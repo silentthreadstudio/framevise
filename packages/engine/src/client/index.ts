@@ -239,8 +239,9 @@ export function clientOn(paths: EnginePaths): EngineClient {
   const outdated = async () => {
     const { pid } = EngineInfo.parse(await call("GET", "/v0/info"));
     return new Error(
-      "the engine that is running is older than this framevise: restart the engine " +
-        `(stop process ${pid}, then run the command again)`,
+      "the engine that is running is older than this framevise. First run framevise status in " +
+        "each film you have work in, until no job is queued or running (stopping cancels them); " +
+        `then stop it with kill ${pid} and run the command again`,
     );
   };
   /** `post`, to a route an older engine may lack. */

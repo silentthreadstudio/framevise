@@ -171,7 +171,10 @@ describe("an engine still running from before", () => {
       });
       try {
         const client = clientOn({ ...enginePaths(join(root, "home")), socket });
-        const say = /older than this framevise: restart the engine \(stop process 4242,/;
+        const say = new RegExp(
+          "older than this framevise.*First run framevise status in each film .* no job is queued " +
+            "or running.*then stop it with kill 4242 and run the command again",
+        );
         await assert.rejects(client.gateOpen({ film, stage: "research" }), say);
         await assert.rejects(client.gateLink({ film }), say);
         await assert.rejects(client.noteReady({ film, note_id: "n", fix: "f", say: "s" }), say);
