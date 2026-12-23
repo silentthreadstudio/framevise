@@ -196,23 +196,30 @@ describe("a cut name", () => {
   });
 
   test("costs the same whatever one long name is made of", () => {
-    const size = 440_000;
-    const cuts = (one: string) => {
-      const name = one.repeat(size / one.length);
+    // The fastest of ten short batches: a pause from a busy machine spoils a batch, not all ten.
+    const cuts = (name: string) => {
       const start = performance.now();
-      for (let i = 0; i < 10_000; i++) shortName(name);
+      for (let i = 0; i < 20; i++) shortName(name);
       return performance.now() - start;
     };
-    const plain = cuts("n");
+    const grew: string[] = [];
     for (const [what, one] of [
+      ["plain letters", "n"],
       ["flags", "\u{1F1E8}\u{1F1F4}"],
       ["accents on one letter", "\u0301"],
       ["joined emoji", "\u{1F468}\u200d"],
     ] as const) {
-      const took = cuts(one);
-      // Against plain letters, so that a busy machine slows both sides alike.
-      assert.ok(took < 10 * plain + 500, `${what}: ${took} ms, plain letters ${plain} ms`);
+      // Both are longer than any stretch a cut reads, a thousand flags being the longest.
+      const [short, longer] = [10_000, 440_000].map((size) => one.repeat(size / one.length));
+      let [atShort, atLonger] = [Infinity, Infinity];
+      for (let round = 0; round < 10; round++) {
+        atShort = Math.min(atShort, cuts(short as string));
+        atLonger = Math.min(atLonger, cuts(longer as string));
+      }
+      // 44 times the name. A sound cut gives about 1; one that reads the whole name, far past 10.
+      if (atLonger > 10 * atShort) grew.push(`${what}: ${atShort} ms, then ${atLonger} ms`);
     }
+    assert.deepEqual(grew, []);
   });
 
   test("stays short when one character is longer than the cut", () => {
