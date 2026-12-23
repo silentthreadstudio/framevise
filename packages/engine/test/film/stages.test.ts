@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { ASSEMBLE_KIND } from "../../src/jobs/assemble.ts";
+import { HYPERFRAMES_KIND } from "../../src/jobs/hyperframes.ts";
+import { MIX_KIND } from "../../src/jobs/mix.ts";
 
 const gates = (definition: ProcessDefinition) =>
   definition.stages.flatMap((s) => (s.gate ? [s.gate] : []));
@@ -17,6 +20,20 @@ const NO_SKILL_YET = ["assemble", "critique", "film", "package", "publish"];
 const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
 
 describe("stageGraph", () => {
+  test("is what the command page says of the steps that render, mix and assemble", () => {
+    const page = readFileSync(join(REPO, "skills/fv-directing/references/commands.md"), "utf8");
+    const said = [...page.replace(/\s+/g, " ").matchAll(/It is allowed on the ([^.]*) steps/g)];
+    const steps = [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND].map((kind) =>
+      stageGraph()
+        .stages.filter((s) => s.allowedJobs.includes(kind))
+        .map((s) => s.id),
+    );
+    assert.deepEqual(
+      said.map(([, list = ""]) => list.split(/, | and /)),
+      steps,
+    );
+  });
+
   test("names skills and agents as they ship", () => {
     for (const { id, agent, skill } of stageGraph().stages) {
       if (NO_SKILL_YET.includes(id)) {

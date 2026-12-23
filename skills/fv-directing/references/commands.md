@@ -44,8 +44,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
 - `{{profile.cli.name}} render <beat|all|styleframes> [--format <id>] --json`: renders from the film's own
-  compositions, one format after the other (`--format` picks one). Only the styleframes, beat, build, assemble and
-  film steps allow it. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
+  compositions, one format after the other (`--format` picks one). It is allowed on the script, styleframes,
+  beat, build, assemble and film steps. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
   same command again until `status` changes, and tell the owner how far it is. The same command waits on the same
   render; it starts no second one. `done` returns `outputs[]`; `failed` exits 4 with `misses[]`.
   - `<beat>` is a beat id, or a window id in a one-composition film. `all` renders every one. Frames go to
@@ -88,16 +88,18 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
 - `{{profile.cli.name}} mix [--beat <id>] [--format <id>] --json`: mixes the film's sound, or one beat's: the
   voice, music and effects it has, any of them alone, in every format unless `--format` names one. It writes sound
   only, to `.fv/sound/<video path without .mp4>/` (`voice.wav`, `music.wav`, `effects.wav`, `mix.wav`); `assemble`
-  puts it on the picture. The beat, assemble and film steps allow it. It needs `uv` on the engine's PATH and the
+  puts it on the picture. It is allowed on the script, beat,
+  assemble and film steps. It needs `uv` on the engine's PATH and the
   engine run from a framevise checkout. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]`, each with its `lufs` and `dbtp`, and a `note`: tell the owner what it
   says about a sound that could not reach its loudness, such as an effect too loud for the music. A film or beat
   with no sound needs no mix. Editing an effect in `beat.json` changes its beat's picture too: the `note` then names
   the `render` to run before `assemble`. `failed` and a refusal exit 4 with the reason.
 - `{{profile.cli.name}} assemble [--beat <id>] [--format <id>] --json`: makes the video from rendered frames: the
-  whole film at `film/renders/<film>-<format>.mp4`, or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
-  format unless `--format` names one. Only the beat, assemble and film steps allow it; the last two also allow
-  `render`, so a beat changed or added after the build is rendered there. It uses only frames rendered from today's picture: any other beat exits 4 with
+  whole film at `film/renders/<film>-<format>.mp4` (on the script step `film/animatic/<film>-<format>.mp4`), or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
+  format unless `--format` names one. It is allowed on the script, beat,
+  assemble and film steps; all of these also allow `render`, so a beat changed or added after the build is rendered
+  there. It uses only frames rendered from today's picture: any other beat exits 4 with
   `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]` and a `note` about the sound. The video takes the mix of the sound the
   film has now: with none it exits 4 saying to run `mix`, and a film with no sound gets a silent track. When the
