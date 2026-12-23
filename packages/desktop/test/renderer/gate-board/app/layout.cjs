@@ -6,6 +6,7 @@ module.exports = async ({ app, win }) => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
   const until = async (code, what) => {
+    console.log(`STEP until ${what}`);
     const end = Date.now() + 20_000;
     while (Date.now() < end) {
       if (await js(`!!(${code})`).catch(() => false)) return;

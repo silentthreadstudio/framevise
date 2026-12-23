@@ -32,10 +32,7 @@ module.exports = ({ app, win }, films = "films.ts") => {
       throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
     }
   };
-  const step = (name) => {
-    say(`films ${name}`);
-    return run(join(__dirname, films), name, ROOT);
-  };
+  const step = (name) => run(join(__dirname, films), name, ROOT);
   const journal = (film, stage) =>
     JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
       .decisions;

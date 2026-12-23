@@ -18,6 +18,7 @@ module.exports = async ({ electron, app, win }) => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
   const until = async (code, what) => {
+    console.log(`STEP until ${what}`);
     const end = Date.now() + 25_000;
     let last;
     while (Date.now() < end) {

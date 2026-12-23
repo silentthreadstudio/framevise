@@ -4,19 +4,17 @@
  * holds the median to 150 ms; FRAMEVISE_SHOTS=<folder> keeps a picture of each state.
  */
 import { afterAll, expect, test } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
-import type { EventEmitter } from "node:events";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts";
+import { runScenario } from "../electron-run.ts";
 
 const DESKTOP = join(import.meta.dirname, "../../..");
 const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version"]).status === 0;
 
 const roots: string[] = [];
-/** A scenario that says no new step for this long hangs: no wait of its own is over 25 s. */
-const STALL_MS = 90_000;
 /** One copy of Electron for every scenario. */
 const copy = mkdtempSync(join(tmpdir(), "fv-screen-app-"));
 
@@ -56,60 +54,6 @@ afterAll(async () => {
   rmSync(copy, { recursive: true, force: true });
 }, 60_000);
 
-/**
- * Runs the scenario, passing its step lines on as they come, and ends it when they stop. `hung`
- * names the last step of one that was ended and had not finished.
- */
-function run(electron: string, env: NodeJS.ProcessEnv): Promise<{ output: string; hung?: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(electron, [join(import.meta.dirname, "app/runner.cjs")], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 270_000,
-      killSignal: "SIGKILL",
-    });
-    let output = "";
-    let last = "the start of Electron";
-    let stalled = false;
-    const stall = setTimeout(() => {
-      stalled = true;
-      child.kill("SIGKILL");
-      // A program the scenario started may hold the pipes open for longer than Electron lives.
-      child.stdout.destroy();
-      child.stderr.destroy();
-      end();
-    }, STALL_MS);
-    const end = () => {
-      clearTimeout(stall);
-      const hung = stalled && !output.includes("SCENARIO done");
-      resolve({ output, ...(hung ? { hung: last } : {}) });
-    };
-    const hear = (line: string) => {
-      output += `${line}\n`;
-      if (line.startsWith("STEP ")) {
-        last = line.slice(5);
-        stall.refresh();
-        console.log(`${env.SCENARIO}: ${line}`);
-      }
-      if (line.startsWith("MEASURE")) console.log(line);
-    };
-    for (const stream of [child.stdout, child.stderr]) {
-      let rest = "";
-      stream.setEncoding("utf8");
-      stream.on("data", (text: string) => {
-        const lines = (rest + text).split("\n");
-        rest = lines.pop() ?? "";
-        lines.forEach(hear);
-      });
-      stream.on("close", () => rest && hear(rest));
-    }
-    // Bun's types give a child process no `on`, though it is an emitter.
-    const emitter = child as unknown as EventEmitter;
-    emitter.on("error", reject);
-    emitter.on("close", end);
-  });
-}
-
 test.skipIf(!runnable).each([
   ["plays each gate frame by frame and decides it", "scenario.cjs"],
   ["keeps what it read when an older reading finishes last", "stale.cjs"],
@@ -143,19 +87,16 @@ test.skipIf(!runnable).each([
       ...(FRAMEVISE_MEASURE ? { MEASURE: "1" } : {}),
       ...(FRAMEVISE_SHOTS ? { SHOTS: FRAMEVISE_SHOTS } : {}),
     };
-    const { output, hung } = await run(electron, env);
-    if (hung !== undefined) {
+    const runner = join(import.meta.dirname, "app/runner.cjs");
+    const limits = { limitMs: 270_000 };
+    const { output, stopped } = await runScenario(electron, runner, env, scenario, limits);
+    if (stopped !== undefined) {
       // An ended scenario never reached its own cleanup, so its stand-in engine runs on.
       try {
         const pid = Number(readFileSync(join(root, "fake.pid"), "utf8"));
         if (pid > 1) process.kill(pid, "SIGKILL");
       } catch {}
-      const restarted = output.includes("Network service crashed")
-        ? " (Chromium's network service restarted)"
-        : "";
-      throw new Error(
-        `${scenario}: no new step for ${STALL_MS / 1000} s after "${hung}"${restarted}\n${output}`,
-      );
+      throw new Error(`${scenario}: ${stopped}\n${output}`);
     }
     expect(output).toContain("SCENARIO done");
   },

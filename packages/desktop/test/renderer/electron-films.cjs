@@ -4,9 +4,13 @@
  * service, starts another, and the page's first load never ends.
  */
 const { spawn } = require("node:child_process");
+const { basename } = require("node:path");
 
 module.exports = (script, ...args) =>
   new Promise((resolve, reject) => {
+    // Said first: a run stopped while it waits here names the script and its step.
+    const named = args.filter((arg) => arg !== process.env.ROOT);
+    console.log(["STEP", basename(script), ...named].join(" "));
     const child = spawn(process.env.BUN, [script, ...args], { stdio: "inherit" });
     child.on("error", reject);
     child.on("close", (code, signal) => {

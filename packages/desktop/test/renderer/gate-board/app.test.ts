@@ -3,11 +3,12 @@
  * A missing Electron binary is a failure (electron-app.ts).
  */
 import { afterAll, expect, test } from "bun:test";
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts";
+import { runScenario } from "../electron-run.ts";
 
 const DESKTOP = join(import.meta.dirname, "../../..");
 const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version"]).status === 0;
@@ -40,14 +41,10 @@ test.skipIf(!runnable)(
       FRAMEVISE_HOME: join(root, "home"),
       FRAMEVISE_SRGB_RELAUNCHED: "1",
     };
-    const output = await new Promise<string>((resolve) => {
-      execFile(
-        electron,
-        [join(import.meta.dirname, "app/runner.cjs")],
-        { env, timeout: 150_000, killSignal: "SIGKILL" },
-        (_, stdout, stderr) => resolve(`${stdout}\n${stderr}`),
-      );
-    });
+    const runner = join(import.meta.dirname, "app/runner.cjs");
+    const limits = { limitMs: 150_000 };
+    const { output, stopped } = await runScenario(electron, runner, env, "scenario.cjs", limits);
+    if (stopped !== undefined) throw new Error(`scenario.cjs: ${stopped}\n${output}`);
     expect(output).toContain("SCENARIO done");
   },
   180_000,
