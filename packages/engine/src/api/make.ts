@@ -17,9 +17,17 @@ import {
   voiceSource,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
-import { DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
+import { CUE_LEFTOVER, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
 import { pictureOf, staleDraw, TO_BEATS } from "../film/made.ts";
-import { beatRoots, type Digests, engineWritten, parts, pictureHash } from "../film/picture.ts";
+import {
+  beatRoots,
+  type Digests,
+  engineWritten,
+  framesFolder,
+  framesStamp,
+  parts,
+  pictureHash,
+} from "../film/picture.ts";
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
 import { frameFile } from "../jobs/hyperframes.ts";
@@ -61,15 +69,13 @@ interface Run {
 const refuse = (message: string, misses?: Miss[]) =>
   new RefusalError({ error: "validation", message, ...(misses ? { misses } : {}) });
 
-const framesOf = (beat: string, format: string) => `.fv/frames/${beat}/${format}.noindex`;
-
 const there = (film: Film, path: string) =>
   lstatSync(join(film.dir, path), { throwIfNoEntry: false })?.isFile() === true;
 
 /** Removes what an engine stopped while writing the cue table left behind, before the next write. */
 export function clearCueLeftovers(dir: string): void {
   for (const file of readdirSync(dir)) {
-    if (!/^\.cues\.json\.[^/]*\.tmp$/i.test(file)) continue;
+    if (!CUE_LEFTOVER.test(file)) continue;
     rmSync(filmPath(dir, file, { linkItself: true }), { force: true });
   }
 }
@@ -93,8 +99,8 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     for (const part of parts(spec)) {
       if (beat !== undefined && part.id !== beat) continue;
       const own = { ...part, roots: beatRoots(film.dir, part) };
-      const folder = framesOf(part.id, format);
-      const stamp = filmPath(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
+      const folder = framesFolder(part.id, format);
+      const stamp = filmPath(film.dir, framesStamp(part.id, format));
       const stamped = lstatSync(stamp, { throwIfNoEntry: false })?.isFile()
         ? readFileSync(stamp, "utf8")
         : undefined;
@@ -164,7 +170,7 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     const renders = Object.fromEntries(
       parts(spec).map((part): [string, BeatRender] => [
         part.id,
-        { frames: filmPath(film.dir, framesOf(part.id, format)), start: part.first },
+        { frames: filmPath(film.dir, framesFolder(part.id, format)), start: part.first },
       ]),
     );
     const unchanged = async () => {

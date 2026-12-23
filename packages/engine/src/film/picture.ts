@@ -25,6 +25,7 @@ import { filmPath, inside } from "./confine.ts";
 import {
   ANIMATIC,
   BACKUP,
+  CUE_LEFTOVER,
   DELIVERABLE_RENDERS,
   DRAWS,
   ENGINE_WRITES,
@@ -142,14 +143,12 @@ export function blackFrames(spec: FilmSpec, offset: number): { from: number; to:
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
 const DS_STORE = /(?:^|\/)\.DS_Store$/i;
-/** What an engine stopped while writing the cue table leaves behind. */
-const LEFT_BEHIND = /^\.cues\.json\.[^/]*\.tmp$/i;
 /** The folders that hold such files, walked through a link to them as any other folder. */
 const HOLDS_NEVER_DRAWN = /^(?:sound|notes|decisions)(?:\/|$)/i;
 
 /** Whether a file, by its path in the film, is one no composition is meant to draw. */
 export function neverDrawn(path: string, wholeFilm: boolean): boolean {
-  if (DS_STORE.test(path) || (wholeFilm && LEFT_BEHIND.test(path))) return true;
+  if (DS_STORE.test(path) || (wholeFilm && CUE_LEFTOVER.test(path))) return true;
   return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
 }
 
@@ -157,6 +156,10 @@ export function neverDrawn(path: string, wholeFilm: boolean): boolean {
 export const FRAMES = ".fv/frames";
 /** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
 export const STILLS = `${FRAMES}/.stills`;
+/** Where a beat's or window's frames in a format are kept. */
+export const framesFolder = (part: string, format: string) => `${FRAMES}/${part}/${format}.noindex`;
+/** The stamp beside them: the hash of the picture they were drawn from. */
+export const framesStamp = (part: string, format: string) => `${FRAMES}/${part}/${format}.inputs`;
 
 /**
  * `.hyperframes/` is the HyperFrames CLI's own state folder, which its renders rewrite, so nothing

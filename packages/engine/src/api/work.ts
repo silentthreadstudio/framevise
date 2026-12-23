@@ -52,7 +52,7 @@ import {
 import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
-import { DRAWS, ENGINE_WRITES } from "../film/fingerprint.ts";
+import { DRAWS } from "../film/fingerprint.ts";
 import {
   ANY_STILL,
   beatRoots,
@@ -60,6 +60,8 @@ import {
   type Digests,
   engineWritten,
   fileDigest,
+  framesFolder,
+  framesStamp,
   hashInputs,
   identity,
   Moved,
@@ -99,8 +101,6 @@ import { createMake, type Make } from "./make.ts";
 export const OWNER_RESERVE_GB = 5;
 /** No render starts with less free disk than this, GB: frames fill a volume fast. */
 export const MIN_FREE_DISK_GB = 10;
-
-export { ENGINE_WRITES };
 
 export interface WorkOptions {
   /** The HyperFrames CLI; the real one when absent. */
@@ -235,10 +235,10 @@ export function createWork({
       );
     if (await changed()) throw stale();
     const { project, composition } = sources(film.dir, part, format);
-    const folder = `.fv/frames/${part.id}/${format}.noindex`;
+    const folder = framesFolder(part.id, format);
     const frames = filmPath(film.dir, folder);
     // Asked again before each use: a link may have arrived since the last one.
-    const stamp = () => filmPath(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
+    const stamp = () => filmPath(film.dir, framesStamp(part.id, format));
     if (!framesMatch(stamp(), hash)) {
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });

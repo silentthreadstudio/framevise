@@ -108,10 +108,12 @@ export function gitName(path: string): string | undefined {
 const FINDERS = /^(\.DS_Store$|\._)/;
 /** An editor's swap and lock files, which have dot names: nothing of a film is in them. */
 export const SWAP = /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/i;
+/** What an engine stopped while writing the cue table leaves behind, at the film's root. */
+export const CUE_LEFTOVER = /^\.cues\.json\.[^/]*\.tmp$/i;
 /** What does not count, by its path in the folder; so neither do the places of renders. */
 const LEFT_OUT = [
   /^critique\/\.checks\.json\.[^/]*\.tmp$/i, // the report while it is written
-  /^\.cues\.json\.[^/]*\.tmp$/i, // and the cue table, left behind by an engine that was stopped
+  CUE_LEFTOVER, // and the cue table's
   /^decisions\/[^/]+\.json$/i, // the engine's record of the gates
   /^notes\/[^/]+\.json$/i, // the engine's record of the notes
   /^\.fv$/i, // the frames of renders
