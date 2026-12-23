@@ -57,7 +57,13 @@ const MixParts = z.strictObject({
       words: z.array(Word).min(1),
     })
     .optional(),
-  music: z.strictObject({ file: z.string().min(1) }).optional(),
+  music: z
+    .strictObject({
+      file: z.string().min(1),
+      /** Seconds into the track that the mix starts at: a beat alone hears its own place. */
+      from: z.number().nonnegative().optional(),
+    })
+    .optional(),
   effects: z
     .array(
       z.strictObject({
@@ -109,5 +115,12 @@ export const MixOutput = z.strictObject({
     music: z.string().min(1),
     effects: z.string().min(1),
   }),
+  /**
+   * With music and no voice, the effects that hold the whole mix under its target, the worst first:
+   * each by its place in `effects`, and how many dB too loud it is.
+   */
+  tooLoud: z
+    .array(z.strictObject({ effect: z.int().nonnegative(), overDb: z.number().positive() }))
+    .optional(),
 });
 export type MixOutput = z.infer<typeof MixOutput>;

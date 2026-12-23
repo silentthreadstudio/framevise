@@ -162,6 +162,28 @@ describe("the mix result", () => {
     }
   });
 
+  test("names the effects that are too loud, each by its place and by how much", () => {
+    for (const [tooLoud, ok] of [
+      [[{ effect: 0, overDb: 1.5 }], true],
+      [[{ effect: -1, overDb: 1.5 }], false],
+      [[{ effect: 0, overDb: 0 }], false],
+    ] as const) {
+      const result = { id: "job-1", ok: true, output: { ...output, tooLoud }, credits: 0 };
+      agree(MixResult, resultSchema, result, ok, JSON.stringify(tooLoud));
+    }
+  });
+
+  test("a job may say where in the track its music starts, from 0 on", () => {
+    for (const [from, ok] of [
+      [0, true],
+      [12.5, true],
+      [-1, false],
+    ] as const) {
+      const input = { ...job.input, music: { file: "track.wav", from } };
+      agree(MixJob, jobSchema, { ...job, input }, ok, `from ${from}`);
+    }
+  });
+
   test("an error result carries no output", () => {
     const failed = { id: "job-1", ok: false, error: "input.duration must be positive", credits: 0 };
     agree(MixResult, resultSchema, failed, true, "error");

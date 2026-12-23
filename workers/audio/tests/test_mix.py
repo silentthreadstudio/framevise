@@ -214,14 +214,15 @@ def test_the_mix_command_reports_progress_as_json_lines(tmp_path, job):
 # ---------------------------------------------------------------- films with no voice
 
 
-def click(seconds: float = 0.08, decay: float = 60.0) -> np.ndarray:
+def click(seconds: float = 0.08, decay: float = 60.0, phase: float = 0.0) -> np.ndarray:
     t = np.arange(int(seconds * SR)) / SR
-    return np.sin(2 * np.pi * 2000 * t) * np.exp(-t * decay) * 0.5
+    return np.sin(2 * np.pi * 2000 * t + phase) * np.exp(-t * decay) * 0.5
 
 
 def four_clicks(tmp_path: Path) -> dict:
     """A 12 s film of effects only: four clicks, and nothing at all from 4.2 to 10 s."""
-    write_wav(tmp_path / "tick.wav", click())
+    # It starts off zero, so it takes the 4 ms fade in that these levels are measured with.
+    write_wav(tmp_path / "tick.wav", click(phase=np.pi / 2))
     return {
         "id": "job-1",
         "task": "mix",
@@ -503,3 +504,55 @@ def test_without_a_voice_the_master_limiter_runs_six_rounds_at_most(tmp_path, mo
     assert code == 0, result
     at_target(result)
     assert 1 <= len(calls) <= 6
+
+
+def alone(job: dict, **inp) -> dict:
+    """The fixture job with no voice."""
+    del job["input"]["voice"]
+    job["input"].update(holds=[], **inp)
+    return job
+
+
+def test_the_music_starts_at_its_own_place_in_the_track(tmp_path, job):
+    track = np.zeros((10 * SR, 2))
+    track[6 * SR :] = tone(4.0, 220)[:, None]
+    write_wav(tmp_path / "late.wav", track)
+    music = {"file": str(tmp_path / "late.wav"), "from": 4.0}
+    _, result = mix(tmp_path, alone(job, music=music, effects=[]))
+    x = load(Path(result["output"]["stems"]["music"]), 2)
+    assert not x[: int(1.9 * SR)].any()
+    assert x[int(2.1 * SR) :].any()
+
+
+@pytest.mark.parametrize("first,kept", [(0.0, True), (0.5, False)])
+def test_with_no_voice_an_effect_that_starts_at_zero_keeps_its_attack(tmp_path, job, first, kept):
+    hit = np.full(SR // 10, 0.5)
+    hit[0] = first
+    write_wav(tmp_path / "hit.wav", hit)
+    effect = {"file": str(tmp_path / "hit.wav"), "at": 1.0, "gainDb": -12}
+    job = alone(job, effects=[effect])
+    del job["input"]["music"]
+    _, result = mix(tmp_path, job)
+    x = np.abs(load(Path(result["output"]["stems"]["effects"]), 2))[:, 0]
+    assert bool(x[SR + 1] > 0.95 * x[SR + 2]) if kept else bool(x[SR + 1] < 0.6 * x[SR + 2])
+
+
+def test_a_loud_effect_over_quiet_music_is_named_with_how_much_too_loud_it_is(tmp_path, job):
+    hit = np.zeros(SR // 10)
+    hit[1:200] = 1.0
+    write_wav(tmp_path / "hit.wav", hit)
+    write_wav(tmp_path / "bed.wav", np.repeat(tone(5.0, 220, -40)[:, None], 2, 1))
+    effects = [
+        {"file": str(tmp_path / "hit.wav"), "at": 1.0, "gainDb": -30},
+        {"file": str(tmp_path / "hit.wav"), "at": 2.0, "gainDb": 0},
+    ]
+    job = alone(job, effects=effects, music={"file": str(tmp_path / "bed.wav")})
+    code, result = mix(tmp_path, job)
+    out = result["output"]
+    assert code == 0 and "target-lufs-missed" in out["flags"]
+    worst = out["tooLoud"][0]
+    assert worst["effect"] == 1 and len(out["tooLoud"]) == 1
+    # Lowered by that much, the mix reaches its target.
+    effects[1]["gainDb"] = -worst["overDb"]
+    _, again = mix(tmp_path, job)
+    assert abs(again["output"]["lufs"] - -16.0) <= 0.3 and "tooLoud" not in again["output"]

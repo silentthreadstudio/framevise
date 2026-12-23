@@ -11,7 +11,9 @@ The voice, music and effects buses are written as WAV stems every run, scaled by
 
 A film with no voice has no level to set the others against: nothing is ducked, the music sits at its own
 level, each effect at its gain, neither trimmed nor limited, and the master alone brings their sum to the
-target, by MAX_MAKEUP dB of gain at most, its limiter taking MAX_LIMITING dB at most. The limiter's gain
+target, by MAX_MAKEUP dB of gain at most, its limiter taking MAX_LIMITING dB at most. There an effect that
+starts at zero keeps its own attack, and where loud effects over music stop the mix short of the target,
+the result names them and by how many dB. The limiter's gain
 curve goes on the stems too, so that they add up to the mix, and a silent mix is written as silence.
 
 The job's shape is `MixJob` in packages/spec (src/workers/mix.ts). parse_job holds the same bounds by hand,
@@ -120,6 +122,7 @@ class MixJob:
     clips: list[Clip]  # none when the film has no voice
     words: list[Span]  # film seconds
     music_file: Path | None
+    music_from: float  # seconds into the track
     effects: list[Effect]
     sections: list[Span]  # film windows (beats) for the per-section duck cap
     holds: list[Span]  # deliberate silences: voice and music are zero there, effects ring through
@@ -210,6 +213,11 @@ def parse_job(inp: object, base: Path) -> MixJob:
         )
     if not clips and "music" not in o and not effects:
         raise JobError("input has no voice, music or effects: nothing to mix")
+    music_file, music_from = None, 0.0
+    if "music" in o:
+        music = _obj(o["music"], "input.music", ("file", "from"))
+        music_file = _path(music, "file", "input.music", base)
+        music_from = _num(music, "from", "input.music", 0.0, lo=0.0)
     return MixJob(
         deliverable=deliverable,
         target_lufs=_num(targets, deliverable, "input.targetLufs"),
@@ -218,9 +226,8 @@ def parse_job(inp: object, base: Path) -> MixJob:
         out_dir=out_dir,
         clips=clips,
         words=words,
-        music_file=_path(_obj(o["music"], "input.music", ("file",)), "file", "input.music", base)
-        if "music" in o
-        else None,
+        music_file=music_file,
+        music_from=music_from,
         effects=effects,
         sections=[
             _span(x, f"input.sections[{i}]", lo=0.0) for i, x in enumerate(_list(o, "sections", "input"))
@@ -392,7 +399,7 @@ def build_voice(job: MixJob, n: int) -> np.ndarray:
     return y
 
 
-def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
+def build_effects(job: MixJob, vbus: np.ndarray, peaks: list[float] | None = None) -> np.ndarray:
     """Each effect at its gain. With a voice, also trimmed under it and the bus limited against it."""
     tv, lv_all = momentary(vbus)
     v_loud = lufs(vbus)
@@ -408,8 +415,13 @@ def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
         i0 = int(e.start * SR)
         x = a[i0:] if e.dur is None else a[i0 : i0 + int(e.dur * SR)]
         if not len(x):
+            if peaks is not None:
+                peaks.append(SILENT)
             continue
-        x = panned(fade(x), e.pan) * 10 ** (e.gain_db / 20)
+        # With no voice, a sound that starts at zero needs no fade in, which would soften its attack.
+        x = panned(fade(x, 0.0 if not job.clips and x[0] == 0 else 0.004), e.pan) * 10 ** (e.gain_db / 20)
+        if peaks is not None:
+            peaks.append(true_peak(x))  # dBTP
         if not job.clips:
             place(sbus, x, e.at)
             continue
@@ -433,7 +445,7 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     mb = np.zeros((n, 2))
     if job.music_file is None:
         return mb
-    m = load(job.music_file, 2)[:n]
+    m = load(job.music_file, 2)[int(round(job.music_from * SR)) :][:n]
     mb[: len(m)] = m
     if not job.clips:  # at its own level: there is nothing to duck under
         soft_gate(mb, job.holds)
@@ -519,6 +531,20 @@ def master_alone(
     return out, g, curve
 
 
+def too_loud(job: MixJob, peaks: list[float], music: np.ndarray) -> list[dict]:
+    """The effects that must come down for the mix to reach its target, the worst first, from each one's
+    true peak. The limiter's cap lets the master raise a mix only so far over its highest peak, so the
+    gain the music alone needs says how high an effect may peak, with the music under it. None when the
+    music cannot be raised that far by itself, since then no effect holds it down."""
+    need = job.target_lufs - lufs(music)
+    room = 10 ** ((job.max_dbtp + MAX_LIMITING - need) / 20) - np.abs(music).max()
+    if need > MAX_MAKEUP or room <= 0:
+        return []
+    over = [(p - 20 * math.log10(room), i) for i, p in enumerate(peaks)]
+    loud = sorted((o for o in over if o[0] > 0), key=lambda o: (-o[0], o[1]))
+    return [{"effect": i, "overDb": math.ceil(db * 10) / 10} for db, i in loud]
+
+
 # ---------------------------------------------------------------- the task
 
 
@@ -537,7 +563,9 @@ def run(job: MixJob) -> dict:
     progress(0.3, "music bus")
     mus = build_music(job, vbus)
     progress(0.5, "effects bus")
-    sbus = build_effects(job, vbus)
+    peaks: list[float] = []
+    # Read off each effect only where one can be named as holding the mix down.
+    sbus = build_effects(job, vbus, peaks if not job.clips and job.music_file else None)
     parts_peak = None if job.clips else np.maximum(np.abs(mus), np.abs(sbus)).max(axis=1)
     progress(0.7, "master")
     mix, g, curve = master(vbus + sbus + mus, job.target_lufs, job.max_dbtp, parts_peak)
@@ -561,7 +589,11 @@ def run(job: MixJob) -> dict:
             flags.append("gain-capped")
     if np.abs(mix).max() > 1.0:
         flags.append("clipped")
+    held = []
+    if not job.clips and job.music_file and job.target_lufs - loud > TARGET_TOLERANCE:
+        held = too_loud(job, peaks, mus)
     return {
+        **({"tooLoud": held} if held else {}),
         "deliverable": job.deliverable,
         "targetLufs": job.target_lufs,
         "lufs": round(loud, 2),
