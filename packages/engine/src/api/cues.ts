@@ -190,16 +190,21 @@ function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable)
     const times = (format: FormatId) => {
       const at = (cue: CueTable["cues"][number]) => local(cue.frames[format] ?? 0);
       const of = (kind: "trigger" | "cue" | "sfx") => cues.filter((c) => c.kind === kind);
+      // Added to in place: a list copied for each item takes the square of its length.
       const lists = new Map<string, number | number[]>();
       for (const cue of of("cue")) {
+        const list = lists.get(cue.name);
         if (cue.index === undefined) lists.set(cue.name, at(cue));
-        else lists.set(cue.name, [...((lists.get(cue.name) as number[]) ?? []), at(cue)]);
+        else if (Array.isArray(list)) list.push(at(cue));
+        else lists.set(cue.name, [at(cue)]);
       }
       const texts = new Map<string, { on: number; off: number }[]>();
       for (const [n, text] of (beat?.text ?? []).entries()) {
         const on = textTime(text.on, format, `/text/${n}/on`);
         const off = textTime(text.off, format, `/text/${n}/off`);
-        texts.set(text.id, [...(texts.get(text.id) ?? []), { on, off }]);
+        const shown = texts.get(text.id);
+        if (shown) shown.push({ on, off });
+        else texts.set(text.id, [{ on, off }]);
       }
       return {
         dur: ref.dur,

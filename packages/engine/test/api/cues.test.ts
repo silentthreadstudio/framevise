@@ -325,6 +325,30 @@ describe("a scene's times.js", () => {
       });
     }));
 
+  test("takes time that grows with the showings and the cues, not with their square", () =>
+    withHome(async (h) => {
+      const built = (n: number) => {
+        const spec = twoFormats();
+        spec.world.text = { title: { en: "Hi" } };
+        const showing = { id: "title", on: { t: 0 }, off: { t: 1 } };
+        authored(
+          h.film,
+          {
+            cues: { ticks: Array.from({ length: n / 4 }, () => ({ t: 0 })) },
+            text: Array.from({ length: n }, () => showing),
+          },
+          spec,
+        );
+        const began = performance.now();
+        buildCueFile(h.film);
+        return performance.now() - began;
+      };
+      const few = built(10_000);
+      const many = built(40_000);
+      // Four times as many takes about four times as long; the square of it takes sixteen.
+      assert.ok(many < 8 * Math.max(few, 50), `${few} ms for 10,000, ${many} ms for 40,000`);
+    }));
+
   test("is left alone while its bytes stay, so its scene is not drawn again", () =>
     withHome(async (h) => {
       timed(h.film);
