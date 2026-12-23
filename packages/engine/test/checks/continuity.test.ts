@@ -213,6 +213,73 @@ describe("checkContinuity", () => {
   });
 });
 
+describe("checkContinuity: what it counts and what it says", () => {
+  const pair = (from: string, to: string, part: Partial<BeatRef> = {}) =>
+    folder([
+      [carries("a"), from],
+      [part, to],
+    ]);
+  const said = (dir: string) => findings(dir).map((f) => f.message);
+
+  test("counts a template only when a host on the page draws it", () => {
+    const template = (id: string) => `<template ${id}>${holder("a")}</template>`;
+    const host = '<div data-composition-id="shot"></div>';
+    const drawn = template('id="shot-template"');
+    assert.deepEqual(oks(pair(holder("a"), drawn + host)), [true]);
+    for (const page of [template(""), drawn, template('id="other-template"') + host]) {
+      assert.deepEqual(oks(pair(holder("a"), page)), [false], page);
+    }
+    assert.match(said(pair(holder("a"), holder("a")))[0] ?? "", /named in both pages.*not checked/);
+  });
+
+  test("counts no element that is never drawn, and no composition's own id", () => {
+    const pages = [
+      ...["html", "head", "body", "meta", "link", "title", "noscript"].map((t) => `<${t} id="a">`),
+      '<script id="a"></script>',
+      '<style data-k="a"></style>',
+      '<div id="a" data-composition-id="main"></div>',
+      '<div id="a" data-composition-id="shot" data-composition-src="shot.html"></div>',
+    ];
+    for (const page of pages) {
+      const [f] = findings(pair(holder("a"), page));
+      assert.equal(f?.ok, false, page);
+      assert.match(f?.message ?? "", /never drawn or a composition's own.*holder/, page);
+    }
+  });
+
+  test("says in the passing text that the last beat's carries are not checked", () => {
+    const dir = folder([
+      [carries("a"), holder("a")],
+      [carries("typo"), holder("a")],
+    ]);
+    const [f, ...rest] = findings(dir);
+    assert.deepEqual([f?.ok, rest], [true, []]);
+    assert.match(f?.message ?? "", /beat b2 is the last.*"typo".*not checked/);
+  });
+
+  test("says that a carry into a hard cut is planned both ways", () => {
+    const [kept] = findings(pair(holder("a"), holder("a"), HARD));
+    assert.equal(kept?.ok, true);
+    assert.match(kept?.message ?? "", /also declares a hard cut.*says both/);
+    const [broken] = findings(pair(holder("a"), holder("z"), HARD));
+    assert.equal(broken?.ok, false);
+    assert.match(broken?.message ?? "", /hard cut.*dropping the carry is enough/);
+  });
+
+  test("names the beat's real folder", () => {
+    const dir = folder([
+      [carries("a"), holder("a")],
+      [{ dir: "scenes/two/" }, undefined],
+    ]);
+    put(
+      dir,
+      "scenes/two/beat.json",
+      JSON.stringify({ ...beat("b2", {}), roots: { "16x9": "scenes/two/16x9.html" } }),
+    );
+    assert.match(said(dir)[0] ?? "", /roots in scenes\/two\/beat\.json/);
+  });
+});
+
 describe("pageNames", () => {
   const names = (html: string) => [...pageNames(html).names].sort();
 

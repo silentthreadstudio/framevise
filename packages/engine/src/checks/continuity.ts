@@ -4,8 +4,10 @@
  * name is an element's `id`, or one of the names in its `data-k` (a canvas lists what it draws
  * there), looked for on the page that is the beat's root for the format.
  *
- * It reads the page's markup, not what is drawn: a hidden element or one in a `<template>` counts,
- * one a script creates is not seen, and pages loaded by `data-composition-src` are not read.
+ * It reads the page's markup, not what shows: a hidden element counts, one a script creates is not
+ * seen, and pages loaded by `data-composition-src` are not read. What is never drawn does not
+ * count, nor does the id of an element with `data-composition-id`: it names a composition, which
+ * every page of it has, not a thing in the picture. Names listed in such an element's `data-k` do.
  */
 import type { BeatRef, FormatId } from "@framevise/spec";
 import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
@@ -17,8 +19,20 @@ import { judged } from "./voice.ts";
 /** What a page's markup names, and whether it loads pages of its own. */
 export interface PageNames {
   names: Set<string>;
+  /** Names it gives only to what does not count. */
+  uncounted: Set<string>;
   loads: boolean;
 }
+
+/** One part of a page: all outside its templates, or one template, and the hosts in it. */
+interface Part extends PageNames {
+  hosts: string[];
+}
+
+const part = (): Part => ({ names: new Set(), uncounted: new Set(), loads: false, hosts: [] });
+
+/** Elements that are never part of the picture. */
+const UNDRAWN = new Set("html head body meta link title script style noscript template".split(" "));
 
 /** Elements whose content is text, never markup. */
 const TEXT_ONLY = new Set(
@@ -35,6 +49,42 @@ function from(pattern: RegExp, text: string, at: number): RegExpExecArray | null
 function past(text: string, end: string, at: number): number {
   const found = text.indexOf(end, at);
   return found < 0 ? text.length : found + end.length;
+}
+
+/** One start tag's names, filed where its element and attributes put them. */
+function file(to: Part, element: string, attributes: ReadonlyMap<string, string>): void {
+  const id = attributes.get("id");
+  const listed =
+    attributes
+      .get("data-k")
+      ?.split(/[\t\n\f\r ]+/)
+      .filter(Boolean) ?? [];
+  const composition = attributes.get("data-composition-id");
+  const drawn = !UNDRAWN.has(element);
+  if (id) (drawn && composition === undefined ? to.names : to.uncounted).add(id);
+  for (const name of listed) (drawn ? to.names : to.uncounted).add(name);
+  if (attributes.has("data-composition-src")) to.loads = true;
+  else if (composition) to.hosts.push(composition);
+}
+
+/**
+ * The page outside its templates, with each template a host draws: HyperFrames draws
+ * `<template id="X-template">` for an element with `data-composition-id="X"`, the first of that id,
+ * and no other template.
+ */
+function drawnParts(page: Part, templates: Map<string, Part>): PageNames {
+  const hosts = [...page.hosts];
+  for (const host of hosts) {
+    const id = `${host}-template`;
+    const drawn = templates.get(id);
+    if (!drawn) continue;
+    templates.delete(id);
+    for (const name of drawn.names) page.names.add(name);
+    for (const name of drawn.uncounted) page.uncounted.add(name);
+    page.loads ||= drawn.loads;
+    for (const inner of drawn.hosts) hosts.push(inner);
+  }
+  return { names: page.names, uncounted: page.uncounted, loads: page.loads };
 }
 
 interface Tag {
@@ -83,8 +133,11 @@ function tagFrom(html: string, at: number): Tag | undefined {
  * are not decoded.
  */
 export function pageNames(html: string): PageNames {
-  const names = new Set<string>();
-  let loads = false;
+  const page = part();
+  const templates = new Map<string, Part>();
+  /** How deep in `<template>`, and the part the outermost one fills. */
+  let depth = 0;
+  let template = part();
   /** How many `<svg>` or `<math>` are open: in one, `<title />` holds no text. */
   let foreign = 0;
   let i = html.indexOf("<");
@@ -104,13 +157,14 @@ export function pageNames(html: string): PageNames {
       const svg = name === "svg" || name === "math";
       if (slash) {
         if (svg && foreign > 0) foreign--;
+        if (name === "template" && depth > 0) depth--;
       } else {
-        const id = read.attributes.get("id");
-        if (id) names.add(id);
-        for (const k of read.attributes.get("data-k")?.split(/[\t\n\f\r ]+/) ?? []) {
-          if (k) names.add(k);
+        file(depth > 0 ? template : page, name, read.attributes);
+        if (name === "template" && depth++ === 0) {
+          template = part();
+          const id = read.attributes.get("id");
+          if (id && !templates.has(id)) templates.set(id, template);
         }
-        loads ||= read.attributes.has("data-composition-src");
         if (svg && !read.selfClosed) foreign++;
         if (name === "plaintext") break;
         if (TEXT_ONLY.has(name) && !(foreign > 0 && read.selfClosed)) {
@@ -122,20 +176,23 @@ export function pageNames(html: string): PageNames {
     else next = i + 1;
     i = html.indexOf("<", next);
   }
-  return { names, loads };
+  return drawnParts(page, templates);
 }
 
 /** A page's names, or why it could not be read and whether that fails. */
 type Page = PageNames | { why: string; ok: false | null };
 
-function readPage(dir: string, beat: string, path: string | undefined): Page {
-  const fix = `fix it, or the roots in beats/${beat}/beat.json`;
-  if (path === undefined) return { ok: null, why: `beat ${beat} has no page: ${fix}` };
+function readPage(dir: string, beat: BeatRef, path: string | undefined): Page {
+  const fix = `fix it, or the roots in ${beat.dir.replace(/\/?$/, "/")}beat.json`;
+  if (path === undefined) return { ok: null, why: `beat ${beat.id} has no page: ${fix}` };
   const found = readRecord(dir, path, TEXT_MAX_BYTES);
   if (!found) return { ok: null, why: `${path} is not there: ${fix}` };
   if ("why" in found) return { ok: found.ok, why: `${path} ${found.why}: ${fix}` };
   return pageNames(found.bytes.toString("utf8"));
 }
+
+const quoted = (carries: readonly { element: string }[]) =>
+  carries.map((c) => `"${c.element}"`).join(", ");
 
 /**
  * Every beat change of the film in each format (all the film's when `formats` is absent): one
@@ -161,7 +218,7 @@ export function checkContinuity(
     const path = beats[beat.id]?.roots[format];
     const key = path ?? `${beat.id} ${format}`;
     if (path !== undefined) files.add(path);
-    const page = read.get(key) ?? readPage(dir, beat.id, path);
+    const page = read.get(key) ?? readPage(dir, beat, path);
     read.set(key, page);
     return { path, page };
   };
@@ -175,15 +232,23 @@ export function checkContinuity(
       const between = `from beat ${prev.id} into beat ${next.id}`;
       const cut = next.transitionIn?.kind === "hard-cut" ? next.transitionIn : undefined;
       const carries = prev.carries ?? [];
+      // The last beat's carries have no next page to hold on, so they are said, not judged.
+      const after = i === film.beats.length - 1 ? (next.carries ?? []) : [];
+      const unchecked = after.length
+        ? `; beat ${next.id} is the last, so what it carries (${quoted(after)}) is not checked`
+        : "";
       if (carries.length === 0) {
         const message = cut
           ? `hard cut declared: ${cut.reason}`
           : `nothing carries ${between} (${format}): add \`carries\` to beat ${prev.id} in ` +
             `film.json, or give beat ${next.id} a hard-cut transitionIn with its reason`;
-        findings.push({ ...change, ok: cut !== undefined, message });
+        findings.push({ ...change, ok: cut !== undefined, message: message + unchecked });
         continue;
       }
       let kept = true;
+      const drop = cut
+        ? `; beat ${next.id} declares a hard cut, so dropping the carry is enough`
+        : "";
       for (const { element, becomes = element } of carries) {
         const what = `the carry of "${element}" ${between} (${format})`;
         for (const [beat, name] of [
@@ -198,6 +263,10 @@ export function checkContinuity(
           if ("why" in page) {
             ok = page.ok;
             why = page.why;
+          } else if (page.uncounted.has(name)) {
+            why =
+              `"${name}" in ${path} is only on what is never drawn or a composition's own ` +
+              "element: carry the name of a holder";
           } else if (page.loads) {
             ok = null;
             why =
@@ -209,13 +278,20 @@ export function checkContinuity(
               `data-k (one a script makes is not seen), or change the carry in film.json`;
           }
           const verb = ok === false ? "is broken" : "cannot be judged";
-          findings.push({ ...change, ok, message: `${what} ${verb}: ${why}` });
+          findings.push({ ...change, ok, message: `${what} ${verb}: ${why}${drop}` });
         }
       }
       if (kept) {
-        const names = carries.map((c) => c.element).join(", ");
-        findings.push({ ...change, ok: true, message: `carried ${between}: ${names}` });
+        const both = cut
+          ? `; beat ${next.id} also declares a hard cut, and the plan says both`
+          : "";
+        const message =
+          `carried ${between}: ${quoted(carries)} ` +
+          `(named in both pages, not checked that it shows)${both}`;
+        findings.push({ ...change, ok: true, message });
       }
+      const said = findings.at(-1);
+      if (said) said.message += unchecked;
     }
   }
   return { ...judged("continuity", findings), files: [...files].sort() };
