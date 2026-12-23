@@ -211,6 +211,20 @@ describe("assemble", () => {
     assert.equal(existsSync(join(f.dir, "film/renders")), false);
   });
 
+  test("takes no editor's leftover for a change to the film", async () => {
+    const f = await newFilm("editing");
+    await f.render();
+    done(await f.assemble());
+    const beat = join(f.dir, "beats/b1");
+    writeFileSync(join(beat, ".9x16.html.swp"), "swap");
+    writeFileSync(join(beat, "9x16.html~"), "before");
+    writeFileSync(join(beat, ".DS_Store"), "finder");
+    symlinkSync("someone@host.123:45", join(beat, ".#9x16.html"));
+    const lines = await judged(f);
+    assert.deepEqual(old(lines), [], lines.join("\n"));
+    done(await f.assemble());
+  });
+
   test("refuses a step that does not allow the job", async () => {
     const f = await newFilm("early", "script");
     await assert.rejects(f.assemble(), refused("out_of_order", /does not allow job kind assemble/));

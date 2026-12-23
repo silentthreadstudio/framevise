@@ -23,12 +23,14 @@ import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
 import {
   ANIMATIC,
+  BACKUP,
   DELIVERABLE_RENDERS,
   DRAWS,
   ENGINE_WRITES,
   gitName,
   inPlaces,
   namedBackups,
+  SWAP,
 } from "./fingerprint.ts";
 import { readFilmFile, readFilmJson } from "./read.ts";
 
@@ -272,7 +274,8 @@ function projectEntries(
     const aside =
       git !== undefined
         ? ({ aside: true, name: git } as const)
-        : inPlaces(path, places)
+        : // A renderer draws a `~` backup like any file, so it counts once a file names it.
+          inPlaces(path, places) || BACKUP.test(path)
           ? ({ aside: true } as const)
           : {};
     entries.push({ path, full, id: identity(stat), ...aside });
@@ -297,7 +300,7 @@ function projectEntries(
   const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder)).sort()) {
       const path = folder ? `${folder}/${name}` : name;
-      if (ownState(path)) continue;
+      if (ownState(path) || SWAP.test(path)) continue;
       const full = join(root, path);
       const entry = lstatSync(full, { bigint: true, throwIfNoEntry: false });
       if (entry?.isSymbolicLink()) {
