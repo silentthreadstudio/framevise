@@ -721,6 +721,15 @@ describe("submit styleframes after the renders", () => {
     assert.ok((await paths(film)).every((path) => !/sheet|notes/.test(path)));
   });
 
+  test("refuses stills drawn before framevise asked pages about fonts", async () => {
+    const { film } = await rendered();
+    const record = join(film.dir, ".fv/frames/.stills/hook/9x16.json");
+    const { fonts: _, ...before } = JSON.parse(readFileSync(record, "utf8"));
+    json(record, before);
+    const [first] = await refusals(film);
+    assert.match(first ?? "", /hook in 9x16 was drawn before framevise checked fonts/);
+  });
+
   test("refuses stills checked against other floors", async () => {
     const { film } = await rendered();
     const spec = filmJson("demo", 1);

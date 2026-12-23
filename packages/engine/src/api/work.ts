@@ -77,7 +77,7 @@ import {
 } from "../film/picture.ts";
 import { readFilm, readFilmJson } from "../film/read.ts";
 import { assembleRunner } from "../jobs/assemble.ts";
-import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
+import { drawnWith, FONTS_ASKED, replacedSince } from "../jobs/fonts/record.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
   diskOf,
@@ -359,6 +359,7 @@ export function createWork({
     markStill(film.dir, moment.id, format, {
       ...drawn(unit),
       picture: hash,
+      fonts: FONTS_ASKED,
       floors: floorsOf(spec, format),
       // A still in a stand-in font is not one to show the owner.
       ...(still.ok && !standIn
@@ -522,6 +523,8 @@ type Checked = Partial<{
   frame: number;
   picture: string;
   floors: string;
+  /** Whether the pages were asked about their fonts. */
+  fonts: string;
   /** The digest of a still that passed. */
   sha256: string;
   /** What a still under its floor missed. */
@@ -562,6 +565,9 @@ function stillFault(
   if (!checked) return `was never made; ${AGAIN}`;
   if (!checked.sha256 && !checked.missed) {
     return `failed its last render, or that render has not finished; ${AGAIN}`;
+  }
+  if (checked.fonts !== FONTS_ASKED) {
+    return `was drawn before framevise checked fonts; ${AGAIN}`;
   }
   if (checked.floors !== floorsOf(spec, unit.format)) {
     return `was checked against other floors than the film's now; ${AGAIN}`;

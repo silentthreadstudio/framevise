@@ -438,6 +438,73 @@ function buildCueTable(dir: string) {
 
 const old = (lines: string[]) => lines.filter((line) => /older picture/.test(line));
 
+describe("what was made before framevise asked pages about fonts", () => {
+  const VIDEO = "film/renders/{id}-9x16.mp4";
+
+  /** Makes the record of the film's 9x16 video say what an engine that asked nothing recorded. */
+  const asMainRecorded = async (f: Awaited<ReturnType<typeof newFilm>>) => {
+    const path = VIDEO.replace("{id}", f.id);
+    const spec = readFilm(f.dir).film;
+    const film = { slug: f.id, dir: f.dir };
+    const args = [f.journal, film, spec, "9x16", undefined, new Map()] as const;
+    const picture = await pictureOf(...args, "unasked");
+    const job = f.journal.jobs(f.id).find((j) => j.made?.some((m) => m.path === path));
+    assert.ok(job?.made);
+    const made = job.made.map((m) => ({ ...m, from: { ...m.from, picture } }));
+    f.journal.appendJob(f.id, { ...job, made });
+  };
+
+  /** A film whose frames and video an engine that asked nothing made. */
+  const old = async (id: string) => {
+    const f = await newFilm(id);
+    await f.render();
+    done(await f.assemble({ format: "9x16" }));
+    for (const beat of ["b1", "b2"]) {
+      const stamp = join(f.dir, `.fv/frames/${beat}/9x16.noindex/.render.json`);
+      const { fonts: _, ffmpeg: __, ...before } = JSON.parse(readFileSync(stamp, "utf8"));
+      writeFileSync(stamp, JSON.stringify(before));
+    }
+    await asMainRecorded(f);
+    return f;
+  };
+
+  test("assemble takes neither its frames nor its video, and says why", async () => {
+    const f = await old("unasked");
+    const why = /beat b1 in 9x16 .*before framevise checked fonts.*run framevise render b1/;
+    await assert.rejects(f.assemble({ format: "9x16" }), refused("validation", why));
+    rmSync(join(f.dir, ".fv/frames"), { recursive: true });
+    await assert.rejects(f.assemble({ format: "9x16" }), refused("validation", why));
+  });
+
+  test("check does not pass its video, and one render and assemble settle it", async () => {
+    const f = await old("onesettle");
+    const lines = (await judged(f)).filter((line) => line.startsWith("9x16"));
+    assert.ok(lines.length > 0);
+    for (const line of lines) assert.match(line, /before framevise checked fonts/);
+    await f.render();
+    done(await f.assemble({ format: "9x16" }));
+    assert.ok((await judged(f)).every((line) => !/checked fonts/.test(line)));
+    const drawn = readFileSync(join(f.dir, ".fv/frames/b1/9x16.noindex/.render.json"), "utf8");
+    await f.render();
+    assert.equal(
+      readFileSync(join(f.dir, ".fv/frames/b1/9x16.noindex/.render.json"), "utf8"),
+      drawn,
+    );
+  });
+
+  for (const beat of ["b1", "b2"]) {
+    test(`a video is not copied while ${beat}'s record holds a stand-in`, async () => {
+      const f = await newFilm(`standin-${beat}`);
+      await f.render();
+      done(await f.assemble({ format: "9x16" }));
+      const record = { letters: [], standIns: ["drawn with a stand-in for Zz"], notes: [] };
+      json(join(f.dir, `.fv/frames/${beat}/9x16.noindex/.fonts.json`), record);
+      const why = new RegExp(`beat ${beat} in 9x16 has a stand-in font`);
+      await assert.rejects(f.assemble({ format: "9x16" }), refused("validation", why));
+    });
+  }
+});
+
 describe("what check says of the videos", () => {
   test("a folder renamed only in letter case leaves its video current", async () => {
     const f = await newFilm("cased");

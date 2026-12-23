@@ -49,7 +49,7 @@ import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/
 import { allAsked, withFileNames } from "./fonts/heard.ts";
 import { judge } from "./fonts/judge.ts";
 import { FONT_PRELOAD } from "./fonts/preload.ts";
-import { FONT_RECORD, recordDrawn } from "./fonts/record.ts";
+import { FONT_RECORD, FONTS_ASKED, recordDrawn } from "./fonts/record.ts";
 import { type FontFetch, fontServer } from "./fonts/serve.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
@@ -525,6 +525,16 @@ function askProject({ film, project }: HyperframesInput): void {
 /** The file in a frame folder that says how its frames were rendered. */
 export const RENDER_STAMP = ".render.json";
 
+/** Whether the frames in `folder` were drawn with their pages asked about their fonts. */
+export function askedAbout(folder: string): boolean {
+  try {
+    const stamp = readFileSync(join(folder, RENDER_STAMP), "utf8");
+    return (JSON.parse(stamp) as { fonts?: unknown } | null)?.fonts === FONTS_ASKED;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Clears the folder's frames unless its stamp matches this render, then stamps it. An edit to the
  * composition's content does not change the stamp: clearing the folder after one is the caller's.
@@ -541,6 +551,8 @@ function claim(own: Own, folder: string, input: HyperframesInput, ffmpeg: string
     clips: CLIP_FRAME_FORMAT,
     // Nor do frames of another ffmpeg, which may decode a clip another way.
     ffmpeg,
+    // Nor do frames no page was asked about the fonts of (no `fonts` here).
+    fonts: FONTS_ASKED,
   });
   const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;

@@ -2,8 +2,9 @@
  * `framevise mix` and `framevise assemble`: the sound of the film, or one beat, and the video made
  * from rendered frames with that sound in it, in one format or all of them. `mix` writes sound only;
  * `assemble` alone writes videos. Only frames whose stamp is the hash of today's picture are used,
- * or, when they are gone, the picture of a video whose record says it is today's; a film with sound
- * takes only a mix of the sound it has now. Anything else is refused by name before a job starts.
+ * or, when they are gone, the picture of a video whose record says it is today's and no beat of
+ * which is known to have a stand-in font; a film with sound takes only a mix of the sound it has
+ * now. Anything else is refused by name before a job starts.
  * Nothing is written but by the jobs. Each video or mix is one job, after the film's renders in its
  * queue, and is answered as a render is: within 45 s, and the same request made again waits on it.
  */
@@ -38,7 +39,7 @@ import {
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
 import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
-import { frameFile } from "../jobs/hyperframes.ts";
+import { askedAbout, frameFile } from "../jobs/hyperframes.ts";
 import {
   AUDIO_WORKER,
   MIX_KIND,
@@ -67,11 +68,14 @@ export interface Make {
   mix: (film: Film, request: MixRequest) => Promise<MixResponse>;
 }
 
-/** One video, by the format and beat it is of. */
-interface Video {
+/** Where one video lies, by the format and beat it is of. */
+interface Place {
   format: FormatId;
   beat?: string;
   path: string;
+}
+
+interface Video extends Place {
   sound: VideoSound;
 }
 
@@ -129,6 +133,8 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     spec: BeatFilm,
     format: FormatId,
     beat: string | undefined,
+    /** What is wrong with the video there, when it was made before fonts were checked. */
+    oldVideo = "",
   ): Promise<Miss[]> => {
     const written = engineWritten(journal, film, new Set());
     const misses: Miss[] = [];
@@ -150,16 +156,19 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       const replaced = replacedSince(film.dir, frames);
       const { standIns } = drawnWith(frames);
       const current = hash !== undefined && hash === stamped;
-      if (current && replaced.length === 0 && standIns.length === 0) continue;
+      const asked = askedAbout(frames);
+      if (current && asked && replaced.length === 0 && standIns.length === 0) continue;
       const what = `beat ${part.id} in ${format}`;
       // Why, where the pages are as they were and only the fonts are not.
       const why = replaced.length > 0 ? `${replaced.join(" and ")} is now kept whole, ` : "";
-      misses.push({
-        message:
-          current && standIns.length > 0 && replaced.length === 0
-            ? `${what} has a stand-in font, so render it again first: ${standIns.join("; ")}`
-            : `${what} has no frames of today's picture: ${why}run framevise render ${part.id}`,
-      });
+      const run = `run framevise render ${part.id}`;
+      const message =
+        current && standIns.length > 0 && replaced.length === 0
+          ? `${what} has a stand-in font, so render it again first: ${standIns.join("; ")}`
+          : current && !asked
+            ? `${what} has frames drawn before framevise checked fonts: ${run}`
+            : `${what} has no frames of today's picture${oldVideo}: ${why}${run}`;
+      misses.push({ message });
     }
     return misses;
   };
@@ -210,6 +219,31 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     return recordOf(madeRecord(journal, film.slug), path, sha256)?.from?.picture === picture;
   };
 
+  /**
+   * Whether the picture of the video at `path` may stand for frames that are not there: it is of
+   * today's picture, and no beat in it is known to be drawn with a stand-in.
+   */
+  const copyable = async (film: Film, spec: BeatFilm, video: Place, picture: string) => {
+    const { format, beat, path } = video;
+    const standIn = parts(spec)
+      .filter((part) => beat === undefined || part.id === beat)
+      .some((part) => {
+        const frames = filmPath(film.dir, framesFolder(part.id, format));
+        return drawnWith(frames).standIns.length > 0;
+      });
+    return !standIn && (await pictureKept(film, path, picture));
+  };
+
+  /** Says so when the video at `path` was recorded by an engine that asked nothing of fonts. */
+  const oldVideo = async (film: Film, spec: BeatFilm, video: Place) => {
+    const { format, beat, path } = video;
+    const before = await pictureOf(journal, film, spec, format, beat, digests, "unasked").catch(
+      () => undefined,
+    );
+    if (before === undefined || !(await pictureKept(film, path, before))) return "";
+    return `, and ${path} was made before framevise checked fonts`;
+  };
+
   /** The mix of the video that is of its sound now; undefined when there is none. */
   const mixNow = async (film: Film, path: string, sound: VideoSound) => {
     const mix = await keptMix(journal, film.slug, film.dir, path);
@@ -229,6 +263,7 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         const then = `move it elsewhere, then run framevise assemble${onlyBeat(beat)}`;
         throw refuse(`${path} is a folder, and assemble saves a video under that name: ${then}`);
       }
+      const video: Place = { format, path, ...(beat ? { beat } : {}) };
       const missed = await unrendered(film, spec, format, beat);
       const picture = await pictureOf(journal, film, spec, format, beat, digests).catch((e) => {
         // A beat with no page to draw is one of the misses.
@@ -236,8 +271,12 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         throw e;
       });
       const copy =
-        missed.length > 0 && picture !== undefined && (await pictureKept(film, path, picture));
-      if (missed.length > 0 && !copy) misses.push(...missed);
+        missed.length > 0 && picture !== undefined && (await copyable(film, spec, video, picture));
+      if (missed.length > 0 && !copy) {
+        // Why the video there is not copied either, when it is one made before fonts were checked.
+        const old = await oldVideo(film, spec, video);
+        misses.push(...(old ? await unrendered(film, spec, format, beat, old) : missed));
+      }
       const sound = await soundNow(film, beat, format);
       const mix = sound.hash === SILENT ? undefined : await mixNow(film, path, sound);
       if (sound.hash !== SILENT && !mix) {
@@ -290,7 +329,9 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       const { film: now } = readFilm(film.dir);
       const same =
         !("composition" in now) &&
-        (copy || (await unrendered(film, now, format, beat)).length === 0) &&
+        (copy
+          ? await copyable(film, now, target, picture)
+          : (await unrendered(film, now, format, beat)).length === 0) &&
         (await pictureOf(journal, film, now, format, beat, digests)) === picture &&
         (await soundNow(film, beat, format)).hash === sound.hash &&
         (!mix || (await mixNow(film, path, sound)) !== undefined);
@@ -399,7 +440,8 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         if (beat !== undefined && part.id !== beat) continue;
         if ((await unrendered(film, spec, format, part.id)).length === 0) continue;
         const picture = await pictureOf(journal, film, spec, format, beat, digests).catch(() => "");
-        if (!(await pictureKept(film, path, picture))) ids.add(part.id);
+        const video: Place = { format, path, ...(beat ? { beat } : {}) };
+        if (!(await copyable(film, spec, video, picture))) ids.add(part.id);
       }
     }
     return [...ids];

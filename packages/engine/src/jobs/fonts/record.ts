@@ -8,6 +8,12 @@ import { hasWhole } from "./serve.ts";
 
 export const FONT_RECORD = ".fonts.json";
 
+/**
+ * Marks what was drawn with its pages asked about their fonts: a frame folder's stamp, a still's
+ * record. What lacks it was drawn by an engine that asked nothing, and may be in a wrong font.
+ */
+export const FONTS_ASKED = "asked";
+
 export interface Drawn {
   letters: string[];
   standIns: string[];

@@ -168,7 +168,7 @@ export const EFFECT_MAX_SECONDS = 600;
 export const FLOORS_SOURCE = "0991a231c39ead51";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 10;
+const RULES = 11;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.

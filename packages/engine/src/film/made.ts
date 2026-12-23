@@ -141,6 +141,9 @@ function drawing(dir: string, spec: Film, beat: string | undefined) {
 /**
  * What the picture of a video of `spec` in `format` is made from as the film is now: of one beat,
  * or of every beat (or window) in film order, each with the frames it covers in that video.
+ *
+ * It says the fonts were asked about, so a video made by an engine that asked nothing is of no
+ * picture there is. "unasked" gives what that engine recorded, to say why such a video is not taken.
  */
 export async function pictureOf(
   journal: Journal,
@@ -149,10 +152,12 @@ export async function pictureOf(
   format: FormatId,
   beat: string | undefined,
   digests: Digests,
+  fonts: "asked" | "unasked" = "asked",
 ): Promise<string> {
   const written = engineWritten(journal, film, new Set());
   const kind = "beats" in spec ? "beats" : "composition";
-  const hash = createHash("sha256").update(`${spec.fps} ${kind}\n`);
+  const asked = fonts === "asked" ? " fonts asked" : "";
+  const hash = createHash("sha256").update(`${spec.fps} ${kind}${asked}\n`);
   // In the film's video a beat covers its share of the film's clock; alone, its own frames.
   const spans = "beats" in spec && beat === undefined ? beatSpans(spec.beats, spec.fps) : [];
   for (const [i, part] of drawing(film.dir, spec, beat).entries()) {
@@ -311,8 +316,11 @@ export function originOf(
       const itself = await namesItself(dir, spec, format, beat);
       if (itself !== undefined) return { unjudged: itself };
       const [render, assemble] = beat ? [beat, `assemble --beat ${beat}`] : ["all", "assemble"];
+      const then = { slug, dir };
+      const unasked = await pictureOf(journal, then, spec, format, beat, digests, "unasked");
+      const made = was === unasked ? "before framevise checked fonts" : "from an older picture";
       return {
-        unjudged: `made from an older picture: run framevise render ${render}, then framevise ${assemble}`,
+        unjudged: `made ${made}: run framevise render ${render}, then framevise ${assemble}`,
       };
     }
     const stale = await staleDraw(provenance, dir, spec, format, beat, digests);
