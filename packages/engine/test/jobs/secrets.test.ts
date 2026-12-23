@@ -15,7 +15,16 @@ const KEY = "sk_FAKEKEY0123456789abcdef";
  * Variables the engine reads that are not secrets. `PATH` is one the engine keeps: it says where
  * programs are, and `mix` looks for `uv` on it.
  */
-const SETTINGS = ["FRAMEVISE_HOME", "FRAMEVISE_ENGINE", "PATH"];
+const SETTINGS = [
+  "FRAMEVISE_HOME",
+  "FRAMEVISE_ENGINE",
+  "PATH",
+  // The renderer's ffmpeg and font caches, and the address of a job's font server.
+  "HYPERFRAMES_FFMPEG_PATH",
+  "HYPERFRAMES_FONT_CACHE_DIR",
+  "HYPERFRAMES_FONT_SEED_CACHE_DIR",
+  "FRAMEVISE_FONT_PROXY",
+];
 
 /** A provider's name in quotes, such as a runner would pass to `readSecrets`. */
 const PROVIDER_NAME =
