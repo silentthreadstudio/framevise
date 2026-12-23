@@ -75,9 +75,14 @@ verdict. The two JSON examples below are checked against those types by
   out over 0.5 LU apart each is corrected once. No take is lifted over the voice's peak limit: where the
   quieter one has no room, the others come down to it.
 - The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
-  playing). Music that plays under less than half of the voiced time, such as a track that enters as the
-  voice ends or is silent under it, keeps its own level instead, and stays 10 LU or more under the voice
-  where they meet. A very quiet stretch under the voice raises the music 6 dB over its own level at most.
+  playing). Music that is not really under the voice, such as a track that enters as it ends or is silent
+  under it, keeps its own level instead, and stays 10 LU or more under the voice where they meet. A very
+  quiet stretch under the voice raises the music 6 dB over its own level at most.
+- Which of the two it is goes by the share of the voiced time the music plays under, on a ramp, so that
+  nothing small decides it: with 2.5 s of voice or more, under half is not under the voice and 60 % or more
+  is; with 1.5 s or less, 80 % and 98 %; in between, in between. On the ramp the music's level is in between
+  too. Under 0.4 s of shared time it is never under the voice. Under a voice of 1.5 s or less, a bed's level
+  is measured where it sounds, its rests left out, so that 10 ms or 600 ms of silence in it changes nothing.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - An effect still ringing at the film's last frame fades out over the last 10 ms.
