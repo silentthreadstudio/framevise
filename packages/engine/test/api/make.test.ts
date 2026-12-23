@@ -1237,3 +1237,140 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
     assert.match(await said(missed), /as loud as its clicks allow \(the target is -16\)/);
   });
 });
+
+describe("a film framevise new made", () => {
+  test("walks to assemble through the real steps", { timeout: 300_000 }, async () => {
+    const root = mkdtempSync(join(tmpdir(), "fv-new-walk-"));
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(tmp, "walked.mjs"), FAKE);
+    const engine = await serve({ home, log: () => {}, work: standIn("walked") });
+    const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
+    delete env.FRAMEVISE_ENGINE;
+    const dir = join(root, "walked");
+    const once = (cwd: string, args: string[]) =>
+      new Promise<Told>((resolve) => {
+        const argv = [MAIN, ...args, "--json"];
+        execFile(process.execPath, argv, { cwd, env }, (error, stdout) => {
+          const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
+          resolve({ code, out: JSON.parse(stdout) });
+        });
+      });
+    const fv = async (...args: string[]) => {
+      for (;;) {
+        const run = await once(dir, args);
+        if (run.out.status !== "pending" || args[0] === "gate") return run;
+      }
+    };
+    const ok = async (...args: string[]) => {
+      const run = await fv(...args);
+      assert.equal(run.code, 0, `${args.join(" ")}: ${JSON.stringify(run.out)}`);
+      return run;
+    };
+    const missed = async (step: string) => {
+      const run = await fv("submit", step);
+      assert.equal(run.code, 4, JSON.stringify(run.out));
+      return JSON.stringify(run.out);
+    };
+    const approve = async (step: string, gate = step, pick: string[] = []) => {
+      await ok("gate", "open", step);
+      await ok("gate", "decide", `walked.${gate}`, "approve", ...pick);
+    };
+    const put = (path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    try {
+      writeFileSync(join(root, "idea.txt"), "Show where a request goes.");
+      const made = await once(root, ["new", "walked", "--idea", "idea.txt"]);
+      assert.equal(made.code, 0, JSON.stringify(made.out));
+
+      for (const name of ["inspiration", "subject", "audience"]) put(`research/${name}.md`, "x");
+      put("research/measurements/README.md", "none yet");
+      await ok("submit", "research");
+      await approve("research");
+
+      const sentence = "One request, followed.";
+      const option = {
+        id: "one",
+        sentence,
+        feeling: "The viewer feels how far a click travels.",
+        tension: "it feels instant, it travels far",
+        carrier: "one packet",
+        grammar: "each beat starts where the packet lands",
+        music: "none",
+        material: [],
+        technique: "a match cut",
+        medium: "2D: a route is a line",
+        bar: "a plain explainer",
+        limits: "no host names",
+        drivenBy: "the trace",
+        critic: { by: "critic", failed: [] },
+      };
+      put("concepts.md", "One option.");
+      put("concept.json", JSON.stringify({ options: [option] }));
+      await ok("submit", "concept", "--option", `one=${sentence}`);
+      await approve("concept", "concept", ["--pick", "one"]);
+
+      // The script step is where the one composition becomes beats.
+      put("script.md", "One request, followed.\n");
+      assert.match(await missed("script"), /still one composition/);
+      const early = await fv("assemble");
+      assert.equal(early.code, 4, JSON.stringify(early.out));
+      assert.match(JSON.stringify(early.out), /put `beats` in place of `composition`/);
+
+      const { composition: _, ...spec } = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+      const beats = ["b1", "b2"].map((id) => ({ id, dur: 0.2, dir: `beats/${id}` }));
+      put("film.json", JSON.stringify({ ...spec, beats }));
+      assert.match(await missed("script"), /beat b1 has no beats\/b1\/beat\.json: write it as/);
+      for (const { id, dir: folder } of beats) {
+        const roots = { "9x16": `${folder}/9x16.html` };
+        put(`${folder}/beat.json`, JSON.stringify({ id, triggers: {}, cues: {}, sfx: [], roots }));
+        put(`${folder}/9x16.html`, "<html></html>");
+        await ffmpeg([
+          ...["-f", "lavfi", "-i", "color=c=gray:s=1080x1920", "-frames:v", "1"],
+          join(dir, `${folder}/9x16.html.png`),
+        ]);
+      }
+      const rough = "film/animatic/walked-9x16.mp4";
+      assert.match(
+        await missed("script"),
+        /no video in 9x16 at film\/animatic\/walked-9x16\.mp4: run framevise render all, then framevise assemble/,
+      );
+      await ok("render", "all");
+      await ok("assemble");
+      assert.ok(existsSync(join(dir, rough)));
+      assert.equal(existsSync(join(dir, "film/renders")), false);
+      await ok("submit", "script");
+      await approve("script", "animatic");
+
+      put("stylesheet.md", "x");
+      await ok("submit", "look");
+      await approve("look");
+      put(
+        "styleframes/plan.json",
+        JSON.stringify({ moments: [{ id: "hook", beat: "b1", t: 0, why: "the opening" }] }),
+      );
+      await ok("render", "styleframes");
+      await ok("submit", "styleframes");
+      await approve("styleframes");
+
+      assert.match(await missed("beat"), /framevise render b1, then framevise assemble --beat b1/);
+      await ok("render", "b1");
+      await ok("assemble", "--beat", "b1");
+      await ok("submit", "beat");
+      await approve("beat");
+      await ok("render", "all");
+      await ok("submit", "build");
+
+      assert.match(await missed("assemble"), /no video in 9x16 at film\/renders\/walked-9x16\.mp4/);
+      await ok("assemble");
+      await ok("submit", "assemble");
+      const next = await ok("next");
+      assert.equal(next.out.step, "critique", JSON.stringify(next.out));
+    } finally {
+      await engine.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
