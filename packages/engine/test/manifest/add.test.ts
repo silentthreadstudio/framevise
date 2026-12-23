@@ -4,11 +4,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
+  constants,
   existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -363,22 +366,57 @@ describe("adding a file", () => {
       for (const n of [1, 2, 3]) assert.ok(existsSync(join(film, LEFT(n))), String(n));
     }));
 
-  test("does not wait on a named pipe where a note would be", darwin, () =>
-    withRig(async ({ root, film, source, add }) => {
-      leftover(root, film, 1);
-      const pipe = join(root, "home/staged", `${basename(LEFT(1))}.json`);
-      const held = readFileSync(pipe, "utf8");
-      rmSync(pipe);
-      execFileSync("mkfifo", [pipe]);
-      // Writes the note to whoever reads the pipe, so a read of it fails here and does not hang.
-      const writer = spawn("/bin/sh", ["-c", 'printf %s "$1" > "$2"', "sh", held, pipe]);
-      try {
+  /**
+   * Runs `fn` on a leftover whose note is replaced by a named pipe, with the note it held. A read
+   * that waited on the pipe would hold this process for good, so another one lets it go in time.
+   */
+  async function withPipedNote(
+    root: string,
+    film: string,
+    fn: (pipe: string, held: string) => Promise<void>,
+  ): Promise<void> {
+    leftover(root, film, 1);
+    const pipe = join(root, "home/staged", `${basename(LEFT(1))}.json`);
+    const held = readFileSync(pipe, "utf8");
+    rmSync(pipe);
+    execFileSync("mkfifo", [pipe]);
+    const rescue = spawn(
+      process.execPath,
+      ["-e", 'setTimeout(() => require("fs").openSync(process.env.PIPE, "w"), 8000)'],
+      { env: { ...process.env, PIPE: pipe }, stdio: "ignore" },
+    );
+    try {
+      await fn(pipe, held);
+    } finally {
+      rescue.kill("SIGKILL");
+    }
+  }
+
+  test("does not wait on a named pipe no one writes to", darwin, () =>
+    withRig(({ root, film, source, add }) =>
+      withPipedNote(root, film, async () => {
+        const from = Date.now();
         await add({ file: source("a.wav"), id: "a" });
+        assert.ok(Date.now() - from < 6000, "the add waited on the pipe");
         assert.ok(existsSync(join(film, LEFT(1))));
-      } finally {
-        writer.kill("SIGKILL");
-      }
-    }),
+      }),
+    ),
+  );
+
+  test("does not act on a note that a named pipe holds", darwin, () =>
+    withRig(({ root, film, source, add }) =>
+      withPipedNote(root, film, async (pipe, held) => {
+        // The note waits in the pipe, with no writer left, so whoever read it would get it whole.
+        const reader = openSync(pipe, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+          writeFileSync(pipe, held);
+          await add({ file: source("a.wav"), id: "a" });
+          assert.ok(existsSync(join(film, LEFT(1))));
+        } finally {
+          closeSync(reader);
+        }
+      }),
+    ),
   );
 
   test("leaves a leftover whose note is lost, damaged or another film's", () =>
