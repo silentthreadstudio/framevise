@@ -5,13 +5,14 @@ voice model."""
 import hashlib
 import inspect
 import random
+import re
 import signal
 import time
 from importlib.metadata import version
 
 import pytest
 
-from fv_audio import phonemes, spoken, task
+from fv_audio import align, phonemes, spoken, task
 from fv_audio.mix import JobError
 
 pytest.importorskip("misaki", reason="needs the speaking install group")
@@ -129,8 +130,22 @@ ENDINGS = {
 }
 
 
-@pytest.mark.parametrize("british", [False, True], ids=["american", "british"])
-@pytest.mark.parametrize("line", ENDINGS.values(), ids=ENDINGS)
+# A letter and its mark that the lexicon sees as one letter, though misaki cuts them apart: full-width or
+# circled, then an accent. The long shapes are looked for in the letters as the lexicon sees them.
+COMPOSED = {
+    "full-width-mark-before-a-number": repeated(",", "We were ａ\u03014,", "4ing all night."),
+    "circled-mark-before-capitals": repeated("Ⓡ", "Ⓐ\u0301", "ing"),
+}
+# Every case of the first kind in the British voice, which alone can fail it, and two in the American one.
+ACCENTED = [(name, line, True) for name, line in (ENDINGS | COMPOSED).items()]
+ACCENTED += [(name, ENDINGS[name], False) for name in ("number-with-ing-in-a-sentence", "capitals-with-ing")]
+
+
+@pytest.mark.parametrize(
+    ("line", "british"),
+    [(line, british) for _, line, british in ACCENTED],
+    ids=[f"{name}-{'british' if british else 'american'}" for name, _, british in ACCENTED],
+)
 def test_a_long_word_that_one_accent_cannot_end_is_answered_in_time(readers, line, british):
     timed(readers(british), line)
 
@@ -152,6 +167,8 @@ PIECES = [
 # Words the random ones seldom make: an ending the dictionary check takes off, and long numbers and
 # capitals before -ing, which only one accent says.
 ENDED = ["baha'ising", "argus-eyeding", "4" + "," * 60 + "4ing", "4" + ",." * 30 + "4ing", "R" * 60 + "ing"]
+ENDED += ["ａ\u03014," + "," * 60 + "4ing", "4," + "," * 30 + "Ⓐ\u03014" + "," * 30 + "4ing"]
+ENDED += ["ａ\u0316\u0301" + "R" * 60 + "ing", "4," + "," * 60 + "４\u0301ing", "ⓐ\u0301.ｂ\u0301." * 4]
 ENDED += ["O" * 60 + "ing", "40" + "," * 60 + "ing", "-4" + "," * 60 + "ing", "4." + "," * 60 + "5ing"]
 
 
@@ -241,3 +258,25 @@ def test_a_refusal_lists_the_first_few_and_counts_the_rest(readers):
 
     message = str(refused.value)
     assert "'5/5'" in message and "'6/6'" not in message and "; and 7 more" in message
+
+
+# A lone sign says one sentence however often it stands in a line: it takes one place of the five.
+@pytest.mark.parametrize(
+    ("line", "others"),
+    [
+        ("a $ b $ c $ d $ e $ f $ g 1/2 h 3/4", 2),
+        ("Set $PATH first. Then $PATH and $PATH or $PATH but $PATH nor $PATH again, save 1/2 now.", 1),
+    ],
+    ids=["signs", "code-words"],
+)
+def test_a_fault_is_said_once_and_leaves_room_for_the_others(readers, monkeypatch, line, others):
+    monkeypatch.setattr(align, "tokenizer", lambda: lambda text: re.findall(r"\w+", text))
+    heard = line + " ?!"  # the aligner hears 1/2: a word with no sound is its other fault
+    with pytest.raises(JobError) as voice:
+        phonemes.script(readers(), [line, line])
+    with pytest.raises(JobError) as aligner:
+        align.told([heard, heard], {}, {})
+
+    said, aligned = str(voice.value), str(aligner.value)
+    assert said.count("the amount") == 1 and said.count("the word '") == others and "more" not in said
+    assert aligned.count("the amount") == 1 and "the word '?!' has no sound to align" in aligned
