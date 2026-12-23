@@ -283,7 +283,10 @@ describe("the inputs of each approval", () => {
         film["beat b1 as drawn in 9x16"],
         `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
       );
-      assert.equal(film["the film as drawn in 9x16"], `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`);
+      assert.equal(
+        film["the film as drawn in 9x16"],
+        `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
+      );
       assert.equal(
         film["the film's sound in 9x16"],
         `${SOUND_METHOD}:b04872798dbd3003a6cee0936346e22f7754a2d40ba3905e0f962cc0d9a4c8d6`,
@@ -407,8 +410,18 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
   ],
   ["a beat added to a silent film", ["film"], (f) => addBeat(f, "b2"), silent],
   ["a beat added to a film with music", ["film"], (f) => addBeat(f, "b2")],
-  ["a beat taken out of a film with music", ["film"], (f) => beats(f, (all) => all.pop()), twoBeats],
-  ["two beats of one length swapped, with a voice", ["film"], (f) => beats(f, (all) => all.reverse()), voiced],
+  [
+    "a beat taken out of a film with music",
+    ["film"],
+    (f) => beats(f, (all) => all.pop()),
+    twoBeats,
+  ],
+  [
+    "two beats of one length swapped, with a voice",
+    ["film"],
+    (f) => beats(f, (all) => all.reverse()),
+    voiced,
+  ],
   ["a format added", ["film"], addFormat, rootsInBoth],
   [
     "a transition declared, which no page draws from film.json",
