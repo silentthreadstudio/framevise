@@ -67,14 +67,19 @@ describe("a web font, with the real CLI", {
 }, () => {
   let font: Buffer;
   /** Whether the source answers, and what it was asked. */
-  const source = { off: false };
+  const source = { off: false, junk: false };
   const asked: string[] = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "", "http://localhost");
     asked.push(url.href);
     response.setHeader("access-control-allow-origin", "*");
-    if (url.pathname === "/far.woff2") return response.end(font);
-    if (!url.pathname.startsWith("/fonts.googleapis.com/")) return response.end(font);
+    if (!url.pathname.startsWith("/fonts.googleapis.com/")) {
+      if (!source.junk) return response.end(font);
+      // A file with a true woff2 header and rubbish inside.
+      const junk = Buffer.from(font);
+      junk.fill(7, 48);
+      return response.end(junk);
+    }
     const family = url.searchParams.get("family")?.split(":")[0] ?? "";
     if (family.includes("Nowhere")) response.statusCode = 400;
     return response.end(
@@ -114,7 +119,7 @@ describe("a web font, with the real CLI", {
       writeFileSync(join(at, "project", name), body);
     }
     process.env.HYPERFRAMES_FONT_CACHE_DIR = join(at, "cache");
-    source.off = false;
+    Object.assign(source, { off: false, junk: false });
     asked.length = 0;
     const frames = join(at, "16x9.noindex");
     const render = async (options: HyperframesOptions = {}, kept = true) => {
@@ -331,6 +336,37 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
       assert.match(job.standIns.join("\n"), sentence);
     });
   }
+
+  test("names a font the browser cannot read, and fetches it again next time", {
+    timeout: 120_000,
+  }, async () => {
+    const f = film(page(Z));
+    source.junk = true;
+    const job = await f.render();
+    assert.match(job.standIns.join(), /Zzfv Test 400 could not be fetched/);
+    assert.equal(existsSync(join(f.at, KEPT_FONTS, "zzfv-test")), false);
+    source.junk = false;
+    f.redraw();
+    assert.deepEqual((await f.render()).standIns, []);
+  });
+
+  test("reads nothing of a film's files: only what the page loads counts", {
+    timeout: 60_000,
+  }, async () => {
+    const link = "https://fonts.googleapis.com/css2?family=Zzfv+Test";
+    const f = film(
+      page("sans-serif", { head: `<!-- <link href="${link}" rel="stylesheet"> -->` }),
+      {
+        "unused.js": `const css = "url(${link})", up = "url(../../fonts/x.woff2)";`,
+        "fonts/note.json": JSON.stringify({ source: link }),
+        // Both held the reading of pages for seconds.
+        "long.txt.js": `// ${"../".repeat(5000)}\n// ${"font: ".repeat(40_000)}`,
+      },
+    );
+    const job = await f.render();
+    assert.equal(job.status, "done", job.reason);
+    assert.deepEqual(job.standIns, []);
+  });
 
   test("names a font a page takes from another web host", { timeout: 120_000 }, async () => {
     const face = `@font-face { font-family: Far; src: url(${here()}/far.woff2); }`;

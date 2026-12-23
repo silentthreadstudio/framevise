@@ -2759,6 +2759,17 @@ describe("render with a web font", () => {
   const fonts = () =>
     work({ hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")], fontFetch } });
 
+  // The renderer's cache, as a film drawn before left it: one family for the letter A.
+  const seed = () => {
+    const cache = process.env.HYPERFRAMES_FONT_CACHE_DIR as string;
+    const url = "https://fonts.googleapis.com/css2?family=Zz+Test&text=A";
+    const sha = (kind: string, text: string) => createHash(kind).update(text).digest("hex");
+    json(join(cache, "_css", `${sha("sha256", url)}.json`), { status: 200, body: css("A") });
+    mkdirSync(join(cache, "zz-test"), { recursive: true });
+    const file = "https://fonts.gstatic.com/s/zz/A.woff2";
+    writeFileSync(join(cache, "zz-test", `${sha("sha1", file).slice(0, 12)}.woff2`), woff2());
+  };
+
   test("names a font not fetched, takes no such frames, and draws again", async () => {
     const film = made({ b1: "A" });
     const engine = fonts();
@@ -2782,14 +2793,7 @@ describe("render with a web font", () => {
 
   test("draws a film again when a new letter gets its family whole", async () => {
     const film = made({ b1: "A", b2: "A" });
-    // The renderer's cache, as a film drawn before left it: one family for the letter A.
-    const cache = process.env.HYPERFRAMES_FONT_CACHE_DIR as string;
-    const url = "https://fonts.googleapis.com/css2?family=Zz+Test&text=A";
-    const sha = (kind: string, text: string) => createHash(kind).update(text).digest("hex");
-    json(join(cache, "_css", `${sha("sha256", url)}.json`), { status: 200, body: css("A") });
-    mkdirSync(join(cache, "zz-test"), { recursive: true });
-    const file = "https://fonts.gstatic.com/s/zz/A.woff2";
-    writeFileSync(join(cache, "zz-test", `${sha("sha1", file).slice(0, 12)}.woff2`), woff2());
+    seed();
     const engine = fonts();
     for (const beat of ["b1", "b2"]) {
       const first = await engine.render(film, request(film, beat, { format: "9x16" }));
@@ -2813,5 +2817,25 @@ describe("render with a web font", () => {
       "Zz Test is now kept whole, so b1 will be drawn again and may differ slightly",
     );
     assert.match(renders().at(-1) ?? "", /b1/);
+  });
+
+  test("says why frames are old where only a family has changed", async () => {
+    const film = made({ b1: "A", b2: "A" });
+    seed();
+    const engine = fonts();
+    for (const beat of ["b1", "b2"]) {
+      await engine.render(film, request(film, beat, { format: "9x16" }));
+    }
+    json(join(root, "text.json"), { b1: "A", b2: "AB" });
+    writeFileSync(join(film.dir, "beats/b2/9x16.html"), "<html>B</html>");
+    const b2 = await engine.render(film, request(film, "b2", { format: "9x16" }));
+    assert.match((b2.status === "done" && b2.note) || "", /kept whole, so b1 will be drawn again/);
+    await assert.rejects(
+      engine.assemble(film, { film: film.dir, beat: "b1", format: "9x16" }),
+      (e: RefusalError) =>
+        /beat b1 in 9x16 has no frames of today's picture: Zz Test is now kept whole, run/.test(
+          e.body.misses?.[0]?.message ?? "",
+        ),
+    );
   });
 });
