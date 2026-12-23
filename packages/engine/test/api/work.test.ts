@@ -93,6 +93,10 @@ if (letters) {
   for (const [, url] of css.ok ? (await css.text()).matchAll(/url\\(([^)]*)\\)/g) : []) {
     await fetch(url.replace("https://", at));
   }
+  // And what the page would say of its one text, set in that family.
+  const said = { named: ["Zz Test"], weight: "400", style: "normal", there: css.ok, exact: true };
+  const answer = { blankOk: true, said: [{ ...said, own: css.ok, by: { "Zz Test": letters } }] };
+  await fetch(at + "said", { method: "POST", body: JSON.stringify({ answer }) });
 }
 const until = Date.now() + 120_000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
@@ -2728,8 +2732,10 @@ describe("render with a web font", () => {
     "@font-face { font-style: normal; font-weight: 400; " +
     `src: url(https://fonts.gstatic.com/s/zz/${file}.woff2) format('woff2'); }`;
   const asked: string[] = [];
+  let offline = false;
   /** The source: a whole family, or one for the letters asked. */
   const fontFetch = async (url: string) => {
+    if (offline) throw new TypeError("fetch failed");
     asked.push(url);
     const { hostname, searchParams } = new URL(url);
     if (hostname === "fonts.gstatic.com") return new Response(woff2());
@@ -2742,6 +2748,7 @@ describe("render with a web font", () => {
     json(join(root, "text.json"), text);
     process.env.HYPERFRAMES_FONT_CACHE_DIR = join(film.dir, "..", `cache${films}`);
     asked.length = 0;
+    offline = false;
     return film;
   };
   afterEach(() => {
@@ -2751,6 +2758,27 @@ describe("render with a web font", () => {
   });
   const fonts = () =>
     work({ hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")], fontFetch } });
+
+  test("names a font not fetched, takes no such frames, and draws again", async () => {
+    const film = made({ b1: "A" });
+    const engine = fonts();
+    offline = true;
+    const one = request(film, "b1", { format: "9x16" });
+    const [miss, ...more] = failed(await engine.render(film, one));
+    assert.deepEqual(more, []);
+    assert.match(miss ?? "", /^beat b1 in 9x16: drawn with a stand-in because Zz Test 400/);
+    await assert.rejects(
+      engine.assemble(film, { film: film.dir, beat: "b1", format: "9x16" }),
+      (e: RefusalError) =>
+        /beat b1 in 9x16 has a stand-in font, so render it again first: .*Zz Test 400/.test(
+          e.body.misses?.[0]?.message ?? "",
+        ),
+    );
+    offline = false;
+    const again = await engine.render(film, one);
+    assert.equal(again.status, "done", JSON.stringify(again));
+    assert.equal(renders().length, 2);
+  });
 
   test("draws a film again when a new letter gets its family whole", async () => {
     const film = made({ b1: "A", b2: "A" });
@@ -2780,6 +2808,10 @@ describe("render with a web font", () => {
       asked.join(),
     );
     assert.equal(renders().length, drawn + 2);
+    assert.equal(
+      all.status === "done" && all.note,
+      "Zz Test is now kept whole, so b1 will be drawn again and may differ slightly",
+    );
     assert.match(renders().at(-1) ?? "", /b1/);
   });
 });

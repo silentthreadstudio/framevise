@@ -88,6 +88,7 @@ import {
   HYPERFRAMES_KIND,
   type HyperframesInput,
   type HyperframesOptions,
+  type HyperframesOutput,
   hyperframesRunner,
   pageCopies,
 } from "../jobs/hyperframes.ts";
@@ -155,6 +156,8 @@ interface Render {
   job?: string;
   outputs: RenderOutput[];
   misses: Miss[];
+  /** What a done render says of its fonts. */
+  notes: Set<string>;
   settled: boolean;
   finished: Promise<void>;
 }
@@ -228,6 +231,22 @@ export function createWork({
     }
   };
 
+  /** Says which parts were drawn letter by letter from a family the film now holds whole. */
+  const noteRedraw = (film: Film, spec: FilmSpec, family: string, render: Render) => {
+    const formats = Object.keys(spec.formats) as FormatId[];
+    const stale = parts(spec).filter((part) =>
+      formats.some((format) => {
+        const folder = filmPath(film.dir, framesFolder(part.id, format));
+        return replacedSince(film.dir, folder).includes(family);
+      }),
+    );
+    if (stale.length === 0) return;
+    const names = stale.map((part) => part.id).join(" and ");
+    render.notes.add(
+      `${family} is now kept whole, so ${names} will be drawn again and may differ slightly`,
+    );
+  };
+
   /** Runs one unit's job, clearing frames made from other content first. */
   const run = async (film: Film, spec: FilmSpec, unit: Unit, render: Render, asked: Asked) => {
     const { part, format, moment } = unit;
@@ -278,7 +297,8 @@ export function createWork({
     };
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
-    const { job } = await handle.done;
+    const { job, output } = await handle.done;
+    const fonts = (output as HyperframesOutput | undefined)?.fonts;
     // Frames are kept only for the picture they were drawn from, so it is looked at after every
     // job, one that failed among them.
     let unread: unknown;
@@ -301,6 +321,13 @@ export function createWork({
     const ours = written === undefined || written === hash || written === drawing(hash);
     if (edited || !ours) throw stale();
     if (written === drawing(hash)) writeFileSync(stamp(), hash);
+    const standIn = fonts?.standIns.join("; ");
+    for (const why of fonts?.standIns ?? []) {
+      const message = `${what}: ${why}`;
+      if (!render.misses.some((miss) => miss.message === message)) render.misses.push({ message });
+    }
+    for (const note of fonts?.notes ?? []) render.notes.add(note);
+    for (const family of fonts?.whole ?? []) noteRedraw(film, spec, family, render);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -332,9 +359,10 @@ export function createWork({
       ...drawn(unit),
       picture: hash,
       floors: floorsOf(spec, format),
-      ...(still.ok
+      // A still in a stand-in font is not one to show the owner.
+      ...(still.ok && !standIn
         ? { sha256: await fileDigest(join(frames, frameFile(unit.from))) }
-        : { missed: still.message }),
+        : { missed: standIn || still.message }),
       ...(still.doubt ? { doubt: still.doubt } : {}),
     });
   };
@@ -348,6 +376,7 @@ export function createWork({
       done: 0,
       outputs: [],
       misses: [],
+      notes: new Set(),
       settled: false,
       finished: Promise.resolve(),
     };
@@ -385,9 +414,10 @@ export function createWork({
   const answer = (render: Render): RenderResponse => {
     const { done, total, outputs, misses } = render;
     if (render.settled) {
+      const note = render.notes.size > 0 ? { note: [...render.notes].join("; ") } : {};
       return misses.length > 0
-        ? { status: "failed", misses, outputs }
-        : { status: "done", outputs };
+        ? { status: "failed", misses, outputs, ...note }
+        : { status: "done", outputs, ...note };
     }
     const job = journal.jobs(render.film).find((j) => j.id === render.job);
     const running = job?.status === "queued" || job?.status === "running" ? job : undefined;

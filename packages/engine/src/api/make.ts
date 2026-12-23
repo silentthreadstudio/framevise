@@ -37,7 +37,7 @@ import {
 } from "../film/picture.ts";
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
-import { replacedSince } from "../jobs/fonts/record.ts";
+import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
 import { frameFile } from "../jobs/hyperframes.ts";
 import {
   AUDIO_WORKER,
@@ -147,11 +147,18 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       const hash = whole
         ? await pictureHash(film.dir, spec, own, format, written, digests, undefined)
         : undefined;
-      if (hash !== undefined && hash === stamped && replacedSince(film.dir, frames).length === 0) {
-        continue;
-      }
+      const replaced = replacedSince(film.dir, frames);
+      const { standIns } = drawnWith(frames);
+      const current = hash !== undefined && hash === stamped;
+      if (current && replaced.length === 0 && standIns.length === 0) continue;
+      const what = `beat ${part.id} in ${format}`;
+      // Why, where the pages are as they were and only the fonts are not.
+      const why = replaced.length > 0 ? `${replaced.join(" and ")} is now kept whole, ` : "";
       misses.push({
-        message: `beat ${part.id} in ${format} has no frames of today's picture: run framevise render ${part.id}`,
+        message:
+          current && standIns.length > 0 && replaced.length === 0
+            ? `${what} has a stand-in font, so render it again first: ${standIns.join("; ")}`
+            : `${what} has no frames of today's picture: ${why}run framevise render ${part.id}`,
       });
     }
     return misses;

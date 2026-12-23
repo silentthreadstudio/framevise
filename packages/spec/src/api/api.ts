@@ -371,11 +371,17 @@ export const RenderResponse = z.discriminatedUnion("status", [
     /** From 0 to 1, the running job's share included. */
     progress: z.number().min(0).max(1),
   }),
-  z.strictObject({ status: z.literal("done"), outputs: z.array(RenderOutput) }),
+  z.strictObject({
+    status: z.literal("done"),
+    outputs: z.array(RenderOutput),
+    /** What the author should know of a done render: a font made up, or drawn again. */
+    note: z.string().optional(),
+  }),
   z.strictObject({
     status: z.literal("failed"),
     misses: z.array(Miss).min(1),
     outputs: z.array(RenderOutput),
+    note: z.string().optional(),
   }),
 ]);
 export type RenderResponse = z.infer<typeof RenderResponse>;
