@@ -71,10 +71,6 @@ export function prepareMotion(): void {
       };
       known.set(a, held);
       fresh = true;
-      if (!ticking) {
-        ticking = true;
-        paint(tick);
-      }
       setRate(a, 0);
       setTime(a, time);
       return held;
@@ -143,21 +139,39 @@ export function prepareMotion(): void {
       return held.shown;
     };
 
-    // While one runs, as at a browser's own paints: a timer reads it where it is, and one that a
-    // style begins then starts then. Not otherwise: a page with no animation gets no timer of the
-    // recorder's.
-    const paint = window.requestAnimationFrame.bind(window);
-    let ticking = false;
-    const tick = () => {
-      if (screen.rolling) {
-        for (const [a, held] of found(false)) {
-          advance(a, held);
-          setTime(a, between(a, held));
-        }
+    /**
+     * Runs one of the page's timers with each animation where it is between two frames, and puts
+     * them back before it returns. Nothing is painted within a task: a place between two frames
+     * that was painted would stay in what a moving layer is drawn from, by chance of the take.
+     */
+    const lend = (run: () => unknown) => {
+      if (!screen.rolling || known.size === 0) return run();
+      for (const [a, held] of found(false)) {
+        advance(a, held);
+        setTime(a, between(a, held));
       }
-      ticking = known.size > 0;
-      if (ticking) paint(tick);
+      try {
+        return run();
+      } finally {
+        // What it began is found while the others are still on their way, so it starts from there.
+        for (const [a, held] of found(false)) setTime(a, held.shown);
+      }
     };
+    const host = window as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const timers = ["setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"];
+    for (const name of timers) {
+      const schedule = host[name] as (...args: unknown[]) => unknown;
+      host[name] = (then: unknown, ...rest: unknown[]) =>
+        schedule.call(
+          window,
+          typeof then === "function"
+            ? function (this: unknown, ...args: unknown[]) {
+                return lend(() => then.apply(this, args));
+              }
+            : then,
+          ...rest,
+        );
+    }
 
     const wrap = (name: string, value: (...args: never[]) => unknown) =>
       Object.defineProperty(prototype, name, { configurable: true, writable: true, value });

@@ -2,7 +2,19 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { app, BLACK, click, hold, html, record, same, say, server, skip } from "./pages.ts";
+import {
+  app,
+  BLACK,
+  click,
+  TAKES as EIGHT,
+  hold,
+  html,
+  record,
+  same,
+  say,
+  server,
+  skip,
+} from "./pages.ts";
 
 /** Eight takes by hand; two in the gate. */
 const TAKES = Number(process.env.TAKES ?? 2);
@@ -192,6 +204,29 @@ onanimationend="location.reload()">wait</p>`,
     await assert.rejects(record(app(files), [hold(5000)]), {
       message: /this page reloads itself again and again .*10 times with no step of the tape/,
     });
+  });
+});
+
+describe("a page that slides by transform", { skip }, () => {
+  // Eight takes even in the gate: what the moving edge is drawn from was chance.
+  test("is filmed the same each time", async () => {
+    const box = (id: string) => `<div class="box" id="${id}">${id}</div>`;
+    await same(
+      {
+        "index.html": html(`<style>.box{width:200px;height:40px;background:#36c}
+#menu,#hov{transition:transform .4s}#menu.on,#hov:hover{transform:translateX(60px)}
+@keyframes in{to{transform:translateX(60px)}}#key.on{animation:in .4s forwards}
+#drawer{transform:translateX(-100%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+#drawer.on{transform:none}</style><button id="go">go</button>
+${["menu", "key", "drawer", "made", "hov"].map(box).join("")}<script>go.onclick = () => {
+  for (const el of [menu, key, drawer]) el.classList.add("on");
+  made.animate({ transform: ["none", "translateX(60px)"] }, { duration: 400, fill: "forwards" });
+};</script>`),
+      },
+      [...click("#go"), hold(600), { do: "move", to: { page: "#hov" }, ms: 200 }, hold(600)],
+      {},
+      EIGHT,
+    );
   });
 });
 

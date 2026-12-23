@@ -185,8 +185,9 @@ shows them where a browser would have them, to about one frame, and `animationen
 menu slides open, a toast stays for the length of its bar, a splash screen of 1.2 s is filmed for 36
 frames at 30 a second. A paused one waits, and an endless one goes on. What the first page has
 running when it has loaded starts on the first frame; on a later page it starts as the page loads.
-One that a timer begins between two frames starts within a frame, and within 16 ms of the film,
-as at a browser's paint, while another is running. A transition taken back half way, as by a menu or a hover, is followed, and may end
+A timer or `requestAnimationFrame` callback of the page reads an animation where it is at that
+moment, and one it begins while another is running starts then; any other code that runs between two
+frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
 a frame after the browser's.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
@@ -232,7 +233,7 @@ Not supported, as before this recorder could change pages:
 - A `javascript:` address that gives back a string, which replaces the document, is not followed as a
   navigation: it has no `navigate` event, and a take can fail on it.
 - A page that calls `window.stop()` while it loads runs to the step limit.
-- A page with timers or running animations that replaces `MessageChannel` with one that delivers nothing runs to the step
+- A page with timers that replaces `MessageChannel` with one that delivers nothing runs to the step
   limit: the browser driver's own clock posts on it.
 
 Not repeatable, and not detected:
