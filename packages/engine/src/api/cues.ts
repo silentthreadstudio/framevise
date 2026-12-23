@@ -33,6 +33,7 @@ import {
 } from "../cues/index.ts";
 import { codeOf, filmPath } from "../film/confine.ts";
 import { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
+import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../jobs/hyperframes.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { RefusalError } from "../process/index.ts";
@@ -75,27 +76,33 @@ export function buildCueFile(dir: string): CuesBuildResponse {
  */
 export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
-  const then = `run framevise cues build, then framevise submit ${stage.id}`;
+  // What puts a miss right, in the order to run it, naming only what this step allows.
+  const then = (scene: string) => {
+    const drawn = stage.id === "styleframes" ? "styleframes" : scene;
+    const assemble = stage.allowedJobs.includes(ASSEMBLE_KIND) ? ["assemble"] : [];
+    const steps = ["cues build", `render ${drawn}`, ...assemble, `submit ${stage.id}`];
+    return `run ${steps.map((step) => `framevise ${step}`).join(", then ")}`;
+  };
   try {
     const { root, scenes } = resolveFilm(dir);
     // Each scene on its own, so one that cannot be read hides no other.
-    return scenes.flatMap(({ path, text, timed }) => {
-      const miss = (why: string) => [{ path, message: `${why}, after rendering the scene again` }];
+    return scenes.flatMap(({ id, path, text, timed }) => {
+      const miss = (why: string) => [{ path, message: why }];
       try {
         const found = kept(root, path);
         if (found === text) return [];
         if (lstatSync(filmPath(root, path), { throwIfNoEntry: false })?.isDirectory()) {
-          return miss(`${path} is a folder, not a file: remove it, then ${then}`);
+          return miss(`${path} is a folder, not a file: remove it, then ${then(id)}`);
         }
         if (found === undefined && !timed) return [];
         const why =
           found === undefined ? "is missing" : "does not hold the film's times as they are";
-        return miss(`${path} ${why}: ${then}`);
+        return miss(`${path} ${why}: ${then(id)}`);
       } catch (e) {
         if (!(e instanceof RefusalError)) throw e;
         return miss(
           `${path} cannot be read (${e.message}): put a plain folder where a link is, ` +
-            `remove ${path}, then ${then}`,
+            `remove ${path}, then ${then(id)}`,
         );
       }
     });
@@ -103,7 +110,10 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
     if (!(e instanceof RefusalError)) throw e;
     // A cue that resolves to nothing, or a folder two scenes share: the command names it.
     const unresolvable = (e.body.misses ?? []).filter((m) => UNRESOLVED.test(m.message));
-    return unresolvable.map((m) => ({ ...m, message: `${m.message}; fix it, then ${then}` }));
+    return unresolvable.map((m) => ({
+      ...m,
+      message: `${m.message}; fix it, then ${then("all")}`,
+    }));
   }
 }
 
@@ -216,6 +226,7 @@ function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable)
     };
     const lines = formats.map((f) => `  ${JSON.stringify(f)}: ${JSON.stringify(times(f))},\n`);
     return {
+      id: ref.id,
       path: beatFile(ref).replace(/beat\.json$/, TIMES),
       text: `${TIMES_HEADER}window.TIMES = {\n${lines.join("")}};\n`,
       timed: cues.length > 0 || (beat?.text?.length ?? 0) > 0,

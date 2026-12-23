@@ -514,7 +514,7 @@ interface Told {
 
 /** The commands a refusal or a finding tells its reader to run. */
 const TOLD =
-  /framevise (next|render [a-z0-9-]+|mix(?: --beat [a-z0-9-]+)?|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
+  /framevise (next|cues build|render [a-z0-9-]+|mix(?: --beat [a-z0-9-]+)?|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
 const told = (out: unknown) => [...JSON.stringify(out).matchAll(TOLD)].map((m) => m[1] as string);
 
 /**

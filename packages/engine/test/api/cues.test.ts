@@ -416,7 +416,35 @@ describe("a submit's times.js", () => {
         stale.map((m) => m.path),
         ["beats/b2/times.js"],
       );
-      assert.match(stale[0]?.message ?? "", /run framevise cues build, then framevise submit beat/);
+      assert.match(
+        stale[0]?.message ?? "",
+        /run framevise cues build, then framevise render b2, then framevise submit beat/,
+      );
+    }));
+
+  test("names the steps in the order to run them, each scene's own render among them", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      const all = { id: "assemble", allowedJobs: ["hyperframes", "mix", "assemble"] };
+      assert.equal(
+        timesMisses(h.film, all)[1]?.message,
+        "beats/b2/times.js is missing: run framevise cues build, then framevise render b2, " +
+          "then framevise assemble, then framevise submit assemble",
+      );
+    }));
+
+  test("names no command the step refuses", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      const said = (id: string) =>
+        timesMisses(h.film, { id, allowedJobs: ["hyperframes"] })[0]?.message;
+      assert.equal(
+        said("build"),
+        "beats/b1/times.js is missing: run framevise cues build, then framevise render b1, " +
+          "then framevise submit build",
+      );
+      // The stills step draws its stills again, not a scene's whole frames.
+      assert.match(said("styleframes") ?? "", /then framevise render styleframes, then/);
     }));
 
   test("asks none of a scene with no time, nor of a step that draws nothing", () =>
