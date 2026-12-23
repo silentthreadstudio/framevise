@@ -78,11 +78,26 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
   const then = `run framevise cues build, then framevise submit ${stage.id}`;
   try {
     const { root, scenes } = resolveFilm(dir);
+    // Each scene on its own, so one that cannot be read hides no other.
     return scenes.flatMap(({ path, text, timed }) => {
-      const found = kept(root, path);
-      if (found === text || (found === undefined && !timed)) return [];
-      const why = found === undefined ? "is missing" : "does not hold the film's times as they are";
-      return [{ path, message: `${path} ${why}: ${then}, after rendering the scene again` }];
+      const miss = (why: string) => [{ path, message: `${why}, after rendering the scene again` }];
+      try {
+        const found = kept(root, path);
+        if (found === text) return [];
+        if (lstatSync(filmPath(root, path), { throwIfNoEntry: false })?.isDirectory()) {
+          return miss(`${path} is a folder, not a file: remove it, then ${then}`);
+        }
+        if (found === undefined && !timed) return [];
+        const why =
+          found === undefined ? "is missing" : "does not hold the film's times as they are";
+        return miss(`${path} ${why}: ${then}`);
+      } catch (e) {
+        if (!(e instanceof RefusalError)) throw e;
+        return miss(
+          `${path} cannot be read (${e.message}): put a plain folder where a link is, ` +
+            `remove ${path}, then ${then}`,
+        );
+      }
     });
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;

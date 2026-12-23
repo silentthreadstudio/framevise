@@ -614,5 +614,24 @@ describe("a submit of a step that draws scenes", () => {
     const stale = await film.process.submit("build");
     assert.ok(!stale.ok);
     assert.match(stale.misses[0]?.message ?? "", /does not hold the film's times/);
+    // A link in its place is that scene's miss, and the stale scene beside it is still named.
+    mkdirSync(join(dir, "beats/b2"));
+    const second = { ...beat, id: "b2", roots: { "9x16": "beats/b2/9x16.html" } };
+    file("beats/b2/beat.json", JSON.stringify(second));
+    file("beats/b2/9x16.html", "<html></html>");
+    file("beats/b2/times.js", "window.TIMES = {};\n");
+    const listed = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+    listed.beats.push({ id: "b2", dur: 1, dir: "beats/b2" });
+    file("film.json", JSON.stringify(listed));
+    file("old.js", "window.TIMES = {};\n");
+    unlinkSync(join(dir, "beats/b1/times.js"));
+    symlinkSync("../../old.js", join(dir, "beats/b1/times.js"));
+    const linked = await film.process.submit("build");
+    assert.ok(!linked.ok);
+    assert.deepEqual(
+      linked.misses.map((m) => m.path),
+      ["beats/b1/times.js", "beats/b2/times.js"],
+    );
+    assert.match(linked.misses[0]?.message ?? "", /is a link/);
   });
 });

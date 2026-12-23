@@ -5,6 +5,8 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -12,7 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe } from "node:test";
 import type { Beat, BeatFilm } from "@framevise/spec";
-import { timesMisses } from "../../src/api/cues.ts";
+import { buildCueFile, timesMisses } from "../../src/api/cues.ts";
 import { checkContinuity } from "../../src/checks/continuity.ts";
 import { checkReadingTime } from "../../src/checks/reading.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
@@ -383,6 +385,62 @@ describe("a submit's times.js", () => {
       assert.deepEqual(timesMisses(h.film, stage), []);
       timed(h.film);
       assert.deepEqual(timesMisses(h.film, { id: "research", allowedJobs: [] }), []);
+    }));
+
+  const paths = (dir: string) => timesMisses(dir, stage).map((m) => m.path);
+  const BOTH = ["beats/b1/times.js", "beats/b2/times.js"];
+  const at = (h: Home) => join(h.film, "beats/b1/times.js");
+
+  /** What can lie at a scene's times.js and not be read as the film's own file. */
+  const blocked: Record<string, (h: Home) => void> = {
+    "a link inside the film": (h) => {
+      writeFileSync(join(h.film, "old.js"), "old");
+      symlinkSync("../../old.js", at(h));
+    },
+    "a link outside the film": (h) => {
+      writeFileSync(join(h.root, "old.js"), "old");
+      symlinkSync(join(h.root, "old.js"), at(h));
+    },
+    "a link that leads nowhere": (h) => symlinkSync("gone.js", at(h)),
+    "a hard link": (h) => {
+      writeFileSync(join(h.root, "old.js"), "old");
+      linkSync(join(h.root, "old.js"), at(h));
+    },
+    "an unreadable file": (h) => writeFileSync(at(h), "old", { mode: 0 }),
+  };
+  for (const [what, put] of Object.entries(blocked)) {
+    test(`misses ${what}, and the stale scene beside it`, () =>
+      withHome(async (h) => {
+        timed(h.film);
+        buildCueFile(h.film);
+        rmSync(at(h));
+        put(h);
+        writeFileSync(join(h.film, "beats/b2/times.js"), "window.TIMES = {};\n");
+        assert.deepEqual(paths(h.film), BOTH);
+        assert.match(
+          timesMisses(h.film, stage)[0]?.message ?? "",
+          /remove beats\/b1\/times\.js, then run framevise cues build/,
+        );
+      }));
+  }
+
+  test("misses a folder in its place, saying to remove it", () =>
+    withHome(async (h) => {
+      authored(h.film, { cues: {} });
+      buildCueFile(h.film);
+      rmSync(at(h));
+      mkdirSync(at(h));
+      const [miss] = timesMisses(h.film, stage);
+      assert.match(miss?.message ?? "", /is a folder, not a file: remove it, then run framevise/);
+    }));
+
+  test("misses a scene folder that is itself a link", () =>
+    withHome(async (h) => {
+      timed(h.film);
+      buildCueFile(h.film);
+      renameSync(join(h.film, "beats/b1"), join(h.film, "kept-b1"));
+      symlinkSync("../kept-b1", join(h.film, "beats/b1"));
+      assert.deepEqual(paths(h.film), ["beats/b1/times.js"]);
     }));
 
   test("names a cue that resolves to nothing", () =>
