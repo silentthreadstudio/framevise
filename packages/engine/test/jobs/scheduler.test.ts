@@ -1483,3 +1483,299 @@ describe("what may throw between a charge and its row", () => {
     }
   });
 });
+
+/** A scheduler over `runner` alone, its job estimated at what `declare` says. */
+const paying = (body: Runner["run"], options: Partial<SchedulerOptions> = {}) => {
+  const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [{ ...cloud, run: body }], ...options });
+  const run = (declare = 40) => s.scheduler.submit(spend("a", declare, 0));
+  return { ...s, run };
+};
+
+describe("scheduler what a runner returns", () => {
+  const unusable = [undefined, Number.NaN, Number.POSITIVE_INFINITY, -1, "12", null];
+
+  test("never wipes or lowers a figure already journaled", async () => {
+    for (const returned of [...unusable, 0, 11]) {
+      const s = paying(async (_, ctx) => {
+        ctx.spend(40, true);
+        ctx.spend(12);
+        return { credits: returned as number };
+      });
+      try {
+        const { job } = await s.run().done;
+        assert.deepEqual(
+          [job.status, job.credits, job.estimated, s.latest(job.id)?.credits],
+          ["done", 12, undefined, 12],
+          `returned ${String(returned)}`,
+        );
+      } finally {
+        await s.teardown();
+      }
+    }
+  });
+
+  test("keeps the journaled estimate and its mark over an unusable or lower figure", async () => {
+    for (const returned of [undefined, Number.NaN, 0]) {
+      const s = paying(async (_, ctx) => {
+        ctx.spend(40, true);
+        return { credits: returned as number };
+      });
+      try {
+        const { job } = await s.run().done;
+        assert.deepEqual([job.credits, job.estimated], [40, true], String(returned));
+      } finally {
+        await s.teardown();
+      }
+    }
+  });
+
+  test("lets spend() report a refund or a real lower charge after an estimate", async () => {
+    for (const real of [0, 7]) {
+      // The estimate handed back afterwards does not hide what the provider said.
+      for (const after of [{ credits: real }, { credits: 40, estimated: true }]) {
+        const s = paying(async (_, ctx) => {
+          ctx.spend(40, true);
+          ctx.spend(real);
+          return after;
+        });
+        try {
+          const { job } = await s.run().done;
+          assert.deepEqual([job.credits, job.estimated], [real, undefined]);
+        } finally {
+          await s.teardown();
+        }
+      }
+    }
+  });
+
+  test("keeps each figure of two takes that end at the same moment", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((done) => {
+      answer = done;
+    });
+    let sent = 0;
+    const s = paying(async (input, ctx) => {
+      const { credits } = input as { credits: number };
+      ctx.spend(40, true);
+      sent++;
+      await answered;
+      ctx.spend(credits);
+      return { credits };
+    });
+    try {
+      const jobs = [5, 31].map((credits) => s.scheduler.submit(spend("a", 40, credits)));
+      assert.ok(await until(() => sent === 2));
+      answer();
+      await Promise.all(jobs.map((j) => j.done));
+      assert.deepEqual(
+        jobs.map((j) => s.latest(j.id)?.credits),
+        [5, 31],
+      );
+    } finally {
+      answer();
+      await s.teardown();
+    }
+  });
+
+  test("keeps the journaled figure over one spend() cannot use", async () => {
+    for (const bad of unusable) {
+      const s = paying(async (_, ctx) => {
+        ctx.spend(40, true);
+        ctx.spend(bad as number);
+        throw new Error("broke off");
+      });
+      try {
+        const { job } = await s.run().done;
+        assert.deepEqual([job.status, job.credits], ["failed", 40], String(bad));
+      } finally {
+        await s.teardown();
+      }
+    }
+  });
+
+  test("sends nothing on a first estimate that is no number of credits, and says so", async () => {
+    for (const bad of unusable) {
+      let sent = false;
+      const s = paying(async (_, ctx) => {
+        ctx.spend(bad as number, true);
+        sent = true;
+        return { credits: 1 };
+      });
+      try {
+        const { job } = await s.run().done;
+        assert.equal(sent, false, String(bad));
+        assert.equal(job.status, "refused");
+        assert.match(job.reason ?? "", /not a number of credits.*nothing was sent/);
+        assert.equal(job.credits, undefined);
+      } finally {
+        await s.teardown();
+      }
+    }
+  });
+
+  test("fails a job whose made files cannot be written, keeping its charge", async () => {
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    for (const made of [[{ path: 1n }], [cycle], () => {}]) {
+      const s = paying(async (_, ctx) => {
+        ctx.spend(40, true);
+        return { credits: 40, made: made as never };
+      });
+      try {
+        const { job } = await s.run().done;
+        assert.equal(job.status, "failed");
+        assert.match(job.reason ?? "", /made could not be recorded/);
+        assert.deepEqual(s.latest(job.id), job);
+        assert.equal(job.credits, 40);
+      } finally {
+        await s.teardown();
+      }
+    }
+  });
+});
+
+describe("scheduler a cap that cannot be read", () => {
+  const unreadable = () => {
+    throw new SyntaxError("film.json is not JSON");
+  };
+  const said =
+    /^budget: the film's cap could not be read \(film\.json is not JSON\).*nothing was sent/;
+
+  test("refuses at submit, says so, and runs nothing", async () => {
+    let ran = false;
+    const s = paying(
+      async () => {
+        ran = true;
+        return { credits: 0 };
+      },
+      { creditCaps: unreadable },
+    );
+    try {
+      const { job } = await s.run().done;
+      assert.equal(job.status, "refused");
+      assert.match(job.reason ?? "", said);
+      assert.equal(ran, false);
+      assert.deepEqual(s.journal.jobs(FILM), [job]);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("sends nothing when it stops being readable before the request", async () => {
+    let reads = 0;
+    let sent = false;
+    const s = paying(
+      async (_, ctx) => {
+        ctx.spend(40, true);
+        sent = true;
+        return { credits: 40 };
+      },
+      {
+        creditCaps: () => (reads++ === 0 ? { "comfy-cloud": 100 } : unreadable()),
+      },
+    );
+    try {
+      const { job } = await s.run().done;
+      assert.equal(sent, false);
+      assert.equal(job.status, "refused");
+      assert.match(job.reason ?? "", said);
+      assert.equal(job.credits, undefined);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
+describe("scheduler a charge far above its estimate", () => {
+  const caps = () => ({ "comfy-cloud": 100 });
+  const next = async (s: ReturnType<typeof paying>) => (await s.run(101).done).job;
+
+  test("is a field of the record, and the reason and the cap read it", async () => {
+    const s = paying(
+      async (_, ctx) => {
+        ctx.spend(2, true);
+        ctx.spend(41);
+        return { credits: 41 };
+      },
+      { creditCaps: caps },
+    );
+    try {
+      const { job } = await s.run(2).done;
+      assert.equal(job.farAbove, true);
+      assert.equal(job.reason?.split("more than 20 times").length, 2, job.reason);
+      assert.ok((await next(s)).reason?.includes(`41 of the count is what job ${job.id}`));
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("says the last figure once, not the one before it", async () => {
+    const s = paying(async (_, ctx) => {
+      ctx.spend(2, true);
+      ctx.spend(900);
+      ctx.spend(50);
+      return { credits: 50 };
+    });
+    try {
+      const { job } = await s.run(2).done;
+      assert.match(job.reason ?? "", /^comfy-cloud reported 50 credits, more than/);
+      assert.doesNotMatch(job.reason ?? "", /900/);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("is not read from the words of a reason, in a new row or an old one", async () => {
+    const words = "kept in /films/more than 20 times/take";
+    const s = paying(
+      async (_, ctx) => {
+        ctx.spend(2, true);
+        ctx.spend(9999);
+        throw new Error(words);
+      },
+      { creditCaps: () => ({ "comfy-cloud": 20000 }) },
+    );
+    try {
+      const { job } = await s.run(2).done;
+      assert.match(job.reason ?? "", /reported 9999 credits/);
+      assert.equal(job.farAbove, true);
+    } finally {
+      await s.teardown();
+    }
+    const old = paying(async () => ({ credits: 0 }), { creditCaps: caps });
+    try {
+      const row = { id: "old", kind: "fake.cloud", status: "failed", reason: words } as const;
+      old.journal.appendJob(FILM, { ...row, credits: 40 });
+      const refused = await next(old);
+      assert.equal(refused.reason, "budget: needs 101 comfy-cloud credits, 60 of 100 left");
+    } finally {
+      await old.teardown();
+    }
+  });
+
+  test("explains an old row whose figure alone is more than the whole cap", async () => {
+    const s = paying(async () => ({ credits: 0 }), { creditCaps: caps });
+    try {
+      s.journal.appendJob(FILM, { id: "old", kind: "fake.cloud", status: "done", credits: 9999 });
+      const refused = await next(s);
+      assert.match(
+        refused.reason ?? "",
+        /; 9999 of the count is what job old reported, more than the film's whole cap of 100; check your comfy-cloud usage page/,
+      );
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("names the larger of a marked figure and one above the whole cap", async () => {
+    const s = paying(async () => ({ credits: 0 }), { creditCaps: caps });
+    try {
+      const row = { kind: "fake.cloud", status: "done" } as const;
+      s.journal.appendJob(FILM, { ...row, id: "small", credits: 50, farAbove: true });
+      s.journal.appendJob(FILM, { ...row, id: "old", credits: 9999 });
+      assert.match((await next(s)).reason ?? "", /9999 of the count is what job old reported/);
+    } finally {
+      await s.teardown();
+    }
+  });
+});

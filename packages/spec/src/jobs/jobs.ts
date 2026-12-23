@@ -54,6 +54,8 @@ export const Job = z.strictObject({
   credits: z.number().nonnegative().optional(),
   /** The provider gave no figure, so `credits` is the estimate made before the request. */
   estimated: z.boolean().optional(),
+  /** `credits` is far above what the job was estimated at. Rows written before this have none. */
+  farAbove: z.boolean().optional(),
   /** The files a done job made. */
   made: z.array(MadeFile).optional(),
 });

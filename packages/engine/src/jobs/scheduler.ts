@@ -12,7 +12,8 @@
  * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
  * written again until the journal takes it. A refused write that only shows how a job goes is
  * logged and nothing else. The cap is checked at submit, and again right before a paid request is
- * sent, against what is charged by then.
+ * sent, against what is charged by then; a cap that cannot be read sends nothing. A journaled figure
+ * is replaced by what a run returns only with a figure that is not lower; `spend()` may lower it.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -36,8 +37,6 @@ export const DEFAULT_GPU_SLOTS = 1;
 export const DEFAULT_KILL_GRACE_MS = 5_000;
 /** A charge of more than this many times its job's estimate is said to the owner in words. */
 export const FAR_ABOVE_ESTIMATE = 20;
-/** The words that mark such a charge in a job's reason, and so in the journal. */
-const FAR_ABOVE = `more than ${FAR_ABOVE_ESTIMATE} times`;
 
 export interface SchedulerOptions {
   journal: Journal;
@@ -46,7 +45,10 @@ export interface SchedulerOptions {
   spawn?: Spawn;
   headroom?: Partial<Headroom>;
   killGraceMs?: number;
-  /** The film's credit caps by provider (its `budget.credits`); no cap, no limit. */
+  /**
+   * The film's credit caps by provider (its `budget.credits`); no cap, no limit. `undefined` means
+   * the film has no cap, so a reader must throw for a film it cannot read: nothing is then sent.
+   */
   creditCaps?: (film: string) => Readonly<Record<string, number>> | undefined;
   /** Where a runner's bug is reported, such as a process started after its job ended; stderr by default. */
   log?: (message: string) => void;
@@ -92,11 +94,13 @@ interface LiveJob {
   readonly ports: Set<number>;
   record: Job;
   /** What the runner says the job was charged; every record written from then on carries it. */
-  spent: Pick<Job, "credits" | "estimated"> | undefined;
+  spent: { credits: number; estimated?: boolean } | undefined;
+  /** The last record's reason without what it says of the charge. */
+  why: string | undefined;
   /** A process started after the job ended has been logged. */
   lateLogged: boolean;
-  /** Why the cap stopped the job's first request; nothing was sent. */
-  overCap: string | undefined;
+  /** Why the job's first request was stopped, by the cap or its estimate; nothing was sent. */
+  unsent: string | undefined;
   /** Why the scheduler failed the job (a runner's bug); the job was stopped as if cancelled. */
   failure: string | undefined;
 }
@@ -151,12 +155,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
   const write = (job: LiveJob, next: Omit<Job, "id" | "kind">): Job => {
-    const note = farAbove(job, next.reason);
+    const said = farAbove(job, next.reason);
+    job.why = next.reason;
     job.record = {
       id: job.id,
       kind: job.kind,
       ...next,
-      ...(note ? { reason: note } : {}),
+      ...(said ? { reason: said, farAbove: true } : {}),
       ...job.spent,
     };
     journal.appendJob(job.film, job.record);
@@ -167,11 +172,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const farAbove = (job: LiveJob, reason: string | undefined): string | undefined => {
     const credits = job.spent?.credits ?? 0;
     const estimate = job.resources.credits ?? 0;
-    if (!(credits > FAR_ABOVE_ESTIMATE * estimate) || reason?.includes(FAR_ABOVE)) return undefined;
+    if (!(credits > FAR_ABOVE_ESTIMATE * estimate)) return undefined;
     const { provider, kind } = job;
     const reported =
-      `${provider ?? `the ${kind} runner`} reported ${credits} credits, ${FAR_ABOVE} the ` +
-      `${estimate} this job was estimated at`;
+      `${provider ?? `the ${kind} runner`} reported ${credits} credits, more than ` +
+      `${FAR_ABOVE_ESTIMATE} times the ${estimate} this job was estimated at`;
     // Local work has no account: no cap counts what it reports.
     let said = reported;
     if (provider !== undefined) {
@@ -280,7 +285,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (provider !== undefined && job.resources.credits === undefined) {
       return `budget: ${job.kind} spends ${provider} credits but declared no estimate`;
     }
-    const cap = capOf(job);
+    let cap: number | undefined;
+    try {
+      cap = capOf(job);
+    } catch (e) {
+      return unreadable(e);
+    }
     if (cap === undefined) return undefined;
     const { over, others } = sameAccount(job);
     const reserved = others.reduce((sum, { record, resources }) => {
@@ -291,7 +301,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
     const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
-    const far = farAmong([...over, ...others.map((j) => j.record)]);
+    const far = farAmong([...over, ...others.map((j) => j.record)], cap);
     return far ? `${refusal}; ${far}; ${advice(provider)}` : refusal;
   };
 
@@ -301,14 +311,19 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
    * estimate until they answer; a job that has sent nothing yet counts nothing.
    */
   const passedCap = (job: LiveJob, needs: number): string | undefined => {
-    const cap = capOf(job);
+    let cap: number | undefined;
+    try {
+      cap = capOf(job);
+    } catch (e) {
+      return unreadable(e);
+    }
     if (cap === undefined) return undefined;
     const { over, others } = sameAccount(job);
     const counted = [...over, ...others.map((j) => j.record)];
     const charged = total(counted);
     if (charged + needs <= cap) return undefined;
     const { provider } = job;
-    const far = farAmong(counted);
+    const far = farAmong(counted, cap);
     return (
       `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
       `${cap}: this job needs ${needs}, was not sent and nothing was taken for it; ` +
@@ -318,6 +333,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const capOf = ({ film, provider }: LiveJob): number | undefined =>
     provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
+
+  const unreadable = (e: unknown) =>
+    `budget: the film's cap could not be read (${messageOf(e)}): nothing was sent`;
 
   /** The other jobs on this one's film and account: the records of those over, and those live. */
   const sameAccount = (job: LiveJob): { over: Job[]; others: LiveJob[] } => {
@@ -338,12 +356,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const total = (records: readonly Job[]) => records.reduce((sum, j) => sum + (j.credits ?? 0), 0);
 
-  /** What a cap's sentence says of a figure far above its estimate in the count, if any is. */
-  const farAmong = (records: readonly Job[]): string | undefined => {
-    const far = records.find((j) => (j.credits ?? 0) > 0 && j.reason?.includes(FAR_ABOVE));
-    return (
-      far && `${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its estimate`
-    );
+  /**
+   * What a cap's sentence says of the figure in the count that is out of proportion, if any is: one
+   * its record marks far above its estimate, or one alone above the whole cap, which is all that
+   * can be told of a row written before the mark. The largest of them is named.
+   */
+  const farAmong = (records: readonly Job[], cap: number): string | undefined => {
+    let worst: Job | undefined;
+    for (const j of records) {
+      const credits = j.credits ?? 0;
+      if (!(credits > cap || (j.farAbove && credits > 0))) continue;
+      if (credits > (worst?.credits ?? 0)) worst = j;
+    }
+    if (!worst) return undefined;
+    const than = worst.farAbove
+      ? `more than ${FAR_ABOVE_ESTIMATE} times its estimate`
+      : `more than the film's whole cap of ${cap}`;
+    return `${worst.credits} of the count is what job ${worst.id} reported, ${than}`;
   };
 
   /** What a job that declares more than the whole budget says, from its submit to its end. */
@@ -593,21 +622,38 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         show(job, running(job, Math.min(1, Math.max(0, fraction))));
       },
       spend: (credits, estimated) => {
-        const before = { spent: job.spent, record: job.record };
+        const before = { spent: job.spent, record: job.record, why: job.why };
         const first = estimated && !before.spent;
+        if (!isFigure(credits)) {
+          // What is journaled stays; with nothing journaled yet, nothing may be sent.
+          if (!first) return unusable(job, credits);
+          job.unsent =
+            `budget: the estimate ${job.kind} gave, ${String(credits)}, is not a number of ` +
+            "credits: nothing was sent";
+          throw new Error(job.unsent);
+        }
         if (first) {
-          job.overCap = passedCap(job, credits);
-          if (job.overCap) throw new Error(job.overCap);
+          job.unsent = passedCap(job, credits);
+          if (job.unsent) throw new Error(job.unsent);
         }
         job.spent = { credits, ...(estimated ? { estimated } : {}) };
-        const { id, kind, credits: _, estimated: __, ...now } = job.record;
+        const {
+          id,
+          kind,
+          credits: _,
+          estimated: __,
+          farAbove: ___,
+          reason: ____,
+          ...rest
+        } = job.record;
+        const now = { ...rest, ...(job.why === undefined ? {} : { reason: job.why }) };
         try {
           if (now.status === "queued") writeRunning(job);
           else write(job, now);
         } catch (e) {
           // The first estimate is journaled before anything is sent, and this throw stops the
           // send: nothing is counted. Any other figure may have been taken, and stays.
-          if (first) ({ spent: job.spent, record: job.record } = before);
+          if (first) ({ spent: job.spent, record: job.record, why: job.why } = before);
           throw e;
         }
       },
@@ -616,23 +662,48 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     try {
       const result = await runner.run(input, ctx);
       const { credits, estimated } = result;
-      // What the run returns is the last word on its charge, kept even when a cancel beat it.
-      if (job.provider !== undefined || credits > 0) {
-        job.spent = { credits, ...(estimated ? { estimated } : {}) };
-      }
+      // Kept even when a cancel beat it.
+      returned(job, credits, estimated);
       if (job.abort.signal.aborted) return stopped();
-      const made = result.made ? { made: result.made } : {};
-      const done = end({ status: "done", progress: 1, credits, ...made });
+      let made: Pick<Job, "made"> = {};
+      try {
+        // A copy the journal can always write: a row it cannot would leave the job running.
+        if (result.made) made = { made: JSON.parse(JSON.stringify(result.made)) };
+      } catch (e) {
+        const reason = `the files ${job.kind} made could not be recorded: ${messageOf(e)}`;
+        return end({ status: "failed", reason });
+      }
+      const figure = isFigure(credits) ? { credits } : {};
+      const done = end({ status: "done", progress: 1, ...figure, ...made });
       if (done.job.status !== "done" || result.output === undefined) return done;
       return { ...done, output: result.output };
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();
-      if (job.overCap) return end({ status: "refused", reason: job.overCap });
+      if (job.unsent) return end({ status: "refused", reason: job.unsent });
       return end({ status: "failed", reason: messageOf(e) });
     } finally {
       leave(job);
       for (const port of job.ports) ports.release(port);
     }
+  };
+
+  const unusable = (job: LiveJob, credits: unknown) =>
+    log(
+      `job ${job.id} (${job.kind}) reported a charge that is no number of credits, ` +
+        `${String(credits)}; what is journaled stays`,
+    );
+
+  /**
+   * Takes the charge a run returns, which never wipes or lowers a journaled figure: only `spend()`
+   * reports a lower one. An estimate does not replace a figure the provider gave.
+   */
+  const returned = (job: LiveJob, credits: number, estimated: boolean | undefined) => {
+    if (!isFigure(credits)) return unusable(job, credits);
+    const { spent, provider } = job;
+    if (spent) {
+      if (credits < spent.credits || (estimated && !spent.estimated)) return;
+    } else if (provider === undefined && credits === 0) return;
+    job.spent = { credits, ...(estimated ? { estimated } : {}) };
   };
 
   return {
@@ -651,8 +722,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ports: new Set(),
         record: { id: "", kind: request.kind, status: "queued" },
         spent: undefined,
+        why: undefined,
         lateLogged: false,
-        overCap: undefined,
+        unsent: undefined,
         failure: undefined,
       };
       writeOwed();
@@ -695,6 +767,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
     },
   };
+}
+
+/** Whether a runner's charge is one the journal can hold and the cap can add up. */
+function isFigure(credits: unknown): credits is number {
+  return typeof credits === "number" && Number.isFinite(credits) && credits >= 0;
 }
 
 /** A record's credits in words; only a provider's are counted, so local work has none to say. */

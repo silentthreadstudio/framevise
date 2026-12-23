@@ -32,3 +32,10 @@ describe("a job's made files", () => {
     }
   });
 });
+
+describe("a job's charge far above its estimate", () => {
+  test("is a field of the record", () => {
+    const far = { ...done, credits: 9999, farAbove: true };
+    assert.deepEqual(Job.parse(far), far);
+  });
+});
