@@ -1,6 +1,14 @@
 /** Submit's checks on a new film's own graph, as the engine wires them for a registered film. */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -124,6 +132,25 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
   } finally {
     journal.close();
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** A film of the beats `durs`, at 30 fps, its files written by `put`. */
+function writeBeats(put: (path: string, text: string) => void, durs = [1, 1]) {
+  const box = { x: 0, y: 0, w: 1080, h: 1920 };
+  const format = {
+    w: 1080,
+    h: 1920,
+    safe: { title: box, action: box, captions: box },
+    floors: { textPx: 54, labelCapPx: 54 },
+  };
+  const beats = durs.map((dur, i) => ({ id: `b${i + 1}`, dur, dir: `beats/b${i + 1}` }));
+  const { composition: _, ...film } = FILM;
+  put("film.json", JSON.stringify({ ...film, formats: { "9x16": format }, beats }));
+  for (const { id, dir } of beats) {
+    const roots = { "9x16": `${dir}/9x16.html` };
+    put(`${dir}/beat.json`, JSON.stringify({ id, triggers: {}, cues: {}, sfx: [], roots }));
+    put(`${dir}/9x16.html`, "<html></html>");
   }
 }
 
@@ -312,7 +339,7 @@ describe("submit on a new film", () => {
       const { critic: _, feeling: __, ...old } = option;
       concept(rig, old);
       rig.journalled("concept");
-      assert.equal(rig.process.next()?.step, "look");
+      assert.equal(rig.process.next()?.step, "script");
     }));
 
   test("names every option's faults at once, each with the shape to write", () =>
@@ -424,17 +451,12 @@ describe("submit on a new film", () => {
       assert.match(rig.misses("concept")[0]?.message ?? "", /is not JSON/);
     }));
 
-  test("parses film.json at look, then fact-checks the script", () =>
+  test("fact-checks the script, then parses film.json at look", () =>
     withFilm("film", (rig) => {
       toConcept(rig);
       concept(rig, option);
       rig.pass("concept");
-      rig.put("stylesheet.md", "x");
-      rig.put("film.json", JSON.stringify({ ...FILM, fps: 29 }));
-      assert.match(rig.misses("look")[0]?.message ?? "", /^film\.json \/fps:/);
-      rig.put("film.json", JSON.stringify(FILM));
-      rig.pass("look");
-      rig.journalled("styleframes");
+      writeBeats(rig.put);
       rig.put("script.md", "It is 41% faster.");
       assert.deepEqual(rig.misses("script"), [
         { path: "script.md", message: 'script.md:1: "41" has no source or valid measurement' },
@@ -442,7 +464,13 @@ describe("submit on a new film", () => {
       const source = { url: "https://example.org", title: "A page", retrieved: "2026-12-20" };
       const fact = { claim: "41% faster", where: "script.md", source };
       rig.put("research/facts.json", JSON.stringify([fact]));
-      assert.deepEqual(rig.misses("script"), []);
+      // What is left is the grey film, which no render has made.
+      rig.journalled("script");
+      rig.put("stylesheet.md", "x");
+      rig.put("film.json", JSON.stringify({ ...FILM, fps: 29 }));
+      assert.match(rig.misses("look")[0]?.message ?? "", /^film\.json \/fps:/);
+      rig.put("film.json", JSON.stringify(FILM));
+      assert.deepEqual(rig.misses("look"), []);
     }));
 
   test("next carries the current stage's brief and no other", () =>
@@ -475,8 +503,14 @@ describe("the script step's source files", () => {
   function listing(sources: object[], fn: (dir: string, missed: () => unknown[]) => void) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-sources-")));
     try {
-      writeFileSync(join(dir, "film.json"), JSON.stringify({ ...FILM, sources }));
-      writeFileSync(join(dir, "script.md"), "One line.\n");
+      const put = (path: string, text: string) => {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      };
+      writeBeats(put);
+      const film = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+      put("film.json", JSON.stringify({ ...film, sources }));
+      put("script.md", "One line.\n");
       fn(dir, () => checkOutputs(dir, script).map((m) => m.path));
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -513,4 +547,87 @@ describe("the script step's source files", () => {
 
   test("refuses a list the film may not hold", () =>
     listing([recording, recording], (_, missed) => assert.deepEqual(missed(), ["film.json"])));
+});
+
+describe("the script step's beats", () => {
+  const script = stageGraph().stages.find((s) => s.id === "script") as Stage;
+
+  /** A film folder of beats of `durs`; `fn` sees what the step says of it. */
+  function scripted(
+    durs: number[],
+    fn: (f: { dir: string; said: () => string; put: (p: string, t: string) => void }) => void,
+  ) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-beats-")));
+    const put = (path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    try {
+      writeBeats(put, durs);
+      put("script.md", "One line.\n");
+      const said = () =>
+        checkOutputs(dir, script)
+          .map((m) => m.message)
+          .join("\n");
+      fn({ dir, said, put });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("takes a film of beats, whose videos are judged apart", () =>
+    scripted([1, 1], ({ said }) => assert.equal(said(), "")));
+
+  test("says what to write for a film that is still one composition", () =>
+    scripted([1], ({ said, put }) => {
+      put("film.json", JSON.stringify(FILM));
+      assert.match(
+        said(),
+        /still one composition.*write "beats": \[\{"id": "b1".*beats\/b1\/beat\.json as \{"id": "b1", "triggers".*submit script$/,
+      );
+    }));
+
+  test("names each beat without its beat.json or a page, with what to write", () =>
+    scripted([1, 1, 1], ({ dir, said }) => {
+      rmSync(join(dir, "beats/b2"), { recursive: true });
+      rmSync(join(dir, "beats/b3/9x16.html"));
+      assert.match(
+        said(),
+        /beat b2 has no beats\/b2\/beat\.json: write it as \{"id": "b2".*"9x16":"beats\/b2\/9x16\.html"/,
+      );
+      assert.match(said(), /beat b3 names beats\/b3\/9x16\.html for 9x16, which is not there/);
+    }));
+
+  test("names every beat of one frame or less by its length", () =>
+    scripted([1, 0.03, 0.01, 0.05], ({ said }) => {
+      const all = said();
+      assert.match(all, /beat b2 is 0\.03 s, 1 frame at 30 fps/);
+      assert.match(all, /beat b3 is 0\.01 s, 0 frames at 30 fps/);
+      assert.doesNotMatch(all, /beat b4/);
+      assert.match(all, /make its "dur" 0\.067 or more/);
+    }));
+
+  for (const [name, draw] of [
+    [
+      "a link",
+      (dir: string, of: string, at: string) =>
+        symlinkSync(`../${of}/renders/${of}-9x16.mp4`, join(dir, `beats/${at}/rewind.mp4`)),
+    ],
+    [
+      "a name in a page",
+      (dir: string, of: string, at: string) =>
+        writeFileSync(
+          join(dir, `beats/${at}/9x16.html`),
+          `<video src="../${of}/renders/${of}-9x16.mp4">`,
+        ),
+    ],
+  ] as const) {
+    test(`refuses two beats that draw each other through ${name}`, () =>
+      scripted([1, 1, 1], ({ dir, said }) => {
+        draw(dir, "b1", "b2");
+        assert.equal(said(), "");
+        draw(dir, "b2", "b1");
+        assert.match(said(), /beats b1 and b2 draw each other's videos/);
+      }));
+  }
 });
