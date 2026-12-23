@@ -146,10 +146,10 @@ export const MANIFEST_MAX_BYTES = 16 * 2 ** 20;
  */
 export const EFFECT_MAX_SECONDS = 600;
 /**
- * The hash of `floors.ts`, whose limits are its own: a change to them changes `CHECKS_VERSION`
- * through it. `run.test.ts` holds it to the file.
+ * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
+ * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "c435f9ef615dbd4c";
+export const FLOORS_SOURCE = "56d3078e21a36f0f";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 5;

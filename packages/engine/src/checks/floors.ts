@@ -10,9 +10,11 @@
  * - the shortest marks on the baseline are the x-height; the taller ones are capitals, digits or
  *   ascenders, and a tall mark that rises over the x-height as a single stem (b d h k l t) is an
  *   ascender, not measured;
- * - a line of one height is capitals and digits when its glyphs stand tall and narrow, or when one
- *   of them has a shape only a capital has (`capitals.ts`), else lowercase. Told by shape, its
- *   cap is the middle glyph's height: round capitals overshoot it;
+ * - a line of one height is capitals and digits when its glyphs stand tall and narrow, or when its
+ *   shapes make that certain (an A and a T, `capitals.ts`), else lowercase. Told by shape, its cap
+ *   is the middle glyph's height: round capitals overshoot it;
+ * - a line read as lowercase that holds some capital shape, and would be under the floor as
+ *   capitals, does not fail: it passes with a warning to look at it;
  * - a line with no capital or digit has no cap on screen: it fails only when even the upper
  *   declared cap-to-x-height ratio leaves it under the floor;
  * - a label of one or two glyphs counts when it reads as a capital or numeral, has clear ground
@@ -34,9 +36,13 @@
  * - some short labels are never measured, a false pass: an unframed "No." whose own full stop
  *   sits in its clearance, unframed numerals with no counter ("17", "7"), a lone round or wide
  *   capital (O, M, W), and one-character code tokens set apart by spaces;
- * - capitals of one height with no shape of their own read as lowercase, so from about 25 px of a
- *   40 px floor they pass: a line with no A B D E F H L N P R T ("SUMS", "ZOO", "WOW"), most
- *   italic capitals, a serif A in some faces, and digits about as wide as capitals ("2026");
+ * - capitals of one height without both an A and a T shape are not failed as capitals: with
+ *   another capital shape ("HELLO THERE") they are only warned about, and with none ("SUMS",
+ *   "ZOO", "WOW", most italics, digits about as wide as capitals) they pass unsaid;
+ * - Cyrillic and Greek lowercase draw like small capitals, and a shadow or a blur can make Latin
+ *   lowercase do so: such good lines can be warned about. Cyrillic and Greek capitals get no more
+ *   than that warning;
+ * - text on a filled button is not measured: it is never found;
  * - letters that touch make one mark too wide for a glyph, so a line in a tight heavy face (Impact,
  *   Arial Black) can go unfound;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound.
@@ -44,7 +50,7 @@
 import type { Film, Format, FormatId } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
-import { capitalOnly, type Glyph } from "./capitals.ts";
+import { capitalShape, type Glyph } from "./capitals.ts";
 import type { FormatFiles } from "./renders.ts";
 import { type CheckReport, entries, type Finding, report } from "./report.ts";
 
@@ -65,6 +71,8 @@ export interface TextLine {
   xPx?: number;
   /** For a line with no cap on screen, the cap its x-height allows at the declared ratios. */
   capRange?: [number, number];
+  /** Its cap if it is all capitals, on a line that may be but is not certainly so. */
+  asCapsPx?: number;
 }
 
 /**
@@ -275,7 +283,10 @@ function clear(ink: Ink, group: readonly Mark[]): boolean {
 }
 
 /** A line's cap height from its glyphs (dots already set aside). */
-function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "xPx" | "capRange"> {
+function measure(
+  ink: Ink,
+  glyphs: readonly Mark[],
+): Pick<TextLine, "capPx" | "xPx" | "capRange" | "asCapsPx"> {
   const base = onBaseline(glyphs);
   const heights = base.map(height).sort((p, q) => p - q);
   // The shortest height shared by enough marks: one stray speck does not set the x-height.
@@ -286,12 +297,16 @@ function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "x
   if (base.length <= 2) return { capPx: tallest }; // a short label: numerals, capitals
   let xPx: number;
   let capitals: Mark[];
+  let asCapsPx: number | undefined;
   if (tallest <= X_BAND * shortest) {
     // One height on the baseline: a run of capitals and digits, or of lowercase.
     const narrow = median(base.map((m) => height(m) / width(m))) >= CAP_ASPECT;
     if (narrow) return { capPx: tallest };
     // Round capitals stand a little over the cap; the flat ones are most of a line.
-    if (base.some((m) => capitalOnly(glyph(ink, m)))) return { capPx: median(heights) };
+    const shapes = new Set(base.map((m) => capitalShape(glyph(ink, m))));
+    if (shapes.has("A") && shapes.has("T")) return { capPx: median(heights) };
+    shapes.delete(undefined);
+    if (shapes.size > 0) asCapsPx = median(heights);
     xPx = median(heights);
     capitals = [];
   } else {
@@ -299,7 +314,8 @@ function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "x
     capitals = base.filter((m) => height(m) > X_BAND * shortest && !stemTopped(ink, m, xPx));
   }
   if (capitals.length > 0) return { capPx: Math.max(...capitals.map(height)), xPx };
-  return { xPx, capRange: [round(xPx * CAP_PER_X.min), round(xPx * CAP_PER_X.max)] };
+  const capRange: [number, number] = [round(xPx * CAP_PER_X.min), round(xPx * CAP_PER_X.max)];
+  return { xPx, capRange, ...(asCapsPx === undefined ? {} : { asCapsPx }) };
 }
 
 /** A mark's own pixels, without its neighbours'. */
@@ -634,6 +650,25 @@ function byFrame(
   }));
 }
 
+/** Seconds as `m:ss`, the time a person looks for. */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** One warning for the lines that are under the floor only if they are all capitals. */
+function warning(
+  doubtful: readonly Sighting[],
+  format: FormatId,
+  floor: number,
+  fps: number,
+): Finding[] {
+  const [first] = doubtful;
+  if (!first) return [];
+  const { x, y, capPx } = first.worst;
+  const others = doubtful.length - 1;
+  const more = others ? ` (and ${others} more such line${others === 1 ? "" : "s"})` : "";
+  const message = `at ${clock(first.at / fps)} a line at ${x},${y} may be under the ${floor} px floor, if it is all capitals: ${capPx} px${more}`;
+  return [{ ok: true, subject: `frame ${first.at}`, format, message, note: "not certain" }];
+}
+
 /**
  * Each format's text against its lowest floor, on one frame every `every` frames (one a second by
  * default, starting half a second in, away from the cuts). A line fails when its cap (or, with no
@@ -661,11 +696,15 @@ export async function checkFloors(
     let leastX: TextLine | undefined;
     let noCap = 0;
     const small: Sighting[] = [];
+    const doubtful: Sighting[] = [];
     try {
       for (const frame of sample) {
         const rgb = decoded.read(frame);
         for (const l of textLines(rgb, decoded.w, decoded.h)) {
           if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame, rgb, decoded.w);
+          else if ((l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
+            sight(doubtful, { ...l, capPx: l.asCapsPx as number }, frame, rgb, decoded.w);
+          }
           lines++;
           if (l.capPx === undefined) {
             noCap++;
@@ -679,7 +718,7 @@ export async function checkFloors(
     const named = floorNamed(spec);
     const failed = (s: Sighting) => `${described(s.worst, floor)}${again(s)}`;
     const failures = byFrame(small, format, failed, named);
-    findings.push(...failures);
+    findings.push(...failures, ...warning(doubtful, format, floor, v.fps));
     if (failures.length > 0) continue;
     const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
     const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";

@@ -1,14 +1,19 @@
 /**
- * Shapes only a capital draws. A line of one height is capitals or x-height lowercase, and the
- * floors check needs to know which. Most letters cannot say: c o s v w x z are C O S V W X Z at
- * another size. A few forms have no x-height lowercase twin, and one of them on a line settles it:
+ * Shapes a capital draws and Latin x-height lowercase does not. A line of one height is capitals or
+ * lowercase, and the floors check needs to know which. Most letters cannot say: c o s v w x z are
+ * C O S V W X Z at another size. These forms can:
  *
- * - two full-height side stems, joined neither over the top nor under the bottom (H, N);
- * - a bar across the top over one centred stem (T);
- * - a full-height left stem with a bar along the foot and nothing above it (L);
- * - a full-height left stem with a bar at the top and another at mid height, open between (E, F);
- * - a full-height left stem, both of its corners square, closing a counter (B, D, P, R);
- * - a narrow apex over two feet, with a bar between them (A).
+ * - H: two full-height side stems, joined neither over the top nor under the bottom (H, N);
+ * - T: a bar across the top over one centred stem;
+ * - L: a full-height left stem with a bar along the foot and nothing above it;
+ * - E: a full-height left stem with a bar at the top and another at mid height, open between (E, F);
+ * - D: a full-height left stem, both of its corners square, closing a counter (B, D, P, R);
+ * - A: a narrow apex over two feet, with a bar between them.
+ *
+ * None of them alone is proof. Cyrillic and Greek lowercase are drawn like small capitals, and a
+ * shadow or a blur closes "r" and "n" into these forms. Only an A and a T shape on one line are
+ * taken as certain: no good line of the Russian, Greek, shadowed, blurred, outlined, tilted or
+ * loosely set ones measured had both. Any other shape only says the line may be capitals.
  */
 
 /** A mark's pixels: its size, and whether the pixel at `x`, `y` of its box is its ink. */
@@ -48,11 +53,13 @@ function rows({ w, h, on }: Glyph): Row[] {
   });
 }
 
-/** Whether the glyph's shape is one only a capital has. */
-export function capitalOnly(g: Glyph): boolean {
+/** A shape a capital draws, by the name of the first rule that sees it. */
+export type CapitalShape = "H" | "T" | "L" | "E" | "D" | "A";
+
+export function capitalShape(g: Glyph): CapitalShape | undefined {
   const { w, h, on } = g;
   // Wider than any capital but a W or a Q: two letters run together.
-  if (h < MIN_SHAPE_PX || w > 1.3 * h) return false;
+  if (h < MIN_SHAPE_PX || w > 1.3 * h) return;
   const all = rows(g);
   const band = (from: number, to: number) =>
     all.slice(Math.floor(from * h), Math.max(Math.floor(from * h) + 1, Math.ceil(to * h)));
@@ -79,30 +86,30 @@ export function capitalOnly(g: Glyph): boolean {
     return Math.max(...at) - Math.min(...at) <= Math.max(1, 0.08 * w);
   };
   const stems = leftStem && stemIn(0.75, 1) && upright("left") && upright("right");
-  if (stems && openAt(0, 0.15) && openAt(0.85, 1)) return true;
+  if (stems && openAt(0, 0.15) && openAt(0.85, 1)) return "H";
 
   // T: a bar across the top, then only a stem in the middle.
   const stemOnly = band(0.35, 0.85).every(
     (r) => r.runs === 1 && !spans(r, 0.45) && Math.abs(r.left + r.right - w + 1) <= 0.25 * w,
   );
-  if (stemOnly && band(0, 0.08).some((r) => whole(r, 0.9))) return true;
+  if (stemOnly && band(0, 0.08).some((r) => whole(r, 0.9))) return "T";
 
   if (leftStem) {
     // L: a foot, and above it nothing but the stem.
     const bare = band(0.1, 0.6).every(
       (r) => r.runs === 1 && r.left <= 0.25 * w && r.right < 0.65 * w,
     );
-    if (bare && band(0.93, 1).some((r) => whole(r, 0.8))) return true;
+    if (bare && band(0.93, 1).some((r) => whole(r, 0.8))) return "L";
     // E, F: a top bar, a middle bar and nothing but the stem between them.
     const top = band(0, 0.1).some((r) => whole(r, 0.75));
     const mid = band(0.35, 0.65).some((r) => whole(r, 0.5));
     const open = band(0.18, 0.4).some((r) => r.runs === 1 && r.right < 0.5 * w);
-    if (top && mid && open) return true;
+    if (top && mid && open) return "E";
     // B, D, P, R: square corners on the stem and a counter beside it.
     const x = columns.findIndex((c) => c >= STEM);
     const square = [0, 1, h - 2, h - 1].every((y) => on(x, y) || on(x + 1, y));
     const corner = (all[0]?.left ?? w) <= x && (all[h - 1]?.left ?? w) <= x;
-    if (square && corner && g.counter()) return true;
+    if (square && corner && g.counter()) return "D";
   }
 
   // A: a narrow apex, two feet and a bar between them.
@@ -110,5 +117,5 @@ export function capitalOnly(g: Glyph): boolean {
     (r) => r.runs === 1 && !spans(r, 0.45) && Math.abs(r.left + r.right - w + 1) <= 0.3 * w,
   );
   const feet = band(0.92, 1).every((r) => r.runs === 2 && spans(r, 0.85));
-  return apex && feet && band(0.5, 0.85).some((r) => r.runs === 1 && spans(r, 0.45));
+  if (apex && feet && band(0.5, 0.85).some((r) => r.runs === 1 && spans(r, 0.45))) return "A";
 }
