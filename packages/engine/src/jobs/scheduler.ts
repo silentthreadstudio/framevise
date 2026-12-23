@@ -10,7 +10,8 @@
  * on the network, and the jobs behind it start as they fit. Its credits are journaled as soon as
  * its runner reports them, and count toward the cap however the job ends. A record the journal
  * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
- * written again until the journal takes it.
+ * written again until the journal takes it. A refused write that only shows how a job goes is
+ * logged and nothing else.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -195,6 +196,28 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
 
+  /** A journal that refused the last write that only shows how a job goes; said once. */
+  let unshown = false;
+
+  /**
+   * Writes what only shows how a job goes. These are written from the queue, timers and a
+   * runner's callbacks, where a throw would end the engine and the figures it still owes.
+   */
+  const show = (job: LiveJob, next: Omit<Job, "id" | "kind">) => {
+    try {
+      write(job, next);
+      unshown = false;
+    } catch (e) {
+      if (!unshown) {
+        log(
+          `the journal refused to show how a job goes (${messageOf(e)}): jobs go on, and what ` +
+            "it shows may be out of date",
+        );
+      }
+      unshown = true;
+    }
+  };
+
   const retryOwed = () => {
     if (rewrite || closed || owed.size === 0) return;
     rewrite = setTimeout(() => {
@@ -256,14 +279,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       ? `needs ${memGb} GB of memory and ${round(machine.memBudgetGb)} GB is what framevise may use on this machine, so it runs alone and may be slow`
       : undefined;
 
-  const writeRunning = (job: LiveJob, progress?: number): Job => {
+  const running = (job: LiveJob, progress?: number): Omit<Job, "id" | "kind"> => {
     const reason = oversized(job.resources);
-    return write(job, {
+    return {
       status: "running",
       ...(progress === undefined ? {} : { progress }),
       ...(reason ? { reason } : {}),
-    });
+    };
   };
+
+  const writeRunning = (job: LiveJob) => write(job, running(job));
 
   /** Why `t` cannot be admitted beside the running tickets, or `undefined` when it fits. */
   const blockedBy = ({ job: { resources: r } }: Ticket): string | undefined => {
@@ -297,7 +322,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   /** Shows why a queued job waits; a running job between two processes keeps its record. */
   const note = (job: LiveJob, reason: string | undefined) => {
     if (job.record.status === "queued" && job.record.reason !== reason) {
-      write(job, { status: "queued", ...(reason ? { reason } : {}) });
+      show(job, { status: "queued", ...(reason ? { reason } : {}) });
     }
   };
 
@@ -389,7 +414,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const unreachable = (job: LiveJob, proc: Proc) => {
     const reason = `stopped, but process ${proc.pid} refused SIGKILL; its slot stays held until it exits`;
     log(`job ${job.id} (${job.kind}): ${reason}`);
-    if (job.record.status === "running") write(job, { status: "running", reason });
+    if (job.record.status === "running") show(job, { status: "running", reason });
   };
 
   /**
@@ -492,7 +517,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       },
       progress: (fraction) => {
         if (job.record.status !== "running" || job.abort.signal.aborted) return;
-        writeRunning(job, Math.min(1, Math.max(0, fraction)));
+        show(job, running(job, Math.min(1, Math.max(0, fraction))));
       },
       spend: (credits, estimated) => {
         const before = { spent: job.spent, record: job.record };
@@ -508,13 +533,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           throw e;
         }
       },
-      waiting: (why) => {
-        try {
-          note(job, why);
-        } catch {
-          // Only the shown reason is lost; the job still waits its turn.
-        }
-      },
+      waiting: (why) => note(job, why),
     };
     try {
       const result = await runner.run(input, ctx);

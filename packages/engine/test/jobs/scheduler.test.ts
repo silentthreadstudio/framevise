@@ -1117,6 +1117,44 @@ describe("scheduler credit caps", () => {
     }
   });
 
+  test("a progress the journal refuses neither throws nor fails the job", async () => {
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const disk = { full: false };
+    const steady: Runner = {
+      ...FAKES.light,
+      kind: "fake.steady",
+      async run(_, ctx) {
+        await ctx.exec(sleeper(1, "a"));
+        disk.full = true;
+        ctx.progress(0.5);
+        return { credits: 0 };
+      },
+    };
+    const logs: string[] = [];
+    const scheduler = createScheduler({
+      journal: {
+        ...journal,
+        appendJob: (film, job) => {
+          if (disk.full) throw new Error("database or disk is full");
+          return journal.appendJob(film, job);
+        },
+      },
+      runners: [steady],
+      machine: { memBudgetGb: 11 },
+      headroom: IDLE,
+      log: (m) => logs.push(m),
+    });
+    try {
+      const { job } = await scheduler.submit(req("fake.steady", { label: "a", ms: 1 })).done;
+      assert.equal(job.status, "done", job.reason);
+    } finally {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+    }
+  });
+
   test("counts the credits done jobs reported, even past their estimate", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
     try {

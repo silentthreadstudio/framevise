@@ -1132,3 +1132,85 @@ describe("voice-elevenlabs one folder by two spellings", () => {
     assert.equal(posts(s.seen).length, 2);
   });
 });
+
+describe("voice-elevenlabs a journal that stays full", () => {
+  test("ends no job and no engine over the reasons of a queue, and says it once", async (t) => {
+    const disk = { full: false };
+    const s = await setup(t, {
+      runners: [FAKES.big],
+      recheckMs: 20,
+      wrap: refusing(() => disk.full),
+      speak: (text, res) => {
+        disk.full = true;
+        send(
+          res,
+          200,
+          { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+          { "character-cost": "40" },
+        );
+      },
+    });
+    const big = (label: string) =>
+      s.scheduler.submit({ film: FILM, kind: "fake.big", input: { label, ms: 100 } });
+    const running = big("a");
+    const waiting = [big("b"), big("c")];
+    const voice = s.speak();
+    assert.equal((await voice.done).job.credits, 40);
+    // Each ends, the engine with them: a job whose start the journal refuses fails.
+    for (const job of [running, ...waiting]) await job.done;
+    assert.equal(s.logs.filter((m) => /journal refused to show/.test(m)).length, 1);
+    disk.full = false;
+    const written = () => s.journal.jobs(FILM).find((j) => j.id === voice.id)?.credits;
+    assert.ok(await until(() => written() === 40), "the figure memory held is written");
+  });
+});
+
+describe("voice-elevenlabs what a refused figure leaves", () => {
+  const answering = (status: number, cost: string, disk: { full: boolean }): Speak => {
+    return (text, res) => {
+      disk.full = true;
+      const body = { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) };
+      send(res, status, status === 200 ? body : {}, { "character-cost": cost });
+    };
+  };
+
+  test("keeps a failed job's real charge", async (t) => {
+    const disk = { full: false };
+    const s = await setup(t, {
+      wrap: refusing(() => disk.full),
+      speak: answering(422, "40", disk),
+    });
+    const { job } = await s.speak().done;
+    assert.deepEqual([job.status, ...charge(job)], ["failed", 40, false]);
+    disk.full = false;
+    await s.scheduler.close();
+    assert.equal(s.journal.jobs(FILM)[0]?.credits, 40);
+  });
+
+  test("counts the journal's estimate over a lower figure still owed", async (t) => {
+    const disk = { full: false, id: "" };
+    const s = await setup(t, {
+      cap: 40,
+      wrap: refusing((job) => disk.full && job.id === disk.id),
+      speak: answering(200, "2", disk),
+    });
+    const handle = s.speak();
+    disk.id = handle.id;
+    assert.equal((await handle.done).job.credits, 2);
+    const next = (await s.speak({ out: join(s.dir, "film", "take-2") }).done).job;
+    assert.match(next.reason ?? "", /needs 25 elevenlabs credits, 15 of 40 left/);
+  });
+
+  test("leaves every waiting take when one that had waited is cancelled", async (t) => {
+    const s = await setup(t, {
+      speak: (text, res) => void setTimeout(() => spoken(text, res), 200),
+    });
+    const jobs = [0, 1, 2, 3, 4, 5].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
+    assert.ok(await until(() => posts(s.seen).length >= 3));
+    jobs[2]?.cancel();
+    const ended: string[] = [];
+    for (const job of jobs) void job.done.then((r) => ended.push(r.job.status));
+    assert.ok(await until(() => ended.length === 6), `only ${ended.join()} ended`);
+    assert.equal(ended.filter((status) => status === "done").length, 5);
+  });
+});
