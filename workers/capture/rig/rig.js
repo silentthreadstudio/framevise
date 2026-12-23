@@ -9,6 +9,8 @@
   const page = document.getElementById("page");
   let editor;
   let model;
+  /** The same text, never shown: tokenizing it changes nothing on the screen. */
+  let shadow;
   let name;
   /** The model's version whose languages are all in. */
   let inked;
@@ -119,6 +121,8 @@
       const source = await response.text();
       monaco.editor.defineTheme("rig", theme);
       model = monaco.editor.createModel(source, undefined, monaco.Uri.file(file));
+      shadow = monaco.editor.createModel(source, model.getLanguageId());
+      model.onDidChangeContent((change) => shadow.applyEdits(change.changes));
       model.updateOptions({
         tabSize: 2,
         insertSpaces: true,
@@ -128,9 +132,10 @@
       });
     },
     /**
-     * Whether the lines that can be shown have their colours; asked again until they do. Monaco
-     * tokenizes them, which loads what they hold, and colouring no text then resolves once all it
-     * has met is in. The first time it goes through the whole file, so a scroll meets nothing new.
+     * Whether the lines that can be shown have what colours them; asked again until they do.
+     * Tokenizing them loads what they hold, and colouring no text then resolves once all that was
+     * met is in. The first time it goes through the whole file, so a scroll meets nothing new. It is
+     * done to the copy: the editor's own tokens come when Monaco makes them, on the film's clock.
      */
     async coloured() {
       const version = model.getVersionId();
@@ -141,11 +146,10 @@
       // A language inside another inside a third is met only once the one around it is in.
       for (let depth = 0; depth < 3; depth++) {
         await monaco.editor.colorize("", language, {});
-        model.tokenization.forceTokenization(last);
+        shadow.tokenization.forceTokenization(last);
       }
       // JSON's colouring comes with its language service instead, which says nothing of itself.
       if (language === "json" && !monaco.editor.tokenize("{}", language)[0][0].type) return false;
-      model.tokenization.forceTokenization(last);
       inked = version;
       return true;
     },
