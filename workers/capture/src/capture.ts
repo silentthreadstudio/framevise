@@ -18,6 +18,7 @@ import { prepareMotion } from "./motion.ts";
 import { Navigation } from "./navigation.ts";
 import { watchParts } from "./parts.ts";
 import { seeded } from "./rhythm.ts";
+import { prepareScrolls } from "./scrolls.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
 import { prepareSmil } from "./smil.ts";
 import { type Mark, runStep, type StepContext } from "./steps.ts";
@@ -44,6 +45,10 @@ const UNTIMED =
   "it was ended at once";
 /** What a document the recorder cannot reach writes on the console when it has one. */
 const APART_TRANSITION = `${MARK}view-transition`;
+const SMOOTH =
+  "the page's smooth scroll is not shown: a take has it jump at once; to show it moving, scroll " +
+  "a step on each requestAnimationFrame";
+const SMOOTH_SCROLL = `${MARK}smooth-scroll`;
 
 export const INSTALL_HINT =
   "the browser is not installed; run `bun run --cwd workers/capture browser` (about 110 MB, " +
@@ -72,6 +77,8 @@ async function launch(proxy: Gate["proxy"]): Promise<Browser> {
         // The compositor would run an animation of its own accord before the timeline's standstill
         // reached it, and a frame would catch it on the way.
         "--disable-threaded-animation",
+        // A smooth scroll runs on a clock of the browser's that nothing can set (`scrolls.ts`).
+        "--disable-smooth-scrolling",
       ],
     });
   } catch (error) {
@@ -232,6 +239,7 @@ export async function capture(
   let take: Take | undefined;
   const onFilmClock = tape.motion !== "instant";
   let apartTransition = false;
+  let smooth = false;
   const run = <T>(name: string, work: () => Promise<T>) =>
     guarded(
       name,
@@ -281,6 +289,7 @@ export async function capture(
       page.on("pageerror", (error) => pageErrors.push(error.message));
       page.on("console", (message) => {
         if (message.text() === APART_TRANSITION) apartTransition = true;
+        if (message.text() === SMOOTH_SCROLL) smooth = true;
       });
       // CSS animations and transitions stand still; the take moves them (`endings.ts`).
       const animations = await context.newCDPSession(page);
@@ -295,6 +304,7 @@ export async function capture(
       await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await context.addInitScript(prepareTransitions, APART_TRANSITION);
+      await context.addInitScript(prepareScrolls, SMOOTH_SCROLL);
       if (onFilmClock) await context.addInitScript(prepareMotion);
       await context.addInitScript(prepareSmil);
       await context.addInitScript(prepareEndings);
@@ -370,7 +380,11 @@ export async function capture(
       (await loaded.page.evaluate(
         () => (window as unknown as EndingsWindow).__ends?.transitioned === true,
       ));
-    const notShown = [...(transitioned ? [NO_TRANSITION] : []), ...(t.untimed ? [UNTIMED] : [])];
+    const notShown = [
+      ...(transitioned ? [NO_TRANSITION] : []),
+      ...(t.untimed ? [UNTIMED] : []),
+      ...(smooth ? [SMOOTH] : []),
+    ];
     for (const line of notShown) process.stderr.write(`${line}\n`);
 
     const size = {
