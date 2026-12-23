@@ -8,7 +8,10 @@ const { ROOT, SHOTS } = process.env;
 module.exports = ({ app, win }, films = "films.ts") => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
+  /** Said before each step: app.test.ts names the last one when a scenario hangs. */
+  const say = (what) => console.log(`STEP ${what.replace(/\s+/g, " ")}`);
   const until = async (code, what) => {
+    say(`until ${what}`);
     const end = Date.now() + 25_000;
     let last;
     while (Date.now() < end) {
@@ -24,18 +27,22 @@ module.exports = ({ app, win }, films = "films.ts") => {
     throw new Error(`never ${what}${last ? ` (${last.message})` : ""}\n${page}`);
   };
   const expect = async (code, what) => {
+    say(`expect ${what}`);
     if (!(await js(`!!(${code})`))) {
       throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
     }
   };
-  const step = (name) =>
+  const step = (name) => {
+    say(`films ${name}`);
     execFileSync(process.env.BUN, [join(__dirname, films), name, ROOT], { stdio: "inherit" });
+  };
   const journal = (film, stage) =>
     JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
       .decisions;
 
   const shot = async (name, width = 1280, height = 860) => {
     if (!SHOTS) return;
+    say(`picture ${name}`);
     mkdirSync(SHOTS, { recursive: true });
     win().setContentSize(width, height);
     await pause(500);
@@ -54,7 +61,10 @@ module.exports = ({ app, win }, films = "films.ts") => {
 
   const approve = "document.querySelector('.verdicts .primary')";
   const changes = "document.querySelector('.verdicts .secondary')";
-  const click = (code) => js(`(${code}).click()`);
+  const click = (code) => {
+    say(`click ${code}`);
+    return js(`(${code}).click()`);
+  };
   const type = (selector, text) =>
     js(`(() => {
       const e = document.querySelector(${JSON.stringify(selector)});
@@ -66,6 +76,7 @@ module.exports = ({ app, win }, films = "films.ts") => {
     js(`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',
       { key: ${JSON.stringify(key)}, shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
   const go = async (gate, ready) => {
+    say(`open ${gate}`);
     app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
     await until(`location.hash === '#gate/${gate}' && (${ready})`, `opened ${gate}`);
   };
