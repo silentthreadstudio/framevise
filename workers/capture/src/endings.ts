@@ -28,8 +28,8 @@ export interface DocumentEndings {
   hold(): boolean;
   /** The elements whose hidden shadow roots have not been asked for yet (`parts.ts`). */
   unseen(): Element[];
-  /** Runs the animation frames the page has asked for (`frames.ts`); false with `instant`. */
-  frames(passes: number): boolean;
+  /** Runs one pass of the page's animation frames (`frames.ts`); false with `instant`. */
+  frames(behind: number): boolean;
   /** Whether the document has been taken away: the screen then lets go of it. */
   gone(): boolean;
 }
@@ -135,7 +135,13 @@ export function prepareEndings(): void {
         screen.delivering = false;
         // The page's own animation frames: after what ended is told, as at a browser's paint.
         let ran = false;
-        if (end) for (const document of documents) ran = document.frames(passes) || ran;
+        for (let pass = 1; end && pass <= passes; pass++) {
+          for (const document of documents) {
+            if (!document.gone()) ran = document.frames(passes - pass) || ran;
+          }
+          // What a page awaits goes on before the next pass. No task ends, so nothing is painted.
+          for (let turn = 0; turn < 100; turn++) await null;
+        }
         if (ran) await (window as unknown as RecorderWindow).__recorder?.turns();
         let fresh = false;
         for (const document of documents) fresh = document.hold() || fresh;
@@ -259,8 +265,8 @@ export function prepareEndings(): void {
   }
 
   const queued = frameQueue?.(() => screen.rolling);
-  const frames = (passes: number) =>
-    queued?.((window as unknown as Required<RecorderWindow>).__recorder.now(), passes) ?? false;
+  const frames = (behind: number) =>
+    queued?.((window as unknown as Required<RecorderWindow>).__recorder.now(), behind) ?? false;
 
   /** One document's endings, and its SVG clocks with them. */
   const join = (document: Omit<DocumentEndings, "unseen" | "frames">) =>

@@ -4,18 +4,22 @@
  * a layer that moves keeps what it was first drawn from, so takes differed. From the first frame on,
  * callbacks wait for the next one and run there, one pass for each paint a screen at 60 a second
  * would have made since the last, all in one task, so only what the last pass left is painted.
- * Each callback is called by an event of the page's own window: called straight from the rig's
- * screen, an address it sets would be read against the screen's.
+ *
+ * A pass before the last is one the frame does not show: the page's clocks read its earlier time
+ * from then until the next one, in the callbacks and in what they let go on. Each callback is
+ * called by an event of the page's own window: called straight from the rig's screen, an address
+ * it sets would be read against the screen's.
  *
  * The function runs before the page's own scripts. Playwright sends its source to the browser, so
  * it uses nothing from outside itself.
  */
+import type { ClockWindow } from "./init.ts";
 
 /**
- * Runs what has asked for this frame, `now` being the page's time on it, and returns whether there
- * was any.
+ * One pass: runs what has asked for it, `now` being the page's time on the frame and `behind` how
+ * many passes are still to come on it, and returns whether there was any.
  */
-export type Frames = (now: number, passes: number) => boolean;
+export type Frames = (now: number, behind: number) => boolean;
 
 export type FramesFactory = (rolling: () => boolean) => Frames;
 
@@ -32,6 +36,15 @@ export function prepareFrames(): void {
     const early = new Map<number, number>();
     let waiting = new Map<number, FrameRequestCallback>();
     let running = new Map<number, FrameRequestCallback>();
+    /** How far behind the frame the page's clocks read. */
+    let lag = 0;
+    // `performance.now`, `Date` and an event's `timeStamp` all ask these; the timers do not.
+    const clock = (window as unknown as ClockWindow).__pwClock?.controller;
+    if (clock) {
+      const { now, performanceNow } = clock;
+      clock.now = () => now.call(clock) - Math.round(lag);
+      clock.performanceNow = () => performanceNow.call(clock) - lag;
+    }
     const bell = new EventTarget();
     const Ring = Event;
     const ring = bell.dispatchEvent.bind(bell);
@@ -58,19 +71,18 @@ export function prepareFrames(): void {
       if (own !== undefined) forget(own);
       early.delete(id);
     };
-    return (now, passes) => {
+    return (now, behind) => {
+      lag = (behind * 1000) / 60;
+      const time = now - lag;
       let any = false;
-      for (let pass = 1; pass <= passes && waiting.size > 0; pass++) {
-        running = waiting;
-        waiting = new Map();
-        const time = now - ((passes - pass) * 1000) / 60;
-        // One cancelled by an earlier one is gone from the map by its turn.
-        for (const [id, callback] of running) {
-          running.delete(id);
-          any = true;
-          due = () => callback(time);
-          ring(new Ring("frame"));
-        }
+      running = waiting;
+      waiting = new Map();
+      // One cancelled by an earlier one is gone from the map by its turn.
+      for (const [id, callback] of running) {
+        running.delete(id);
+        any = true;
+        due = () => callback(time);
+        ring(new Ring("frame"));
       }
       return any;
     };

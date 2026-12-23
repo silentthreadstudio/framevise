@@ -9,7 +9,14 @@ export const MARK = "x-capture/";
 
 /** The page's clock as the driver puts it in every document, and the last run of it. */
 export interface ClockWindow {
-  __pwClock?: { controller: { runFor(ms: number): Promise<unknown> } };
+  __pwClock?: {
+    controller: {
+      runFor(ms: number): Promise<unknown>;
+      /** What the page's `Date` reads, and its `performance.now()`. */
+      now(): number;
+      performanceNow(): number;
+    };
+  };
   __running?: Promise<unknown>;
 }
 
@@ -48,6 +55,8 @@ export function prepareDocument([seed, marker]: [number, string]): void {
     (performance as unknown as Record<string, unknown>)[name] ??= () => {};
   }
 
+  const clock = window as unknown as ClockWindow;
+  const controller = clock.__pwClock?.controller;
   const Channel = window.MessageChannel;
   const turn = (then: () => void) => {
     const channel = new Channel();
@@ -55,7 +64,8 @@ export function prepareDocument([seed, marker]: [number, string]): void {
     channel.port2.postMessage(0);
   };
   const recorder: Recorder = {
-    now: performance.now.bind(performance),
+    // Not through `performance.now`, which is behind between two frames (`frames.ts`).
+    now: controller?.performanceNow.bind(controller) ?? performance.now.bind(performance),
     async turns() {
       for (let i = 0; i < 3; i++) await new Promise<void>(turn);
     },
@@ -67,8 +77,6 @@ export function prepareDocument([seed, marker]: [number, string]): void {
 
   // The driver moves this clock by a call that it gives up, or never makes, when the page asks for
   // another document on the way. The run is kept here, so that the recorder can see it through.
-  const clock = window as unknown as ClockWindow;
-  const controller = clock.__pwClock?.controller;
   if (controller) {
     const run = controller.runFor.bind(controller);
     controller.runFor = (ms) => {

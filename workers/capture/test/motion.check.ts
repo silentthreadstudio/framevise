@@ -402,4 +402,44 @@ ${script}</script>`),
       if (to === "#there") assert.deepEqual(took.said, [at]);
     });
   }
+
+  test("time passes from each to the next, on every clock of the page", async () => {
+    const { said } = await run(`
+let last, calls = 0, still = 0, apart = 0;
+const f = (time) => {
+  const now = [performance.now(), Date.now(), new Date().getTime()];
+  if (last) still += now.filter((value, i) => !(value > last[i])).length;
+  if (Math.abs(now[0] - time) > 0.01) apart++;
+  last = now;
+  calls++;
+  requestAnimationFrame(f);
+};
+requestAnimationFrame(f);
+setTimeout(() => said({ calls, still, apart }), 1000);`);
+    const [{ calls, still, apart }] = said as [{ calls: number; still: number; apart: number }];
+    assert.ok(calls > 50, `${calls} calls`);
+    assert.deepEqual({ still, apart }, { still: 0, apart: 0 });
+  });
+
+  test("a loop that awaits each frame runs as fast as one that does not", async () => {
+    const { said } = await run(`
+const next = () => new Promise(requestAnimationFrame);
+// As a page's helpers do, one awaiting another.
+const later = async () => { await next(); };
+let plain = 0, awaited = 0, still = 0;
+const f = () => { plain++; requestAnimationFrame(f); };
+go.onclick = async () => {
+  requestAnimationFrame(f);
+  setTimeout(() => said({ plain, awaited, still }), 500);
+  for (let last = 0; ; awaited++) {
+    await later();
+    if (performance.now() <= last) still++;
+    last = performance.now();
+  }
+};`);
+    const [{ plain, awaited, still }] = said as [Record<string, number>];
+    assert.ok((plain as number) >= 28, `${plain} steps`);
+    assert.ok((plain as number) - (awaited as number) <= 1, `${awaited} awaited, ${plain} plain`);
+    assert.equal(still, 0);
+  });
 });
