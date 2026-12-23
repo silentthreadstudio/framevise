@@ -5,7 +5,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Note, NoteWhere } from "@framevise/spec";
-import { escaped } from "../../control/index.ts";
 
 export interface Size {
   w: number;
@@ -65,23 +64,17 @@ const STATES: Record<Note["state"], string> = {
   closed: "closed by the owner",
 };
 
-/**
- * Text a person or a film wrote, with every control character but a newline shown as its escape.
- * It is only ever printed inside a JSON string, so a newline in it starts no line of output.
- */
-const shown = (text: string) => text.split("\n").map(escaped).join("\n");
-
 export function inWords(note: Note, sizes: Record<string, Size>) {
   const { id, where, state, fix, reply, text } = note;
   return {
     id,
     state: STATES[state],
-    owner_wrote: shown(text),
+    owner_wrote: text,
     when: when(where),
     format: where.format ?? "no one format",
     box: box(where, sizes),
     sound: where.part ? `the ${where.part}` : "no one part of the sound",
-    ...(fix === undefined ? {} : { fix: shown(fix) }),
-    ...(reply === undefined ? {} : { you_said: shown(reply) }),
+    ...(fix === undefined ? {} : { fix }),
+    ...(reply === undefined ? {} : { you_said: reply }),
   };
 }

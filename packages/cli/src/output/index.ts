@@ -1,6 +1,8 @@
 /**
  * What a command prints and the code it exits with (plan § 4.1). Every outcome, a refusal included,
- * is one JSON value on stdout: compact on one line with `--json`, indented otherwise.
+ * is one JSON value on stdout: compact on one line with `--json`, indented otherwise. A string in it
+ * may hold what a person or a film wrote, so every character that could drive a terminal or reorder
+ * what it shows is printed as its `\u` escape, which reads back as the same character.
  *
  * Exit codes: 0 ok · 1 internal error · 2 usage · 3 refused (out of order) · 4 validation misses ·
  * 5 engine unavailable · 6 budget or memory refusal.
@@ -8,6 +10,7 @@
 
 import { EngineError, EngineUnavailableError } from "@framevise/engine/client";
 import type { ApiError } from "@framevise/spec";
+import { escaped } from "../control/index.ts";
 
 export const EXIT = {
   ok: 0,
@@ -60,8 +63,13 @@ export function write(body: unknown, json: boolean): void {
   if (!process.stdout.listeners("error").includes(ignoreClosedReader)) {
     process.stdout.on("error", ignoreClosedReader);
   }
+  // JSON.stringify escapes C0 controls only. The newlines left are the indentation's own.
+  const text = JSON.stringify(body ?? null, null, json ? undefined : 2)
+    .split("\n")
+    .map(escaped)
+    .join("\n");
   try {
-    process.stdout.write(`${JSON.stringify(body ?? null, null, json ? undefined : 2)}\n`);
+    process.stdout.write(`${text}\n`);
   } catch (e) {
     ignoreClosedReader(e);
   }

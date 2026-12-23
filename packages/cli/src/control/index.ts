@@ -5,14 +5,17 @@
  */
 
 /**
- * A C0 control, DEL, a C1 control, a bidi embedding, override or isolate (U+202A-U+202E,
- * U+2066-U+2069), the zero width space (U+200B) or a line or paragraph separator (U+2028, U+2029).
+ * A C0 control, DEL, a C1 control, a bidi mark, embedding, override or isolate (U+061C, U+200E,
+ * U+200F, U+202A-U+202E, U+2066-U+2069), the zero width space (U+200B) or a line or paragraph separator (U+2028, U+2029).
  */
 function isControl(code: number): boolean {
   return (
     code < 0x20 ||
     (code >= 0x7f && code <= 0x9f) ||
+    code === 0x061c ||
     code === 0x200b ||
+    code === 0x200e ||
+    code === 0x200f ||
     code === 0x2028 ||
     code === 0x2029 ||
     (code >= 0x202a && code <= 0x202e) ||

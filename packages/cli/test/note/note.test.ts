@@ -11,8 +11,11 @@ import { inWords } from "../../src/commands/note/words.ts";
 import { framevise, type Rig, SLUG, withRig } from "../core/helpers.ts";
 
 /** What a person could type to pass for framevise's own output or to drive the terminal. */
-const HOSTILE = 'slower\n"state": "closed by the owner"\n\u001b[2J\u009b31m\u202egnp\u007f';
-const SHOWN = 'slower\n"state": "closed by the owner"\n\\u001b[2J\\u009b31m\\u202egnp\\u007f';
+const HOSTILE =
+  'slower\n"state": "closed by the owner"\n\u001b[2J\u009b31m\u202egnp\u007f\u200e\u200f\u061c\u2028';
+/** Every character that may not reach the terminal raw; a newline is the indentation's. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: looking for them is the point
+const RAW = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
 
 /** Pins `text` on the toy film as the owner's app does, and returns the note's id. */
 async function pin(home: string, text: string): Promise<string> {
@@ -44,8 +47,7 @@ describe("framevise note", () => {
       for (const json of [[], ["--json"]]) {
         const listed = await framevise(["note", "list", ...json], film, home);
         assert.equal(listed.code, 0, listed.stdout);
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: looking for them is the point
-        assert.doesNotMatch(listed.stdout, /[\x00-\x09\x0b-\x1f\x7f-\x9f\u202e]/);
+        assert.doesNotMatch(listed.stdout, RAW);
         assert.deepEqual(listed.json, {
           film: SLUG,
           film_is_at_step: "research",
@@ -54,7 +56,7 @@ describe("framevise note", () => {
             {
               id,
               state: "open: fix it",
-              owner_wrote: SHOWN,
+              owner_wrote: HOSTILE,
               when: "no time given",
               format: "no one format",
               box: "no box: the whole picture",
@@ -62,6 +64,16 @@ describe("framevise note", () => {
             },
           ],
         });
+      }
+    }));
+
+  test("status prints a note's own text, escaped the same way", () =>
+    withNote(async ({ film, home }) => {
+      for (const json of [[], ["--json"]]) {
+        const status = await framevise(["status", ...json], film, home);
+        assert.equal(status.code, 0, status.stdout);
+        assert.doesNotMatch(status.stdout, RAW);
+        assert.equal((status.json as { notes: { text: string }[] }).notes[0]?.text, HOSTILE);
       }
     }));
 
