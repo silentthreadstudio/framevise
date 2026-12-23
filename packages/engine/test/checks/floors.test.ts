@@ -283,10 +283,39 @@ describe("checkFloors", () => {
       [
         [
           "frame 15",
-          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, seen on 3 frames up to frame 75; the floor is 40 px cap",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, seen on 3 frames from frame 15 to frame 75; the floor is 40 px cap",
         ],
         ["frame 45", "20 px cap at 300,40 (63x20, 4 glyphs), -20 px; the floor is 40 px cap"],
       ],
+    );
+  });
+
+  test("names other words put in the same box as another line", async () => {
+    // Capitals, then lowercase-high blocks of the same overall box.
+    const before = (c: ReturnType<typeof canvas>) => c.caps(20, 170, 20, 5);
+    const after = (c: ReturnType<typeof canvas>) => {
+      for (let k = 0; k < 5; k++) c.zero(20 + 17 * k, 170, 20);
+    };
+    const file = await film("changed", before, after);
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.message]),
+      [
+        ["frame 15", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"],
+        ["frame 45", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"],
+      ],
+    );
+  });
+
+  test("names a moving, shrinking line with the frame and place of its smallest sighting", async () => {
+    const at = (x: number, h: number) => (c: ReturnType<typeof canvas>) => c.caps(x, 170, h, 5);
+    const file = await film("shrinks", at(20, 28), at(24, 26), at(28, 24));
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.equal(r.findings.length, 1, JSON.stringify(r.findings));
+    assert.equal(r.findings[0]?.subject, "frame 75");
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^24 px cap at 28,146 \(\d+x24, 5 glyphs\), -16 px, seen on 3 frames from frame 15 to frame 75;/,
     );
   });
 

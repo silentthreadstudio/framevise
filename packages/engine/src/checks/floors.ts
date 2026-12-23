@@ -17,7 +17,8 @@
  * - solid round marks are dots (punctuation, a dotted path), never measured, and a line of dots
  *   is not text.
  *
- * A line under the floor that stays in one place is reported once, with the frames it was seen on.
+ * A line under the floor that stays in one place with the same ink is reported once, at its smallest
+ * sighting, with the frames it was seen on.
  *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
@@ -95,12 +96,17 @@ const STEM_STROKES = 1.6;
  * a lone stroke of a drawing looks like a 1, an l or a bracket.
  */
 const LABEL_CLEARANCE = 0.15;
-/**
- * Boxes of two frames that share this much of their union are one thing standing in one place. A
- * merged finding still names that place, so a wrong merge hides none.
- */
+/** Boxes of two frames that share this much of their union stand in one place. */
 const SAME_PLACE = 0.5;
-
+/**
+ * And hold the same words when this much of the ink of any stretch, at most, has no ink of the
+ * other next to it. On the hash map at 1080p a ticket a second later measured at most 0.073, other
+ * words drawn in one box at least 0.64. One character swapped for one like it can measure less: it
+ * is then counted with the line before it.
+ */
+const SAME_INK = 0.1;
+/** The rows a line's ink is compared at, its width in proportion. */
+const PRINT_ROWS = 24;
 interface Mark {
   id: number;
   x0: number;
@@ -437,12 +443,20 @@ function described(l: TextLine, floor: number): string {
   return `no cap on screen ${where}: x-height ${l.xPx} px allows a cap of ${low}-${high} px, ${sign}${headroom} px at most`;
 }
 
+/** A line's box as ink and ground, `PRINT_ROWS` rows high. */
+interface Print {
+  cols: number;
+  cells: Uint8Array;
+}
+
 /** A thing under the floor as the frames read so far have seen it. */
 interface Sighting {
-  /** Its smallest sighting, the one a finding describes. */
+  /** Its smallest sighting, the one a finding describes, and that sighting's frame. */
   worst: TextLine;
-  /** Its box on the last frame it was seen on. */
-  at: TextLine;
+  at: number;
+  /** Its box and ink on the last frame it was seen on. */
+  box: TextLine;
+  ink: Print;
   first: number;
   last: number;
   frames: number;
@@ -456,35 +470,139 @@ function overlap(a: TextLine, b: TextLine): number {
   return both / (a.w * a.h + b.w * b.h - both);
 }
 
-/** Adds one frame's line to what stands in its place, or as a new thing. */
-function sight(seen: Sighting[], line: TextLine, frame: number): void {
-  const s = seen.find((o) => o.last !== frame && overlap(o.at, line) >= SAME_PLACE);
+/**
+ * The box of `l` on a frame `width` wide, averaged to `cols` cells across. A cell is ink when it is
+ * on the side of the middle tone that fewer cells are on, so light on dark reads as dark on light.
+ */
+function print(rgb: Uint8Array, width: number, l: TextLine, cols: number): Print {
+  const luma = new Float64Array(cols * PRINT_ROWS);
+  for (let j = 0; j < 3 * PRINT_ROWS; j++)
+    for (let i = 0; i < 3 * cols; i++) {
+      const x = l.x + Math.floor(((i + 0.5) * l.w) / (3 * cols));
+      const y = l.y + Math.floor(((j + 0.5) * l.h) / (3 * PRINT_ROWS));
+      const p = 3 * (y * width + x);
+      const k = Math.floor(j / 3) * cols + Math.floor(i / 3);
+      const tone = 0.299 * (rgb[p] ?? 0) + 0.587 * (rgb[p + 1] ?? 0) + 0.114 * (rgb[p + 2] ?? 0);
+      luma[k] = (luma[k] ?? 0) + tone / 9;
+    }
+  let low = 255;
+  let high = 0;
+  for (const v of luma) {
+    low = Math.min(low, v);
+    high = Math.max(high, v);
+  }
+  const middle = (low + high) / 2;
+  let dark = 0;
+  for (const v of luma) if (v < middle) dark++;
+  const inkIsDark = 2 * dark <= luma.length;
+  return { cols, cells: Uint8Array.from(luma, (v) => (v < middle === inkIsDark ? 1 : 0)) };
+}
+
+/**
+ * Whether two prints of one width hold the same words: laid over each other at their best, no
+ * stretch half a line high in length has more than `SAME_INK` of its ink with none of the other's
+ * within a cell of it.
+ */
+function sameInk(a: Print, b: Print): boolean {
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -2; dx <= 2; dx++) if (unmatched(a, b, dx, dy) <= SAME_INK) return true;
+  return false;
+}
+
+/** The most of any stretch's ink that has no ink of the other near, `b` moved by `dx`, `dy`. */
+function unmatched(a: Print, b: Print, dx: number, dy: number): number {
+  const { cols } = a;
+  const on = (p: Print, x: number, y: number) =>
+    x >= 0 && y >= 0 && x < cols && y < PRINT_ROWS && p.cells[y * cols + x] === 1;
+  const near = (p: Print, x: number, y: number) => {
+    for (let j = -1; j <= 1; j++)
+      for (let i = -1; i <= 1; i++) if (on(p, x + i, y + j)) return true;
+    return false;
+  };
+  const lost = new Uint32Array(cols);
+  const all = new Uint32Array(cols);
+  for (let y = 0; y < PRINT_ROWS; y++)
+    for (let x = 0; x < cols; x++) {
+      if (on(a, x, y)) {
+        all[x] = (all[x] ?? 0) + 1;
+        if (!near(b, x + dx, y + dy)) lost[x] = (lost[x] ?? 0) + 1;
+      }
+      if (on(b, x, y)) {
+        all[x] = (all[x] ?? 0) + 1;
+        if (!near(a, x - dx, y - dy)) lost[x] = (lost[x] ?? 0) + 1;
+      }
+    }
+  const stretch = PRINT_ROWS / 2;
+  let most = 0;
+  for (let from = 0; ; from += stretch / 2) {
+    const to = Math.min(cols, from + stretch);
+    let missing = 0;
+    let ink = 0;
+    for (let x = Math.max(0, to - stretch); x < to; x++) {
+      missing += lost[x] ?? 0;
+      ink += all[x] ?? 0;
+    }
+    // A stretch with little ink (a gap) does not decide by a cell or two.
+    most = Math.max(most, missing / Math.max(ink, PRINT_ROWS));
+    if (to === cols) return most;
+  }
+}
+
+/** Adds one frame's line to the thing that stands in its place with its ink, or as a new one. */
+function sight(
+  seen: Sighting[],
+  line: TextLine,
+  frame: number,
+  rgb: Uint8Array,
+  width: number,
+): void {
+  const s = seen.find(
+    (o) =>
+      o.last !== frame &&
+      overlap(o.box, line) >= SAME_PLACE &&
+      sameInk(o.ink, print(rgb, width, line, o.ink.cols)),
+  );
+  const cols = Math.max(1, Math.round((PRINT_ROWS * line.w) / line.h));
+  const ink = print(rgb, width, line, cols);
   if (!s) {
-    seen.push({ worst: line, at: line, first: frame, last: frame, frames: 1 });
+    seen.push({
+      worst: line,
+      at: frame,
+      box: line,
+      ink,
+      first: frame,
+      last: frame,
+      frames: 1,
+    });
     return;
   }
-  if (upperCap(line) < upperCap(s.worst)) s.worst = line;
-  s.at = line;
+  if (upperCap(line) < upperCap(s.worst)) {
+    s.worst = line;
+    s.at = frame;
+  }
+  s.box = line;
+  s.ink = ink;
   s.last = frame;
   s.frames++;
 }
 
 const again = (s: Sighting) =>
-  s.frames > 1 ? `, seen on ${s.frames} frames up to frame ${s.last}` : "";
+  s.frames > 1 ? `, seen on ${s.frames} frames from frame ${s.first} to frame ${s.last}` : "";
 
-/** One finding for each frame on which something is first seen. */
-function firstSeen(
+/** One finding for each frame on which something is at its smallest. */
+function byFrame(
   seen: readonly Sighting[],
   format: FormatId,
   said: (s: Sighting) => string,
   floor: string,
 ): Finding[] {
-  return [...new Set(seen.map((s) => s.first))].map((frame) => ({
+  const frames = [...new Set(seen.map((s) => s.at))].sort((p, q) => p - q);
+  return frames.map((frame) => ({
     ok: false,
     subject: `frame ${frame}`,
     format,
     message: `${seen
-      .filter((s) => s.first === frame)
+      .filter((s) => s.at === frame)
       .map(said)
       .join("; ")}; ${floor}`,
   }));
@@ -519,9 +637,9 @@ export async function checkFloors(
     const small: Sighting[] = [];
     try {
       for (const frame of sample) {
-        const found = textLines(decoded.read(frame), decoded.w, decoded.h);
-        for (const l of found) {
-          if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame);
+        const rgb = decoded.read(frame);
+        for (const l of textLines(rgb, decoded.w, decoded.h)) {
+          if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame, rgb, decoded.w);
           lines++;
           if (l.capPx === undefined) {
             noCap++;
@@ -534,7 +652,7 @@ export async function checkFloors(
     }
     const named = floorNamed(spec);
     const failed = (s: Sighting) => `${described(s.worst, floor)}${again(s)}`;
-    const failures = firstSeen(small, format, failed, named);
+    const failures = byFrame(small, format, failed, named);
     findings.push(...failures);
     if (failures.length > 0) continue;
     const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
