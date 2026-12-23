@@ -30,8 +30,8 @@ const notFetched = (font: string) =>
   `drawn with a stand-in because ${font} could not be fetched: connect and render again, or ${BESIDE}`;
 const notThere = (family: string) =>
   `${family} is on neither this Mac nor in the film, so its text was drawn in another font: name ` +
-  "it in a <style> of the page and framevise fetches it, or put its file in fonts/ beside the " +
-  "page with @font-face";
+  "it in a <style> of the page, with the exact spelling and capitals its source uses, and " +
+  "framevise fetches it, or put its file in fonts/ beside the page with @font-face";
 const skipping = (family: string) =>
   `${family} was not drawn: its @font-face says font-display: optional, which lets the browser ` +
   "skip a font that is not there at once: write font-display: block";

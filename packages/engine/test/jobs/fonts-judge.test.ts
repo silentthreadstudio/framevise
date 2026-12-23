@@ -77,6 +77,11 @@ const TABLE: [string, Heard, RegExp[]][] = [
     heard(said("Own", { by: { "": "Ag" }, skipped: true })),
     [/^Own was not drawn.*font-display: optional.*font-display: block/],
   ],
+  [
+    "a name in other letters than the source's",
+    heard(said("zz test", { there: false, by: {} })),
+    [/exact spelling and capitals/],
+  ],
   ["an arrow the font never had", heard(said("Lora", { by: { Lora: "Go", "": "→" } })), []],
 ];
 
