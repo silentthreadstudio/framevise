@@ -37,8 +37,9 @@ Glance: none.
   `the beat itself`.
 - `change` is the one thing the viewer waits for in this scene, and when it comes, in words: early,
   near the middle, near the end. `until then` is what visibly moves towards it. A bob, a drift or a
-  text appearing is not a change. If you cannot name one, join this scene to the next. A scene quiet
-  on purpose writes `change: none, quiet because …`. Nothing moves only to fill time.
+  text appearing is not a change. If you cannot name one, join this scene to the next. At most one
+  scene in a film may be quiet on purpose, never the first: write `change: none, quiet because …` and
+  tell the owner at the gate.
 - `stays` is what stays on screen. `next` is `carried`, `end`, or why it cuts.
 - `Riskiest` is one scene or one join, and why it could fail.
 - `Rests` names every place the picture holds still, the ending included, or `none`.
@@ -73,13 +74,22 @@ Then in `film.json`, when the film needs them:
 - `text`: every showing of every word, `{"id", "on", "off"}`, `id` a `world.text` key. A text needs
   0.3 s a word plus 0.5 s. `"glance": "why"` is for rhythm and texture only, never a way past a text
   the viewer needs: give that one more time, or fewer words.
-- `triggers` `{}`, `sfx` `[]`, `roots`: one page per format.
+- `triggers` `{}`, `sfx` effects (section 5) or `[]`, `roots`: one page per format.
 
 ## 4. Grey
 
-Read the three basics in `fv-techniques` first. The picture shows the change before the words explain
-it. A text arrives from the thing it names, or on its cue with a short move; it does not just switch
-on, unless you mean a cut.
+Read the three basics in `fv-techniques` first.
+
+- The picture shows the change before the words explain it. Before the change the thing gathers
+  itself, with a short pull the other way or a slowing. The change is the fastest move of the scene,
+  and it lands before anything else starts.
+- One thing leads at a time: a text arrives before the change or after it has landed. It arrives from
+  the thing it names, or on its cue with a short move; it does not just switch on, unless you mean a
+  cut.
+- Compose each format for its own shape: one main thing, large enough to read on a phone, not a big
+  dot on a thin line. Words sit in `safe.title`, spoken captions in `safe.captions`. What must be seen
+  stays above `safe.decorationBelowY` where the format has it (4x5 has none); run the ground or table
+  on below, to the edge. Nothing passes over words, also while they arrive.
 
 A scene's folder:
 
@@ -89,7 +99,7 @@ A scene's folder:
 | `move.js` | where each box is at time `t`. All movement is here |
 | `times.js` | written by `{{profile.cli.name}} cues build`. Never write it |
 | `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
-| `look/look.js` | empty for grey: the look draws inside the boxes there |
+| `look/look.js` | draws inside the boxes; empty when there is no canvas |
 
 Write each file yourself: no script that generates them.
 
@@ -97,24 +107,30 @@ Write each file yourself: no script that generates them.
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
 - Text: a font size at least 1.5 times the format's `floors.textPx` in `film.json`.
 - The background goes on `#root`. A `body` background is not drawn.
-- A thing hard to draw is a box with its name, at its real size.
+- A thing hard to draw is a box with its name, at its real size. Many small parts are not a box: see
+  below.
 - Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
-  changes in it: thin lines, small dots and arriving words do not reach that.
-- A join: the last frame of one scene and the first of the next have the box at the same place and
-  size.
+  changes in it: thin lines, a few small dots and arriving words do not reach that.
+- A join: a box or part has the same place, size **and speed** on both sides. What is moving at the
+  cut keeps moving.
 - `move.js` uses `t` alone: no clock, no `Math.random()`, no CSS animation, no timer.
 - A page reads only its own folder. A file outside it is left out without failing the render.
 
-**To show an earlier scene again** (a rewind): make its video (`render hook`, `assemble --beat hook`),
-then **copy**
-`beats/hook/renders/hook-9x16.mp4` into this scene's folder and draw it with
-`<video class="clip" id="again" src="hook-9x16.mp4" data-start="0" data-duration="2" data-track-index="1" muted>`.
-Copy it again whenever that scene changes: nothing warns you.
+### Many small parts (grains, drops, a crowd)
+
+**`move.js` says where each part is; `look/look.js` draws them all, in grey now.** The look later
+changes only that drawing. Open [the canvas scene](references/many-parts.md) before writing one.
+
+**To show an earlier scene again**, follow [the rewind](references/rewind.md).
 
 ## 5. Sound
 
 - No command here makes or adds a voice or a sound: use what `film.json` `sources` and
   `manifest.jsonl` hold, and never invent an asset id.
+- An effect is one entry in a scene's `sfx`, when a `manifest.jsonl` row with capability `sfx` gives
+  its `asset`: `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>",
+  "gainDb": -12, "kind": "action", "what": "the dough meets the rim"}`. `kind` is `action` or
+  `accent`. With no voice, name the contacts first and give each a cue, so its sound can land on it.
 - A stand-in voice (free local, or the owner's rough take): say so at the gate and offer the real
   takes before the owner approves.
 - With no voice, the scenes time themselves. Tell the owner the grey film is silent.
@@ -132,7 +148,8 @@ Each command with `--json`. Fix a failure before the next one.
 5. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
    `film/animatic/`.
 6. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle and last of each
-   scene. Is every word inside the frame, does the change show, does the join hold?
+   scene, and one while each text arrives. Is every word inside the frame and uncovered, does the
+   change show, does the join hold?
 7. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
    the gate's. Change nothing in `film/animatic/` by hand.
 

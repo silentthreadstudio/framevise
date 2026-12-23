@@ -1,23 +1,26 @@
 ---
 name: fv-build
-description: Puts a framevise film's approved look on each remaining scene, over the approved grey film, and renders each one. Use on the build step. Not for the grey film, the look, the stills or the hardest scene.
+description: Puts a framevise film's approved look on each remaining scene, over the approved grey film, and renders each one. Use on the build step. Not for the grey film, the look, the stills or the beat step.
 license: Apache-2.0
 metadata:
   version: 0.1.0
 ---
 
-# The build step: the look on every other scene
+# The build step: the look on every scene not finished yet
 
-The hardest scene is approved. The other scenes still wear grey. Dress each one like it, one at a
-time.
+The hardest scene or join is approved. Dress each unfinished scene like it, one at a time.
+
+**If `Riskiest:` in `script.md` is a join, finish its two scenes first:** only the seconds around the
+join are dressed.
 
 ## Per scene
 
 1. Read its page, `move.js` and `beat.json`, the approved scene's `look/`, `stylesheet.md`, and the
    entries its `techniques` name in `film.json` (open them with `fv-techniques` before you write).
 2. Copy the approved scene's `look/` into this one, then change only what this scene's boxes need.
-   Change nothing outside `look/`: no page, no `move.js`, no time, no word.
-3. In `look.css`, paint only. In `look.js`, draw inside the boxes as a function of time:
+   Outside `look/`, change only `intendedStill` in `film.json`, for a rest the look leaves still.
+3. In `look.css`, paint only. In `look.js`, draw inside the boxes as a function of time; for a canvas,
+   call `move.js`'s `place(i, t)`, never work out a place here:
 
 ```js
 {

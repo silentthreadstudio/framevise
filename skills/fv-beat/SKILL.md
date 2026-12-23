@@ -21,7 +21,7 @@ The owner approved the grey film, then the look. Show the owner the riskiest sce
 
 | Change | Never change |
 |---|---|
-| `look/look.css`, `look/look.js`, files in `look/`, `intendedStill` in `film.json` | the pages, `move.js`, cue times, lengths, words |
+| `look/`, `intendedStill` in `film.json`, effects (`sfx`) in `beat.json` | the pages, `move.js`, cue times, lengths, words |
 
 Movement and words were approved in grey. If the look cannot work without changing them, stop and
 say what and why. If the owner's own notes ask for it, make it, run `{{profile.cli.name}} cues build`,
@@ -33,6 +33,7 @@ and tell the owner what moved.
   `top`, `width`, `height` or `transform` on a box.
 - `look.js` draws **inside** the boxes, as a function of time. Breathing, grain and fills are yours;
   the box stays where `move.js` puts it.
+- For a canvas of many parts, call `move.js`'s `place(i, t)`; never work out a place here.
 
 ```js
 {
@@ -65,7 +66,8 @@ Each command with `--json`; fix a failure before the next one.
 5. `{{profile.cli.name}} check all`: fix what fails in your scene. A rest it calls still gets an
    `intendedStill` in `film.json`, starting about 0.8 s before the last move ends. `still for … % of the
    film` is not fixed by that: draw what changes larger or thicker in `look.js`, or stop and tell the
-   owner the movement must change.
+   owner the movement must change. A `floors` miss that points at texture, such as grains, not at
+   words: report it and leave the picture as it is.
 
 **A join**: finish both scenes as far as the last second of one and the first of the next. Then
 `{{profile.cli.name}} render all`, `mix` when the film has sound, `{{profile.cli.name}} assemble`, and
