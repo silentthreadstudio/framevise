@@ -229,36 +229,79 @@ onanimationend = () => { parent.fetch("/r?%22gone%22"); parent.document.getEleme
   });
 });
 
-describe("a page that goes elsewhere on hearing of an ending", { skip }, () => {
-  const handlers = [
-    ["its animation's end", `p.onanimationend = () => { location.href = "two.html"; };`],
-    ["a finished animation", `p.getAnimations()[0].finished.then(() => location.reload());`],
-    ["a form sent then", `p.onanimationend = () => f.requestSubmit();`],
+/** A splash screen: `script` sends it on when its animation or transition ends. */
+const splash = (script: string) =>
+  html(
+    `${STYLE}<p class="in" id="p" style="transition:color .2s">splash</p>
+<form id="f" action="two.html"></form><script>${script}</script>`,
+  );
+
+describe("a page that goes on when an ending tells it to", { skip }, () => {
+  const onwards = [
+    ["onanimationend", `p.onanimationend = () => { location.href = "two.html"; };`, "/two.html"],
+    [
+      "addEventListener",
+      `p.addEventListener("animationend", () => location.assign("two.html"));`,
+      "/two.html",
+    ],
+    [
+      "transitionend",
+      `p.ontransitionend = () => { location.href = "two.html"; };
+       getComputedStyle(p).color; p.style.color = "red";`,
+      "/two.html",
+    ],
+    ["a form sent then", `p.onanimationend = () => f.requestSubmit();`, "/two.html"],
+    [
+      "a reload",
+      `p.onanimationend = () => {
+         if (!sessionStorage.seen) { sessionStorage.seen = 1; location.reload(); }
+       };`,
+      "/",
+    ],
   ] as const;
-  for (const [name, script] of handlers) {
-    test(`is refused: ${name}`, async () => {
-      const page = `${STYLE}<p class="in" id="p">x</p><form id="f" action="two.html"></form>`;
-      await assert.rejects(
-        take({ "index.html": html(`${page}<script>${script}</script>`) }, [hold(300)]),
-        /the page goes to \/[^ ]* as soon as an animation or transition ends/,
-      );
+  for (const [name, script, url] of onwards) {
+    test(`is filmed: ${name}`, async () => {
+      const { navigations } = await take({ "index.html": splash(script) }, [hold(600)]);
+      assert.deepEqual(navigations, [["GET", url]]);
     });
   }
 
-  test("may route within its document, or go from a timer", async () => {
+  test("is refused when the page it lands on goes on the same way", async () => {
+    const to = (next: string) => splash(`p.onanimationend = () => { location.href = "${next}"; };`);
+    await assert.rejects(
+      take({ "index.html": to("a.html"), "a.html": to("b.html"), "b.html": to("a.html") }, [
+        hold(600),
+      ]),
+      /the page at \/ went to \/a\.html when an animation or transition ended, and \/a\.html goes on to \/b\.html/,
+    );
+  });
+
+  test("may go on by an ending again after a click or a timer in between", async () => {
+    const on = (next: string) => `p.onanimationend = () => { location.href = "${next}"; };`;
     const { navigations } = await take(
       {
-        "index.html": html(`${STYLE}<p class="in" id="p">x</p><script>
+        "index.html": splash(on("a.html")),
+        "a.html": splash(`setTimeout(() => { location.href = "b.html"; }, 100);`),
+        "b.html": splash(on("two.html")),
+      },
+      [hold(900)],
+    );
+    assert.deepEqual(
+      navigations.map(([, url]) => url),
+      ["/a.html", "/b.html", "/two.html"],
+    );
+  });
+
+  test("may route within its document", async () => {
+    const { navigations } = await take(
+      {
+        "index.html": splash(`
 navigation.addEventListener("navigate", (e) => { if (e.destination.url.endsWith("/in")) e.intercept(); });
-p.onanimationend = () => {
-  navigation.navigate("/in");
-  history.pushState(1, "", "#on");
-  setTimeout(() => { location.href = "two.html"; }, 100);
-};</script>`),
+p.onanimationend = () => { navigation.navigate("/in"); history.pushState(1, "", "#on"); };`),
       },
       [hold(600)],
     );
-    assert.deepEqual(navigations, [["GET", "/two.html"]]);
+    assert.deepEqual(navigations, []);
   });
 });
 

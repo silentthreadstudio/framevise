@@ -128,6 +128,10 @@ export class Take implements Film {
   /** The real time the last frame was taken. */
   shotAt = 0;
   #boundary = 0;
+  /** Where an ending has just sent the page, until that navigation is brought in. */
+  #hop: string | undefined;
+  /** The page whose ending led to the one shown; undefined when something else did. */
+  #hoppedFrom: string | undefined;
   readonly #counts = new Map<string, number>();
   /** Where the page's shared count stood at a request or an `open`, by the line's id. */
   readonly #sent = new Map<string, number>();
@@ -196,6 +200,8 @@ export class Take implements Film {
   }
 
   leaving(method: string, url: string): Leave {
+    this.#hoppedFrom = url === this.#hop ? this.navigation?.page() : undefined;
+    this.#hop = undefined;
     // Logged before the new page can send anything, and taken back if there is none.
     const event = this.event("navigate", { method, url });
     const left = this.site.leaving();
@@ -409,11 +415,17 @@ export class Take implements Film {
           return { ended: await screen?.round(end), left: screen?.left() };
         }, end);
         end = false;
+        // One such step is filmed. Two in a row may be pages that move each other on for ever.
         if (left !== undefined) {
-          throw new Error(
-            `the page goes to ${left} as soon as an animation or transition ends, which in a ` +
-              "take is at once; go there from a timer instead",
-          );
+          if (this.#hoppedFrom !== undefined) {
+            const here = this.navigation?.page();
+            throw new Error(
+              `the page at ${this.#hoppedFrom} went to ${here} when an animation or transition ` +
+                `ended, and ${here} goes on to ${left} the same way; in a take both are at once, ` +
+                "so go on from a timer instead",
+            );
+          }
+          this.#hop = left;
         }
         // What the page did on hearing of it is waited for like anything else.
         if (!ended) return;

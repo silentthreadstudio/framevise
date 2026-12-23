@@ -184,9 +184,10 @@ timer or `requestAnimationFrame` if it must be seen. The browser's clock for the
 frame first ends those there are: a finite one is finished, an endless one cancelled, whatever their
 length or delay. So `animationend`, `animationcancel`, `transitionend`, `finished` and `onfinish` reach
 the page for the first frame after the start. One started by the page on hearing that is shown at its
-start on that frame, and ends on the next. A page that goes to another one, or reloads, from the
-handler of such an ending is refused by name: which frame would show the new page is not certain. Go
-on from a timer instead. An endless animation is cancelled on the
+start on that frame, and ends on the next. A page may go to another one, or reload, from the handler
+of such an ending; if the page it lands on does so again the same way, the take is refused by name, so
+go on from a timer there. A handler that fetches or waits before it goes on is not seen by that rule.
+An ending the browser delivered later than the recorder expects would escape it too. An endless animation is cancelled on the
 first frame that meets it and stays cancelled: it is not in `getAnimations()` after, and its
 `animationcancel` handler runs once.
 
