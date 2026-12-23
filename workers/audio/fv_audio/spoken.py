@@ -189,7 +189,32 @@ def _noon(unit: str | None) -> str:
 def dashed(word: str) -> bool:
     """Whether a word holds a digit and a dash of any kind, whatever its shape: each such word that is read
     is listed, so that none is read untold."""
-    return any(c.isnumeric() for c in word) and any(unicodedata.category(c) == "Pd" or c in "−\u00ad" for c in word)
+    return _numbered(word) and any(map(_is_dash, word))
+
+
+def _is_dash(char: str) -> bool:
+    return unicodedata.category(char) == "Pd" or char in "−\u00ad"
+
+
+def _lone_dash(word: str) -> bool:
+    return all(map(_is_dash, word))
+
+
+def _between_numbers(words: list[str]) -> bool:
+    """Whether a dash stands alone between two numbers: it is a pause, where "to" may be meant."""
+    return any(_lone_dash(b) and _numbered(a) and _numbered(c) for a, b, c in zip(words, words[1:], words[2:]))
+
+
+# A dash before a number, past any opening punctuation.
+_SIGN = re.compile(r"""^([\[({"'“‘]*)([-‐‑‒–—―−]+)(?=\.?\d)""")
+
+
+def _heard(word: str) -> str:
+    """A dashed number's word with no form, as it is listed: with what the voice makes of a dash that stands
+    alone (a pause) or before the number ("minus" for a hyphen or a minus sign, else a pause)."""
+    if _lone_dash(word):
+        return MARKS.get(word, word)
+    return _SIGN.sub(lambda m: m[1] + ("minus " if m[2].translate(HYPHENS) in ("-", "−") else "—"), word)
 
 
 def joined(word: str) -> bool:
@@ -427,12 +452,16 @@ def said_lines(lines: list[str], film: dict[str, str], wanted=money) -> list[dic
     out = []
     for line in lines:
         words = line.split()
-        if not any(map(wanted, words)):
+        numbers = wanted is dashed
+        if not (any(map(wanted, words)) or numbers and _between_numbers(words)):
             continue
         said = []
         for start, end, form in units(words, film):
             text = " ".join(words[start:end])
-            said.append(text if form is None else around(text, form))
+            if form is not None:
+                said.append(around(text, form))
+            else:
+                said.append(_heard(text) if numbers else text)
         out.append({"line": line, "said": " ".join(said)})
     return out
 

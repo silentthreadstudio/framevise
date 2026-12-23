@@ -246,8 +246,10 @@ falls. When none is sure, it says to write the word out as it should be said.
 
 **Read the result's `numbers` before the take is used.** A score that goes up (`3-5`, `0-2`) or a part number
 (`737-800`, `123-456`) looks like a range and is read as one; nothing in the text tells them apart. `speak`
-and `align` list each line that holds a word with a digit and a dash, such as `GPT-4` or `24-hour`, as written
-and as said:
+and `align` list each line that holds a word with a digit and a dash, such as `GPT-4` or `24-hour`, or a
+dash standing alone between two numbers (`5 - 10`), as written and as said. In `said`, `—` is a pause
+(`5 - 10` is "5 — 10": write "to" if it is meant) and a hyphen before a number shows as "minus" (`5 -10` is
+"5 minus 10"):
 
 ```json
 { "numbers": [{ "line": "Pages 101-105 cover it.", "said": "Pages 101 to 105 cover it." }] }

@@ -131,9 +131,35 @@ def test_every_dashed_number_that_was_read_is_listed():
     assert spoken.said_lines(lines, film, spoken.dashed) == [
         {"line": lines[0], "said": "Pages 101 to 105, then Q1 to Q4 and noon to 5 p.m.."},
         {"line": lines[1], "said": "Open nine to five on x86-64 for five to ten dollars."},
-        {"line": lines[2], "said": lines[2]},
+        {"line": lines[2], "said": "GPT-4 and a 24-hour A4-size plan, 5 — 10."},
         {"line": lines[3], "said": "A 10 to 20 lot, then 3-1."},
     ]
+
+
+@pytest.mark.parametrize(
+    "line, said",
+    [
+        ("Seats 5 - 10 are free.", "Seats 5 — 10 are free."),
+        ("Seats 5 \u2013 10, or (7) -- 9.", "Seats 5 — 10, or (7) — 9."),
+        ("Pay 5% \u2014 10% now.", "Pay 5% — 10% now."),
+        ("It is 5 -10.", "It is 5 minus 10."),
+        ("From \u2011.5 to (-10) here.", "From minus .5 to (minus 10) here."),
+        ("Drop to \u201310 now.", "Drop to —10 now."),
+    ],
+)
+def test_a_dash_at_a_number_is_listed_as_it_is_said(english, line, said):
+    assert phonemes.words(english, line)
+    assert spoken.said_lines([line], {}, spoken.dashed) == [{"line": line, "said": said}]
+
+
+@pytest.mark.parametrize("line", ["Wait - 10 more.", "Take 5 - then go.", "Ten - five.", "5 , 10"])
+def test_a_dash_that_is_not_between_two_numbers_lists_nothing(line):
+    assert spoken.said_lines([line], {}, spoken.dashed) == []
+
+
+def test_a_form_for_the_whole_stretch_is_what_is_listed():
+    film = spoken.film({"5 - 10": "five to ten"})[0]
+    assert spoken.said_lines(["Seats 5 - 10."], film, spoken.dashed) == [{"line": "Seats 5 - 10.", "said": "Seats five to ten."}]
 
 
 # What a person may mean by the word, each offered only where it is right. None: no wording is offered.
