@@ -3,7 +3,8 @@
  * so a second engine started on the same home stops there and touches nothing. Then it opens the
  * gate page on 127.0.0.1 with a fresh session token, the room API beside it on the same listener,
  * answers the API on the Unix socket, and writes the lock file last, once it answers. It removes
- * only the files it put in the home (`owned.ts`).
+ * only the files it put in the home (`owned.ts`), and ends once its socket or lock is no longer
+ * there (`watch.ts`).
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,6 +20,7 @@ import { createPage } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
 import { createApi } from "./server.ts";
 import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
+import { endEngine, type WatchOptions, watchFiles } from "./watch.ts";
 import { createWork, type Work, type WorkOptions } from "./work.ts";
 
 export { JournalBusyError, SocketPathError };
@@ -45,6 +47,8 @@ export interface ServeOptions {
   log?: (message: string) => void;
   /** How renders run: the HyperFrames CLI and the machine; the real ones when absent. */
   work?: WorkOptions;
+  /** How the engine looks for its socket and lock; the real pace and clock when absent. */
+  watch?: WatchOptions;
 }
 
 export interface Engine {
@@ -120,7 +124,9 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     return name;
   };
   let work: Work | undefined;
+  let unwatch = () => {};
   const cleanup = async () => {
+    unwatch();
     events.close();
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
@@ -218,14 +224,19 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     writeFileSync(lockFile, `${JSON.stringify(lock)}\n`, { mode: 0o600, flag: "wx" });
     files.lock = place(lockFile, paths.lock);
     let stopped: Promise<void> | undefined;
-    return {
-      info,
-      pagePort,
-      stop: () => {
-        stopped ??= cleanup();
-        return stopped;
-      },
+    const stop = () => {
+      stopped ??= cleanup();
+      return stopped;
     };
+    unwatch = watchFiles(
+      [files.socket, files.lock],
+      (why) => {
+        log(`stopping: ${why}`);
+        endEngine(stop, log);
+      },
+      options.watch,
+    );
+    return { info, pagePort, stop };
   } catch (e) {
     await cleanup().catch(() => {});
     throw e;
