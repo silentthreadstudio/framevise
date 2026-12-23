@@ -108,20 +108,16 @@ const root = document.getElementById("root");
 const T = window.TIMES[root.dataset.format];
 const el = (id) => document.getElementById(id);
 const clamp = (v) => Math.min(1, Math.max(0, v));
-/** 0 to 1, slowing as it arrives. */
 const arrive = (t, from, to) => 1 - (1 - clamp((t - from) / (to - from))) ** 3;
-/** 0 to 1, easing at both ends. */
 const travel = (t, from, to) => {
   const p = clamp((t - from) / (to - from));
   return p * p * (3 - 2 * p);
 };
-/** Shows a text while it is on, rising into place. */
 const enter = (node, id, t, below) => {
   const on = T.text[id].find((s) => t >= s.on && t < s.off);
   node.style.opacity = on ? 1 : 0;
   if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
 };
-/** Stands a box, centred, on the table. */
 const stand = (id, w, h) => {
   const s = el(id).style;
   s.left = `${540 - w / 2}px`;
@@ -217,7 +213,6 @@ const stand = (id, w, h) => {
 };
 
 function renderAt(t) {
-  // Gas rises and lifts the top.
   const lands = [0, 1, 2].map((i) => T.cues.gas + 0.6 * i + 1);
   const pushed = lands.reduce((sum, at) => sum + 30 * arrive(t, at, at + 0.2), 0);
   // The join: it was climbing 100 px a second, so it goes on and slows to rest.
@@ -246,7 +241,7 @@ renderAt(0);
 ```css
 body { margin: 0; }
 #root { background: #16181d; color: #eceef1; font: 84px/1.25 Helvetica, Arial, sans-serif; }
-.table { border-top: 60px solid #3a3f47; box-sizing: border-box; /* legs */
+.table { border-top: 60px solid #3a3f47; box-sizing: border-box;
   background: linear-gradient(90deg, #0000 8%, #3a3f47 0 14%, #0000 0 86%, #3a3f47 0 92%, #0000 0); }
 .tin { border: 6px dashed #8b929c; border-top: 0; box-sizing: border-box; }
 .box { background: #3a3f47; border: 6px solid #8b929c; border-radius: 120px 120px 30px 30px;

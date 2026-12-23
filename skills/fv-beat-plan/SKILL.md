@@ -41,7 +41,7 @@ Glance: none.
   change. At most one scene in a film may be quiet on purpose, never the first: write
   `change: none, quiet because …` and tell the owner at the gate.
 - Give the film a shape: each scene differs from the one before in framing, size or speed, and one
-  change is the biggest of the film.
+  change is the biggest of the film. In a carried scene, make the difference after the join.
 - `stays` is what stays on screen. `next` is `carried`, `end`, or why it cuts.
 - `Riskiest` is one scene or one join, and why it could fail.
 - `Rests` names every place the picture holds still, the ending included, or `none`.
@@ -49,7 +49,7 @@ Glance: none.
 
 ## 3. The scenes
 
-Open [the whole example](references/example.md) before writing your first scene, and copy its shape.
+Open [the whole example](references/example.md) first and copy its shape.
 
 In `film.json`, take out `composition` and put `beats`, in film order, at their final lengths. Add a
 format only if the owner asks: each needs its own page. For each scene:
@@ -84,9 +84,8 @@ Read the three basics in `fv-techniques` first.
 - The picture shows the change before the words explain it. A soft or physical thing may first
   gather itself, with a short pull the other way or a slowing. The change is the fastest move of the
   scene, and it lands before anything else starts.
-- One thing leads at a time: a text arrives before the change or after it has landed. It arrives from
-  the thing it names, or on its cue with a short move; it does not just switch on, unless you mean a
-  cut.
+- One thing leads at a time: a text arrives before the change or after it lands, from the thing it
+  names or on its cue with a short move. It switches on only if you mean a cut.
 - Compose each format for its own shape: one main thing, large enough to read on a phone. Words
   sit in `safe.title`, spoken captions in `safe.captions`. In 9x16 use the whole height: words near
   the top, the thing as large as the room under them. What must be seen stays above
@@ -111,8 +110,7 @@ long, not several near-copies.
 - Text: a font size at least 1.5 times the format's `floors.textPx` in `film.json`.
 - The background goes on `#root`. A `body` background is not drawn.
 - A thing hard to draw is a box at its real size, its name painted by `look.css`
-  (`#dough::after { content: "dough"; }`). That name is no word of the film: never in the page or
-  `world.text`.
+  (`#dough::after { content: "dough"; }`). Never put that name in the page or `world.text`.
 - Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
   changes in it: thin lines, a few small dots and arriving words do not reach that.
 - A join: a box or part has the same place, size **and speed** on both sides. What is moving at the
@@ -135,10 +133,15 @@ into the grey page itself, copied into the scene's folder and placed the same wa
 - An effect is one entry in a scene's `sfx`, when a `manifest.jsonl` row with capability `sfx` gives
   its `asset`: `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>",
   "gainDb": -12, "kind": "action", "what": "the dough meets the rim"}`. `kind` is `action` or
-  `accent`. With no voice, name the contacts first and give each a cue, so its sound can land on it.
-- A stand-in voice (free local, or the owner's rough take): say so at the gate and offer the real
-  takes before the owner approves.
-- With a voice, give each scene its part of the take in `film.json`,
+  `accent`. With no voice, cue each contact, so its sound lands on it.
+- A stand-in voice (free local or the owner's rough take): say so at the gate, and offer real takes
+  before approval.
+- With a voice, add the take with `{{profile.cli.name}} asset add <file> --id take --capability voice`
+  and list it in `film.json`: `"sources": [{"id": "voice", "kind": "voice", "take": "take", "words":
+  "timeline/words.json", "aligner": {"model": "<what timed the words>", "stepMs": 20}}]`. That file is
+  `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]` in take seconds, or `[]` if nobody timed
+  them; then no cue names a word.
+- Then give each scene its part of the take in `film.json`,
   `"voice": {"slice": [from, to], "at": 0}`: take seconds, then where it starts in the scene. Cut
   between words, and make `dur` long enough for it.
 - With no sound, tell the owner the grey film is silent.
@@ -164,5 +167,4 @@ Each command with `--json`. Fix a failure before the next one.
 ## Notes from the owner
 
 Change only what the notes name. **A scene sent back a second time:** before tuning it
-again, offer the owner two new ideas of what the scene is, one line each. Tune instead if the owner
-asks for that.
+again, offer the owner two new ideas of what the scene is, one line each. Tune if the owner asks.

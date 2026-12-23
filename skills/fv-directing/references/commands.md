@@ -22,7 +22,11 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   copied into `idea.md`; without it `idea.md` is empty and must hold those words before research starts.
   `--format` is the film's one format (`16x9`, `9x16`, `1x1` or `4x5`); without it, `9x16`. Every
   film has the same steps; what it is made with is listed in `film.json` `sources`, and the script step checks
-  each one's files. An older
+  each one's files. A voice is
+  `"sources": [{"id": "voice", "kind": "voice", "take": "<asset id>", "words": "timeline/words.json",
+  "aligner": {"model": "<what timed the words>", "stepMs": 20}}]`, where `take` is the id `asset add` gave with
+  `--capability voice`, and the words file is `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]` in take
+  seconds, or `[]` when nobody timed them. An older
   `film.json` holds `timeline`: remove it before adding `sources`, keeping a voice driver there as a source with the
   id `voice`. `new` takes `--dir`, never `--film`.
 - `{{profile.cli.name}} next --json`: the next step, as
