@@ -58,8 +58,8 @@ describe("stage briefs", () => {
     assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);
   });
 
-  test("script says to write another video's path out", () => {
-    assert.match(briefFor("script").join("\n"), /another beat's video.*never build it by script/);
+  test("script says to write another file's path out", () => {
+    assert.match(briefFor("script").join("\n"), /another file.*never build it by script/);
   });
 
   test("look asks how things are drawn and allows the fonts folder", () => {

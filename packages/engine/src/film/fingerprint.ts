@@ -107,7 +107,7 @@ export function gitName(path: string): string | undefined {
 /** Finder's own files, which no film is made of. */
 const FINDERS = /^(\.DS_Store$|\._)/;
 /** An editor's swap and lock files, which have dot names: nothing of a film is in them. */
-export const SWAP = /(^|\/)(\.[^/]*\.sw[a-p]|\.[^/]*\.kate-swp|\.#[^/]*|\.[^/]*~)$/i;
+export const SWAP = /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/i;
 /** What an engine stopped while writing the cue table leaves behind, at the film's root. */
 export const CUE_LEFTOVER = /^\.cues\.json\.[^/]*\.tmp$/i;
 /** What does not count, by its path in the folder; so neither do the places of renders. */
@@ -125,7 +125,7 @@ const LEFT_OUT = [
  * An editor's backup or test file (`4913` is vim's). A renderer draws one like any other file, so it
  * is left out only while no file of the film names it. A folder so named counts as every folder does.
  */
-export const BACKUP = /(^|\/)(#[^/]*#|[^/]*~|[^/]*\.bak|4913)$/i;
+export const BACKUP = /(^|\/)(#[^/]*#|[^/]*~|[^/]*\.bak|4913|\.[^/]*\.kate-swp)$/i;
 /** Folders whose files draw nothing, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT =
   /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;

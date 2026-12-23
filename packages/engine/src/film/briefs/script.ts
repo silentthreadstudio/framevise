@@ -7,5 +7,5 @@ export const BRIEF: readonly string[] = [
   'notAClaim {reason}}. claim is the exact phrase with the number; where is "script.md" or "world.text.<key>".',
   `Capitals at least the format's floors, never under ${MIN_TEXT_CAP_PX} px on a 1080 px short side.`,
   `A rest over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill with its reason; at most ${MAX_STILL_SHARE * 100} % of the film is still.`,
-  "A page that draws another beat's video writes its path out: never build it by script.",
+  "A page that draws another file writes its path out: never build it by script.",
 ];
