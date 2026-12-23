@@ -5,7 +5,7 @@
  * folder behind.
  */
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -25,10 +25,12 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { importHashmap } from "../../src/film/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
-import { killAndWait } from "../helpers/child-exit.ts";
+import { killAndWait, looping } from "../helpers/child-exit.ts";
 import { writeMiniLab } from "./mini-lab.ts";
 
 const SECRET = "TOP-SECRET-OUTSIDE-THE-LAB";
+/** A race's limit, and the life of the program that races it. */
+const RACE_MS = 300_000;
 
 let tmp: string;
 let lab: string;
@@ -132,22 +134,20 @@ describe("importHashmap copies no hard-linked lab file", () => {
 describe("importHashmap copies from the file it checked", () => {
   test("leaks nothing while a process flips a lab file to a symlink, in 400 imports", {
     // About 6 s quiet, over 120 s on a loaded Mac; 400 imports are the least that catch a re-open.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     const secret = join(tmp, "secret.txt");
     writeFileSync(secret, SECRET);
     // Flips notes.md between a plain file and a symlink to the secret, by atomic renames.
-    const flipper = `
+    const flipperSetup = `
       const fs = require("fs"); const p = require("path");
       const [lab, secret] = process.argv.slice(-2);
-      const doc = p.join(lab, "notes.md"), a = p.join(lab, ".a"), b = p.join(lab, ".b");
-      for (;;) {
+      const doc = p.join(lab, "notes.md"), a = p.join(lab, ".a"), b = p.join(lab, ".b");`;
+    const flipper = `
         try { fs.rmSync(a, { force: true }); fs.symlinkSync(secret, a); fs.renameSync(a, doc); } catch {}
-        try { fs.writeFileSync(b, "# Notes"); fs.renameSync(b, doc); } catch {}
-      }`;
-    const child = spawn(process.execPath, ["-e", flipper, lab, secret], { stdio: "ignore" });
+        try { fs.writeFileSync(b, "# Notes"); fs.renameSync(b, doc); } catch {}`;
+    const child = await looping(flipperSetup, flipper, [lab, secret], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       let copied = 0;
       let skipped = 0;
       const leaked: string[] = [];
@@ -179,22 +179,20 @@ describe("importHashmap copies from the file it checked", () => {
 
   test("leaks nothing while a process flips a lab folder to a symlink, in 400 imports", {
     // About 3 s quiet, 100 s on a loaded Mac; 300 s is 3x the slowest node --test run seen.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     // Flips beats/b1-open/assets between the real folder and a symlink to `outside` (which holds
     // a secret.js): O_NOFOLLOW guards only the last name, so the folder is checked after the open.
     const assets = join(lab, "beats", "b1-open", "assets");
-    const flipper = `
+    const flipperSetup = `
       const fs = require("fs");
       const [assets, outside] = process.argv.slice(-2);
-      const ra = assets + ".ra", sa = assets + ".sa";
-      for (;;) {
+      const ra = assets + ".ra", sa = assets + ".sa";`;
+    const flipper = `
         try { fs.renameSync(assets, ra); fs.rmSync(sa, { force: true }); fs.symlinkSync(outside, sa); fs.renameSync(sa, assets); } catch {}
-        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}
-      }`;
-    const child = spawn(process.execPath, ["-e", flipper, assets, outside], { stdio: "ignore" });
+        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}`;
+    const child = await looping(flipperSetup, flipper, [assets, outside], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       const leaked: string[] = [];
       const raw: string[] = [];
       let ok = 0;
@@ -222,22 +220,20 @@ describe("importHashmap copies from the file it checked", () => {
 
   test("refuses, never fails raw, while a process flips a lab folder to a symlink loop", {
     // About 5 s quiet, 75 s on a loaded Mac; 300 s is 4x the slowest node --test run seen.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     // Flips beats/b1-open/assets between the real folder and a symlink to itself, so the lstat of
     // a name listed in it can meet the loop (ELOOP, or EINVAL on macOS): about 1 in 1000 imports.
     const assets = join(lab, "beats", "b1-open", "assets");
-    const flipper = `
+    const flipperSetup = `
       const fs = require("fs");
       const [assets] = process.argv.slice(-1);
-      const ra = assets + ".ra";
-      for (;;) {
+      const ra = assets + ".ra";`;
+    const flipper = `
         try { fs.renameSync(assets, ra); fs.symlinkSync(assets, assets); } catch {}
-        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}
-      }`;
-    const child = spawn(process.execPath, ["-e", flipper, assets], { stdio: "ignore" });
+        try { fs.unlinkSync(assets); fs.renameSync(ra, assets); } catch {}`;
+    const child = await looping(flipperSetup, flipper, [assets], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       const raw: string[] = [];
       let looped = 0;
       for (let run = 0; run < 400; run++) {
@@ -262,22 +258,20 @@ describe("importHashmap copies from the file it checked", () => {
 
   test("skips a file removed while the lab is read, in 200 imports or more", {
     // About 3 s quiet, 45 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     // Makes and removes a file in a beat folder over and over, so the copy lists it and then
     // finds it gone.
-    const churn = `
+    const churnSetup = `
       const fs = require("fs"); const p = require("path");
       const [folder] = process.argv.slice(-1);
-      const file = p.join(folder, "churn.js");
-      for (;;) {
+      const file = p.join(folder, "churn.js");`;
+    const churn = `
         try { fs.writeFileSync(file, "// churn"); } catch {}
-        try { fs.unlinkSync(file); } catch {}
-      }`;
+        try { fs.unlinkSync(file); } catch {}`;
     const assets = join(lab, "beats", "b1-open", "assets");
-    const child = spawn(process.execPath, ["-e", churn, assets], { stdio: "ignore" });
+    const child = await looping(churnSetup, churn, [assets], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       const { raw, removed } = await importsWhile(/assets\/churn\.js was removed/);
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found churn.js gone");
@@ -288,23 +282,19 @@ describe("importHashmap copies from the file it checked", () => {
 
   test("skips a folder removed while the lab is read, in 200 imports or more", {
     // About 3 s quiet, 42 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     // Makes a folder with a file in a beat folder and removes it whole, over and over, so the copy
     // finds the folder and then cannot list it.
-    const churn = `
+    const churnSetup = `
       const fs = require("fs"); const p = require("path");
       const [beat] = process.argv.slice(-1);
-      const dir = p.join(beat, "churn");
-      for (;;) {
+      const dir = p.join(beat, "churn");`;
+    const churn = `
         try { fs.mkdirSync(dir); fs.writeFileSync(p.join(dir, "a.js"), "// churn"); } catch {}
-        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-      }`;
-    const child = spawn(process.execPath, ["-e", churn, join(lab, "beats", "b1-open")], {
-      stdio: "ignore",
-    });
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}`;
+    const child = await looping(churnSetup, churn, [join(lab, "beats", "b1-open")], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       const { raw, removed } = await importsWhile(/b1-open\/churn\/ was removed/);
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found churn/ gone as it listed it");
@@ -315,21 +305,19 @@ describe("importHashmap copies from the file it checked", () => {
 
   test("skips a beat subfolder renamed away while the lab is read, in 200 imports or more", {
     // About 3 s quiet, 40 s on a loaded Mac; a rare race runs up to 2000 imports, not 200.
-    timeout: 300_000,
+    timeout: RACE_MS,
   }, async () => {
     // Renames beats/b1-open/assets out of the beat and back, over and over.
-    const mover = `
+    const moverSetup = `
       const fs = require("fs");
-      const [assets, away] = process.argv.slice(-2);
-      for (;;) {
+      const [assets, away] = process.argv.slice(-2);`;
+    const mover = `
         try { fs.renameSync(assets, away); } catch {}
-        try { fs.renameSync(away, assets); } catch {}
-      }`;
+        try { fs.renameSync(away, assets); } catch {}`;
     const assets = join(lab, "beats", "b1-open", "assets");
     const away = join(lab, "beats", "assets-away");
-    const child = spawn(process.execPath, ["-e", mover, assets, away], { stdio: "ignore" });
+    const child = await looping(moverSetup, mover, [assets, away], RACE_MS);
     try {
-      await new Promise((ready) => setTimeout(ready, 200));
       const { raw, removed } = await importsWhile(/b1-open\/assets\/ was removed/);
       assert.deepEqual(raw, []);
       assert.ok(removed > 0, "the race never hit: no import found assets/ gone as it listed it");
