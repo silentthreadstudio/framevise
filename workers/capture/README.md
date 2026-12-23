@@ -179,20 +179,36 @@ move only with that clock. Inner frames read the same clock whenever they are ma
 again after a save goes on from where it was, not from 1000. `performance.timeOrigin` is 12:00 UTC on
 1 January 2026, and adding `performance.now()` to it gives 599 s less than `Date.now()`.
 
-CSS animations and transitions, and those of `element.animate()`, are never seen moving: animate from a
-timer or `requestAnimationFrame` if it must be seen. The browser's clock for them stands still, and each
-frame first ends those there are: a finite one is finished, an endless one cancelled, whatever their
-length or delay. So `animationend`, `animationcancel`, `transitionend`, `finished` and `onfinish` reach
-the page for the first frame after the start. One started by the page on hearing that is shown at its
-start on that frame, and ends on the next. An endless
-animation is cancelled on the first frame that meets it and stays cancelled: it is not in
-`getAnimations()` after, and its `animationcancel` handler runs once.
+CSS animations and transitions, and those of `element.animate()`, run on the film's clock. Each frame
+shows them where a browser would have them, to about one frame, and `animationend`,
+`transitionend`, `finished` and `onfinish` reach the page on the first frame at or after the end: a
+menu slides open, a toast stays for the length of its bar, a splash screen of 1.2 s is filmed for 36
+frames at 30 a second. A paused one waits, and an endless one goes on. What the first page has
+running when it has loaded starts on the first frame; on a later page it starts as the page loads.
+One that a timer or a style begins between two frames starts within 16 ms of the film, as at a
+browser's paint. A transition taken back half way, as by a menu or a hover, is followed, and may end
+a frame after the browser's.
 
-A page may go to another one, or reload, from the handler of such an ending, as a splash screen does.
-Such a page is seen for one frame today, however long its animation: start the next page from a timer
-to film it in full. An element that removes itself at its animation's end, such as a toast, may never
-be seen today. Pages that send the visitor round a loop that way, with no step of the tape in between,
-are refused by name.
+The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
+`playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
+`currentTime`, `play()`, `pause()`, `finish()`, `cancel()` and `await animation.finished` do what
+they do in a browser. Not so: setting `startTime` has no effect, `new Animation(...)` is not held
+until the page plays it, `animation.overallProgress` and `ready` are the browser's own, and SVG's
+`<animate>` elements are not timed at all.
+
+`"motion": "instant"` in the tape ends them instead, which suits a quick demo: each frame first ends
+those there are, a finite one finished and an endless one cancelled, whatever their length or delay,
+so none is seen moving, the events reach the page on the first frame after the start, and an endless
+animation is not in `getAnimations()` after.
+
+Some cannot be timed and are ended at once on either clock: those in a sandboxed frame or a frame of
+another origin, and every view transition (below). `meta.json` names what was not shown (`notShown`).
+
+A page may go to another one, or reload, from the handler of an ending, as a splash screen does. On
+the film's clock that is time passing like any other. Only the same step made 10 times over by
+endings, with no step of the tape in between, is refused. With `instant` it would be at once, so
+pages that send the visitor round a loop that way are refused by name the first time round: going
+there and back twice by itself counts as a loop, even if it would have stopped there.
 
 That rule has limits. A loop behind a handler that fetches or waits before it goes on is not seen, and
 two looping pages once gave differing takes on a heavily loaded machine, for a reason not known. A loop
@@ -204,7 +220,8 @@ that meets one says so on stderr and in `meta.json` (`notShown`). A callback may
 answer; the frames meanwhile show the page as it is, not the old one held. `document.activeViewTransition`
 is set, but no `::view-transition` element is made, `:active-view-transition` and
 `:active-view-transition-type()` match nothing, and what it returns is not `instanceof ViewTransition`.
-In a sandboxed frame or a frame of another origin it is `finished` as soon as it has called back.
+In a sandboxed frame or a frame of another origin it is `finished` as soon as it has called back,
+and is named in `notShown` like any other.
 
 The film's page's IndexedDB work is waited for after each input and before each frame, since it
 answers in real time and a page often goes on once it has. A page that asks it again and again with no
@@ -223,8 +240,10 @@ Not repeatable, and not detected:
 - A transition or animation started and taken back between two frames may or may not have begun, so its
   `animationcancel` or `transitionend` may come in one take and not another. The same holds for
   `animationstart` and `transitionrun`, which the browser sends on its own clock.
-- An animation or transition in a sandboxed frame or a frame of another origin is finished by the
-  screenshot, and one in a declarative shadow root too: what the page does on hearing of it may land a frame apart.
+- An animation or transition in a sandboxed frame or a frame of another origin is ended before a
+  frame is taken, and one in a declarative shadow root with `instant` too: what the page does on
+  hearing of it may land a frame apart. A closed declarative shadow root is not reached at all, so
+  on the film's clock its animations stay at their start.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
