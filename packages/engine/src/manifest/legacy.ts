@@ -36,6 +36,7 @@ export function capabilityOf(kind: Asset["kind"], words: string): AssetCapabilit
     case "video":
     case "model3d":
     case "capture":
+    case "font":
       return kind;
     case "audio": {
       const said = wordsOf(words);

@@ -5,7 +5,8 @@ import { AssetId, Path, Slug } from "./common.ts";
 /**
  * What an asset is, never how it arrived: a file someone brought in is still an image, a track or
  * an effect, and its provider says who made it. A closed list: a new kind is a spec change.
- * `capture` is a recorded screen or browser session; `render` what a tool made from other assets.
+ * `capture` is a recorded screen or browser session; `render` what a tool made from other assets;
+ * `font` a typeface the film carries.
  */
 export const AssetCapability = z.enum([
   "image",
@@ -17,6 +18,7 @@ export const AssetCapability = z.enum([
   "sfx",
   "capture",
   "render",
+  "font",
 ]);
 export type AssetCapability = z.infer<typeof AssetCapability>;
 
@@ -29,7 +31,7 @@ export type ProviderId = z.infer<typeof ProviderId>;
 
 export const Asset = z.strictObject({
   id: AssetId,
-  kind: z.enum(["image", "audio", "video", "model3d", "data", "capture"]),
+  kind: z.enum(["image", "audio", "video", "model3d", "data", "capture", "font"]),
   files: z.array(z.strictObject({ path: Path, sha256: z.string().regex(/^[0-9a-f]{64}$/) })).min(1),
   tool: z.string().min(1),
   model: z.string().optional(),
@@ -57,7 +59,15 @@ export const Asset = z.strictObject({
     restrictions: z.array(z.string()).optional(),
     attribution: z.string().optional(),
   }),
-  source: z.strictObject({ url: z.string().optional(), note: z.string().optional() }).optional(),
+  /** Where the file came from. `author` made it; `read` is the day that was looked up. */
+  source: z
+    .strictObject({
+      url: z.string().optional(),
+      note: z.string().optional(),
+      author: z.string().optional(),
+      read: z.iso.date().optional(),
+    })
+    .optional(),
   made: z.strictObject({
     step: z.string().optional(),
     job: z.string().optional(),

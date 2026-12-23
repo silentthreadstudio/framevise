@@ -75,6 +75,18 @@ describe("an asset's capability and provider", () => {
     }
   });
 
+  test("a font is a kind and a capability", () => {
+    agree({ ...row, kind: "font", capability: "font" }, true, "a font");
+  });
+
+  test("a source may name its author and the day it was read, and need name neither", () => {
+    const from = (source: object) => ({ ...row, source });
+    agree(from({ url: "https://example.org/a" }), true, "an older row");
+    agree(from({ author: "Ann Lee", read: "2026-12-23" }), true, "both");
+    agree(from({ read: "yesterday" }), false, "a day that is none");
+    agree(from({ maker: "Ann Lee" }), false, "another field");
+  });
+
   test("an old row's backend is not the current shape: the engine maps it as it reads", () => {
     const { capability: _c, provider: _p, ...rest } = row;
     agree({ ...rest, backend: "comfy-cloud" }, false, "backend instead");
