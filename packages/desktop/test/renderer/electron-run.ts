@@ -10,6 +10,9 @@ export interface Limits {
   stallMs?: number;
   /** The whole run's limit. */
   limitMs: number;
+  /** How often the clock is read, and the gap that shows this process did not run. */
+  tickMs?: number;
+  gapMs?: number;
 }
 
 export function runScenario(
@@ -17,13 +20,21 @@ export function runScenario(
   runner: string,
   env: NodeJS.ProcessEnv,
   name: string,
-  { stallMs = 90_000, limitMs }: Limits,
+  { stallMs = 90_000, limitMs, tickMs = 5_000, gapMs = 30_000 }: Limits,
 ): Promise<{ output: string; stopped?: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(electron, [runner], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let last = "the start of Electron";
     let why: string | undefined;
+    // A sleeping or starved machine spends a limit without the scenario having had it.
+    let tick = Date.now();
+    let gap = 0;
+    const look = () => {
+      gap = Math.max(gap, Date.now() - tick);
+      tick = Date.now();
+    };
+    const clock = setInterval(look, tickMs);
     const stop = (reason: string) => {
       why ??= reason;
       child.kill("SIGKILL");
@@ -37,11 +48,17 @@ export function runScenario(
     const end = () => {
       clearTimeout(stall);
       clearTimeout(limit);
+      clearInterval(clock);
+      look();
       if (why === undefined || output.includes("SCENARIO done")) return resolve({ output });
       const restarted = output.includes("Network service crashed")
         ? " (Chromium's network service restarted)"
         : "";
-      resolve({ output, stopped: `${why} after "${last}"${restarted}` });
+      const slept =
+        gap > gapMs
+          ? `; the test process did not run for ${Math.round(gap / 1000)} s (the Mac slept or was starved)`
+          : "";
+      resolve({ output, stopped: `${why} after "${last}"${restarted}${slept}` });
     };
     const hear = (line: string) => {
       output += `${line}\n`;

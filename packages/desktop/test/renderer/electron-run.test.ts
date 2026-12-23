@@ -24,3 +24,9 @@ test.each([
   },
   30_000,
 );
+
+test("a scenario ended after this process stood still says so", async () => {
+  const run = stuck({ limitMs: 1_000, tickMs: 20, gapMs: 500 });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+  expect((await run).stopped).toContain("the test process did not run for");
+}, 30_000);
