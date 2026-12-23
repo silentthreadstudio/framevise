@@ -65,4 +65,12 @@ export {
   synthesize,
   wav,
 } from "./synth.ts";
-export { lanesOf, PEAKS_MAX, type SoundSource, type VideoInfo, videoInfo } from "./timeline.ts";
+export {
+  lanesOf,
+  PEAKS_MAX,
+  PICTURES_MAX,
+  picturesOf,
+  type SoundSource,
+  type VideoInfo,
+  videoInfo,
+} from "./timeline.ts";

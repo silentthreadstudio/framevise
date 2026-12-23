@@ -183,7 +183,8 @@ export function createRoom(options: RoomOptions): Handler {
       }
       if (head === "timeline" && rest.length > 1) {
         const [slug, ...file] = rest;
-        return timeline.serve(bySlug(decoded(slug)), file.join("/"));
+        const sheet = new URL(request.url).searchParams.get("sheet");
+        return timeline.serve(bySlug(decoded(slug)), file.join("/"), sheet, request);
       }
     }
     if (request.method === "POST") {

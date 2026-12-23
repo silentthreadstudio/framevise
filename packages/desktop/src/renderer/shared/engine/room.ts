@@ -39,7 +39,10 @@ export interface RoomClient {
     revision?: string,
     range?: readonly [number, number],
   ): Promise<Uint8Array>;
-  /** The lanes of a video of the film: `making` until the engine has made them, so ask again. */
+  /**
+   * The lanes and small pictures of a video of the film: `making` until the engine has made them,
+   * so ask again. The sheet's `url` can be loaded as it is.
+   */
   timeline(film: string, path: string): Promise<RoomTimelineResponse>;
   decide(gateId: string, request: RoomDecideRequest): Promise<GateDecideResponse>;
   note(request: RoomNoteRequest): Promise<Note>;
@@ -120,8 +123,12 @@ export function createRoomClient(
         cut: bytes.byteLength > TEXT_BYTES_MAX,
       };
     },
-    timeline: async (film, path) =>
-      RoomTimelineResponse.parse(await get(`timeline/${filePath(film, path)}`)),
+    timeline: async (film, path) => {
+      const found = RoomTimelineResponse.parse(await get(`timeline/${filePath(film, path)}`));
+      if (found === "making" || !found.pictures) return found;
+      const url = `${origin}${found.pictures.url}&token=${encodeURIComponent(token)}`;
+      return { ...found, pictures: { ...found.pictures, url } };
+    },
     decide: async (gateId, request) =>
       GateDecideResponse.parse(await post(`gates/${encodeURIComponent(gateId)}/decide`, request)),
     note: async (request) => Note.parse(await post("notes", request)),

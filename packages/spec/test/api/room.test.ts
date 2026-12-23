@@ -94,10 +94,14 @@ describe("a timeline", () => {
     assert.ok(ok(RoomTimelineResponse, "making"));
     assert.ok(ok(RoomTimelineResponse, answer));
     assert.ok(ok(RoomTimelineResponse, { ...answer, lanes: [] }));
+    const pictures = { url: "/u", w: 160, h: 200, columns: 1, times: [0] };
+    assert.ok(ok(RoomTimelineResponse, { ...answer, pictures }));
+    assert.ok(ok(RoomTimelineResponse, { ...answer, why: "no space left" }));
     for (const bad of [
       "made",
       { ...answer, seconds: 0 },
       { ...answer, lanes: [{ part: "mix", peaks: [] }] },
+      { ...answer, pictures: { url: "/u", w: 160, h: 200, columns: 1, times: Array(121).fill(0) } },
       { ...answer, lanes: [{ part: "sound", peaks: [1.1] }] },
       { ...answer, lanes: [{ part: "sound", peaks: Array(4001).fill(0) }] },
     ]) {

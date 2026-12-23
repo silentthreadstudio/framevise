@@ -108,4 +108,14 @@ describe("a timeline", () => {
     expect(await client.timeline("toy", "film/a b.mp4")).toBe("making");
     expect(urls).toEqual(["http://127.0.0.1:1/room/v0/timeline/toy/film/a%20b.mp4?token=t"]);
   });
+
+  test("gives the sheet of small pictures as a whole address", async () => {
+    const url = "/room/v0/timeline/toy/a.mp4?sheet=v1";
+    const pictures = { url, w: 160, h: 200, columns: 1, times: [0] };
+    const fetcher = async () => Response.json({ seconds: 1, lanes: [], pictures });
+    const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" }, fetcher);
+    expect(await client.timeline("toy", "a.mp4")).toMatchObject({
+      pictures: { url: `http://127.0.0.1:1${url}&token=t` },
+    });
+  });
 });

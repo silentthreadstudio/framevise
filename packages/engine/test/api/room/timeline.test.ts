@@ -63,7 +63,7 @@ interface Bench {
   timeline: ReturnType<typeof createTimeline>;
   /** A timeline as a restarted engine has it. */
   restart(): void;
-  ask(path?: string): Promise<Response>;
+  ask(path?: string, sheet?: string): Promise<Response>;
   /** Asks, waits for what that started and asks again. */
   made(path?: string): Promise<RoomTimeline>;
 }
@@ -97,7 +97,13 @@ async function bench(fn: (bench: Bench) => Promise<void>): Promise<void> {
     restart: () => {
       b.timeline = start();
     },
-    ask: async (path = MP4) => b.timeline.serve({ slug: "toy", dir: film }, path),
+    ask: async (path = MP4, sheet) =>
+      b.timeline.serve(
+        { slug: "toy", dir: film },
+        path,
+        sheet ?? null,
+        new Request("http://127.0.0.1/"),
+      ),
     made: async (path = MP4) => {
       await b.ask(path);
       await b.timeline.idle();
@@ -186,6 +192,39 @@ describe("room timeline", () => {
       assert.deepEqual(names(await b.made()), []);
     }));
 
+  test("serves the sheet of small pictures for this version of the video only", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      const { pictures } = await b.made();
+      assert.equal(pictures?.times.length, 4);
+      const url = new URL(pictures?.url ?? "", "http://127.0.0.1/");
+      assert.equal(url.pathname, `/room/v0/timeline/toy/${MP4}`);
+      const version = url.searchParams.get("sheet") ?? "";
+      const sheet = await b.ask(MP4, version);
+      assert.equal(sheet.headers.get("content-type"), "image/jpeg");
+      assert.equal(new Uint8Array(await sheet.arrayBuffer())[0], 0xff);
+      await assert.rejects(b.ask(MP4, "other"), refused(/no such picture/));
+      await video(join(b.film, "next.mp4"), 0.9);
+      renameSync(join(b.film, "next.mp4"), join(b.film, MP4));
+      await assert.rejects(b.ask(MP4, version), refused(/no such picture/));
+    }));
+
+  test("gives the lanes with one sentence when the pictures cannot be made", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      b.exec = async (argv, options) =>
+        argv.includes("-skip_frame")
+          ? { code: 1, signal: null, stderr: "No space left on device" }
+          : localExec(argv, options);
+      const answer = await b.made();
+      assert.deepEqual(names(answer), ["sound"]);
+      assert.equal(answer.pictures, undefined);
+      assert.match(answer.why ?? "", /no space left on the disk/);
+      b.now += 60_000;
+      b.exec = localExec;
+      assert.ok((await b.made()).pictures);
+    }));
+
   test("refuses a path that leaves the film, by name or by a link", () =>
     bench(async (b) => {
       await video(join(dirname(b.film), "outside.mp4"), 0.5);
@@ -270,7 +309,12 @@ for (const { name, listen } of LISTENS) {
           await new Promise((r) => setTimeout(r, 50));
           answer = (await room.ask({ path: at })).json();
         }
-        assert.deepEqual(names(RoomTimelineResponse.parse(answer) as RoomTimeline), ["sound"]);
+        const made = RoomTimelineResponse.parse(answer) as RoomTimeline;
+        assert.deepEqual(names(made), ["sound"]);
+        const sheet = made.pictures?.url ?? "";
+        const picture = await room.ask({ path: sheet });
+        assert.equal(picture.headers["content-type"], "image/jpeg");
+        assert.equal((await room.ask({ path: sheet, token: null })).status, 403);
         const gone = await room.ask({ path: "/room/v0/timeline/toy/none.mp4" });
         assert.equal(gone.status, 404);
         await until(() => readdirSync(join(room.home, "timeline")).length === 1, "one entry");

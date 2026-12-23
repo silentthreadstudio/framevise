@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { lanesOf, PEAKS_MAX, videoInfo } from "../../src/media/timeline.ts";
+import { lanesOf, PEAKS_MAX, picturesOf, videoInfo } from "../../src/media/timeline.ts";
 import { ffmpeg, scratch } from "./fixtures.ts";
 
 const tone = (file: string, amplitude: number, seconds: number) =>
@@ -78,5 +78,46 @@ describe("timeline lanes", () => {
         sound: false,
         picture: { w: 64, h: 80 },
       });
+    }));
+});
+
+/** A moving picture with a full picture every `gop` frames, at 30 a second. */
+const moving = (file: string, size: string, frames: number, gop: number) =>
+  ffmpeg([
+    ...["-f", "lavfi", "-i", `testsrc2=s=${size}:r=30`, "-frames:v", String(frames)],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", String(gop), "-sc_threshold", "0", file],
+  ]);
+
+describe("timeline small pictures", () => {
+  const pictured = async (dir: string, size: string, frames: number, gop: number) => {
+    const file = join(dir, "v.mp4");
+    await moving(file, size, frames, gop);
+    const info = await videoInfo(file);
+    return picturesOf(file, info.picture ?? { w: 0, h: 0 }, join(dir, "sheet.jpg"));
+  };
+
+  test("are the full pictures, 160 px on the short side", () =>
+    within(async (dir) => {
+      assert.deepEqual(await pictured(dir, "64x80", 90, 15), {
+        w: 160,
+        h: 200,
+        columns: 6,
+        times: [0, 0.5, 1, 1.5, 2, 2.5],
+      });
+      assert.equal((await pictured(dir, "160x90", 30, 15))?.h, 160);
+    }));
+
+  test("are one for a video with no full picture but its first", () =>
+    within(async (dir) => {
+      assert.deepEqual((await pictured(dir, "64x80", 90, 1000))?.times, [0]);
+    }));
+
+  test("are at most 120, spread over the video", () =>
+    within(async (dir) => {
+      const found = await pictured(dir, "64x80", 300, 1);
+      assert.equal(found?.times.length, 120);
+      assert.equal(found?.times[0], 0);
+      assert.ok((found?.times.at(-1) ?? 0) > 9.9);
+      assert.equal(found?.columns, 11);
     }));
 });

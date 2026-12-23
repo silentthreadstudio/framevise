@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -28,14 +29,14 @@ import { identity } from "../../film/picture.ts";
 import type { Journal } from "../../journal/index.ts";
 import { type Exec, localExec, withSignal } from "../../media/exec.ts";
 import { soundFolder } from "../../media/sound.ts";
-import { lanesOf, type SoundSource, videoInfo } from "../../media/timeline.ts";
+import { lanesOf, picturesOf, type SoundSource, videoInfo } from "../../media/timeline.ts";
 import { RefusalError } from "../../process/index.ts";
-import { filmRoot, openFilmFile } from "./media.ts";
+import { filmRoot, openFilmFile, serveMedia } from "./media.ts";
 
 export const KEPT_MAX = 64;
 export const KEPT_BYTES = 200 * 1024 * 1024;
 /** Raised when what is kept changes its shape, so an older engine's entries are made again. */
-const SHAPE = 1;
+const SHAPE = 2;
 /** How many videos may wait to be made; one asked for past this is queued when asked again. */
 const WAITING_MAX = 16;
 /** The longest one video may take, and the longest video drawn. */
@@ -45,6 +46,9 @@ const SECONDS_MAX = 3600;
 const RETRY_MS = 30_000;
 
 const PARTS = ["voice", "music", "effects"] as const;
+/** As `ROOM_PREFIX` of `index.ts`, which imports this module. */
+const AT = "/room/v0/timeline/";
+const NO_PICTURES = "no small pictures could be made of this video; the lanes and video still show";
 
 export interface TimelineOptions {
   /** The engine home. */
@@ -72,13 +76,17 @@ interface Version {
   entry: string;
   key: string;
   root: string;
-  /** The video's path in the film. */
+  /** The video's path in the film, and the room API path of its timeline. */
   path: string;
+  url: string;
   video: Found;
   parts: (Found | undefined)[];
   /** What each done job that made this path recorded, oldest first. */
   records: MadeFile[][];
 }
+
+/** A version's sheet of small pictures, by its name in the video's entry. */
+const sheetName = (key: string) => `sheet-${key}.jpg`;
 
 /** A sentence for the owner, and whether trying again later may go better. */
 class Unmade extends Error {
@@ -93,7 +101,11 @@ export function createTimeline(options: TimelineOptions) {
   const { home, journal, log, exec = localExec, now = Date.now } = options;
   const kept = join(home, "timeline");
   const waiting = new Set<string>();
-  const failed = new Map<string, { key: string; sentence: string; until: number }>();
+  /** Each video's last failure; `answer` holds the lanes when only its pictures failed. */
+  const failed = new Map<
+    string,
+    { key: string; sentence: string; until: number; answer?: RoomTimeline }
+  >();
   let queue: Promise<void> = Promise.resolve();
 
   // What an engine stopped halfway left: the journal is this engine's, so no other is making.
@@ -120,7 +132,9 @@ export function createTimeline(options: TimelineOptions) {
     });
     const seen = records.map((made) => made.map((f) => f.sha256));
     const key = hash([SHAPE, video.id, parts.map((p) => p?.id ?? null), seen]);
-    return { entry: hash([root, path]), key, root, path, video, parts, records };
+    const names = [film.slug, ...path.split("/")].map(encodeURIComponent).join("/");
+    const url = `${AT}${names}`;
+    return { entry: hash([root, path]), key, root, path, url, video, parts, records };
   };
 
   /** Whether the film still holds the files the version was told by. */
@@ -165,7 +179,24 @@ export function createTimeline(options: TimelineOptions) {
             ? [{ part: "sound" as const, file: version.video.path, format: "mov" as const }]
             : []);
         const lanes = await lanesOf(sources, info.seconds, folder, exec);
-        if (still(version)) publish(version, { seconds: info.seconds, lanes }, folder);
+        const answer: RoomTimeline = { seconds: info.seconds, lanes };
+        let passing: Unmade | undefined;
+        if (info.picture) {
+          try {
+            const sheet = join(folder, sheetName(version.key));
+            const made = await picturesOf(version.video.path, info.picture, sheet, exec);
+            answer.pictures = { url: `${version.url}?sheet=${version.key}`, ...made };
+          } catch (e) {
+            // The lanes are answered all the same, with the sentence beside them.
+            const why = unmade(e);
+            log(`no small pictures of ${version.path}: ${e instanceof Error ? e.message : e}`);
+            answer.why = why.passes ? why.message : NO_PICTURES;
+            if (why.passes) passing = why;
+          }
+        }
+        if (!still(version)) return;
+        if (passing) fail(version, passing.message, true, answer);
+        else publish(version, answer, folder);
       });
     } catch (e) {
       // A file that changed underneath is no failure: the next ask finds the new one.
@@ -178,13 +209,15 @@ export function createTimeline(options: TimelineOptions) {
     }
   };
 
-  const fail = ({ entry, key }: Version, sentence: string, passes: boolean) => {
+  const fail = (
+    { entry, key }: Version,
+    sentence: string,
+    passes: boolean,
+    answer?: RoomTimeline,
+  ) => {
+    const until = passes ? now() + RETRY_MS : Number.POSITIVE_INFINITY;
     failed.delete(entry);
-    failed.set(entry, {
-      key,
-      sentence,
-      until: passes ? now() + RETRY_MS : Number.POSITIVE_INFINITY,
-    });
+    failed.set(entry, { key, sentence, until, ...(answer ? { answer } : {}) });
     const [oldest] = failed.keys();
     if (failed.size > KEPT_MAX && oldest !== undefined) failed.delete(oldest);
   };
@@ -193,6 +226,13 @@ export function createTimeline(options: TimelineOptions) {
   const publish = ({ entry, key }: Version, answer: RoomTimeline, scratch: string) => {
     const folder = join(kept, entry);
     mkdirSync(folder, { recursive: true });
+    // The sheet first: a record never names one that is not there yet.
+    for (const name of listed(folder)) {
+      if (name !== sheetName(key)) rmSync(join(folder, name), { force: true });
+    }
+    if (answer.pictures) {
+      renameSync(join(scratch, sheetName(key)), join(folder, sheetName(key)));
+    }
     const record = join(scratch, "timeline.json");
     writeFileSync(record, JSON.stringify({ key, answer }));
     renameSync(record, join(folder, "timeline.json"));
@@ -206,6 +246,7 @@ export function createTimeline(options: TimelineOptions) {
       const record = JSON.parse(readFileSync(join(folder, "timeline.json"), "utf8"));
       if (record.key !== key) return undefined;
       const answer = RoomTimeline.parse(record.answer);
+      if (answer.pictures) statSync(join(folder, sheetName(key)));
       // Read now, so the longest unread are the ones to go.
       const at = new Date();
       utimesSync(folder, at, at);
@@ -216,17 +257,29 @@ export function createTimeline(options: TimelineOptions) {
   };
 
   return {
-    /** The answer for the video at `path` (still encoded) of the film. */
-    serve(film: Film, path: string): Response {
+    /**
+     * The answer for the video at `path` (still encoded) of the film, or with `sheet`, the sheet
+     * of small pictures of that version, which is answered only while it is the video's.
+     */
+    serve(film: Film, path: string, sheet: string | null, request: Request): Response {
       const version = versionOf(film, path);
       if (!version) {
         throw new RefusalError({ error: "not_found", message: "no such video in the film" });
       }
-      const answer = lookUp(version);
-      if (answer) return reply(answer);
       const { entry, key } = version;
+      const answer = lookUp(version);
+      if (sheet !== null) {
+        const found =
+          sheet === key && answer?.pictures
+            ? serveMedia(realpathSync(join(kept, entry)), sheetName(key), request)
+            : undefined;
+        if (found) return found;
+        throw new RefusalError({ error: "not_found", message: "no such picture of this video" });
+      }
+      if (answer) return reply(answer);
       const failure = failed.get(entry);
       if (failure?.key === key && now() < failure.until) {
+        if (failure.answer) return reply(failure.answer);
         throw new RefusalError({ error: "validation", message: failure.sentence });
       }
       if (!waiting.has(entry) && waiting.size < WAITING_MAX) {

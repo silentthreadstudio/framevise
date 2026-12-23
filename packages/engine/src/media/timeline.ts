@@ -1,14 +1,14 @@
 /**
  * What the room's timeline draws for one video: the peaks of its sound, on one scale for all its
- * lanes. Every program runs at low priority on one thread, so that it gives way to a render, and
+ * lanes, and a sheet of small pictures made from its full pictures alone. Every program runs at low priority on one thread, so that it gives way to a render, and
  * reads its input as the container named, so that a hostile file cannot pose as a list of others.
  */
 import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { PEAKS_MAX, type RoomLane } from "@framevise/spec";
+import { PEAKS_MAX, PICTURES_MAX, type RoomLane, type RoomPictures } from "@framevise/spec";
 import { type Exec, localExec, run } from "./exec.ts";
 
-export { PEAKS_MAX };
+export { PEAKS_MAX, PICTURES_MAX };
 
 /** Peaks a second, until a lane reaches `PEAKS_MAX`. */
 const PEAK_RATE = 30;
@@ -16,10 +16,15 @@ const PEAK_RATE = 30;
 const RATE = 16_000;
 /** A lane whose loudest sample is under this is silent: -60 dB of full scale. */
 const SILENT_PEAK = 33;
+/** The short side of a small picture, px, and the most of them in a row of the sheet. */
+const PICTURE_SHORT = 160;
+const COLUMNS = 11;
+/** A picture longer than this many times its other side would make a sheet without bound. */
+const SHAPE_MAX = 8;
 
 const QUIETLY = ["nice", "-n", "10"];
 
-const input = (format: "mov" | "wav", file: string) => [
+const input = (format: "mov" | "wav" | "mjpeg", file: string) => [
   ...["-protocol_whitelist", "file", "-f", format, "-i", file],
 ];
 
@@ -124,4 +129,77 @@ export async function lanesOf(
     part,
     peaks: peaks.map((v) => Math.round((v / scale) * 1000) / 1000),
   }));
+}
+
+/** When each full picture of the video is shown, read from its packets: nothing is decoded. */
+async function fullPictures(file: string, exec: Exec): Promise<number[]> {
+  const { lines } = await run(exec, [
+    ...QUIETLY,
+    ...["ffprobe", "-v", "error", "-select_streams", "v:0"],
+    ...["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"],
+    ...input("mov", file),
+  ]);
+  let start = Number.POSITIVE_INFINITY;
+  const full: number[] = [];
+  for (const line of lines) {
+    const [pts, flags = ""] = line.split(",");
+    const at = Number.parseFloat(pts ?? "");
+    if (Number.isNaN(at) || flags.includes("D")) continue;
+    start = Math.min(start, at);
+    if (flags.includes("K")) full.push(at);
+  }
+  return full.map((at) => Math.round((at - start) * 1000) / 1000).sort((a, b) => a - b);
+}
+
+/** The terms added in pairs: ffmpeg refuses a sum of 120 written in a row. */
+function sum(terms: readonly string[]): string {
+  if (terms.length === 1) return terms[0] as string;
+  const half = Math.ceil(terms.length / 2);
+  return `(${sum(terms.slice(0, half))}+${sum(terms.slice(half))})`;
+}
+
+/**
+ * Writes to `sheet` small pictures of at most `PICTURES_MAX` of the video's full pictures, spread
+ * over them, and says where each is; no other picture is decoded.
+ */
+export async function picturesOf(
+  file: string,
+  picture: { w: number; h: number },
+  sheet: string,
+  exec: Exec = localExec,
+): Promise<Omit<RoomPictures, "url">> {
+  if (Math.max(picture.w, picture.h) > SHAPE_MAX * Math.min(picture.w, picture.h)) {
+    throw new Error("the picture is too narrow to make small pictures of");
+  }
+  const full = await fullPictures(file, exec);
+  const count = Math.min(PICTURES_MAX, full.length);
+  if (count === 0) throw new Error("the video has no full picture");
+  const chosen = Array.from({ length: count }, (_, i) =>
+    count === full.length ? i : Math.round((i * (full.length - 1)) / (count - 1)),
+  );
+  const columns = Math.min(COLUMNS, count);
+  const rows = Math.ceil(count / columns);
+  const select = sum(chosen.map((n) => `eq(n,${n})`));
+  const size = [`lte(iw,ih),${PICTURE_SHORT},-2`, `lte(iw,ih),-2,${PICTURE_SHORT}`];
+  await run(exec, [
+    ...QUIETLY,
+    ...["ffmpeg", "-v", "error", "-y", "-threads", "1", "-skip_frame", "nokey"],
+    ...input("mov", file),
+    ...["-map", "0:v:0", "-vf"],
+    `select='${select}',scale='if(${size[0]})':'if(${size[1]})',tile=${columns}x${rows}`,
+    ...["-frames:v", "1", "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "5"],
+    ...["-f", "image2", "-update", "1", sheet],
+  ]);
+  const { lines } = await run(exec, [
+    ...QUIETLY,
+    ...["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0"],
+    ...input("mjpeg", sheet),
+  ]);
+  const [width = 0, height = 0] = (lines[0] ?? "").split(",").map(Number);
+  return {
+    w: width / columns,
+    h: height / rows,
+    columns,
+    times: chosen.map((n) => full[n] as number),
+  };
 }

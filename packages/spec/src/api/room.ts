@@ -206,11 +206,31 @@ export const RoomLane = z.strictObject({
 });
 export type RoomLane = z.infer<typeof RoomLane>;
 
+/** The most small pictures a timeline holds. */
+export const PICTURES_MAX = 120;
+
+/**
+ * Small pictures of the video's full pictures, on one sheet: picture `i` is `w` by `h` at column
+ * `i % columns` of row `floor(i / columns)`, and shows the video at `times[i]` seconds.
+ */
+export const RoomPictures = z.strictObject({
+  /** The sheet, a JPEG; the engine answers it as a path of the room API, without the token. */
+  url: z.string().min(1),
+  w: z.int().positive(),
+  h: z.int().positive(),
+  columns: z.int().positive(),
+  times: z.array(z.number().nonnegative()).min(1).max(PICTURES_MAX),
+});
+export type RoomPictures = z.infer<typeof RoomPictures>;
+
 /** The timeline of one version of a video. */
 export const RoomTimeline = z.strictObject({
   seconds: z.number().positive(),
   /** A silent part has no lane; a video with no sound has none. */
   lanes: z.array(RoomLane).max(3),
+  pictures: RoomPictures.optional(),
+  /** One sentence on why there are no small pictures, when making them failed. */
+  why: z.string().optional(),
 });
 export type RoomTimeline = z.infer<typeof RoomTimeline>;
 
