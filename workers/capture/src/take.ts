@@ -155,6 +155,8 @@ export class Take implements Film {
   /** Whether page animations run on the film's clock, not each to its end at once. */
   readonly onFilmClock: boolean;
   readonly parts: Parts;
+  /** What is waited for now, in words: a step that runs out of time says it. */
+  waiting = "the page to load";
 
   constructor(
     page: Page,
@@ -419,11 +421,13 @@ export class Take implements Film {
    */
   async settle(onFrame = false): Promise<void> {
     // What was typed may hold a language not loaded yet: the editor paints it on the clock's time.
+    this.waiting = "the editor to colour what was typed";
     await coloured(this.page, this.file);
     // Animations end once for each frame, when all else has landed.
     let end = onFrame;
     let endedSome = false;
     for (;;) {
+      this.waiting = "the page's own scripts, fonts and images";
       // A few turns of the event loop, on a channel the fake clock does not hold.
       const busy = await this.app.evaluate(async () => {
         await (window as unknown as RecorderWindow).__recorder?.turns();
@@ -437,6 +441,7 @@ export class Take implements Film {
       // Without it nothing says when the page is quiet, and this would wait for ever.
       if (busy === undefined) throw new Error("the recorder's script did not run in the page");
       // A page on its way to another goes before it is given anything more.
+      this.waiting = "a page on its way to load";
       if (await this.arrive()) {
         // A new page's are ended on this frame too, unless an ending is what led to it: two
         // pages that go to each other that way would do so for ever within one frame.
@@ -450,6 +455,7 @@ export class Take implements Film {
         (h) => h.mark?.startsWith("sent-") && h.request.frame() === app,
       ).length;
       if (busy <= inPage && this.site.pending() === held.length) {
+        this.waiting = "a frame inside the page";
         if (end) await this.#endApart();
         const next = this.#due(onFrame);
         if (next) {
@@ -457,7 +463,9 @@ export class Take implements Film {
           continue;
         }
         if (!onFrame) return;
+        this.waiting = "the browser to hand over its hidden parts";
         if (end) await this.parts();
+        this.waiting = "the page to run what is due on this frame";
         const { ended, left } = await this.page.evaluate(async (end) => {
           const screen = (window as unknown as EndingsWindow).__ends;
           return { ended: await screen?.round(end), left: screen?.left() };
@@ -477,6 +485,7 @@ export class Take implements Film {
         endedSome = true;
         continue;
       }
+      this.waiting = `the page's requests and storage (${busy} busy, ${this.site.pending()} unanswered)`;
       // A blocked request may never be reported finished.
       const blocked = this.site.blocked();
       if (blocked) throw new Error(`blocked a request to ${blocked}`);
@@ -530,6 +539,7 @@ export class Take implements Film {
 
   async #shoot(): Promise<void> {
     await this.settle(true);
+    this.waiting = "the picture of the frame";
     const state = await this.state();
     const started = performance.now();
     // The screenshot's "disabled" would end the page's animations: on the film's clock the rig's
@@ -579,6 +589,7 @@ export class Take implements Film {
   }
 
   async #run(ms: number): Promise<void> {
+    this.waiting = "the page's timers to return";
     const clock = () => this.page.clock.runFor(ms);
     await (this.navigation ? this.navigation.run(clock) : clock());
   }

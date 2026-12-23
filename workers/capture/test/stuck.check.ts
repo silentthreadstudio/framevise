@@ -24,7 +24,10 @@ describe("a take that runs out of time", { skip, concurrency: 3 }, () => {
       "index.html": html(link("two.html")),
       "two.html": html(`<p>x</p><script>onload = () => location.reload()</script>`),
     });
-    assert.match(error, /the page at \/two\.html never came to rest; look in app\//);
+    assert.match(
+      error,
+      /the page at \/two\.html never came to rest; look in app\/.*was waiting for /,
+    );
     assert.doesNotMatch(error, /server\.mjs/);
   });
 
@@ -33,7 +36,7 @@ describe("a take that runs out of time", { skip, concurrency: 3 }, () => {
       "index.html": html(button(`const again = () => fetch("/x").then(again); again()`)),
       "server.mjs": server(""),
     });
-    assert.match(error, /the page at \/ never came to rest; look in app\//);
+    assert.match(error, /the page at \/ never came to rest; look in app\/.*was waiting for /);
     assert.doesNotMatch(error, /server\.mjs/);
   });
 

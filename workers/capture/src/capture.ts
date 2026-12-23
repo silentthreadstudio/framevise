@@ -137,6 +137,8 @@ async function guarded<T>(
     /** The real time of the last frame; 0 before the first. */
     shotAt(): number;
     refused(): string | undefined;
+    /** What the take was last waiting for. */
+    waiting(): string | undefined;
   },
   work: () => Promise<T>,
 ): Promise<T> {
@@ -164,7 +166,8 @@ async function guarded<T>(
     } else if (page) {
       cause =
         `the page at ${page} never came to rest; look in app/ for a loop that does not end, a ` +
-        "reload, or a request sent again on every answer";
+        "reload, or a request sent again on every answer. The take was waiting for " +
+        (site.waiting() ?? "the page to load");
     }
     const why = [site.navigating(), cause].filter(Boolean).join(", ");
     return new Error(`ran past its limit of ${limitMs} ms${why ? `: ${why}` : ""}`);
@@ -252,6 +255,7 @@ export async function capture(
         navigating: () => navigation?.waiting(),
         shotAt: () => take?.shotAt ?? 0,
         refused: () => navigation?.refusal(),
+        waiting: () => take?.waiting,
       },
       work,
     );
