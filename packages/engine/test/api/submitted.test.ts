@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -324,6 +325,21 @@ describe("the videos a step shows", () => {
       /run framevise render b1, then framevise assemble --beat b1, or delete beats\/b1/,
     );
     rmSync(join(r.dir, "beats/b1/renders"), { recursive: true });
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("counts the videos of a beat that keeps its folder outside beats/", async () => {
+    const r = await rig({ at: "beat" });
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    cpSync(join(r.dir, "beats/b1"), join(r.dir, "scenes/b1"), { recursive: true });
+    const beat = join(r.dir, "scenes/b1/beat.json");
+    const roots = { "9x16": "scenes/b1/9x16.html", "16x9": "scenes/b1/16x9.html" };
+    json(beat, { ...JSON.parse(readFileSync(beat, "utf8")), roots });
+    film.beats[0].dir = "scenes/b1";
+    json(file, film);
+    await r.make("scenes/b1/renders/b1-9x16.mp4", undefined, "b1");
+    await r.make("scenes/b1/renders/b1-16x9.mp4", undefined, "b1");
     assert.deepEqual(await r.misses(), []);
   });
 

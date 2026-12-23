@@ -168,9 +168,20 @@ async function judge(
       )
     : [];
   const known = new Map([...wholes, ...own].map((v) => [v.path.toLowerCase(), v]));
+  const rendered = (path: string) => path.split("/").includes("renders");
   const shown = [
-    ...(whole ? videosUnder(film.dir, whole, () => true) : []),
-    ...(beats ? videosUnder(film.dir, "beats", (p) => p.split("/").includes("renders")) : []),
+    ...new Set([
+      ...(whole ? videosUnder(film.dir, whole, () => true) : []),
+      ...(beats ? videosUnder(film.dir, "beats", rendered) : []),
+      // A beat may keep its folder outside `beats/`: its videos are judged and counted all the same.
+      ...own.flatMap((v) =>
+        videosUnder(
+          film.dir,
+          posix.dirname(v.path),
+          (p) => p.toLowerCase() === v.path.toLowerCase(),
+        ),
+      ),
+    ]),
   ];
 
   const sounding = new Map<string, string>();
