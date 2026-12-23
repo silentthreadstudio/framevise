@@ -108,7 +108,8 @@ async function collect(
 
   const json = (): Film | undefined => {
     try {
-      return readFilmJson(dir, "film.json") as Film;
+      const value = readFilmJson(dir, "film.json");
+      return typeof value === "object" && value !== null ? (value as Film) : undefined;
     } catch (e) {
       if (!(e instanceof RefusalError)) throw e;
       return undefined;
@@ -129,7 +130,12 @@ async function collect(
   const listed = () => {
     const spec = json();
     if (!spec) return undefined;
-    const sources = filmSources(spec);
+    let sources: unknown;
+    try {
+      sources = filmSources(spec);
+    } catch {
+      return undefined;
+    }
     return Array.isArray(sources) && sources.every((s) => FilmSource.safeParse(s).success)
       ? sources
       : undefined;
@@ -181,7 +187,8 @@ async function collect(
       inputs[`the film's sound in ${format}`] = (await soundOf(own, undefined, format)).hash;
     } catch (e) {
       // A film that cannot be drawn leaves these out, which reads as changed.
-      if (e instanceof Moved || !(e instanceof RefusalError)) throw e;
+      const unreadable = typeof (e as { code?: unknown }).code === "string";
+      if (e instanceof Moved || !(e instanceof RefusalError || unreadable)) throw e;
     }
   };
 

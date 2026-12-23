@@ -38,6 +38,8 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
+import { RefusalError } from "../../src/process/index.ts";
+import { recordedInputs } from "../../src/process/inputs.ts";
 import { test } from "../helpers/deadline.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
@@ -656,15 +658,14 @@ describe("an approval of a gate that shows videos", () => {
     assert.equal(w.approved(), false);
   });
 
-  test("of a gate that shows no video is recorded at once, as before", async () => {
+  test("of a gate that shows no video records its inputs with the decision", async () => {
     const r = await rig({ at: "research" });
     const stage = stageGraph().stages.find((s) => s.id === "research");
     assert.ok(stage);
     r.journal.appendStage("demo", stage);
     r.film.process.openGate("research");
-    const answer = r.film.process.decide("demo.research", "approve");
-    assert.ok(!(answer instanceof Promise));
-    assert.equal(answer.status, "decided");
+    assert.equal((await r.film.process.decide("demo.research", "approve")).status, "decided");
+    assert.ok(recordedInputs(r.journal, "demo", "demo.research")?.["idea.md"]);
   });
 
   test("of an imported film is taken as before", async () => {
@@ -672,5 +673,93 @@ describe("an approval of a gate that shows videos", () => {
     await r.submit();
     r.film.process.openGate("script");
     assert.equal((await ways(r, GATE).socket("approve")).status, 200);
+  });
+});
+
+describe("an approval whose inputs changed", () => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const refused = async (answer: () => unknown) => {
+    try {
+      await answer();
+    } catch (e) {
+      assert.ok(e instanceof RefusalError, String(e));
+      return e.body;
+    }
+    assert.fail("not refused");
+  };
+  const approve = async (r: Rig, step: string, gate: string) => {
+    assert.equal((await r.submit(step)).ok, true, step);
+    r.film.process.openGate(step);
+    await r.film.process.decide(`demo.${gate}`, "approve");
+  };
+  /** The film approved, its package step current. */
+  const finished = async () => {
+    const r = await rig();
+    await r.deliverables();
+    await approve(r, "film", "film");
+    return r;
+  };
+  const edit = (r: Rig) => writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>new</html>");
+
+  test("a beat changed at the package step is named, and the film's approval comes back", async () => {
+    const r = await finished();
+    assert.equal(
+      (await refused(() => r.film.process.checkJob("hyperframes"))).hint?.slice(-21),
+      "framevise submit film",
+    );
+    edit(r);
+    const body = await refused(() => r.submit("package"));
+    assert.match(body.message ?? "", /beat b1 as drawn in 9x16.*run framevise submit film/);
+    // The step is the film's again: it renders, and its videos are judged.
+    r.film.process.checkJob("hyperframes");
+    assert.match(await r.said("film"), /made from an older picture/);
+    await r.deliverables();
+    await approve(r, "film", "film");
+    assert.equal(r.film.process.next()?.step, "package");
+  });
+
+  test("sending the film again once every step is done brings its approval back", async () => {
+    const r = await finished();
+    for (const step of ["package", "publish"]) {
+      mkdirSync(join(r.dir, step));
+      assert.equal((await r.submit(step)).ok, true, step);
+    }
+    assert.equal(r.film.process.next(), null);
+    edit(r);
+    assert.match((await refused(() => r.submit("publish"))).message ?? "", /submit film/);
+    await r.deliverables();
+    await approve(r, "film", "film");
+    assert.equal(r.film.process.next(), null);
+  });
+
+  test("two submits at once: one opens the approval, neither records a step", async () => {
+    const r = await finished();
+    edit(r);
+    const stages = r.journal.submissions("demo").length;
+    const both = await Promise.all([
+      refused(() => r.submit("package")),
+      refused(() => r.submit("package")),
+    ]);
+    assert.match(both.map((b) => b.message).join(), /changed since film was approved/);
+    assert.equal(r.journal.submissions("demo").length, stages);
+    assert.equal(r.journal.approvals("demo").filter((a) => a.record.what === "reopened").length, 1);
+  });
+
+  test("a replaced source of the grey film is named at the next submit", async () => {
+    const r = await rig({ at: "script" });
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...film, sources: [{ id: "screen", kind: "recording", tape: "tape.json" }] });
+    writeFileSync(join(r.dir, "tape.json"), "take one");
+    await r.deliverables("film/animatic");
+    await approve(r, "script", "animatic");
+    writeFileSync(join(r.dir, "tape.json"), "take two");
+    // Replaced, then put back before anything looked: nothing to say.
+    writeFileSync(join(r.dir, "tape.json"), "take one");
+    assert.match((await refused(() => r.submit("film"))).message ?? "", /the current step is look/);
+    writeFileSync(join(r.dir, "tape.json"), "take two");
+    const body = await refused(() => r.submit("look"));
+    assert.match(body.message ?? "", /tape\.json changed since animatic was approved/);
+    assert.equal(r.film.process.next()?.step, "script");
   });
 });

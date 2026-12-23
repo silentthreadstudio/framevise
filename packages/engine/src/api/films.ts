@@ -11,11 +11,14 @@ import { type Miss, ProcessDefinition, Slug, type Stage } from "@framevise/spec"
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
 import { madeRecord } from "../film/made.ts";
+import type { Digests } from "../film/picture.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
+import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
+import { type Inputs, recordedInputs } from "../process/inputs.ts";
 import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { keepRecord } from "./room/submission.ts";
@@ -33,7 +36,7 @@ export interface Film {
 
 /**
  * A film's process. Its `submit` and `decide` answer at once, but where a new film's stills or
- * videos are hashed first: then with a promise.
+ * videos, or an approval's inputs, are hashed first: then with a promise.
  */
 export type FilmProcess = Omit<Process, "submit" | "decide"> & {
   submit(
@@ -131,6 +134,10 @@ export function openFilms(options: FilmsOptions): Films {
     /** What the hashed files' check found, for the submit it is made in; read nowhere else. */
     const unchecked = [{ message: "the step's files were not checked; submit again" }];
     let found: Miss[] = unchecked;
+    /** Each approval's inputs as hashed for the call being made; read nowhere else. */
+    let taken: ReadonlyMap<string, Inputs> | undefined;
+    /** Kept while the engine runs, so a large source is hashed once until it is touched. */
+    const digests: Digests = new Map();
     const process = openProcess({
       journal,
       film: slug,
@@ -142,12 +149,44 @@ export function openFilms(options: FilmsOptions): Films {
         return misses.length > 0 || !hashed(stage) ? misses : found;
       },
       briefFor,
+      inputsNow: (stage) => taken?.get(stage),
     });
-    const submit: FilmProcess["submit"] = (step, options) => {
-      const stage = parsed.stages.find((s) => s.id === step);
-      if (process.mode === "lab" || !stage || !hashed(stage)) {
-        return process.submit(step, options);
+    /** The inputs of the approvals of `stages`, hashed now. */
+    const inputsOf = async (stages: readonly Stage[]) => {
+      const now = new Map<string, Inputs>();
+      for (const { id } of stages) {
+        now.set(id, await approvalInputs(journal, film, parsed.stages, id, digests));
       }
+      return now;
+    };
+    /** `call`, with those inputs in the process's hands and nothing between it and the journal. */
+    const withInputs = <T>(now: typeof taken, call: () => T): T => {
+      taken = now;
+      try {
+        return call();
+      } finally {
+        taken = undefined;
+      }
+    };
+    /** The stages whose approval recorded hashes, which a change could open again. */
+    const recorded = () =>
+      journal.gates(slug).flatMap((gate) => {
+        const approved = gate.status === "decided" && gate.decision.verdict === "approve";
+        const stage = parsed.stages.find((s) => s.id === gate.stage);
+        return approved && stage && recordedInputs(journal, slug, gate.gate_id) ? [stage] : [];
+      });
+    const submit: FilmProcess["submit"] = (step, options) => {
+      const approved = process.mode === "lab" ? [] : recorded();
+      if (approved.length === 0) return submitWith(undefined, step, options);
+      return inputsOf(approved).then((now) => submitWith(now, step, options));
+    };
+    const submitWith = (
+      now: typeof taken,
+      ...[step, options]: Parameters<Process["submit"]>
+    ): ReturnType<FilmProcess["submit"]> => {
+      const submitNow = () => withInputs(now, () => process.submit(step, options));
+      const stage = parsed.stages.find((s) => s.id === step);
+      if (process.mode === "lab" || !stage || !hashed(stage)) return submitNow();
       // A submit belongs to the round it began in: one the owner has since sent back is over.
       const gate = `${slug}.${stage.gate}`;
       const sentBack = () =>
@@ -157,7 +196,7 @@ export function openFilms(options: FilmsOptions): Films {
       const began = sentBack();
       const judge = (misses: Miss[]) => {
         found = sentBack() === began ? misses : [{ message: SENT_BACK }];
-        return process.submit(step, options);
+        return submitNow();
       };
       // What an output lacks is said at once, and nothing is hashed for it.
       const lacking = judgesMade(stage) ? checkOutputs(dir, stage) : [];
@@ -167,15 +206,16 @@ export function openFilms(options: FilmsOptions): Films {
         : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
     /**
-     * An approval of a gate that shows videos is judged as their submit was, and recorded with
-     * nothing between the last look and the journal. Asking for changes needs no video.
+     * An approval records the hashes of its inputs. One of a gate that shows videos is also judged
+     * as their submit was, and recorded with nothing between the last look and the journal. Asking
+     * for changes needs neither.
      */
     const decide: FilmProcess["decide"] = (id, verdict, note, pick) => {
-      const record = () => process.decide(id, verdict, note, pick);
+      const record = (now?: typeof taken) =>
+        withInputs(now, () => process.decide(id, verdict, note, pick));
       const gate = journal.gates(slug).find((g) => g.gate_id === id);
       const stage = parsed.stages.find((s) => s.id === gate?.stage);
-      const waits = gate?.status === "pending" && stage && showsVideo(stage);
-      if (verdict !== "approve" || process.mode === "lab" || !waits) return record();
+      if (verdict !== "approve" || gate?.status !== "pending" || !stage) return record();
       // The round the owner answers: how often it was sent back, and what was submitted.
       const round = () =>
         JSON.stringify([
@@ -183,26 +223,36 @@ export function openFilms(options: FilmsOptions): Films {
           journal.submissions(slug).findLast((s) => s.stage.id === stage.id)?.seq,
         ]);
       const began = round();
-      return withMadeMisses(
-        journal,
-        film,
-        stage,
-        (misses) => {
-          if (round() !== began) {
-            const message = `${id} changed while its videos were checked: look again, then decide`;
-            throw new RefusalError({ error: "out_of_order", message });
-          }
-          if (misses.length > 0) {
-            const message =
-              `${id} cannot be approved: ${misses.map((m) => m.message).join("; ")}. ` +
-              "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
-              "for changes, and the agent then runs that and submits again";
-            throw new RefusalError({ error: "validation", message });
-          }
+      const moved = (what: string) => {
+        if (round() === began) return;
+        const message = `${id} changed while ${what}: look again, then decide`;
+        throw new RefusalError({ error: "out_of_order", message });
+      };
+      return inputsOf([stage, ...recorded()]).then((now) => {
+        // Decided meanwhile: the journal refuses the second decision in its own words.
+        if (journal.gates(slug).find((g) => g.gate_id === id)?.status !== "pending") {
           return record();
-        },
-        onStillRead,
-      );
+        }
+        moved("its files were read");
+        if (process.mode === "lab" || !showsVideo(stage)) return record(now);
+        return withMadeMisses(
+          journal,
+          film,
+          stage,
+          (misses) => {
+            moved("its videos were checked");
+            if (misses.length > 0) {
+              const message =
+                `${id} cannot be approved: ${misses.map((m) => m.message).join("; ")}. ` +
+                "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
+                "for changes, and the agent then runs that and submits again";
+              throw new RefusalError({ error: "validation", message });
+            }
+            return record(now);
+          },
+          onStillRead,
+        );
+      });
     };
     // The gate's page lists by the same record the submit judges by; a lab film's is not judged.
     keepRecord(dir, () => (process.mode === "lab" ? undefined : madeRecord(journal, slug)));

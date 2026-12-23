@@ -152,9 +152,10 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         "decision",
       );
       const view = await look(journal, film, id);
-      // Asked after the read, which gave way: another decision may have been recorded meanwhile.
-      const now = journal.gates(film.slug).find((g) => g.gate_id === id);
-      if (now?.status === "decided") {
+      /** The answer once the gate is decided, by this request or another; else undefined. */
+      const decided = (slug: string) => {
+        const now = journal.gates(slug).find((g) => g.gate_id === id);
+        if (now?.status !== "decided") return undefined;
         // The same decision again is a reload of its own page: it is shown, and nothing is amiss.
         const { decision } = now;
         late =
@@ -162,8 +163,11 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
           decision.note !== (note || undefined) ||
           decision.pick !== choice.pick;
         said = late && note ? { earlier: note } : {};
-        return await show(late ? 409 : 200);
-      }
+        return show(late ? 409 : 200);
+      };
+      // Asked after the read, which gave way: another decision may have been recorded meanwhile.
+      const already = decided(film.slug);
+      if (already) return await already;
       if (view?.gate.status === "pending") {
         // Reading the files gave way: the round they were read in must still be the round.
         if (form.get("seen") !== view.stamp || factsOf(journal, film, id) !== view.facts) {
@@ -183,7 +187,14 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
               (view.toLook.length > 0 && !form.has("looked") ? TICK_DUE : undefined));
         if (why) throw new RefusalError({ error: "validation", message: why });
       }
-      await film.process.decide(id, choice.verdict, note || undefined, choice.pick);
+      try {
+        await film.process.decide(id, choice.verdict, note || undefined, choice.pick);
+      } catch (e) {
+        // A decision hashes files, so another one may have been recorded while this one waited.
+        const meanwhile = e instanceof RefusalError ? decided(film.slug) : undefined;
+        if (meanwhile) return await meanwhile;
+        throw e;
+      }
       said = {};
       return await show(200);
     } catch (e) {
