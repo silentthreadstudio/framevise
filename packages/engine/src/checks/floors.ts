@@ -36,7 +36,7 @@
  * again with boxes and simple shapes unpainted. What goes then (a circle, ellipse, rect, line,
  * border or box that nothing clips, masks or fills with a picture) is a drawing and no finding.
  * Where a canvas, a picture or a video stands there, they are hidden in a third copy, and the line
- * is a drawing only if the page then lists none of them there and the line's place did not change. A copy says
+ * is a drawing only if the page then lists none of them there and its marks still stand. A copy says
  * something about a line by what changed there; where nothing did, it says nothing unless the page
  * lists none of what the copy was to take away. What stays (a path, a polygon, a canvas, a picture, a video)
  * is "could not tell", never a pass, as is a copy that cannot be made or does not match the frame:
@@ -934,6 +934,44 @@ const listedOn = (copy: PageCopy, frame: Picture, line: Box) =>
 
 const isPicture = ({ tag }: PageCopy["elements"][number]) => /^(canvas|img|video)$/.test(tag);
 
+/**
+ * Where a box holds marks: 1 lighter than its ground, -1 darker, 0 ground.
+ */
+function marksOf(p: Picture, box: Box): Int8Array {
+  const { ground } = inkOf(p, box);
+  const out = new Int8Array(box.w * box.h);
+  for (let y = 0; y < box.h; y++)
+    for (let x = 0; x < box.w; x++) {
+      const off = luma(p, (box.y + y) * p.w + box.x + x) - ground;
+      out[y * box.w + x] = Math.abs(off) > INK_CONTRAST ? Math.sign(off) : 0;
+    }
+  return out;
+}
+
+/**
+ * Whether a copy holds the marks of a line where the frame does, and no others, whatever ground it
+ * gives them: a mark has no like one within a pixel of it in no more than `most` places.
+ */
+function sameMarks(frame: Picture, copy: Picture, line: Box, most: number): boolean {
+  const near = (marks: Int8Array, x: number, y: number, like: number) => {
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(line.h - 1, y + 1); yy++)
+      for (let xx = Math.max(0, x - 1); xx <= Math.min(line.w - 1, x + 1); xx++)
+        if (marks[yy * line.w + xx] === like) return true;
+    return false;
+  };
+  const before = marksOf(frame, line);
+  const after = marksOf(copy, line);
+  let alone = 0;
+  for (let y = 0; y < line.h; y++)
+    for (let x = 0; x < line.w; x++) {
+      const was = before[y * line.w + x] as number;
+      const is = after[y * line.w + x] as number;
+      if (was !== 0 && !near(after, x, y, was)) alone++;
+      else if (is !== 0 && !near(before, x, y, is)) alone++;
+    }
+  return alone <= most;
+}
+
 /** One frame under judgement, and the copies of its page drawn so far. */
 interface Page {
   frame: Picture;
@@ -992,23 +1030,14 @@ function judged(line: TextLine, page: Page): Says | Unpaint {
     return picture ? standing(picture) : { is: "untold", why: SURVIVES };
   }
   if (!picture) return { is: "drawn" };
-  // Letters a canvas leaves or cuts over a box go with the box: it must draw nothing on the line.
+  // Letters a canvas leaves or cuts over a box go with the box: without it the marks must stand.
   const bare = copies.pictures;
   if (!bare) return "pictures";
   if ("why" in bare) return unseen(bare.why);
   const hidden = !listedOn(bare, frame, line).some(isPicture);
-  return hidden && !draws(against, bare, line, limit(ink, line))
+  return hidden && sameMarks(against, bare, line, limit(ink, line))
     ? { is: "drawn" }
     : standing(picture);
-}
-
-/** Whether more than `most` pixels of a line's box differ with every canvas and picture hidden. */
-function draws(frame: Picture, bare: Picture, line: Box, most: number): boolean {
-  let differs = 0;
-  for (let y = line.y; y < line.y + line.h; y++)
-    for (let x = line.x; x < line.x + line.w; x++)
-      if (changed(frame, bare, y * frame.w + x)) differs++;
-  return differs > most;
 }
 
 /**

@@ -172,6 +172,29 @@ describe("checkFloors with the page of its frames", () => {
     assert.match(none?.message ?? "", /no copy of the pictures/);
   });
 
+  test("asks whether the marks are still there without the picture, not every pixel", async () => {
+    const file = await video("mid", still(two));
+    const canvas = { kind: "media", tag: "canvas", label: null, box: [0, 0, 1, 1] };
+    // With the canvas gone the ground is darker and the marks are where they were.
+    const darker = two.map((v) => (v > 128 ? v - 60 : v));
+    const over = async (bare: Uint8Array) => {
+      const copies: PageCopies = async (unpaint, frames) =>
+        frames.map(() => {
+          const rgb = unpaint === "shapes" ? picture([]) : unpaint === "pictures" ? bare : two;
+          return { rgb, w: W, h: H, elements: unpaint === "pictures" ? [] : [canvas] };
+        });
+      const pages = { "16x9": copies };
+      return (await checkFloors({ film: spec, files: { "16x9": file }, pages })).findings[0];
+    };
+    const drawn = await over(darker);
+    assert.equal(drawn?.ok, true, drawn?.message);
+    // Marks that turn the other way, or go, or move: the canvas had a part in them.
+    for (const bare of [two.map((v) => 255 - v), picture([]), picture([47, 157])]) {
+      const said = await over(bare);
+      assert.equal(said?.ok, null, said?.message);
+    }
+  });
+
   test("names every place of a doubt up to ten, then counts the rest", async () => {
     const rows = picture(Array.from({ length: 12 }, (_, k) => 4 + 22 * k));
     const file = await video("many", still(rows));
@@ -771,6 +794,23 @@ describe("copies drawn by the real CLI", {
       HELD.map(([, html]) => PANE + html),
     );
     for (const [k, [name]] of HELD.entries()) assert.equal(rows[k], "untold", `${name}: ${said}`);
+  });
+
+  /** Drawn rings, over grounds a canvas or a picture gives. */
+  const ABOVE = RINGS.replace("<svg ", '<svg style="position:relative" ');
+
+  test("a drawn icon passes over a mid-tone picture or canvas", {
+    timeout: 240_000,
+  }, async () => {
+    const whole = "position:absolute;left:-40px;top:-10px;width:1080px;height:1080px";
+    const flat = (fill: string) =>
+      `<img style="${whole}" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9' fill='${fill}'/></svg>`)}">`;
+    const paint = `<canvas id="m" width="1080" height="1080" style="${whole}"></canvas><script>{const g=document.getElementById("m").getContext("2d");g.fillStyle="#506070";g.fillRect(0,0,1080,1080)}</script>`;
+    for (const ground of [flat("#303840"), flat("#506070"), paint]) {
+      const { rows, said } = await called("ground", [ground + ABOVE]);
+      assert.deepEqual(rows, [""], said);
+      assert.match(said, /1 under the floor drawn, not text/);
+    }
   });
 
   test("text whose paint takes its time still fails", {
