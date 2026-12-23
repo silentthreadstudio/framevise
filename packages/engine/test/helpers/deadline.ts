@@ -18,9 +18,9 @@
 import { after, test as nodeTest, type TestContext, type TestOptions } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
+import { inLimits, MARGIN_MS } from "./limits.ts";
 
-/** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
-export const MARGIN_MS = 5_000;
+export { MARGIN_MS };
 
 const END = new Error("the test file ended");
 
@@ -121,7 +121,7 @@ export function test(name: string, ...args: [TestFn] | [TestOptions, TestFn]): v
     };
     signal.addEventListener("abort", finish, { once: true });
     try {
-      return await withSignal(signal, () => fn(t, signal), f.ended.signal);
+      return await inLimits(timeout, () => withSignal(signal, () => fn(t, signal), f.ended.signal));
     } finally {
       finish();
     }

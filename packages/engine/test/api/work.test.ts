@@ -38,7 +38,7 @@ import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
-import { settled } from "../helpers/spawning.ts";
+import { settled, waitMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
@@ -1049,7 +1049,7 @@ async function killedEngine(film: Film, target: string, heldAt: string, ran: num
 }
 
 async function until(ready: () => boolean): Promise<void> {
-  const late = Date.now() + 30_000;
+  const late = Date.now() + waitMs();
   while (!ready()) {
     assert.ok(Date.now() < late, `never came true: ${ready}`);
     await new Promise((resolve) => setTimeout(resolve, 20));

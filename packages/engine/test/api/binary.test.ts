@@ -9,7 +9,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
 import { COMPILE_FLAGS } from "../../src/client/index.ts";
-import { RUN_MS, test } from "../helpers/spawning.ts";
+import { within } from "../helpers/limits.ts";
+import { runMs, test } from "../helpers/spawning.ts";
 import { reach, readLock, stopEngine, withHome } from "./helpers.ts";
 
 const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
@@ -41,7 +42,7 @@ describe("compiled engine binary", () => {
         const binary = join(root, "framevise-engine");
         const built = await run(
           [process.execPath, "build", "--compile", ...COMPILE_FLAGS, MAIN, "--outfile", binary],
-          100_000,
+          within(100_000),
         );
         assert.equal(built.code, 0, built.stderr);
 
@@ -57,7 +58,7 @@ describe("compiled engine binary", () => {
         writeFileSync(join(film, "preload.ts"), 'require("fs").writeFileSync("ran", "");\n');
         const second = await run(
           [binary, "serve"],
-          RUN_MS,
+          runMs(),
           { ...process.env, FRAMEVISE_HOME: home },
           film,
         );
@@ -65,7 +66,7 @@ describe("compiled engine binary", () => {
         assert.match(second.stderr, /already running/);
         assert.equal(existsSync(join(film, "ran")), false, "the folder's preload ran");
 
-        assert.equal((await run([binary], RUN_MS)).code, 2);
+        assert.equal((await run([binary], runMs())).code, 2);
         await stopEngine(home);
         assert.equal(readLock(home), undefined);
       }),

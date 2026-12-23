@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { stopEngine } from "../api/helpers.ts";
+import { stopAtEnd, stopEngine } from "../api/helpers.ts";
 
 const CLI = join(import.meta.dirname, "..", "..", "..", "cli", "src", "main.ts");
 
@@ -19,6 +19,7 @@ export interface CliRun {
 export async function cliImport(lab: string, out: string, home: string): Promise<CliRun> {
   const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
   delete env.FRAMEVISE_ENGINE;
+  stopAtEnd(home);
   try {
     return await new Promise((resolve) => {
       execFile(

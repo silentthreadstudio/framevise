@@ -20,21 +20,41 @@ const STALL_MS = 90_000;
 /** One copy of Electron for every scenario. */
 const copy = mkdtempSync(join(tmpdir(), "fv-screen-app-"));
 
-afterAll(() => {
-  for (const root of roots) {
-    // The engine the films started runs on; it is stopped by the PID in its own lock.
-    const lock = join(root, "home", "engine.lock");
+/** Waits up to `ms` for `pid` to be gone. */
+async function gone(pid: number, ms: number): Promise<boolean> {
+  const late = Date.now() + ms;
+  for (;;) {
     try {
-      const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
-      process.kill(pid, "SIGTERM");
-      // A scenario that was ended may have left it frozen, where it cannot take the signal.
-      process.kill(pid, "SIGCONT");
-    } catch {}
-    rmSync(root, { recursive: true, force: true });
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    if (Date.now() > late) return false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
+}
+
+/** Stops the engine the films of `root` started, by the PID in its own lock, and waits for it. */
+async function stopEngine(root: string): Promise<void> {
+  try {
+    const lock = readFileSync(join(root, "home", "engine.lock"), "utf8");
+    const { pid } = JSON.parse(lock) as { pid: number };
+    if (!(pid > 1)) return;
+    process.kill(pid, "SIGTERM");
+    // A scenario that was ended may have left it frozen, where it cannot take the signal.
+    process.kill(pid, "SIGCONT");
+    if (await gone(pid, 10_000)) return;
+    process.kill(pid, "SIGKILL");
+    await gone(pid, 5_000);
+  } catch {}
+}
+
+afterAll(async () => {
+  await Promise.all(roots.map(stopEngine));
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
   removeElectronCopy(copy);
   rmSync(copy, { recursive: true, force: true });
-});
+}, 60_000);
 
 /**
  * Runs the scenario, passing its step lines on as they come, and ends it when they stop. `hung`

@@ -38,7 +38,7 @@ import { pictureOf } from "../../src/film/made.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
-import { RUN_MS } from "../helpers/spawning.ts";
+import { runMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { reach, withHome } from "./helpers.ts";
 
@@ -523,7 +523,7 @@ describe("how a check reads and writes a film's files", () => {
       };
       // Old code never answers: it reads a device for ever, or waits on a pipe.
       const over = new AbortController();
-      const late = sleep(RUN_MS, undefined, { signal: over.signal }).then(() => {
+      const late = sleep(runMs(), undefined, { signal: over.signal }).then(() => {
         throw new Error("no answer in time: the engine read what it had refused");
       });
       try {

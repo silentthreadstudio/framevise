@@ -4,7 +4,8 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { gone } from "../jobs/helpers.ts";
+import { gone as goneWithin } from "../jobs/helpers.ts";
+import { within } from "./limits.ts";
 
 /** SIGKILLs `child` and returns once it has exited; at once if it already had or never started. */
 export async function killAndWait(child: ChildProcess): Promise<void> {
@@ -22,6 +23,10 @@ export async function killAndWait(child: ChildProcess): Promise<void> {
 
 /** How long a program has to end after SIGTERM, and then to be gone after SIGKILL. */
 const GRACE_MS = 10_000;
+const KILLED_MS = 5_000;
+
+/** Waits until `pid` is gone, up to `ms` and no longer than the test has; whether it went. */
+export const gone = (pid: number, ms: number) => goneWithin(pid, within(ms));
 
 /** A pid that is neither this process nor one that `kill` reads as a group. */
 const other = (pid: number) => pid > 1 && pid !== process.pid;
@@ -32,16 +37,17 @@ export async function killPid(pid: number): Promise<void> {
   try {
     process.kill(pid, "SIGKILL");
   } catch {}
-  if (!(await gone(pid, GRACE_MS))) throw new Error(`${pid} outlived SIGKILL`);
+  // Not cut to the test's time: a test that is out of it still waits for what it kills.
+  if (!(await goneWithin(pid, KILLED_MS))) throw new Error(`${pid} outlived SIGKILL`);
 }
 
 /** Stops the program `pid` with SIGTERM, then SIGKILL, and returns once it is gone. */
-export async function stopPid(pid: number): Promise<void> {
+export async function stopPid(pid: number, graceMs = GRACE_MS): Promise<void> {
   if (!other(pid)) return;
   try {
     process.kill(pid, "SIGTERM");
   } catch {}
-  if (!(await gone(pid, GRACE_MS))) await killPid(pid);
+  if (!(await gone(pid, graceMs))) await killPid(pid);
 }
 
 /**

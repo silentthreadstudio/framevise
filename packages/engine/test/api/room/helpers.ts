@@ -11,6 +11,7 @@ import { ROOM_ORIGIN } from "@framevise/spec";
 import { serve } from "../../../src/api/index.ts";
 import type { Listen } from "../../../src/api/transport/index.ts";
 import { connect, type EngineClient, enginePaths } from "../../../src/client/index.ts";
+import { onEnd } from "../../helpers/limits.ts";
 import { withHome } from "../helpers.ts";
 
 export { until } from "../../helpers/spawning.ts";
@@ -61,6 +62,8 @@ export function withRoom(listen: Listen, fn: (room: Room) => Promise<void>): Pro
   return withHome(async ({ home, film, root }) => {
     const logs: string[] = [];
     const engine = await serve({ home, listen, log: (m) => logs.push(m) });
+    // In this process: a test that hangs would keep its server, and Node its file, for ever.
+    onEnd(() => engine.stop());
     try {
       const token = readFileSync(enginePaths(home).token, "utf8");
       const port = engine.pagePort;

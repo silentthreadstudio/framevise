@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { RUN_MS, test } from "../helpers/spawning.ts";
+import { runMs, test } from "../helpers/spawning.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const url = (file: string) => pathToFileURL(join(SRC, file)).href;
@@ -71,7 +71,7 @@ function engines(t: TestContext) {
         cwd: film,
         env: { ...env, FRAMEVISE_HOME: join(root, "file", "home") },
         encoding: "utf8",
-        timeout: RUN_MS,
+        timeout: runMs(),
       }).stderr;
     },
     /** `engine.log` after an autostart, with `/usr/bin/true` in place of the engine. */
@@ -90,7 +90,7 @@ function engines(t: TestContext) {
       execFileSync(process.execPath, [script], {
         cwd: film,
         env: { ...env, FRAMEVISE_HOME: home },
-        timeout: RUN_MS,
+        timeout: runMs(),
       });
       return readFileSync(join(home, "engine.log"), "utf8");
     },

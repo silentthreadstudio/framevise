@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { describe, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { enginePaths, RUN_FLAGS } from "../../src/client/index.ts";
-import { RUN_MS, START_MS, test } from "../helpers/spawning.ts";
+import { runMs, startMs, test } from "../helpers/spawning.ts";
 
 const CLIENT = pathToFileURL(join(import.meta.dirname, "..", "..", "src", "client", "index.ts"));
 
@@ -33,14 +33,14 @@ function connectFromDeleted(t: TestContext, flags: readonly string[]) {
     `import { rmdirSync } from "node:fs";\n` +
       `import { connect } from ${JSON.stringify(CLIENT.href)};\n` +
       `rmdirSync(${JSON.stringify(gone)});\n` +
-      `await connect({ startTimeoutMs: ${START_MS}, engine: [process.execPath, ${JSON.stringify(engine)}] })\n` +
+      `await connect({ startTimeoutMs: ${startMs()}, engine: [process.execPath, ${JSON.stringify(engine)}] })\n` +
       "  .catch((e) => console.log(e.message));\n",
   );
   const said = execFileSync(process.execPath, [...flags, script], {
     cwd: gone,
     env: { PATH: process.env.PATH, HOME: root, FRAMEVISE_HOME: home },
     encoding: "utf8",
-    timeout: RUN_MS,
+    timeout: runMs(),
   });
   const claimed = existsSync(enginePaths(home).starting);
   return { said, claimed, started: existsSync(join(home, "started")) };

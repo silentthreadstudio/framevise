@@ -28,8 +28,8 @@ import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
-import { test, WAIT_MS } from "../helpers/spawning.ts";
-import { gone } from "../jobs/helpers.ts";
+import { gone } from "../helpers/child-exit.ts";
+import { test, waitMs } from "../helpers/spawning.ts";
 import { reach } from "./helpers.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
@@ -336,7 +336,7 @@ async function stopEngine(home: string): Promise<void> {
   if (!existsSync(lock)) return;
   const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
   globalThis.process.kill(pid, "SIGTERM");
-  assert.ok(await gone(pid, WAIT_MS), `the engine ${pid} did not stop`);
+  assert.ok(await gone(pid, waitMs()), `the engine ${pid} did not stop`);
   assert.ok(!existsSync(lock), `the engine ${pid} left its lock`);
 }
 

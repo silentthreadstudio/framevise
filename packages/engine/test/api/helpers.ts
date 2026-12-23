@@ -13,7 +13,8 @@ import {
   writeRegistry,
 } from "../../src/client/index.ts";
 import { stopPid } from "../helpers/child-exit.ts";
-import { START_MS } from "../helpers/spawning.ts";
+import { onEnd } from "../helpers/limits.ts";
+import { startMs } from "../helpers/spawning.ts";
 import { toy } from "../process/toy.ts";
 
 export const SLUG = "toy";
@@ -47,6 +48,7 @@ export async function withHome(fn: (h: Home) => Promise<void>): Promise<void> {
   const film = makeFilm(join(root, "films", SLUG), SLUG);
   toyOutputs(film);
   writeRegistry([{ dir: film, definition: toy() }], home);
+  stopAtEnd(home);
   try {
     await fn({ root, home, film });
   } finally {
@@ -62,12 +64,22 @@ export function readLock(home: string): { pid: number; page: number } | undefine
 }
 
 /** `connect`, with the time an engine needs to answer on a busy machine. */
-export const reach = (options: ConnectOptions) => connect({ startTimeoutMs: START_MS, ...options });
+export function reach(options: ConnectOptions) {
+  const { home } = options;
+  if (home) stopAtEnd(home);
+  return connect({ startTimeoutMs: startMs(), ...options });
+}
+
+/** How long an engine has after SIGTERM once its test is over, in the time left to report. */
+const END_GRACE_MS = 2_000;
+
+/** Stops whatever engine is on `home` when the running test ends, its body returned or not. */
+export const stopAtEnd = (home: string) => onEnd(() => stopEngine(home, END_GRACE_MS));
 
 /** Stops the engine on `home` and waits for the process to be gone, not only for its lock. */
-export async function stopEngine(home: string): Promise<void> {
+export async function stopEngine(home: string, graceMs?: number): Promise<void> {
   const lock = readLock(home);
-  if (lock) await stopPid(lock.pid);
+  if (lock) await stopPid(lock.pid, graceMs);
 }
 
 /** The child's events; with two @types/node versions installed, ChildProcess loses them. */
@@ -84,7 +96,7 @@ export interface Serve {
   exited: Promise<number>;
 }
 
-/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (-99 after `START_MS`). */
+/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (-99 when it is neither in time). */
 export function serve(home: string): Promise<Serve> {
   const child = spawn(process.execPath, [MAIN, "serve"], {
     env: { ...process.env, FRAMEVISE_HOME: home },
@@ -93,6 +105,7 @@ export function serve(home: string): Promise<Serve> {
   const exited = new Promise<number>((resolve) => {
     (child as unknown as ChildEvents).once("exit", (code) => resolve(code ?? -1));
   });
+  onEnd(() => stopPid(child.pid ?? -1, END_GRACE_MS));
   let stderr = "";
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (text: string) => {
@@ -106,7 +119,7 @@ export function serve(home: string): Promise<Serve> {
       if (out.includes("\n")) resolve("ready");
     });
   });
-  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), START_MS).unref());
+  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), startMs()).unref());
   return Promise.race([ready, exited, cap]).then((outcome) => ({
     pid: child.pid ?? -1,
     outcome,

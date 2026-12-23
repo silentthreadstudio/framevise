@@ -17,7 +17,7 @@ import {
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
-import { START_MS, test } from "../helpers/spawning.ts";
+import { startMs, test } from "../helpers/spawning.ts";
 import { toy } from "../process/toy.ts";
 import { makeFilm, reach, readLock, SLUG, withHome } from "./helpers.ts";
 
@@ -95,7 +95,7 @@ describe("engine client", () => {
       assert.equal(seen.stage, "research");
       assert.deepEqual(seen.gates, [{ gate_id: RESEARCH, stage: "research", status: "pending" }]);
 
-      const waiting = b.gateWait({ gate_id: RESEARCH, maxMs: START_MS });
+      const waiting = b.gateWait({ gate_id: RESEARCH, maxMs: startMs() });
       const decided = await a.gateDecide({ gate_id: RESEARCH, verdict: "approve", note: "good" });
       assert.deepEqual(await waiting, {
         status: "decided",
@@ -112,7 +112,7 @@ describe("engine client", () => {
       const { url } = await client.gateOpen({ film, stage: "research" });
       assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/gate\/toy\.research\?token=/);
 
-      const waiting = client.gateWait({ gate_id: RESEARCH, maxMs: START_MS });
+      const waiting = client.gateWait({ gate_id: RESEARCH, maxMs: startMs() });
       const shown = await page(url);
       assert.equal(shown.status, 200);
       assert.match(shown.text, /pending/);
@@ -234,7 +234,7 @@ describe("engine client", () => {
         connect({
           home,
           engine: [process.execPath, "-e", "process.exit(7)"],
-          startTimeoutMs: START_MS,
+          startTimeoutMs: startMs(),
         }),
         (e) => {
           assert.ok(e instanceof EngineUnavailableError, `got ${e}`);
@@ -242,7 +242,7 @@ describe("engine client", () => {
           return true;
         },
       );
-      assert.ok(Date.now() - t0 < START_MS / 2, `took ${Date.now() - t0} ms`);
+      assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
       assert.equal(existsSync(enginePaths(home).starting), false);
     }));
 

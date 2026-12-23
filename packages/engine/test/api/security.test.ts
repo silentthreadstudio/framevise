@@ -27,7 +27,9 @@ import {
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
-import { test, WAIT_MS } from "../helpers/spawning.ts";
+import { stopPid } from "../helpers/child-exit.ts";
+import { onEnd } from "../helpers/limits.ts";
+import { test, waitMs } from "../helpers/spawning.ts";
 import { reach, readLock, stopEngine, withHome } from "./helpers.ts";
 
 interface Raw {
@@ -73,7 +75,7 @@ function rawTcp(port: number, text: string): Promise<string> {
     let reply = "";
     const socket = tcp(port, "127.0.0.1", () => socket.write(text));
     socket.setEncoding("utf8");
-    socket.setTimeout(WAIT_MS, () => socket.destroy());
+    socket.setTimeout(waitMs(), () => socket.destroy());
     socket.on("data", (chunk: string) => {
       reply += chunk;
     });
@@ -144,14 +146,17 @@ interface Exits {
 }
 
 /** Starts an engine on `home` and blocks this thread until it has written its lock. */
-function startBlocking(home: string) {
+function startBlocking(home: string, spawned: (engine: ReturnType<typeof spawn>) => void) {
   const engine = spawn(process.execPath, [MAIN, "serve"], {
     cwd: home,
     env: { ...process.env, FRAMEVISE_HOME: home },
     stdio: "ignore",
   });
+  // Told before the wait, so a start that fails is waited for too, and stopped if the test ends.
+  spawned(engine);
+  onEnd(() => stopPid(engine.pid ?? -1, 2_000));
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + WAIT_MS;
+  const deadline = Date.now() + waitMs();
   while (lockPid(home) !== engine.pid) {
     if (Date.now() > deadline) {
       engine.kill("SIGKILL");
@@ -174,7 +179,9 @@ function startingOnRelease(home: string) {
       ...db,
       close: () => {
         db.close();
-        second ??= startBlocking(home);
+        second ??= startBlocking(home, (engine) => {
+          second = engine;
+        });
       },
     };
   };
@@ -320,7 +327,7 @@ describe("engine security", () => {
           assert.equal((await client.info()).pid, second.pid);
         } finally {
           const second = release.second();
-          if (second && second.exitCode === null) {
+          if (second && second.exitCode === null && second.signalCode === null) {
             const exited = new Promise<void>((resolve) =>
               (second as unknown as Exits).once("exit", resolve),
             );

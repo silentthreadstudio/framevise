@@ -27,11 +27,10 @@ import {
   withSignal,
 } from "../../src/media/exec.ts";
 import { synthesize, wav } from "../../src/media/synth.ts";
-import { killAndWait, killPid } from "../helpers/child-exit.ts";
+import { gone, killAndWait, killPid } from "../helpers/child-exit.ts";
 import { abortable, deadline, MARGIN_MS, test as mediaTest } from "../helpers/deadline.ts";
 import { decode } from "../helpers/decode.ts";
-import { RUN_MS, TEST_MS, test, until, WAIT_MS } from "../helpers/spawning.ts";
-import { gone } from "../jobs/helpers.ts";
+import { runMs, TEST_MS, test, until, waitMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch, video } from "./fixtures.ts";
 
 const tmp = scratch("fv-exec-");
@@ -57,7 +56,7 @@ async function writer(path: string): Promise<number> {
 /** Blocks until the process whose pid is in `pidFile` has exited, reaped or not. */
 function awaitExitSync(pidFile: string): void {
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  const late = performance.now() + WAIT_MS;
+  const late = performance.now() + waitMs();
   while (performance.now() < late) {
     const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
     if (pid > 0) {
@@ -191,7 +190,7 @@ describe("decode", () => {
     execFileSync(
       "ffmpeg",
       ["-v", "error", "-i", file, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"],
-      { maxBuffer: 1 << 24, timeout: RUN_MS, killSignal: "SIGKILL" },
+      { maxBuffer: 1 << 24, timeout: runMs(), killSignal: "SIGKILL" },
     );
 
   mediaTest("returns the samples ffmpeg writes to stdout, for a wav and an mp3", async () => {
@@ -287,6 +286,7 @@ describe("the fixtures' ffmpeg", () => {
 describe("withSignal", () => {
   test("ends a program localExec starts at any depth inside it, as a check's probe", async () => {
     const stop = new AbortController();
+    const t0 = performance.now();
     let pid = 0;
     const onLine = (line: string) => {
       pid ||= Number(line);
@@ -298,6 +298,8 @@ describe("withSignal", () => {
     };
     const running = withSignal(stop.signal, () => deep());
     const exit = await running;
+    // A run that only reports the cut waits out the ffmpeg's 30 s.
+    assert.ok(performance.now() - t0 < DIES_MS, "the run went on after it was cut");
     assert.equal(exit.error, "stopped, cut short");
     assert.ok(await gone(pid, DIES_MS), `ffmpeg ${pid} outlived its scope`);
   });
@@ -620,7 +622,7 @@ describe("a scoped program's runner", () => {
       await orphans(
         (pidFile) => `echo $$ > ${pidFile}; exec sleep 24`,
         async (runner, pidFile) => {
-          const late = performance.now() + WAIT_MS;
+          const late = performance.now() + waitMs();
           while (!existsSync(pidFile) && performance.now() < late) await pause(1);
           await pause(delay);
           process.kill(-runner, "SIGKILL");
@@ -832,7 +834,7 @@ describe("programs the engine starts get no secret", () => {
         FV_HEADROOM: src("jobs/headroom.ts"),
       },
       encoding: "utf8",
-      timeout: RUN_MS,
+      timeout: runMs(),
     });
     seen = JSON.parse(out);
   }

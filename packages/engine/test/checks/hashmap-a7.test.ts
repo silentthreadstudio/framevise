@@ -39,7 +39,9 @@ import { createScheduler, hyperframesRunner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { frames } from "../../src/media/measure.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
+import { killAndWait, killPid } from "../helpers/child-exit.ts";
 import { test } from "../helpers/deadline.ts";
+import { runMs, until } from "../helpers/spawning.ts";
 import { IDLE } from "../jobs/helpers.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -296,7 +298,7 @@ function fakeLab(name: string) {
       const r = spawnSync(process.execPath, argv(body), {
         env: { ...env, STUB: stub },
         encoding: "utf8",
-        timeout: 60_000,
+        timeout: runMs(),
       });
       assert.equal(r.status, 0, r.stderr);
       return r.stdout;
@@ -358,8 +360,7 @@ describe("the hash map lab import (stub lab)", () => {
     const exited = new Promise<void>((done) => events.on("exit", done));
     let orphan = 0;
     try {
-      const until = performance.now() + 30_000;
-      while (lab.imports().length === 0 && performance.now() < until) await sleep(20);
+      await until(() => lab.imports().length > 0, "the import started");
       const [pid, to = ""] = (lab.imports()[0] ?? "").split(" ");
       orphan = Number(pid);
       assert.ok(orphan > 0, "the import started");
@@ -372,13 +373,9 @@ describe("the hash map lab import (stub lab)", () => {
       assert.equal(existsSync(dirname(to)), false);
       assert.deepEqual(readdirSync(lab.temp), []);
     } finally {
-      runner.kill("SIGKILL");
+      await killAndWait(runner);
       // Should the importer outlive its killed runner, it is this test's to end.
-      try {
-        if (orphan > 0) process.kill(orphan, "SIGKILL");
-      } catch {
-        // It ended with its runner.
-      }
+      await killPid(orphan);
     }
   });
 

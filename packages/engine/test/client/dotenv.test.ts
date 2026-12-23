@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { describe, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { enginePaths } from "../../src/client/index.ts";
-import { RUN_MS, test } from "../helpers/spawning.ts";
+import { runMs, test } from "../helpers/spawning.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const url = (file: string) => pathToFileURL(join(SRC, file)).href;
@@ -66,7 +66,7 @@ function left(root: string, film: string, env: NodeJS.ProcessEnv, names: string[
     cwd: film,
     env: { ...env, ...Object.fromEntries(names.map((name) => [name, "fake"])) },
     encoding: "utf8",
-    timeout: RUN_MS,
+    timeout: runMs(),
   });
   return JSON.parse(out);
 }
@@ -77,7 +77,7 @@ async function untilReady(film: string, env: NodeJS.ProcessEnv) {
     cwd: film,
     env,
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: RUN_MS,
+    timeout: runMs(),
   });
   let out = "";
   let err = "";
@@ -151,7 +151,7 @@ describe("a .env in the folder an engine starts in", () => {
         cwd: film,
         env: unset,
         encoding: "utf8",
-        timeout: RUN_MS,
+        timeout: runMs(),
       });
       assert.equal(run.status, 1, run.stderr);
       assert.match(run.stderr, /\.env names FRAMEVISE_HOME/);
@@ -316,7 +316,7 @@ describe("a .env in the folder an engine starts in", () => {
       cwd: film,
       env: { ...env, FRAMEVISE_ENGINE: "./engine.sh" },
       encoding: "utf8",
-      timeout: RUN_MS,
+      timeout: runMs(),
     });
 
     assert.deepEqual(JSON.parse(out), [process.execPath, join(SRC, "main.ts"), "serve"]);
@@ -338,14 +338,14 @@ describe("a .env in the folder an engine starts in", () => {
       cwd: film,
       env,
       encoding: "utf8",
-      timeout: RUN_MS,
+      timeout: runMs(),
     });
     // With an engine command set, which is looked up in the file before it starts.
     const out = execFileSync(process.execPath, [script], {
       cwd: film,
       env: { ...env, FRAMEVISE_ENGINE: join(root, "no-engine") },
       encoding: "utf8",
-      timeout: RUN_MS,
+      timeout: runMs(),
     });
 
     assert.equal(run.status, 1, run.stderr);
