@@ -258,7 +258,7 @@ describe("the floors check on lines that may be capitals", () => {
         [
           true,
           "frame 45",
-          "at 0:01 a line at 20,100 may be under the 40 px floor, if it is all capitals: 36 px",
+          "at 0:01 a line at 20,100 may be under the 40 px floor, if it is all capitals: 36 px. Russian and Greek lowercase often reads this way",
         ],
       ],
     );
@@ -268,7 +268,10 @@ describe("the floors check on lines that may be capitals", () => {
     const r = await film("two", frame("HEHE", 36), frame("", 30), frame("ELE", 34));
     const warned = r.findings.filter((f) => f.note);
     assert.equal(warned.length, 1);
-    assert.match(warned[0]?.message ?? "", /all capitals: 36 px \(and 1 more such line\)$/);
+    assert.match(
+      warned[0]?.message ?? "",
+      /all capitals: 36 px \(and 1 more such line, at 0:02\)\. Russian and Greek/,
+    );
   });
 
   test("says nothing of a doubtful line that clears the floor", async () => {

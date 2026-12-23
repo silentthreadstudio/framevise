@@ -910,6 +910,9 @@ function untold(
   });
 }
 
+/** The most doubtful lines whose times the warning names. */
+const WARNED_TIMES = 10;
+
 /** One warning for the lines that are under the floor only if they are all capitals. */
 function warning(
   doubtful: readonly Sighting[],
@@ -921,8 +924,15 @@ function warning(
   if (!first) return [];
   const { x, y, capPx } = first.worst;
   const others = doubtful.length - 1;
-  const more = others ? ` (and ${others} more such line${others === 1 ? "" : "s"})` : "";
-  const message = `at ${clock(first.at / fps)} a line at ${x},${y} may be under the ${floor} px floor, if it is all capitals: ${capPx} px${more}`;
+  const times = doubtful.slice(1, WARNED_TIMES).map((s) => clock(s.at / fps));
+  const unnamed = others - times.length;
+  const more = others
+    ? ` (and ${others} more such line${others === 1 ? "" : "s"}, at ${times.join(", ")}` +
+      `${unnamed > 0 ? ` and ${unnamed} other times` : ""})`
+    : "";
+  const message =
+    `at ${clock(first.at / fps)} a line at ${x},${y} may be under the ${floor} px floor, if it ` +
+    `is all capitals: ${capPx} px${more}. Russian and Greek lowercase often reads this way`;
   return [{ ok: true, subject: `frame ${first.at}`, format, message, note: "not certain" }];
 }
 
