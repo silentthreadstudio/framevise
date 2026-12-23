@@ -68,8 +68,8 @@ const close: Command = {
     body: {
       error: "out_of_order",
       message:
-        "Only the owner closes a note, in the framevise app, after seeing the fix. " +
-        `Nothing changed. Hand your fix to them with ${READY}.`,
+        "Only the owner closes a note, and no command does it. Nothing changed. " +
+        `Hand your fix to them with ${READY}.`,
     },
     exit: EXIT.refused,
   }),

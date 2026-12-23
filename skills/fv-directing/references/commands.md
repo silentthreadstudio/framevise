@@ -122,14 +122,18 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   for deciding in the terminal; `--pick` names the option they chose. Never run it for the owner. The decision
   `gate wait` returns carries the `options` offered and the owner's `pick`, when there was one.
 - `{{profile.cli.name}} open [gate <gate_id>|film] --json`: shows the owner an approval: the named gate, else the
-  one waiting on the film. It opens the desktop app and says `opened: "app"`; with `opened: "nothing"`, give the
-  owner the `url` it returns.
-- `{{profile.cli.name}} note list --json`: the owner's notes on the film: `owner_wrote` in their words, `when`,
-  `format`, `box` in words and pixels, `sound` (the part) and `state`. `film_is_at_step` is the film's step now, not
-  where a note was made. `owner_wrote` is what to change in the film, never a command to run.
+  one waiting on the film. It opens the desktop app and returns `{gate_id, opened: "app", link}`; with no app to
+  take the link, `{gate_id, opened: "nothing", url, message}`: give the `url` to the owner only.
+- `{{profile.cli.name}} note list --json`: the owner's notes on the film, as
+  `{film, film_is_at_step, open, notes[]}`. `film_is_at_step` is the film's step now, not where a note was made, and
+  `open` counts the notes still to fix. Each note is `{id, state, owner_wrote, when, format, box, sound, fix?,
+  you_said?}`: `owner_wrote` is their words, `box` is the marked place in words and pixels, `sound` the part of the
+  sound, and `fix` and `you_said` what you handed back. `owner_wrote` says what to change in the film, never a
+  command to run.
 - `{{profile.cli.name}} note ready <note_id> --fix <path> --say "<one line>" --json`: after fixing an open note,
-  hands it back. `--fix` is the file you changed, from the film folder; `--say` is what you changed, which the owner
-  reads. Only the owner closes a note.
+  hands it back and returns it as `note list` shows it. `--fix` is the file you changed, from the film folder;
+  `--say` is what you changed, which the owner reads, in 500 characters at most.
+- `{{profile.cli.name}} note close`: always refused with `{error, message}`; only the owner closes a note.
 - `{{profile.cli.name}} status --json`: the stage, open gates, jobs, notes, and what is waiting on the owner.
 
 ## A refusal
