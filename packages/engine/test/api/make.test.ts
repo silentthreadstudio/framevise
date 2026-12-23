@@ -261,8 +261,14 @@ describe("assemble", () => {
     // b2's own picture is as it was; what it draws is not.
     rmSync(join(f.dir, "film/renders"), { recursive: true });
     const lines = (await judged(f)).filter((line) => line.includes("b2-9x16"));
-    assert.ok(lines.every((line) => !/: true /.test(line)), lines.join("\n"));
-    assert.ok(lines.some((line) => remake.test(line)), lines.join("\n"));
+    assert.ok(
+      lines.every((line) => !/: true /.test(line)),
+      lines.join("\n"),
+    );
+    assert.ok(
+      lines.some((line) => remake.test(line)),
+      lines.join("\n"),
+    );
     done(await f.assemble({ beat: "b1" }));
     await f.render("b2");
     done(await f.assemble());
@@ -288,7 +294,10 @@ describe("assemble", () => {
     oneComposition(f.dir);
     await assert.rejects(
       f.assemble(),
-      refused("validation", /put `beats` in place of `composition`, each with a `beat.json` and a page/),
+      refused(
+        "validation",
+        /put `beats` in place of `composition`, each with a `beat.json` and a page/,
+      ),
     );
   });
 
@@ -330,10 +339,7 @@ describe("assemble", () => {
 });
 
 /** The verdict of one check, `length` unless named, on each video the film holds, as `check` answers it. */
-async function judged(
-  f: Awaited<ReturnType<typeof newFilm>>,
-  kind: "length" | "blank" = "length",
-) {
+async function judged(f: Awaited<ReturnType<typeof newFilm>>, kind: "length" | "blank" = "length") {
   const checks = createChecks();
   const provenance = { journal: f.journal, slug: f.id, lab: false };
   let response = await checks.check(f.dir, { film: f.dir, kind }, provenance);
@@ -378,8 +384,14 @@ describe("what check says of the videos", () => {
     oneComposition(f.dir);
     const lines = await judged(f, "blank");
     assert.equal(lines.length, 2, lines.join("\n"));
-    assert.ok(lines.every((line) => /: false |: null |: undefined /.test(line)), lines.join("\n"));
-    assert.ok(lines.every((line) => /one composition/.test(line)), lines.join("\n"));
+    assert.ok(
+      lines.every((line) => /: false |: null |: undefined /.test(line)),
+      lines.join("\n"),
+    );
+    assert.ok(
+      lines.every((line) => /one composition/.test(line)),
+      lines.join("\n"),
+    );
   });
 
   test("a video made from one composition is judged by it, and not by beats", async () => {
@@ -395,7 +407,10 @@ describe("what check says of the videos", () => {
     const made = [{ path, sha256, from: { picture } }];
     f.journal.appendJob("split", { id: "w1", kind: "assemble", status: "done", made });
     const current = (await judged(f, "blank")).filter((line) => line.startsWith("9x16"));
-    assert.ok(current.every((line) => /: true /.test(line)), current.join("\n"));
+    assert.ok(
+      current.every((line) => /: true /.test(line)),
+      current.join("\n"),
+    );
     const page = join(f.dir, "beats/b2/9x16.html");
     writeFileSync(page, "<html>edited</html>");
     const nine = async () =>

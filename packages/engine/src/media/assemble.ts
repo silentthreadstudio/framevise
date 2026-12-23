@@ -194,7 +194,9 @@ async function checkRender(
   const v = (await probe(render.video, exec)).video;
   if (!v) throw new Error(`${what}: ${render.video} has no picture`);
   if (Math.abs(v.frames - share) > 1) {
-    throw new Error(`${what}: the render has ${v.frames} frames, its share of the film is ${share}`);
+    throw new Error(
+      `${what}: the render has ${v.frames} frames, its share of the film is ${share}`,
+    );
   }
   if (v.w !== size.w || v.h !== size.h) {
     throw new Error(`${what}: the render is ${v.w}x${v.h}, the format ${size.w}x${size.h}`);
