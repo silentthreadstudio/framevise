@@ -1,6 +1,15 @@
 /** beats/<id>/beat.json: one per beat, owned by the builder of that beat (plan § 3.2). */
 import { z } from "zod";
-import { AssetId, CueTime, FormatId, FormatRoots, ownKeys, RecordKey, Slug } from "./common.ts";
+import {
+  AssetId,
+  Box,
+  CueTime,
+  FormatId,
+  FormatRoots,
+  ownKeys,
+  RecordKey,
+  Slug,
+} from "./common.ts";
 
 /** One sound effect, placed on a cue. */
 export const SfxEvent = z.strictObject({
@@ -32,20 +41,46 @@ export const FormatCueTime = z.union([
 ]);
 export type FormatCueTime = z.infer<typeof FormatCueTime>;
 
+/** Why something is seen and not read. */
+const Glance = z
+  .string()
+  .regex(/\S/)
+  // By pattern, so Zod and JSON Schema count characters alike.
+  .regex(/^[\s\S]{0,300}$/u, "say it in 300 characters or fewer");
+
 /** One showing of an on-screen text: a `world.text` key, and when it comes and goes. */
 export const BeatText = z.strictObject({
   id: RecordKey,
   on: CueTime,
   off: CueTime,
   /** Why this text is seen and not read: the reading-time check lists it and never fails it. */
-  glance: z
-    .string()
-    .regex(/\S/)
-    // By pattern, so Zod and JSON Schema count characters alike.
-    .regex(/^[\s\S]{0,300}$/u, "say it in 300 characters or fewer")
-    .optional(),
+  glance: Glance.optional(),
 });
 export type BeatText = z.infer<typeof BeatText>;
+
+/**
+ * A part of the finished frame whose small text is seen and not read, such as a drawn screen: a
+ * line whose whole box lies inside leaves the floors check's 40 px rule, and the check lists every
+ * area with its reason. A line that only touches the area is still held to the rule.
+ *
+ * `box` is in pixels of the finished frame, per format; `from` and `to` are times of this beat,
+ * and left out mean its start and end. The area does not follow a camera or an object: give the
+ * area the text crosses, or several with their times. A drawn editor that slides right at 2 s:
+ *
+ *     "glanceAreas": [
+ *       { "box": { "16x9": { "x": 200, "y": 150, "w": 700, "h": 600 } },
+ *         "to": { "t": 2 }, "glance": "code in a drawn editor" },
+ *       { "box": { "16x9": { "x": 200, "y": 150, "w": 900, "h": 600 } },
+ *         "from": { "t": 2 }, "glance": "the drawn editor as it slides" }
+ *     ]
+ */
+export const GlanceArea = z.strictObject({
+  box: ownKeys(z.partialRecord(FormatId, Box)),
+  from: CueTime.optional(),
+  to: CueTime.optional(),
+  glance: Glance,
+});
+export type GlanceArea = z.infer<typeof GlanceArea>;
 
 export const Beat = z.strictObject({
   id: Slug,
@@ -56,6 +91,8 @@ export const Beat = z.strictObject({
   sfx: z.array(SfxEvent),
   /** The text on screen that is there to be read, judged by the reading-time check. */
   text: z.array(BeatText).optional(),
+  /** Where small text is seen and not read. */
+  glanceAreas: z.array(GlanceArea).max(20).optional(),
   /** One HyperFrames root per format. */
   roots: FormatRoots,
 });

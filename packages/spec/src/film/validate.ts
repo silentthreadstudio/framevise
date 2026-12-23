@@ -395,6 +395,17 @@ function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId
       });
     }
   }
+  (beat.glanceAreas ?? []).forEach(({ box }, i) => {
+    for (const f of Object.keys(box) as FormatId[]) {
+      if (declared.includes(f)) continue;
+      issues.push({
+        rule: "undeclared-format",
+        file,
+        path: jsonPointer(["glanceAreas", i, "box", f]),
+        message: `an area has a box for format ${f}, which the film does not declare`,
+      });
+    }
+  });
   return issues;
 }
 
@@ -418,6 +429,10 @@ function cueTimes(beat: Beat, declared: readonly FormatId[]): [PropertyKey[], Cu
   for (const [i, s] of beat.sfx.entries()) out.push([["sfx", i, "at"], s.at]);
   for (const [i, x] of (beat.text ?? []).entries()) {
     out.push([["text", i, "on"], x.on], [["text", i, "off"], x.off]);
+  }
+  for (const [i, a] of (beat.glanceAreas ?? []).entries()) {
+    if (a.from) out.push([["glanceAreas", i, "from"], a.from]);
+    if (a.to) out.push([["glanceAreas", i, "to"], a.to]);
   }
   return out;
 }
