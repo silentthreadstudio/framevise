@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
@@ -33,6 +34,29 @@ describe("synthesize", () => {
     assert.deepEqual(synthesize({ recipe: "swish" }, 7), a);
     assert.notDeepEqual(synthesize({ recipe: "swish" }, 8), a);
   });
+});
+
+test("a recipe without a new field renders the bytes it always did", () => {
+  const pinned = [
+    [{ recipe: "tick" }, "8855a71b0049a7a91d8c2666c24e37d8fff96e00f59889da88c307acc5fd38e9"],
+    [
+      { recipe: "knock", f0: 392 },
+      "71b6fc266e81e7fd78d5582cc16f33cc7bf9affd89c65ef0f3c6bf8633ade726",
+    ],
+    [{ recipe: "swish" }, "8f7e725c1ef3ca7b0f50763012dcc2fd438771a7ae73cd5d8a118c8ddacc5a99"],
+  ] as const;
+  for (const [recipe, sha256] of pinned) {
+    const bytes = wav(synthesize(parseRecipe(recipe), 7));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256, recipe.recipe);
+  }
+});
+
+test("a tick's f0 is its pitch", () => {
+  const tick = synthesize({ recipe: "tick" });
+  assert.deepEqual(synthesize({ recipe: "tick", f0: 2600 }), tick);
+  assert.notDeepEqual(synthesize({ recipe: "tick", f0: 2601 }), tick);
+  assert.deepEqual(parseRecipe({ recipe: "tick", f0: 2400 }), { recipe: "tick", f0: 2400 });
+  assert.throws(() => parseRecipe({ recipe: "tick", f0: 0 }), /synth params/);
 });
 
 test("parseRecipe reads the three recipes and refuses anything else", () => {

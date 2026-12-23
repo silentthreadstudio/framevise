@@ -13,8 +13,8 @@ import type { Asset } from "@framevise/spec";
 import { SAMPLE_RATE } from "./measure.ts";
 
 export type SynthRecipe =
-  /** A 50 ms 2.6 kHz glance tick. */
-  | { recipe: "tick" }
+  /** A 50 ms glance tick at `f0` Hz, 2.6 kHz when absent. */
+  | { recipe: "tick"; f0?: number }
   /** A 280 ms wooden knock at `f0` Hz, with a noise strike. */
   | { recipe: "knock"; f0: number }
   /** A band-passed paper swish of `dur` seconds (0.3 by default). */
@@ -27,13 +27,15 @@ export function parseRecipe(params: unknown): SynthRecipe {
     unknown
   >;
   const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
-  if (p.recipe === "tick") return { recipe: "tick" };
+  if (p.recipe === "tick" && (p.f0 === undefined || positive(p.f0))) {
+    return p.f0 === undefined ? { recipe: "tick" } : { recipe: "tick", f0: p.f0 as number };
+  }
   if (p.recipe === "knock" && positive(p.f0)) return { recipe: "knock", f0: p.f0 as number };
   if (p.recipe === "swish" && (p.dur === undefined || positive(p.dur))) {
     return p.dur === undefined ? { recipe: "swish" } : { recipe: "swish", dur: p.dur as number };
   }
   throw new Error(
-    `synth params must be {recipe: "tick"}, {recipe: "knock", f0} or {recipe: "swish", dur?}`,
+    `synth params must be {recipe: "tick", f0?}, {recipe: "knock", f0} or {recipe: "swish", dur?}`,
   );
 }
 
@@ -44,9 +46,10 @@ export function synthesize(recipe: SynthRecipe, seed = 0): Float64Array {
   const time = (i: number) => i / SAMPLE_RATE;
   switch (recipe.recipe) {
     case "tick": {
+      const f0 = recipe.f0 ?? 2600;
       const s = Float64Array.from({ length: samples(0.05) }, (_, i) => {
         const x = time(i);
-        return Math.sin(2 * Math.PI * 2600 * x) * Math.exp(-x * 160);
+        return Math.sin(2 * Math.PI * f0 * x) * Math.exp(-x * 160);
       });
       return fade(s, 0.0005, 0.01);
     }
