@@ -53,7 +53,8 @@ const AGAIN = "then run framevise cues build again";
 /** A film's voice as `film.json` lists it: without this a take and its slices are never heard. */
 const LIST_VOICE =
   'list the take in film.json "sources": [{"id": "voice", "kind": "voice", "take": "<asset id>", ' +
-  '"words": "timeline/words.json", "aligner": {"model": "<what timed the words>", "stepMs": 20}}]';
+  '"words": "timeline/words.json", "aligner": {"model": "<what timed the words>", "stepMs": 20}}]' +
+  ', the words file being [{"id", "text", "start", "end"}] in take seconds, or [] when nobody timed them';
 
 export function buildCueFile(dir: string): CuesBuildResponse {
   const { film, root, table, scenes } = resolveFilm(dir);
@@ -78,18 +79,21 @@ export function buildCueFile(dir: string): CuesBuildResponse {
 
 /**
  * A miss for each scene whose `times.js` is not what `cues build` would write now: stale, or absent
- * where the scene has a time to read. A film the other checks refuse is left to them.
+ * where the scene has a time to read. One too for a voice the film lists and no scene plays. A film
+ * the other checks refuse is left to them.
  */
 export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
   let folder: Pick<FilmFolder, "film" | "beats"> | undefined;
   // What puts a miss right, in the order to run it, naming only what this step allows.
-  const then = (scene: string) => {
+  const then = (scene: string, unheard = false) => {
     const drawn = stage.id === "styleframes" ? "styleframes" : scene;
     // The beat step judges the scene's own video, the other steps the film's.
     const own = stage.id === "beat" && scene !== "all" ? scene : undefined;
     const only = own === undefined ? "" : ` --beat ${own}`;
-    const mix = folder && sounds(folder, own) && stage.allowedJobs.includes(MIX_KIND);
+    // A voice no scene plays yet will have to be mixed once one does.
+    const heard = unheard || (folder !== undefined && sounds(folder, own));
+    const mix = heard && stage.allowedJobs.includes(MIX_KIND);
     const video = [
       ...(mix ? [`mix${only}`] : []),
       ...(stage.allowedJobs.includes(ASSEMBLE_KIND) ? [`assemble${only}`] : []),
@@ -100,9 +104,16 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
   try {
     const resolved = resolveFilm(dir);
     folder = resolved;
-    const { root, scenes } = resolved;
+    const { film, root, scenes } = resolved;
+    // `cues build` takes a voice listed before it is sliced; a step that renders does not.
+    const silent = voiceSource(film) !== undefined && !film.beats.some((b) => b.voice);
+    const why = "the film lists a voice and no scene plays any of it, so it would be silent";
+    const unplayed = {
+      path: "film.json",
+      message: `film.json/sources (unplayed-voice): ${why}${SLICES}; then ${then("all", true)}`,
+    };
     // Each scene on its own, so one that cannot be read hides no other.
-    return scenes.flatMap(({ id, path, text, timed }) => {
+    const stale = scenes.flatMap(({ id, path, text, timed }) => {
       const miss = (why: string) => [{ path, message: why }];
       try {
         const found = kept(root, path);
@@ -122,6 +133,7 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
         );
       }
     });
+    return silent ? [unplayed, ...stale] : stale;
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
     // A cue that resolves to nothing, or a folder two scenes share: the command names it.

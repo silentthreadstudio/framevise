@@ -194,6 +194,30 @@ describe("the cues build route", () => {
       },
     ));
 
+  test("builds a film that lists a voice before slicing it, which no rendering step takes", () =>
+    withHome(async (h) => {
+      const spec = film([beatRef("b1", 1), beatRef("b2", 1)], { formats: ["16x9"] });
+      authored(h.film, {}, spec);
+      words(h.film);
+      const engine = await reach({ home: h.home });
+      await engine.cuesBuild({ film: h.film });
+      for (const id of ["script", "build"]) {
+        const [miss, ...rest] = timesMisses(h.film, { id, allowedJobs: ["hyperframes", "mix"] });
+        assert.deepEqual(rest, []);
+        assert.equal(miss?.path, "film.json");
+        assert.match(miss?.message ?? "", /lists a voice and no scene plays any of it/);
+        assert.match(miss?.message ?? "", /"voice": \{"slice": \[from, to\], "at": 0\}/);
+        assert.match(miss?.message ?? "", new RegExp(`framevise mix, then framevise submit ${id}`));
+      }
+      assert.deepEqual(timesMisses(h.film, { id: "research", allowedJobs: [] }), []);
+      const sliced = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
+        formats: ["16x9"],
+      });
+      authored(h.film, {}, sliced);
+      await engine.cuesBuild({ film: h.film });
+      assert.deepEqual(timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] }), []);
+    }));
+
   test("types the voice's entry as the spec takes it, in the skill, the commands and the refusal", () =>
     withHome(async (h) => {
       const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
