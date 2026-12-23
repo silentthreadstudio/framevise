@@ -72,6 +72,7 @@ export interface Logged {
   request?: string;
   outcome?: string;
   status?: number;
+  shown?: string;
 }
 
 let apps = 0;

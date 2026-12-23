@@ -17,8 +17,11 @@ import type { ClockWindow, RecorderWindow } from "./init.ts";
 
 /** A navigation of the page's own, let go and not yet settled. */
 export interface Leave {
-  /** A new document is in place of the old one, which will be given nothing more. */
-  committed(status: number): void;
+  /**
+   * A new document is in place of the old one, which will be given nothing more. `shown` is its
+   * path and query: not the one asked for, after a redirect.
+   */
+  committed(status: number, shown: string | undefined): void;
   /** The browser kept the old document: there was no navigation to tell of. */
   stayed(): void;
 }
@@ -107,7 +110,7 @@ const path = (url: string) => {
  * Why the browser put a page of its own in place of the one at `url`. The headless one leaves that
  * page blank, so nothing on a frame would say it.
  */
-function unshown(url: string, error: string): string {
+function unshown(url: string, asked: string | undefined, error: string): string {
   const [what, todo] =
     error === "net::ERR_TOO_MANY_REDIRECTS"
       ? ["it redirected too many times", "make its redirects end at a page"]
@@ -117,7 +120,9 @@ function unshown(url: string, error: string): string {
             "remove X-Frame-Options and frame-ancestors from its answer",
           ]
         : [`it failed with ${error}`, "open it in a browser and fix what app/ answers there"];
-  return `the browser could not show ${path(url)}: ${what}; ${todo}`;
+  // After a redirect, the address in the tape's link or form is not the one the browser stopped at.
+  const from = asked && asked !== path(url) ? `, sent there from ${asked}` : "";
+  return `the browser could not show ${path(url)}${from}: ${what}; ${todo}`;
 }
 
 export class Navigation {
@@ -135,7 +140,9 @@ export class Navigation {
   readonly #tracker: Tracker;
   #waiting: Waiting | undefined;
   /** The document let go, until the browser is done with it. */
-  #gone: { url: string; leave: Leave | undefined; committed: boolean } | undefined;
+  #gone: { url: string; leave: Leave | undefined; committed: boolean; shown?: string } | undefined;
+  /** Path and query of the last document put in the frame. */
+  #shown = "/";
   /** Documents put in place without a request, not yet told of. */
   readonly #replaced: string[] = [];
   /** The status of the last document the frame was answered with. */
@@ -219,11 +226,15 @@ export class Navigation {
     session.on("Page.frameNavigated", ({ frame }) => {
       if (frame.id !== film) return;
       navigation.#leaving = { committed: true };
+      if (/^https?:/.test(frame.url)) {
+        navigation.#shown = path(frame.url);
+        if (navigation.#gone) navigation.#gone.shown = navigation.#shown;
+      }
       if (navigation.#gone) navigation.#gone.committed = true;
       // A page of the browser's own. One for another site is refused already, as a blocked request.
       if (frame.unreachableUrl && !navigation.#blocked()) {
         const error = navigation.#asked?.error ?? "an unknown error";
-        navigation.#refusal ??= unshown(frame.unreachableUrl, error);
+        navigation.#refusal ??= unshown(frame.unreachableUrl, navigation.#gone?.url, error);
       }
       // Nothing was held for one of these. The rest of a `blob:` address differs in every take, and
       // of a `data:` one is the whole document.
@@ -246,6 +257,11 @@ export class Navigation {
   /** Why the take cannot go on with what the page did. */
   refusal(): string | undefined {
     return this.#refusal;
+  }
+
+  /** The page the film is on, by path and query. */
+  page(): string {
+    return this.#shown;
   }
 
   /** What a step that ran out of time was waiting for here, and since when. */
@@ -394,7 +410,7 @@ export class Navigation {
   #settled(): void {
     const gone = this.#gone;
     this.#gone = undefined;
-    if (gone?.committed) gone.leave?.committed(this.#status);
+    if (gone?.committed) gone.leave?.committed(this.#status, gone.shown);
     else gone?.leave?.stayed();
   }
 

@@ -137,7 +137,8 @@ This holds for a link, `location` set by a script, `location.reload()`, a form, 
 `<meta>` refresh of no delay, and back and forward by `history` or `navigation`. A page that sends the
 visitor on at once is followed to where it stops. `events.json` gets one `navigate` event for each new
 document, with its `method`, its `url` (path and query), the answer's `status`, `t` and the first frame
-that shows it. Those made while the first page loads are followed and not logged. A `blob:`, `data:`
+that shows it. After a redirect `url` is still the address asked for, and `shown` is that of the page on
+screen. Those made while the first page loads are followed and not logged. A `blob:`, `data:`
 or `about:blank` document has one too, with no `status`, and `blob:` or `data:` alone as its `url`.
 
 The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation

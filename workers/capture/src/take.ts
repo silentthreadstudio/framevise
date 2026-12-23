@@ -197,8 +197,10 @@ export class Take implements Film {
     const event = this.event("navigate", { method, url });
     const left = this.site.leaving();
     return {
-      committed: (status) => {
+      committed: (status, shown) => {
         event.status = status;
+        // Only after a redirect: where the viewer is, beside what was asked for.
+        if (shown !== undefined && shown !== url) event.shown = shown;
         left();
       },
       stayed: () => {

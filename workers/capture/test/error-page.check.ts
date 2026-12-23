@@ -13,8 +13,8 @@ const refused = (files: Record<string, string>, message: string, steps = click("
   assert.rejects(record(app(files), steps), { message });
 
 const looped = (step: string) =>
-  `${step}: the browser could not show /b: it redirected too many times; make its redirects ` +
-  "end at a page";
+  `${step}: the browser could not show /b, sent there from /a: it redirected too many times; make ` +
+  "its redirects end at a page";
 
 const framed =
   ": the browser could not show /a: it does not allow itself to be shown in a frame, and a take " +
@@ -63,5 +63,24 @@ describe("a page the browser cannot show stops the take", { skip }, () => {
       "step 3 (click): the browser could not show /a: it failed with net::ERR_UNSAFE_REDIRECT; " +
         "open it in a browser and fix what app/ answers there",
     );
+  });
+});
+
+describe("a page reached through a redirect", { skip }, () => {
+  const HOME = `if (pathname === "/logout") return new Response(null, { status: 302, headers: { location: "/home?out" } });
+  if (pathname === "/home") return html("<h1>home</h1>");
+  if (pathname === "/plain") return html("<h1>plain</h1>");`;
+
+  const logged = async (body: string) => {
+    const run = await record(app({ "index.html": html(body), "server.mjs": server(HOME) }), click("#go"));
+    return run.events.filter((e) => e.kind === "navigate").map((e) => [e.url, e.shown]);
+  };
+
+  test("is logged as the page shown, beside the address asked for", async () => {
+    assert.deepEqual(await logged(link("/logout")), [["/logout", "/home?out"]]);
+  });
+
+  test("and one reached directly has no second address", async () => {
+    assert.deepEqual(await logged(link("/plain")), [["/plain", undefined]]);
   });
 });
