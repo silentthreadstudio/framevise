@@ -70,6 +70,8 @@
  *   page lookup as drawn;
  * - a stencil passes it too: a path or a background picture with letter holes, in the ground's
  *   colour, laid over a plain box;
+ * - so do letters cut by a picture given as CSS `content:url()`, and by the drop-shadow of a
+ *   picture that stands elsewhere;
  * - a canvas or picture in a closed shadow root is not listed by the page and cannot be reached, so
  *   letters it cuts over a box pass as drawn;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;

@@ -646,10 +646,10 @@ const ground = (e) => {
 };
 // Pictures the CLI's element list leaves out, so nothing can ask whether one was hidden: what lies
 // under one is not unpainted, and a line that it may draw stays in the copy.
-const UNLISTED = "image,iframe,object,embed," +
+const UNLISTED = "image,use,input[type=image],iframe,object,embed," +
   ":is([data-composition-id=captions],.caption-layer,#caption-stage) :is(canvas,img,video)";
 const shadowed = (root) => [...root.querySelectorAll("*")].flatMap((e) => e.shadowRoot
-  ? [...e.shadowRoot.querySelectorAll("canvas,img,video,image"), ...shadowed(e.shadowRoot)]
+  ? [...e.shadowRoot.querySelectorAll("canvas,img,video,image,use,input[type=image]"), ...shadowed(e.shadowRoot)]
   : []);
 const run = () => {
   const unlisted = [...document.querySelectorAll(UNLISTED), ...shadowed(document)]

@@ -787,6 +787,14 @@ describe("copies drawn by the real CLI", {
       `<svg width="300" height="60" style="position:absolute;left:0;top:0"><image width="300" height="60" href="${HOLES}"/></svg>`,
     ],
     [
+      "an image input",
+      `<input type="image" style="position:absolute;left:0;top:0" src="${HOLES}">`,
+    ],
+    [
+      "a used image",
+      `<svg width="300" height="60" style="position:absolute;left:0;top:0"><defs><image id="u" width="300" height="60" href="${HOLES}"/></defs><use href="#u"/></svg>`,
+    ],
+    [
       "a picture with a transition",
       `<img style="position:absolute;left:0;top:0;visibility:visible;transition:visibility 60s" src="${HOLES}">`,
     ],
