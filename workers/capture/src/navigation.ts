@@ -107,7 +107,7 @@ const path = (url: string) => {
 };
 
 /** A name the page chose, as a message shows it: it can neither break the line nor colour it. */
-const printable = (name: string) => name.replace(/\p{Cc}/gu, "");
+const printable = (name: string) => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
 
 /**
  * Why the browser put a page of its own in place of the one at `url`. The headless one leaves that

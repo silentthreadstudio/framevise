@@ -324,8 +324,8 @@ describe("a window named page", { skip }, () => {
     );
   });
 
-  test("a refusal shows a window's name without control characters", async () => {
-    const name = "x&#10;OK: take passed&#27;[31m";
+  test("a refusal shows a window's name without what breaks or reorders a line", async () => {
+    const name = "x&#10;OK&#x200F;: take&#x2028; passed&#27;[31m&#x202E;";
     await assert.rejects(take({ "index.html": html(link("two.html", `target="${name}"`)) }), {
       message: /target="xOK: take passed\[31m" in app\/$/,
     });
