@@ -29,6 +29,10 @@
  * A line under the floor that stays in one place with the same ink is reported once, at its smallest
  * sighting, with the frames it was seen on.
  *
+ * A line under the floor whose whole box lies inside one of the film's `glanceAreas`, while that
+ * area is up, is left out: each area is listed with its reason and, where there is a page, the
+ * words of what it left out. A line the area only touches is judged.
+ *
  * Where framevise draws the frame itself, a line under the floor is looked up in its page. The frame
  * is drawn again with every text unpainted: if the line's place changes it is text and fails, with
  * its words. Where that copy differs elsewhere as well, it is held against a plain copy of the page
@@ -83,6 +87,7 @@ import type { PageCopies, PageCopy, Unpaint } from "../jobs/hyperframes.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
 import { capitalShape, type Glyph } from "./capitals.ts";
+import type { PlacedArea } from "./reading.ts";
 import type { FormatFiles } from "./renders.ts";
 import { type CheckReport, entries, type Finding, report } from "./report.ts";
 
@@ -1176,6 +1181,66 @@ function warning(
   return [{ ok: true, subject: `frame ${first.at}`, format, message, note: "not certain" }];
 }
 
+/** Whether the whole of a line lies inside an area. */
+const holds = (box: PlacedArea["box"], l: TextLine) =>
+  l.x >= box.x && l.y >= box.y && l.x + l.w <= box.x + box.w && l.y + l.h <= box.y + box.h;
+
+/** The most words one area's line in the report names before it counts the rest. */
+const NAMED_WORDS = 20;
+
+/** One finding per area: what it is for, and what it left out. */
+async function listed(
+  areas: readonly PlacedArea[],
+  left: readonly Sighting[][],
+  ground: { format: FormatId; file: string; fps: number; page: PageCopies | undefined },
+  exec: Exec,
+): Promise<Finding[]> {
+  const { format, file, fps, page } = ground;
+  const words = areas.map(() => new Set<string>());
+  const asked = [...new Set(left.flat().map((s) => s.at))];
+  let unread = page ? "" : "its page is not there to read them";
+  if (page && asked.length > 0) {
+    const decoded = await decode(file, asked, exec);
+    try {
+      const copies = await page("none", asked, exec);
+      for (const [i, seen] of left.entries())
+        for (const s of seen) {
+          const copy = copies[asked.indexOf(s.at)];
+          if (!copy || "why" in copy) unread = copy?.why ?? "no frame was drawn";
+          else {
+            const frame = { rgb: new Uint8Array(), w: decoded.w, h: decoded.h };
+            const said = wordsAt(frame, copy, s.worst);
+            if (said) words[i]?.add(said);
+          }
+        }
+    } finally {
+      decoded.close();
+    }
+  }
+  return areas.map((area, i) => {
+    const { x, y, w, h } = area.box;
+    const count = left[i]?.length ?? 0;
+    const all = [...(words[i] ?? [])];
+    const more = all.length - NAMED_WORDS;
+    const named = all.length
+      ? `, with the words ${all
+          .slice(0, NAMED_WORDS)
+          .map((t) => JSON.stringify(t))
+          .join(", ")}${more > 0 ? ` and ${more} more` : ""}`
+      : count === 0
+        ? ""
+        : unread
+          ? `; words not read: ${unread}`
+          : "; the page lists no words there";
+    const span = `${(area.from / fps).toFixed(2)} s to ${(area.to / fps).toFixed(2)} s`;
+    const message =
+      `glanceAreas ${area.index} of beat ${area.beat}, ${JSON.stringify(area.reason)}: ` +
+      `${x},${y} (${w}x${h}) from ${span} left ${count} line${count === 1 ? "" : "s"} under the floor out${named}`;
+    const note = "seen, not read: left out of the text floor";
+    return { ok: true, subject: `${area.beat} glanceAreas ${area.index}`, format, message, note };
+  });
+}
+
 /**
  * Each format's text against its lowest floor, on one frame every `every` frames (one a second by
  * default, starting half a second in, away from the cuts). A line fails when its cap (or, with no
@@ -1188,6 +1253,8 @@ export async function checkFloors(
     every?: number;
     /** The pages of the files framevise drew itself. */
     pages?: Partial<Record<FormatId, PageCopies>>;
+    /** Where small text is seen and not read, in frames of these files. */
+    areas?: Partial<Record<FormatId, readonly PlacedArea[]>>;
   },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
@@ -1211,6 +1278,8 @@ export async function checkFloors(
     let small: Sighting[] = [];
     let says = new Map<Sighting, Says>();
     const doubtful: Sighting[] = [];
+    const areas = input.areas?.[format] ?? [];
+    const left = areas.map((): Sighting[] => []);
     const tally = (l: TextLine) => {
       if (l.capPx === undefined) {
         if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
@@ -1221,10 +1290,11 @@ export async function checkFloors(
       for (const frame of sample) {
         const rgb = decoded.read(frame);
         for (const l of textLines(rgb, decoded.w, decoded.h)) {
-          if (under(l)) sight(small, l, frame, rgb, decoded.w);
+          const at = areas.findIndex((a) => a.from <= frame && frame < a.to && holds(a.box, l));
+          if (under(l)) sight(left[at] ?? small, l, frame, rgb, decoded.w);
           else {
             tally(l);
-            if ((l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
+            if (at < 0 && (l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
               sight(doubtful, { ...l, capPx: l.asCapsPx as number }, frame, rgb, decoded.w);
             }
           }
@@ -1269,6 +1339,7 @@ export async function checkFloors(
     };
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, time));
+    findings.push(...(await listed(areas, left, { format, file, fps: v.fps, page }, exec)));
     if (failures.length > 0) continue;
     const measured = least
       ? `the least headroom ${described(least, floor, true)}`

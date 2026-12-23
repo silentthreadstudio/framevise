@@ -95,7 +95,10 @@ import {
 import { CAP_PER_X, checkFloors, MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX } from "./floors.ts";
 import { checkOnsets, ONSET_FRAMES, ONSET_TARGET, type OnsetEffect } from "./onsets.ts";
 import {
+  AREA_WARN_SHARE,
   checkReadingTime,
+  type PlacedArea,
+  placedAreas,
   READING_MARGIN_SECONDS,
   READING_TIGHT_SHARE,
   READING_WORDS_PER_SECOND,
@@ -162,7 +165,7 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "69df2700ff0909a5";
+export const FLOORS_SOURCE = "bb1708187e543f44";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 10;
@@ -178,7 +181,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [EFFECT_FLOOR_DBFS, EFFECT_UNDER_PEAK_DB, HEARD_FLOOR_DBFS, HIT_LEVEL, HARD_RISE],
       [ATTACK_WINDOW],
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
-      [REST_WARN_SECONDS],
+      [REST_WARN_SECONDS, AREA_WARN_SHARE],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
       [CEILING_TOLERANCE],
@@ -541,7 +544,7 @@ async function pagesOf(
 }
 
 /** Floors reads a frame a second from half a second in: a shorter file has none to read. */
-const floors: Check = onRenders(async (film, files, _whole, exec, context) => {
+const textFloors: Check = onRenders(async (film, files, whole, exec, context) => {
   const out: Finding[] = [];
   for (const [format, file] of Object.entries(files) as [FormatId, string][]) {
     const v = (await probe(file, exec)).video;
@@ -550,7 +553,8 @@ const floors: Check = onRenders(async (film, files, _whole, exec, context) => {
     } else {
       const page = await pagesOf(context, film, format, file);
       const pages = page ? { pages: { [format]: page } } : {};
-      const input = { film, files: { [format]: file }, ...pages };
+      const areas = { [format]: areasIn(context.folder, film, format, whole) };
+      const input = { film, files: { [format]: file }, areas, ...pages };
       const { findings } = await checkFloors(input, exec);
       // Frames with no text on them say nothing about its size.
       out.push(
@@ -562,6 +566,28 @@ const floors: Check = onRenders(async (film, files, _whole, exec, context) => {
   }
   return out;
 });
+
+/**
+ * The areas in frames of a render: the deliverable's are the film's, and one beat's render holds
+ * its own beat's, from its own start.
+ */
+function areasIn(folder: FilmFolder, film: Film, format: FormatId, whole: boolean): PlacedArea[] {
+  const { areas } = placedAreas(folder, format);
+  if (whole) return areas;
+  const [ref] = beatFilm(film)?.beats ?? [];
+  const full = beatFilm(folder.film);
+  if (!ref || !full) return [];
+  const start = toFrame(beatStarts(full).get(ref.id) ?? 0, film.fps);
+  return areas
+    .filter((a) => a.beat === ref.id)
+    .map((a) => ({ ...a, from: a.from - start, to: a.to - start }));
+}
+
+/** The floors on each render, then what holds for the areas of the whole film. */
+const floors: Check = async (context) => [
+  ...(await textFloors(context)),
+  ...context.formats.flatMap((format) => placedAreas(context.folder, format).said),
+];
 
 /** Each format's deliverable and share copy against its own target from `film.json`. */
 const loudness: Check = async (context) => {

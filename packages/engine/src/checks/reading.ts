@@ -14,7 +14,15 @@
  * and the report is bounded: the lines it lists per format, and every value of the film a line
  * repeats goes through `clip`.
  */
-import { type Beat, type BeatRef, type CueTime, type FormatId, shortName } from "@framevise/spec";
+import {
+  type Beat,
+  type BeatFilm,
+  type BeatRef,
+  type CueTime,
+  type FormatId,
+  type GlanceArea,
+  shortName,
+} from "@framevise/spec";
 import { causesOf } from "../cues/build.ts";
 import { beatFile, buildCues, type CueIssue, toFrame } from "../cues/index.ts";
 import type { FilmFolder } from "../film/read.ts";
@@ -197,20 +205,156 @@ function read(lang: string, value: string): Words {
   return count > 0 ? { ...base, count } : { ...base, count, uncounted: "has no word to read" };
 }
 
-/** Each text's `on` and `off` resolved as the cue table resolves a trigger, so no second resolver. */
-function textTimes({ film, beats, words }: FilmFolder & { film: { beats: unknown } }) {
+/** A beat's own times, each under the name it is read back by. */
+type Named = (beat: Beat) => [string, CueTime][];
+
+const textEdges: Named = (beat) =>
+  (beat.text ?? []).flatMap((t, i): [string, CueTime][] => [
+    [`${i} on`, t.on],
+    [`${i} off`, t.off],
+  ]);
+
+const areaEdges: Named = (beat) =>
+  (beat.glanceAreas ?? []).flatMap((a, i): [string, CueTime][] => [
+    [`${i} from`, a.from ?? { t: 0 }],
+    ...(a.to ? [[`${i} to`, a.to] as [string, CueTime]] : []),
+  ]);
+
+/** Times resolved as the cue table resolves a trigger, so no second resolver. */
+function timesOf({ film, beats, words }: FilmFolder & { film: { beats: unknown } }, named: Named) {
   const timed: Record<string, Beat> = Object.fromEntries(
     Object.entries(beats).map(([id, beat]) => {
-      const triggers: Record<string, CueTime> = Object.fromEntries(
-        (beat.text ?? []).flatMap((t, i) => [
-          [`${i} on`, t.on],
-          [`${i} off`, t.off],
-        ]),
-      );
-      return [id, { ...beat, triggers, sfx: [] }];
+      return [id, { ...beat, triggers: Object.fromEntries(named(beat)), sfx: [] }];
     }),
   );
   return buildCues({ film: film as Parameters<typeof buildCues>[0]["film"], beats: timed, words });
+}
+
+/** A `glanceAreas` entry in one format, in film frames `[from, to)`. */
+export interface PlacedArea {
+  beat: string;
+  /** Its position in the beat's `glanceAreas`. */
+  index: number;
+  from: number;
+  to: number;
+  box: NonNullable<GlanceArea["box"][FormatId]>;
+  reason: string;
+}
+
+/** Past this share of the frame, or of the film's time, the areas are said aloud. */
+export const AREA_WARN_SHARE = 0.5;
+
+/** How much of a line the spans cover together. */
+function covered(spans: readonly (readonly [number, number])[]): number {
+  let total = 0;
+  let reach = Number.NEGATIVE_INFINITY;
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+    total += Math.max(0, to - Math.max(from, reach));
+    reach = Math.max(reach, to);
+  }
+  return total;
+}
+
+/** The share of a `w` by `h` frame the boxes cover together. */
+function frameShare(boxes: readonly PlacedArea["box"][], w: number, h: number): number {
+  const held = boxes.map((b) => ({
+    x0: Math.min(w, b.x),
+    x1: Math.min(w, b.x + b.w),
+    y0: Math.min(h, b.y),
+    y1: Math.min(h, b.y + b.h),
+  }));
+  const cuts = [...new Set(held.flatMap((b) => [b.x0, b.x1]))].sort((a, b) => a - b);
+  let area = 0;
+  for (const [i, x] of cuts.slice(1).entries()) {
+    const left = cuts[i] as number;
+    const over = held.filter((b) => b.x0 <= left && b.x1 >= x);
+    area += (x - left) * covered(over.map((b) => [b.y0, b.y1]));
+  }
+  return area / (w * h);
+}
+
+/** One warning for areas that leave much of the frame, or of the film, out of the rule. */
+function wide(film: BeatFilm, format: FormatId, areas: readonly PlacedArea[]): Finding[] {
+  const spec = film.formats[format];
+  if (!spec || areas.length === 0) return [];
+  const said: string[] = [];
+  let most = { share: 0, at: 0 };
+  // What is covered at once only grows where an area starts.
+  for (const { from } of areas) {
+    const on = areas.filter((a) => a.from <= from && from < a.to);
+    const share = frameShare(
+      on.map((a) => a.box),
+      spec.w,
+      spec.h,
+    );
+    if (share > most.share) most = { share, at: from };
+  }
+  const percent = (share: number) => `${Math.floor(share * 100 + 1e-6)} %`;
+  if (most.share > AREA_WARN_SHARE) {
+    said.push(`${percent(most.share)} of the frame at ${(most.at / film.fps).toFixed(2)} s`);
+  }
+  const time = covered(areas.map((a) => [a.from, a.to])) / toFrame(filmSeconds(film), film.fps);
+  if (time > AREA_WARN_SHARE) {
+    const scenes = new Set(areas.map((a) => a.beat)).size;
+    said.push(`${percent(time)} of the film's time (${scenes} of ${film.beats.length} scenes)`);
+  }
+  if (said.length === 0) return [];
+  const message = `WARNING: glanceAreas leave ${said.join(" and ")} out of the text floor: mark only the drawn screens whose text nobody has to read`;
+  return [{ ok: true, format, subject: clean(clip(film.id)), message, note: "much is left out" }];
+}
+
+/**
+ * Where each area of the film's beats lies in one format. A time is its beat's, held to the beat.
+ * `said` is what holds for the whole film: each area that is left out, its time untold or never
+ * up, and one warning when the areas are wide.
+ */
+export function placedAreas(
+  folder: FilmFolder,
+  format: FormatId,
+): { areas: PlacedArea[]; said: Finding[] } {
+  const { film, beats } = folder;
+  const areas: PlacedArea[] = [];
+  const said: Finding[] = [];
+  if (!("beats" in film) || !film.beats.some((b) => beats[b.id]?.glanceAreas?.length)) {
+    return { areas, said };
+  }
+  const { table, issues } = timesOf({ ...folder, film }, areaEdges);
+  const frames = new Map(
+    table.cues.flatMap((c) =>
+      c.kind === "trigger" ? [[`${c.beat}\0${c.name}`, c.frames[format]] as const] : [],
+    ),
+  );
+  const why = causes(beats, film.beats, issues);
+  let start = 0;
+  for (const ref of film.beats) {
+    const [first, end] = [toFrame(start, film.fps), toFrame(start + ref.dur, film.fps)];
+    start += ref.dur;
+    for (const [index, area] of (beats[ref.id]?.glanceAreas ?? []).entries()) {
+      const box = area.box[format];
+      if (!box) continue;
+      const at = (edge: "from" | "to") => frames.get(`${ref.id}\0${index} ${edge}`);
+      const from = at("from");
+      const to = area.to ? at("to") : end;
+      const left = (ok: boolean | null, message: string) => {
+        const subject = `${clip(ref.id)} glanceAreas ${index}`;
+        const told = `in ${clip(beatFile(ref), 100)}, glanceAreas ${index} leaves nothing out: ${message}`;
+        said.push({ ok, format, subject: clean(subject), message: clean(told) });
+      };
+      if (from === undefined || to === undefined) {
+        const edge = from === undefined ? "from" : "to";
+        const time = area[edge] ?? { t: 0 };
+        const cause = why(beatFile(ref), `/triggers/${index} ${edge}`, time);
+        left(null, `its \`${edge}\` cannot be told (${cause})`);
+      } else if (Math.min(end, to) <= Math.max(first, from)) {
+        left(false, "it is never up: make `to` later than `from`, both inside the beat");
+      } else {
+        const span = { from: Math.max(first, from), to: Math.min(end, to) };
+        areas.push({ beat: ref.id, index, ...span, box, reason: area.glance });
+      }
+    }
+  }
+  said.push(...wide(film, format, areas));
+  return { areas, said };
 }
 
 /**
@@ -332,7 +476,7 @@ export function checkReadingTime(
     );
   }
 
-  const { table, issues } = textTimes({ ...folder, film });
+  const { table, issues } = timesOf({ ...folder, film }, textEdges);
   const times = new Map<string, Map<string, Partial<Record<FormatId, number>>>>();
   for (const c of table.cues) {
     if (c.kind !== "trigger") continue;
