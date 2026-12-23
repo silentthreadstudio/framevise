@@ -82,7 +82,7 @@ export function buildCueFile(dir: string): CuesBuildResponse {
  * where the scene has a time to read. One too for a voice the film lists and no scene plays. A film
  * the other checks refuse is left to them.
  */
-export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
+export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
   let folder: Pick<FilmFolder, "film" | "beats"> | undefined;
   // What puts a miss right, in the order to run it, naming only what this step allows.

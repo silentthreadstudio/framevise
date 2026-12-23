@@ -16,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe } from "node:test";
 import { type Beat, type BeatFilm, FilmSource } from "@framevise/spec";
-import { buildCueFile, timesMisses } from "../../src/api/cues.ts";
+import { buildCueFile, cueMisses } from "../../src/api/cues.ts";
 import { checkContinuity } from "../../src/checks/continuity.ts";
 import { checkReadingTime } from "../../src/checks/reading.ts";
 import { checkFreeze, checkMotion } from "../../src/checks/renders.ts";
@@ -181,7 +181,7 @@ describe("the cues build route", () => {
         return true;
       });
       assert.equal(existsSync(join(h.film, "cues.json")), false);
-      const misses = timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
+      const misses = cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
       assert.match(misses[0]?.message ?? "", /no-voice-source/);
     }));
 
@@ -202,20 +202,20 @@ describe("the cues build route", () => {
       const engine = await reach({ home: h.home });
       await engine.cuesBuild({ film: h.film });
       for (const id of ["script", "build"]) {
-        const [miss, ...rest] = timesMisses(h.film, { id, allowedJobs: ["hyperframes", "mix"] });
+        const [miss, ...rest] = cueMisses(h.film, { id, allowedJobs: ["hyperframes", "mix"] });
         assert.deepEqual(rest, []);
         assert.equal(miss?.path, "film.json");
         assert.match(miss?.message ?? "", /lists a voice and no scene plays any of it/);
         assert.match(miss?.message ?? "", /"voice": \{"slice": \[from, to\], "at": 0\}/);
         assert.match(miss?.message ?? "", new RegExp(`framevise mix, then framevise submit ${id}`));
       }
-      assert.deepEqual(timesMisses(h.film, { id: "research", allowedJobs: [] }), []);
+      assert.deepEqual(cueMisses(h.film, { id: "research", allowedJobs: [] }), []);
       const sliced = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
         formats: ["16x9"],
       });
       authored(h.film, {}, sliced);
       await engine.cuesBuild({ film: h.film });
-      assert.deepEqual(timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] }), []);
+      assert.deepEqual(cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] }), []);
     }));
 
   test("types the voice's entry as the spec takes it, in the skill, the commands and the refusal", () =>
@@ -225,7 +225,7 @@ describe("the cues build route", () => {
         driver: { kind: "authored" },
       });
       authored(h.film, {}, spec);
-      const [refusal] = timesMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
+      const [refusal] = cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
       const root = join(import.meta.dirname, "../../../..");
       const page = (path: string) => readFileSync(join(root, path), "utf8");
       for (const [where, text] of [
@@ -486,7 +486,7 @@ describe("a submit's times.js", () => {
   test("misses a scene with times and none, and a stale one, naming the command", () =>
     withHome(async (h) => {
       timed(h.film);
-      const absent = timesMisses(h.film, stage);
+      const absent = cueMisses(h.film, stage);
       assert.deepEqual(
         absent.map((m) => m.path),
         ["beats/b1/times.js", "beats/b2/times.js"],
@@ -494,9 +494,9 @@ describe("a submit's times.js", () => {
       assert.match(absent[0]?.message ?? "", /is missing: run framevise cues build/);
       const engine = await reach({ home: h.home });
       await engine.cuesBuild({ film: h.film });
-      assert.deepEqual(timesMisses(h.film, stage), []);
+      assert.deepEqual(cueMisses(h.film, stage), []);
       timed(h.film, { ...TIMED, cues: { open: { t: 0.6 } } });
-      const stale = timesMisses(h.film, stage);
+      const stale = cueMisses(h.film, stage);
       assert.deepEqual(
         stale.map((m) => m.path),
         ["beats/b2/times.js"],
@@ -512,7 +512,7 @@ describe("a submit's times.js", () => {
       timed(h.film);
       const all = { id: "assemble", allowedJobs: ["hyperframes", "mix", "assemble"] };
       assert.equal(
-        timesMisses(h.film, all)[1]?.message,
+        cueMisses(h.film, all)[1]?.message,
         "beats/b2/times.js is missing: run framevise cues build, then framevise render b2, " +
           "then framevise mix, then framevise assemble, then framevise submit assemble",
       );
@@ -521,7 +521,7 @@ describe("a submit's times.js", () => {
   test("names the beat step's own assemble, and mix when the film has sound", () =>
     withHome(async (h) => {
       const jobs = ["hyperframes", "mix", "assemble"];
-      const said = (id: string) => timesMisses(h.film, { id, allowedJobs: jobs })[1]?.message ?? "";
+      const said = (id: string) => cueMisses(h.film, { id, allowedJobs: jobs })[1]?.message ?? "";
       timed(h.film, { ...TIMED, sfx: [] });
       assert.match(said("beat"), /render b2, then framevise assemble --beat b2, then/);
       timed(h.film);
@@ -533,7 +533,7 @@ describe("a submit's times.js", () => {
     withHome(async (h) => {
       timed(h.film);
       const said = (id: string) =>
-        timesMisses(h.film, { id, allowedJobs: ["hyperframes"] })[0]?.message;
+        cueMisses(h.film, { id, allowedJobs: ["hyperframes"] })[0]?.message;
       assert.equal(
         said("build"),
         "beats/b1/times.js is missing: run framevise cues build, then framevise render b1, " +
@@ -548,12 +548,12 @@ describe("a submit's times.js", () => {
       authored(h.film, { cues: {} });
       const own = { ...beat("b1", {}), roots: ROOTS };
       writeFileSync(join(h.film, "beats/b1/beat.json"), JSON.stringify(own));
-      assert.deepEqual(timesMisses(h.film, stage), []);
+      assert.deepEqual(cueMisses(h.film, stage), []);
       timed(h.film);
-      assert.deepEqual(timesMisses(h.film, { id: "research", allowedJobs: [] }), []);
+      assert.deepEqual(cueMisses(h.film, { id: "research", allowedJobs: [] }), []);
     }));
 
-  const paths = (dir: string) => timesMisses(dir, stage).map((m) => m.path);
+  const paths = (dir: string) => cueMisses(dir, stage).map((m) => m.path);
   const BOTH = ["beats/b1/times.js", "beats/b2/times.js"];
   const at = (h: Home) => join(h.film, "beats/b1/times.js");
 
@@ -584,7 +584,7 @@ describe("a submit's times.js", () => {
         writeFileSync(join(h.film, "beats/b2/times.js"), "window.TIMES = {};\n");
         assert.deepEqual(paths(h.film), BOTH);
         assert.match(
-          timesMisses(h.film, stage)[0]?.message ?? "",
+          cueMisses(h.film, stage)[0]?.message ?? "",
           /remove beats\/b1\/times\.js, then run framevise cues build/,
         );
       }));
@@ -596,7 +596,7 @@ describe("a submit's times.js", () => {
       buildCueFile(h.film);
       rmSync(at(h));
       mkdirSync(at(h));
-      const [miss] = timesMisses(h.film, stage);
+      const [miss] = cueMisses(h.film, stage);
       assert.match(miss?.message ?? "", /is a folder, not a file: remove it, then run framevise/);
     }));
 
@@ -618,7 +618,7 @@ describe("a submit's times.js", () => {
         // A disk that tells the cases apart has two folders here.
         if (!existsSync(join(h.film, dir))) return t.skip("this disk tells the cases apart");
         const shared = /the scenes "b1" and "b2" both use this folder/;
-        assert.match(timesMisses(h.film, stage)[0]?.message ?? "", shared);
+        assert.match(cueMisses(h.film, stage)[0]?.message ?? "", shared);
         assert.throws(
           () => buildCueFile(h.film),
           (e) => e instanceof RefusalError && shared.test(e.body.misses?.[0]?.message ?? ""),
@@ -629,7 +629,7 @@ describe("a submit's times.js", () => {
   test("names a cue that resolves to nothing", () =>
     withHome(async (h) => {
       authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } });
-      const [miss] = timesMisses(h.film, stage);
+      const [miss] = cueMisses(h.film, stage);
       assert.match(miss?.message ?? "", /cues\/late \(unknown-mark\).*run framevise cues build/);
     }));
 });
@@ -788,12 +788,12 @@ describe("the script skill's example", () => {
       const script = stageGraph().stages.find((s) => s.id === "script");
       assert.ok(script);
       assert.deepEqual(
-        timesMisses(h.film, script).map((m) => m.path),
+        cueMisses(h.film, script).map((m) => m.path),
         ["beats/hook/times.js", "beats/answer/times.js"],
       );
       const engine = await reach({ home: h.home });
       await engine.cuesBuild({ film: h.film });
-      assert.deepEqual(timesMisses(h.film, script), []);
+      assert.deepEqual(cueMisses(h.film, script), []);
       assert.deepEqual(checkOutputs(h.film, script), []);
       const folder = readFilm(h.film);
       // What `check all` asks of the pictures from the beat step on, on stand-in pictures.
