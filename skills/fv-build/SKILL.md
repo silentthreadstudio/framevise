@@ -20,9 +20,16 @@ time.
 3. In `look.css`, paint only. In `look.js`, draw inside the boxes as a function of time:
 
 ```js
-window.addEventListener("hf-seek", (e) => paint(e.detail.time));
-paint(0);
+{
+  const paint = (t) => {
+    /* fill the boxes for time t */
+  };
+  window.addEventListener("hf-seek", (e) => paint(e.detail.time));
+  paint(0);
+}
 ```
+
+Keep the braces: `move.js` already uses these names.
 
 4. A page reads only its own folder: **copy** every file it needs into `look/`. A link or a `../`
    path renders as nothing.

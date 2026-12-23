@@ -11,5 +11,5 @@ export const BRIEF: readonly string[] = [
   "Then: framevise cues build, framevise render, framevise mix (with sound), framevise assemble --beat.",
   "For a join, also assemble the whole film and give the owner the seconds around the join.",
   "Look at your own frames and run framevise check all before you hand it back.",
-  "Sent back a second time: offer two new ideas of what the scene is before tuning, unless he asks to tune.",
+  "Sent back a second time: offer two new ideas of what the scene is before tuning, unless the owner asks to tune.",
 ];

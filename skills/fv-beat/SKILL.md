@@ -8,7 +8,7 @@ metadata:
 
 # The beat step: the hardest scene, finished
 
-The owner approved the grey film, then the look. Show him the riskiest scene or join finished.
+The owner approved the grey film, then the look. Show the owner the riskiest scene or join finished.
 
 ## Read first
 
@@ -21,11 +21,11 @@ The owner approved the grey film, then the look. Show him the riskiest scene or 
 
 | Change | Never change |
 |---|---|
-| `look/look.css`, `look/look.js`, files in `look/` | the pages, `move.js`, cue times, lengths, words |
+| `look/look.css`, `look/look.js`, files in `look/`, `intendedStill` in `film.json` | the pages, `move.js`, cue times, lengths, words |
 
 Movement and words were approved in grey. If the look cannot work without changing them, stop and
 say what and why. If the owner's own notes ask for it, make it, run `{{profile.cli.name}} cues build`,
-and tell him what moved.
+and tell the owner what moved.
 
 ## Put the look on
 
@@ -35,14 +35,19 @@ and tell him what moved.
   the box stays where `move.js` puts it.
 
 ```js
-const stage = document.getElementById("root");
-const times = window.TIMES[stage.dataset.format];
-function paint(t) {
-  /* fill the boxes for time t */
+{
+  const root = document.getElementById("root");
+  const T = window.TIMES[root.dataset.format];
+  const paint = (t) => {
+    /* fill the boxes for time t */
+  };
+  window.addEventListener("hf-seek", (e) => paint(e.detail.time));
+  paint(0);
 }
-window.addEventListener("hf-seek", (e) => paint(e.detail.time));
-paint(0);
 ```
+
+Keep the braces: `move.js` already uses these names, and without them the render draws nothing of
+yours and still succeeds.
 
 - A page reads only its own folder: **copy** each font, image and shared file into `look/` and name it
   by a relative path. A link or a `../` path renders as nothing, and the render still succeeds.
@@ -57,7 +62,8 @@ Each command with `--json`; fix a failure before the next one.
 3. `{{profile.cli.name}} mix --beat <scene>` when it has sound, then `{{profile.cli.name}} assemble --beat <scene>`.
 4. Open the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle, last, and each moment
    something arrives. Is it the approved still's look, is every word readable, is anything clipped?
-5. `{{profile.cli.name}} check all`: fix what fails in your scene.
+5. `{{profile.cli.name}} check all`: fix what fails in your scene. A rest it calls still gets an
+   `intendedStill` in `film.json`, starting about 0.8 s before the last move ends.
 
 **A join**: finish both scenes as far as the last second of one and the first of the next. Then
 `{{profile.cli.name}} render all`, `mix` when the film has sound, `{{profile.cli.name}} assemble`, and
