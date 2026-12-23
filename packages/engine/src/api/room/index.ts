@@ -92,7 +92,7 @@ export function createRoom(options: RoomOptions): Handler {
           stage,
           gate,
           job: job("running") ?? job("queued") ?? null,
-          approvals: approvalsOf(film, gates, stage, gate),
+          approvals: roomApprovals(film, gates, stage, gate),
         });
         told.delete(dir);
       } catch (e) {
@@ -269,7 +269,7 @@ function titleOf(film: Film): string {
 }
 
 /** The film's approvals, one for each of its steps that has a gate. */
-function approvalsOf(
+function roomApprovals(
   film: Film,
   gates: readonly Gate[],
   stage: string | null,
