@@ -70,6 +70,7 @@ DIP = 1.0  # LU: the most a pause in the voice lowers what music entering late i
 AGREE = 0.5  # LU: takes this close after the compressor and limiter are not corrected
 SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
+REST_LIFT = 2.2  # dB: the most rests raise a bed under a short line; a beat's own tails stay within it
 AUDIBLE = 1e-4  # -80 dBFS: the music plays where it passes this ...
 REST_S = 1.0  # ... and through a rest shorter than this
 HOLD_T, BRIDGE = 0.15, 0.70  # the duck holds 0.15 s past a span; words closer than BRIDGE s join
@@ -740,7 +741,7 @@ def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[
         return other, bed
     g = (voice - MUSIC_UNDER) - shared.lufs(gated=False)
     if short:
-        g += short * ((voice - MUSIC_UNDER) - sounding.lufs(gated=False) - g)
+        g -= short * max(0.0, g - ((voice - MUSIC_UNDER) - sounding.lufs(gated=False)) - REST_LIFT)
     g = g if own is None else min(g, own + MUSIC_LIFT)
     return (g if bed == 1.0 else other + bed * (g - other)), bed
 

@@ -81,8 +81,8 @@ verdict. The two JSON examples below are checked against those types by
 - Which of the two it is goes by the share of the voiced time the music plays under, on a ramp, so that
   nothing small decides it: with 2.5 s of voice or more, under half is not under the voice and 60 % or more
   is; with 1.5 s or less, 80 % and 98 %; in between, in between. On the ramp the music's level is in between
-  too. Under 0.4 s of shared time it is never under the voice. Under a voice of 1.5 s or less, a bed's level
-  is measured where it sounds, its rests left out, so that 10 ms or 600 ms of silence in it changes nothing.
+  too. Under 0.4 s of shared time it is never under the voice. Under a voice of 1.5 s or less, silence in a
+  bed raises it by at most 2.2 dB, so that a little more or less of it moves the music only a little.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - An effect still ringing at the film's last frame fades out over the last 10 ms.

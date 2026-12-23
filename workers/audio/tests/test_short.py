@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from conftest import speechy, tone, write_job
 
+from fv_audio import mix
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import kweight, lufs
 from fv_audio.mix import main
@@ -91,3 +92,33 @@ def test_music_entering_inside_a_line_ends_near_ten_under_it(mixed, said, share)
     assert 4.0 < alone < 8.0, alone
     if share >= 0.5:
         assert both >= 10.0, both  # plainly a late entry
+
+
+@pytest.mark.parametrize("said", [0.8, 1.2, 1.9])
+def test_a_beat_under_a_short_line_is_set_as_under_a_long_one(tmp_path, monkeypatch, said):
+    """A beat's tails die away into silence: that is the music playing, not silence in it."""
+    h = np.arange(SR // 2) / SR
+    beat = np.tile(np.sin(2 * np.pi * 180 * h) * np.exp(-h * 25) * 0.5, 12)
+    write_wav(tmp_path / "beat.wav", np.stack([beat, beat], 1))
+    write_wav(tmp_path / "voice.wav", speechy(said))
+    inp = {
+        "deliverable": "film",
+        "duration": 6.0,
+        "outDir": str(tmp_path / "out"),
+        "voice": {
+            "file": "voice.wav",
+            "clips": [{"from": 0, "to": said, "at": 1.0}],
+            "words": [{"start": 1.0, "end": 1.0 + said}],
+        },
+        "music": {"file": "beat.wav"},
+    }
+    job = write_job(tmp_path, {"id": "job-1", "task": "mix", "input": inp})
+
+    def alone() -> float:
+        assert main(["--in", str(job), "--out", str(tmp_path / "result.json")]) == 0
+        stems = json.loads((tmp_path / "result.json").read_text())["output"]["stems"]
+        return level(load(Path(stems["music"]), 2), *ALONE)
+
+    short = alone()
+    monkeypatch.setattr(mix, "short_voice", lambda voiced: 0.0)
+    assert short == pytest.approx(alone(), abs=0.05)
