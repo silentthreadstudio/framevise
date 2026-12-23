@@ -17,9 +17,13 @@ function handOver(link: string): Promise<boolean> {
   const program =
     process.env.FRAMEVISE_OPEN || (process.platform === "darwin" ? "/usr/bin/open" : undefined);
   if (!program) return Promise.resolve(false);
+  // `open` reads an argument as a path when a file there matches it: `-u` says it is a URL, and `/`
+  // keeps a film's own folder, which may hold anything, out of the reading.
   // `execFile`, not `spawn`: on Node, a `spawn` that never starts waits out its own timeout.
   return new Promise((resolve) => {
-    execFile(program, [link], { timeout: 10_000 }, (error) => resolve(error === null));
+    execFile(program, ["-u", link], { cwd: "/", timeout: 10_000 }, (error) =>
+      resolve(error === null),
+    );
   });
 }
 
