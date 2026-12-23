@@ -760,7 +760,7 @@ const luma = ({ rgb }: Picture, i: number) =>
   0.299 * (rgb[3 * i] ?? 0) + 0.587 * (rgb[3 * i + 1] ?? 0) + 0.114 * (rgb[3 * i + 2] ?? 0);
 
 /** The pixels of a box's ink (far from the box's most common tone), and its range of tones. */
-function inkOf(p: Picture, box: Box): { ink: number[]; range: number } {
+function inkOf(p: Picture, box: Box): { ink: number[]; ground: number; range: number } {
   const tones: number[] = [];
   const counts = new Uint32Array(256);
   for (let y = box.y; y < box.y + box.h; y++)
@@ -781,7 +781,7 @@ function inkOf(p: Picture, box: Box): { ink: number[]; range: number } {
       ink.push((box.y + Math.floor(k / box.w)) * p.w + box.x + (k % box.w));
     }
   }
-  return { ink, range: high - low };
+  return { ink, ground, range: high - low };
 }
 
 const changed = (a: Picture, b: Picture, i: number) => Math.abs(luma(a, i) - luma(b, i)) > CHANGED;
@@ -797,13 +797,32 @@ const pixels = ([x0 = 0, y0 = 0, x1 = 0, y1 = 0]: readonly number[], p: Picture)
 const meets = (a: Box, b: Box) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** The margin round a box that may hold a stroke or a shadow of its letters. */
+const margin = (b: Box) => 8 + Math.ceil(b.h / 2);
+
+/**
+ * Whether a copy has ink round a line where its frame had none. Unpainting only takes ink away, so
+ * such a copy drew something elsewhere.
+ */
+function appeared(frame: Picture, copy: Picture, line: Box): boolean {
+  const { ink, ground } = inkOf(frame, line);
+  const marked = (p: Picture, i: number) => Math.abs(luma(p, i) - ground) > INK_CONTRAST;
+  const pad = margin(line);
+  let fresh = 0;
+  for (let y = Math.max(0, line.y - pad); y < Math.min(frame.h, line.y + line.h + pad); y++)
+    for (let x = Math.max(0, line.x - pad); x < Math.min(frame.w, line.x + line.w + pad); x++) {
+      const i = y * frame.w + x;
+      if (changed(frame, copy, i) && marked(copy, i) && !marked(frame, i)) fresh++;
+    }
+  return fresh > TEXT_SHARE * ink.length;
+}
+
 /** Whether a copy differs from its frame outside the judged lines and the text its page lists. */
 function otherwiseDrawn(frame: Picture, copy: PageCopy, lines: readonly Box[]): boolean {
   const known = new Uint8Array(frame.w * frame.h);
   const texts = copy.elements.filter((e) => e.kind !== "media").map((e) => pixels(e.box, frame));
   for (const b of [...lines, ...texts]) {
-    // Room for a stroke or a shadow round the letters.
-    const pad = 8 + Math.ceil(b.h / 2);
+    const pad = margin(b);
     for (let y = Math.max(0, b.y - pad); y < Math.min(frame.h, b.y + b.h + pad); y++) {
       const from = y * frame.w + Math.max(0, b.x - pad);
       known.fill(1, from, y * frame.w + Math.min(frame.w, b.x + b.w + pad));
@@ -855,20 +874,26 @@ async function lookedUp(
     else if (copy.w !== frame.w || copy.h !== frame.h) {
       says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
     } else {
+      // The match comes first: nothing is called text or drawing on a copy that drew otherwise.
+      const lines = seen.filter((o) => o.at === s.at).map((o) => o.worst);
+      const match = matches.get(s.at) ?? !otherwiseDrawn(frame, copy, lines);
+      matches.set(s.at, match);
+      if (!match || appeared(frame, copy, s.worst)) {
+        says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
+        continue;
+      }
       const { ink } = inkOf(frame, s.worst);
       const gone = ink.filter((i) => changed(frame, copy, i)).length;
       if (gone > TEXT_SHARE * ink.length) {
         says.set(s, { is: "text", words: wordsAt(frame, copy, s.worst) });
         continue;
       }
-      const lines = seen.filter((o) => o.at === s.at).map((o) => o.worst);
-      const match = matches.get(s.at) ?? !otherwiseDrawn(frame, copy, lines);
-      matches.set(s.at, match);
       const held = copy.elements.filter((e) => meets(pixels(e.box, frame), s.worst));
       const picture = held.find((e) => /^(canvas|img|video)$/.test(e.tag));
-      if (!match) says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
-      else if (picture) says.set(s, { is: "untold", why: `a ${picture.tag} stands there` });
-      else if (held.some((e) => e.kind === "text")) {
+      if (picture) {
+        const why = `a ${picture.tag} stands there`;
+        says.set(s, { is: "untold", why, of: picture.box.join() });
+      } else if (held.some((e) => e.kind === "text")) {
         says.set(s, { is: "untold", why: "the page has text there that would not unpaint" });
       } else rest.push(s);
     }
