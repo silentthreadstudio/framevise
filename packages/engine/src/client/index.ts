@@ -19,6 +19,8 @@ import {
   EngineInfo,
   type GateDecideRequest,
   GateDecideResponse,
+  type GateLinkRequest,
+  GateLinkResponse,
   type GateOpenRequest,
   GateOpenResponse,
   type GateWaitRequest,
@@ -30,6 +32,8 @@ import {
   type NewFilmRequest,
   NewFilmResponse,
   type NextRequest,
+  Note,
+  type NoteReadyRequest,
   PROTOCOL,
   type RenderRequest,
   RenderResponse,
@@ -139,9 +143,13 @@ export interface EngineClient {
   next(request: NextRequest): Promise<Step | null>;
   submit(request: SubmitRequest): Promise<SubmitResponse>;
   gateOpen(request: GateOpenRequest): Promise<GateOpenResponse>;
+  /** Where the named gate, or the one waiting on a film, is read. It opens nothing. */
+  gateLink(request: GateLinkRequest): Promise<GateLinkResponse>;
   gateWait(request: GateWaitRequest): Promise<GateWaitResponse>;
   gateDecide(request: GateDecideRequest): Promise<GateDecideResponse>;
   status(request: StatusRequest): Promise<StatusResponse>;
+  /** Marks an open note ready for the owner, with its fix. */
+  noteReady(request: NoteReadyRequest): Promise<Note>;
   /** Renders beats or styleframe stills; `pending` means make the same request again. */
   render(request: RenderRequest): Promise<RenderResponse>;
   /** Makes the film's or a beat's video; `pending` means make the same request again. */
@@ -242,7 +250,9 @@ export function clientOn(paths: EnginePaths): EngineClient {
     },
     submit: async (request) => SubmitResponse.parse(await post("submit", request)),
     gateOpen: async (request) => GateOpenResponse.parse(await post("gate/open", request)),
+    gateLink: async (request) => GateLinkResponse.parse(await post("gate/link", request)),
     gateWait: async (request) => GateWaitResponse.parse(await post("gate/wait", request)),
+    noteReady: async (request) => Note.parse(await post("note/ready", request)),
     import: async (request) => ImportResponse.parse(await post("import", request)),
     newFilm: async (request) => NewFilmResponse.parse(await post("films/new", request)),
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),

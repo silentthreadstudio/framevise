@@ -111,12 +111,20 @@ export const Decision = z.strictObject({
 });
 export type Decision = z.infer<typeof Decision>;
 
-/** Where a note is pinned: a frame time, a time range, a format and a region in source pixels. */
+/** One part of a film's sound. */
+export const SoundPart = z.enum(["voice", "music", "effects"]);
+export type SoundPart = z.infer<typeof SoundPart>;
+
+/**
+ * Where a note is pinned: a frame time, a time range, a format, a region in source pixels and the
+ * part of the sound it is about.
+ */
 export const NoteWhere = z.strictObject({
   time: z.number().nonnegative().optional(),
   range: z.tuple([z.number().nonnegative(), z.number().nonnegative()]).optional(),
   format: FormatId.optional(),
   region: Box.optional(),
+  part: SoundPart.optional(),
 });
 export type NoteWhere = z.infer<typeof NoteWhere>;
 
@@ -128,8 +136,18 @@ export const Note = z.strictObject({
   text: z.string(),
   state: z.enum(["open", "ready", "closed"]),
   fix: Path.optional(),
+  /** The agent's one line on what it changed, which the owner reads. */
+  reply: TextLine.optional(),
 });
 export type Note = z.infer<typeof Note>;
+
+/** `framevise note ready`: an open note whose fix, a file of the film, waits on the owner. */
+export const NoteReadyRequest = FilmScoped.extend({
+  note_id: z.string().min(1),
+  fix: Path,
+  say: TextLine,
+});
+export type NoteReadyRequest = z.infer<typeof NoteReadyRequest>;
 
 /** A gate as the journal holds it. In lab mode a gate run past is `skipped` with reason `lab`. */
 export const Gate = z.discriminatedUnion("status", [
@@ -165,13 +183,24 @@ export type GateDecisions = z.infer<typeof GateDecisions>;
 export const GateOpenRequest = FilmScoped.extend({ stage: Slug });
 export type GateOpenRequest = z.infer<typeof GateOpenRequest>;
 
-/** Returns at once; the room opens on `url`. */
+/**
+ * Returns at once. `link` opens the gate in the desktop app, `url` in a browser; the url carries
+ * the page's session token, so it is for the owner.
+ */
 export const GateOpenResponse = z.strictObject({
   gate_id: GateId,
   url: z.string().min(1),
+  link: z.string().min(1),
   status: z.literal("pending"),
 });
 export type GateOpenResponse = z.infer<typeof GateOpenResponse>;
+
+/** `framevise open`: where one gate is read, the named one or the one waiting on a film. */
+export const GateLinkRequest = z.union([FilmScoped, z.strictObject({ gate_id: GateId })]);
+export type GateLinkRequest = z.infer<typeof GateLinkRequest>;
+
+export const GateLinkResponse = GateOpenResponse.omit({ status: true });
+export type GateLinkResponse = z.infer<typeof GateLinkResponse>;
 
 export const GateWaitRequest = z.strictObject({
   gate_id: GateId,

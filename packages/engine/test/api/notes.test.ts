@@ -1,0 +1,103 @@
+/** A note handed back by the agent: from open to ready, and no further. */
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import type { Note } from "@framevise/spec";
+import { send } from "../../src/client/http.ts";
+import { connect, type EngineClient, EngineError } from "../../src/client/index.ts";
+import { enginePaths } from "../../src/client/paths.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import { type Home, SLUG, withHome } from "./helpers.ts";
+
+const note = (id: string, state: Note["state"] = "open"): Note => ({
+  id,
+  kind: "text",
+  where: {},
+  text: "slower",
+  state,
+});
+
+/** A client of an engine on a journal already holding `notes`, as the room would have left them. */
+async function withNotes(
+  notes: Note[],
+  fn: (client: EngineClient, h: Home) => Promise<void>,
+): Promise<void> {
+  await withHome(async (h) => {
+    // Written before any engine starts: one process holds the journal.
+    const journal = openJournal(enginePaths(h.home).journal);
+    for (const one of notes) journal.appendNote(SLUG, one);
+    journal.close();
+    writeFileSync(join(h.film, "fixed.html"), "fixed");
+    await fn(await connect({ home: h.home }), h);
+  });
+}
+
+async function refusal(promise: Promise<unknown>): Promise<EngineError> {
+  const e = await promise.then(
+    () => assert.fail("it was not refused"),
+    (error: unknown) => error,
+  );
+  assert.ok(e instanceof EngineError, String(e));
+  return e;
+}
+
+describe("note/ready", () => {
+  test("moves an open note to ready with the fix and the line, once", () =>
+    withNotes([note("n-1")], async (client, { film }) => {
+      const request = { film, note_id: "n-1", fix: "fixed.html", say: "Slowed the fall." };
+      const ready = await client.noteReady(request);
+      assert.deepEqual(ready, {
+        ...note("n-1", "ready"),
+        fix: "fixed.html",
+        reply: "Slowed the fall.",
+      });
+      assert.deepEqual((await client.status({ film })).notes, [ready]);
+      assert.deepEqual(await client.noteReady(request), ready);
+      const other = await refusal(client.noteReady({ ...request, say: "Another." }));
+      assert.equal(other.body.error, "out_of_order");
+    }));
+
+  test("refuses a closed note, an unknown one and a fix that is no file of the film", () =>
+    withNotes([note("n-1", "closed"), note("n-2")], async (client, { film }) => {
+      const ready = (note_id: string, fix = "fixed.html") =>
+        refusal(client.noteReady({ film, note_id, fix, say: "done" }));
+      assert.equal((await ready("n-1")).body.error, "out_of_order");
+      assert.equal((await ready("n-9")).body.error, "not_found");
+      for (const fix of ["missing.html", "../outside", "/etc/hosts"]) {
+        assert.equal((await ready("n-2", fix)).body.error, "validation", fix);
+      }
+      assert.deepEqual(
+        (await client.status({ film })).notes.map((n) => n.state),
+        ["closed", "open"],
+      );
+    }));
+
+  test("has no route that closes a note", () =>
+    withNotes([note("n-1", "ready")], async (client, { film }) => {
+      const reply = await send(client.paths.socket, "POST", "/v0/note/close", {
+        film,
+        note_id: "n-1",
+      });
+      assert.equal(reply.status, 404);
+    }));
+});
+
+describe("gate/link", () => {
+  test("answers the app's link and the page for a named or a waiting gate", () =>
+    withHome(async ({ home, film }) => {
+      const client = await connect({ home });
+      const none = await refusal(client.gateLink({ film }));
+      assert.equal(none.body.error, "out_of_order");
+
+      await client.submit({ film, step: "research" });
+      const opened = await client.gateOpen({ film, stage: "research" });
+      assert.equal(opened.link, `framevise://gate/${SLUG}.research`);
+
+      const { status, ...places } = opened;
+      assert.deepEqual(await client.gateLink({ film }), places);
+      assert.deepEqual(await client.gateLink({ gate_id: opened.gate_id }), places);
+      const unknown = await refusal(client.gateLink({ gate_id: `${SLUG}.concept` }));
+      assert.equal(unknown.body.error, "not_found");
+    }));
+});

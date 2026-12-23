@@ -1,6 +1,6 @@
 /**
- * `framevise gate open|wait|decide`. `open` returns at once with the gate page's url (it carries
- * the page's session token: it is for the owner); `wait` holds at most `--max` seconds (45 by
+ * `framevise gate open|wait|decide`. `open` returns at once with the app's `link` to the gate and
+ * the gate page's `url` (it carries the page's session token: it is for the owner); `wait` holds at most `--max` seconds (45 by
  * default, the engine's cap) and answers `pending` or the decision with its notes; `decide` is the
  * owner's terminal path, and `--pick` names the option chosen among those the stage offered. To
  * approve a gate that offers options, `decide` asks for it, printing each option with what the

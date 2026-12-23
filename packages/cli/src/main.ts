@@ -46,6 +46,8 @@ export const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   mix: () => import("./commands/mix/index.ts"),
   new: () => import("./commands/new/index.ts"),
   next: () => import("./commands/next/index.ts"),
+  note: () => import("./commands/note/index.ts"),
+  open: () => import("./commands/open/index.ts"),
   render: () => import("./commands/render/index.ts"),
   status: () => import("./commands/status/index.ts"),
   submit: () => import("./commands/submit/index.ts"),

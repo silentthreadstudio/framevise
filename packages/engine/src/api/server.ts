@@ -10,6 +10,8 @@ import {
   type CuesBuildResponse,
   type EngineInfo,
   GateDecideRequest,
+  GateLinkRequest,
+  type GateLinkResponse,
   GateOpenRequest,
   type GateOpenResponse,
   GateWaitRequest,
@@ -19,6 +21,8 @@ import {
   NewFilmRequest,
   type NewFilmResponse,
   NextRequest,
+  type Note,
+  NoteReadyRequest,
   RenderRequest,
   StatusRequest,
   type StatusResponse,
@@ -32,6 +36,7 @@ import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
 import { clearCueLeftovers } from "./make.ts";
 import { newFilm } from "./new.ts";
+import { readyNote } from "./notes.ts";
 import { pageUrl } from "./page.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
@@ -56,6 +61,11 @@ export interface ApiOptions {
 export function createApi(options: ApiOptions): Handler {
   const { info, journal, films, work, home, page, log } = options;
   const checks = createChecks();
+  /** Where a gate is read: in the desktop app, and on the gate page. */
+  const places = (gateId: string) => ({
+    link: `framevise://gate/${gateId}`,
+    url: pageUrl(page.origin, gateId, page.token),
+  });
   const routes: Record<string, (body: unknown) => unknown> = {
     next: (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
@@ -68,7 +78,31 @@ export function createApi(options: ApiOptions): Handler {
     "gate/open": (body): GateOpenResponse => {
       const { film, stage } = parseRecord(GateOpenRequest, body, "request");
       const { gate_id, status } = films.byDir(film).process.openGate(stage);
-      return { gate_id, status, url: pageUrl(page.origin, gate_id, page.token) };
+      return { gate_id, status, ...places(gate_id) };
+    },
+    "gate/link": (body): GateLinkResponse => {
+      const request = parseRecord(GateLinkRequest, body, "request");
+      if ("gate_id" in request) {
+        const { gate_id } = request;
+        const { slug } = films.byGate(gate_id);
+        if (!journal.gates(slug).some((g) => g.gate_id === gate_id)) {
+          throw new RefusalError({ error: "not_found", message: `no gate ${gate_id} in ${slug}` });
+        }
+        return { gate_id, ...places(gate_id) };
+      }
+      const { slug } = films.byDir(request.film);
+      const waiting = journal.gates(slug).find((g) => g.status === "pending");
+      if (!waiting) {
+        throw new RefusalError({
+          error: "out_of_order",
+          message: `nothing of ${slug} waits on the owner: no gate is open`,
+        });
+      }
+      return { gate_id: waiting.gate_id, ...places(waiting.gate_id) };
+    },
+    "note/ready": (body): Note => {
+      const request = parseRecord(NoteReadyRequest, body, "request");
+      return readyNote(journal, films.byDir(request.film), request);
     },
     "gate/wait": (body) => {
       const { gate_id, maxMs } = parseRecord(GateWaitRequest, body, "request");
