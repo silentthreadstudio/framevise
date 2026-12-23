@@ -75,7 +75,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   engine run from a framevise checkout. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]`, each with its `lufs` and `dbtp`, and a `note`: tell the owner what it
   says about a sound that could not reach its loudness, such as an effect too loud for the music. A film or beat
-  with no sound needs no mix. `failed` and a refusal exit 4 with the reason.
+  with no sound needs no mix. Editing an effect in `beat.json` changes its beat's picture too: the `note` then names
+  the `render` to run before `assemble`. `failed` and a refusal exit 4 with the reason.
 - `{{profile.cli.name}} assemble [--beat <id>] [--format <id>] --json`: makes the video from rendered frames: the
   whole film at `film/renders/<film>-<format>.mp4`, or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
   format unless `--format` names one. Only the beat, assemble and film steps allow it; the last two also allow

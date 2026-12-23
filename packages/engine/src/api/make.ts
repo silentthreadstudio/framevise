@@ -348,6 +348,23 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     return notes;
   };
 
+  /**
+   * The beats whose kept frames are not of the picture they have now, in any of `formats`: an
+   * effect edited in `beat.json` is one way. A format whose video holds today's picture needs none.
+   */
+  const toDraw = async (film: Film, spec: BeatFilm, videos: readonly Video[]) => {
+    const ids = new Set<string>();
+    for (const { format, beat, path } of videos) {
+      for (const part of parts(spec)) {
+        if (beat !== undefined && part.id !== beat) continue;
+        if ((await unrendered(film, spec, format, part.id)).length === 0) continue;
+        const picture = await pictureOf(journal, film, spec, format, beat, digests).catch(() => "");
+        if (!(await pictureKept(film, path, picture))) ids.add(part.id);
+      }
+    }
+    return [...ids];
+  };
+
   const mixOne = async (film: Film, video: Video, run: Run<MixedFile>) => {
     const { format, beat, sound, path } = video;
     const folder = soundFolder(path);
@@ -506,10 +523,13 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         request.maxMs,
       );
       if (response.status !== "done") return response;
-      const note = [
-        ...response.notes,
-        `run framevise assemble${onlyBeat(ref?.id)} to put the sound on the picture`,
-      ].join("; ");
+      const drawn = await toDraw(film, spec, targets);
+      const put = `framevise assemble${onlyBeat(ref?.id)} to put the sound on the picture`;
+      const next =
+        drawn.length === 0
+          ? `run ${put}`
+          : `beat ${drawn.join(", ")} has no frames of the picture it has now (an effect edit in beat.json changes it): run ${drawn.map((id) => `framevise render ${id}`).join(", ")}, then ${put}`;
+      const note = [...response.notes, next].join("; ");
       return { status: "done", outputs: response.outputs, note };
     },
   };

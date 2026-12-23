@@ -1071,6 +1071,20 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
     assert.match(found[0]?.message ?? "", /run framevise assemble$/);
   });
 
+  test("names the beats an effect edit draws again before it sends anyone to assemble", async () => {
+    const f = await soundFilm("redrawn", { effects: true });
+    await f.render();
+    const first = mixed(await f.mix({ format: "9x16" }));
+    assert.doesNotMatch(first.note, /framevise render/);
+    done(await f.assemble({ format: "9x16" }));
+    const file = join(f.dir, "beats/b2/beat.json");
+    const beat = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...beat, sfx: [{ ...beat.sfx[0], gainDb: -9 }] });
+    const { note } = mixed(await f.mix({ format: "9x16" }));
+    assert.match(note, /beat b2 .*run framevise render b2, then framevise assemble to put/);
+    assert.doesNotMatch(note, /render b1/);
+  });
+
   test("passes what mix calls right for films of clicks alone, whatever the encoder adds", {
     timeout: 600_000,
   }, async () => {
