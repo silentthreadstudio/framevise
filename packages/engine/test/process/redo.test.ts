@@ -42,14 +42,26 @@ interface Film {
   records(step: string): { what: string; reason?: string }[];
 }
 
-async function withRedo(fn: (f: Film) => void, hashes = true) {
+/** The order films were made with before the grey film came first: the voice after the look. */
+const OLD_ORDER = [
+  "research",
+  "concept",
+  "look",
+  "styleframes",
+  "script",
+  "beat",
+  "film",
+  "package",
+];
+
+async function withRedo(fn: (f: Film) => void, hashes = true, order: readonly string[] = ORDER) {
   await withFilm((rig) => {
     const files: Record<string, string> = {};
     const p = openProcess({
       journal: rig.journal,
       film: FILM,
       dir: rig.dir,
-      definition: { mode: "film", stages },
+      definition: { mode: "film", stages: order.map((id) => stages[ORDER.indexOf(id)]) },
       ...(hashes
         ? {
             inputsNow: (step: string) =>
@@ -67,8 +79,8 @@ async function withRedo(fn: (f: Film) => void, hashes = true) {
       },
       through: (last) => {
         for (;;) {
-          const state = ORDER.find((s) => s !== "package" && film.state(s) !== "approve");
-          if (!state || ORDER.indexOf(state) > ORDER.indexOf(last)) return;
+          const state = order.find((s) => s !== "package" && film.state(s) !== "approve");
+          if (!state || order.indexOf(state) > order.indexOf(last)) return;
           if (film.state(state) !== "pending") {
             p.submit(state);
             p.openGate(state);
@@ -151,6 +163,22 @@ describe("approving a redo", () => {
       }
       assert.match(f.records("styleframes").at(-1)?.reason ?? "", /style/);
     }));
+
+  test("a new look in the old order leaves the voice approval decided", () =>
+    withRedo(
+      (f) => {
+        f.through("script");
+        reopen(f, "look");
+        f.redo("look", () => {
+          f.files.style = "2";
+        });
+        assert.equal(f.state("styleframes"), "pending");
+        assert.equal(f.state("script"), "approve");
+        assert.equal(f.records("script").at(-1)?.what, "kept");
+      },
+      true,
+      OLD_ORDER,
+    ));
 
   test("a new concept brings everything after it back", () =>
     withRedo((f) => {

@@ -26,6 +26,9 @@ const canonical = (value: unknown): string =>
       : v,
   );
 
+/** The hashes of sound files, kept beside each caller's `digests` and dropped with them. */
+const soundDigests = new WeakMap<Digests, Map<string, string>>();
+
 /**
  * The inputs of the approval of `stage` as the files are now. What is not there, or cannot be read,
  * has no entry. `digests` keeps each file's hash until the file is touched, so a large source is
@@ -184,7 +187,10 @@ async function collect(
         );
         if (beat === undefined) break;
       }
-      inputs[`the film's sound in ${format}`] = (await soundOf(own, undefined, format)).hash;
+      const known = soundDigests.get(digests) ?? new Map<string, string>();
+      soundDigests.set(digests, known);
+      const sound = await soundOf(own, undefined, format, known);
+      inputs[`the film's sound in ${format}`] = sound.hash;
     } catch (e) {
       // A film that cannot be drawn leaves these out, which reads as changed.
       const unreadable = typeof (e as { code?: unknown }).code === "string";
