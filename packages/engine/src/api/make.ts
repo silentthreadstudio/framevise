@@ -37,6 +37,7 @@ import {
 } from "../film/picture.ts";
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
+import { drawnWith, recordVideo, replacedSince } from "../jobs/fonts.ts";
 import { frameFile } from "../jobs/hyperframes.ts";
 import {
   AUDIO_WORKER,
@@ -146,7 +147,9 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       const hash = whole
         ? await pictureHash(film.dir, spec, own, format, written, digests, undefined)
         : undefined;
-      if (hash !== undefined && hash === stamped) continue;
+      if (hash !== undefined && hash === stamped && !replacedSince(film.dir, part.id, format)) {
+        continue;
+      }
       misses.push({
         message: `beat ${part.id} in ${format} has no frames of today's picture: run framevise render ${part.id}`,
       });
@@ -327,6 +330,8 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       );
     }
     if (unmet) run.notes.push(`${nameOf(target)} cannot meet its limits: ${unmet}`);
+    const standIns = parts(spec).flatMap((part) => drawnWith(film.dir, part.id, format).standIns);
+    recordVideo(film.dir, path, [...new Set(standIns)]);
     run.outputs.push({ ...(beat ? { beat } : {}), format, path, frames });
   };
 

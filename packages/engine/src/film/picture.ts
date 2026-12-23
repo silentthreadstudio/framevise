@@ -158,6 +158,8 @@ const APPLE_DOUBLE = /(^|\/)\._[^/]*$/;
 
 /** The engine's frame cache, never walked: what is in it comes and goes during a render. */
 export const FRAMES = ".fv/frames";
+/** The fonts a render keeps with the film: `fonts.ts` says when they change a frame. */
+const FETCHED = "fonts/kept";
 /** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
 export const STILLS = `${FRAMES}/.stills`;
 /** Where a beat's or window's frames in a format are kept. */
@@ -334,7 +336,7 @@ function projectEntries(
         }
       } else if (entry?.isDirectory()) {
         // Nor the sound `mix` keeps: a page at the film root must not be drawn again for it.
-        if (![FRAMES, SOUND_ROOT].includes(path.toLowerCase())) walk(path);
+        if (![FRAMES, FETCHED, SOUND_ROOT].includes(path.toLowerCase())) walk(path);
       } else if (entry?.isFile()) {
         if (neverDrawn(path, wholeFilm)) left?.push(path);
         else file(path, full, entry);

@@ -17,9 +17,8 @@
  * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes. Those frames are
  * large: a job is refused before it draws only where the disk cannot even hold the frames it must
  * write, is stopped while it draws once the free disk falls under a margin, and fails in one
- * sentence where the disk filled up all the same. A render during which the CLI could not
- * download a web font fails, so a frame in the fallback font is never kept; and the frames are
- * stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
+ * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts.ts`),
+ * and the frames are stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
  */
 import { execFile } from "node:child_process";
 import {
@@ -46,6 +45,7 @@ import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
+import { FONT_PRELOAD, type FontFetch, type FontUse, fontServer, readPages } from "./fonts.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
@@ -169,57 +169,6 @@ const NONE_FREE =
   "reports no free space: if Finder shows room there, it is not telling how much, so keep the " +
   "film on another disk";
 
-/** The file, named to the CLI's process, that `FONT_HOOK` writes to. */
-const FONT_LOG = "FRAMEVISE_FONT_LOG";
-
-/**
- * Loaded into the CLI's own process, which goes on to draw with a fallback font when a download
- * fails and only warns, or says nothing: it writes down each font request that failed (no answer,
- * or one worth asking again, never a "no such font") and each warning that a font or stylesheet
- * could not be fetched. `fonts.test.ts` holds it to the real CLI.
- */
-const FONT_HOOK = String.raw`
-import { appendFileSync } from "node:fs";
-const log = process.env.FRAMEVISE_FONT_LOG;
-if (log) {
-  const lost = (what) => appendFileSync(log, what + "\n");
-  const real = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    let url;
-    try { url = new URL(String(input?.url ?? input)); } catch {}
-    if (!/^fonts\.(googleapis|gstatic)\.com$/.test(url?.hostname)) return real(input, init);
-    const family = url.searchParams.get("family")?.split(":")[0] ?? url.pathname.split("/")[2];
-    try {
-      const response = await real(input, init);
-      const { status } = response;
-      if (status >= 500 || [408, 425, 429].includes(status)) lost("the font " + family);
-      return response;
-    } catch (e) {
-      lost("the font " + family);
-      throw e;
-    }
-  };
-  const warn = console.warn.bind(console);
-  console.warn = (...args) => {
-    const said = /(?:Remote font download|External stylesheet fetch) failed.*?"host":"([^"]*)"/;
-    const host = said.exec(String(args[0]))?.[1];
-    if (host !== undefined) lost("a font or stylesheet from " + host);
-    warn(...args);
-  };
-}
-`;
-
-/** Refuses a chunk during which a font or stylesheet could not be downloaded. */
-function askFonts(log: string): void {
-  if (!existsSync(log)) return;
-  const lost = [...new Set(readFileSync(log, "utf8").trim().split("\n"))];
-  throw new Error(
-    `this render could not download ${lost.join(", ")}: put the font file in the film's fonts/ ` +
-      "(for a beat's page, in the beat's folder) and name it with @font-face, or connect and " +
-      "render again",
-  );
-}
-
 /** The first line of `-version` of the ffmpeg the CLI draws with. */
 async function ffmpegVersion(): Promise<string> {
   const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || "ffmpeg";
@@ -287,6 +236,8 @@ export interface HyperframesOutput {
   /** The frame folder as created, ending in `.noindex`. */
   folder: string;
   frames: number;
+  /** What the drawing did with web fonts; absent with no film to keep them in. */
+  fonts?: FontUse;
 }
 
 export interface HyperframesOptions {
@@ -301,6 +252,8 @@ export interface HyperframesOptions {
   rename?: (from: string, to: string) => void;
   /** The free space, in GB, on the volume of a folder; read from the system by default. */
   freeDiskGb?: FreeDisk;
+  /** How a web font is downloaded; `fetch` by default. */
+  fontFetch?: FontFetch;
   /** How often a drawing job reads it, in milliseconds; 2000 by default. */
   watchMs?: number;
 }
@@ -356,12 +309,22 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       mkdirSync(base, { recursive: true, mode: 0o700 });
       await askRoom(free, volumes, undrawn);
     }
+    // The film's fonts are asked for only when there are frames to draw.
+    const pages = input.film && undrawn > 0 ? readPages(input.project) : undefined;
     const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
+    const fonts =
+      pages && (await fontServer(input.film as string, pages, options.fontFetch ?? fetch));
     const inherited = childEnv();
-    const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_HOOK)}`;
+    const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_PRELOAD)}`;
     const env = {
       ...inherited,
-      NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
+      // An empty cache of the job's own: the renderer asks for every font, and the film answers.
+      ...(fonts && {
+        NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
+        FRAMEVISE_FONT_PROXY: fonts.address,
+        HYPERFRAMES_FONT_CACHE_DIR: join(cache, "fonts"),
+        HYPERFRAMES_FONT_SEED_CACHE_DIR: "",
+      }),
       ...NO_TELEMETRY,
       HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
       HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
@@ -398,19 +361,24 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     };
     const renderIn = async (out: string, chunk: Chunk) => {
       const stdout: string[] = [];
-      const fonts = join(dirname(out), "fonts-lost");
       const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
-        env: { ...env, [FONT_LOG]: fonts },
+        env,
         beforeStart,
         onLine: (line) => stdout.push(line),
       });
       // A stopped process says nothing of why, and may even have exited 0.
       short.signal.throwIfAborted();
-      askFonts(fonts);
       if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
       const files = written(out, chunk);
       const why = await blank(out, files, input, chunk, exec);
       short.signal.throwIfAborted();
+      const unknown = fonts?.use().unknown ?? [];
+      if (unknown.length > 0) {
+        throw new Error(
+          `no font ${unknown.join(", ")}: neither this Mac, the renderer nor its source has it; ` +
+            "put the font file in the film's fonts/ and name it with @font-face, or name another",
+        );
+      }
       if (why === undefined) place(own, move, out, files, chunk);
       return why;
     };
@@ -438,9 +406,14 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       throw code === "ENOSPC" || code === "EDQUOT" ? new Error(DISK_FULL) : e;
     } finally {
       clearInterval(watch);
+      fonts?.close();
       discard(cache);
     }
-    const output: HyperframesOutput = { folder, frames: input.to - input.from };
+    const output: HyperframesOutput = {
+      folder,
+      frames: input.to - input.from,
+      ...(fonts && { fonts: fonts.use() }),
+    };
     return { credits: 0, output };
   }
 }

@@ -83,6 +83,17 @@ const ran = existsSync(log) ? readFileSync(log, "utf8").split("\\n").length - 1 
 const fail = join(here, "fail");
 if (existsSync(fail) && ran >= Number(readFileSync(fail, "utf8"))) process.exit(1);
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
+// \`text.json\` holds the letters of each beat that asks for a web font, as the CLI does.
+const asks = join(here, "text.json");
+const letters = existsSync(asks) && JSON.parse(readFileSync(asks, "utf8"))[args[1].split("/").pop()];
+if (letters) {
+  // Asked of the job's server by its address: Bun takes no preload from NODE_OPTIONS.
+  const at = process.env.FRAMEVISE_FONT_PROXY + "/";
+  const css = await fetch(at + "fonts.googleapis.com/css2?family=Zz+Test&text=" + letters);
+  for (const [, url] of css.ok ? (await css.text()).matchAll(/url\\(([^)]*)\\)/g) : []) {
+    await fetch(url.replace("https://", at));
+  }
+}
 const until = Date.now() + 120_000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2704,4 +2715,90 @@ describe("frames are kept until something in the composition's own folder change
         }
       }),
   );
+});
+
+describe("render with a web font", () => {
+  const woff2 = () => {
+    const bytes = Buffer.alloc(48);
+    bytes.writeUInt32BE(0x774f4632, 0);
+    bytes.writeUInt32BE(48, 8);
+    return bytes;
+  };
+  const css = (file: string) =>
+    "@font-face { font-style: normal; font-weight: 400; " +
+    `src: url(https://fonts.gstatic.com/s/zz/${file}.woff2) format('woff2'); }`;
+  const asked: string[] = [];
+  let offline = false;
+  /** The source: a whole family, or one for the letters asked. */
+  const fontFetch = async (url: string) => {
+    if (offline) throw new TypeError("fetch failed");
+    asked.push(url);
+    const { hostname, searchParams } = new URL(url);
+    if (hostname === "fonts.gstatic.com") return new Response(woff2());
+    return new Response(css(searchParams.get("text") ?? "whole"));
+  };
+  const before = process.env.HYPERFRAMES_FONT_CACHE_DIR;
+  let films = 0;
+  const made = (text: Record<string, string>) => {
+    const film = makeFilm(`fonts${++films}`, { at: "beat" });
+    json(join(root, "text.json"), text);
+    process.env.HYPERFRAMES_FONT_CACHE_DIR = join(film.dir, "..", `cache${films}`);
+    asked.length = 0;
+    offline = false;
+    return film;
+  };
+  afterEach(() => {
+    rmSync(join(root, "text.json"), { force: true });
+    if (before === undefined) delete process.env.HYPERFRAMES_FONT_CACHE_DIR;
+    else process.env.HYPERFRAMES_FONT_CACHE_DIR = before;
+  });
+  const fonts = () =>
+    work({ hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")], fontFetch } });
+
+  test("names a font it could not fetch, and draws again once it can", async () => {
+    const film = made({ b1: "A" });
+    const engine = fonts();
+    offline = true;
+    const [miss, ...more] = failed(
+      await engine.render(film, request(film, "b1", { format: "9x16" })),
+    );
+    assert.deepEqual(more, []);
+    assert.match(miss ?? "", /^beat b1 in 9x16: drawn with a stand-in because Zz Test 400/);
+    assert.ok(existsSync(join(film.dir, ".fv/frames/b1/9x16.noindex/frame_000000.png")));
+    offline = false;
+    const again = await engine.render(film, request(film, "b1", { format: "9x16" }));
+    assert.equal(again.status, "done", JSON.stringify(again));
+    assert.equal(renders().length, 2);
+  });
+
+  test("draws a film again when a new letter gets its family whole", async () => {
+    const film = made({ b1: "A", b2: "A" });
+    // The renderer's cache, as a film drawn before left it: one family for the letter A.
+    const cache = process.env.HYPERFRAMES_FONT_CACHE_DIR as string;
+    const url = "https://fonts.googleapis.com/css2?family=Zz+Test&text=A";
+    const sha = (kind: string, text: string) => createHash(kind).update(text).digest("hex");
+    json(join(cache, "_css", `${sha("sha256", url)}.json`), { status: 200, body: css("A") });
+    mkdirSync(join(cache, "zz-test"), { recursive: true });
+    const file = "https://fonts.gstatic.com/s/zz/A.woff2";
+    writeFileSync(join(cache, "zz-test", `${sha("sha1", file).slice(0, 12)}.woff2`), woff2());
+    const engine = fonts();
+    for (const beat of ["b1", "b2"]) {
+      const first = await engine.render(film, request(film, beat, { format: "9x16" }));
+      assert.equal(first.status, "done", JSON.stringify(first));
+    }
+    assert.deepEqual(asked, [], "a film drawn before asks the web for nothing");
+    // b2 gains a letter: the family comes whole, and b1 is no longer of today's picture.
+    json(join(root, "text.json"), { b1: "A", b2: "AB" });
+    writeFileSync(join(film.dir, "beats/b2/9x16.html"), "<html>B</html>");
+    const drawn = renders().length;
+    // One render of both: b1 is as it was when its turn comes, and is drawn again after b2.
+    const all = await engine.render(film, request(film, "all", { format: "9x16" }));
+    assert.equal(all.status, "done", JSON.stringify(all));
+    assert.ok(
+      (asked as string[]).some((u) => !u.includes("text=")),
+      asked.join(),
+    );
+    assert.equal(renders().length, drawn + 2);
+    assert.match(renders().at(-1) ?? "", /b1/);
+  });
 });
