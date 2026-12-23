@@ -128,6 +128,10 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
 }
 ```
 
+The mix runs a block at a time, its buses in temporary files that the system removes, so its memory does not
+grow with the film: 0.4 GB for 3 minutes, 0.7 GB for 15 (macOS "peak memory footprint"). Those files take a
+few GB of disk for a 15 minute film.
+
 `lufs` and `dbtp` are measured on the 24-bit samples written to `mix.wav`. `flags` names what the mix could
 not deliver: `target-lufs-missed` (more than 0.1 LU from the target, e.g. a target too loud for the
 ceiling), `clipped` (samples beyond full scale were clipped on writing) and `gain-capped` (see above). A

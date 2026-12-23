@@ -11,7 +11,7 @@ from conftest import tone, write_job
 import fv_audio.mix
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import lufs, true_peak
-from fv_audio.mix import fade, main, panned, place
+from fv_audio.mix import fade, main, panned
 
 
 def mix(tmp_path: Path, job: dict) -> tuple[int, dict]:
@@ -332,7 +332,8 @@ def test_a_spike_is_not_limited_flat_to_reach_the_target(tmp_path):
     assert -60 < out["lufs"] < -16.1 and out["dbtp"] <= -2.3 + 0.05
     raw = np.zeros((12 * SR, 2))
     source = load(tmp_path / "tick.wav")
-    place(raw, panned(fade(source / np.abs(source).max()), 0.0), 1.0)  # the first tick at its own gain, 0 dB
+    tick = panned(fade(source / np.abs(source).max()), 0.0)
+    raw[SR : SR + len(tick)] = tick  # the first tick at its own gain, 0 dB
     gain = 20 * np.log10(np.abs(span(stem(result, "effects"), 6.0, 6.1)).max() / np.abs(raw).max()) + 30
     assert abs(gain - (-2.3 - true_peak(raw)) - 6.0) < 0.2
 

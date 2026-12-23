@@ -9,6 +9,9 @@ deliverable's loudness target with a 4x-oversampled look-ahead limiter at the tr
 compression on the master, no ambience bed. The job may set the compressor (voiceBus) and the duck (duck).
 The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
 
+No bus is held in memory: each is a track in a temporary file, mixed a block at a time (follow.py), so that
+what the worker holds does not grow with the film. The temporary files of a 15 minute film take a few GB.
+
 A film with no voice has no level to set the others against: nothing is ducked, the music sits at its own
 level, each effect at its gain, neither trimmed nor limited, and the master alone brings their sum to the
 target, by MAX_MAKEUP dB of gain at most, its limiter taking MAX_LIMITING dB at most. There an effect that
@@ -28,10 +31,25 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import uniform_filter1d
 
-from .audio_io import PCM24_FULL, SR, AudioError, ffmpeg_filter, load, pcm24, write_wav
-from .loudness import SILENT, limit, lufs, momentary, true_peak
+from .audio_io import PCM24_FULL, SR, AudioError, pcm24
+from .follow import (
+    Meter,
+    Signal,
+    Track,
+    blocks,
+    decode,
+    filtered,
+    keep,
+    limit,
+    lufs,
+    meter,
+    peak,
+    running_mean,
+    save,
+    true_peak,
+)
+from .loudness import SILENT
 
 # The proven chain's settings (projects/hashmap/film/build.py).
 VOICE_REF_DB = -3.0  # the voice take is peak-normalised, then set 3 dB under full scale
@@ -44,7 +62,7 @@ HOLD_T, BRIDGE = 0.15, 0.70  # the duck holds 0.15 s past a span; words closer t
 DELIVERABLES = ("film", "share", "short")
 HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
-MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak meter oversamples it 4x
+MAX_DURATION = 900.0  # seconds
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 MAX_LIMITING = 6.0  # dB: with no voice, the most the master limiter takes off a peak to reach the target
 MAX_MAKEUP = 30.0  # dB: with no voice, the most the master raises a mix, so that room tone never turns to hiss
@@ -275,15 +293,22 @@ def _duck(v: object) -> Duck:
 # ---------------------------------------------------------------- buses
 
 
-def fade(a: np.ndarray, fin: float = 0.004, fout: float = 0.03) -> np.ndarray:
-    a = a.copy()
+def faded(x: np.ndarray, i: int, total: int, fin: float, fout: float) -> np.ndarray:
+    """The samples [i, i+len(x)) of a sound of `total` samples, with its fade in and out applied."""
+    x = x.copy()
     ni, no = int(fin * SR), int(fout * SR)
-    shape = (...,) + (None,) * (a.ndim - 1)
-    if ni:
-        a[:ni] *= np.linspace(0, 1, ni)[shape][: len(a)]
-    if no and len(a) > no:
-        a[-no:] *= np.linspace(1, 0, no)[shape]
-    return a
+    shape = (...,) + (None,) * (x.ndim - 1)
+    if ni and i < ni:
+        up = np.linspace(0, 1, ni)[i : min(total, i + len(x))]
+        x[: len(up)] *= up[shape]
+    if no and total > no and i + len(x) > total - no:
+        k = max(0, total - no - i)
+        x[k:] *= np.linspace(1, 0, no)[i + k - (total - no) : i + len(x) - (total - no)][shape]
+    return x
+
+
+def fade(a: np.ndarray, fin: float = 0.004, fout: float = 0.03) -> np.ndarray:
+    return faded(a, 0, len(a), fin, fout)
 
 
 def panned(m: np.ndarray, pan: float) -> np.ndarray:
@@ -291,37 +316,44 @@ def panned(m: np.ndarray, pan: float) -> np.ndarray:
     return np.stack([m * math.sqrt(0.5 * (1 - pan)), m * math.sqrt(0.5 * (1 + pan))], 1)
 
 
-def place(bus: np.ndarray, x: np.ndarray, t: float, gain_db: float = 0.0) -> None:
+def place(bus: Track, x: Signal, t: float, gain_db: float = 0.0) -> None:
+    """Adds `x` to the bus at film second `t`; what falls before 0 or past the bus's end is left out."""
     i = int(round(t * SR))
-    if i < 0:
-        x, i = x[-i:], 0
-    n = min(len(x), len(bus) - i)
-    if n > 0:
-        bus[i : i + n] += x[:n] * 10 ** (gain_db / 20)
+    for a, b in blocks(max(0, -i), min(x.n, bus.n - i)):
+        bus.add(i + a, x.read(a, b) * 10 ** (gain_db / 20))
 
 
-def gate(bus: np.ndarray, holds: list[Span]) -> None:
+def zeroed(y: np.ndarray, i: int, holds: list[Span]) -> np.ndarray:
+    """The block starting at sample `i`, zero inside every hold."""
     for h in holds:
-        bus[int(h.start * SR) : int(h.end * SR)] = 0.0
+        y[max(0, int(h.start * SR) - i) : max(0, int(h.end * SR) - i)] = 0.0
+    return y
 
 
-def soft_gate(bus: np.ndarray, holds: list[Span]) -> None:
-    """gate() with a FADE_S ramp down into each hold, up out of it, and down at the film's end. For music
-    that no voice covers, where a cut is heard as a click."""
-    n, nf = len(bus), int(FADE_S * SR)
+def soft_env(holds: list[Span], n: int, i: int, j: int) -> np.ndarray:
+    """The gain over [i, j) of a bus of `n` samples: a FADE_S ramp down into each hold, up out of it, and
+    down at the film's end. For music that no voice covers, where a cut is heard as a click."""
+    nf = int(FADE_S * SR)
     up = np.linspace(0, 1, nf)
-    env = np.ones(n)
+    env = np.ones(j - i)
+
+    def ramp(a: int, b: int, values: np.ndarray) -> None:
+        """env = min(env, values) over [a, b), `values` starting at sample `a`."""
+        lo, hi = max(a, i), min(b, j)
+        if hi > lo:
+            env[lo - i : hi - i] = np.minimum(env[lo - i : hi - i], values[lo - a : hi - a])
+
     for h in holds:
-        i, j = min(int(h.start * SR), n), min(int(h.end * SR), n)
-        if j <= i:
+        s, e = min(int(h.start * SR), n), min(int(h.end * SR), n)
+        if e <= s:
             continue
-        a, b = max(0, i - nf), min(n, j + nf)
-        env[a:i] = np.minimum(env[a:i], up[::-1][nf - (i - a) :])
-        env[i:j] = 0.0
-        env[j:b] = np.minimum(env[j:b], up[: b - j])
+        a, b = max(0, s - nf), min(n, e + nf)
+        ramp(a, s, up[::-1][nf - (s - a) :])
+        env[max(0, s - i) : max(0, e - i)] = 0.0
+        ramp(e, b, up[: b - e])
     k = min(nf, n)
-    env[n - k :] = np.minimum(env[n - k :], up[::-1][nf - k :])
-    bus *= env[:, None]
+    ramp(n - k, n, up[::-1][nf - k :])
+    return env
 
 
 def voiced_spans(words: list[Span]) -> list[Span]:
@@ -335,142 +367,209 @@ def voiced_spans(words: list[Span]) -> list[Span]:
     return [Span(s, e) for s, e in sp]
 
 
-def voiced_mask(spans: list[Span], n: int, lo: float = 0.0, hi: float = math.inf) -> np.ndarray:
-    m = np.zeros(n, bool)
+def voiced_mask(spans: list[Span], i: int, j: int, lo: float = 0.0, hi: float = math.inf) -> np.ndarray:
+    """Which samples of [i, j) a span covers, within the film seconds [lo, hi]."""
+    m = np.zeros(j - i, bool)
     for sp in spans:
         s, e = max(sp.start, lo), min(sp.end, hi)
         if e > s:
-            m[int(s * SR) : int(e * SR)] = True
+            m[max(0, int(s * SR) - i) : max(0, int(e * SR) - i)] = True
     return m
 
 
 def duck_env(
     spans: list[Span], sections: list[Span], n: int, extra: list[float], duck: Duck
-) -> np.ndarray:
+) -> Signal:
     """Gain envelope: duck.db down under every voiced span, deepened by extra[i] dB inside section i (a step
     smoothed over 0.5 s, so a span bridged across a cut takes each section's own depth)."""
-    t = np.arange(n) / SR
-    sh = np.zeros(n)
     down, up_ramp = max(duck.down_ms / 1000, 1 / SR), max(duck.up_ms / 1000, 1 / SR)
-    for sp in spans:
-        up = np.clip((t - (sp.start - down)) / down, 0, 1)
-        dn = np.clip(((sp.end + HOLD_T + up_ramp) - t) / up_ramp, 0, 1)
-        sh = np.maximum(sh, np.minimum(up, dn))
-    sh = 0.5 - 0.5 * np.cos(np.pi * sh)
-    ex = np.zeros(n)
-    for sec, x in zip(sections, extra, strict=True):
-        ex[int(sec.start * SR) : int(sec.end * SR)] = x
-    ex = uniform_filter1d(ex, int(0.5 * SR), mode="nearest")
-    return 10 ** ((-duck.db - ex) * sh / 20)
+    steps = Track(n, 1)
+    for i, j in blocks(0, n):
+        ex = np.zeros(j - i)
+        for sec, x in zip(sections, extra, strict=True):
+            ex[max(0, int(sec.start * SR) - i) : max(0, int(sec.end * SR) - i)] = x
+        steps.write(i, ex)
+    deeper = running_mean(steps, int(0.5 * SR))
+
+    def read(i: int, j: int) -> np.ndarray:
+        t = np.arange(i, j) / SR
+        sh = np.zeros(j - i)
+        for sp in spans:
+            if sp.start - down >= j / SR or sp.end + HOLD_T + up_ramp <= i / SR:
+                continue
+            up = np.clip((t - (sp.start - down)) / down, 0, 1)
+            dn = np.clip(((sp.end + HOLD_T + up_ramp) - t) / up_ramp, 0, 1)
+            sh = np.maximum(sh, np.minimum(up, dn))
+        sh = 0.5 - 0.5 * np.cos(np.pi * sh)
+        return 10 ** ((-duck.db - deeper.read(i, j)) * sh / 20)
+
+    return Signal(n, read)
 
 
-def load_take(path: Path) -> np.ndarray:
+def load_take(path: Path) -> Signal:
     """A voice take, peak-normalised to VOICE_REF_DB."""
-    take = load(path)
-    peak = np.abs(take).max(initial=0.0)
-    if peak == 0:
+    take = decode(path)
+    top = peak(take)
+    if top == 0:
         raise JobError(f"the voice take is silent: {path}")
-    return take / peak * 10 ** (VOICE_REF_DB / 20)
+    return Signal(take.n, lambda i, j: take.read(i, j) / top * 10 ** (VOICE_REF_DB / 20))
 
 
-def build_voice(job: MixJob, n: int) -> np.ndarray:
+def voice_clip(take: Signal, c: Clip) -> Signal:
+    """The clip's slice of its take, faded, on both channels."""
+    a, b = (min(take.n, int(round(t * SR))) for t in (c.start, c.end))
+    n = max(0, b - a)
+    return Signal(n, lambda i, j: panned(faded(take.read(a + i, a + j), i, n, 0.01, 0.03), 0.0))
+
+
+def build_voice(job: MixJob, n: int) -> Track:
     """The clips, compressed and peak-limited; silence when the film has no voice."""
-    vbus = np.zeros((n, 2))
+    vbus = Track(n)
     if not job.clips:
         return vbus
     takes = {f: load_take(f) for f in dict.fromkeys(c.file for c in job.clips)}
     for c in job.clips:
-        x = takes[c.file][int(round(c.start * SR)) : int(round(c.end * SR))]
-        if len(x):
-            place(vbus, panned(fade(x, 0.01, 0.03), 0.0), c.at)
+        place(vbus, voice_clip(takes[c.file], c), c.at)
     loud = lufs(vbus)
     if loud <= -70:
         raise JobError("the voice clips are silent")
     thr = 10 ** ((loud + 2.0) / 20)
     vb = job.voice_bus
-    y = ffmpeg_filter(
+    y = filtered(
         vbus,
         f"acompressor=level_in=1:mode=downward:threshold={thr:.6f}:ratio={vb.ratio:g}:attack={vb.attack_ms:g}"
         f":release={vb.release_ms:g}:knee=4:detection=rms:link=maximum:makeup=1",
     )
-    y *= 10 ** ((loud - lufs(y)) / 20)
-    y, _ = limit(y, loud + VOICE_PLR)
-    gate(y, job.holds)
-    return y
+    makeup = 10 ** ((loud - lufs(y)) / 20)
+    level = Signal(n, lambda i, j: y.read(i, j) * makeup)
+    curve = limit(level, loud + VOICE_PLR)
+    return keep(Signal(n, lambda i, j: zeroed(level.read(i, j) * curve.read(i, j)[:, None], i, job.holds)))
 
 
-def build_effects(job: MixJob, vbus: np.ndarray, peaks: list[float] | None = None) -> np.ndarray:
+def effect_sound(source: Signal, e: Effect, voiced: bool) -> Signal:
+    """The effect as it is placed: its stretch of the source, faded, panned and at its gain."""
+    i0 = min(source.n, int(e.start * SR))
+    n = source.n - i0 if e.dur is None else min(source.n - i0, int(e.dur * SR))
+    # With no voice, a sound that starts at zero needs no fade in, which would soften its attack.
+    fin = 0.0 if n and not voiced and source.read(i0, i0 + 1)[0] == 0 else 0.004
+
+    def read(i: int, j: int) -> np.ndarray:
+        return panned(faded(source.read(i0 + i, i0 + j), i, n, fin, 0.03), e.pan) * 10 ** (e.gain_db / 20)
+
+    return Signal(n, read)
+
+
+def normalised(path: Path, voiced: bool) -> Signal:
+    """An effect's file peak-normalised to 1, as the builders' loaders did."""
+    a = decode(path)
+    if voiced and not a.n:
+        raise ValueError(f"empty sound file: {path}")
+    top = peak(a)
+    return Signal(a.n, lambda i, j: a.read(i, j) / (top + 1e-12))
+
+
+def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) -> Track:
     """Each effect at its gain. With a voice, also trimmed under it and the bus limited against it."""
-    tv, lv_all = momentary(vbus)
-    v_loud = lufs(vbus)
+    voice = meter(vbus)
+    tv, lv_all = voice.momentary()
+    v_loud = voice.lufs()
     v_floor = v_loud - 20
-    sbus = np.zeros_like(vbus)
-    sources: dict[Path, np.ndarray] = {}
+    sbus = Track(vbus.n)
+    sources: dict[Path, Signal] = {}
     for e in job.effects:
-        if e.file not in sources:  # every source file peak-normalised to 1, as the builders' loaders did
-            a = load(e.file)
-            peak = np.abs(a).max() if job.clips else np.abs(a).max(initial=0.0)  # empty: an error with a voice
-            sources[e.file] = a / (peak + 1e-12)
-        a = sources[e.file]
-        i0 = int(e.start * SR)
-        x = a[i0:] if e.dur is None else a[i0 : i0 + int(e.dur * SR)]
-        if not len(x):
+        if e.file not in sources:
+            sources[e.file] = normalised(e.file, bool(job.clips))
+        x = effect_sound(sources[e.file], e, bool(job.clips))
+        if not x.n:
             if peaks is not None:
                 peaks.append(SILENT)
             continue
-        # With no voice, a sound that starts at zero needs no fade in, which would soften its attack.
-        x = panned(fade(x, 0.0 if not job.clips and x[0] == 0 else 0.004), e.pan) * 10 ** (e.gain_db / 20)
         if peaks is not None:
             peaks.append(true_peak(x))  # dBTP
         if not job.clips:
             place(sbus, x, e.at)
             continue
-        pre = int(0.4 * SR)
-        buf = np.zeros((len(x) + 2 * pre, 2))
-        buf[pre : pre + len(x)] = x
-        ts, ls = momentary(buf, e.at - 0.4)
-        span = min(2.0, len(x) / SR + 0.2)
+        own = Meter()
+        own.add(np.zeros((int(0.4 * SR), 2)))
+        for i, j in blocks(0, x.n):
+            own.add(x.read(i, j))
+        own.add(np.zeros((int(0.4 * SR), 2)))
+        ts, ls = own.momentary(e.at - 0.4)
+        span = min(2.0, x.n / SR + 0.2)
         w = (ts >= e.at) & (ts <= e.at + span)
         wv = (tv >= e.at) & (tv <= e.at + span)
         lv = lv_all[wv].max() if wv.any() else -200
         trim = min(0.0, (lv - EFFECTS_UNDER) - ls[w].max()) if (lv > v_floor and w.any()) else 0.0
         place(sbus, x, e.at, trim)
-    if job.clips:
-        sbus, _ = limit(sbus, v_loud + EFFECTS_PLR)
-    return sbus
+    if not job.clips:
+        return sbus
+    curve = limit(sbus, v_loud + EFFECTS_PLR)
+    return keep(Signal(sbus.n, lambda i, j: sbus.read(i, j) * curve.read(i, j)[:, None]))
 
 
-def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
-    n = len(vbus)
-    mb = np.zeros((n, 2))
+def music_track(path: Path, start: float, n: int) -> Signal:
+    """The track from `start` seconds on, over the film's `n` samples: silence once it has run out."""
+    m = decode(path, 2)
+    first = min(m.n, int(round(start * SR)))
+
+    def read(i: int, j: int) -> np.ndarray:
+        x = np.zeros((j - i, 2))
+        got = m.read(first + i, max(first + i, min(first + j, m.n)))
+        x[: len(got)] = got
+        return x
+
+    return Signal(n, read)
+
+
+def build_music(job: MixJob, vbus: Track) -> Track:
+    n = vbus.n
     if job.music_file is None:
-        return mb
-    m = load(job.music_file, 2)[int(round(job.music_from * SR)) :][:n]
-    mb[: len(m)] = m
+        return Track(n)
+    mb = music_track(job.music_file, job.music_from, n)
     if not job.clips:  # at its own level: there is nothing to duck under
-        soft_gate(mb, job.holds)
-        return mb
+        return keep(Signal(n, lambda i, j: mb.read(i, j) * soft_env(job.holds, n, i, j)[:, None]))
     spans = voiced_spans(job.words)
-    vm = voiced_mask(spans, n)
-    if not vm.any():
-        raise JobError("no voice word falls inside the film")
+
+    def ducked(extra: list[float], gain: float = 1.0) -> Signal:
+        env = duck_env(spans, job.sections, n, extra, job.duck)
+        return Signal(n, lambda i, j: mb.read(i, j) * env.read(i, j)[:, None] * gain)
+
+    def level(x: Signal, lo: float = 0.0, hi: float = math.inf, gated: bool = True) -> float | None:
+        """The loudness of `x` over the voiced samples within [lo, hi] film seconds; None where none is."""
+        m = Meter()
+        first = min(n, int(lo * SR))
+        for i, j in blocks(first, n if hi == math.inf else max(first, min(n, int(hi * SR)))):
+            mask = voiced_mask(spans, i, j, lo, hi)
+            if mask.any():
+                m.add(x.read(i, j)[mask])
+        return m.lufs(gated) if m.n else None
+
     flat = [0.0] * len(job.sections)
-    md = mb * duck_env(spans, job.sections, n, flat, job.duck)[:, None]
-    g = (lufs(vbus[vm]) - MUSIC_UNDER) - lufs(md[vm], gated=False)
-    md *= 10 ** (g / 20)
+    voice = level(vbus)
+    if voice is None:
+        raise JobError("no voice word falls inside the film")
+    under = ducked(flat)
+    g = (voice - MUSIC_UNDER) - level(under, gated=False)
+    md = ducked(flat, 10 ** (g / 20))
     extra = []
     for sec in job.sections:
-        mk = voiced_mask(spans, n, sec.start, sec.end)
-        deepen = (lufs(md[mk], gated=False) - lufs(vbus[mk])) + MUSIC_CAP if mk.any() else 0.0
+        here = level(md, sec.start, sec.end, gated=False)
+        deepen = 0.0 if here is None else (here - level(vbus, sec.start, sec.end)) + MUSIC_CAP
         extra.append(round(max(0.0, deepen), 2))
-    out = mb * duck_env(spans, job.sections, n, extra, job.duck)[:, None] * 10 ** (g / 20)
-    gate(out, job.holds)
-    return out
+    out = ducked(extra, 10 ** (g / 20))
+    return keep(Signal(n, lambda i, j: zeroed(out.read(i, j), i, job.holds)))
+
+
+def scaled(x: Signal, gain: float, curve: Signal | None = None) -> Signal:
+    """x times `gain`, and times a gain curve with one value a sample, if given."""
+    if curve is None:
+        return Signal(x.n, lambda i, j: x.read(i, j) * gain)
+    return Signal(x.n, lambda i, j: x.read(i, j) * gain * curve.read(i, j)[:, None])
 
 
 def master(
-    mix: np.ndarray, target: float, ceil: float, parts_peak: np.ndarray | None = None
-) -> tuple[np.ndarray, float, np.ndarray | None]:
+    mix: Signal, target: float, ceil: float, parts_peak: Signal | None = None
+) -> tuple[Signal, float, Signal | None]:
     """One static gain to the target, the limiter at the ceiling when the true peak passes it; the gain
     is re-solved until the limited mix sits within 0.03 LU of the target.
 
@@ -481,9 +580,9 @@ def master(
     g = target - lufs(mix)
     out = mix
     for _ in range(8):
-        out = mix * 10 ** (g / 20)
+        out = scaled(mix, 10 ** (g / 20))
         if true_peak(out) > ceil:
-            out, _ = limit(out, ceil)
+            out = keep(scaled(out, 1.0, limit(out, ceil)))
         loud = lufs(out)
         if abs(loud - target) < 0.03:
             break
@@ -491,18 +590,25 @@ def master(
     return out, g, None
 
 
-def limit_beside(x: np.ndarray, beside: np.ndarray, ceil: float) -> tuple[np.ndarray, np.ndarray]:
-    """limit(), returning its gain curve too. Where `beside` (a peak per sample) passes full scale it is
-    held under the ceiling as well. The curve is read off the added column, whose floor of 1e-9 is under any
-    ceiling."""
-    guard = np.where(beside > 1.0, beside, 1e-9)
-    y, _ = limit(np.column_stack([x, guard]), ceil)
-    return y[:, :2], y[:, 2] / guard
+def limit_beside(x: Signal, beside: Signal | None, ceil: float) -> tuple[Signal, Signal]:
+    """limit() of x, returning (the limited signal, its gain curve). Where `beside` (a peak per sample)
+    passes full scale it is held under the ceiling as well. The curve is read off the added column, whose
+    floor of 1e-9 is under any ceiling."""
+
+    def guard(i: int, j: int) -> np.ndarray:
+        if beside is None:
+            return np.full(j - i, 1e-9)
+        b = beside.read(i, j)
+        return np.where(b > 1.0, b, 1e-9)
+
+    gr = limit(Signal(x.n, lambda i, j: np.column_stack([x.read(i, j), guard(i, j)])), ceil)
+    curve = keep(Signal(x.n, lambda i, j: guard(i, j) * gr.read(i, j) / guard(i, j)), 1)
+    return scaled(x, 1.0, gr), curve
 
 
 def master_alone(
-    mix: np.ndarray, parts_peak: np.ndarray, target: float, ceil: float
-) -> tuple[np.ndarray, float, np.ndarray]:
+    mix: Signal, parts_peak: Signal, target: float, ceil: float
+) -> tuple[Signal, float, Signal | None]:
     """master() with no voice. The gain stops at MAX_MAKEUP dB, and where the limiter would take more than
     MAX_LIMITING dB off the peak; a mix too quiet or too short to measure keeps gain 0. Each next gain is
     read off the slope of the last two rounds (limited loudness climbs slowly on sharp sounds), and after
@@ -515,13 +621,21 @@ def master_alone(
     for left in reversed(range(MASTER_ROUNDS)):
         g = min(g, top)
         gain = 10 ** (g / 20)
-        out, curve = mix * gain, np.ones(len(mix))
+        out, curve = scaled(mix, gain), None
         if true_peak(out) > ceil:
-            out, curve = limit_beside(out, np.zeros(len(mix)), ceil)
-        left_over = parts_peak * gain * curve
-        if left_over.max(initial=0.0) > 1.0:  # parts that cancel in the sum can each be far over it
+            out, curve = limit_beside(out, None, ceil)
+
+        def over(i: int, j: int, gain: float = gain, curve: Signal | None = curve) -> np.ndarray:
+            left_over = parts_peak.read(i, j) * gain
+            return left_over if curve is None else left_over * curve.read(i, j)
+
+        left_over = keep(Signal(mix.n, over), 1)
+        if peak(left_over) > 1.0:  # parts that cancel in the sum can each be far over it
             out, more = limit_beside(out, left_over, ceil)
-            curve = curve * more
+            if curve is None:
+                curve = more
+            else:
+                curve = keep(Signal(mix.n, lambda i, j, a=curve, b=more: a.read(i, j) * b.read(i, j)), 1)
         loud = lufs(out)
         if not left or silent or abs(loud - target) < 0.03 or (g == top and loud < target):
             break
@@ -531,13 +645,13 @@ def master_alone(
     return out, g, curve
 
 
-def too_loud(job: MixJob, peaks: list[float], music: np.ndarray) -> list[dict]:
+def too_loud(job: MixJob, peaks: list[float], music: Signal) -> list[dict]:
     """The effects that must come down for the mix to reach its target, the worst first, from each one's
     true peak. The limiter's cap lets the master raise a mix only so far over its highest peak, so the
     gain the music alone needs says how high an effect may peak, with the music under it. None when the
     music cannot be raised that far by itself, since then no effect holds it down."""
     need = job.target_lufs - lufs(music)
-    room = 10 ** ((job.max_dbtp + MAX_LIMITING - need) / 20) - np.abs(music).max()
+    room = 10 ** ((job.max_dbtp + MAX_LIMITING - need) / 20) - peak(music)
     if need > MAX_MAKEUP or room <= 0:
         return []
     over = [(p - 20 * math.log10(room), i) for i, p in enumerate(peaks)]
@@ -566,28 +680,29 @@ def run(job: MixJob) -> dict:
     peaks: list[float] = []
     # Read off each effect only where one can be named as holding the mix down.
     sbus = build_effects(job, vbus, peaks if not job.clips and job.music_file else None)
-    parts_peak = None if job.clips else np.maximum(np.abs(mus), np.abs(sbus)).max(axis=1)
+    parts_peak = None
+    if not job.clips:
+        parts_peak = Signal(n, lambda i, j: np.maximum(np.abs(mus.read(i, j)), np.abs(sbus.read(i, j))).max(axis=1))
     progress(0.7, "master")
-    mix, g, curve = master(vbus + sbus + mus, job.target_lufs, job.max_dbtp, parts_peak)
+    total = Signal(n, lambda i, j: vbus.read(i, j) + sbus.read(i, j) + mus.read(i, j))
+    mix, g, curve = master(total, job.target_lufs, job.max_dbtp, parts_peak)
     gain = 10 ** (g / 20)
-    stems = {"voice": vbus * gain, "music": mus * gain, "effects": sbus * gain}
-    if curve is not None:
-        stems = {k: x * curve[:, None] for k, x in stems.items()}
-    files = {"mix": mix, **stems}
+    buses = {"voice": vbus, "music": mus, "effects": sbus}
+    files = {"mix": mix, **{k: scaled(x, gain, curve) for k, x in buses.items()}}
     paths = {k: job.out_dir / f"{k}.wav" for k in files}
     for k, x in files.items():
-        write_wav(paths[k], x)
+        save(paths[k], x)
     progress(1.0, "written")
-    delivered = pcm24(mix) / PCM24_FULL
-    loud, peak = lufs(delivered), true_peak(delivered)
-    if peak > job.max_dbtp + CEILING_TOLERANCE:
-        raise JobError(f"mix.wav peaks at {peak:.2f} dBTP, over the {job.max_dbtp:g} dBTP ceiling")
+    delivered = Signal(n, lambda i, j: pcm24(mix.read(i, j)) / PCM24_FULL)
+    loud, top = lufs(delivered), true_peak(delivered)
+    if top > job.max_dbtp + CEILING_TOLERANCE:
+        raise JobError(f"mix.wav peaks at {top:.2f} dBTP, over the {job.max_dbtp:g} dBTP ceiling")
     flags = []
     if abs(loud - job.target_lufs) > TARGET_TOLERANCE:
         flags.append("target-lufs-missed")
         if not job.clips and g >= MAX_MAKEUP and loud < job.target_lufs:
             flags.append("gain-capped")
-    if np.abs(mix).max() > 1.0:
+    if peak(mix) > 1.0:
         flags.append("clipped")
     held = []
     if not job.clips and job.music_file and job.target_lufs - loud > TARGET_TOLERANCE:
@@ -597,7 +712,7 @@ def run(job: MixJob) -> dict:
         "deliverable": job.deliverable,
         "targetLufs": job.target_lufs,
         "lufs": round(loud, 2),
-        "dbtp": round(peak, 2),
+        "dbtp": round(top, 2),
         "flags": flags,
         "samples": n,
         "sampleRate": SR,
