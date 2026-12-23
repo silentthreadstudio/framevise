@@ -3,6 +3,7 @@
  * fix to the owner with one line on what changed; `close` is only ever refused, since closing a
  * note is the owner's, and says so.
  */
+import { SAY_MAX } from "@framevise/spec";
 import { findFilm, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { EXIT, UsageError } from "../../output/index.ts";
@@ -45,6 +46,12 @@ const ready: Command = {
     if (!say?.trim()) {
       throw new UsageError(
         `add --say "<one line>": what you changed, as the owner will read it: ${READY}. ` +
+          "Nothing changed.",
+      );
+    }
+    if (say.length > SAY_MAX) {
+      throw new UsageError(
+        `--say takes one line of at most ${SAY_MAX} characters, and this has ${say.length}. ` +
           "Nothing changed.",
       );
     }

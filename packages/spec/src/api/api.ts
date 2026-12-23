@@ -3,7 +3,7 @@
  * and the events it streams. Field names follow the JSON the host loop reads (plan § 4).
  */
 import { z } from "zod";
-import { Box, FormatId, Path, Slug } from "../film/common.ts";
+import { Box, FilePath, FormatId, Path, Slug } from "../film/common.ts";
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
 
@@ -141,11 +141,14 @@ export const Note = z.strictObject({
 });
 export type Note = z.infer<typeof Note>;
 
+/** The longest line `note ready --say` takes, in characters: the owner reads it beside the note. */
+export const SAY_MAX = 500;
+
 /** `framevise note ready`: an open note whose fix, a file of the film, waits on the owner. */
 export const NoteReadyRequest = FilmScoped.extend({
   note_id: z.string().min(1),
-  fix: Path,
-  say: TextLine,
+  fix: FilePath,
+  say: TextLine.max(SAY_MAX, `must be at most ${SAY_MAX} characters`),
 });
 export type NoteReadyRequest = z.infer<typeof NoteReadyRequest>;
 

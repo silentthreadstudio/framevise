@@ -1,9 +1,9 @@
 /** A note handed back by the agent: from open to ready, and no further. */
 import assert from "node:assert/strict";
-import { symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { Note } from "@framevise/spec";
+import { type Note, SAY_MAX } from "@framevise/spec";
 import { send } from "../../src/client/http.ts";
 import { connect, type EngineClient, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
@@ -71,6 +71,19 @@ describe("note/ready", () => {
         (await client.status({ film })).notes.map((n) => n.state),
         ["closed", "open"],
       );
+    }));
+
+  test("takes a file as the fix, and a line no longer than its limit", () =>
+    withNotes([note("n-1")], async (client, { film }) => {
+      mkdirSync(join(film, "beats"));
+      const ready = (fix: string, say = "done") =>
+        client.noteReady({ film, note_id: "n-1", fix, say });
+      for (const fix of ["beats", "beats/", "fixed.html/x"]) {
+        assert.equal((await refusal(ready(fix))).body.error, "validation", fix);
+      }
+      const long = await refusal(ready("fixed.html", "w".repeat(SAY_MAX + 1)));
+      assert.match(long.body.misses?.[0]?.message ?? "", /say: must be at most 500 characters/);
+      assert.equal((await ready("fixed.html", "w".repeat(SAY_MAX))).state, "ready");
     }));
 
   test("refuses a fix that goes through a link", () =>

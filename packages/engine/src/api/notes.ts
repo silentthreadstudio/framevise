@@ -2,7 +2,7 @@
  * What the agent may do to a note: hand its fix to the owner. A note goes from open to ready here
  * and no further; no route closes one, which only the owner does.
  */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { Note, NoteReadyRequest } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import type { Journal } from "../journal/index.ts";
@@ -35,7 +35,8 @@ export function readyNote(
           : `the owner closed note ${note.id}`,
     });
   }
-  if (!existsSync(filmPath(film.dir, fix))) {
+  const path = filmPath(film.dir, fix);
+  if (!existsSync(path) || !statSync(path).isFile()) {
     throw new RefusalError({
       error: "validation",
       message: `--fix names no file of the film: ${JSON.stringify(fix)}`,

@@ -87,6 +87,9 @@ describe("framevise note", () => {
       const unfixed = await run("--say", "done");
       assert.equal(unfixed.code, 2);
       assert.match((unfixed.json as { message: string }).message, /add --fix <path>/);
+      const long = await run("--fix", "fixed.html", "--say", "w".repeat(501));
+      assert.equal(long.code, 2);
+      assert.match((long.json as { message: string }).message, /at most 500 characters/);
       assert.equal((await first(rig))?.state, "open");
 
       const ready = await run("--fix", "fixed.html", "--say", "Slowed it.");
