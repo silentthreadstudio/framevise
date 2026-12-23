@@ -7,7 +7,7 @@ import { buildCues } from "../../src/cues/index.ts";
 import type { Exit } from "../../src/jobs/index.ts";
 import type { Exec } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
-import { ENCODER_ROOM, type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
+import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
 import { wav } from "../../src/media/synth.ts";
 import { beat } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
@@ -249,17 +249,6 @@ describe("mixJob", () => {
     assert.equal((await music("b")).from, 2);
     assert.equal((await music("a")).from, undefined);
     assert.equal((await music()).from, undefined);
-  });
-
-  test("leaves the encoder its room under the ceiling in a mix of effects alone", async () => {
-    const p = await plan();
-    const { music, ...sound } = p.film.sound;
-    const silent: typeof p.film = { ...p.film, timeline: { driver: { kind: "authored" } } };
-    const ceiling = async (film: typeof p.film) =>
-      (await mixJob("j", { ...p, film })).input.maxDbtp as number;
-    assert.ok(Math.abs((await ceiling({ ...silent, sound })) - (-2.3 - ENCODER_ROOM)) < 1e-9);
-    assert.equal(await ceiling(silent), -2.3, "music");
-    assert.equal(await ceiling({ ...p.film, sound }), -2.3, "a voice");
   });
 
   test("refuses a format the film does not declare", async () => {

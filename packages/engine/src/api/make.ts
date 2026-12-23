@@ -287,7 +287,19 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       spec,
       format,
       ...(copy ? {} : { renders }),
-      ...(mix ? { sound: { mix: `${soundFolder(path)}/mix.wav`, files: mix } } : {}),
+      ...(mix
+        ? {
+            sound: {
+              mix: `${soundFolder(path)}/mix.wav`,
+              files: mix,
+              limits: {
+                target: spec.sound.mix.targetLufs.film,
+                maxDbtp: spec.sound.mix.maxDbtp,
+              },
+              clicksOnly: !sounds({ film: spec, beats: {} }),
+            },
+          }
+        : {}),
       path,
       from: { picture, sound: sound.hash },
       unchanged,
@@ -300,7 +312,13 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         `${nameOf(target)}: the assembly ${job.status}: ${job.reason ?? "no reason"}`,
       );
     }
-    const { frames } = output as AssembleOutput;
+    const { frames, gainDb, unmet } = output as AssembleOutput;
+    if (gainDb) {
+      run.notes.push(
+        `the sound of ${nameOf(target)} was turned ${gainDb > 0 ? "up" : "down"} by ${Math.abs(gainDb)} dB so that the encoded file keeps to its limits`,
+      );
+    }
+    if (unmet) run.notes.push(`${nameOf(target)} cannot meet its limits: ${unmet}`);
     run.outputs.push({ ...(beat ? { beat } : {}), format, path, frames });
   };
 
@@ -496,7 +514,11 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         silent === targets.length
           ? `${request.beat ? `beat ${request.beat}` : "the film"} has no sound, so the track is silent`
           : "the track holds the mix of the voice, music and effects";
-      return { status: "done", outputs: response.outputs, note };
+      return {
+        status: "done",
+        outputs: response.outputs,
+        note: [note, ...response.notes].join("; "),
+      };
     },
     mix: async (film, request) => {
       film.process.checkJob(MIX_KIND);

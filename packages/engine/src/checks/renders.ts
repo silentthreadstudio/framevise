@@ -27,7 +27,7 @@ import {
   stills,
   wholePicture,
 } from "../media/measure.ts";
-import { ENCODER_ROOM, filmSeconds } from "../media/mix.ts";
+import { filmSeconds } from "../media/mix.ts";
 import { type CheckReport, entries, type Finding, report, span } from "./report.ts";
 
 /** One file per format. */
@@ -77,28 +77,65 @@ export interface LoudnessLimits {
 /** How far from its target loudness may be, LU (AC5). */
 export const LOUDNESS_TOLERANCE = 0.5;
 
+/** How far under the ceiling a correction of an encoded sound aims its peak, dB. */
+export const CORRECTION_STEP = 0.2;
 /**
- * How far under the ceiling a mix of clicks may peak and still be taken to stand at it, dB: the
- * room it is mixed with (`ENCODER_ROOM`) and the most AAC has been measured to take off a click's
- * peak, 1.2 dB for a single sample, with 0.1 for the meter's rounding.
+ * How far under the ceiling a peak still stands at it, dB: the step the correction aims under,
+ * and one more for what the encoder does to the corrected sound.
  */
-export const CLICK_PEAK_ROOM = ENCODER_ROOM + 1.3;
+export const CEILING_TOLERANCE = 2 * CORRECTION_STEP;
+/** At or under this, LUFS, a file is silent: no block of it passes the meter's gate. */
+export const SILENT_LUFS = -70;
+
+/** What is wrong with a silent sound, and what a person can do. */
+export const TOO_QUIET =
+  "it is too quiet to be heard: use louder files or raise the effects' gainDb";
+
+type Measured = { lufs: number; dbtp: number };
+type Targets = { target: number; maxDbtp: number; tolerance?: number };
 
 /**
  * Whether a mix of effects alone is under its target because its clicks can be no louder: its
- * peaks stand at the ceiling. `mix` says so of its own file and the loudness check passes the
- * encoded one by this one rule.
+ * peaks stand at the ceiling.
  */
 export function asLoudAsClicks(
-  { lufs, dbtp }: { lufs: number; dbtp: number },
-  { target, maxDbtp }: { target: number; maxDbtp: number },
-  tolerance = LOUDNESS_TOLERANCE,
+  { lufs, dbtp }: Measured,
+  { target, maxDbtp, tolerance = LOUDNESS_TOLERANCE }: Targets,
 ): boolean {
   return (
     lufs < target - tolerance &&
-    dbtp <= maxDbtp + ENCODER_ROOM + 1e-9 &&
-    dbtp >= maxDbtp - CLICK_PEAK_ROOM - 1e-9
+    dbtp <= maxDbtp + 1e-9 &&
+    dbtp >= maxDbtp - CEILING_TOLERANCE - 1e-9
   );
+}
+
+/**
+ * The one rule an encoded sound is held to, by `assemble` as it corrects it and by the loudness
+ * check: within its limits, or, when not, which limit it misses and what a person can do.
+ */
+export function judgeSound(
+  measured: Measured,
+  limits: Targets,
+  clicksOnly: boolean,
+): { ok: boolean; clicks: boolean; unmet?: string } {
+  const { lufs, dbtp } = measured;
+  const { target, maxDbtp, tolerance = LOUDNESS_TOLERANCE } = limits;
+  const clicks = clicksOnly && asLoudAsClicks(measured, limits);
+  if (clicks || (Math.abs(lufs - target) <= tolerance && dbtp <= maxDbtp)) {
+    return { ok: true, clicks };
+  }
+  const at = `it is ${fixed(lufs, 1)} LUFS`;
+  const unmet =
+    lufs <= SILENT_LUFS
+      ? TOO_QUIET
+      : dbtp > maxDbtp
+        ? `its peaks reach ${fixed(dbtp, 1)} dBTP, over the ceiling of ${maxDbtp}: lower the gainDb of the loudest effect`
+        : lufs > target
+          ? `${at}, over the target of ${target}: lower the effects' gainDb`
+          : dbtp >= maxDbtp - CEILING_TOLERANCE
+            ? `${at}, under the target of ${target}, and its peaks already stand at the ceiling of ${maxDbtp}: lower the gainDb of the sharpest effect, or use a less sharp sound`
+            : `${at}, under the target of ${target}: use louder files or raise the effects' gainDb`;
+  return { ok: false, clicks, unmet };
 }
 
 /** Each file's integrated loudness and true peak against the limits. */
@@ -116,13 +153,13 @@ export async function checkLoudness(
   const findings: Finding[] = [];
   for (const file of input.files) {
     const l = await loudness(file, exec);
-    const asClicks = input.clicksOnly === true && asLoudAsClicks(l, input.limits, tolerance);
+    const judged = judgeSound(l, input.limits, input.clicksOnly === true);
     findings.push({
-      ok: asClicks || (Math.abs(l.lufs - target) <= tolerance && l.dbtp <= maxDbtp),
+      ok: judged.ok,
       subject: file,
-      message: asClicks
+      message: judged.clicks
         ? `${fixed(l.lufs, 1)} LUFS, as loud as its clicks allow: its peaks stand at the ceiling, ${fixed(l.dbtp, 1)} dBTP (the ceiling is ${maxDbtp}), and it has no voice or music to carry ${target}`
-        : `${fixed(l.lufs, 1)} LUFS (${target} ± ${tolerance}), ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp})`,
+        : `${fixed(l.lufs, 1)} LUFS (${target} ± ${tolerance}), ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp})${judged.unmet ? `; ${judged.unmet}` : ""}`,
     });
   }
   return report("loudness", findings);

@@ -39,7 +39,6 @@ export {
 export {
   beatStarts,
   type Deliverable,
-  ENCODER_ROOM,
   filmSeconds,
   type MixOutput,
   type MixPlan,

@@ -42,6 +42,7 @@ import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { localExec, run } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
 import { soundFolder } from "../../src/media/sound.ts";
+import { synthesize, wav } from "../../src/media/synth.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, speech, tone } from "../media/fixtures.ts";
@@ -1085,29 +1086,85 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
     assert.doesNotMatch(note, /render b1/);
   });
 
-  test("passes what mix calls right for films of clicks alone, whatever the encoder adds", {
+  test("corrects the encoded sound until check passes what mix calls right", {
     timeout: 600_000,
   }, async () => {
     const f = await soundFilm("sweep", { effects: true });
     await f.render();
-    const clicks = [
-      "0.8*sin(2*PI*3000*t)*exp(-t*400):s=48000:d=0.02",
-      "0.5*sin(2*PI*2000*t)*exp(-t*60):s=48000:d=0.02",
-      "0.8*sin(2*PI*1000*t)*exp(-t*200):s=48000:d=0.02",
-      "0.7*(2*random(0)-1)*exp(-t*500):s=48000:d=0.01",
-      "0.5*sin(2*PI*2000*t)*exp(-t*60):s=48000:d=0.08",
-      "0.8*sin(2*PI*900*t)*exp(-t*30):s=48000:d=0.4",
-      "0.8*sin(2*PI*5000*t)*exp(-t*300):s=48000:d=0.02",
-      "if(eq(n\\,1)\\,0.9\\,0):s=48000:d=0.005",
+    const click = join(f.dir, "sound/click.wav");
+    const lavfi = (...args: string[]) => ffmpeg(["-f", "lavfi", "-i", ...args, click]);
+    const sounds: [string, () => Promise<unknown>][] = [
+      // AAC adds 0.9 dB to the peak of this knock, takes 1.8 dB off the peak of the pair of
+      // samples, and 0.6 LU off the white noise, which it cuts above 20 kHz.
+      ["knock", async () => writeFileSync(click, wav(synthesize({ recipe: "knock", f0: 330 }, 2)))],
+      [
+        "pair",
+        () => lavfi("aevalsrc=if(eq(n\\,1)\\,0.9\\,if(eq(n\\,2)\\,-0.9\\,0)):s=48000:d=0.005"),
+      ],
+      [
+        "noise",
+        () => {
+          const hat = "highpass=f=6000,afade=t=in:d=0.04,afade=t=out:st=0.04:d=0.08";
+          return lavfi("anoisesrc=color=white:r=48000:d=0.12:a=0.5:seed=1", "-af", hat);
+        },
+      ],
+      ["tick", () => lavfi("aevalsrc=0.8*sin(2*PI*3000*t)*exp(-t*400):s=48000:d=0.02")],
+      ["click", () => lavfi("aevalsrc=0.8*sin(2*PI*900*t)*exp(-t*30):s=48000:d=0.4")],
     ];
-    for (const click of clicks) {
-      await ffmpeg(["-f", "lavfi", "-i", `aevalsrc=${click}`, join(f.dir, "sound/click.wav")]);
+    const failed: string[] = [];
+    for (const [name, make] of sounds) {
+      await make();
       rehash(f.dir, "click");
       mixed(await f.mix({ format: "9x16" }));
-      done(await f.assemble({ format: "9x16" }));
+      const { note } = done(await f.assemble({ format: "9x16" }));
+      // The gain the track took is told and kept with the video; with none, neither.
+      const kept = join(sound(f.dir, "film/renders/sweep-9x16.mp4"), "gain.json");
+      const told = /turned (up|down) by ([\d.]+) dB/.exec(note);
+      assert.equal(existsSync(kept), told !== null, `${name}: ${note}`);
+      if (told) {
+        const { gainDb } = JSON.parse(readFileSync(kept, "utf8"));
+        assert.equal(gainDb, Number(told[2]) * (told[1] === "up" ? 1 : -1));
+      }
+      if (name === "knock") assert.ok(told, note);
       const [found] = (await findings(f, "loudness")).filter((x) => x.format === "9x16");
-      assert.equal(found?.ok, true, `${click}: ${found?.message}`);
+      if (found?.ok !== true) failed.push(`${name}: ${found?.message}`);
     }
+    assert.deepEqual(failed, []);
+  });
+
+  test("says beforehand which limit a sound cannot meet, in the words check uses", async () => {
+    const f = await soundFilm("unmet", { effects: true, music: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "aevalsrc=0.012*sin(2*PI*220*t):s=48000:d=6"],
+      join(f.dir, "sound/track.wav"),
+    ]);
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "aevalsrc=0.9*sin(2*PI*3000*t)*exp(-t*400):s=48000:d=0.02"],
+      join(f.dir, "sound/click.wav"),
+    ]);
+    rehash(f.dir, "click");
+    rehash(f.dir, "track");
+    await f.render();
+    mixed(await f.mix({ format: "9x16" }));
+    const { note } = done(await f.assemble({ format: "9x16" }));
+    const said = /the film in 9x16 cannot meet its limits: (.+)$/.exec(note)?.[1];
+    assert.match(said ?? "", /under the target of -16.*peaks.*ceiling.*gainDb/, note);
+    const [found] = (await findings(f, "loudness")).filter((x) => x.format === "9x16");
+    assert.equal(found?.ok, false);
+    assert.ok(said && found?.message.endsWith(said), found?.message);
+  });
+
+  test("raises a sound the mixer could not by 3 dB at most, and says it stays quiet", async () => {
+    const f = await soundFilm("faint", { effects: true });
+    for (const b of ["b1", "b2"]) {
+      const file = join(f.dir, `beats/${b}/beat.json`);
+      const beat = JSON.parse(readFileSync(file, "utf8"));
+      json(file, { ...beat, sfx: [{ ...beat.sfx[0], gainDb: -55 }] });
+    }
+    await f.render();
+    mixed(await f.mix({ format: "9x16" }));
+    const { note } = done(await f.assemble({ format: "9x16" }));
+    assert.match(note, /turned up by 3 dB.*cannot meet its limits: .*raise the effects' gainDb/);
   });
 
   test("says in one sentence why it cannot mix, and what kept a mix from its target", async () => {
@@ -1143,7 +1200,7 @@ const file = (name) => input.outDir + "/" + name + ".wav";
 for (const name of ["voice", "music", "effects", "mix"]) writeFileSync(file(name), out);
 const stems = { voice: file("voice"), music: file("music"), effects: file("effects") };
 writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliverable: "film",
-  targetLufs: -16, dbtp: -3, samples: 1, sampleRate: 48000, mix: file("mix"), stems,
+  targetLufs: -16, dbtp: -2.5, samples: 1, sampleRate: 48000, mix: file("mix"), stems,
   ...JSON.parse(out) } }));
 `,
     );

@@ -204,8 +204,9 @@ describe("checkLoudness", () => {
     assert.equal((await judge(-18, false))?.ok, false, "a film with voice or music");
     assert.equal((await judge(-2, true))?.ok, false, "peaks far under the ceiling");
     assert.equal((await judge(-19, true))?.ok, false, "peaks over the ceiling");
-    assert.equal((await judge(-18.3, true))?.ok, true, "as far over as the encoder adds");
-    assert.equal((await judge(-18.4, true))?.ok, false, "further over than the encoder adds");
+    assert.equal((await judge(-17.7, true))?.ok, true, "as far under as still stands at it");
+    assert.equal((await judge(-17.6, true))?.ok, false, "further under than that");
+    assert.equal((await judge(-18.2, true))?.ok, false, "over by the meter's next step");
   });
 });
 

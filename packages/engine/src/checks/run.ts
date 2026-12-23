@@ -99,7 +99,7 @@ import {
   READING_WORDS_PER_SECOND,
 } from "./reading.ts";
 import {
-  CLICK_PEAK_ROOM,
+  CEILING_TOLERANCE,
   checkBlank,
   checkFreeze,
   checkLength,
@@ -114,7 +114,9 @@ import {
   MOTION_CHANGE,
   MOTION_FLOOR,
   MOTION_SHARE,
+  SILENT_LUFS,
   STILL_MEASURE,
+  TOO_QUIET,
 } from "./renders.ts";
 import type { CheckKind, CheckReport, Finding } from "./report.ts";
 import { checkVoiceCuts, judged, SILENCE_DBFS } from "./voice.ts";
@@ -159,8 +161,6 @@ export const EFFECT_MAX_SECONDS = 600;
  */
 export const FLOORS_SOURCE = "bcc37e5b3fdb0a9a";
 
-/** At or under this, LUFS, a file is silent: no block of it passes the meter's gate. */
-const SILENT_LUFS = -70;
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 6;
 /**
@@ -177,7 +177,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
-      [CLICK_PEAK_ROOM],
+      [CEILING_TOLERANCE],
       [SILENCE_DBFS, CUT_WINDOW, LEVEL_BLOCK, SAMPLE_RATE, WORD_TOLERANCE],
       [MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX, CAP_PER_X],
       [BOX_CELL, BOX_SHARE, BOX_SPREAD, BOX_TONE, REGION_SIDE],
@@ -556,7 +556,7 @@ const loudness: Check = async (context) => {
     if (!planned) {
       return [{ ...measured, ok: true, message: "the film has no sound by plan: it is silent" }];
     }
-    const message = `holds no sound and the film has some: run framevise mix, then framevise assemble`;
+    const message = `holds no sound and the film has some: run framevise mix, then framevise assemble, and if it stays so, ${TOO_QUIET}`;
     return [failed(found.file, message)];
   };
   for (const format of formats) {

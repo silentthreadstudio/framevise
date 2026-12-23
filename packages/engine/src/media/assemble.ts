@@ -92,6 +92,8 @@ export async function assemble(
 export interface Track {
   mix?: string;
   silent?: boolean;
+  /** Applied to the mix as it is encoded, dB. */
+  gainDb?: number;
 }
 
 const SOUND_ENCODE = ["-c:a", "aac", "-b:a", "320k", "-ar", "48000"];
@@ -99,12 +101,16 @@ const SOUND_ENCODE = ["-c:a", "aac", "-b:a", "320k", "-ar", "48000"];
 const trackInput = ({ mix, silent }: Track) =>
   mix ? ["-i", mix] : silent ? ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"] : [];
 
+/** In float, so that a sample the gain takes past full scale is not clipped before the encoder. */
+const gained = (gainDb: number | undefined) =>
+  gainDb ? ["-af", `aformat=sample_fmts=fltp,volume=${gainDb}dB`] : [];
+
 /**
  * A video with the picture stream of `video` as it is, byte for byte, and a new track: a video can
  * take a new mix with no render on disk.
  */
 export async function replaceTrack(
-  { video, file, mix, silent }: Track & { video: string; file: string },
+  { video, file, mix, silent, gainDb }: Track & { video: string; file: string },
   fps: number,
   exec: Exec = localExec,
 ): Promise<number> {
@@ -115,6 +121,7 @@ export async function replaceTrack(
     ...source,
     ...["-map", "0:v:0", "-map", "1:a", "-c:v", "copy"],
     ...SOUND_ENCODE,
+    ...gained(gainDb),
     ...["-t", String(total / fps), "-movflags", "+faststart", file],
   ]);
   const made = (await probe(file, exec)).video?.frames ?? 0;

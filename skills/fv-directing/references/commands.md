@@ -84,7 +84,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]` and a `note` about the sound. The video takes the mix of the sound the
   film has now: with none it exits 4 saying to run `mix`, and a film with no sound gets a silent track. When the
-  frames are gone but the video there holds today's picture, that picture is kept and only the sound replaced. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
+  frames are gone but the video there holds today's picture, that picture is kept and only the sound replaced. The
+  encoded sound is measured and, when it misses its loudness or its peak ceiling, encoded again with one gain; the
+  `note` says the gain, or which limit the sound cannot meet and what to change: tell the owner. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
   beat drops its last frame or holds it for one more. A beat that draws another beat's video exits 4 while that video
   is old. The video is watched by its name, written out in a page, style, script, data file or list (`.m3u8`,
   `.ffconcat`, `.gltf`); a name built in script cannot be seen. A film that is one composition has no beats to assemble: put `beats` in place of `composition` in
