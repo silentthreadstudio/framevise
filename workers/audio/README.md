@@ -194,30 +194,48 @@ script's words.
 
 With no entry in `spoken.json` or the job's `spoken`, which both win, a few written forms are read by rule:
 
-| Written                        | Read as                               |
-| ------------------------------ | ------------------------------------- |
-| `9am`, `12AM`                  | "nine a.m.", "twelve a.m."            |
-| `ES6`, `es2015`                | "E S six", "E S twenty fifteen"       |
-| `10-20`, `3-4x`, `5-10%`       | "ten to twenty", and so on            |
-| `5%-10%`                       | "five percent to ten percent"         |
-| `2020-2025`                    | "twenty twenty to twenty twenty five" |
-| `9am-5pm`, `9-5pm`, `11am-1pm` | "nine a.m. to five p.m.", and so on   |
+| Written                         | Read as                                      |
+| ------------------------------- | -------------------------------------------- |
+| `9am`, `12AM`                   | "nine a.m.", "twelve a.m."                   |
+| `ES6`, `es2015`                 | "E S six", "E S twenty fifteen"              |
+| `0-100`, `2.5-3`, `3-4x`        | "zero to one hundred", and so on             |
+| `1,000-2,000`                   | "one thousand to two thousand"               |
+| `5-10%`, `5%-10%`               | "five to ten percent", "five percent to ..." |
+| `5-10min`, `24-48h`, `8-16GB`   | "five to ten minutes", and so on             |
+| `2020-2025`, `2023-24`          | "twenty twenty to twenty twenty five"        |
+| `9am-5pm`, `noon-5pm`, `9-noon` | "nine a.m. to five p.m.", and so on          |
+| `Q1-Q4`, `FY23-FY25`            | "Q one to Q four", and so on                 |
 
-Numbers joined by a dash are read in these shapes only, with a hyphen or an en dash:
+Numbers joined by a dash are read in these shapes only. A hyphen, an en dash, and a pasted hyphen or
+non-breaking hyphen (U+2010, U+2011) are the same dash. In each shape the second number is the larger, except
+in a range of hours:
 
-- two numbers of one or two digits, with no leading 0, the second larger, with nothing after them, `x` or
-  `%` after the second, or `%` after both. `7-11` and `9-11` are names and are not read;
-- two years from 1500 to 2099, four digits each, the second later;
-- two hours from 1 to 12, with `am` or `pm` after the second, and after the first or not;
+- two numbers of up to three digits, or more with the thousands grouped by commas, with one or two decimals
+  or none and no leading 0; with nothing after them, `x` or `%` after the second, `%` after both, or one of
+  these units after the second: `min`, `mins`, `h`, `hr`, `hrs`, `sec`, `secs`, `ms`, `km`, `cm`, `kg`, `KB`,
+  `MB`, `GB`, `TB`, `MHz`, `GHz`;
+- two years from 1500 to 2099, four digits each;
+- a year from 1900 to 2099 and the last two digits of the next one, when they are over 12;
+- two hours from 1 to 12, `noon` or `midnight`, with `am`, `pm`, `noon` or `midnight` at the second end;
+- two quarters from `Q1` to `Q4`, or two fiscal years such as `FY23`;
 - the names `x86-32` and `x86-64`, read as they are written.
 
-Every other word that joins digits with a dash is refused by name: `9-5`, `24-7`, `0-100`, `101-105`,
-`5k-10k`, `1st-3rd`, `1990s-2000s`, `-5-10`, a score such as `3-1`, a date and a phone number. So are a comma
-between digits that does not group thousands (`2,5`), an underscore between digits, units of time joined to
-numbers (`3m2s`), and an `am` joined to a number in any other way (`9am-ish`). Write such a word out as it is
-said, or give it a form. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are
-refused as before. A score that goes up, such as `3-5`, is read as a range. `tests/test_times.py` holds these
-and what each is read as in both accents.
+Some words fit a shape and are refused all the same, since they may be something else: `7-11` and `9-11`
+(names), `1-800` and `8-800` (toll-free numbers), a time with a dot (`9.30-10.30`) and `12-noon`. A number of
+four or more digits needs its commas: `500-1000` has the shape of a phone number, `500-1,000` is read. A
+year and a month look like `2011-12`, so that is refused too.
+
+Every other word that joins digits with a dash is refused by name, and the error writes that word out as it
+may be said: `9-5`, `24-7`, a score such as `3-1`, a date, a phone number, `5k-10k`, `1st-3rd`,
+`1990s-2000s`, `-5-10`, `5-10m`. So are `noon`, `midnight`, `Q` or `FY` joined to a number in any other way, a
+comma between digits that does not group thousands (`2,5`), an underscore between digits, units of time joined
+to numbers (`3m2s`), and an `am` joined to a number in any other way (`9am-ish`). After a country code such as
+`+44`, a part of the number that starts with 0 is refused, since the voice would drop the 0: write it digit by
+digit. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are refused as before.
+
+A score that goes up, such as `3-5` or `101-105`, looks like a range and is read as one, and so does a part
+number such as `123-456`: write those out. `tests/test_times.py` holds these and what each is read as in both
+accents.
 
 ### Currency amounts
 
@@ -282,6 +300,7 @@ sentence's first word more than 150 ms from where the take's sound starts after 
   answer says so. No move repairs that, and cutting the pauses short before aligning did not either.
 - The move: when the aligner starts a single word at most 0.25 s before a pause of 0.4 s or more and ends it
   after the pause, with more sound after the pause than before, the word starts where the sound starts again.
+  The pause may also begin up to 0.08 s, one step of the aligner, before the word.
   It fixed the one start off at 0.9 (`bf_emma`, 1.1 s early), the case it was fitted on. Of the 96 takes it
   moves that word and one more, at 0.7, which was wrong too.
 - A pause is 35 dB under the take's own speech level, so a quiet take has the same pauses. When the take's

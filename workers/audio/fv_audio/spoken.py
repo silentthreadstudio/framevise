@@ -4,7 +4,7 @@ A job's input.spoken holds the same kind of entry as the table (spoken.json) and
 either words to say instead (`engine X`) or `/phonemes/` in misaki's US alphabet. A key is matched without
 case, in Unicode's NFC, against a script word, or several in a row, with the surrounding punctuation off.
 words.json always keeps the script's words. A script's text is never read as misaki markup. A word with no
-entry that is an hour with am, an ES version or a plain range is read by rule().
+entry that is an hour with am, an ES version or a range is read by rule().
 
 No currency amount is read by the voice: a script line that holds a currency sign or code needs a key of
 input.spoken for the whole amount, and its words are what is said. speak and align answer with each such
@@ -13,6 +13,7 @@ line as it is said, because nothing can tell that a key stops short of its amoun
 import json
 import re
 import unicodedata
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 
@@ -21,7 +22,9 @@ from .mix import JobError
 TABLE = Path(__file__).with_name("spoken.json")
 # A mark standing alone is a word of words.json with no length, and a pause in Kokoro's reading: each
 # with the mark Kokoro is given for it.
-MARKS = {"-": "—", "–": "—", "—": "—", "--": "—", "...": "…", "…": "…", **{c: c for c in ".,;:!?"}}
+# A pasted hyphen (U+2010) or non-breaking hyphen looks like a hyphen and is taken as one.
+HYPHENS = str.maketrans("\u2010\u2011", "--")
+MARKS = {"\u2010": "—", "\u2011": "—", "-": "—", "–": "—", "—": "—", "--": "—", "...": "…", "…": "…", **{c: c for c in ".,;:!?"}}
 _CORE = re.compile(r"""^([\[\]{}()`"'“”‘’]*)(.*?)([\[\]{}()`"'“”‘’.,;:!?…—–]*)$""")
 # Currency codes and letter signs, in any case. Those that are also a common word or name (ALL, TRY, TOP,
 # PHP, RUB, CAD, SAR, ...) are left out.
@@ -33,15 +36,40 @@ CODES = frozenset(
 # A number with a letter on it, such as 10m or 5 bn: a form for an amount says these in words.
 SHORTENED = re.compile(r"\d[^\W\d_]|\d[\s-]*(?:k|g|m|mm|mn|b|bn|t|tn)\b", re.IGNORECASE)
 # What rule() reads: an hour with am joined to it (misaki says "um"), ES and its number ("eez" in the US
-# voice), and the three shapes of a range, joined by a hyphen or an en dash (misaki runs them together).
+# voice), and the shapes of a range, joined by a hyphen or an en dash (misaki runs them together). What could
+# as well be a phone number, a score, an id or a date is in no shape, and so refused.
 _HOUR = re.compile(r"(1[0-2]|0?[1-9])am", re.IGNORECASE)
 _ES = re.compile(r"es(\d+)", re.IGNORECASE)
-_SHORT = r"(0|[1-9]\d?)"  # a number of one or two digits
-_PLAIN = re.compile(rf"{_SHORT}[-–]{_SHORT}(%|x)?", re.IGNORECASE)
-_PERCENTS = re.compile(rf"{_SHORT}%[-–]{_SHORT}%")
+# Up to three digits, or more with their thousands grouped; one or two decimals; no leading 0.
+_NUMBER = r"((?:[1-9]\d{0,2}(?:,\d{3})+|0|[1-9]\d{0,2})(?:\.\d{1,2})?)"
+# The units a range may end in, with what is said for each, in this case only. "m", "s", "k" and "b" mean
+# more than one thing.
+_UNITS = {
+    **dict.fromkeys(("min", "mins"), "minutes"),
+    **dict.fromkeys(("h", "hr", "hrs"), "hours"),
+    **dict.fromkeys(("sec", "secs"), "seconds"),
+    "ms": "milliseconds",
+    "km": "kilometers",
+    "cm": "centimeters",
+    "kg": "kilograms",
+    "KB": "kilobytes",
+    "MB": "megabytes",
+    "GB": "gigabytes",
+    "TB": "terabytes",
+    "MHz": "megahertz",
+    "GHz": "giga hertz",  # misaki has no "gigahertz"
+}
+_PLAIN = re.compile(rf"{_NUMBER}[-–]{_NUMBER}(%|[xX]|{'|'.join(_UNITS)})?")
+_PERCENTS = re.compile(rf"{_NUMBER}%[-–]{_NUMBER}%")
 _YEARS = re.compile(r"((?:1[5-9]|20)\d\d)[-–]((?:1[5-9]|20)\d\d)")
-_HOURS = re.compile(r"(1[0-2]|[1-9])(am|pm)?[-–](1[0-2]|[1-9])(am|pm)", re.IGNORECASE)
+_SEASON = re.compile(r"((?:19|20)\d\d)[-–](\d\d)")
+_HOUR_END = r"(?:(1[0-2]|[1-9])(am|pm)?|(noon|midnight))"
+_HOURS = re.compile(rf"{_HOUR_END}[-–]{_HOUR_END}", re.IGNORECASE)
+_QUARTERS = re.compile(r"(Q)([1-4])[-–]Q([1-4])", re.IGNORECASE)
+_FISCAL = re.compile(r"(FY)(\d\d|20\d\d)[-–]FY(\d\d|20\d\d)", re.IGNORECASE)
 _NAMED = frozenset(("7-11", "9-11"))  # names that go up like a range
+# A number as the hint writes it out.
+_WRITTEN = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 AMOUNT_HINT = (
     "in input.spoken, give the whole amount as the script writes it, with its scale, range and unit, and the "
     'words to say, such as {"$2.5 million": "two point five million dollars"}'
@@ -59,7 +87,7 @@ def nfc(text: str) -> str:
 
 
 def _key(word: str) -> str:
-    return nfc(split(word)[1]).lower()
+    return nfc(split(word)[1]).translate(HYPHENS).lower()
 
 
 def split(word: str) -> tuple[str, str, str]:
@@ -77,30 +105,102 @@ def rule(core: str) -> str | None:
     """The words for a time, an ES version or a range that misaki says wrongly, or None. A range is read
     only in the shapes above, and all but a range of hours goes up. Any other numbers joined by a dash are
     refused (phonemes.py)."""
+    core = core.translate(HYPHENS)
     if hour := _HOUR.fullmatch(core):
         return f"{hour[1]} a.m."
     if version := _ES.fullmatch(core):
         return f"E S {version[1]}"
-    if hours := _HOURS.fullmatch(core):
-        low, first, high, last = hours.groups()
-        return f"{low}{_noon(first)} to {high}{_noon(last)}"
+    if (hours := _HOURS.fullmatch(core)) and (said := _hours(*hours.groups())):
+        return said
     if core in _NAMED:
         return None
+    if found := _QUARTERS.fullmatch(core) or _FISCAL.fullmatch(core):
+        name, low, high = found.groups()
+        second = core[-len(high) - len(name) : -len(high)]
+        return f"{name}{low} to {second}{high}" if int(low) < int(high) else None
+    if found := _SEASON.fullmatch(core):
+        year, short = found.groups()
+        # The year after. Up to 12 it could as well be a month: 2011-12.
+        return f"{year} to {short}" if int(short) > 12 and int(short) == (int(year) + 1) % 100 else None
     if found := _PLAIN.fullmatch(core):
         low, high, unit = found.groups()
-        ends = ("", (unit or "").lower())
+        if _other_than_a_range(low, high, unit):
+            return None
+        ends = ("", f" {_UNITS[unit]}" if unit in _UNITS else (unit or "").lower())
     elif found := _PERCENTS.fullmatch(core):
         (low, high), ends = found.groups(), ("%", "%")
     elif found := _YEARS.fullmatch(core):
         (low, high), ends = found.groups(), ("", "")
     else:
         return None
-    return f"{low}{ends[0]} to {high}{ends[1]}" if int(low) < int(high) else None
+    goes_up = Decimal(low.replace(",", "")) < Decimal(high.replace(",", ""))
+    return f"{low}{ends[0]} to {high}{ends[1]}" if goes_up else None
+
+
+def _other_than_a_range(low: str, high: str, unit: str | None) -> bool:
+    """Whether two numbers that look like a range may well be something else: a toll-free number (1-800), or
+    a time of day written with a dot (9.30-12)."""
+    if (low == "1" and re.fullmatch(r"[2-9]\d\d", high)) or (low, high) == ("8", "800"):
+        return True
+    return not unit and any(re.fullmatch(r"([1-9]|1\d|2[0-4])\.[0-5]\d", n) for n in (low, high))
+
+
+def _hours(low, first, named, high, last, name) -> str | None:
+    """A range of hours, one end of it at least with am or pm after a number, or named."""
+    # "9-5" says neither, and "12-noon" is one time, not two.
+    if not (last or name) or (low == "12" and not first and name):
+        return None
+    start = named.lower() if named else f"{low}{_noon(first)}"
+    return f"{start} to {name.lower() if name else f'{high}{_noon(last)}'}"
 
 
 def _noon(unit: str | None) -> str:
     """am or pm as it is said, after its hour."""
     return f" {unit[0].lower()}.m." if unit else ""
+
+
+def written_out(core: str) -> str:
+    """What to do about numbers joined by a dash that are not read: the word itself written out, each way it
+    can be meant. It is a hint, so it is shown and never said."""
+    plain = core.translate(HYPHENS).replace("–", "-").replace("(", "").replace(")", "")
+    sign = "plus " if plain.startswith("+") else ""
+    parts = plain.removeprefix("+").split("-")
+    if len(parts) < 2 or not all(map(_WRITTEN.fullmatch, parts)):
+        return f"write {core!r} out as it is said"
+    first, second = parts[0], parts[1]
+    number = (
+        sign
+        or len(parts) > 2
+        or any(p[0] == "0" and p[1:2].isdigit() for p in parts)
+        or (len(second) == 4 and len(first) == 3)
+        or (first == "1" and len(second) == 3)
+    )
+    if number:
+        hint = f"write {core!r} as '{sign}{', '.join(map(_digits, parts))}'"
+        # 500-1000 has the shape of a phone number, and may still be meant as a range.
+        shape = not sign and len(parts) == 2 and (len(first), len(second)) == (3, 4) and first[0] != "0"
+        if shape and int(first) < int(second):
+            hint += f", or as '{_number(first)} to {_number(second)}' if it is a range"
+        return hint
+    low, high = map(_number, parts)
+    hint = f"write {core!r} as '{low} to {high}'"
+    if plain in _NAMED or Decimal(first.replace(",", "")) >= Decimal(second.replace(",", "")):
+        hint += f", or as '{low} {high}' if it is not a range"
+    return hint
+
+
+def _digits(number: str) -> str:
+    from num2words import num2words  # installed with the speaking group, as misaki is
+
+    return " ".join("point" if c == "." else num2words(int(c)) for c in number if c != ",")
+
+
+def _number(number: str) -> str:
+    from num2words import num2words
+
+    whole, _, decimals = number.replace(",", "").partition(".")
+    said = num2words(int(whole)).replace(",", "").replace("-", " ")
+    return f"{said} point {_digits(decimals)}" if decimals else said
 
 
 def codes(text: str) -> list[str]:

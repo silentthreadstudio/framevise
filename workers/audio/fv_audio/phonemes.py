@@ -25,6 +25,13 @@ SAID_DOT = re.compile(r"pˈ?Ynt|dˈ?[ɑɒ]t")  # "point", "dot"
 # Refused when spoken.rule() does not read it and nothing gives it a form: each is read with no error.
 # A digit, what may be joined to it, a dash of any kind and, past a sign or a bracket, a digit again.
 JOINED = re.compile(r"\d(?:[^\W\d_]|[%°.)])*[-‐‑‒–—―−]+[+~($]*\d")
+# The same with a word where a number would be: each is read with no "to", so the range is lost.
+JOINED_NAMED = re.compile(
+    r"(?:noon|midnight)[-‒–—―−]+\d|\d(?:[ap]\.?m\.?)?[-‒–—―−]+(?:noon|midnight)|(?:Q|FY)\d+[-‒–—―−]+(?:Q|FY)\d",
+    re.IGNORECASE,
+)
+# A phone number written in words of its own after its country code: misaki drops a leading 0.
+COUNTRY_CODE = re.compile(r"\+\d{1,3}")
 DASH_NAMES = frozenset(("x86-32", "x86-64"))  # names with such a dash that are read right
 ONE_NUMBER = re.compile(r"\d,(?!\d{3}(?!\d))\d")  # 2,5 is read "twenty five"
 UNDERSCORE = re.compile(r"\d_\d")
@@ -59,11 +66,11 @@ def _misread(word: str, tokens: list) -> str | None:
             return partly
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
+    core = spoken.split(word)[1]
+    if (JOINED.search(word) or JOINED_NAMED.search(word)) and core.lower() not in DASH_NAMES:
+        return f"joins numbers with a dash and is no range that is read here: {spoken.written_out(core)}"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
-    if JOINED.search(word) and spoken.split(word)[1].lower() not in DASH_NAMES:
-        examples = '"nine to five", "twenty four seven" or "five five five, one two three four"'
-        return f"joins numbers with a dash and is no range that is read here: write it out, such as {examples}"
     for pattern, fault in (
         (ONE_NUMBER, "has a comma between digits that does not group thousands"),
         (UNDERSCORE, "has an underscore between digits"),
@@ -76,13 +83,25 @@ def _misread(word: str, tokens: list) -> str | None:
     return None
 
 
+def _lost_zeros(words: list[str]) -> set[int]:
+    """The words of a phone number, after its country code, that start with a 0: it would not be said."""
+    lost, phone = set(), False
+    for i, word in enumerate(words):
+        if COUNTRY_CODE.fullmatch(spoken.split(word)[1]):
+            phone = True
+        elif phone := phone and re.fullmatch(r"[\d().,;:-]+", word) is not None:
+            if re.match(r"\(?0\)?\d", word):
+                lost.add(i)
+    return lost
+
+
 def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[list[list], dict[int, str]]:
     """misaki's tokens for each word of a line, read in one piece so that context counts, and why a word
     it cannot be given, or that it splits or joins, is refused. Such a word is read as `x` in its place;
     one with a spoken form in `film` or the table is not refused. None: the words are a spoken form
     themselves, and none is looked up. Currency signs are not given: an amount is said only as its form."""
     # Brackets and backticks around a word are punctuation misaki does not know.
-    plain = [spoken.nfc(spoken.unsigned(w.strip("[]{}`"))) for w in script]
+    plain = [spoken.nfc(spoken.unsigned(w.strip("[]{}`"))).translate(spoken.HYPHENS) for w in script]
     why: dict[int, str] = {}
     for i, word in enumerate(script):
         if not plain[i] or spoken.broken(word):
@@ -114,6 +133,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
         return []
     groups, unmatched = _grouped(model, words, film)
     stretches = [(i, i + 1, None) for i in range(len(words))] if film is None else spoken.units(words, film)
+    lost = set() if film is None else _lost_zeros(words)
     read = []
     for start, end, form in stretches:
         text, said, why = " ".join(words[start:end]), None, None
@@ -126,7 +146,10 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
             said = spoken.MARKS[text]
         elif form is not None:
             said, why = _form(model, text, form, vocab)
-        elif reason := _misread(spoken.nfc(text.strip("[]{}`")), groups[start]):
+        elif start in lost:
+            fault = "is part of a phone number and would lose its leading zero: write it digit by digit"
+            why = f"the word {text!r} {fault}"
+        elif reason := _misread(spoken.nfc(text.strip("[]{}`")).translate(spoken.HYPHENS), groups[start]):
             why = f"the word {text!r} {reason}"
         else:
             said = "".join(t.phonemes or "" for t in groups[start])
