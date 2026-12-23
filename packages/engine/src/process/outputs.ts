@@ -42,7 +42,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   const assembles = stage.allowedJobs.includes(ASSEMBLE_KIND);
   const rough = stage.expects.includes(`${ANIMATIC}/`);
   const toldLater = (path: string) =>
-    (assembles && path.startsWith("film/")) || (rough && path === "beats/");
+    (assembles && path.startsWith("film/")) || (path === "beats/" && (rough || keptElsewhere(dir)));
   const missing: Miss[] = [...new Set([...stage.expects, ...sources.paths])].flatMap((path) => {
     const why = toldLater(path) ? undefined : absence(dir, path);
     return why ? [{ path, message: `${path} ${why}` }] : [];
@@ -62,6 +62,14 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
     misses.push(...checkFacts(dir).map(({ file, message }) => ({ path: file, message })));
   }
   return misses;
+}
+
+/** Whether every beat `film.json` lists has its folder where it says, one outside `beats/` too. */
+function keptElsewhere(dir: string): boolean {
+  const read = readJson(dir, "film.json");
+  const film = "miss" in read ? undefined : Film.safeParse(read.value).data;
+  if (!film || !("beats" in film)) return false;
+  return film.beats.every((ref) => absence(dir, `${ref.dir.replace(/\/$/, "")}/`) === undefined);
 }
 
 /**

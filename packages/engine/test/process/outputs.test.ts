@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -574,6 +575,18 @@ describe("the script step's beats", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+
+  test("asks for no beats/ folder of a film that keeps its beats elsewhere", () =>
+    scripted([1], ({ dir, put }) => {
+      const film = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+      film.beats[0].dir = "scenes/b1";
+      put("film.json", JSON.stringify(film));
+      renameSync(join(dir, "beats"), join(dir, "scenes"));
+      const beat = stageGraph().stages.find((s) => s.id === "beat") as Stage;
+      assert.deepEqual(checkOutputs(dir, beat), []);
+      rmSync(join(dir, "scenes"), { recursive: true });
+      assert.match(checkOutputs(dir, beat)[0]?.message ?? "", /beats\/ is missing/);
+    }));
 
   test("takes a film of beats, whose videos are judged apart", () =>
     scripted([1, 1], ({ said }) => assert.equal(said(), "")));
