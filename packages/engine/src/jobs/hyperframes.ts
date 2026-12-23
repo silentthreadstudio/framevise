@@ -746,7 +746,10 @@ export function pageCopies(
     }
     for (const { page, frames } of pages.values()) {
       const copies = await drawCopy(page, frames, unpaint, input, cli, exec).catch((e: unknown) => {
-        const why = (e instanceof Error ? e.message : String(e)).split("\n")[0]?.slice(0, 200);
+        const said = e instanceof Error ? e.message : String(e);
+        const why = /ENOSPC|no space left/i.test(said)
+          ? "the disk is full: free some space and check again"
+          : said.split("\n")[0]?.slice(0, 200);
         return frames.map(() => ({ why: `its page could not be drawn again (${why})` }));
       });
       for (const [k, [i]] of frames.entries()) out[i] = copies[k] ?? { why: "no frame was drawn" };
@@ -789,8 +792,8 @@ function copyPlain(
   }
   mkdirSync(to);
   for (const name of readdirSync(real)) {
-    // The renderer's own output, which the drawing does not read.
-    if (name === "renders" || (open.length === 1 && name === ".hyperframes")) continue;
+    // The renderer's own output and framevise's cache, which the drawing does not read.
+    if (name === "renders" || (open.length === 1 && /^\.(hyperframes|fv)$/.test(name))) continue;
     copyPlain(join(real, name), join(to, name), [...open, real], room, through);
   }
 }

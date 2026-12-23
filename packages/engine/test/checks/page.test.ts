@@ -329,7 +329,7 @@ describe("a copy of a page is never written into the film", () => {
   const SPY =
     'echo "links=$(find "$(dirname "$2")" -type l | wc -l | tr -d " ") $(head -c 12 "$2")" >&2; exit 1';
 
-  async function drawn(make: (film: string, outside: string) => void) {
+  async function drawn(make: (film: string, outside: string) => void, stub = SPY) {
     const tmp = scratch("fv-page-links-");
     try {
       const film = join(tmp.dir, "film");
@@ -341,7 +341,7 @@ describe("a copy of a page is never written into the film", () => {
       const copies = pageCopies(
         () => ({ project: join(film, "beat"), composition: "comps/index.html", frame: 0 }),
         { version: "x", fps: 30 },
-        () => ["sh", "-c", SPY, "sh"],
+        () => ["sh", "-c", stub, "sh"],
       );
       const [copy] = await copies("text", [0]);
       assert.deepEqual(held(tmp.dir), before);
@@ -392,6 +392,24 @@ describe("a copy of a page is never written into the film", () => {
     });
     assert.match(why, /could not be drawn again \(.*more than 512 MB/);
     assert.doesNotMatch(why, /links=/);
+  });
+
+  test("leaves the film's own cache out of the copy", async () => {
+    const why = await drawn((film) => {
+      pageIn(join(film, "beat", "comps"));
+      mkdirSync(join(film, "beat", ".fv"));
+      writeFileSync(join(film, "beat", ".fv", "frame.png"), "a frame");
+    }, 'ls -a "$(dirname "$2")/.." | tr "\\n" " " >&2; exit 1');
+    assert.match(why, /comps/);
+    assert.doesNotMatch(why, /\.fv/);
+  });
+
+  test("says to free space when the disk is full", async () => {
+    const why = await drawn(
+      (film) => pageIn(join(film, "beat", "comps")),
+      "echo 'Error: ENOSPC: no space left on device, write' >&2; exit 1",
+    );
+    assert.match(why, /the disk is full: free some space and check again/);
   });
 
   test("is made in the folder the engine empties at its start, while that engine lives", async () => {
