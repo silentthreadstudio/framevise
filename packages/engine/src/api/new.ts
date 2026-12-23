@@ -200,10 +200,11 @@ function write(dir: string, name: string, text: string): void {
 /**
  * What a new film declares for its format, and the file its composition goes in.
  *
- * Margins are 7 % of each side in the older formats. 4:5 is a feed post: the app puts its name,
- * buttons and caption above and below the picture, not over it, so top and bottom need no more
- * room than the sides, and all four take the sides' 75.6 px (7 % of 1080). For the same reason it
- * has no `decorationBelowY`. Its captions box ends where the title box does and holds two lines.
+ * Margins are 7 % of each side in the older formats. 4:5 takes the sides' 75.6 px (7 % of 1080)
+ * on all four: a feed post's name and caption sit outside the picture, though a player may lay a
+ * small control over a corner. Chosen for now, until the safe areas are measured on the apps; so
+ * is leaving out `decorationBelowY`. Its captions box ends where the title box does and holds two
+ * lines. It has no `camera.minScale`: nothing reads it, and no 4:5 film has given a value.
  *
  * Text floors are cap heights (D89: 40 px at 1080). 9:16 is 54 and 1:1 is 50 because both are
  * watched at phone width, and 1:1 also in desktop feeds. 4:5 is 1080 wide, so a phone shows it at
