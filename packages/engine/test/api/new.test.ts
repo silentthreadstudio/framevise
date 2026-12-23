@@ -104,6 +104,36 @@ describe("POST /v0/films/new", () => {
     assert.equal(next.body.stage, "research", JSON.stringify(next.body));
   });
 
+  for (const [format, w, h] of [
+    ["16x9", 1920, 1080],
+    ["9x16", 1080, 1920],
+    ["1x1", 1080, 1080],
+    ["4x5", 1080, 1350],
+  ] as const) {
+    test(`asked for ${format}, makes a film with that format alone`, async () => {
+      const r = await make({ format });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const { film } = readFilm(join(root, "demo"));
+      assert.deepEqual(Object.keys(film.formats), [format]);
+      const made = film.formats[format];
+      assert.deepEqual([made?.w, made?.h], [w, h]);
+      assert.deepEqual(made?.safe.action, { x: 0, y: 0, w, h });
+      assert.ok("composition" in film);
+      assert.deepEqual(Object.keys(film.composition.roots), [format]);
+      const next = await call("next", { film: join(root, "demo") });
+      assert.equal(next.body.stage, "research", JSON.stringify(next.body));
+    });
+  }
+
+  test("a 4:5 film holds text to a phone's floor and keeps the feed's frame clear", async () => {
+    assert.equal((await make({ format: "4x5" })).status, 200);
+    const made = readFilm(join(root, "demo")).film.formats["4x5"];
+    assert.deepEqual(made?.floors, { textPx: 50, labelCapPx: 50 });
+    assert.deepEqual(made?.safe.title, { x: 75.6, y: 75.6, w: 928.8, h: 1198.8 });
+    assert.deepEqual(made?.safe.captions, { x: 75.6, y: 1074.4, w: 928.8, h: 200 });
+    assert.equal(made?.safe.decorationBelowY, undefined);
+  });
+
   test("takes an empty folder that is there already", async () => {
     mkdirSync(join(root, "demo"), { recursive: true });
     assert.equal((await make()).status, 200);

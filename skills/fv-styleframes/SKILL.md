@@ -31,10 +31,12 @@ Pick 3 to 5 moments that carry the film:
 ## 2. Pick the formats
 
 Use the formats in `film.json`. Add one only when the idea, the concept or the owner asks for it: a
-`formats.<id>` entry (`16x9`, `9x16` or `1x1`) with its own `w`, `h`, `safe` boxes and `floors`, and
+`formats.<id>` entry (`16x9`, `9x16`, `1x1` or `4x5`) with its own `w`, `h`, `safe` boxes and `floors`, and
 its own file in `composition.roots`.
 
 Move, resize and re-stage the subject for each format's shape. Never crop or scale one into another.
+For `4x5` (1080x1350, a feed post) compose for its own frame: it is wider than a short and taller than
+a square, so it is not a 9:16 with the ends cut off or a 1:1 with more margin.
 
 ## 3. Write the plan
 

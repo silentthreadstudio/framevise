@@ -26,6 +26,14 @@ test("new then next gives the first stage, and a second new is refused", () =>
     assert.match((again.json as { message: string }).message, /demo/);
   }));
 
+test("new --format starts the film with that format alone", () =>
+  withRig(async ({ root, home }) => {
+    const made = await framevise(["new", "tall", "--format", "4x5", "--json"], root, home);
+    assert.equal(made.code, 0, made.stdout);
+    const film = JSON.parse(readFileSync(join(root, "tall", "film.json"), "utf8"));
+    assert.deepEqual(Object.keys(film.formats), ["4x5"]);
+  }));
+
 test("new refuses the slug of a loaded film whose folder was deleted", () =>
   withRig(async ({ root, home }) => {
     const first = ["new", "loaded", "--dir", "wrong", "--json"];
@@ -61,6 +69,8 @@ test("new refuses bad arguments with exit 2 before any engine starts", () =>
       [["new", "a\u0007b"]],
       [["new", "demo", "--driver", "voice"]],
       [["new", "demo", "--dir", ""]],
+      [["new", "demo", "--format", "4x3"]],
+      [["new", "demo", "--format", ""]],
       [["new", "demo", "--film", root]],
       [["new", "demo", "--idea", "missing.txt"]],
       [["new", "demo", "--idea", root]],

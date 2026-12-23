@@ -3,7 +3,7 @@
 framevise takes an idea to a crafted, published film, without slop.
 
 It is not an AI video generator. It ships the process: research, a concept with a feeling, a stylesheet,
-styleframes, one beat, script and voice, the film in 16:9, 9:16 and 1:1, and packaging, with the director's
+styleframes, one beat, script and voice, the film in 16:9, 9:16, 1:1 and 4:5, and packaging, with the director's
 approval between stages. You bring the host (Claude Code or OpenCode) and the model.
 
 > **Status: pre-alpha.** Nothing runs yet. This repository holds the skeleton the first proofs are built in.

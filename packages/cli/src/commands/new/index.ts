@@ -1,25 +1,25 @@
 /**
- * `framevise new <slug> [--idea <file>] [--dir <path>]`: the engine makes
+ * `framevise new <slug> [--format <id>] [--idea <file>] [--dir <path>]`: the engine makes
  * the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) with a `film.json`
  * skeleton and `idea.md`, and registers it in film mode. The idea file is read here and its words
  * are kept as they are. The answer's notes say what the film still needs.
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { IDEA_MAX, Slug } from "@framevise/spec";
+import { FormatId, IDEA_MAX, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { UsageError } from "../../output/index.ts";
 
-const USAGE = "<slug> [--idea <file>] [--dir <path>] [--json]";
+const USAGE = "<slug> [--format <id>] [--idea <file>] [--dir <path>] [--json]";
 
 export const NO_IDEA =
   "idea.md is empty: it must hold your own words about the film before research starts";
 
 const newCommand: Command = {
   usage: USAGE,
-  options: { idea: { type: "string" }, dir: { type: "string" } },
+  options: { format: { type: "string" }, idea: { type: "string" }, dir: { type: "string" } },
   run: async ({ positionals, values }) => {
     const [slug, ...extra] = positionals;
     if (slug === undefined || extra.length > 0) throw new UsageError(`framevise new ${USAGE}`);
@@ -33,6 +33,10 @@ const newCommand: Command = {
     if (hasControl(root)) {
       throw new UsageError(`the folder ${quoted(root)} holds a control character`);
     }
+    const format = FormatId.optional().safeParse(values.format);
+    if (!format.success) {
+      throw new UsageError(`--format is one of ${FormatId.options.join(", ")}`);
+    }
     const file = values.idea as string | undefined;
     const idea = file === undefined ? undefined : readIdea(file);
 
@@ -41,6 +45,7 @@ const newCommand: Command = {
       slug,
       root,
       ...(idea === undefined ? {} : { idea }),
+      ...(format.data === undefined ? {} : { format: format.data }),
     });
     const notes = idea?.trim() ? [] : [NO_IDEA];
     return { body: { ...film, notes } };
