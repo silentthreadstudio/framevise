@@ -12,11 +12,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from . import models, spoken, task
 from .audio_io import load
 from .groups import require
 from .mix import JobError, Span, _obj, _path, _span, progress
-from .transcript import _runs, levels
+from .transcript import DIGITAL_SILENCE, _runs, levels
 
 
 @dataclass(frozen=True)
@@ -54,11 +56,15 @@ LIMIT = 120.0
 
 SILENCE = 0.001  # -60 dBFS: audio with no sample above it holds no speech
 STEP = 0.08  # the aligner's time step; a word may end this far past the audio
-# The aligner can start a sentence's first word in the last sound of the one before, across the pause
-# between them. A pause this long, this soon after a word's start, is not inside the word.
+# The aligner can start a sentence's first word in the last sound of the one before, and end it after the
+# pause between them. Such a word is moved to where the sound starts again. A pause is read against the
+# take itself, so that a quiet recording has the pauses of a loud one.
 LONG_PAUSE = 0.4
-TAIL = 0.25
-PAUSE_DB = -50.0  # silent, not only quieter than the voice: in a room that is louder, no word is moved
+TAIL = 0.25  # the most sound before the pause that is taken as the end of the word before
+SPEECH_PERCENTILE = 95  # the take's speech level, of its 10 ms frames that hold any sound
+FLOOR_PERCENTILE = 8  # its noise floor, of all of them
+UNDER_SPEECH = 35.0  # dB: a pause is this far under the speech
+FLOOR_UNDER_SPEECH = 45.0  # dB: with a floor nearer the speech, silence and soft speech are not told apart
 
 
 def heard(text: str, form: str | None) -> str:
@@ -119,8 +125,15 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
 
 
 def silences(audio) -> list[dict]:
-    """The long pauses in 16 kHz audio, in seconds from its start."""
-    runs = _runs(levels(audio) < PAUSE_DB, round(LONG_PAUSE * 100))  # frames of 10 ms
+    """The long pauses in 16 kHz audio, in seconds from its start; none when its noise floor is too near
+    its speech."""
+    db = levels(audio)
+    if not (db > DIGITAL_SILENCE).any():
+        return []
+    speech = np.percentile(db[db > DIGITAL_SILENCE], SPEECH_PERCENTILE)
+    if speech - np.percentile(db, FLOOR_PERCENTILE) < FLOOR_UNDER_SPEECH:
+        return []
+    runs = _runs(db < speech - UNDER_SPEECH, round(LONG_PAUSE * 100))  # frames of 10 ms
     return [{"from": a / 100, "to": b / 100} for a, b in runs]
 
 
@@ -142,9 +155,12 @@ def timed(
                 f"the word {' '.join(words)!r} was placed at {offset + end:.2f} s, after the audio given ends "
                 f"at {offset + lasts:.2f} s: the lines hold more than is said in it"
             )
-        for p in pauses:
-            if p["from"] - start <= TAIL and start < p["to"] < end:
-                start = p["to"]
+        # Only one word heard as one: a spoken form of several has pauses of its own.
+        if len(words) == 1 and n == 1:
+            for p in pauses:
+                before_it, after_it = p["from"] - start, end - p["to"]
+                if -STEP <= before_it <= TAIL and after_it > max(before_it, 0):
+                    start = p["to"]
         spans.append((min(start, lasts), min(end, lasts)))
     before = next(s for s in spans if s is not None)[0]  # where a mark that comes first goes
     out = []
@@ -191,7 +207,6 @@ def run(job: AlignJob) -> dict:
         stretches = told(job.lines, film, keys)
     progress(0.1, "loading the aligner")
     with contextlib.redirect_stdout(sys.stderr):
-        import numpy as np
         from mlx_audio.stt.utils import load_model
 
         models.release_freed_memory()

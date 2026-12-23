@@ -442,30 +442,77 @@ def test_speak_takes_the_slowest_speed_it_allows(present):
         fv_audio.speak.run(speak_job(present, speed=0.8))
 
 
+def placed(stretches, spans, pause):
+    """The starts timed() gives stretches the aligner placed at `spans`, with one long pause."""
+    items = [types.SimpleNamespace(start_time=a, end_time=b) for a, b in spans]
+    words = fv_audio.align.timed(stretches, items, 4.0, 0.0, [{"from": pause[0], "to": pause[1]}])
+    return [w["start"] for w in words]
+
+
+THEN = [(["first."], "first.", 1), (["Then"], "Then", 1)]
+
+
 @pytest.mark.parametrize(
-    "pause, starts",
+    "span, pause, start",
     [
-        ((1.17, 2.28), 2.28),  # the tail of the word before, then a long pause: the word starts after it
-        ((1.6, 2.28), 1.0),  # over 0.25 s of sound before it: that is the word's own
-        ((1.17, 3.0), 1.0),  # no sound after it inside the word
-        ((0.6, 1.5), 1.5),  # the word starts inside the pause
+        ((1.0, 2.56), (1.17, 2.28), 2.28),  # the tail of the word before, then a long pause inside the word
+        ((1.0, 2.56), (0.96, 2.28), 2.28),  # the pause begins a step before the start
+        ((1.0, 2.56), (1.6, 2.28), 1.0),  # over 0.25 s of sound before it: that is the word's own
+        ((1.0, 2.56), (1.17, 3.0), 1.0),  # no sound after it inside the word
+        ((1.0, 2.1), (1.2, 2.0), 1.0),  # less sound after it than before: only a part lies across
+        ((1.0, 2.56), (0.6, 1.5), 1.0),  # the word starts inside the pause: left as the aligner says
     ],
 )
-def test_a_word_placed_across_a_long_pause_starts_after_it(pause, starts):
-    items = [types.SimpleNamespace(start_time=s, end_time=e) for s, e in ((0.0, 1.0), (1.0, 2.56))]
-    words = fv_audio.align.timed(
-        [(["first."], "first.", 1), (["Then"], "Then", 1)], items, 4.0, 10.0, [{"from": pause[0], "to": pause[1]}]
-    )
-    assert (words[0]["start"], words[0]["end"]) == (10.0, 11.0)
-    assert (words[1]["start"], words[1]["end"]) == (round(10 + starts, 3), 12.56)
+def test_a_word_moves_only_when_it_was_placed_across_a_long_pause(span, pause, start):
+    assert placed(THEN, [(0.0, 1.0), span], pause) == [0.0, start]
 
 
-@pytest.mark.parametrize("gap, starts", [((0.45, 0.87), 0.87), ((0.55, 0.85), 0.5)])
-def test_align_looks_for_long_pauses_in_the_sound(present, aligner, gap, starts):
-    # The stand-in places the second word at 0.5 to 0.9 s, in audio whose sound stops over `gap`.
-    # A short pause can be inside a word.
+def test_a_form_of_several_words_with_its_own_pause_does_not_move():
+    assert placed([(["one,", "two"], "one, two", 2)], [(1.0, 1.2), (2.0, 2.5)], (1.2, 2.0))[0] == 1.0
+    assert placed([(["10-20"], "10 to 20", 3)], [(1.0, 1.1), (1.1, 2.1), (2.1, 2.6)], (1.17, 2.0)) == [1.0]
+
+
+def sentence(db: float, room: float | None) -> np.ndarray:
+    """A tone with a 0.9 s pause from 0.5 s, then 0.3 s of a sound 30 dB under it, at `db` dB, and a
+    room's noise at `room` dBFS under all of it."""
+    x = tone(3.0, 220.0)
+    x[int(0.5 * 48000) : int(1.4 * 48000)] = 0
+    x[int(2.0 * 48000) : int(2.6 * 48000)] *= 10 ** (-30 / 20)
+    x *= 10 ** (db / 20)
+    if room is not None:
+        x += np.random.default_rng(1).normal(0, 10 ** (room / 20), len(x))
+    return x
+
+
+@pytest.mark.parametrize("db", [0, -10, -20, -30])
+def test_a_quiet_recording_has_the_pauses_of_a_loud_one(present, db):
+    write_wav(present / "s.wav", sentence(db, None))
+    heard = fv_audio.align.silences(fv_audio.audio_io.load(present / "s.wav", rate=16000))
+    assert heard == [{"from": 0.5, "to": 1.4}]  # the soft sound is no pause at any level
+
+
+@pytest.mark.parametrize("db, room", [(-25, -62), (-10, -55), (0, -40)])
+def test_no_pause_is_told_when_the_room_is_too_near_the_voice(present, db, room):
+    write_wav(present / "s.wav", sentence(db, room))
+    assert fv_audio.align.silences(fv_audio.audio_io.load(present / "s.wav", rate=16000)) == []
+
+
+@pytest.mark.parametrize("gap, starts", [((0.55, 1.1), 0.5), ((0.53, 0.95), 0.5)])
+def test_align_leaves_a_word_the_pause_does_not_fit(present, aligner, gap, starts):
+    # The stand-in places the second word at 0.5 to 0.9 s.
     audio = tone(2.0, 220.0)
     audio[int(gap[0] * 48000) : int(gap[1] * 48000)] = 0
     write_wav(present / "gap.wav", audio)
     out = fv_audio.align.run(align_job(present, audio="gap.wav"))
     assert json.loads(Path(out["words"]).read_text())[1]["start"] == starts
+
+
+def test_align_moves_a_word_placed_across_a_pause_in_its_sound(present, aligner, monkeypatch):
+    audio = tone(4.0, 220.0)
+    audio[int(0.65 * 48000) : int(1.6 * 48000)] = 0
+    write_wav(present / "gap.wav", audio)
+    spans = ((0.0, 0.5), (0.5, 2.0))
+    answer = [types.SimpleNamespace(start_time=a, end_time=b) for a, b in spans]
+    monkeypatch.setattr(aligner, "generate", lambda *_a, **_k: answer)
+    out = fv_audio.align.run(align_job(present, audio="gap.wav"))
+    assert json.loads(Path(out["words"]).read_text())[1]["start"] == 1.6
