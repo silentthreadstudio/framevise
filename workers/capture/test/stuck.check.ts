@@ -42,6 +42,9 @@ describe("a take that runs out of time", { skip, concurrency: 3 }, () => {
       "index.html": html(button(`fetch("/x")`)),
       "server.mjs": server(`if (pathname === "/x") await new Promise(() => {});`),
     });
-    assert.match(error, /still waiting for http:\/\/capture\.localhost\/x \(server\.mjs has not answered it\)$/);
+    assert.match(
+      error,
+      /still waiting for http:\/\/capture\.localhost\/x \(server\.mjs has not answered it\)$/,
+    );
   });
 });

@@ -23,7 +23,8 @@ const FILES: Record<string, string> = {
 };
 
 /** The files Monaco loads a language from, each one made to arrive late. */
-const LATE = /\/_rig\/monaco\/vs\/(html|css|javascript|typescript|python|markdown|jsonMode)-[^/]*\.js$/;
+const LATE =
+  /\/_rig\/monaco\/vs\/(html|css|javascript|typescript|python|markdown|jsonMode)-[^/]*\.js$/;
 
 describe("the editor's colours", { skip }, () => {
   let browser: Browser;

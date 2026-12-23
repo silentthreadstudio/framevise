@@ -102,7 +102,7 @@ export interface Site {
    * What has been outstanding for `ms` or longer: a call `server.mjs` has not answered, or else a
    * request of the page's that nothing here holds. A page that never stops asking has neither.
    */
-  stuck(ms: number): { server?: string; request?: string };
+  stuck(ms: number): { server: string | undefined; request: string | undefined };
   /** The first address outside the worker's own that was asked for, if any. */
   blocked(): string | undefined;
 }

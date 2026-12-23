@@ -72,7 +72,10 @@ describe("a page reached through a redirect", { skip }, () => {
   if (pathname === "/plain") return html("<h1>plain</h1>");`;
 
   const logged = async (body: string) => {
-    const run = await record(app({ "index.html": html(body), "server.mjs": server(HOME) }), click("#go"));
+    const run = await record(
+      app({ "index.html": html(body), "server.mjs": server(HOME) }),
+      click("#go"),
+    );
     return run.events.filter((e) => e.kind === "navigate").map((e) => [e.url, e.shown]);
   };
 

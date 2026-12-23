@@ -106,7 +106,7 @@ async function guarded<T>(
   signal: AbortSignal | undefined,
   site: {
     blocked(): string | undefined;
-    stuck(ms: number): { server?: string; request?: string };
+    stuck(ms: number): { server: string | undefined; request: string | undefined };
     /** The page the film is on; undefined before there is one. */
     page(): string | undefined;
     navigating(): string | undefined;
@@ -208,7 +208,7 @@ export async function capture(
       options.signal,
       {
         blocked: () => gate?.blocked(),
-        stuck: (ms) => site?.stuck(ms) ?? {},
+        stuck: (ms) => site?.stuck(ms) ?? { server: undefined, request: undefined },
         page: () => navigation?.page(),
         navigating: () => navigation?.waiting(),
         refused: () => navigation?.refusal(),

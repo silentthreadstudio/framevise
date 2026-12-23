@@ -42,10 +42,10 @@ export async function openEditor(
   fontSize: number,
   limitMs?: number,
 ): Promise<number> {
-  await page.evaluate(
-    ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),
-    [file, fontSize] as const,
-  );
+  await page.evaluate(([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size), [
+    file,
+    fontSize,
+  ] as const);
   await coloured(page, file, limitMs);
   return page.evaluate((size) => (window as unknown as { rig: Rig }).rig.show(size), fontSize);
 }

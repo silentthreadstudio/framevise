@@ -269,7 +269,10 @@ describe("a take that cannot go on", { skip, concurrency: 3 }, () => {
       { limitMs: 8000 },
     );
     const run = await work(app, small);
-    assert.match(failure(run), /^step 3 \(click\): ran past its limit of 8000 ms: the page at \/ never /);
+    assert.match(
+      failure(run),
+      /^step 3 \(click\): ran past its limit of 8000 ms: the page at \/ never /,
+    );
     assert.doesNotMatch(failure(run), /server\.mjs/);
     assert.deepEqual(await survivors(run.children), []);
   });
