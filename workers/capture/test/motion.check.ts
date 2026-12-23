@@ -395,6 +395,99 @@ go.onclick = () => { requestAnimationFrame(f); setTimeout(() => said(calls), 100
     });
   }
 
+  // A click that awaits an answer: what it starts begins at the time of a frame, after the page
+  // has read it.
+  const CANVAS = '<canvas id="c" width="300" height="300"></canvas>';
+  test("one started by an answer drops nothing born just before it", async () => {
+    const { said } = await run(`
+document.body.insertAdjacentHTML("beforeend", '${CANVAS}');
+const x = c.getContext("2d");
+let sparks = [];
+// Sparks live for 500 ms; one whose age is outside that is thrown out.
+const f = () => {
+  const now = performance.now();
+  sparks = sparks.filter((s) => now - s.born >= 0 && now - s.born < 500);
+  x.clearRect(0, 0, 300, 300);
+  for (const s of sparks) x.fillRect(s.x, 0, 20, 20);
+  requestAnimationFrame(f);
+};
+requestAnimationFrame(f);
+go.onclick = async () => {
+  await fetch("/data");
+  for (let i = 0; i < 5; i++) sparks.push({ x: i * 30, born: performance.now() });
+  setTimeout(() => said(sparks.length), 200);
+};`);
+    assert.deepEqual(said, [5]);
+  });
+
+  test("one started by an answer adds each letter once", async () => {
+    const { said } = await run(`
+const word = "Saved to the library";
+go.onclick = async () => {
+  await fetch("/data");
+  const start = performance.now();
+  let shown = 0, written = "";
+  const f = () => {
+    const letters = Math.floor((performance.now() - start) / 40);
+    if (letters !== shown) {
+      written += word.slice(shown, letters);
+      shown = letters;
+    }
+    if (shown < word.length) requestAnimationFrame(f);
+  };
+  requestAnimationFrame(f);
+  setTimeout(() => said(written), 900);
+};`);
+    assert.deepEqual(said, ["Saved to the library"]);
+  });
+
+  for (const fps of [24, 30, 60]) {
+    test(`no clock reads less than it did, at ${fps} frames a second`, async () => {
+      const { said } = await run(
+        `
+const last = [0, 0, 0];
+let reads = 0;
+const back = [], stood = [];
+const read = (where, given) => {
+  const now = [performance.now(), Date.now(), new Date().getTime()];
+  reads++;
+  // The time a callback is given is one of \`performance.now()\`, no later than it reads.
+  if (given !== undefined && (given < last[0] - 0.001 || given > now[0] + 0.001)) {
+    back.push([where, "given", last[0], given, now[0]]);
+  }
+  now.forEach((value, i) => {
+    if (value < last[i] - 0.001) back.push([where, i, last[i], value]);
+    last[i] = value;
+  });
+};
+const from = (where) => {
+  read(where);
+  const asked = performance.now();
+  requestAnimationFrame((time) => {
+    read("first after " + where, time);
+    if (!(performance.now() > asked)) stood.push(where);
+  });
+};
+const loop = (time) => { read("loop", time); requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+go.onclick = async () => {
+  from("click");
+  for (let after = 90; after <= 160; after += 3) setTimeout(() => from("timer " + after), after);
+  setTimeout(() => said({ reads, back, stood }), 700);
+  for (let i = 0; i < 6; i++) {
+    await fetch("/data");
+    from("answer " + i);
+    await new Promise((done) => setTimeout(done, 37));
+  }
+};`,
+        { fps },
+      );
+      const [{ reads, back, stood }] = said as [{ reads: number; back: []; stood: [] }];
+      assert.ok(reads > 60, `${reads} reads`);
+      assert.deepEqual({ back, stood }, { back: [], stood: [] });
+    });
+  }
+
   const at = "/#there";
   for (const [to, navigations] of [
     ["two.html", [["GET", "/two.html"]]],
