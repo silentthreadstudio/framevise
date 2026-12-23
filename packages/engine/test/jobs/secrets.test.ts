@@ -11,8 +11,11 @@ import { ELEVENLABS_KEY, readSecrets, SECRET_NAMES } from "../../src/jobs/secret
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const KEY = "sk_FAKEKEY0123456789abcdef";
-/** Variables the engine reads that are not secrets. */
-const SETTINGS = ["FRAMEVISE_HOME", "FRAMEVISE_ENGINE"];
+/**
+ * Variables the engine reads that are not secrets. `PATH` is one the engine keeps: it says where
+ * programs are, and `mix` looks for `uv` on it.
+ */
+const SETTINGS = ["FRAMEVISE_HOME", "FRAMEVISE_ENGINE", "PATH"];
 
 /** A provider's name in quotes, such as a runner would pass to `readSecrets`. */
 const PROVIDER_NAME =
