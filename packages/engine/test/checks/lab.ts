@@ -208,6 +208,7 @@ export function unfit(files: readonly Rendered[]): string | false {
 
 /** Each format's HyperFrames root in a beat folder. */
 export const ROOTS: Record<FormatId, string> = {
+  ...({} as Record<"4x5", string>),
   "16x9": "index.html",
   "9x16": "vertical.html",
   "1x1": "square.html",
@@ -294,7 +295,12 @@ export function hashmap(pinned?: string): Hashmap {
     own[m[2]] = { t: Number(m[3]) - (starts.get(m[1]) ?? 0) };
     triggers.set(m[1], own);
   }
-  const joins: Record<FormatId, PublishedJoin[]> = { "16x9": [], "9x16": [], "1x1": [] };
+  const joins: Record<FormatId, PublishedJoin[]> = {
+    "16x9": [],
+    "9x16": [],
+    "1x1": [],
+    ...({} as Record<"4x5", PublishedJoin[]>),
+  };
   for (const l of section("### Joins")) {
     const m =
       /^\| .+? \| (\d+) \| \*\*([\d.]+) %\*\* .*? \| \*\*([\d.]+) %\*\* .*? \| \*\*([\d.]+) %\*\*/.exec(

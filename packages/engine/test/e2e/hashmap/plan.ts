@@ -13,6 +13,7 @@ export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
 
 /** Each format's HyperFrames root in a hash map beat folder. */
 export const ROOTS: Record<FormatId, string> = {
+  ...({} as Record<"4x5", string>),
   "16x9": "index.html",
   "9x16": "vertical.html",
   "1x1": "square.html",
@@ -93,7 +94,12 @@ export function renderJobs(
 
 /** The published joins per format, from the edit list's "Joins" table. */
 export function publishedJoins(edl: string): Record<FormatId, PublishedJoin[]> {
-  const out: Record<FormatId, PublishedJoin[]> = { "16x9": [], "9x16": [], "1x1": [] };
+  const out: Record<FormatId, PublishedJoin[]> = {
+    "16x9": [],
+    "9x16": [],
+    "1x1": [],
+    ...({} as Record<"4x5", PublishedJoin[]>),
+  };
   const at = edl.indexOf("### Joins");
   if (at < 0) throw new Error('the edit list has no "Joins" section');
   const rest = edl.slice(at + 4);
