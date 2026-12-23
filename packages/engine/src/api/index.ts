@@ -13,7 +13,7 @@ import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { openFilms } from "./films.ts";
-import { newName, type Owned, place } from "./owned.ts";
+import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
 import { createApi } from "./server.ts";
@@ -106,6 +106,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const listeners: Listener[] = [];
   /** The socket, the token and the lock, in the order they are removed. */
   const files: { socket?: Owned; token?: Owned; lock?: Owned } = {};
+  /** The private names this start gave a file: none is left when it fails or stops. */
+  const made: string[] = [];
+  const privateName = () => {
+    const name = newName(paths.home);
+    made.push(name);
+    return name;
+  };
   let work: Work | undefined;
   const cleanup = async () => {
     events.close();
@@ -117,6 +124,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     try {
       files.socket?.remove();
       files.token?.remove();
+      for (const name of made) rmSync(name, { force: true });
       // Last, so that a missing lock means every file is gone.
       files.lock?.remove();
     } finally {
@@ -128,6 +136,11 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     const info: EngineInfo = { protocol: PROTOCOL, version: ENGINE_VERSION, pid: process.pid };
     // The journal is ours, so a socket left here belongs to an engine that died.
     rmSync(paths.socket, { force: true });
+    try {
+      clearLeft(paths.home);
+    } catch (e) {
+      log(`old private files could not be cleared: ${e instanceof Error ? e.message : e}`);
+    }
     // And what it left of a chunk it was drawing: no other engine draws while the journal is ours.
     const scratch = join(paths.home, CHUNKS_DIR);
     try {
@@ -136,7 +149,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       log(`${scratch} could not be cleared: ${e instanceof Error ? e.message : e}`);
     }
     const token = randomBytes(32).toString("base64url");
-    const tokenFile = newName(paths.home);
+    const tokenFile = privateName();
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     files.token = place(tokenFile, paths.token);
 
@@ -189,13 +202,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       log,
     });
     // Bound under a private name: stopping a listener removes whatever is at the name it bound.
-    const socketFile = newName(paths.home);
+    const socketFile = privateName();
     listeners.push(await listen({ unix: socketFile, maxBody: API_MAX_BODY }, api));
     chmodSync(socketFile, 0o600);
     files.socket = place(socketFile, paths.socket);
 
     const lock = { ...info, binary: process.execPath, page: pagePort };
-    const lockFile = newName(paths.home);
+    const lockFile = privateName();
     writeFileSync(lockFile, `${JSON.stringify(lock)}\n`, { mode: 0o600, flag: "wx" });
     files.lock = place(lockFile, paths.lock);
     let stopped: Promise<void> | undefined;

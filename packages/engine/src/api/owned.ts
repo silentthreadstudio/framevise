@@ -4,7 +4,7 @@
  * paths. Each file is made under a name no one else has, noted, and renamed into place.
  */
 import { randomBytes } from "node:crypto";
-import { lstatSync, renameSync, rmSync } from "node:fs";
+import { lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Owned {
@@ -18,6 +18,22 @@ export interface Owned {
  */
 export function newName(home: string): string {
   return join(home, `.${randomBytes(4).toString("hex")}`);
+}
+
+/** The names `newName` gives. */
+const PRIVATE = /^\.[0-9a-f]{8}$/;
+
+/**
+ * Removes the files a killed start left under such a name in `home`: plain files and sockets only,
+ * so that no folder or link is touched. Only the journal's holder makes them, so call it holding
+ * the journal, before making one: none is then in use.
+ */
+export function clearLeft(home: string): void {
+  for (const entry of readdirSync(home, { withFileTypes: true })) {
+    if (PRIVATE.test(entry.name) && (entry.isFile() || entry.isSocket())) {
+      rmSync(join(home, entry.name), { force: true });
+    }
+  }
 }
 
 /** Moves the file just made at `made` to `path`, replacing what is there, and notes it as ours. */
