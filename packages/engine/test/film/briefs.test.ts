@@ -58,6 +58,10 @@ describe("stage briefs", () => {
     assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);
   });
 
+  test("script says to write another video's path out", () => {
+    assert.match(briefFor("script").join("\n"), /another beat's video.*never build it by script/);
+  });
+
   test("look asks how things are drawn and allows the fonts folder", () => {
     const look = briefFor("look").join("\n");
     assert.match(look, /never look like/);

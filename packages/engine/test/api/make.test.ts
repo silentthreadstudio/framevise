@@ -450,6 +450,28 @@ describe("what check says of the videos", () => {
     assert.deepEqual(old(await judged(f)), []);
   });
 
+  test("a video that a page at the film's root names is refused with that page", async () => {
+    const f = await newFilm("itself");
+    const beat = JSON.parse(readFileSync(join(f.dir, "beats/b2/beat.json"), "utf8"));
+    json(join(f.dir, "beats/b2/beat.json"), { ...beat, roots: rootPages });
+    for (const name of Object.values(rootPages)) {
+      writeFileSync(join(f.dir, name), "<html></html>");
+      const png = `beats/b2/${name.replace("b2-", "")}.png`;
+      copyFileSync(join(f.dir, png), join(f.dir, `${name}.png`));
+    }
+    writeFileSync(join(f.dir, "b2-9x16.html"), "<!-- see film/renders/itself-9x16.mp4 -->");
+    await f.render();
+    done(await f.assemble({ format: "9x16" }));
+    const says = /b2-9x16\.html names film\/renders\/itself-9x16\.mp4.*take the name out/;
+    const lines = await judged(f, "blank");
+    assert.ok(
+      lines.some((line) => says.test(line)),
+      lines.join("\n"),
+    );
+    await f.render();
+    await assert.rejects(f.assemble({ format: "9x16" }), refused("validation", says));
+  });
+
   test("nothing is out of date after b1's video, a still and b2's video", async () => {
     const f = await newFilm("turns");
     json(join(f.dir, "styleframes/plan.json"), {

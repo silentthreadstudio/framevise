@@ -4,15 +4,15 @@
  * by content, from the list a render reads (`picture.ts`). Nothing here reads a file's time.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
-import { posix, relative } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, posix, relative } from "node:path";
 import type { Film, FormatId, MadeFile } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { SILENT, SOUND_FILES, soundFolder, soundOf, VOICE_PART } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath } from "./confine.ts";
-import { DELIVERABLE_RENDERS, fileDigest as printDigest } from "./fingerprint.ts";
+import { DELIVERABLE_RENDERS, DRAWS, fileDigest as printDigest } from "./fingerprint.ts";
 import {
   beatRoots,
   contentHash,
@@ -172,6 +172,39 @@ export async function pictureOf(
 }
 
 /**
+ * Why the video of `beat` (or of the film) can never be up to date: a page it is made from names
+ * it, so making it changes what it is made from. Undefined when none does.
+ */
+async function namesItself(
+  dir: string,
+  spec: Film,
+  format: FormatId,
+  beat: string | undefined,
+): Promise<string | undefined> {
+  const root = realpathSync(dir);
+  const videos = videosOf(spec);
+  const inFilm = (file: string) => relative(root, realpathSync(file));
+  for (const part of drawing(dir, spec, beat)) {
+    const files = await drawnFiles(pictureInputs(dir, spec, part, format));
+    const own = files.find((file) => {
+      const video = videos.get(inFilm(file).toLowerCase());
+      return video?.format === format && video.beat === beat;
+    });
+    if (own === undefined) continue;
+    const name = basename(own).toLowerCase();
+    const page = files.find(
+      (file) => DRAWS.test(file) && readFileSync(file, "utf8").toLowerCase().includes(name),
+    );
+    const by = page === undefined ? "a link in the project" : inFilm(page);
+    return (
+      `${by} names ${inFilm(own)}, the video it is a part of, so that video can never be up to ` +
+      `date: take the name out of ${by}`
+    );
+  }
+  return undefined;
+}
+
+/**
  * The first video that a beat of `spec` (or the beat `beat`) draws, of another beat or of the film,
  * which is not of the film as it is now, or draws one that is not; in words that say what remakes
  * it. A video framevise did not make is let through in an imported film only.
@@ -191,6 +224,8 @@ export async function staleDraw(
   const seen = new Set<string>();
   const queue: { format: FormatId; beat?: string | undefined }[] = [{ format, beat }];
   for (const next of queue) {
+    const itself = await namesItself(dir, spec, next.format, next.beat);
+    if (itself !== undefined) return itself;
     for (const part of drawing(dir, spec, next.beat)) {
       const inputs = pictureInputs(dir, spec, part, next.format);
       for (const file of await drawnFiles(inputs)) {
@@ -273,6 +308,8 @@ export function originOf(
           unjudged: `made from another picture, and the film is one composition now: ${TO_BEATS}`,
         };
       }
+      const itself = await namesItself(dir, spec, format, beat);
+      if (itself !== undefined) return { unjudged: itself };
       const [render, assemble] = beat ? [beat, `assemble --beat ${beat}`] : ["all", "assemble"];
       return {
         unjudged: `made from an older picture: run framevise render ${render}, then framevise ${assemble}`,
