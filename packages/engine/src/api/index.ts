@@ -7,7 +7,7 @@
  * there (`watch.ts`).
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
@@ -136,7 +136,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     try {
       files.socket?.remove();
       files.token?.remove();
-      for (const name of made) rmSync(name, { force: true });
+      for (const name of made) if (existsSync(name)) rmSync(name, { force: true });
       // Last, so that a missing lock means every file is gone.
       files.lock?.remove();
     } finally {
@@ -230,10 +230,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     };
     unwatch = watchFiles(
       [files.socket, files.lock],
-      (why) => {
-        log(`stopping: ${why}`);
-        endEngine(stop, log);
-      },
+      (why) => endEngine(paths.home, why, stop, log),
       options.watch,
     );
     return { info, pagePort, stop };

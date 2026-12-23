@@ -4,7 +4,14 @@
  * paths. Each file is made under a name no one else has, noted, and renamed into place.
  */
 import { randomBytes } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  type BigIntStats,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -52,40 +59,49 @@ export function clearLeft(home: string): void {
 
 /**
  * Moves the file just made at `made` to `path`, replacing what is there, and notes it as ours. A
- * plain file is ours only while it holds what it held here: an older version writes its lock and
- * token over the ones it finds, which stay the same files.
+ * plain file is ours while it holds what it held here, whichever file holds it: a restore or a sync
+ * tool puts a copy in its place, and an older version writes its lock and token over the ones it
+ * finds, which stay the same files. A socket holds nothing, so it is told by which file it is.
  */
 export function place(made: string, path: string): Owned {
-  const at = lstatSync(made, { bigint: true });
-  const ours = identity(at);
-  const written = at.isFile() ? readFileSync(made) : undefined;
+  const noted = lstatSync(made, { bigint: true });
+  const written = noted.isFile() ? readFileSync(made) : undefined;
   renameSync(made, path);
+  /** Whether what stands at the path is worth reading, or is the socket. */
+  const may = (at: BigIntStats) =>
+    written
+      ? at.isFile() && at.size === BigInt(written.length)
+      : // A freed inode number can be given again, to a file born later. Ours may seem born
+        // earlier than it did: dating a file back moves its birth time too. The device number is
+        // left out, since a disk can change it when it is mounted again.
+        at.ino === noted.ino && at.birthtimeNs <= noted.birthtimeNs;
   return {
     path,
     // Looking and removing are two calls: a file put here between them is removed all the same.
     remove() {
-      const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-      if (!now || identity(now) !== ours) return;
-      if (written && !readFileSync(path).equals(written)) return;
+      try {
+        if (!may(lstatSync(path, { bigint: true }))) return;
+        if (written && !readFileSync(path).equals(written)) return;
+      } catch (e) {
+        if (absent(e)) return;
+        throw e;
+      }
       rmSync(path, { force: true });
     },
     async look() {
       try {
-        if (identity(await lstat(path, { bigint: true })) !== ours) return "another";
+        if (!may(await lstat(path, { bigint: true }))) return "another";
         if (written && !(await readFile(path)).equals(written)) return "another";
         return "ours";
       } catch (e) {
-        const { code } = e as NodeJS.ErrnoException;
-        return code === "ENOENT" || code === "ENOTDIR" ? "gone" : "unknown";
+        return absent(e) ? "gone" : "unknown";
       }
     },
   };
 }
 
-/**
- * Which file this is: its birth time too, since a freed inode number can be given again. Not its
- * device number, which a disk can change when it is mounted again.
- */
-function identity(at: { ino: bigint; birthtimeNs: bigint }): string {
-  return `${at.ino}:${at.birthtimeNs}`;
+/** Whether nothing is at the path: no file there, or its folder is gone or is no folder. */
+function absent(e: unknown): boolean {
+  const { code } = e as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
 }

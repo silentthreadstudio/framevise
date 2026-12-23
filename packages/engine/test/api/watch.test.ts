@@ -13,6 +13,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -163,9 +164,28 @@ describe("what stands at an engine's file", () => {
 
   test("another file put there", () =>
     placed(async (lock, home) => {
-      writeFileSync(join(home, ".new"), "mine\n");
+      writeFileSync(join(home, ".new"), "else\n");
       renameSync(join(home, ".new"), lock.path);
       assert.equal(await lock.look(), "another");
+    }));
+
+  test("its own file, restored as a copy or given an older time", () =>
+    placed(async (lock, home) => {
+      writeFileSync(join(home, ".new"), "mine\n");
+      renameSync(join(home, ".new"), lock.path);
+      assert.equal(await lock.look(), "ours");
+      utimesSync(lock.path, new Date(0), new Date(0));
+      assert.equal(await lock.look(), "ours");
+      lock.remove();
+      assert.equal(existsSync(lock.path), false);
+    }));
+
+  test("nothing, and nothing to remove, when the home became a file", () =>
+    placed(async (lock, home) => {
+      rmSync(home, { recursive: true });
+      writeFileSync(home, "not a folder");
+      assert.equal(await lock.look(), "gone");
+      lock.remove();
     }));
 
   test("an old version's lock, written over ours, which is left there", () =>
@@ -232,6 +252,23 @@ describe("an engine hosted in this process", () => {
       }
     }));
 
+  test("runs on when its files are dated back and its lock is restored as a copy", () =>
+    withHome(async ({ home }) => {
+      const log: string[] = [];
+      const engine = await hosted(home, log);
+      const { lock, socket } = enginePaths(home);
+      try {
+        for (const path of [lock, socket]) utimesSync(path, new Date(0), new Date(0));
+        writeFileSync(`${lock}.copy`, readFileSync(lock));
+        renameSync(`${lock}.copy`, lock);
+        await sleep(1_500);
+        assert.equal(await answers(home), true);
+        assert.deepEqual(log, []);
+      } finally {
+        await engine.stop();
+      }
+    }));
+
   test("stops itself once its lock is deleted, saying why in one line", () =>
     withHome(async ({ home }) => {
       const log: string[] = [];
@@ -239,7 +276,11 @@ describe("an engine hosted in this process", () => {
       rmSync(enginePaths(home).lock);
       await stopped(engine, home);
       assert.equal(log.length, 1, log.join("\n"));
-      assert.match(log[0] ?? "", /^stopping: engine\.lock is gone in .*, 6 looks in a row$/);
+      const said = /^stopping: engine\.lock is gone in .*, 6 looks in a row; also written to (.*)$/;
+      const note = said.exec(log[0] ?? "")?.[1] ?? "";
+      assert.ok(note.startsWith(join(tmpdir(), "framevise-stopped-home-")), log[0]);
+      assert.equal(readFileSync(note, "utf8").endsWith(`${log[0]}\n`), true);
+      rmSync(note);
       assert.equal(existsSync(enginePaths(home).socket), false);
     }));
 });

@@ -6,7 +6,10 @@
  * slept or a clock that jumped.
  */
 import { execFileSync } from "node:child_process";
-import { basename, dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import type { Owned } from "./owned.ts";
 
 export const LOOK_EVERY_MS = 10_000;
@@ -65,17 +68,50 @@ export function watchFiles(
 }
 
 /**
- * Ends this engine the way `kill` would, so its process stops and exits as `main.ts` has it, and
- * takes with it any program still running. A process that hosts an engine and handles no SIGTERM
- * only has the engine stopped.
+ * Says why, then ends this engine the way `kill` would, so its process stops and exits as `main.ts`
+ * has it, and takes with it any program still running. A process that hosts an engine and handles
+ * no SIGTERM only has the engine stopped.
  */
-export function endEngine(stop: () => Promise<void>, log: (message: string) => void): void {
+export function endEngine(
+  home: string,
+  why: string,
+  stop: () => Promise<void>,
+  log: (message: string) => void,
+): void {
+  sayStopping(home, why, log);
   if (process.listenerCount("SIGTERM") === 0) {
     stop().catch((e: unknown) => log(`could not stop: ${e instanceof Error ? e.message : e}`));
     return;
   }
   process.once("exit", killChildren);
   process.kill(process.pid, "SIGTERM");
+}
+
+/** Where an engine of `home` that stops itself writes why. */
+export function noteFor(home: string): string {
+  const tag = createHash("sha256").update(home).digest("hex").slice(0, 8);
+  return join(tmpdir(), `framevise-stopped-${basename(home)}-${tag}.txt`);
+}
+
+/**
+ * Logs why the engine stops, and keeps that line in the temporary folder too: the log of a deleted
+ * home goes with it. One small file for each home, written over the last one.
+ */
+function sayStopping(home: string, why: string, log: (message: string) => void): void {
+  const note = noteFor(home);
+  const line = `stopping: ${why}`;
+  const said = `${line}; also written to ${note}`;
+  try {
+    // Made anew, never written through what stands there: the folder can be everyone's.
+    rmSync(note, { force: true });
+    writeFileSync(note, `${new Date().toISOString()} framevise engine: ${said}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    log(said);
+  } catch {
+    log(line);
+  }
 }
 
 /**

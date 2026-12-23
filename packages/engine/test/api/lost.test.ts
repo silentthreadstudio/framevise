@@ -4,12 +4,21 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { noteFor } from "../../src/api/watch.ts";
 import { send } from "../../src/client/http.ts";
 import { clientOn, type EnginePaths, enginePaths } from "../../src/client/index.ts";
 import { writeRegistry } from "../../src/client/registry.ts";
@@ -166,6 +175,7 @@ describe("an engine whose home is taken", () => {
           first.kill("SIGKILL");
           for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL");
           if (second) await stop(second);
+          rmSync(noteFor(home), { force: true });
         }
       }),
   );
@@ -208,6 +218,54 @@ describe("an engine whose home is taken", () => {
           if (pid && alive(pid)) process.kill(pid, "SIGKILL");
           // Or the cleanup of this home would read it as a lock and signal that pid.
           rmSync(paths.lock, { force: true });
+          rmSync(noteFor(home), { force: true });
+        }
+      }),
+  );
+
+  test(
+    "by a file put where the home was, ends with its line and nothing after it",
+    {
+      timeout: 90_000,
+    },
+    () =>
+      withHome(async ({ root, home }) => {
+        const tools = join(root, "tools");
+        mkdirSync(tools);
+        const cli = join(tools, "hangs.mjs");
+        writeFileSync(cli, HANGS);
+        const first = spawn(
+          process.execPath,
+          [join(import.meta.dirname, "watched-engine.ts"), cli],
+          {
+            env: { ...process.env, FRAMEVISE_HOME: home },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        let stderr = "";
+        first.stderr?.on("data", (text) => {
+          stderr += text;
+        });
+        let code: number | null | undefined;
+        (first as unknown as ChildEvents).once("exit", (c) => {
+          code = c;
+        });
+        const other = join(tools, "other.pid");
+        let note = "";
+        try {
+          await until(() => existsSync(join(tools, "ready")), 20_000, `the engine: ${stderr}`);
+          renameSync(home, join(root, "moved"));
+          writeFileSync(home, "not a folder");
+          await until(() => code !== undefined, 30_000, `the engine to end: ${stderr}`);
+          assert.equal(code, 0, stderr);
+          assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
+          note = /also written to (.*)$/m.exec(stderr)?.[1] ?? "";
+          assert.match(readFileSync(note, "utf8"), /stopping: engine\.sock is gone/);
+        } finally {
+          first.kill("SIGKILL");
+          const pid = existsSync(other) ? Number(readFileSync(other, "utf8")) : 0;
+          if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+          rmSync(noteFor(home), { force: true });
         }
       }),
   );
@@ -243,6 +301,7 @@ describe("an engine whose home is taken", () => {
         assert.equal((await clientOn(paths).info()).pid, second.pid);
       } finally {
         await Promise.all(engines.map(stop));
+        rmSync(noteFor(home), { force: true });
       }
     }),
   );
