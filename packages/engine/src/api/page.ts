@@ -408,6 +408,8 @@ type Fault = "empty" | "wrong" | "short" | "unchecked";
 /** The most one page view reads looking through files, in bytes and in reads. */
 const BYTES_MAX = 64_000_000;
 const STEPS_MAX = 1_000_000;
+/** The most chunks of one PNG walked: 80 MB of the smallest a browser writes. */
+const CHUNKS_MAX = 20_000;
 /** The most bytes of a file looked at in one piece. */
 const PIECE = 64 * 1024;
 /** The most broken files named beside the verdicts; the rest are marked where they are. */
@@ -420,8 +422,11 @@ function saidOf(path: string, fault: Exclude<Fault, "unchecked">): string {
   return `${path} is not all there, or is still being written. ${again}`;
 }
 
-/** Up to `length` bytes from `at`; fewer where the file ends, none once the budget is spent. */
-type Read = (at: number, length: number) => Buffer;
+/**
+ * Up to `length` bytes from `at`; fewer where the file ends, none once the budget is spent. `alone`
+ * takes nothing further from the file, for a walk that jumps from one header to the next.
+ */
+type Read = (at: number, length: number, alone?: boolean) => Buffer;
 type Check = (read: Read, size: number) => Fault | undefined;
 
 /**
@@ -441,7 +446,7 @@ function faultIn(
   let spent = false;
   let held = Buffer.alloc(0);
   let from = 0;
-  const read: Read = (at, length) => {
+  const read: Read = (at, length, alone) => {
     const wanted = Math.max(0, Math.min(length, file.size - at));
     budget.steps -= 1;
     if (budget.steps < 0) spent = true;
@@ -449,7 +454,8 @@ function faultIn(
     if (at < from || at + wanted > from + held.length) {
       // A walk that goes on from the last piece reads ahead; a jump reads little.
       const near = at >= from && at <= from + held.length + 4096;
-      const piece = Math.min(Math.max(wanted, near ? PIECE : 4096), file.size - at);
+      const ahead = near ? PIECE : 4096;
+      const piece = alone ? wanted : Math.min(Math.max(wanted, ahead), file.size - at);
       if (piece > budget.bytes) {
         spent = true;
         return Buffer.alloc(0);
@@ -536,10 +542,10 @@ function judge(extension: string, read: Read, size: number): Fault | undefined {
 /** Chunk by chunk to `IEND`, by their headers alone. */
 function png(read: Read, size: number): Fault | undefined {
   if (latin(read(0, 8), 0, 8) !== "\x89PNG\r\n\x1a\n") return "short";
-  // One that ends as a PNG ends is not walked: a page of large stills stays within its budget.
-  if (latin(read(size - 12, 12), 0, 12) === "\0\0\0\0IEND\xaeB`\x82") return undefined;
-  for (let at = 8; at + 12 <= size; ) {
-    const head = read(at, 8);
+  for (let at = 8, chunks = 0; at + 12 <= size; chunks += 1) {
+    if (chunks === CHUNKS_MAX) return "unchecked";
+    // The headers alone, so a page of large stills stays within its budget.
+    const head = read(at, 8, true);
     const type = latin(head, 4, 8);
     if (head.length < 8 || !/^[A-Za-z]{4}$/.test(type)) return "short";
     if (type === "IEND") return undefined;
@@ -615,7 +621,8 @@ function riff(read: Read, size: number): Fault | undefined {
   const head = read(0, 12);
   if (head.length < 12) return "short";
   const length = head.readUInt32LE(4);
-  if (length === 0xffffffff || length < 4) return "unchecked";
+  // From 0x7ffff000 up it is what a writer into a pipe states (SoX), not a length.
+  if (length >= 0x7ffff000 || length < 4) return "unchecked";
   return length + 8 > size ? "short" : undefined;
 }
 

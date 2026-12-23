@@ -804,6 +804,12 @@ describe("the gate page holds what is broken or unsure", () => {
     ],
     ["said.mp4", bytes("Access denied.\n"), /is not a picture, sound or video/],
     ["holes.svg", bytes("<svg><rect", Array(100_000).fill(0)), /is not all there/],
+    // Zeros where chunks were, and the end still in place.
+    [
+      "damaged.png",
+      bytes([...PNG.subarray(0, 8)], Array(100).fill(0), [...PNG.subarray(8)]),
+      /is not all there/,
+    ],
   ];
   const whole: [string, Buffer][] = [
     ["ok.png", PNG],
@@ -964,6 +970,17 @@ describe("the gate page holds what is broken or unsure", () => {
   test("what the page is not sure of is ticked, not held", () => {
     const unsure: [string, Buffer][] = [
       ["streamed.wav", bytes("RIFF", [255, 255, 255, 255], "WAVEdata")],
+      // The length SoX states when it writes into a pipe.
+      ["piped.wav", bytes("RIFF", [0x24, 0xf0, 0xff, 0x7f], "WAVEdata")],
+      // More chunks than are walked.
+      [
+        "crumbs.png",
+        Buffer.concat([
+          PNG.subarray(0, 8),
+          ...Array<Buffer>(20_001).fill(bytes(u32(0), "IDAT", u32(0))),
+          PNG.subarray(8),
+        ]),
+      ],
       ["vector.png", SVG],
       ["picture.svg", PNG],
       ["film.png", MP4],
