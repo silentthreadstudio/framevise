@@ -828,6 +828,14 @@ describe("copies drawn by the real CLI", {
     assert.deepEqual(rows, ["fails"], said);
   });
 
+  test("a drawing caught in a transition is not called text", { timeout: 240_000 }, async () => {
+    // It stands at its start in the frame; a copy that stopped the transition has it at its end.
+    const { rows, said } = await called("moving", [
+      `<div id="mv" style="width:max-content;transition:transform 1s">${RINGS}</div><script>addEventListener("load",()=>{document.getElementById("mv").style.transform="translateX(500px)"})</script>`,
+    ]);
+    assert.deepEqual(rows, ["untold"], said);
+  });
+
   test("a small line passes once it is enlarged by the factor it is told", {
     timeout: 240_000,
   }, async () => {

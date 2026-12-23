@@ -708,6 +708,12 @@ const TEXT_RUN = `const run = () => {
   }
 };`;
 
+/*
+ * The plain copy changes nothing but this, which the text copy does too: a drawing caught midway in
+ * a transition would else stand elsewhere in the text copy alone, and be taken for text.
+ */
+const PLAIN_STYLE = "<style>*,*::before,*::after{transition:none!important}</style>";
+
 /** What is added to a copy of a page: it runs again each frame, after whatever the film sets. */
 function unpainting(unpaint: Exclude<Unpaint, "none">): string {
   const [style, run] = {
@@ -847,12 +853,10 @@ async function drawCopy(
     if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
       throw new Error(`${composition} is not inside the project`);
     }
-    if (unpaint !== "none") {
-      const html = readFileSync(file, "utf8");
-      const added = unpainting(unpaint);
-      const end = html.lastIndexOf("</body>");
-      writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
-    }
+    const html = readFileSync(file, "utf8");
+    const added = unpaint === "none" ? PLAIN_STYLE : unpainting(unpaint);
+    const end = html.lastIndexOf("</body>");
+    writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
