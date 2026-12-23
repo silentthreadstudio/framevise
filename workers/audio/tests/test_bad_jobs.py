@@ -3,11 +3,13 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from conftest import write_job
 
 import fv_audio.mix
 from fv_audio.audio_io import load
+from fv_audio.follow import Signal
 from fv_audio.loudness import lufs, true_peak
 from fv_audio.mix import main
 
@@ -107,7 +109,8 @@ def test_a_clipped_file_is_flagged_and_its_peak_is_the_files(tmp_path, job):
 
 
 def test_a_file_over_the_ceiling_is_an_error_result(tmp_path, job, monkeypatch):
-    monkeypatch.setattr(fv_audio.mix, "limit", lambda x, _ceil: (x, 0.0))  # a limiter that does nothing
+    unity = lambda x, _ceil: Signal(x.n, lambda i, j: np.ones(j - i))  # noqa: E731
+    monkeypatch.setattr(fv_audio.mix, "limit", unity)  # a limiter that does nothing
     job["input"]["targetLufs"] = {"film": -8}
     code, result = mix(tmp_path, job)
     assert code == 1 and result["ok"] is False
