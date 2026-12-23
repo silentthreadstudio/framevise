@@ -26,11 +26,11 @@ const PASSES = /^0 \{\}/;
 
 /** The one sentence a step asked again is told with, wherever it is asked. */
 const AGAIN =
-  /research\/subject\.md changed since research was submitted, so research is asked again: redo what the change needs, then run framevise submit research/;
+  /research is asked again, because research\/subject\.md changed since research was submitted\. Redo what the change needs, then run framevise submit research/;
 
 /** The same, when a submit found the change under an approval already given. */
 const STALE =
-  /its inputs changed: research\/subject\.md, so research is asked again: redo what the change needs, then run framevise submit research/;
+  /research is asked again, because its inputs changed: research\/subject\.md\. Redo what the change needs, then run framevise submit research/;
 
 const TABLE: Record<string, Told> = {
   "submitted, its gate not opened": {

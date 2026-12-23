@@ -13,8 +13,8 @@
  * mode, `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
  * ahead), and each approval opens the next one.
  *
- * A submission records the hashes of its step's inputs (`inputs.ts`), and its approval records the
- * same: a gate whose inputs changed in between is not approved, and its step is asked again. When a
+ * A submission records the hashes of its step's inputs (`inputs.ts`), and its approval records them
+ * but those compared until then alone (`UNTIL_APPROVED`): a gate whose inputs changed in between is not approved, and its step is asked again. When a
  * redone stage's gate is approved, a later approved gate is kept if what it rests on is byte for
  * byte as recorded (D66); any other goes back to pending, so no approval stands on rejected work
  * (D32), and in film mode its step is asked again. In film mode a submit that finds an earlier
@@ -94,8 +94,8 @@ export interface Process {
   askAgainIfChanged(gateId: string): void;
   /**
    * In film mode only the current stage's gate may be decided. Approving a redone stage's gate
-   * reopens every later approved gate (D32); approving opens the next skipped one. `pick` names
-   * one of the options the stage's latest submission offered.
+   * reopens each later approved gate whose inputs changed (D32, D66); approving opens the next
+   * skipped one. `pick` names one of the options the stage's latest submission offered.
    */
   decide(gateId: string, verdict: Verdict, note?: string, pick?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
@@ -130,10 +130,10 @@ const reportProjectionError = (error: unknown) => {
   console.error("framevise: the projection failed; the journal holds the change", error);
 };
 
-/** Loads the definition and the film's journal state; refuses a definition that cannot run. */
 /** How often a wait looks whether the gate it holds can still be decided. */
 const LOOK_MS = 500;
 
+/** Loads the definition and the film's journal state; refuses a definition that cannot run. */
 export function openProcess({
   journal,
   film,
@@ -230,7 +230,7 @@ export function openProcess({
     return {
       error: "out_of_order" as const,
       message:
-        `${why}, so ${v.stage.id} is asked again: redo what the change needs, then run ` +
+        `${v.stage.id} is asked again, because ${why}. Redo what the change needs, then run ` +
         `framevise submit ${v.stage.id}`,
       expected: { gate: v.gate.slug, status: "unsubmitted" },
       hint: answer,
