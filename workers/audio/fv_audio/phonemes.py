@@ -146,12 +146,17 @@ def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[lis
         heard = [spoken.nfc("".join(t.text for t in g)) for g in groups]
         if heard == plain:
             return groups, why
-        i = next((i for i, (h, p) in enumerate(zip(heard, plain)) if h != p), min(len(heard), len(plain) - 1))
-        if plain[i] == "x":
-            raise JobError(f"could not match the sounds to the words of this line: {' '.join(script)!r}")
-        if film is None or spoken.lookup(plain[i], film) is None:
-            why[i] = "cannot be matched to its sounds"
-        plain[i] = "x"
+        wrong = [i for i, (h, p) in enumerate(zip(heard, plain)) if h != p]
+        # With as many groups as words, each that differs is its own word's: all go in one reading. With
+        # more or fewer, only the first is sure.
+        if len(heard) != len(plain):
+            wrong = wrong[:1] or [min(len(heard), len(plain) - 1)]
+        for i in wrong:
+            if plain[i] == "x":
+                raise JobError(f"could not match the sounds to the words of this line: {' '.join(script)!r}")
+            if film is None or spoken.lookup(plain[i], film) is None:
+                why[i] = "cannot be matched to its sounds"
+            plain[i] = "x"
 
 
 def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[tuple[str, str | None, str | None]]:

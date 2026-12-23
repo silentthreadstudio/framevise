@@ -25,7 +25,8 @@ TABLE = Path(__file__).with_name("spoken.json")
 # A pasted hyphen (U+2010) or non-breaking hyphen looks like a hyphen and is taken as one.
 HYPHENS = str.maketrans("\u2010\u2011", "--")
 MARKS = {"\u2010": "—", "\u2011": "—", "-": "—", "–": "—", "—": "—", "--": "—", "...": "…", "…": "…", **{c: c for c in ".,;:!?"}}
-_CORE = re.compile(r"""^([\[\]{}()`"'“”‘’]*)(.*?)([\[\]{}()`"'“”‘’.,;:!?…—–]*)$""")
+_OPENING = "[]{}()`\"'“”‘’"
+_CLOSING = _OPENING + ".,;:!?…—–"
 # Currency codes and letter signs, in any case. Those that are also a common word or name (ALL, TRY, TOP,
 # PHP, RUB, CAD, SAR, ...) are left out.
 CODES = frozenset(
@@ -140,7 +141,10 @@ def _key(word: str) -> str:
 
 def split(word: str) -> tuple[str, str, str]:
     """A word as its leading punctuation, its core and its trailing punctuation."""
-    return _CORE.match(word).groups()
+    # No pattern: one backtracks over a long run of marks, at each place in it.
+    rest = word.lstrip(_OPENING)
+    core = rest.rstrip(_CLOSING)
+    return word[: len(word) - len(rest)], core, rest[len(core) :]
 
 
 def lookup(word: str, film: dict[str, str]) -> str | None:
@@ -427,6 +431,8 @@ def unformed(words: list[str], line_units: list[tuple[int, int, str | None]]) ->
     An amount is a word with a currency sign or code and, when that word has no number of its own, the
     numbers right beside it."""
     missing = []
+    # Where the stretch with a form that holds each word starts: looked up once, not once for each amount.
+    formed = {i: a for a, b, form in line_units if form is not None for i in range(a, b)}
     for i, word in enumerate(words):
         if not money(word):
             continue
@@ -436,7 +442,7 @@ def unformed(words: list[str], line_units: list[tuple[int, int, str | None]]) ->
                 first = i - 1
             if i + 1 < len(words) and _numbered(words[i + 1]):
                 last = i + 1
-        if not any(a <= first and last < b and form is not None for a, b, form in line_units):
+        if first not in formed or formed[first] != formed.get(last):
             missing.append((" ".join(words[first : last + 1]), " ".join(words[last + 1 : last + 4])))
     return missing
 
