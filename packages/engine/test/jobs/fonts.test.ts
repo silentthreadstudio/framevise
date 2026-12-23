@@ -14,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -183,6 +184,40 @@ describe("the fonts kept with a film", () => {
       asked.map((url) => new URL(url).host),
       ["fonts.googleapis.com"],
     );
+  });
+
+  // Without the job's secret any process of this Mac, or a page that found the port, may ask.
+  test("answers a malformed request, with the secret or without, and lives", async () => {
+    const { at } = made();
+    const server = await fontServer(at, source());
+    const { port, pathname } = new URL(server.address);
+    /** The status line of a request written by hand, as `fetch` would not send it. */
+    const raw = (path: string, head = "") =>
+      new Promise<string>((go) => {
+        const socket = connect(Number(port), "127.0.0.1", () =>
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n${head}Connection: close\r\n\r\n`),
+        );
+        let got = "";
+        socket.on("data", (part) => {
+          got += part;
+        });
+        socket.on("error", () => {});
+        socket.on("close", () => go(got.split("\r\n")[0] ?? ""));
+        socket.setTimeout(3000, () => socket.destroy());
+      });
+    try {
+      for (const path of ["//", "/x/[", "/nope/[", "/", "*", "http://[/", "/x/a%zz"]) {
+        assert.match(await raw(path), /^HTTP\/1\.1 (400|404)/, path);
+      }
+      for (const path of ["/", "//", "/[", "/[/css2", "/%"]) {
+        assert.match(await raw(`${pathname}${path}`), /^HTTP\/1\.1 (400|404)/, path);
+      }
+      const css = `${pathname}/${CSS}Zz+Test`;
+      assert.match(await raw(css, "x-framevise-url: http://[\r\n"), /^HTTP\/1\.1 200/);
+      assert.match(await raw(css), /^HTTP\/1\.1 200/);
+    } finally {
+      server.close();
+    }
   });
 
   test("drops the film's copy of a family, so it is fetched again", async () => {

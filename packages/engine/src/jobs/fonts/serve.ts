@@ -18,7 +18,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -298,10 +298,15 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
     return ours ? (given as string) : url.href;
   };
 
-  const server = createServer((request, response) => {
+  const refuse = (response: ServerResponse, status: number) => {
+    response.statusCode = status;
+    response.end();
+  };
+  const handle = (request: IncomingMessage, response: ServerResponse) => {
     const [, given, host, ...rest] = (request.url ?? "").split("/");
-    if (given === token && (host === "page.js" || host === "said")) {
-      if (host === "page.js") return void response.end(pageScript());
+    if (given !== token) return refuse(response, 404);
+    if (host === "page.js") return void response.end(pageScript());
+    if (host === "said") {
       const parts: Buffer[] = [];
       let length = 0;
       request.on("data", (part: Buffer) => {
@@ -316,17 +321,17 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
       });
       return;
     }
-    const url = new URL(`https://${host}/${rest.join("/")}`);
+    const address = `https://${host}/${rest.join("/")}`;
+    if (!URL.canParse(address)) return refuse(response, 400);
+    const url = new URL(address);
     // As the renderer wrote it: its cache and the film's are keyed by that very string.
     const written = asWritten(request.headers["x-framevise-url"], url);
     const answer =
-      given !== token
-        ? Promise.resolve({ status: 404, body: undefined })
-        : host === CSS_HOST && url.pathname === "/css2"
-          ? stylesheets(url, written, String(request.headers["user-agent"] ?? ""))
-          : host === FONT_HOST
-            ? font(written)
-            : Promise.resolve({ status: 404, body: undefined });
+      host === CSS_HOST && url.pathname === "/css2"
+        ? stylesheets(url, written, String(request.headers["user-agent"] ?? ""))
+        : host === FONT_HOST
+          ? font(written)
+          : Promise.resolve({ status: 404, body: undefined });
     answer.then(
       ({ status, body }) => {
         response.statusCode = status;
@@ -335,10 +340,17 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
       () => {
         // A link or a full disk where the film keeps its fonts.
         failed.add(url.searchParams.get("family")?.split(":")[0] ?? "a font");
-        response.statusCode = 400;
-        response.end();
+        refuse(response, 400);
       },
     );
+  };
+  // Any process of this Mac may ask: what it asks never ends the engine.
+  const server = createServer((request, response) => {
+    try {
+      handle(request, response);
+    } catch {
+      refuse(response, 400);
+    }
   });
   await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
   server.unref();
