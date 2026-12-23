@@ -228,15 +228,17 @@ year and a month look like `2011-12`, so that is refused too.
 Every other word that joins digits with a dash is refused by name: `9-5`, `24-7`, a score such as `3-1`, a
 date, a phone number, `5k-10k`, `1st-3rd`, `1990s-2000s`, `-5-10`, `5-10m`, `3.8-3.11`. So are two numbers with
 letters on them (`H1-H2`, `A1-A5`, `v2-v4`, `B12-B14`), a time joined to a word (`5pm-late`), `noon`,
-`midnight` or an hour joined to `late`, `close`, `end`, `dusk`, `dawn`, `midday` or `sunset` (`9-close`),
-`noon`,
-`midnight`, `Q` or `FY` joined to a number in any other way, a comma between digits that does not group
+`midnight` or an hour joined to `late`, `close`, `end`, `dusk`, `dawn`, `midday`, `sunset` or `sundown`
+(`9-close`), `noon` or `midnight` joined to `evening`, `noon`, `midnight`, `Q` or `FY` joined to a number in any other way, a comma between digits that does not group
 thousands (`2,5`), an underscore between digits, units of time joined to numbers (`3m2s`), an `am` joined to
 a number in any other way (`9am-ish`) and a word of more than 100 digits. Clock times with a colon (`9:30`),
 versions with a dot (`v2.1`) and `250ms` are refused as before. In a phone number after its country code, a
 part that starts with 0 is refused, since the voice would drop the 0: write it digit by digit. It is taken
 for a phone number when the code has two digits or more, seven digits or more follow it, or a `(0)` does.
 Anywhere else a plus before a number is read "plus" and a leading zero after it is dropped, as in `+3 020`.
+
+In the words joined to `late` and the like, an end word that a dash joins to another word ends no time:
+`front-end-2`, `5-end-user` and `2-late-stage` are read as compounds.
 
 For a dashed number the error offers the wordings it may stand for, each with when it is the one: digits one
 by one for the shape of a phone number or a zip code, years as years are said, and no "to" for a pair that

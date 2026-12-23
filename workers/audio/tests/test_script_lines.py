@@ -202,6 +202,7 @@ def test_a_number_too_long_to_say_is_refused(english, line):
 @pytest.mark.parametrize(
     "word",
     "noon-close 9-late 9-close midnight-close 9-dusk dawn-noon noon-late 9-end 3-end 9-dawn 11-midday 5-sunset".split()
+    + "noon-evening noon-sundown midnight-evening evening-noon sundown-midnight 9-sundown".split()
     + ["dusk-midnight", "17-late", "9pm-close", "noon\u2013Close", "9\u2011late"],
 )
 def test_an_open_ended_time_is_refused(english, word):
@@ -210,7 +211,25 @@ def test_an_open_ended_time_is_refused(english, word):
     assert f"the word {word + ','!r}" in str(e.value)
 
 
-@pytest.mark.parametrize("word", ["9-closer", "late-90s", "2020-present", "GPT-3-GPT-5", "Q1-end", "3-A5", "end-user"])
+@pytest.mark.parametrize("word", [
+        "9-closer",
+        "late-90s",
+        "2020-present",
+        "GPT-3-GPT-5",
+        "Q1-end",
+        "3-A5",
+        "end-user",
+        "front-end-2",
+        "front\u2013end-2",
+        "5-end-user",
+        "20-close-ups",
+        "2-late-stage",
+        "back-end-5",
+        "5-evening",
+        "afternoon-evening",
+        "noon-evening-news",
+    ],
+)
 def test_what_is_no_time_is_still_read(english, word):
     assert phonemes.words(english, f"At {word}, then.")
 
