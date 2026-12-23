@@ -243,13 +243,13 @@ export class Navigation {
         navigation.#replaced.push(scheme === "about:" ? frame.url : scheme);
       }
     });
-    session.on("Page.windowOpen", ({ url }) => {
+    session.on("Page.windowOpen", ({ url, windowName }) => {
       // A link or a form: a script's own `window.open` never gets this far (`init.ts`). Mail and
       // telephone links open no page. One opened while the page first loads was not followed.
       if (!navigation.film || !/^https?:/.test(url)) return;
       navigation.#refusal ??=
         `the page opened a new window for ${path(url)}; a take records one page, so remove the ` +
-        "link's or form's target=\"_blank\" in app/";
+        `link's, form's or <base>'s target="${windowName || "_blank"}" in app/`;
     });
     return navigation;
   }
