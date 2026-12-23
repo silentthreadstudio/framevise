@@ -17,6 +17,8 @@
  * - solid round marks are dots (punctuation, a dotted path), never measured, and a line of dots
  *   is not text.
  *
+ * A line under the floor that stays in one place is reported once, with the frames it was seen on.
+ *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
  *
@@ -29,7 +31,7 @@
  *   sits in its clearance, unframed numerals with no counter ("17", "7"), a lone round or wide
  *   capital (O, M, W), and one-character code tokens set apart by spaces.
  */
-import type { Film, Format } from "@framevise/spec";
+import type { Film, Format, FormatId } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
 import type { FormatFiles } from "./renders.ts";
@@ -93,6 +95,11 @@ const STEM_STROKES = 1.6;
  * a lone stroke of a drawing looks like a 1, an l or a bracket.
  */
 const LABEL_CLEARANCE = 0.15;
+/**
+ * Boxes of two frames that share this much of their union are one thing standing in one place. A
+ * merged finding still names that place, so a wrong merge hides none.
+ */
+const SAME_PLACE = 0.5;
 
 interface Mark {
   id: number;
@@ -430,6 +437,59 @@ function described(l: TextLine, floor: number): string {
   return `no cap on screen ${where}: x-height ${l.xPx} px allows a cap of ${low}-${high} px, ${sign}${headroom} px at most`;
 }
 
+/** A thing under the floor as the frames read so far have seen it. */
+interface Sighting {
+  /** Its smallest sighting, the one a finding describes. */
+  worst: TextLine;
+  /** Its box on the last frame it was seen on. */
+  at: TextLine;
+  first: number;
+  last: number;
+  frames: number;
+}
+
+/** The share of their union two boxes have in common. */
+function overlap(a: TextLine, b: TextLine): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  const both = Math.max(0, w) * Math.max(0, h);
+  return both / (a.w * a.h + b.w * b.h - both);
+}
+
+/** Adds one frame's line to what stands in its place, or as a new thing. */
+function sight(seen: Sighting[], line: TextLine, frame: number): void {
+  const s = seen.find((o) => o.last !== frame && overlap(o.at, line) >= SAME_PLACE);
+  if (!s) {
+    seen.push({ worst: line, at: line, first: frame, last: frame, frames: 1 });
+    return;
+  }
+  if (upperCap(line) < upperCap(s.worst)) s.worst = line;
+  s.at = line;
+  s.last = frame;
+  s.frames++;
+}
+
+const again = (s: Sighting) =>
+  s.frames > 1 ? `, seen on ${s.frames} frames up to frame ${s.last}` : "";
+
+/** One finding for each frame on which something is first seen. */
+function firstSeen(
+  seen: readonly Sighting[],
+  format: FormatId,
+  said: (s: Sighting) => string,
+  floor: string,
+): Finding[] {
+  return [...new Set(seen.map((s) => s.first))].map((frame) => ({
+    ok: false,
+    subject: `frame ${frame}`,
+    format,
+    message: `${seen
+      .filter((s) => s.first === frame)
+      .map(said)
+      .join("; ")}; ${floor}`,
+  }));
+}
+
 /**
  * Each format's text against its lowest floor, on one frame every `every` frames (one a second by
  * default, starting half a second in, away from the cuts). A line fails when its cap (or, with no
@@ -456,40 +516,31 @@ export async function checkFloors(
     let least: TextLine | undefined;
     let leastX: TextLine | undefined;
     let noCap = 0;
-    let failed = false;
+    const small: Sighting[] = [];
     try {
       for (const frame of sample) {
         const found = textLines(decoded.read(frame), decoded.w, decoded.h);
-        lines += found.length;
         for (const l of found) {
+          if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame);
+          lines++;
           if (l.capPx === undefined) {
             noCap++;
             if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
           } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
         }
-        const under = found.filter((l) => upperCap(l) < floor - RASTER_TOLERANCE_PX);
-        if (under.length === 0) continue;
-        failed = true;
-        findings.push({
-          ok: false,
-          subject: `frame ${frame}`,
-          format,
-          message: `${under.map((l) => described(l, floor)).join("; ")}; ${floorNamed(spec)}`,
-        });
       }
     } finally {
       decoded.close();
     }
-    if (!failed) {
-      const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
-      const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";
-      findings.push({
-        ok: true,
-        subject: file,
-        format,
-        message: `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${floorNamed(spec)}`,
-      });
-    }
+    const named = floorNamed(spec);
+    const failed = (s: Sighting) => `${described(s.worst, floor)}${again(s)}`;
+    const failures = firstSeen(small, format, failed, named);
+    findings.push(...failures);
+    if (failures.length > 0) continue;
+    const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
+    const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";
+    const message = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${named}`;
+    findings.push({ ok: true, subject: file, format, message });
   }
   return report("floors", findings);
 }

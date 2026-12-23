@@ -197,27 +197,19 @@ test("lowestFloor never goes under 40 px on a 1080 px short side, scaled to the 
 });
 
 describe("checkFloors", () => {
-  /** A one-second video of a frame. */
-  async function film(name: string, paint: (c: ReturnType<typeof canvas>) => void) {
-    const c = canvas();
-    paint(c);
+  /** A video of one frame held for a second, or of one painted for each second. */
+  async function film(name: string, ...paints: ((c: ReturnType<typeof canvas>) => void)[]) {
     const raw = join(tmp.dir, `${name}.rgb`);
-    writeFileSync(raw, c.rgb);
+    const seconds = paints.map((paint) => {
+      const c = canvas();
+      paint(c);
+      return Array.from({ length: 30 }, () => c.rgb);
+    });
+    writeFileSync(raw, Buffer.concat(seconds.flat()));
     const file = join(tmp.dir, `${name}.mkv`);
     await ffmpeg([
-      ...[
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgb24",
-        "-s",
-        `${W}x${H}`,
-        "-r",
-        "30",
-        "-stream_loop",
-        "-1",
-      ],
-      ...["-i", raw, "-frames:v", "30", "-c:v", "ffv1", file],
+      ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-r", "30"],
+      ...["-i", raw, "-c:v", "ffv1", file],
     ]);
     return file;
   }
@@ -275,6 +267,26 @@ describe("checkFloors", () => {
     assert.match(
       r.findings[0]?.message ?? "",
       /no cap on screen at .*: x-height 16 px allows a cap of 20-25\.6 px, -14\.4 px at most/,
+    );
+  });
+
+  test("names a small thing once however many frames it stands on", async () => {
+    const tag = (c: ReturnType<typeof canvas>) => c.caps(20, 170, 20, 5);
+    const other = (c: ReturnType<typeof canvas>) => {
+      tag(c);
+      c.caps(300, 60, 20, 4);
+    };
+    const file = await film("standing", tag, other, tag);
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.deepEqual(
+      r.findings.map((f) => [f.subject, f.message]),
+      [
+        [
+          "frame 15",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, seen on 3 frames up to frame 75; the floor is 40 px cap",
+        ],
+        ["frame 45", "20 px cap at 300,40 (63x20, 4 glyphs), -20 px; the floor is 40 px cap"],
+      ],
     );
   });
 
