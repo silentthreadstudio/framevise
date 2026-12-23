@@ -29,7 +29,7 @@ export function prepareTransitions(): void {
       transitions = [];
       return ended;
     },
-    hold() {},
+    hold: () => false,
   });
 
   const Channel = window.MessageChannel;

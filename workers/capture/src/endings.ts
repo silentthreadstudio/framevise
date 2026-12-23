@@ -20,8 +20,8 @@ export interface DocumentEndings {
    * cancelled. Returns whether anything was ended.
    */
   end(): boolean;
-  /** Holds at its start what has begun since, until the next `end`. */
-  hold(): void;
+  /** Holds at its start what has begun since, and returns whether there was any. */
+  hold(): boolean;
   /** Whether the document has been taken away: the screen then lets go of it. */
   gone(): boolean;
 }
@@ -103,7 +103,13 @@ export function prepareEndings(): void {
         // A form sent from a handler leaves in a task of its own.
         if (ended) await (window as unknown as RecorderWindow).__recorder?.turns();
         screen.delivering = false;
-        for (const document of documents) document.hold();
+        let fresh = false;
+        for (const document of documents) fresh = document.hold() || fresh;
+        // The browser tells of one that has begun on its next paint: had here, on this frame.
+        if (fresh) {
+          await new Promise((done) => paint(done));
+          await (window as unknown as RecorderWindow).__recorder?.turns();
+        }
         return ended;
       },
     };
@@ -177,13 +183,16 @@ export function prepareEndings(): void {
       return ended;
     },
     hold() {
+      let fresh = false;
       for (const animation of running()) {
         if (held.has(animation)) continue;
+        fresh = true;
         held.set(animation, animation.playbackRate);
         animation.playbackRate = 0;
         // A new document's timeline has run a little by itself: its start is said outright.
         animation.currentTime = 0;
       }
+      return fresh;
     },
   });
 }

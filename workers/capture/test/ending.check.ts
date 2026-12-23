@@ -89,6 +89,25 @@ describe("animations and transitions", { skip }, () => {
     assert.deepEqual(said, ["arrived"]);
   });
 
+  // Whether the browser painted between the click and the frame that ends it was chance.
+  test("one an input begins is told of as begun, as in a browser", async () => {
+    const run = await same(
+      {
+        "server.mjs": server(""),
+        "index.html": html(
+          `${STYLE}<div id="box"></div>${button('box.className = "spin";')}<script>
+for (const name of ["animationstart", "animationcancel"]) {
+  box.addEventListener(name, () => ${say("name")});
+}</script>`,
+        ),
+      },
+      steps,
+      { motion: "instant" },
+      TAKES,
+    );
+    assert.deepEqual([...run.said].sort(), ["animationcancel", "animationstart"]);
+  });
+
   test("a view transition calls back, and is finished on a frame", async () => {
     const { said, errors } = await take({
       "index.html": html(

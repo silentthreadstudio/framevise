@@ -545,6 +545,10 @@ export class Take implements Film {
     this.scripted();
     await input();
     await this.arrive();
+    // What the input started begins here, not on the next frame: a paint of the browser's own
+    // might tell the page of it in between, or might not.
+    await this.page.evaluate(() => (window as unknown as EndingsWindow).__ends?.round(false));
+    await this.arrive();
   }
 }
 
