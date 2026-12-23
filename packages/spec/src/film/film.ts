@@ -298,7 +298,11 @@ const FilmBase = z.strictObject({
       captions: CaptionStyle.optional(),
     })
     .optional(),
-  /** Credit caps per provider, such as `{ "comfy-cloud": 200 }`. */
+  /**
+   * Credit caps per provider, such as `{ "comfy-cloud": 200 }`. A film's `budget.credits` caps what
+   * a provider may be charged, but up to two takes already sent can pass it, by whatever the
+   * provider charges for them.
+   */
   budget: z
     .strictObject({
       credits: ownKeys(z.record(RecordKey, z.number().nonnegative())).optional(),

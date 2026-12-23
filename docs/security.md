@@ -82,6 +82,9 @@ ELEVENLABS_API_KEY=your-key
 ELEVENLABS_VOICE_ID=your-voice-id
 ```
 
+A film's `budget.credits` caps what a provider may be charged, but up to two takes already sent can pass it,
+by whatever the provider charges for them.
+
 The file must be readable by you only:
 
 ```sh
