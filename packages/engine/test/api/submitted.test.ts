@@ -148,12 +148,13 @@ describe("the race of a submit that hashes", () => {
     let swap = () => {};
     const r = await rig({ onRead: () => swap() });
     await r.deliverables();
-    const path = join(r.dir, "film/renders/demo-9x16.mp4");
+    // The first video in order: by the time of the swap, its bytes are read and were good.
+    const path = join(r.dir, "film/renders/demo-16x9.mp4");
     swap = () => {
       swap = () => {};
-      copyFileSync(video(64, 96, 25, "blue"), path);
+      copyFileSync(video(96, 64, 25, "blue"), path);
     };
-    assert.match(await r.said(), /framevise did not make film\/renders\/demo-9x16\.mp4/);
+    assert.match(await r.said(), /framevise did not make film\/renders\/demo-16x9\.mp4/);
     assert.equal(r.submitted(), 0);
   });
 
