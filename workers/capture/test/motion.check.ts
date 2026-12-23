@@ -241,6 +241,29 @@ progress::-webkit-progress-value{background:#c33;transition:width .5s linear}</s
   });
 });
 
+describe("the page's own animation frames", { skip }, () => {
+  test("come at a screen's rate, and one cancelled does not come", async () => {
+    const { told, errors } = await take(
+      "",
+      `let n = 0;
+       let last = 0;
+       const step = (time) => { n++; last = time; requestAnimationFrame(step); };
+       requestAnimationFrame(step);
+       cancelAnimationFrame(requestAnimationFrame(() => L("cancelled")));
+       requestAnimationFrame(() => cancelAnimationFrame(later));
+       const later = requestAnimationFrame(() => L("cancelled by the one before"));
+       at(500, () => [n, Math.round(performance.now() - last)]);`,
+      700,
+    );
+    const [calls, behind] = told.get(500) as [number, number];
+    near(calls, 30, 3, "calls in half a second");
+    near(behind, 0, FRAME, "the last one's time");
+    assert.equal(told.get("cancelled"), undefined);
+    assert.equal(told.get("cancelled by the one before"), undefined);
+    assert.deepEqual(errors, []);
+  });
+});
+
 describe("what only the browser hands over, or keeps by a clock of its own", { skip }, () => {
   test("a closed shadow root the markup declares is filmed as an open one", async () => {
     const root = (mode: string) =>

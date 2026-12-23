@@ -466,10 +466,15 @@ export class Take implements Film {
         this.waiting = "the browser to hand over its hidden parts";
         if (end) await this.parts();
         this.waiting = "the page to run what is due on this frame";
-        const { ended, left } = await this.page.evaluate(async (end) => {
-          const screen = (window as unknown as EndingsWindow).__ends;
-          return { ended: await screen?.round(end), left: screen?.left() };
-        }, end);
+        // One for each paint a screen at 60 a second makes in a frame's time.
+        const passes = Math.max(1, Math.round(60 / this.fps));
+        const { ended, left } = await this.page.evaluate(
+          async ([end, passes]) => {
+            const screen = (window as unknown as EndingsWindow).__ends;
+            return { ended: await screen?.round(end, passes), left: screen?.left() };
+          },
+          [end, passes] as const,
+        );
         end = false;
         // The page that is leaving is photographed first: it is brought in for the next frame.
         // So no page is passed over whole, however soon its ending sends it on.

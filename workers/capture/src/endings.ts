@@ -12,6 +12,7 @@
  * clock is installed, `prepareEndings` after. Playwright sends their source to the browser, so
  * they use nothing from outside themselves.
  */
+import type { FramesWindow } from "./frames.ts";
 import type { RecorderWindow } from "./init.ts";
 import type { MotionWindow } from "./motion.ts";
 import type { SmilWindow } from "./smil.ts";
@@ -27,6 +28,8 @@ export interface DocumentEndings {
   hold(): boolean;
   /** The elements whose hidden shadow roots have not been asked for yet (`parts.ts`). */
   unseen(): Element[];
+  /** Runs the animation frames the page has asked for (`frames.ts`); false with `instant`. */
+  frames(passes: number): boolean;
   /** Whether the document has been taken away: the screen then lets go of it. */
   gone(): boolean;
 }
@@ -48,7 +51,7 @@ export interface ScreenEndings {
    * With `end`, moves what is running in every document on and lets the pages get the events. What
    * is started by then is held. Returns whether anything moved or ended.
    */
-  round(end: boolean): Promise<boolean>;
+  round(end: boolean, passes?: number): Promise<boolean>;
   /** Every document's `unseen`, in one. */
   unseen(): Element[];
 }
@@ -86,6 +89,9 @@ export function prepareEndings(): void {
   delete (window as unknown as MotionWindow).__motion;
   const { __smil: smil } = window as unknown as Required<SmilWindow>;
   delete (window as unknown as SmilWindow).__smil;
+  // There only on the film's clock.
+  const { __frames: frameQueue } = window as unknown as FramesWindow;
+  delete (window as unknown as FramesWindow).__frames;
 
   if (window === window.top) {
     const documents: DocumentEndings[] = [];
@@ -113,7 +119,7 @@ export function prepareEndings(): void {
         const { pathname, search } = new URL(url);
         return pathname + search;
       },
-      async round(end) {
+      async round(end, passes = 0) {
         let ended = false;
         // Kept, a document that was left or removed would stay in memory for the whole take.
         for (let i = documents.length - 1; i >= 0; i--) {
@@ -127,6 +133,10 @@ export function prepareEndings(): void {
         // A form sent from a handler leaves in a task of its own.
         if (ended) await (window as unknown as RecorderWindow).__recorder?.turns();
         screen.delivering = false;
+        // The page's own animation frames: after what ended is told, as at a browser's paint.
+        let ran = false;
+        if (end) for (const document of documents) ran = document.frames(passes) || ran;
+        if (ran) await (window as unknown as RecorderWindow).__recorder?.turns();
         let fresh = false;
         for (const document of documents) fresh = document.hold() || fresh;
         // The browser tells of one that has begun on its next paint: had here, on this frame.
@@ -134,7 +144,8 @@ export function prepareEndings(): void {
           await new Promise((done) => paint(done));
           await (window as unknown as RecorderWindow).__recorder?.turns();
         }
-        return ended;
+        // What was begun or asked for here is waited for too.
+        return ended || ran || fresh;
       },
     };
     Object.defineProperty(window, "__ends", { get: () => screen, set: () => {} });
@@ -247,8 +258,12 @@ export function prepareEndings(): void {
     };
   }
 
+  const queued = frameQueue?.(() => screen.rolling);
+  const frames = (passes: number) =>
+    queued?.((window as unknown as Required<RecorderWindow>).__recorder.now(), passes) ?? false;
+
   /** One document's endings, and its SVG clocks with them. */
-  const join = (document: Omit<DocumentEndings, "unseen">) =>
+  const join = (document: Omit<DocumentEndings, "unseen" | "frames">) =>
     screen.join({
       ...document,
       end() {
@@ -256,6 +271,7 @@ export function prepareEndings(): void {
         return clocks() || moved;
       },
       unseen,
+      frames,
     });
 
   if (motion) {

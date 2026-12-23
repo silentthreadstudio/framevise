@@ -185,9 +185,11 @@ shows them where a browser would have them, to about one frame, and `animationen
 menu slides open, a toast stays for the length of its bar, a splash screen of 1.2 s is filmed for 36
 frames at 30 a second. A paused one waits, and an endless one goes on. What the first page has
 running when it has loaded starts on the first frame; on a later page it starts as the page loads.
-A timer or `requestAnimationFrame` callback of the page reads an animation where it is at that
-moment, and one it begins while another is running starts then; any other code that runs between two
-frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
+From the first frame on, the page's `requestAnimationFrame` callbacks run on each frame, after its
+animations are there and before its picture, in one pass for each paint a screen at 60 a second would
+have made: two at 30 frames a second, in one task, so only what the second left is seen. A timer of
+the page reads an animation where it is at that moment, and one it begins while another is running
+starts then; any other code that runs between two frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
 a frame after the browser's.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
@@ -211,8 +213,9 @@ could time animations: they now always come.
 
 Some cannot be timed and are ended at once on either clock: those in a sandboxed frame or a frame of
 another origin, and every view transition (below). `meta.json` names what was not shown (`notShown`). A scroll that
-the page makes smooth (`scrollTo({ behavior: "smooth" })`, `scroll-behavior`) is the browser's own
-and runs in real time (below).
+the page asks to be smooth (`scrollTo({ behavior: "smooth" })`, `scroll-behavior`) jumps at once on
+either clock, and is named there too; to show it moving, scroll a step on each
+`requestAnimationFrame`.
 
 A page may go to another one, or reload, from the handler of an ending, as a splash screen does. On
 the film's clock that is time passing like any other. Only the same step made 10 times over by
@@ -252,8 +255,14 @@ Not repeatable, and not detected:
   `animationstart` and `transitionrun`, which the browser sends on its own clock.
 - An animation or transition in a sandboxed frame or a frame of another origin is ended before a
   frame is taken: what the page does on hearing of it may land a frame apart.
-- A smooth scroll runs in real time, so a frame may catch it anywhere on its way: scroll at once, or
-  by `requestAnimationFrame`.
+- An element that moves and fades at once under a transition may differ by a few levels of a colour
+  at its edge, too little to see.
+- A card revealed on scroll by an `IntersectionObserver` may start a frame later in one take.
+- A scroll-driven animation may differ while its box is scrolled a step at a time.
+- `will-change` put on an element as it moves may draw its edge differently.
+- An animated SVG shown by an `<img>` runs in real time.
+- A layer moved by a `setTimeout` or `setInterval` callback, between two frames, may keep a picture
+  made there: move it by `requestAnimationFrame`.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
