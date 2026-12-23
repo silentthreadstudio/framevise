@@ -4,10 +4,10 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { type Note, SAY_MAX } from "@framevise/spec";
+import { runtimeListen as listen } from "../../src/api/transport/index.ts";
 import { send } from "../../src/client/http.ts";
 import { clientOn, connect, type EngineClient, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
-import { runtimeListen as listen } from "../../src/api/transport/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { type Home, SLUG, withHome } from "./helpers.ts";
 
@@ -93,9 +93,7 @@ describe("note/ready", () => {
       symlinkSync(join(root, "outside.html"), join(film, "linked.html"));
       symlinkSync(root, join(film, "linked"));
       for (const fix of ["linked.html", "linked/outside.html"]) {
-        const refused = await refusal(
-          client.noteReady({ film, note_id: "n-1", fix, say: "done" }),
-        );
+        const refused = await refusal(client.noteReady({ film, note_id: "n-1", fix, say: "done" }));
         assert.equal(refused.body.error, "validation", fix);
       }
       assert.equal((await client.status({ film })).notes[0]?.state, "open");
