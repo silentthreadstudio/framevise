@@ -142,11 +142,6 @@ export function openFilms(options: FilmsOptions): Films {
       if (process.mode === "lab" || !stage || !hashed(stage)) {
         return process.submit(step, options);
       }
-      found = unchecked;
-      // What an output lacks is said at once, and nothing is hashed for it.
-      if (judgesMade(stage) && checkOutputs(dir, stage).length > 0) {
-        return process.submit(step, options);
-      }
       // A submit belongs to the round it began in: one the owner has since sent back is over.
       const gate = `${slug}.${stage.gate}`;
       const sentBack = () =>
@@ -158,6 +153,9 @@ export function openFilms(options: FilmsOptions): Films {
         found = sentBack() === began ? misses : [{ message: SENT_BACK }];
         return process.submit(step, options);
       };
+      // What an output lacks is said at once, and nothing is hashed for it.
+      const lacking = judgesMade(stage) ? checkOutputs(dir, stage) : [];
+      if (lacking.length > 0) return judge(lacking);
       return judgesStills(stage)
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);
