@@ -418,4 +418,44 @@ describe("checkReadingTime", () => {
       [["9x16", true]],
     );
   });
+
+  test("gives a tight text's real share, under 0.8 where the frame's allowance let it pass", () => {
+    const [f] = check(folder(TWO, [{ text: [span("label", 0, 26 / 30)] }]));
+    assert.match(f?.message ?? "", /^Tight: .*held for 0\.78 of it/);
+  });
+
+  test("numbers two ids that print alike", () => {
+    const [a, b] = ["x", "y"].map((mid) => `${"a".repeat(50)}${mid}${"b".repeat(50)}`) as [
+      string,
+      string,
+    ];
+    const text = { [a]: { en: "one" }, [b]: { en: "two" } };
+    const found = check(folder(text, [{ text: [span(a, 0, 2), span(b, 0, 2)] }]));
+    const [one, two] = found.map((f) => f.subject);
+    assert.notEqual(one, two);
+    assert.match(one ?? "", / #1 \(en\)$/);
+    assert.match(two ?? "", / #2 \(en\)$/);
+  });
+
+  test("reads a film in 4:5", () => {
+    const found = check(folder(TWO, [{ text: [span("label", 0, 0.5)] }], ["4x5"]));
+    assert.deepEqual(
+      found.map((f) => [f.format, f.ok]),
+      [["4x5", false]],
+    );
+  });
+
+  test("times a text for 4:5 and for 9:16 apart", () => {
+    const cues = { out: { t: 1.5, formats: { "4x5": { t: 0.5 } } } };
+    const off = { mark: "beat:b1.cue:out" };
+    const text = [{ id: "label", on: { t: 0 }, off }];
+    const found = check(folder(TWO, [{ cues, text }], ["9x16", "4x5"]));
+    assert.deepEqual(
+      found.map((f) => [f.format, f.ok]),
+      [
+        ["9x16", true],
+        ["4x5", false],
+      ],
+    );
+  });
 });

@@ -265,17 +265,34 @@ function causes(beats: Record<string, Beat>, refs: readonly BeatRef[], issues: C
   };
 }
 
-/** The line on one language of a showing. */
-function judge(show: Showing, text: Words, fps: number, format: FormatId): Finding {
+/** Each id as a report names it: ids that print alike once clipped are numbered. */
+function namesOf(ids: Iterable<string>): (id: string) => string {
+  const alike = new Map<string, string[]>();
+  for (const id of new Set(ids)) {
+    const short = clip(id);
+    const known = alike.get(short);
+    if (known) known.push(id);
+    else alike.set(short, [id]);
+  }
+  const numbered = new Map<string, string>();
+  for (const [short, same] of alike) {
+    if (same.length < 2) continue;
+    for (const [i, id] of same.entries()) numbered.set(id, `${short} #${i + 1}`);
+  }
+  return (id) => numbered.get(id) ?? clip(id);
+}
+
+/** The line on one language of a showing, its text named `name`. */
+function judge(show: Showing, name: string, text: Words, fps: number, format: FormatId): Finding {
   const up = show.to - show.from;
   const when = `is up ${(up / fps).toFixed(2)} s from ${(show.from / fps).toFixed(2)} s`;
-  const what = `${text.quoted} (${clip(show.id)}, ${text.lang})`;
+  const what = `${text.quoted} (${name}, ${text.lang})`;
   const [first = ""] = show.beats;
   const reason = show.glance && some(show.glance, "; ", 300);
   const line = (ok: boolean | null, message: string, note?: string): Finding => ({
     ok,
     format,
-    subject: `${clip(first)} ${clip(show.id)} (${text.lang})`,
+    subject: `${clip(first)} ${name} (${text.lang})`,
     message: `${named(show.beats)}: ${what} ${message}`,
     ...(note ? { note } : {}),
   });
@@ -298,11 +315,9 @@ function judge(show: Showing, text: Words, fps: number, format: FormatId): Findi
   if (holds(1)) return line(true, said);
   if (holds(READING_TIGHT_SHARE)) {
     const short = `up ${(up / fps).toFixed(2)} s of the ${need.toFixed(2)} s it needs`;
-    const tight = line(
-      true,
-      `${said}: held for ${READING_TIGHT_SHARE} of it or more`,
-      `tight: ${short}`,
-    );
+    // Cut, not rounded: a share under the limit, let through by the frame's allowance, reads so.
+    const share = (Math.floor((up / fps / need) * 100 + 1e-6) / 100).toFixed(2);
+    const tight = line(true, `${said}: held for ${share} of it`, `tight: ${short}`);
     return { ...tight, message: `Tight: ${tight.message}` };
   }
   const todo = `${inPlan} move \`off\` later, or say in \`glance\` why it need not be read`;
@@ -354,6 +369,7 @@ export function checkReadingTime(
     (more > 0 ? ` and ${more} more` : "");
 
   const findings: Finding[] = [];
+  const name = namesOf([...listed, ...Object.keys(film.world.text)]);
   for (const format of options.formats ?? (Object.keys(film.formats) as FormatId[])) {
     const lines: Finding[] = [];
     let dropped = 0;
@@ -423,14 +439,16 @@ export function checkReadingTime(
       const texts = wordsOf(show.id);
       const room = Math.max(0, LINES_MAX - lines.length);
       dropped += Math.max(0, texts.length - room);
-      const judgedNow = texts.slice(0, room).map((text) => judge(show, text, film.fps, format));
+      const judgedNow = texts
+        .slice(0, room)
+        .map((text) => judge(show, name(show.id), text, film.fps, format));
       for (const finding of judgedNow) lines.push(finding);
       if (judgedNow.some((f) => f.note?.startsWith("tight:"))) tight++;
       if (texts.length === 0) {
         list(() => ({
           ok: null,
           format,
-          subject: clip(show.id),
+          subject: name(show.id),
           message:
             `${named(show.beats)}: text ${quoted(show.id)} has no words: ` +
             "write them in film.json under `world.text`",
