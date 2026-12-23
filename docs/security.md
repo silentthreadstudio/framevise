@@ -41,19 +41,31 @@ It prints nothing when the bundle is intact.
 
 ## What the app may access
 
-The current app is a small shell: one window, no room screens yet. It:
+The app is one window that shows your films and takes your decisions. The engine, a separate program on your
+Mac, keeps and renders them. The app:
 
+- **talks to the engine only**, on `127.0.0.1`, with the session token the engine wrote in its home. It makes
+  no other network requests;
 - **registers the `framevise://` link scheme.** It opens gate links (`framevise://gate/<id>`) and ignores any
   other link;
+- **can start the engine**, when none is running and you press **Start framevise**. It starts it as the
+  `framevise` command does: never a second one, detached, in the engine home, and without your provider keys in
+  its environment. It runs the program `FRAMEVISE_ENGINE` names, else an engine inside the app, else, in a
+  source checkout, the engine's source on Bun. The engine it starts also looks for programs in
+  `/opt/homebrew/bin` and `/usr/local/bin`;
 - **may post notifications** about a gate waiting for you. macOS asks your permission first;
 - **may show a badge in the menu bar.** This is off by default;
 - **reads the path of a file you drop on its window.** It reads only the path, not the file;
+- **writes to the clipboard** when you press **Copy command**;
 - **keeps its settings and caches** in `~/Library/Application Support/Framevise`;
 - **relaunches itself once at start-up** with `--force-color-profile=srgb`, so review frames are drawn in
   sRGB.
 
 The window's page runs sandboxed, with context isolation on and no Node.js access. It reaches the app only
-through a narrow bridge for the features listed above. The app's own code makes no network requests.
+through a narrow bridge: the path of a dropped file, the gate links, the engine's address and token, the two
+menu choices **All Films** and **Next Waiting**, and a request to start the engine. That request carries
+nothing: the page cannot say what is run. The app answers the token and the start only to the window's own
+page.
 
 ## Films and provider keys
 
