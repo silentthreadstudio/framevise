@@ -57,7 +57,7 @@ export async function saveStill(input: StillInput): Promise<SavedStill> {
   const said = floors.findings.map((f) => f.message).join("; ");
   const doubt = floors.findings.flatMap((f) => (f.ok === null ? [f.message] : [])).join("; ");
   // A page that was not seen says nothing for the line: the still stays as its pixels judge it.
-  const ok = floors.ok && !floors.findings.some((f) => f.note === PAGE_UNSEEN);
+  const ok = !floors.findings.some((f) => f.ok === false || f.note === PAGE_UNSEEN);
   return { path, ok, message: said, ...(doubt ? { doubt } : {}) };
 }
 

@@ -106,12 +106,14 @@ describe("checkFloors with the page of its frames", () => {
     const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
     assert.deepEqual(
       r.findings.map((f) => f.ok),
-      [null],
+      [null, true],
     );
     assert.match(
       r.findings[0]?.message ?? "",
       /could not tell at 0:00 whether these 2 lines are text: .*: 20 px cap at 40,40 .*; 20 px cap at 40,150 /,
     );
+    // A doubt leaves the summary of the lines that did pass where it was.
+    assert.match(r.findings[1]?.message ?? "", /^2 text lines on 1 frames, no cap measured/);
   });
 
   test("names a picture only for what survives the shapes copy, and only if it draws there", async () => {
@@ -201,7 +203,7 @@ describe("checkFloors with the page of its frames", () => {
       const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
       assert.deepEqual(
         r.findings.map((f) => f.ok),
-        [null],
+        [null, true],
       );
     }
   });
@@ -224,7 +226,7 @@ describe("checkFloors with the page of its frames", () => {
     const off = await checkFloors({ film: spec, files: { "16x9": file }, pages: not });
     assert.deepEqual(
       off.findings.map((f) => f.ok),
-      [null],
+      [null, true],
     );
   });
 
@@ -590,6 +592,8 @@ describe("copies drawn by the real CLI", {
           assert.equal(inRow(false), false, `${name} fails: ${said}`);
           assert.equal(inRow(null), what === "untold", `${name}: ${said}`);
         }
+        const drawn = cases.filter(([, what]) => what === "drawn").length;
+        if (drawn > 0) assert.match(said, /under the floor drawn, not text/);
       } finally {
         project.cleanup();
       }

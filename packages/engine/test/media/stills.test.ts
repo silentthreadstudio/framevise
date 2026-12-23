@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
+import type { PageCopies } from "../../src/jobs/hyperframes.ts";
 import { readManifest } from "../../src/manifest/index.ts";
+import { frames } from "../../src/media/measure.ts";
 import { type StillInput, saveStill } from "../../src/media/stills.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
@@ -72,6 +74,19 @@ describe("saveStill", () => {
     const saved = await saveStill(still("small", await png("small.png", 20)));
     assert.equal(saved.ok, false);
     assert.match(saved.message, /20 px cap .*the floor is 40 px cap/);
+  });
+
+  test("keeps a still whose only trouble is a doubt, and says the doubt", async () => {
+    const frame = await png("doubt.png", 20);
+    const decoded = await frames(frame, [0]);
+    const rgb = decoded.read(0).slice();
+    decoded.close();
+    // Its page draws the line again whatever is unpainted.
+    const page: PageCopies = async (_, asked) =>
+      asked.map(() => ({ rgb, w: 480, h: 270, elements: [] }));
+    const saved = await saveStill({ ...still("doubt", frame), page });
+    assert.equal(saved.ok, true, saved.message);
+    assert.match(saved.doubt ?? "", /^could not tell whether this is text: /);
   });
 
   test("writes nothing through a symlink that leaves the film", async () => {

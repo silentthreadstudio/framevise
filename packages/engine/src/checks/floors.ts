@@ -1205,7 +1205,7 @@ export async function checkFloors(
     };
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, time));
-    if (failures.length > 0 || doubts.length > 0) continue;
+    if (failures.length > 0) continue;
     const measured = least
       ? `the least headroom ${described(least, floor, true)}`
       : "no cap measured";
