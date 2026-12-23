@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -23,7 +24,8 @@ import { clearCueLeftovers } from "../../src/api/make.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
-import { madeRecord, recordOf } from "../../src/film/made.ts";
+import { madeRecord, pictureOf, recordOf } from "../../src/film/made.ts";
+import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { localExec, run } from "../../src/media/exec.ts";
@@ -63,8 +65,8 @@ const json = (file: string, value: unknown) => {
 };
 
 /** A registered film of beats b1 (10 frames) and b2 (25) in two formats, its step `at`. */
-async function newFilm(id: string, at = "beat") {
-  const dir = join(tmp, id);
+async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp } = {}) {
+  const dir = join(parent, id);
   const format = ([w, h]: readonly [number, number]) => ({
     w,
     h,
@@ -85,8 +87,8 @@ async function newFilm(id: string, at = "beat") {
     formats: { "9x16": format(SIZES["9x16"]), "16x9": format(SIZES["16x9"]) },
     world: { seed: 0, tokens: {}, text: {} },
     beats: [
-      { id: "b1", dur: 0.4, dir: "beats/b1" },
-      { id: "b2", dur: 1, dir: "beats/b2" },
+      { id: "b1", dur: durs[0], dir: "beats/b1" },
+      { id: "b2", dur: durs[1], dir: "beats/b2" },
     ],
     sound: {
       mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
@@ -143,7 +145,7 @@ async function newFilm(id: string, at = "beat") {
   };
   const assemble = (request: { beat?: string; format?: "9x16" | "16x9" } = {}) =>
     work.assemble(film, { film: dir, ...request });
-  return { dir, id, journal, film, render, assemble };
+  return { dir, id, journal, film, work, render, assemble };
 }
 
 function done(response: AssembleResponse) {
@@ -211,6 +213,62 @@ describe("assemble", () => {
     assert.equal(existsSync(join(f.dir, "film/renders")), false);
   });
 
+  test("assembles beats whose lengths are no whole number of frames", async () => {
+    // 31.25 frames each: the beats render 31, and the film holds 63, 32 of them b2's.
+    const f = await newFilm("odd", "beat", { durs: [1.25, 1.25] });
+    json(join(f.dir, "film.json"), {
+      ...JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8")),
+      intendedBlack: [{ from: 1.3, to: 1.4 }],
+    });
+    await f.render();
+    const { outputs } = done(await f.assemble({ format: "9x16" }));
+    assert.equal(outputs[0]?.frames, 63);
+    assert.deepEqual(
+      (await judged(f)).filter((line) => !/: true /.test(line) && line.startsWith("9x16")),
+      [],
+    );
+    // b2 alone holds its own frames; its black is placed where the film has it.
+    assert.equal(done(await f.assemble({ beat: "b2", format: "9x16" })).outputs[0]?.frames, 31);
+  });
+
+  test("assembles again when the video it made is gone before its answer is read", async () => {
+    const f = await newFilm("unread");
+    await f.render();
+    const file = join(f.dir, "film/renders/unread-9x16.mp4");
+    const request = { film: f.dir, format: "9x16" as const };
+    const first = await f.work.assemble(f.film, { ...request, maxMs: 1 });
+    assert.equal(first.status, "pending");
+    const made = () => f.journal.jobs("unread").some((j) => j.made && j.status === "done");
+    while (!made()) await new Promise((resolve) => setTimeout(resolve, 20));
+    rmSync(file);
+    done(await f.work.assemble(f.film, request));
+    assert.ok(existsSync(file));
+  });
+
+  test("refuses a beat that draws another beat's old video, naming what remakes it", async () => {
+    const f = await newFilm("behind");
+    await f.render("b1");
+    done(await f.assemble({ beat: "b1" }));
+    symlinkSync("../b1/renders/b1-9x16.mp4", join(f.dir, "beats/b2/rewind.mp4"));
+    await f.render("b2");
+    done(await f.assemble());
+    done(await f.assemble({ beat: "b2" }));
+    writeFileSync(join(f.dir, "beats/b1/9x16.html"), "<html>rewound</html>");
+    await f.render("b1");
+    const remake = /beat b2 draws .*run framevise render b1, then framevise assemble --beat b1/;
+    await assert.rejects(f.assemble(), refused("validation", remake));
+    await assert.rejects(f.assemble({ beat: "b2" }), refused("validation", remake));
+    // b2's own picture is as it was; what it draws is not.
+    rmSync(join(f.dir, "film/renders"), { recursive: true });
+    const lines = (await judged(f)).filter((line) => line.includes("b2-9x16"));
+    assert.ok(lines.every((line) => !/: true /.test(line)), lines.join("\n"));
+    assert.ok(lines.some((line) => remake.test(line)), lines.join("\n"));
+    done(await f.assemble({ beat: "b1" }));
+    await f.render("b2");
+    done(await f.assemble());
+    assert.deepEqual(old(await judged(f)), []);
+  });
+
   test("takes no editor's leftover for a change to the film", async () => {
     const f = await newFilm("editing");
     await f.render();
@@ -223,6 +281,15 @@ describe("assemble", () => {
     const lines = await judged(f);
     assert.deepEqual(old(lines), [], lines.join("\n"));
     done(await f.assemble());
+  });
+
+  test("says what to do with a film that is one composition", async () => {
+    const f = await newFilm("single");
+    oneComposition(f.dir);
+    await assert.rejects(
+      f.assemble(),
+      refused("validation", /put `beats` in place of `composition`, each with a `beat.json` and a page/),
+    );
   });
 
   test("refuses a step that does not allow the job", async () => {
@@ -262,16 +329,27 @@ describe("assemble", () => {
   });
 });
 
-/** The verdict of `length` on each video the film holds, as `check` answers it. */
-async function judged(f: Awaited<ReturnType<typeof newFilm>>) {
+/** The verdict of one check, `length` unless named, on each video the film holds, as `check` answers it. */
+async function judged(
+  f: Awaited<ReturnType<typeof newFilm>>,
+  kind: "length" | "blank" = "length",
+) {
   const checks = createChecks();
   const provenance = { journal: f.journal, slug: f.id, lab: false };
-  let response = await checks.check(f.dir, { film: f.dir, kind: "length" }, provenance);
+  let response = await checks.check(f.dir, { film: f.dir, kind }, provenance);
   while (response.status === "pending") {
     response = await checks.check(f.dir, { film: f.dir, run: response.run }, provenance);
   }
   const found = response.reports.flatMap((r) => r.findings);
   return found.map((x) => `${x.format} ${x.subject}: ${x.ok} ${x.ok === true ? "" : x.message}`);
+}
+
+/** Rewrites a film of beats as one composition, drawn by b2's pages. */
+function oneComposition(dir: string): void {
+  const { beats: _, ...spec } = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+  const roots = { "9x16": "beats/b2/9x16.html", "16x9": "beats/b2/16x9.html" };
+  const windows = [{ id: "film", from: 0, to: 1.4 }];
+  json(join(dir, "film.json"), { ...spec, composition: { roots, windows } });
 }
 
 const old = (lines: string[]) => lines.filter((line) => /older picture/.test(line));
@@ -290,6 +368,43 @@ describe("what check says of the videos", () => {
     const lines = await judged(f);
     assert.deepEqual(old(lines), [], lines.join("\n"));
     assert.equal(lines.filter((line) => /: true /.test(line)).length, 4, lines.join("\n"));
+  });
+
+  test("a video made from beats is out of date once the film is one composition", async () => {
+    const f = await newFilm("merged");
+    await f.render();
+    done(await f.assemble());
+    assert.ok((await judged(f, "blank")).every((line) => /: true /.test(line)));
+    oneComposition(f.dir);
+    const lines = await judged(f, "blank");
+    assert.equal(lines.length, 2, lines.join("\n"));
+    assert.ok(lines.every((line) => /: false |: null |: undefined /.test(line)), lines.join("\n"));
+    assert.ok(lines.every((line) => /one composition/.test(line)), lines.join("\n"));
+  });
+
+  test("a video made from one composition is judged by it, and not by beats", async () => {
+    const f = await newFilm("split");
+    await f.render();
+    done(await f.assemble({ format: "9x16" }));
+    const beats = readFileSync(join(f.dir, "film.json"), "utf8");
+    oneComposition(f.dir);
+    const path = "film/renders/split-9x16.mp4";
+    const spec = readFilm(f.dir).film;
+    const picture = await pictureOf(f.journal, f.film, spec, "9x16", undefined, new Map());
+    const sha256 = await fileDigest(join(f.dir, path));
+    const made = [{ path, sha256, from: { picture } }];
+    f.journal.appendJob("split", { id: "w1", kind: "assemble", status: "done", made });
+    const current = (await judged(f, "blank")).filter((line) => line.startsWith("9x16"));
+    assert.ok(current.every((line) => /: true /.test(line)), current.join("\n"));
+    const page = join(f.dir, "beats/b2/9x16.html");
+    writeFileSync(page, "<html>edited</html>");
+    const nine = async () =>
+      (await judged(f, "blank")).filter((line) => line.startsWith("9x16")).join("\n");
+    assert.match(await nine(), /one composition now/);
+    writeFileSync(page, "<html></html>");
+    assert.match(await nine(), /: true /);
+    writeFileSync(join(f.dir, "film.json"), beats);
+    assert.match(await nine(), /older picture/);
   });
 
   test("a video that draws another beat's render goes out of date when that changes", async () => {

@@ -74,7 +74,10 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `render`, for fix rounds. It uses only frames rendered from today's picture: any other beat exits 4 with
   `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]` and a `note` about the sound: the track is silent for now, so tell the
-  owner. Every beat enters on a straight cut. A film that is one composition has no beats to assemble. The engine
+  owner. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
+  beat drops its last frame or holds it for one more. A beat that draws another beat's video exits 4 while that video
+  is old. A film that is one composition has no beats to assemble: put `beats` in place of `composition` in
+  `film.json`, each with a `beat.json` and a page. The engine
   records what each video was made from in its own journal, not in the film folder.
 - `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,
   in film seconds and frames for each format, from the beats and the film's voice if it has one. Returns

@@ -19,6 +19,7 @@ import { toFrame } from "../cues/index.ts";
 import { CLIP_FRAME_FORMAT } from "../jobs/hyperframes.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
+import { beatSpans } from "../media/assemble.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
 import {
@@ -61,10 +62,9 @@ export function parts(spec: FilmSpec): Part[] {
       return { id: w.id, roots: spec.composition.roots, first, count, offset: 0 };
     });
   }
-  let start = 0;
-  return spec.beats.map((beat) => {
-    const offset = toFrame(start, spec.fps);
-    start += beat.dur;
+  const spans = beatSpans(spec.beats, spec.fps);
+  return spec.beats.map((beat, i) => {
+    const offset = spans[i]?.from ?? 0;
     const count = toFrame(beat.dur, spec.fps);
     return { id: beat.id, dir: beat.dir, roots: {}, first: 0, count, offset };
   });
@@ -357,6 +357,11 @@ async function counted(entries: readonly Entry[]): Promise<readonly Entry[]> {
   if (aside.length === 0) return entries;
   const named = new Set(await namedBackups(aside, sources, undefined));
   return entries.filter((e) => "link" in e || !e.aside || named.has(e));
+}
+
+/** The files a part's render may draw, by their full paths. */
+export async function drawnFiles(inputs: ReturnType<typeof pictureInputs>): Promise<string[]> {
+  return (await counted(inputs.entries)).flatMap((e) => ("link" in e ? [] : [e.full]));
 }
 
 /** What draws a part in a format, as stats find it: the settings, then the files to be read. */

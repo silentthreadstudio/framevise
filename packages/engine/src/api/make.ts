@@ -18,7 +18,7 @@ import {
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
-import { pictureOf } from "../film/made.ts";
+import { pictureOf, staleDraw, TO_BEATS } from "../film/made.ts";
 import { beatRoots, type Digests, engineWritten, parts, pictureHash } from "../film/picture.ts";
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
@@ -63,6 +63,9 @@ const refuse = (message: string, misses?: Miss[]) =>
 
 const framesOf = (beat: string, format: string) => `.fv/frames/${beat}/${format}.noindex`;
 
+const there = (film: Film, path: string) =>
+  lstatSync(join(film.dir, path), { throwIfNoEntry: false })?.isFile() === true;
+
 /** Removes what an engine stopped while writing the cue table left behind, before the next write. */
 export function clearCueLeftovers(dir: string): void {
   for (const file of readdirSync(dir)) {
@@ -75,11 +78,20 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
   const runs = new Map<string, Run>();
   const digests: Digests = new Map();
 
-  /** The beats of `spec` whose kept frames are not all there and of today's picture. */
-  const unrendered = async (film: Film, spec: BeatFilm, format: FormatId): Promise<Miss[]> => {
+  /**
+   * The beats of `spec`, or the one `beat`, whose kept frames are not all there and of today's
+   * picture. `spec` is the whole film: where a beat lies in it is part of its picture.
+   */
+  const unrendered = async (
+    film: Film,
+    spec: BeatFilm,
+    format: FormatId,
+    beat: string | undefined,
+  ): Promise<Miss[]> => {
     const written = engineWritten(journal, film, new Set());
     const misses: Miss[] = [];
     for (const part of parts(spec)) {
+      if (beat !== undefined && part.id !== beat) continue;
       const own = { ...part, roots: beatRoots(film.dir, part) };
       const folder = framesOf(part.id, format);
       const stamp = filmPath(film.dir, `.fv/frames/${part.id}/${format}.inputs`);
@@ -104,7 +116,9 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
   const targetsOf = async (film: Film, request: AssembleRequest): Promise<Target[]> => {
     const { film: spec } = readFilm(film.dir);
     if ("composition" in spec) {
-      throw refuse("the film is one composition, and assemble builds a film from its beats");
+      throw refuse(
+        `the film is one composition, and assemble builds a film from its beats: ${TO_BEATS}`,
+      );
     }
     const declared = Object.keys(spec.formats) as FormatId[];
     if (request.format && !declared.includes(request.format)) {
@@ -118,9 +132,18 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     const own: BeatFilm = ref ? { ...spec, beats: [ref] } : spec;
     const formats = request.format ? [request.format] : declared;
     const misses: Miss[] = [];
-    for (const format of formats) misses.push(...(await unrendered(film, own, format)));
+    for (const format of formats) {
+      misses.push(...(await unrendered(film, spec, format, ref?.id)));
+    }
     if (misses.length > 0) {
       throw refuse("assemble uses only frames rendered from today's picture", misses);
+    }
+    const provenance = { journal, slug: film.slug, lab: film.process.mode === "lab" };
+    for (const format of formats) {
+      const stale = await staleDraw(provenance, film.dir, spec, format, ref?.id, digests);
+      if (stale !== undefined) {
+        throw refuse("assemble takes no beat that draws an old video", [{ message: stale }]);
+      }
     }
     const targets: Target[] = [];
     for (const format of formats) {
@@ -148,7 +171,7 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
       const { film: now } = readFilm(film.dir);
       const same =
         !("composition" in now) &&
-        (await unrendered(film, spec, format)).length === 0 &&
+        (await unrendered(film, now, format, beat)).length === 0 &&
         (await pictureOf(journal, film, now, format, beat, digests)) === picture;
       if (!same) {
         throw new Error(
@@ -210,8 +233,13 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
   };
 
   const answer = (film: Film, run: Run): AssembleResponse => {
-    const { outputs, misses, total } = run;
+    const { outputs, total } = run;
     if (run.settled) {
+      const gone = outputs.filter((o) => !there(film, o.path));
+      const misses = [
+        ...run.misses,
+        ...gone.map((o) => ({ message: `${o.path} is not there: run framevise assemble again` })),
+      ];
       return misses.length > 0
         ? { status: "failed", misses, outputs }
         : { status: "done", outputs, note: note(film) };
@@ -232,6 +260,8 @@ export function createMake({ journal, scheduler, queue }: MakeOptions): Make {
     const targets = await targetsOf(film, request);
     const key = JSON.stringify([film.dir, targets.map((t) => [t.path, t.picture])]);
     let run = runs.get(key);
+    // A video deleted since it was made, and before this was answered, is made again.
+    if (run?.settled && !run.outputs.every((o) => there(film, o.path))) run = undefined;
     if (!run) {
       for (const [other, r] of runs) {
         if (r.film === film.slug && r.settled) runs.delete(other);
