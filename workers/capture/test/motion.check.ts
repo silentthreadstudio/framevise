@@ -367,3 +367,39 @@ describe("what a take cannot time", { skip }, () => {
     }
   });
 });
+
+describe("the page's animation frames", { skip }, () => {
+  const run = (script: string, ms = 900) =>
+    same(
+      {
+        "index.html": html(`<button id="go">go</button><script>
+const said = (what) => ${say("what")};
+${script}</script>`),
+        "two.html": BLACK,
+        "server.mjs": server(""),
+      },
+      [...click("#go"), hold(ms)],
+      {},
+      TAKES,
+    );
+
+  const at = "/#there";
+  for (const [to, navigations] of [
+    ["two.html", [["GET", "/two.html"]]],
+    ["#there", []],
+    ["?page=2", [["GET", "/?page=2"]]],
+  ] as const) {
+    test(`an address set in one is read against the page's own: ${to}`, async () => {
+      const took = await run(
+        `go.onclick = () => {
+  requestAnimationFrame(() => { location.href = "${to}"; });
+  // Not heard when the page was left: the document that asked is gone.
+  setTimeout(() => said(location.pathname + location.search + location.hash), 300);
+};`,
+      );
+      assert.deepEqual(took.navigations, navigations);
+      // A part of the page is the one address that keeps the document.
+      if (to === "#there") assert.deepEqual(took.said, [at]);
+    });
+  }
+});

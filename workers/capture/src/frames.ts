@@ -4,6 +4,8 @@
  * a layer that moves keeps what it was first drawn from, so takes differed. From the first frame on,
  * callbacks wait for the next one and run there, one pass for each paint a screen at 60 a second
  * would have made since the last, all in one task, so only what the last pass left is painted.
+ * Each callback is called by an event of the page's own window: called straight from the rig's
+ * screen, an address it sets would be read against the screen's.
  *
  * The function runs before the page's own scripts. Playwright sends its source to the browser, so
  * it uses nothing from outside itself.
@@ -30,6 +32,12 @@ export function prepareFrames(): void {
     const early = new Map<number, number>();
     let waiting = new Map<number, FrameRequestCallback>();
     let running = new Map<number, FrameRequestCallback>();
+    const bell = new EventTarget();
+    const Ring = Event;
+    const ring = bell.dispatchEvent.bind(bell);
+    let due = () => {};
+    // What it throws is reported as the page's own, and the others still run.
+    bell.addEventListener("frame", () => due());
     window.requestAnimationFrame = (callback) => {
       const id = ++last;
       if (rolling()) waiting.set(id, callback);
@@ -60,11 +68,8 @@ export function prepareFrames(): void {
         for (const [id, callback] of running) {
           running.delete(id);
           any = true;
-          try {
-            callback(time);
-          } catch (error) {
-            reportError(error);
-          }
+          due = () => callback(time);
+          ring(new Ring("frame"));
         }
       }
       return any;
