@@ -2,10 +2,11 @@
  * What a fixture film needs to be taken by the engine's gates: beats a grey film can be joined
  * from, and a record that framevise made each video a gate shows.
  */
-import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openJournal } from "@framevise/engine";
+
+const RECORDER = join(import.meta.dirname, "../../../../../engine/test/helpers/record-made.ts");
 
 /** The spec's film of two beats with no voice, so that it needs no words and no take. */
 export function beatFilm(id: string) {
@@ -38,16 +39,5 @@ export function writeBeats(dir: string, formats: readonly string[]): void {
  * lie now. The engine holds the journal once it runs, so this comes before the first connect.
  */
 export function recordMade(home: string, id: string, dir: string, paths: readonly string[]): void {
-  const journal = openJournal(join(home, "journal.sqlite"));
-  try {
-    const made = paths.map((path) => ({
-      path,
-      sha256: createHash("sha256")
-        .update(readFileSync(join(dir, path)))
-        .digest("hex"),
-    }));
-    journal.appendJob(id, { id: "made", kind: "assemble", status: "done", made });
-  } finally {
-    journal.close();
-  }
+  execFileSync(process.execPath, [RECORDER, home, id, dir, ...paths], { stdio: "inherit" });
 }
