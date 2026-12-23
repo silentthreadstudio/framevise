@@ -84,6 +84,9 @@ verdict. The two JSON examples below are checked against those types by
   sections and holds start at 0 or later and end no earlier than they start. A value outside them is refused,
   and so is a field the spec does not name, in the job (only `id`, `task` and `input`) or in its input. An
   optional object (`voice`, `music`, `voiceBus`, `duck`) is left out, never `null`.
+- The worker also refuses, by name: a clip that starts past the end of its file; with a voice, an effect file
+  that holds no sound; a film shorter than one sample; and a number no film has (a time past 1,000,000 s, a
+  level or a duck depth past 200 dB).
 
 ### With no voice
 

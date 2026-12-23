@@ -68,6 +68,8 @@ DELIVERABLES = ("film", "share", "short")
 HOUSE_TARGET_LUFS = {"film": -16.0, "share": -16.0, "short": -14.0}
 HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
 MAX_DURATION = 900.0  # seconds
+MAX_SECONDS = 1e6  # a time or a length past this, either way, is a mistake, not a long film
+MAX_DB = 200.0  # and a level or a depth past this
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 MAX_LIMITING = 6.0  # dB: with no voice, the most the master limiter takes off a peak to reach the target
 MAX_MAKEUP = 30.0  # dB: with no voice, the most the master raises a mix, so that room tone never turns to hiss
@@ -170,6 +172,8 @@ def _num(
     o: dict, key: str, where: str, default: float | None = None, lo: float = -math.inf, hi: float = math.inf
 ) -> float:
     v = o.get(key, default)
+    if isinstance(v, int) and abs(v) > sys.float_info.max:
+        v = math.inf
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise JobError(f"{where}.{key} must be a number")
     if not lo <= v <= hi:
@@ -454,6 +458,12 @@ def build_voice(job: MixJob, n: int) -> Track:
     if not job.clips:
         return vbus
     takes = {f: load_take(f) for f in dict.fromkeys(c.file for c in job.clips)}
+    for i, c in enumerate(job.clips):
+        if int(round(c.start * SR)) >= takes[c.file].n:
+            raise JobError(
+                f"input.voice.clips[{i}] starts at {c.start:g} s, past the end of its "
+                f"{takes[c.file].n / SR:g} s file {c.file}"
+            )
     match = take_matches(takes, job.clips)
     for c in job.clips:
         place(vbus, scaled(voice_clip(takes[c.file], c), match[c.file]), c.at)
@@ -486,11 +496,11 @@ def effect_sound(source: Signal, e: Effect, voiced: bool) -> Signal:
     return Signal(n, read)
 
 
-def normalised(path: Path, voiced: bool) -> Signal:
+def normalised(path: Path, voiced: bool, where: str) -> Signal:
     """An effect's file peak-normalised to 1, as the builders' loaders did."""
     a = decode(path)
     if voiced and not a.n:
-        raise ValueError(f"empty sound file: {path}")
+        raise JobError(f"{where}.file holds no sound: {path}")
     top = peak(a)
     return Signal(a.n, lambda i, j: a.read(i, j) / (top + 1e-12))
 
@@ -503,9 +513,9 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
     v_floor = v_loud - 20
     sbus = Track(vbus.n)
     sources: dict[Path, Signal] = {}
-    for e in job.effects:
+    for k, e in enumerate(job.effects):
         if e.file not in sources:
-            sources[e.file] = normalised(e.file, bool(job.clips))
+            sources[e.file] = normalised(e.file, bool(job.clips), f"input.effects[{k}]")
         x = effect_sound(sources[e.file], e, bool(job.clips))
         if not x.n:
             if peaks is not None:
@@ -757,6 +767,35 @@ def too_loud(job: MixJob, peaks: list[float], music: Signal) -> list[dict]:
 # ---------------------------------------------------------------- the task
 
 
+def refuse_absurd(job: MixJob) -> None:
+    """Numbers that no film has, which would otherwise overflow somewhere in the mix."""
+    seconds = [("input.music.from", job.music_from)]
+    for i, c in enumerate(job.clips):
+        w = f"input.voice.clips[{i}]"
+        seconds += [(f"{w}.from", c.start), (f"{w}.to", c.end), (f"{w}.at", c.at)]
+    for i, e in enumerate(job.effects):
+        w = f"input.effects[{i}]"
+        seconds += [(f"{w}.at", e.at), (f"{w}.in", e.start), (f"{w}.dur", e.dur or 0.0)]
+    for name, spans, a, b in (
+        ("input.voice.words", job.words, "start", "end"),
+        ("input.sections", job.sections, "from", "to"),
+        ("input.holds", job.holds, "from", "to"),
+    ):
+        for i, s in enumerate(spans):
+            seconds += [(f"{name}[{i}].{a}", s.start), (f"{name}[{i}].{b}", s.end)]
+    bounded = [(n, v, MAX_SECONDS, "seconds") for n, v in seconds]
+    bounded += [(f"input.duck.{n}", v, MAX_SECONDS * 1000, "ms") for n, v in (
+        ("downMs", job.duck.down_ms), ("upMs", job.duck.up_ms))]
+    bounded += [
+        (f"input.targetLufs.{job.deliverable}", job.target_lufs, MAX_DB, "LUFS"),
+        ("input.maxDbtp", job.max_dbtp, MAX_DB, "dBTP"),
+        ("input.duck.db", job.duck.db, MAX_DB, "dB"),
+    ]
+    for name, v, most, unit in bounded:
+        if abs(v) > most:
+            raise JobError(f"{name} is {v:g}, which no film has: {most:g} {unit} either way at most")
+
+
 def progress(p: float, message: str) -> None:
     print(json.dumps({"progress": p, "message": message}), flush=True)
 
@@ -767,6 +806,9 @@ def run(job: MixJob) -> dict:
     Loudness and true peak are measured on the samples written to mix.wav. A missed loudness target and
     clipping are flagged in `flags`; a file over the true-peak ceiling fails the job (JobError)."""
     n = int(job.duration * SR)
+    if not n:
+        raise JobError(f"input.duration is {job.duration:g} s, shorter than one sample at 48 kHz")
+    refuse_absurd(job)
     progress(0.0, "voice bus")
     vbus = build_voice(job, n)
     progress(0.3, "music bus")
