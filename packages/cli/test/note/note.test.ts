@@ -3,11 +3,12 @@
  * API; and the words a note is said in.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { connect, enginePaths } from "@framevise/engine/client";
 import { inWords } from "../../src/commands/note/words.ts";
+import { findFilm } from "../../src/engine-link/index.ts";
 import { framevise, type Rig, SLUG, withRig } from "../core/helpers.ts";
 
 /** What a person could type to pass for framevise's own output or to drive the terminal. */
@@ -104,6 +105,20 @@ describe("framevise note", () => {
         [kept?.state, kept?.fix, kept?.reply],
         ["ready", "fixed.html", "Slowed it."],
       );
+    }));
+
+  test("takes a Hebrew line with its marks, from a folder whose name holds one", () =>
+    withNote(async (rig, id) => {
+      const said = "\u200fהאטתי את הנפילה ב\u200e4K\u200e.";
+      const args = ["note", "ready", id, "--fix", "fixed.html", "--say", said, "--json"];
+      const ready = await framevise(args, rig.film, rig.home);
+      assert.equal(ready.code, 0, ready.stdout);
+      assert.equal((await first(rig))?.reply, said);
+
+      const folder = join(rig.root, "סרט\u200f");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "film.json"), "{}");
+      assert.equal(findFilm(folder), folder);
     }));
 
   test("close is refused, saying who can", () =>
