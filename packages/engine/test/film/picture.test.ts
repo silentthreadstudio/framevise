@@ -199,6 +199,8 @@ describe("a video framevise saves in a renders folder", () => {
     ["beat", "9x16.html", "beats/b1/renders/b1-9x16.mp4"],
     ["rough", "9x16.html", "film/animatic/rough-9x16.mp4"],
     ["cased", "9x16.html", "Film/Renders/film-9x16.mp4"],
+    ["mixed", "9x16.html", ".fv/sound/film/renders/mixed-9x16/mix.wav"],
+    ["report", "9x16.html", "critique/checks.json"],
   ] as const) {
     test(`redraws no frame: ${video} under ${root}`, async () => {
       const film = await newFilm(id, root);

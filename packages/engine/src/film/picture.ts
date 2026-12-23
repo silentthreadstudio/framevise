@@ -20,6 +20,7 @@ import { CLIP_FRAME_FORMAT } from "../jobs/hyperframes.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
+import { SOUND_ROOT } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
 import {
@@ -257,8 +258,8 @@ type Entry =
   | { path: string; full: string; id: string; aside?: true; name?: string };
 
 /**
- * Every file and link in a project folder of the film but `FRAMES`, the never-drawn files and the
- * CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
+ * Every file and link in a project folder of the film but `FRAMES`, the kept sound (`SOUND_ROOT`),
+ * the never-drawn files and the CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
  * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
  * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over. What is
  * in `places`, where framevise saves videos, or in `.git`, is listed as `aside`.
@@ -328,7 +329,8 @@ function projectEntries(
           walk(path);
         }
       } else if (entry?.isDirectory()) {
-        if (path.toLowerCase() !== FRAMES) walk(path);
+        // Nor the sound `mix` keeps: a page at the film root must not be drawn again for it.
+        if (![FRAMES, SOUND_ROOT].includes(path.toLowerCase())) walk(path);
       } else if (entry?.isFile()) {
         if (neverDrawn(path, wholeFilm)) left?.push(path);
         else file(path, full, entry);
