@@ -530,7 +530,7 @@ function needed(l: TextLine, floor: number, words: string): string {
   // With no capital known on screen the height measured is the x-height; else it may be the cap.
   if (allCapitals(words)) return `, must be ${capitals} times larger`;
   const lowercase = timesLarger(floor, x, CAP_PER_X.max);
-  return `, must be ${lowercase} times larger, ${capitals} if these are capitals or digits`;
+  return `, must be ${lowercase} times larger, ${capitals} if it has capitals or digits`;
 }
 
 /** A line as the report names it, with its headroom over the floor. */
