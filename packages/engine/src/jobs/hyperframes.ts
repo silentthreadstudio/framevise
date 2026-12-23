@@ -409,7 +409,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         for (const family of verdict.broken) fonts.drop(family);
         for (const sentence of verdict.standIns) standIns.add(sentence);
         for (const sentence of verdict.notes) notes.add(sentence);
-        recordDrawn(folder, { letters: fonts.use().letters, standIns: verdict.standIns });
+        const { standIns: drawn, notes: told } = verdict;
+        recordDrawn(folder, { letters: fonts.use().letters, standIns: drawn, notes: told });
       }
       if (why === undefined) place(own, move, out, files, chunk);
       return why;

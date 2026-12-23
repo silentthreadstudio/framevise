@@ -331,6 +331,10 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       );
     }
     const { frames, gainDb, unmet } = output as AssembleOutput;
+    for (const part of parts(spec).filter((p) => !beat || p.id === beat)) {
+      const kept = drawnWith(filmPath(film.dir, framesFolder(part.id, format)));
+      run.notes.push(...kept.notes.filter((note) => !run.notes.includes(note)));
+    }
     if (gainDb) {
       run.notes.push(
         `the sound of ${nameOf(target)} was turned ${gainDb > 0 ? "up" : "down"} by ${Math.abs(gainDb)} dB so that the encoded file keeps to its limits`,

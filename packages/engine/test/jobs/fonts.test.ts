@@ -122,7 +122,7 @@ describe("the fonts kept with a film", () => {
       whole: [],
     });
     const frames = join(at, ".fv/frames/b1");
-    recordDrawn(frames, { letters: first.use.letters, standIns: [] });
+    recordDrawn(frames, { letters: first.use.letters, standIns: [], notes: [] });
     assert.deepEqual(replacedSince(at, frames), []);
     await drawn(at, "Zz+Test&text=AB", source());
     assert.deepEqual(replacedSince(at, frames), ["Zz Test"]);
@@ -234,7 +234,7 @@ describe("the fonts kept with a film", () => {
     const frames = join(at, ".fv/frames/b1");
     for (const forged of ['{"letters":5}', '{"letters":[null],"standIns":{}}', "[null]", "no"]) {
       writeFileSync(join(frames, FONT_RECORD), forged);
-      assert.deepEqual(drawnWith(frames), { letters: [], standIns: [] }, forged);
+      assert.deepEqual(drawnWith(frames), { letters: [], standIns: [], notes: [] }, forged);
     }
   });
 });

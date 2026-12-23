@@ -94,7 +94,9 @@ if (letters) {
     await fetch(url.replace("https://", at));
   }
   // And what the page would say of its one text, set in that family.
-  const said = { named: ["Zz Test"], weight: "400", style: "normal", there: css.ok, exact: true };
+  // An "x" among them stands for a face the browser made up: a note of a done render.
+  const exact = !letters.includes("x");
+  const said = { named: ["Zz Test"], weight: "400", style: "normal", there: css.ok, exact };
   const answer = { blankOk: true, said: [{ ...said, own: css.ok, by: { "Zz Test": letters } }] };
   await fetch(at + "said", { method: "POST", body: JSON.stringify({ answer }) });
 }
@@ -2789,6 +2791,20 @@ describe("render with a web font", () => {
     const again = await engine.render(film, one);
     assert.equal(again.status, "done", JSON.stringify(again));
     assert.equal(renders().length, 2);
+  });
+
+  test("says a render's font notes again where its frames are kept", async () => {
+    const film = made({ b1: "Ax" });
+    const engine = fonts();
+    const one = request(film, "b1", { format: "9x16" });
+    const note = /Zz Test 400 has no face of its own/;
+    for (const time of ["first", "second"]) {
+      const response = await engine.render(film, one);
+      assert.equal(response.status, "done", JSON.stringify(response));
+      assert.match((response.status === "done" && response.note) || "", note, time);
+    }
+    const whole = await engine.assemble(film, { film: film.dir, beat: "b1", format: "9x16" });
+    assert.match(JSON.stringify(whole), note, "assemble");
   });
 
   test("draws a film again when a new letter gets its family whole", async () => {

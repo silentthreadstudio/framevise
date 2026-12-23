@@ -326,7 +326,8 @@ export function createWork({
       const message = `${what}: ${why}`;
       if (!render.misses.some((miss) => miss.message === message)) render.misses.push({ message });
     }
-    for (const note of fonts?.notes ?? []) render.notes.add(note);
+    // From the record, so frames that were kept say what their drawing did.
+    for (const note of drawnWith(frames).notes) render.notes.add(note);
     for (const family of fonts?.whole ?? []) noteRedraw(film, spec, family, render);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });

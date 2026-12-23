@@ -1,6 +1,6 @@
 /**
  * What a frame folder was drawn with, kept in the folder itself, so it goes when the frames do: the
- * families given letter by letter, and a sentence for each font a stand-in was drawn for.
+ * families given letter by letter, a sentence for each font a stand-in was drawn for, and the notes.
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ export const FONT_RECORD = ".fonts.json";
 export interface Drawn {
   letters: string[];
   standIns: string[];
+  /** What a done render says of its fonts, said again where the frames are kept. */
+  notes: string[];
 }
 
 const strings = (value: unknown): string[] =>
@@ -20,20 +22,25 @@ const strings = (value: unknown): string[] =>
 export function drawnWith(folder: string): Drawn {
   try {
     const found = JSON.parse(readFileSync(join(folder, FONT_RECORD), "utf8")) as Partial<Drawn>;
-    return { letters: strings(found?.letters), standIns: strings(found?.standIns) };
+    return {
+      letters: strings(found?.letters),
+      standIns: strings(found?.standIns),
+      notes: strings(found?.notes),
+    };
   } catch {
-    return { letters: [], standIns: [] };
+    return { letters: [], standIns: [], notes: [] };
   }
 }
 
 /** Adds what was drawn to the record; nothing is written where there is nothing to say. */
 export function recordDrawn(folder: string, add: Drawn): void {
-  if (add.letters.length === 0 && add.standIns.length === 0) return;
+  if (add.letters.length + add.standIns.length + add.notes.length === 0) return;
   const before = drawnWith(folder);
   const both = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   const record = {
     letters: both(before.letters, add.letters),
     standIns: both(before.standIns, add.standIns),
+    notes: both(before.notes, add.notes),
   };
   const part = join(folder, `${FONT_RECORD}.part`);
   writeFileSync(part, JSON.stringify(record));
