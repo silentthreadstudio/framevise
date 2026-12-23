@@ -12,6 +12,11 @@
  * go to `<out>.failed-<job id>`, or, when that cannot be written without a link, to
  * `failed-voice/<job id>` in the engine home, and the error says why, where and what it cost.
  * Nothing is retried.
+ *
+ * Credits: the estimate is journaled before the speech request is sent, and replaced by the
+ * `character-cost` of whatever answers. Without that header a 4xx counts 0; a 5xx, a 200, a
+ * redirect and no answer at all keep the estimate, since the voice may have been made; only an
+ * error that proves the request never left counts 0.
  * Each request, its body included, has `REQUEST_TIMEOUT_MS` to finish.
  *
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
@@ -23,7 +28,7 @@ import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
 import { filmPath, filmRelative } from "../film/confine.ts";
 import { declared, PEAKS } from "./peaks.ts";
-import type { Runner } from "./runner.ts";
+import type { RunContext, Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
 
 export const ELEVENLABS_KIND = "voice-elevenlabs";
@@ -132,10 +137,9 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         key,
         speech,
         { text, model_id: input.model },
+        { estimate: estimate(text, input.model), spend: ctx.spend },
       );
-      const header = response.headers.get("character-cost");
-      const cost = header === null || header === "" ? Number.NaN : Number(header);
-      const charged = Number.isFinite(cost) && cost >= 0 ? cost : null;
+      const charged = costOf(response);
       const arrived = await receive(response, speech);
       try {
         const spoken = read(arrived, text);
@@ -170,7 +174,7 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         estimate: estimate(text, input.model),
         charged,
       };
-      return { credits: charged ?? output.estimate, output };
+      return { credits: charged ?? output.estimate, estimated: charged === null, output };
     },
   };
 }
@@ -189,23 +193,85 @@ interface Limit {
   late(): string | undefined;
 }
 
+/** What a request that may be charged is counted with. */
+interface Bill {
+  estimate: number;
+  spend: RunContext["spend"];
+}
+
+/** The credits the `character-cost` header reports; null when it reports none that can be read. */
+function costOf(response: Response): number | null {
+  const header = response.headers.get("character-cost");
+  const cost = header === null || header === "" ? Number.NaN : Number(header);
+  return Number.isFinite(cost) && cost >= 0 ? cost : null;
+}
+
+/** Errors of the TLS handshake that refuse the server's certificate, before anything is written. */
+const BAD_CERTIFICATE = new Set([
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+
+/**
+ * Whether a `fetch` error proves the request was never written: the name was not found, the
+ * connection was refused or the certificate was. Bun puts the code on the error, Node on its
+ * cause, or on each of the causes when the name has several addresses.
+ */
+export function neverSent(error: unknown): boolean {
+  const e = error as { code?: unknown; syscall?: unknown; cause?: unknown; errors?: unknown };
+  if (typeof e !== "object" || e === null) return false;
+  if (e.syscall === "getaddrinfo") return true;
+  if (e.syscall === "connect" && e.code === "ECONNREFUSED") return true;
+  if (typeof e.code === "string" && BAD_CERTIFICATE.has(e.code)) return true;
+  if (Array.isArray(e.errors)) return e.errors.length > 0 && e.errors.every(neverSent);
+  return neverSent(e.cause);
+}
+
 /** One request, following no redirect so the key goes nowhere else. */
-async function call(url: string, key: string, limit: Limit, body?: object): Promise<Response> {
+async function call(
+  url: string,
+  key: string,
+  limit: Limit,
+  body?: object,
+  bill?: Bill,
+): Promise<Response> {
+  let headers: Headers;
+  try {
+    // A key no header can carry throws here, with nothing sent.
+    headers = new Headers({ "xi-api-key": key, "content-type": "application/json" });
+  } catch {
+    throw new Error("could not reach ElevenLabs");
+  }
+  limit.signal.throwIfAborted();
+  // Journaled before it leaves: an engine that dies from here on keeps the count.
+  bill?.spend(bill.estimate, true);
   let response: Response;
   try {
     response = await fetch(url, {
       method: body ? "POST" : "GET",
-      headers: { "xi-api-key": key, "content-type": "application/json" },
+      headers,
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: "error",
       signal: limit.signal,
     });
-  } catch {
-    const late = limit.late();
-    if (!late) throw new Error("could not reach ElevenLabs");
+  } catch (e) {
+    const unsent = neverSent(e);
+    if (unsent) bill?.spend(0);
     // A speech request that was sent may be billed even with no answer.
-    throw new Error(body ? `${late}; nothing arrived to keep, but it may be charged` : late);
+    const charge = bill && !unsent ? "; it may be charged" : "";
+    const late = limit.late();
+    if (!late) throw new Error(`could not reach ElevenLabs${charge}`);
+    throw new Error(charge ? `${late}; nothing arrived to keep, but it may be charged` : late);
   }
+  const cost = costOf(response);
+  const refused = response.status >= 400 && response.status < 500;
+  if (cost !== null) bill?.spend(cost);
+  else if (refused && !response.headers.get("character-cost")) bill?.spend(0);
   if (!response.ok) {
     await response.body?.cancel();
     const hint =

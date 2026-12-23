@@ -3,6 +3,7 @@
  * ElevenLabs or reads a real key.
  */
 import assert from "node:assert/strict";
+import { spawn as spawnEngine } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,11 +16,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { describe, type TestContext, test } from "node:test";
 import { parseWords } from "../../src/cues/index.ts";
+import { neverSent } from "../../src/jobs/elevenlabs.ts";
 import {
   createScheduler,
   ELEVENLABS_KIND,
@@ -31,7 +34,7 @@ import {
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { tempJournal } from "../journal/adapters.ts";
-import { IDLE, recording, SPAWNS } from "./helpers.ts";
+import { FAKES, IDLE, recording, SPAWNS } from "./helpers.ts";
 
 const KEY = "sk_FAKEKEY0123456789abcdef";
 const VOICE = "Vq7FakeVoiceId99XyZ";
@@ -86,7 +89,7 @@ async function setup(
     cap?: number;
     runners?: Runner[];
     spawn?: Spawn;
-    models?: (res: ServerResponse) => void;
+    models?: (res: ServerResponse, server: Server) => void;
     timeoutMs?: number;
   } = {},
 ) {
@@ -100,7 +103,7 @@ async function setup(
       key: String(req.headers["xi-api-key"]),
       body,
     });
-    if (req.url === "/v1/models" && options.models) options.models(res);
+    if (req.url === "/v1/models" && options.models) options.models(res, server);
     else if (req.url === "/v1/models") {
       send(res, 200, [
         {
@@ -154,7 +157,8 @@ async function setup(
       kind: ELEVENLABS_KIND,
       input: { lines: LINES, model: "eleven_v4", film: join(dir, "film"), out, ...input },
     });
-  return { dir, home, out, seen, journal, journalFile, logs, rec, scheduler, speak };
+  const api = `http://127.0.0.1:${port}`;
+  return { api, dir, home, out, seen, journal, journalFile, logs, rec, scheduler, speak };
 }
 
 /** Every file under `dir`, as one string. */
@@ -248,7 +252,7 @@ describe("voice-elevenlabs", () => {
     });
     const { job, output } = await s.speak().done;
     assert.equal((output as ElevenLabsOutput).charged, null);
-    assert.equal(job.credits, 25);
+    assert.deepEqual([job.credits, job.estimated], [25, true]);
   });
 
   const whole = AUDIO.toString("base64");
@@ -577,4 +581,280 @@ describe("voice-elevenlabs secrets", () => {
     assert.match(String(output), /PATH/);
     assertNoSecret(String(output));
   });
+});
+
+/** A promise and the call that settles it. */
+function signal() {
+  let fire = () => {};
+  const fired = new Promise<void>((done) => {
+    fire = done;
+  });
+  return { fire, fired };
+}
+
+/** What a job's record says it was charged: its credits, and whether they are the estimate. */
+const charge = (job: { credits?: number | undefined; estimated?: boolean | undefined }) => [
+  job.credits,
+  job.estimated ?? false,
+];
+
+describe("voice-elevenlabs beside other jobs", () => {
+  for (const where of ["models", "speech"] as const) {
+    test(`lets local jobs run while its ${where} request waits`, async (t) => {
+      const asked = signal();
+      let answer = () => {};
+      const hold = (release: () => void) => {
+        answer = release;
+        asked.fire();
+      };
+      const s = await setup(t, {
+        runners: [FAKES.heavy, FAKES.big],
+        ...(where === "models"
+          ? { models: (res) => hold(() => send(res, 500, {})) }
+          : { speak: (text, res) => hold(() => spoken(text, res)) }),
+      });
+      const voice = s.speak();
+      let ended = false;
+      void voice.done.then(() => {
+        ended = true;
+      });
+      await asked.fired;
+      for (const kind of ["fake.heavy", "fake.big"]) {
+        const local = s.scheduler.submit({ film: FILM, kind, input: { label: kind, ms: 20 } });
+        assert.equal((await local.done).job.status, "done");
+      }
+      assert.equal(ended, false, "the voice job still waits");
+      answer();
+      await voice.done;
+    });
+  }
+});
+
+describe("voice-elevenlabs credits", () => {
+  test("journals the estimate before the request, then the figure", async (t) => {
+    const asked = signal();
+    let answer = () => {};
+    const s = await setup(t, {
+      speak: (text, res) => {
+        answer = () => spoken(text, res);
+        asked.fire();
+      },
+    });
+    const handle = s.speak();
+    await asked.fired;
+    const [underWay] = s.journal.jobs(FILM);
+    assert.equal(underWay?.status, "running");
+    assert.deepEqual(charge(underWay ?? {}), [25, true]);
+    answer();
+    assert.deepEqual(charge((await handle.done).job), [21, false]);
+  });
+
+  test("two requests at once cannot pass the cap together", async (t) => {
+    const asked = signal();
+    let answer = () => {};
+    const s = await setup(t, {
+      cap: 49,
+      speak: (text, res) => {
+        answer = () => spoken(text, res);
+        asked.fire();
+      },
+    });
+    const first = s.speak();
+    const second = s.speak({ out: join(s.dir, "film", "take-2") });
+    assert.equal((await second.done).job.status, "refused");
+    await asked.fired;
+    answer();
+    assert.equal((await first.done).job.status, "done");
+  });
+
+  test("a charged failure brings the next request over the cap", async (t) => {
+    const s = await setup(t, {
+      cap: 45,
+      speak: (_, res) => send(res, 200, {}, { "character-cost": "21" }),
+    });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.deepEqual(charge(job), [21, false]);
+    const next = (await s.speak().done).job;
+    assert.equal(next.status, "refused");
+    assert.match(next.reason ?? "", /needs 25 elevenlabs credits, 24 of 45 left/);
+    assert.equal(s.seen.filter((r) => r.method === "POST").length, 1);
+  });
+
+  test("counts a retried take once for each request: the figure, not the estimate", async (t) => {
+    let calls = 0;
+    const s = await setup(t, {
+      cap: 46,
+      speak: (text, res) => (calls++ ? spoken(text, res) : void send(res, 500, {}, cost("21"))),
+    });
+    assert.deepEqual(charge((await s.speak().done).job), [21, false]);
+    const retry = (await s.speak().done).job;
+    assert.equal(retry.status, "done", retry.reason);
+  });
+
+  test("counts both when a take and its retry may both have been charged", async (t) => {
+    const s = await setup(t, { cap: 74, speak: (_, res) => res.destroy() });
+    for (const _ of [1, 2]) assert.deepEqual(charge((await s.speak().done).job), [25, true]);
+    assert.match((await s.speak().done).job.reason ?? "", /24 of 74 left/);
+  });
+
+  const cost = (credits: string) => ({ "character-cost": credits });
+  const answers = (status: number, headers = {}): Speak => {
+    return (_, res) => void send(res, status, {}, headers);
+  };
+  /** How a speech request ends, and what is counted then: credits, and whether an estimate. */
+  const ends: [string, Speak, number, boolean][] = [
+    ["a connection dropped before any header", (_, res) => void res.destroy(), 25, true],
+    ["no header in time", () => {}, 25, true],
+    ["a redirect", (_, res) => void res.writeHead(307, { location: "/x" }).end(), 25, true],
+    ["a 400 with no charge", answers(400), 0, false],
+    ["a 401 with no charge", answers(401), 0, false],
+    ["a 422 with a charge", answers(422, cost("5")), 5, false],
+    ["a 400 with a charge that cannot be read", answers(400, cost("many")), 25, true],
+    ["a 500 with no charge", answers(500), 25, true],
+    ["a 502 with a charge", answers(502, cost("5")), 5, false],
+    ["a 200 with no header that breaks off", (_, res) => void res.end("{"), 25, true],
+    ["a 200 charged that stops in its body", (_, res) => half(res), 21, false],
+  ];
+  for (const [name, speak, credits, estimated] of ends) {
+    test(`counts ${credits} on ${name}`, async (t) => {
+      const s = await setup(t, { speak, timeoutMs: 300 });
+      const { job } = await s.speak().done;
+      assert.equal(job.status, "failed");
+      assert.deepEqual(charge(job), [credits, estimated]);
+      assert.deepEqual(s.journal.jobs(FILM), [job]);
+    });
+  }
+
+  for (const [when, speak, credits, estimated] of [
+    ["before any header", () => {}, 25, true],
+    ["in the body", (_: string, res: ServerResponse) => half(res), 21, false],
+  ] as const) {
+    for (const how of ["cancel", "close"] as const) {
+      test(`counts ${credits} on a ${how} ${when}`, async (t) => {
+        const asked = signal();
+        const s = await setup(t, {
+          speak: (text, res) => {
+            speak(text, res);
+            setTimeout(asked.fire, 100);
+          },
+        });
+        const handle = s.speak();
+        await asked.fired;
+        if (how === "cancel") handle.cancel();
+        else await s.scheduler.close();
+        const { job } = await handle.done;
+        assert.equal(job.status, "cancelled");
+        assert.deepEqual(charge(job), [credits, estimated]);
+      });
+    }
+  }
+
+  test("counts nothing when it ends before the speech request", async (t) => {
+    const asked = signal();
+    const s = await setup(t, { models: () => asked.fire() });
+    const handle = s.speak();
+    await asked.fired;
+    handle.cancel();
+    assert.equal((await handle.done).job.credits, undefined);
+    const bare = await setup(t, { env: {} });
+    assert.equal((await bare.speak().done).job.credits, undefined);
+  });
+
+  test("counts 0 for a key no header can carry", async (t) => {
+    const env = { ELEVENLABS_API_KEY: `${KEY}\nx`, ELEVENLABS_VOICE_ID: VOICE };
+    const s = await setup(t, { env });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.equal(job.credits, undefined);
+  });
+
+  test("counts 0 when the speech request is refused a connection", async (t) => {
+    const s = await setup(t, {
+      models: (res, server) => {
+        server.close();
+        res.setHeader("connection", "close");
+        send(res, 200, [{ model_id: "eleven_v4" }]);
+      },
+    });
+    const { job } = await s.speak().done;
+    assert.equal(job.reason, "could not reach ElevenLabs");
+    assert.deepEqual(charge(job), [0, false]);
+  });
+
+  test("takes only an error that proves nothing left as unsent", () => {
+    const connect = { code: "ECONNREFUSED", syscall: "connect" };
+    const lookup = { code: "ENOTFOUND", syscall: "getaddrinfo" };
+    const cert = { code: "DEPTH_ZERO_SELF_SIGNED_CERT" };
+    // Bun puts these on the error; Node on its cause, or on each cause of several addresses.
+    for (const proof of [connect, lookup, cert]) {
+      assert.equal(neverSent(proof), true);
+      assert.equal(neverSent({ cause: proof }), true);
+    }
+    assert.equal(neverSent({ cause: { errors: [connect, connect] } }), true);
+    for (const unsure of [
+      { code: "ECONNRESET", syscall: "read" },
+      { code: "UND_ERR_SOCKET" },
+      { code: "EPROTO" },
+      { cause: { errors: [connect, { code: "ETIMEDOUT" }] } },
+      { cause: { errors: [] } },
+      new Error("aborted"),
+      undefined,
+    ]) {
+      assert.equal(neverSent(unsure), false, JSON.stringify(unsure));
+    }
+  });
+
+  const kills: [string, Speak, string, RegExp][] = [
+    ["before any header", () => {}, "charged 25 true", /needs 25 .*, 19 of 44 left/],
+    ["in the body", (_, res) => half(res), "charged 21 false", /needs 25 .*, 23 of 44 left/],
+  ];
+  for (const [when, speak, written, refusal] of kills) {
+    test(`an engine killed ${when} keeps the count`, { timeout: 30_000 }, async (t) => {
+      const asked = signal();
+      const s = await setup(t, {
+        speak: (text, res) => {
+          speak(text, res);
+          asked.fire();
+        },
+      });
+      const file = tempJournal();
+      const script = join(import.meta.dirname, "children", "voice-engine.ts");
+      const engine = spawnEngine(process.execPath, [script, file.path, s.api, s.dir], {
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      t.after(() => {
+        engine.kill("SIGKILL");
+        file.cleanup();
+      });
+      const events = engine as unknown as { once(event: "exit", listener: () => void): void };
+      const exited = new Promise<void>((done) => events.once("exit", done));
+      for await (const line of createInterface({ input: engine.stdout })) {
+        if (line === written) break;
+      }
+      await asked.fired;
+      engine.kill("SIGKILL");
+      await exited;
+
+      const journal = openJournal(file.path);
+      const scheduler = createScheduler({
+        journal,
+        runners: [elevenLabsRunner({ api: s.api })],
+        machine: { memBudgetGb: 11 },
+        headroom: IDLE,
+        creditCaps: () => ({ elevenlabs: 44 }),
+      });
+      try {
+        const next = scheduler.submit({
+          film: FILM,
+          kind: ELEVENLABS_KIND,
+          input: { lines: LINES, model: "eleven_v4", film: s.dir, out: s.out },
+        });
+        assert.match((await next.done).job.reason ?? "", refusal);
+      } finally {
+        await scheduler.close();
+        journal.close();
+      }
+    });
+  }
 });

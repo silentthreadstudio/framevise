@@ -27,10 +27,12 @@ export interface RunContext {
   /**
    * Runs one process under the job's declared resources: waits for its turn in the FIFO queue,
    * holds the resources while the process lives, and frees them when it exits. The job takes its
-   * ticket at submit and every process it starts waits under that same ticket, so the job keeps
-   * its place until it ends, even while it awaits other work first: a chunked render calls this
-   * once per chunk, and a job queued behind it starts nothing until the render has finished. A job
-   * runs one process at a time: calling this while another of its processes runs or waits rejects.
+   * ticket at submit and every process it starts waits under that same ticket, so a local job
+   * keeps its place until it ends, even while it awaits other work first: a chunked render calls
+   * this once per chunk, and a job queued behind it starts nothing until the render has finished.
+   * A job of a runner with a `provider` is taken to wait on the network whenever it asks for no
+   * process, and then holds up none of the jobs behind it. A job runs one process at a time: calling
+   * this while another of its processes runs or waits rejects.
    * Called after the job has ended, it runs nothing and resolves with an exit whose `error` says so.
    */
   exec(argv: readonly string[], options?: RunOptions): Promise<Exit>;
@@ -38,11 +40,20 @@ export interface RunContext {
   port(): Promise<number>;
   /** Reports progress from 0 to 1. */
   progress(fraction: number): void;
+  /**
+   * Journals at once what the job has been charged so far, in total: each call replaces the one
+   * before, and the job keeps it however it ends, an engine kill included. A runner with a
+   * `provider` calls it with its estimate, `estimated`, before anything that may be charged, and
+   * again once the provider says what it took, or once it is certain that nothing was.
+   */
+  spend(credits: number, estimated?: boolean): void;
 }
 
 /** What a run returns: its output and the credits it spent (A19; 0 for local work). */
 export interface RunResult {
   credits: number;
+  /** `credits` is the estimate: the provider gave no figure. */
+  estimated?: boolean;
   output?: unknown;
   /** The files it made, kept in its done row of the journal. */
   made?: MadeFile[];

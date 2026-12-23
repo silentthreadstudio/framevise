@@ -6,6 +6,9 @@
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
  * A job takes its ticket at submit and keeps it until it ends: every process it starts waits under
  * that ticket, so a job keeps its place before and between processes and the jobs behind it wait.
+ * A job that spends a provider's credits is the exception: while it asks for no process it waits
+ * on the network, and the jobs behind it start as they fit. Its credits are journaled as soon as
+ * its runner reports them, and count toward the cap however the job ends.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -79,6 +82,8 @@ interface LiveJob {
   readonly procs: Set<Proc>;
   readonly ports: Set<number>;
   record: Job;
+  /** What the runner says the job was charged; every record written from then on carries it. */
+  spent: Pick<Job, "credits" | "estimated"> | undefined;
   /** A process started after the job ended has been logged. */
   lateLogged: boolean;
   /** Why the scheduler failed the job (a runner's bug); the job was stopped as if cancelled. */
@@ -124,16 +129,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
   const write = (job: LiveJob, next: Omit<Job, "id" | "kind">): Job => {
-    job.record = { id: job.id, kind: job.kind, ...next };
+    job.record = { id: job.id, kind: job.kind, ...next, ...job.spent };
     journal.appendJob(job.film, job.record);
     return job.record;
   };
 
   /**
    * Why the film's cap refuses this job, or `undefined` when it fits. A job that spends credits
-   * must declare an estimate (ADR 008), cap or no cap. What is left is the cap,
-   * minus the credits done jobs reported (from the journal), minus the estimates of the jobs still
-   * queued or running.
+   * must declare an estimate (ADR 008), cap or no cap. What is left is the cap, minus the credits
+   * the journal holds for jobs that are over (done, failed, cancelled, or cut off by an engine
+   * that died), minus, for each job still queued or running, the larger of its estimate and what
+   * it has been charged.
    */
   const overBudget = (job: LiveJob): string | undefined => {
     const { film, provider } = job;
@@ -145,13 +151,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const sameAccount = (kind: string) => runners.get(kind)?.provider === provider;
     const spent = journal
       .jobs(film)
-      .filter((j) => j.status === "done" && sameAccount(j.kind))
+      .filter((j) => !live.has(j.id) && sameAccount(j.kind))
       .reduce((sum, j) => sum + (j.credits ?? 0), 0);
     const reserved = [...live.values()]
       .map((l) => l.job)
       .filter((j) => j.film === film && j.provider === provider)
-      .filter((j) => j.record.status === "queued" || j.record.status === "running")
-      .reduce((sum, j) => sum + (j.resources.credits ?? 0), 0);
+      .reduce((sum, { record, resources }) => {
+        const underWay = record.status === "queued" || record.status === "running";
+        return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
+      }, 0);
     const left = cap - spent - reserved;
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
@@ -209,8 +217,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
 
-  /** The first ticket whose job runs no process: the head of the queue. */
-  const front = () => queue.find((t) => !t.running);
+  /** A provider's job that asks for no process: it waits on the network and holds no place. */
+  const away = (t: Ticket) => t.job.provider !== undefined && !t.running && !t.admit;
+
+  /** The first ticket that runs no process and holds its place: the head of the queue. */
+  const front = () => queue.find((t) => !t.running && !away(t));
+
+  const behindOf = (head: Ticket) => queue.slice(queue.indexOf(head) + 1).filter((t) => !away(t));
 
   /** Admits tickets from the head of the queue, in order, until one does not fit. */
   const drain = async () => {
@@ -221,7 +234,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       // asks for its next process or ends.
       if (!head.admit) {
         const behind = `waiting behind an earlier ${head.job.kind} job`;
-        for (const t of queue.slice(queue.indexOf(head) + 1)) note(t.job, behind);
+        for (const t of behindOf(head)) note(t.job, behind);
         return;
       }
       let why = blockedBy(head);
@@ -237,7 +250,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         note(head.job, why);
         // The queue is strict FIFO: say why the jobs behind a paused head wait too, and take that
         // reason back once the head waits for something else.
-        for (const t of queue.slice(queue.indexOf(head) + 1)) {
+        for (const t of behindOf(head)) {
           if (pausedHead) note(t.job, BEHIND_PAUSED);
           else if (t.job.record.reason === BEHIND_PAUSED)
             note(t.job, "waiting behind earlier jobs");
@@ -397,12 +410,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         if (job.record.status !== "running" || job.abort.signal.aborted) return;
         writeRunning(job, Math.min(1, Math.max(0, fraction)));
       },
+      spend: (credits, estimated) => {
+        job.spent = { credits, ...(estimated ? { estimated } : {}) };
+        const { id, kind, credits: _, estimated: __, ...now } = job.record;
+        if (now.status === "queued") writeRunning(job);
+        else write(job, now);
+      },
     };
     try {
       const result = await runner.run(input, ctx);
+      const { credits, estimated } = result;
+      // What the run returns is the last word on its charge, kept even when a cancel beat it.
+      if (job.provider !== undefined || credits > 0) {
+        job.spent = { credits, ...(estimated ? { estimated } : {}) };
+      }
       if (job.abort.signal.aborted) return stopped();
       const made = result.made ? { made: result.made } : {};
-      const done = end({ status: "done", progress: 1, credits: result.credits, ...made });
+      const done = end({ status: "done", progress: 1, credits, ...made });
       return result.output === undefined ? done : { ...done, output: result.output };
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();
@@ -428,6 +452,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         procs: new Set(),
         ports: new Set(),
         record: { id: "", kind: request.kind, status: "queued" },
+        spent: undefined,
         lateLogged: false,
         failure: undefined,
       };

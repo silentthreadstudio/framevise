@@ -1119,6 +1119,63 @@ describe("scheduler credit caps", () => {
     }
   });
 
+  test("counts what a journal written before the estimate mark holds, however a job ended", async () => {
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
+    try {
+      s.journal.appendJob(FILM, { id: "old", kind: "fake.cloud", status: "done", credits: 40 });
+      s.journal.appendJob(FILM, { id: "cut", kind: "fake.cloud", status: "running", credits: 30 });
+      const { job } = await s.scheduler.submit(spend("a", 40, 40)).done;
+      assert.equal(job.reason, "budget: needs 40 comfy-cloud credits, 30 of 100 left");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("keeps what a run returns when a cancel beats it", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((done) => {
+      answer = done;
+    });
+    const late: Runner = {
+      ...cloud,
+      async run() {
+        await answered;
+        return { credits: 33 };
+      },
+    };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [late], creditCaps: caps });
+    try {
+      const handle = s.scheduler.submit(spend("a", 40, 0));
+      handle.cancel();
+      answer();
+      const { job } = await handle.done;
+      assert.deepEqual([job.status, job.credits], ["cancelled", 33]);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("a provider's job keeps its turn once it asks for a process", async () => {
+    const wide: Runner = {
+      ...cloud,
+      resources: () => ({ memGb: 8, gpu: "none", credits: 1 }),
+    };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [wide, FAKES.big, FAKES.light] });
+    try {
+      const first = s.scheduler.submit(req("fake.big", { label: "a", ms: 100 }));
+      const paid = s.scheduler.submit(spend("p", 1, 1));
+      // It would fit beside the first, and must not pass the paid job that waits for memory.
+      const last = s.scheduler.submit(req("fake.light", { label: "z", ms: 1 }));
+      await Promise.all([first.done, paid.done, last.done]);
+      assert.deepEqual(
+        s.rec.runs.map((r) => r.label),
+        ["a#1", "p#1", "z#1"],
+      );
+    } finally {
+      await s.teardown();
+    }
+  });
+
   test("a film with no cap for the provider, and local jobs, are never refused for credits", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, {
       runners: [cloud, FAKES.heavy],
