@@ -1,6 +1,7 @@
 /** A take goes on into another document, however the page asks for it. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { covers } from "./mechanisms.ts";
 import {
   button,
   click,
@@ -20,7 +21,9 @@ import {
 const listed = (events: Logged[]) =>
   events.filter((e) => e.kind === "request" || e.kind === "navigate").map((e) => e.url);
 
-describe("to another document", { skip }, () => {
+describe(covers(["link", "form post", "form get", "later navigation"], "to another document"), {
+  skip,
+}, () => {
   for (const [name, body, url] of [
     ["a link", link("two.html"), "/two.html"],
     ["location.href", button(`location.href = "two.html"`), "/two.html"],

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Tape, TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { covers } from "./mechanisms.ts";
 import { app, click, html, type Logged, record, same, say, skip, TAKES } from "./pages.ts";
 
 /** Black, and says what the clock and the pointer are like in a document that came after. */
@@ -21,7 +22,10 @@ q.oninput = () => ${say("q.value")};
 const eight = (files: Record<string, string>, steps: TapeStep[], more: Partial<Tape> = {}) =>
   same(files, steps, more, TAKES);
 
-describe("a page that goes to another", { skip }, () => {
+describe(covers(
+  ["link", "form post", "later navigation", "page still loading"],
+  "a page that goes to another",
+), { skip }, () => {
   const ways: [string, string, string][] = [
     ["a link", `<a id="go" href="two.html">go</a>`, "/two.html"],
     [
@@ -232,7 +236,10 @@ ${say("String(localStorage.leak)")};
   });
 });
 
-describe("a page that would leave the take", { skip }, () => {
+describe(covers(
+  ["new window refused", "whole window refused", "refusal"],
+  "a page that would leave the take",
+), { skip }, () => {
   const refused = async (body: string) => {
     const folder = app({ "index.html": html(body), "two.html": TWO });
     return record(folder, click("#go")).then(

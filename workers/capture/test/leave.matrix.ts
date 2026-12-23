@@ -7,6 +7,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { covers } from "./mechanisms.ts";
 import { app, click, html, type Logged, record, same, say, server, skip, TAKES } from "./pages.ts";
 
 /** A button that runs `on`, and whatever else the page holds. */
@@ -26,7 +27,10 @@ const why = async (files: Record<string, string>, more = {}) =>
     (error: Error) => error.message,
   );
 
-describe("back and forward through the Navigation API", { skip }, () => {
+describe(covers(
+  ["back link", "first page's step back"],
+  "back and forward through the Navigation API",
+), { skip }, () => {
   for (const [name, call] of [
     ["back()", "navigation.back()"],
     [
@@ -115,7 +119,7 @@ onpageshow = (e) => ${say("e.persisted")};
   });
 });
 
-describe("a link to what the browser does not show", { skip }, () => {
+describe(covers(["leave"], "a link to what the browser does not show"), { skip }, () => {
   const files = { "doc.pdf": "%PDF-1.4\n%%EOF\n", "a.zip": "PK", "a.csv": "a,b" };
   for (const name of Object.keys(files)) {
     test(`to ${name} in app/ leaves the page in place`, async () => {
@@ -159,7 +163,7 @@ describe("a link to what the browser does not show", { skip }, () => {
   });
 });
 
-describe("a navigation that is stopped or half made", { skip }, () => {
+describe(covers(["cancelled form"], "a navigation that is stopped or half made"), { skip }, () => {
   const form = `<form id="f" method="post" action="two.html"></form>`;
   const cancel = `<script>navigation.addEventListener("navigate", (e) => e.preventDefault());</script>`;
   const cases: [string, string][] = [
@@ -205,7 +209,7 @@ describe("a navigation that is stopped or half made", { skip }, () => {
   });
 });
 
-describe("a new window", { skip }, () => {
+describe(covers(["script window"], "a new window"), { skip }, () => {
   test("asked for by a script is not opened, is logged, and the take goes on", async () => {
     const script = button(
       `const a = window.open("two.html");
@@ -270,7 +274,9 @@ describe("a new window", { skip }, () => {
   });
 });
 
-describe("a document that no request brings", { skip }, () => {
+describe(covers(["document with no request"], "a document that no request brings"), {
+  skip,
+}, () => {
   for (const [url, to] of [
     ["blob:", `URL.createObjectURL(new Blob(["<p>blob"], { type: "text/html" }))`],
     ["data:", `"data:text/html,<p>data"`],
@@ -283,7 +289,9 @@ describe("a document that no request brings", { skip }, () => {
   }
 });
 
-describe("a page that goes on after its database answers", { skip }, () => {
+describe(covers(["database wait"], "a page that goes on after its database answers"), {
+  skip,
+}, () => {
   test("goes to the next one on the same frame in every take", async () => {
     const script = button(`const asked = indexedDB.open("d", 1);
       asked.onupgradeneeded = () => asked.result.createObjectStore("s");
@@ -298,7 +306,9 @@ describe("a page that goes on after its database answers", { skip }, () => {
   });
 });
 
-describe("what the new page was answered with", { skip }, () => {
+describe(covers(["answer status", "step limit named"], "what the new page was answered with"), {
+  skip,
+}, () => {
   test("is the status of its navigate event, and a page with a body is filmed", async () => {
     const run = await recorded({
       "index.html": html(link("/nope")),

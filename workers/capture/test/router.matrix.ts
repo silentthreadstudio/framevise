@@ -1,6 +1,7 @@
 /** A router on the Navigation API: what its handler waits for runs on the film's clock. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { covers } from "./mechanisms.ts";
 import {
   app,
   click,
@@ -41,7 +42,10 @@ const WAITS = [
   ["a frame", `await new Promise((next) => requestAnimationFrame(next))`],
 ] as const;
 
-describe("a router on the Navigation API", { skip }, () => {
+describe(covers(
+  ["router push with data", "page still loading"],
+  "a router on the Navigation API",
+), { skip }, () => {
   for (const [name, work] of WAITS) {
     test(`whose handler waits for ${name}`, async () => {
       const { api, plain } = routed(work);

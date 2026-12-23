@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { MECHANISMS, type Mechanism } from "./mechanisms.ts";
 import {
   app,
   assertSameLag,
@@ -20,6 +21,7 @@ import {
   link,
   record,
   same,
+  say,
   server,
   skip,
   visit,
@@ -32,10 +34,13 @@ const form = (method: string) =>
   html(`<form method="${method}" action="two.html"><input id="q" name="a"></form>`);
 const sent = [...click("#q"), enter("x"), hold(600)];
 
-const SHORT: Record<string, () => Promise<void>> = {
+const SHORT: Record<Mechanism, () => Promise<void>> = {
   link: async () => {
-    const run = await twice({ "index.html": html(link("two.html")) });
+    const under = `<a id="x">under</a><script>requestAnimationFrame(() =>
+  ${say(`!!document.querySelector("a:hover")`)});</script>`;
+    const run = await twice({ "index.html": html(link("two.html")), "two.html": html(under) });
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
+    assert.deepEqual(run.said, [true]);
   },
 
   "form post": async () => {
@@ -63,7 +68,9 @@ const SHORT: Record<string, () => Promise<void>> = {
     const page = `${link("/x")}<main id="m">root</main><script>
 navigation.addEventListener("navigate", (e) => {
   if (e.canIntercept) e.intercept({ async handler() {
-    m.textContent = await (await fetch("/data")).text(); ${done("location.pathname")};
+    m.textContent = await (await fetch("/data")).text();
+    await new Promise((next) => setTimeout(next, 100));
+    ${done("location.pathname")};
   } });
 });
 </script>`;
@@ -77,29 +84,162 @@ navigation.addEventListener("navigate", (e) => {
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
   },
 
+  // It shows what the same page shows when it never asks to go: its transition runs on.
   "cancelled form": async () => {
-    const body = `<style>@keyframes m{to{margin-left:300px}} h1{animation:m 9s linear}</style><h1>moving</h1>
-<form id="f" method="post" action="two.html"></form>
-${button(`f.requestSubmit(); setTimeout(() => { ${done("'on'")}; }, 100)`)}
-<script>navigation.addEventListener("navigate", (e) => e.preventDefault());</script>`;
-    const run = await twice({ "index.html": html(body) });
+    const page = (wire: string) => ({
+      "index.html":
+        html(`<style>#v{width:40px;height:40px;background:#a22;transition:width 2s linear}</style>
+<div id="v"></div><form action="two.html" method="post"><button id="go">go</button></form>
+<script>const run = () => { v.style.width = "300px"; };
+${wire}</script>`),
+    });
+    const steps = [...click("#go"), hold(900)];
+    const run = await twice(
+      page(`navigation.addEventListener("navigate", (e) => { e.preventDefault(); run(); });`),
+      steps,
+    );
+    const plain = await twice(
+      page(`document.querySelector("form").onsubmit = (e) => { e.preventDefault(); run(); };`),
+      steps,
+    );
     assert.deepEqual(run.navigations, []);
-    assert.deepEqual(run.said, ["on"]);
+    assert.equal(run.hashes.frames, plain.hashes.frames);
   },
 
   "patched clock": async () => {
     const counter = (first: string) => ({
       "index.html": html(`<p id="v">0</p><script>${first}
-let n = 0; setInterval(() => v.textContent = ++n, 100);</script>`),
+let n = 0; const chance = Math.random(); setInterval(() => v.textContent = ++n + chance, 100);</script>`),
     });
-    const run = await twice(counter("performance.now = () => 0;"), [hold(300)]);
+    const own = "performance.now = () => 0; window.__recorder = { now: () => 0 };";
+    const run = await twice(counter(own), [hold(300)]);
     const plain = await twice(counter(""), [hold(300)]);
     assert.equal(run.hashes.frames, plain.hashes.frames);
+    // No timers here: the driver's own clock runs them through the page's MessageChannel.
+    const dead = `window.MessageChannel = class { port1 = {}; port2 = { postMessage() {} }; };
+navigation.addEventListener("navigate", (e) => { e.preventDefault(); document.title = "kept"; });`;
+    const form = `<form action="two.html" method="post"><button id="go">go</button></form>`;
+    const kept = app({ "index.html": html(`${form}<script>${dead}</script>`) });
+    await record(kept, visit, { limitMs: 30_000 });
   },
 
+  // The answer brings no page, so the old one stays, and the take goes on with it.
   leave: async () => {
-    const run = await twice({ "index.html": html(link("two.html", "download")) });
+    const script = `${link("/f")}<script>go.onclick = () => setTimeout(() => { ${done("'on'")}; }, 100);</script>`;
+    const run = await twice({
+      "index.html": html(script),
+      "server.mjs": server(`if (pathname === "/f") return new Response(null, { status: 204 });`),
+    });
     assert.deepEqual(run.navigations, []);
+    assert.deepEqual(run.said, ["on"]);
+  },
+
+  "first page's step back": async () => {
+    const body = button(`history.back(); setTimeout(() => { ${done("'on'")}; }, 100)`);
+    const run = await twice({ "index.html": html(body) });
+    assert.deepEqual(run.said, ["on"]);
+  },
+
+  "new window refused": async () => {
+    const folder = app({
+      "two.html": BLACK,
+      "index.html": html(link("two.html", `target="_blank"`)),
+    });
+    await assert.rejects(record(folder, visit), /opened a new window for \/two\.html; /);
+  },
+
+  // Told by a second click: a request sent with the `open` calls has no settled place among
+  // their lines in the log.
+  "script window": async () => {
+    const open = (name: string) => `window.open("two.html", "${name}") === null`;
+    const nested = "<iframe srcdoc='<iframe name=deep></iframe>'></iframe>";
+    const body = `<iframe name="print" hidden></iframe><div hidden>${nested}</div>
+<button id="go">go</button><script>
+let got;
+go.onclick = () => {
+  if (window.told) { window.open("two.html", "_self"); return; }
+  if (got) { window.told = true; ${say("got")}; return; }
+  got = [${open("")}, ${open("status")}, ${open("print")}, ${open("deep")}];
+};
+</script>`;
+    const run = await twice({ "index.html": html(body) }, [
+      ...click("#go"),
+      ...click("#go"),
+      ...click("#go"),
+    ]);
+    assert.deepEqual(run.said, [[true, true, false, false]]);
+    assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
+    assert.equal(run.events.filter((e) => e.kind === "open").length, 2);
+  },
+
+  // Each write takes long enough in real time that only a take that waits for it goes on in time.
+  // The first is part of opening the database, the second a transaction of the page's own.
+  "database wait": async () => {
+    const write = `const put = (store, at) => {
+        for (let i = 0; i < 40; i++) store.put(new Uint8Array(1 << 20), at + i);
+      };
+      const asked = indexedDB.open("d", Date.now());
+      asked.onupgradeneeded = () => put(asked.result.objectStoreNames.length
+        ? asked.transaction.objectStore("s") : asked.result.createObjectStore("s"), 0);
+      asked.onsuccess = () => {
+        const made = asked.result.transaction("s", "readwrite");
+        put(made.objectStore("s"), 40);
+        made.oncomplete = () => { asked.result.close(); location.href = "/"; };
+      };`;
+    const run = await twice(
+      { "index.html": html(link("two.html")), "two.html": html(button(write), "#000") },
+      [...click("#go"), ...click("#go"), hold(600)],
+    );
+    assert.equal(run.navigations.length, 2);
+    assertSameLag(run.events);
+  },
+
+  "document with no request": async () => {
+    const run = await twice({ "index.html": html(button(`location.href = "about:blank"`)) });
+    assert.deepEqual(run.navigations, [["GET", "about:blank"]]);
+  },
+
+  "answer status": async () => {
+    const files = {
+      "index.html": html(link("/nope")),
+      "server.mjs": server(`if (pathname === "/nope") return html("<h1>Not found</h1>", 404);
+  if (pathname === "/bare") return new Response(null, { status: 404 });`),
+    };
+    const run = await twice(files);
+    assert.equal(run.events.find((e) => e.kind === "navigate")?.status, 404);
+    const bare = app({ ...files, "index.html": html(link("/bare")) });
+    await assert.rejects(record(bare, visit), /at \/bare answered 404 with an empty body/);
+  },
+
+  // A document that boots a router stays "loading".
+  "page still loading": async () => {
+    const routes = `<script>navigation.addEventListener("navigate", (e) => {
+  if (e.canIntercept) e.intercept({ async handler() {
+    await new Promise((next) => setTimeout(next, 100)); ${done("'routed'")};
+  } });
+});
+navigation.navigate("?home");</script>`;
+    const routed = await twice({ "index.html": html(link("two.html")), "two.html": html(routes) });
+    assert.deepEqual(routed.said, ["routed"]);
+  },
+
+  "step limit named": async () => {
+    const folder = app({
+      "index.html": html(link("/never")),
+      "server.mjs": server(`if (pathname === "/never") await new Promise(() => {});`),
+    });
+    await assert.rejects(
+      record(folder, visit, { limitMs: 8000 }),
+      /ran past its limit of 8000 ms: waiting \d+ s for the browser to finish a navigation/,
+    );
+  },
+
+  "whole window refused": async () => {
+    const folder = app({
+      "two.html": BLACK,
+      "index.html": html(link("two.html", `target="_top"`)),
+    });
+    await assert.rejects(record(folder, visit), /load \/two\.html over the whole window/);
   },
 
   refusal: async () => {
@@ -115,35 +255,32 @@ describe("a page that goes on, or is refused", { skip }, () => {
   for (const [mechanism, run] of Object.entries(SHORT)) test(mechanism, run);
 });
 
-/** Every group of cases in the matrix, and what above stands for it. */
-const MATRIX: Record<string, string[]> = {
-  "to another document": ["link", "form post", "form get", "later navigation"],
-  "a page that goes to another": ["link", "form post", "form get", "later navigation"],
-  "a page that would leave the take": ["refusal"],
-  "within the document": ["router push with data"],
-  "a router on the Navigation API": ["router push with data"],
-  "a step back asked for from a later task": ["back link"],
-  "back and forward through the Navigation API": ["back link"],
-  "a page with its own in place of the recorder's": ["patched clock"],
-  "a form post the page does not let go": ["cancelled form"],
-  "a navigation that is stopped or half made": ["cancelled form"],
-  "what leaves the page in place": ["leave"],
-  "a link to what the browser does not show": ["leave"],
-  "a new window": ["leave"],
-  "a document that no request brings": ["link"],
-  "a page that goes on after its database answers": ["later navigation"],
-  "what the new page was answered with": ["link", "refusal"],
-  "what the take refuses": ["refusal"],
-};
-
-test("the matrix and the short set name the same mechanisms", () => {
-  const groups = readdirSync(import.meta.dirname)
-    .filter((name) => name.endsWith(".matrix.ts"))
-    .flatMap((name) => {
-      const text = readFileSync(join(import.meta.dirname, name), "utf8");
-      return [...text.matchAll(/^describe\(\s*"([^"]+)"/gm)].map((found) => found[1] as string);
-    });
-  assert.deepEqual([...new Set(groups)].sort(), Object.keys(MATRIX).sort());
-  const stood = [...new Set(Object.values(MATRIX).flat())].sort();
-  assert.deepEqual(stood, Object.keys(SHORT).sort());
+test("every mechanism has its case, and every group of the matrix names its own", () => {
+  const named = new Set<string>();
+  const holds = (mechanism: string, text: string, where: string) => {
+    const pattern = MECHANISMS[mechanism as Mechanism];
+    assert.ok(pattern, `${where} names "${mechanism}", which is no mechanism`);
+    assert.ok(pattern.test(text), `${where} has nothing to do with "${mechanism}"`);
+  };
+  for (const file of readdirSync(import.meta.dirname).filter((f) => f.endsWith(".matrix.ts"))) {
+    const text = readFileSync(join(import.meta.dirname, file), "utf8");
+    // A group, with what stands before it in the file since the group above.
+    for (const part of text.split(/^\}\);\n/m)) {
+      if (!/^describe\(/m.test(part)) continue;
+      const found = /^describe\(\s*covers\(\s*\[([^\]]*)\],/m.exec(part);
+      assert.ok(found, `a group in ${file} names no mechanism`);
+      const mechanisms = [...(found[1] as string).matchAll(/"([^"]+)"/g)].map(
+        (m) => m[1] as string,
+      );
+      assert.ok(mechanisms.length > 0, `a group in ${file} names no mechanism`);
+      for (const mechanism of mechanisms) {
+        holds(mechanism, part.slice(found.index + found[0].length), `a group in ${file}`);
+        named.add(mechanism);
+      }
+    }
+  }
+  for (const [mechanism, run] of Object.entries(SHORT)) holds(mechanism, String(run), "a case");
+  const all = Object.keys(MECHANISMS).sort();
+  assert.deepEqual(Object.keys(SHORT).sort(), all);
+  assert.deepEqual([...named].sort(), all);
 });

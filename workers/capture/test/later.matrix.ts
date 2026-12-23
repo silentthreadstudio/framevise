@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { covers } from "./mechanisms.ts";
 import { assertSameLag, click, enter, html, recorded, same, say, server, skip } from "./pages.ts";
 
 /** A page that shows, and says, what its clock read as it loaded: a step taken too many shows. */
@@ -23,7 +24,7 @@ const bothWays = async (back: string) => {
   assertSameLag(run.events);
 };
 
-describe("a step back asked for from a later task", { skip }, () => {
+describe(covers(["back link"], "a step back asked for from a later task"), { skip }, () => {
   for (const [name, back] of [
     ["a javascript: link", `<a id="b" href="javascript:history.back()">back</a>`],
     [
@@ -74,7 +75,9 @@ describe("a step back asked for from a later task", { skip }, () => {
   });
 });
 
-describe("a page with its own in place of the recorder's", { skip }, () => {
+describe(covers(["patched clock"], "a page with its own in place of the recorder's"), {
+  skip,
+}, () => {
   /** Counts on the film's clock, so that a clock moved too far shows in the frames. */
   const counter = (first: string) =>
     html(`<input id="a"><p id="v">0</p><script>${first}

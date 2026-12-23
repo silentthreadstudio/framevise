@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { covers } from "./mechanisms.ts";
 import {
   app,
   BLACK,
@@ -50,7 +51,7 @@ document.addEventListener("click", (e) => {
 addEventListener("popstate", show);
 </script>`;
 
-describe("within the document", { skip }, () => {
+describe(covers(["router push with data"], "within the document"), { skip }, () => {
   test("by a link to an anchor", async () => {
     const body = `${link("#far")}<div style="height:3000px"></div><p id="far">far</p>`;
     const run = await recorded({ "index.html": html(body) });
@@ -76,7 +77,7 @@ describe("within the document", { skip }, () => {
   });
 });
 
-describe("what leaves the page in place", { skip }, () => {
+describe(covers(["leave", "script window"], "what leaves the page in place"), { skip }, () => {
   const stays = async (body: string, files: Record<string, string> = {}, more = "") => {
     const script = `${body}<script>go.addEventListener("click", () => {
   setTimeout(() => { ${done("1")}; }, 100);
@@ -110,7 +111,9 @@ describe("what leaves the page in place", { skip }, () => {
   });
 });
 
-describe("what the take refuses", { skip }, () => {
+describe(covers(["new window refused", "whole window refused"], "what the take refuses"), {
+  skip,
+}, () => {
   for (const [name, body, words] of [
     ["a new window", link("two.html", `target="_blank"`), /opened a new window for \/two\.html; /],
     ["the whole window", link("two.html", `target="_top"`), /over the whole window/],
@@ -129,7 +132,7 @@ describe("what the take refuses", { skip }, () => {
   }
 });
 
-describe("what the new page was answered with", { skip }, () => {
+describe(covers(["answer status"], "what the new page was answered with"), { skip }, () => {
   test("a 404 with a body is filmed", async () => {
     const run = await recorded({
       "index.html": html(link("/nope")),

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { covers } from "./mechanisms.ts";
 import { button, click, enter, hold, html, recorded, same, say, server, skip } from "./pages.ts";
 
 /**
  * A post the page cancels, in a `navigate` handler or with `window.stop()`, shows what the same page
  * shows when it never asks to go.
  */
-describe("a form post the page does not let go", { skip }, () => {
+describe(covers(["cancelled form"], "a form post the page does not let go"), { skip }, () => {
   const long = hold(900);
   const styles = `<style>@keyframes s{to{transform:rotate(360deg)}}
 #sp{width:80px;height:80px;background:linear-gradient(#a22,#247);animation:s .7s linear infinite}

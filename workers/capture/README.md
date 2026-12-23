@@ -220,7 +220,8 @@ bun run --cwd workers/capture test          # what the gate runs
 bun run --cwd workers/capture test:matrix   # every navigation case, eight takes each
 ```
 
-`test` records one navigation case for each way the code works, two takes each; `test/short.check.ts`
-also fails when a group of cases in the matrix has nothing standing for it. `test:matrix` runs the
+`test` records one navigation case for each mechanism in `test/mechanisms.ts`, two takes each. A
+new group of cases in the matrix says which mechanisms it goes through, and `test` fails when it
+names none, or one it has nothing to do with. `test:matrix` runs the
 `test/*.matrix.ts` files as well and takes far longer. Run it by hand **when `src/navigation.ts` or
 `src/init.ts` changes**, and before a release.
