@@ -22,6 +22,9 @@ FRACTION = re.compile(r"\d/\d")  # 1/2 is read "one two"
 INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W_])")  # e.g. U.S. Ph.D.
 INNER_DOT = re.compile(r"(?<!\.)\.(?=[^\W_])")  # a single dot before a digit or a letter
 SAID_DOT = re.compile(r"pˈ?Ynt|dˈ?[ɑɒ]t")  # "point", "dot"
+# Refused when spoken.rule() does not read it and nothing gives it a form.
+DASHED = re.compile(r"[\d.,:]*\d(?:am|pm|%)?[-–—]\d", re.IGNORECASE)  # 24-7, a date: run together
+JOINED_AM = re.compile(r"\dam(?![^\W\d_])", re.IGNORECASE)  # 9am-ish: "um"
 
 
 def g2p(british: bool):
@@ -53,6 +56,10 @@ def _misread(word: str, tokens: list) -> str | None:
         return "has a fraction or a slash between digits, which is read as two numbers"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
+    if DASHED.match(spoken.split(word)[1]):
+        return "has a dash between numbers that is no plain range, so they would run together"
+    if JOINED_AM.search(word):
+        return "would have its am said as um"
     return None
 
 

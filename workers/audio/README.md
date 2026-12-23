@@ -167,6 +167,9 @@ uv run --project workers/audio fetch-models aligning          # Qwen3-ForcedAlig
 For aligning alone, use `--group aligning`. The models go to `<engine home>/models`, at the revisions pinned in
 `fv_audio/models.py`. A job with a missing group or model fails and names the command.
 
+What you download has its own licence: the two models, Kokoro-82M and Qwen3-ForcedAligner, are Apache-2.0,
+and num2words, which the speaking group installs, is LGPL-2.1.
+
 espeak and its wrappers are GPL and are never installed: `exclude-dependencies` in `pyproject.toml` keeps them
 out, and a test reads the lockfile.
 
@@ -186,6 +189,23 @@ no spoken form, a fraction (`1/2`), or a dot that would be lost (`v2.1`, `.NET`)
 word, or several as a line writes them, matched without case and without the outer punctuation, and it wins
 over the table. `align` takes it too, so that the aligner is told the words. `words.json` always keeps the
 script's words.
+
+### Times, versions and ranges
+
+With no entry in `spoken.json` or the job's `spoken`, which both win, a few written forms are read by rule:
+
+| Written                           | Read as                                       |
+| --------------------------------- | --------------------------------------------- |
+| `9am`, `12AM`                     | "nine a.m.", "twelve a.m."                    |
+| `ES6`, `es2015`                   | "E S six", "E S twenty fifteen"               |
+| `10-20`, `10–20`, `5-10%`, `3-4x` | "ten to twenty", and so on                    |
+| `9am-5pm`, `9-5pm`                | "nine a.m. to five p.m.", "nine to five p.m." |
+
+A plain range goes up, and no number in it starts with a 0. Any other numbers joined by a dash are refused by
+name (`9-5`, `24-7`, a score such as `3-1`, a date such as `2024-01-05`), and so is an `am` joined to a number
+in any other way (`9am-ish`). A phone number written `555-1234` goes up, so it is read as a range: give it a
+form. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are refused as before.
+`tests/test_times.py` holds 60 such words and what each is read as in both accents.
 
 ### Currency amounts
 

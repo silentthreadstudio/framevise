@@ -3,7 +3,8 @@
 A job's input.spoken holds the same kind of entry as the table (spoken.json) and wins over it. A value is
 either words to say instead (`engine X`) or `/phonemes/` in misaki's US alphabet. A key is matched without
 case, in Unicode's NFC, against a script word, or several in a row, with the surrounding punctuation off.
-words.json always keeps the script's words. A script's text is never read as misaki markup.
+words.json always keeps the script's words. A script's text is never read as misaki markup. A word with no
+entry that is an hour with am, an ES version or a plain range is read by rule().
 
 No currency amount is read by the voice: a script line that holds a currency sign or code needs a key of
 input.spoken for the whole amount, and its words are what is said. speak and align answer with each such
@@ -31,6 +32,12 @@ CODES = frozenset(
 )
 # A number with a letter on it, such as 10m or 5 bn: a form for an amount says these in words.
 SHORTENED = re.compile(r"\d[^\W\d_]|\d[\s-]*(?:k|g|m|mm|mn|b|bn|t|tn)\b", re.IGNORECASE)
+# What rule() reads: an hour with am joined to it (misaki says "um"), ES and its number ("eez" in the US
+# voice), and two numbers with a hyphen or an en dash (run together), each with what may be joined to it.
+_HOUR = re.compile(r"(1[0-2]|0?[1-9])am", re.IGNORECASE)
+_ES = re.compile(r"es(\d+)", re.IGNORECASE)
+_NUMBER = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+_RANGE = re.compile(_NUMBER + r"(am|pm|%)?[-–]" + _NUMBER + r"(am|pm|%|x|k)?", re.IGNORECASE)
 AMOUNT_HINT = (
     "in input.spoken, give the whole amount as the script writes it, with its scale, range and unit, and the "
     'words to say, such as {"$2.5 million": "two point five million dollars"}'
@@ -59,7 +66,28 @@ def split(word: str) -> tuple[str, str, str]:
 def lookup(word: str, film: dict[str, str]) -> str | None:
     """The spoken form of a script word, or None when neither the job nor the table has one."""
     key = _key(word)
-    return film[key] if key in film else table().get(key)
+    return film[key] if key in film else table().get(key) or rule(split(word)[1])
+
+
+def rule(core: str) -> str | None:
+    """The words for a time, an ES version or a range that misaki says wrongly, or None. A range goes up
+    and no number in it starts with a 0, so a score, a date or 24-7 is not one; a range of times, with am
+    or pm, may go past noon. What this leaves of them is refused (phonemes.py)."""
+    if hour := _HOUR.fullmatch(core):
+        return f"{hour[1]} a.m."
+    if version := _ES.fullmatch(core):
+        return f"E S {version[1]}"
+    if not (found := _RANGE.fullmatch(core)):
+        return None
+    low, low_unit, high, high_unit = found.groups()
+    units = [(unit or "").lower() for unit in (low_unit, high_unit)]
+    if any(unit in ("am", "pm") for unit in units):
+        if units[0] == "%" or units[1] in ("%", "x", "k"):
+            return None
+    elif any(re.match(r"0\d", n) for n in (low, high)) or float(low.replace(",", "")) >= float(high.replace(",", "")):
+        return None
+    ends = [f" {unit[0]}.m." if unit in ("am", "pm") else unit for unit in units]
+    return f"{low}{ends[0]} to {high}{ends[1]}"
 
 
 def codes(text: str) -> list[str]:
