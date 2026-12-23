@@ -90,11 +90,15 @@ _DAY_PART = r"(?:morning|afternoon|night)"  # evening has a rule of its own: it 
 _WORDED = re.compile(
     rf"{_HOUR_OR_NOON}{_DASH}{_LAST}|{_FIRST}{_DASH}{_HOUR_OR_NOON}"
     rf"|{_NOON}{_DASH}evening\b(?!{_DASH}[^\W\d_])|(?<![^\W\d_]{_DASH_CHAR})\bevening{_DASH}{_NOON}"
-    rf"|(?<![^\W\d_]{_DASH_CHAR})(?:{_NOON}{_DASH}{_DAY_PART}|\b{_DAY_PART}{_DASH}{_NOON})\b(?!{_DASH}[^\W\d_])"
     rf"|{_NOON}{_DASH}\d|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
     rf"|[^\W\d_]\.?\d+{_DASH}#?[^\W\d_]+\.?\d"
     rf"|\d[ap]\.?m\.?{_DASH}[^\W\d_]|[^\W\d_]{_DASH}\d+(?::\d\d)?[ap]\.?m(?![^\W\d_])",
     re.IGNORECASE,
+)
+# Noon beside another part of the day, in no longer compound. It is looked for with each run of dashes as one
+# hyphen: a look behind cannot span a run.
+_BESIDE_NOON = re.compile(
+    rf"(?<![^\W\d_]-)(?:{_NOON}-{_DAY_PART}|\b{_DAY_PART}-{_NOON})\b(?!-[^\W\d_])", re.IGNORECASE
 )
 # A number as a hint writes it out. A longer one is left to the person.
 _WRITTEN = re.compile(r"(?:\d{1,3}(?:,\d{3}){1,4}|\d{1,12})(?:\.\d{1,4})?")
@@ -237,7 +241,7 @@ def _heard(word: str) -> str:
 def joined(word: str) -> bool:
     """Whether a word holds numbers joined by a dash, or a range with a word for one of them."""
     plain = word.translate(HYPHENS)
-    return bool(_JOINED.search(plain) or _WORDED.search(plain))
+    return bool(_JOINED.search(plain) or _WORDED.search(plain) or _BESIDE_NOON.search(re.sub(_DASH, "-", plain)))
 
 
 def written_out(core: str) -> str:

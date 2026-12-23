@@ -1,6 +1,7 @@
 """Ordinary script lines, each with what is said or None for a refusal; what a listing shows; and that no
 mix of digits and marks does anything but read or refuse. misaki only, no voice model."""
 
+import itertools
 import random
 
 import pytest
@@ -463,6 +464,8 @@ def test_a_part_of_the_day_elsewhere_is_still_read(english, word):
         "We work night-noon-and-morning.",
         "afternoon-noon-ish",
         "night-midnight-snack",
+        "Morning--noon--night.",
+        "night--noon--morning",
     ],
 )
 def test_a_longer_compound_with_a_part_of_the_day_and_noon_is_still_read(english, line):
@@ -472,3 +475,18 @@ def test_a_longer_compound_with_a_part_of_the_day_and_noon_is_still_read(english
 def test_evening_and_noon_in_a_longer_compound_stay_refused(english):
     with pytest.raises(JobError, match="is no range"):
         phonemes.words(english, "An evening-noon-and-night job.")
+
+
+def test_noon_and_a_part_of_the_day_are_refused_only_with_no_word_joined_on_either_side():
+    dashes = [char * width for char in "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212" for width in (1, 2, 3)]
+    dashes += ["-\u2013", "\u2014-"]
+    befores, afters = ["", *(f"and{dash}" for dash in dashes)], ["", *(f"{dash}and" for dash in dashes)]
+    pairs = [
+        pair for noon in ("noon", "Midnight") for part in ("morning", "Afternoon", "night") for pair in ((noon, part), (part, noon))
+    ]
+    wrong = [
+        word
+        for (first, second), middle, before, after in itertools.product(pairs, dashes, befores, afters)
+        if spoken.joined(word := f"{before}{first}{middle}{second}{after}") != (not before and not after)
+    ]
+    assert not wrong, (len(wrong), wrong[:10])
