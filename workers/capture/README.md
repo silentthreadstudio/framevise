@@ -269,6 +269,10 @@ Not repeatable, and not detected:
 - A scroll-driven animation may differ while its box is scrolled a step at a time.
 - `will-change` put on an element as it moves may draw its edge differently.
 - An animated SVG shown by an `<img>` runs in real time.
+- A loop that goes through a task between two animation frames (`setTimeout`, `MessageChannel`)
+  steps once a frame: 30 times a second at 30 frames, where a browser does 60.
+- In an animation frame callback `window.event` is set, and what a callback queues as a microtask
+  runs after the other callbacks of its pass.
 - A layer moved by a `setTimeout` or `setInterval` callback, between two frames, may keep a picture
   made there, at its edge: move it by `requestAnimationFrame`, or ask for `"motion": "instant"`.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
