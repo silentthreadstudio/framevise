@@ -80,6 +80,10 @@ const puppeteer = require(require("module").createRequire(cli).resolve("puppetee
 
 /** Every way but plain text the browser paints a letter; each in a family nobody has. */
 const PAINTED: Record<string, string> = {
+  Rule: `<style>#q::after{content:"or";font-family:'Zzfv Rule'}</style><hr id="q">`,
+  Check: `<style>#r::before{content:"on";font-family:'Zzfv Check'}</style><input type="checkbox" id="r">`,
+  Radio: `<style>#t::before{content:"on";font-family:'Zzfv Radio'}</style><input type="radio" id="t">`,
+  Value: `<input value="Quick" style="font-family:'Zzfv Value'">`,
   First: `<style>#a::first-letter{font-family:'Zzfv First',serif;font-size:60px}</style><p id="a">Quick</p>`,
   Line: `<style>#b::first-line{font-family:'Zzfv Line',serif}</style><p id="b">Quick</p>`,
   Number: `<style>#c li::marker{font-family:'Zzfv Number',serif}</style><ol id="c"><li>Quick</li></ol>`,
@@ -91,11 +95,6 @@ const PAINTED: Record<string, string> = {
   IconBefore: `<style>#g::before{content:"\\f015";font-family:'Zzfv IconBefore'}</style><i id="g"></i>`,
   Slot: `<div id="h"></div><script>h.attachShadow({mode:"closed"}).innerHTML="<slot style=\\"font-family:'Zzfv Slot',serif\\">Quick</slot>"</script>`,
   Slotted: `<div id="j">Quick</div><script>j.attachShadow({mode:"closed"}).innerHTML="<slot style=\\"font-family:'Zzfv Slotted',serif\\"></slot>"</script>`,
-  Select: `<select style="font:30px 'Zzfv Select',serif"><option>Quick</select>`,
-  Button: `<input type="submit" style="font:30px 'Zzfv Button',serif">`,
-  Placeholder: `<style>#k::placeholder{font-family:'Zzfv Placeholder',serif}</style><input id="k" placeholder="Quick">`,
-  Summary: `<details style="font-family:'Zzfv Summary',serif"></details>`,
-  Alt: `<img src="/none.png" alt="Quick" width="200" height="40" style="font-family:'Zzfv Alt',serif">`,
 };
 
 /** What draws no glyph of a font: asking about it would fail a right film. */
@@ -103,6 +102,7 @@ const UNPAINTED = `<ul style="list-style:disc"><li style="font-family:serif">x</
 <style>#u li::marker{font-family:'Zzfv Disc'}#n::first-letter{font-family:'Zzfv Empty'}</style>
 <ul id="u"><li>y</li></ul><p id="n"></p><input type="checkbox" style="font-family:'Zzfv Box'">
 <input type="hidden" value="v" style="font-family:'Zzfv Hid'">
+<iframe style="opacity:0" srcdoc="<p style=&quot;font-family:'Zzfv Faint'&quot;>In</p>"></iframe>
 <span style="display:contents;visibility:hidden;font-family:'Zzfv Unseen'">z</span>
 <div style="display:none"><span style="display:contents;font-family:'Zzfv Away'">z</span></div>`;
 

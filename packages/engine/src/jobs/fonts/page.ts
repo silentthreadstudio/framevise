@@ -6,16 +6,21 @@
  * wide: what the family lacks measures exactly that.
  *
  * Asked about: every text node shown in the frame, in the page, its shadow roots and its frames;
- * `::before`, `::after`, `::first-letter`, `::first-line`, `::marker`; what a form control, a
- * `details` without a summary and a broken picture's `alt` write; and `fillText` on a canvas.
- * A face in error that would have drawn one of the letters is told with its file.
+ * `::before`, `::after`, `::first-letter`, `::first-line`, `::marker`; the value or placeholder of
+ * a field; and `fillText` on a canvas. A face in error that would have drawn one of the letters is
+ * told with its file.
  *
  * Known limits, what the browser can paint that is not asked about, so a stand-in there passes:
  * - a closed shadow root written in the HTML (no script can reach it);
  * - text of a worker's canvas (told as unchecked), of `drawElementImage`, and of WebGL drawn from
  *   glyphs of the page's own making;
  * - an SVG or other picture file, also as a background or through `object` and `embed`;
- * - the browser's own controls inside `video` and `audio`, their captions, and validation bubbles;
+ * - what the browser itself writes: a `select`'s options, a button's or a file field's own label,
+ *   date fields, the summary of a `details` that has none, a broken picture's `alt`, a
+ *   `::placeholder` rule's font, the controls and captions of `video`, validation bubbles;
+ * - text in a `clipPath` whose `svg` is off the frame, and a `symbol` of a hidden `svg` drawn by
+ *   `use`;
+ * - first drawn offline, a symbol the renderer's face of a family lacks and the whole family holds;
  * - `::scroll-marker`, `::scroll-button`, `@page` margin boxes;
  * - text outside the frame whose shadow or reflection falls inside it;
  * - a font the renderer draws in another's place under the name asked (Helvetica from Inter).
@@ -248,31 +253,6 @@ const SCRIPT = String.raw`
       }
     }
   };
-  /** What the browser itself writes for an element. */
-  const widget = (n, s) => {
-    const name = n.localName;
-    if (name === "input" || name === "textarea") {
-      const type = n.type;
-      if (/^(hidden|checkbox|radio|range|color|image|password)$/.test(type) || !shown(n, s)) return;
-      if (type === "file") return styled(getComputedStyle(n, "::file-selector-button"), "Choose File No file chosen");
-      if (/^(submit|reset|button)$/.test(type)) {
-        return styled(s, n.hasAttribute("value") ? n.value : type === "submit" ? "Submit" : type === "reset" ? "Reset" : "");
-      }
-      if (/^(date|time|month|week|datetime-local)$/.test(type)) return styled(s, "0123456789");
-      if (n.value) return styled(s, n.value);
-      if (n.placeholder) styled(getComputedStyle(n, "::placeholder"), n.placeholder);
-    } else if (name === "select") {
-      if (!shown(n, s)) return;
-      const list = n.multiple || n.size > 1;
-      for (const o of list ? n.querySelectorAll("option, optgroup") : n.selectedOptions) {
-        styled(list ? getComputedStyle(o) : s, o.label);
-      }
-    } else if (name === "details") {
-      if (!n.querySelector(":scope > summary") && shown(n, s)) styled(s, "Details");
-    } else if (name === "img") {
-      if (n.alt && n.complete && !n.naturalWidth && shown(n, s)) styled(s, n.alt);
-    }
-  };
   const walk = (root) => {
     const walker = document.createTreeWalker(root, 5);
     const lettered = sheetsOf(root).some(firsts);
@@ -292,7 +272,7 @@ const SCRIPT = String.raw`
         shadows.add(n.shadowRoot);
         slotsOf(n.shadowRoot);
       }
-      if (/^i?frame$/.test(n.localName)) {
+      if (/^i?frame$/.test(n.localName) && getComputedStyle(n).opacity !== "0") {
         try {
           const inner = n.contentWindow.__fvFonts();
           for (const x of inner.said) bad.set("frame" + JSON.stringify(x), x);
@@ -301,10 +281,15 @@ const SCRIPT = String.raw`
           unseen.add("a frame " + String(n.id || n.src).slice(0, 60));
         }
       }
-      if (/^(head|script|style|meta|link|title|template|noscript|br|hr)$/.test(n.localName)) continue;
+      if (/^(head|script|style|meta|link|title|template|noscript|br)$/.test(n.localName)) continue;
       const s = getComputedStyle(n);
-      widget(n, s);
-      if (!/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s, lettered);
+      const field = /^(input|textarea)$/.test(n.localName);
+      const boxed = /^(checkbox|radio)$/.test(n.type);
+      if (field && !boxed && !/^(hidden|range|color|image|password)$/.test(n.type) && shown(n, s)) {
+        styled(s, n.value || n.placeholder || "");
+      }
+      // A replaced element draws no pseudo-element; a tick box and a radio button do.
+      if (boxed || !/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s, lettered);
     }
   };
   window.__fvFonts = () => {
