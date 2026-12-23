@@ -27,6 +27,7 @@ import {
   DEFAULT_HYPERFRAMES_VERSION,
   HYPERFRAMES_KIND,
   type HyperframesOptions,
+  type HyperframesOutput,
   hyperframesRunner,
   type Spawn,
 } from "../../src/jobs/index.ts";
@@ -136,7 +137,9 @@ describe("a web font, with the real CLI", {
           frames,
           ...(kept && { film: at }),
         };
-        return (await scheduler.submit({ film: "fonts", kind: HYPERFRAMES_KIND, input }).done).job;
+        const done = await scheduler.submit({ film: "fonts", kind: HYPERFRAMES_KIND, input }).done;
+        const found = (done.output as HyperframesOutput | undefined)?.fonts;
+        return { ...done.job, standIns: found?.standIns ?? [], notes: found?.notes ?? [] };
       } finally {
         await scheduler.close();
         journal.close();
@@ -217,6 +220,128 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
     assert.equal(job.status, "failed");
     assert.match(job.reason ?? "", /could not check the fonts of this render/);
     assert.equal(f.pictures().length, 0);
+  });
+
+  // The verifier's cases: nine that drew the wrong font without a word, and right ones that failed.
+  const Z = "'Zzfv Test', serif";
+  const N = "'Zzfv Nowhere'";
+  const root = 'document.getElementById("root")';
+  const script = (code: string) => `<script>${code}</script>`;
+  const own = '@font-face { font-family: "Own"; src: url("fonts/own.ttf"); }';
+  const ttf = () => ({
+    "fonts/own.ttf": readFileSync("/System/Library/Fonts/Supplemental/Courier New.ttf"),
+  });
+  type Case = [
+    name: string,
+    html: string,
+    network: "online" | "offline",
+    sentence?: RegExp | undefined,
+    files?: () => Record<string, Buffer | string>,
+  ];
+  const CASES: Case[] = [
+    ["a family not downloaded", page(Z), "offline", /Zzfv Test 400 could not be fetched/],
+    [
+      "Inter italic",
+      page("Inter, sans-serif", { style: "font-style: italic" }),
+      "offline",
+      /Inter 400 italic/,
+    ],
+    [
+      "Inter 600 by a variable",
+      page("Inter, sans-serif", { css: ":root{--w:600}", style: "font-weight: var(--w)" }),
+      "offline",
+      /Inter 600/,
+    ],
+    [
+      "Inter 600 by a script",
+      page("Inter, sans-serif", { body: script(`${root}.style.fontWeight=600`) }),
+      "offline",
+      /Inter 600/,
+    ],
+    [
+      "Noto Serif, the Mac has a namesake",
+      page("'Noto Serif', serif"),
+      "offline",
+      /Noto Serif 400/,
+    ],
+    ["a family named in Chinese", page("'思源宋体', serif"), "offline", /思源宋体/],
+    [
+      "nobody has it, font shorthand",
+      page("", { style: `font: 24px ${N}, serif` }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "nobody has it, a variable",
+      page("var(--d)", { css: `:root{--d:${N}, serif}` }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "set only in style.css",
+      page("", { head: '<link rel="stylesheet" href="style.css">' }),
+      "online",
+      /Zzfv Test is on neither/,
+      () => ({ "style.css": `#root{font-family:${Z}}` }),
+    ],
+    [
+      "set only by a script",
+      page("serif", { body: script(`${root}.style.fontFamily="Zzfv Test, serif"`) }),
+      "online",
+      /Zzfv Test is on neither/,
+    ],
+    [
+      "on a canvas",
+      page("serif", {
+        body: `<canvas id="c"></canvas>${script(`const x=document.getElementById("c").getContext("2d");x.font="20px ${N}, serif";x.fillText("Hi",0,20)`)}`,
+      }),
+      "online",
+      /Nowhere is on neither/,
+    ],
+    [
+      "the film's own font, then one not downloaded",
+      page(`Own, ${Z}`, { css: own }),
+      "offline",
+      undefined,
+      ttf,
+    ],
+    [
+      "the film's own font, then Arial, at 600",
+      page("Own, Arial, sans-serif", { css: own, style: "font-weight: 600" }),
+      "offline",
+      undefined,
+      ttf,
+    ],
+    ["Inter 400", page("Inter, sans-serif"), "offline"],
+    ["Helvetica", page("Helvetica, sans-serif"), "offline"],
+    ["Georgia", page("Georgia, serif"), "offline"],
+    ["Menlo", page("Menlo, monospace"), "offline"],
+    ["sans-serif", page("sans-serif"), "offline"],
+    ["an arrow the font lacks", page("'League Gothic', serif", { body: " 思" }), "online"],
+  ];
+  for (const [name, html, network, sentence, files] of CASES) {
+    test(`${sentence ? "names" : "passes"}: ${name}, ${network}`, {
+      timeout: 120_000,
+    }, async () => {
+      const f = film(html, files?.());
+      source.off = network === "offline";
+      const job = await f.render();
+      assert.equal(job.status, "done", job.reason);
+      if (!sentence) return assert.deepEqual(job.standIns, []);
+      assert.match(job.standIns.join("\n"), sentence);
+    });
+  }
+
+  test("names a font a page takes from another web host", { timeout: 120_000 }, async () => {
+    const face = `@font-face { font-family: Far; src: url(${here()}/far.woff2); }`;
+    const script_ = script(
+      `const f=new FontFace("Far","url(${here()}/far.woff2)");document.fonts.add(f);f.load()`,
+    );
+    for (const html of [page("Far, serif", { css: face }), page("Far, serif", { body: script_ })]) {
+      const job = await film(html).render();
+      assert.equal(job.status, "done", job.reason);
+      assert.match(job.standIns.join("\n"), /loads a font from 127\.0\.0\.1/);
+    }
   });
 
   test("asks the page where the CLI runs in Bun", { timeout: 120_000 }, async () => {

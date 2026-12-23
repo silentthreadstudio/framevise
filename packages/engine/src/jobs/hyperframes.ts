@@ -46,6 +46,7 @@ import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
+import { judge } from "./fonts/judge.ts";
 import { FONT_PRELOAD } from "./fonts/preload.ts";
 import { FONT_RECORD, recordDrawn } from "./fonts/record.ts";
 import { type FontFetch, fontServer } from "./fonts/serve.ts";
@@ -243,8 +244,14 @@ export interface HyperframesOutput {
   /** The frame folder as created, ending in `.noindex`. */
   folder: string;
   frames: number;
-  /** The families this job made a whole copy of in the film. */
-  whole?: string[];
+  /** What the drawing found of web fonts; absent with no film to keep them in. */
+  fonts?: {
+    /** A sentence for each font a stand-in was drawn for. */
+    standIns: string[];
+    notes: string[];
+    /** The families this job made a whole copy of. */
+    whole: string[];
+  };
 }
 
 export interface HyperframesOptions {
@@ -347,6 +354,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
       HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
     };
+    const standIns = new Set<string>();
+    const notes = new Set<string>();
     /** Aborts, with the reason, once a volume the job writes to is short of the margin. */
     const short = new AbortController();
     const look = async () => {
@@ -394,7 +403,11 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       short.signal.throwIfAborted();
       // Before its frames are placed, so none is there without what it was drawn with.
       if (why === undefined && fonts) {
-        recordDrawn(folder, { letters: fonts.use().letters, standIns: [] });
+        const verdict = judge({ ...fonts.asked(), ...fonts.use() });
+        for (const family of verdict.broken) fonts.drop(family);
+        for (const sentence of verdict.standIns) standIns.add(sentence);
+        for (const sentence of verdict.notes) notes.add(sentence);
+        recordDrawn(folder, { letters: fonts.use().letters, standIns: verdict.standIns });
       }
       if (why === undefined) place(own, move, out, files, chunk);
       return why;
@@ -429,7 +442,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const output: HyperframesOutput = {
       folder,
       frames: input.to - input.from,
-      ...(fonts && { whole: fonts.use().whole }),
+      ...(fonts && {
+        fonts: { standIns: [...standIns], notes: [...notes], whole: fonts.use().whole },
+      }),
     };
     return { credits: 0, output };
   }
