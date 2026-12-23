@@ -112,3 +112,23 @@ describe("animations and transitions", { skip }, () => {
     assert.equal(said.length, 3, said.join(" "));
   });
 });
+
+describe("a window named page", { skip }, () => {
+  test("is a new window like any other", async () => {
+    const { said, events, navigations } = await take({
+      "index.html": html(
+        button(`const opened = window.open("/two.html", "page"); ${say("[opened, window.name]")};`),
+      ),
+    });
+    assert.deepEqual(said, [[null, ""]]);
+    assert.deepEqual(navigations, []);
+    assert.equal(events.filter((e) => e.kind === "open").length, 1);
+  });
+
+  test("a link to it is refused", async () => {
+    await assert.rejects(
+      take({ "index.html": html(link("two.html", 'target="page"')) }),
+      /opened a new window for \/two\.html/,
+    );
+  });
+});

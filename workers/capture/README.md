@@ -144,6 +144,9 @@ while the first page loads are followed, and logged as one line, `url` `/` on fr
 at another address. A `blob:`, `data:`
 or `about:blank` document has one too, with no `status`, and `blob:` or `data:` alone as its `url`.
 
+The film's page's frame has no name, so `window.name` is `""` as in a new tab, and a link or
+`window.open` naming a window asks for a new one, `page` as much as any other name.
+
 The page stays where it is, and nothing is logged, for a link to an anchor, `pushState`, a navigation
 the page cancels or handles itself, a step back that moves only a frame inside it or goes past its first
 page, and an answer the browser does not show as a page: a download, a PDF, a CSV or zip file, or one
