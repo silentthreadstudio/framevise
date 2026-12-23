@@ -4,7 +4,7 @@
  * up for the test; the real ten are checked by the local-only hash map suite.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -124,6 +124,39 @@ describe("the manifest ledger", () => {
       readManifest(dir).map((a) => a.id),
       ["a", "b", "c"],
     );
+  });
+
+  const ids = () => readManifest(dir).map((a) => a.id);
+  const held = () => readFileSync(join(dir, "manifest.jsonl"), "utf8");
+  const hold = (text: string) => writeFileSync(join(dir, "manifest.jsonl"), text);
+  const line = (id: string) => JSON.stringify(asset(id));
+
+  test("starts a new line after a last line saved without its end", () => {
+    for (const before of [line("a"), `${line("z")}\r\n${line("a")}`, `${line("a")}\r`]) {
+      hold(before);
+      appendAssets(dir, [asset("b")]);
+      appendAssets(dir, [asset("c")]);
+      assert.deepEqual(ids().slice(-3), ["a", "b", "c"]);
+      assert.ok(held().startsWith(`${before}\n{`), "the lines there are kept as they were");
+    }
+  });
+
+  test("adds no empty line to a file that ends its last line, or holds only blank ones", () => {
+    for (const before of ["", "\n", "\r\n\r\n", "\n\n", `${line("a")}\r\n`]) {
+      hold(before);
+      appendAssets(dir, [asset("b")]);
+      assert.equal(held(), `${before}${line("b")}\n`);
+    }
+    hold("  ");
+    appendAssets(dir, [asset("b")]);
+    assert.equal(held(), `  \n${line("b")}\n`);
+  });
+
+  test("refuses to add after half a row, naming its line and changing nothing", () => {
+    const before = `${line("a")}\n${line("b").slice(0, 20)}`;
+    hold(before);
+    assert.throws(() => appendAssets(dir, [asset("c")]), /manifest\.jsonl line 2 is not JSON/);
+    assert.equal(held(), before);
   });
 
   test("refuses an id already in the file, writing nothing", () => {

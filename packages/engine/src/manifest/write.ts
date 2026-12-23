@@ -3,7 +3,7 @@
  * Every row is checked with the spec's schema before any is written, and an id already in the file
  * (or twice in one append) is refused, so a row is never replaced.
  */
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Asset } from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
@@ -36,6 +36,13 @@ export function readManifest(dir: string): Asset[] {
     });
 }
 
+/** Whether the file at `path` holds something and its last line has no end. */
+function unended(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const last = readFileSync(path).at(-1);
+  return last !== undefined && last !== "\n".charCodeAt(0);
+}
+
 /** Appends `assets` to the film's manifest; refuses them all if one is invalid or its id is taken. */
 export function appendAssets(dir: string, assets: readonly unknown[]): Asset[] {
   const rows = assets.map((a, i) => parseRecord(Asset, a, `asset ${i}`));
@@ -50,7 +57,11 @@ export function appendAssets(dir: string, assets: readonly unknown[]): Asset[] {
     taken.add(row.id);
   }
   if (rows.length > 0) {
-    appendFileSync(join(dir, MANIFEST), rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+    const path = join(dir, MANIFEST);
+    // One saved by hand may lack its last newline; the rows must not join that line. One write, so
+    // a kill leaves no newline without its rows.
+    const start = unended(path) ? "\n" : "";
+    appendFileSync(path, start + rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
   }
   return rows;
 }
