@@ -26,14 +26,21 @@ const PRIVATE = /^\.[0-9a-f]{8}$/;
 /**
  * Removes the files a killed start left under such a name in `home`: plain files and sockets only,
  * so that no folder or link is touched. Only the journal's holder makes them, so call it holding
- * the journal, before making one: none is then in use.
+ * the journal, before making one: none is then in use. One that cannot be removed does not stop the
+ * others; its error is thrown after them.
  */
 export function clearLeft(home: string): void {
+  const failed: unknown[] = [];
   for (const entry of readdirSync(home, { withFileTypes: true })) {
     if (PRIVATE.test(entry.name) && (entry.isFile() || entry.isSocket())) {
-      rmSync(join(home, entry.name), { force: true });
+      try {
+        rmSync(join(home, entry.name), { force: true });
+      } catch (e) {
+        failed.push(e);
+      }
     }
   }
+  if (failed.length > 0) throw failed[0];
 }
 
 /** Moves the file just made at `made` to `path`, replacing what is there, and notes it as ours. */

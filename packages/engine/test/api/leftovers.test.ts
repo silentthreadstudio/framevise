@@ -3,6 +3,7 @@
  * clears the ones a killed engine left, a failed start leaves none, and nothing else is touched.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -51,6 +52,30 @@ describe("an engine's private files", () => {
       assert.deepEqual(beside(home), kept);
       assert.equal(existsSync(outside), true);
     }));
+
+  test(
+    "a leftover that cannot be removed does not stop the clearing",
+    {
+      skip: process.platform !== "darwin",
+    },
+    () =>
+      withHome(async ({ home }) => {
+        // Listed first, and under the flag macOS refuses to remove it.
+        const stuck = join(home, ".00000000");
+        for (const name of [".00000000", ".11111111", ".ffffffff"]) {
+          writeFileSync(join(home, name), "");
+        }
+        execFileSync("chflags", ["uchg", stuck]);
+        try {
+          const engine = await serve({ home, log: () => {} });
+          await engine.stop();
+
+          assert.deepEqual(beside(home), [".00000000", "films.json"]);
+        } finally {
+          execFileSync("chflags", ["nouchg", stuck]);
+        }
+      }),
+  );
 
   test("a start that is refused the journal clears nothing", () =>
     withHome(async ({ home }) => {
