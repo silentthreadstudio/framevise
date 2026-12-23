@@ -60,6 +60,11 @@
   margin-left: auto;
 }
 
+/* The way to the decision while it is below the work: held at the bottom of the window. */
+.dock {
+  display: none;
+}
+
 .side {
   position: sticky;
   top: var(--bar-height);
@@ -160,6 +165,25 @@
   .options label {
     transition: none;
   }
+}
+
+.picked-name {
+  font-size: var(--type-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.side .file-names ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-name {
+  font-family: var(--mono);
+  font-size: var(--type-mono);
 }
 
 /* The critic's words. */
@@ -278,8 +302,18 @@
   font-weight: 600;
 }
 
-/* A decision made. */
+/* A decision made is stamped; vermilion is an approval, and anything else stays neutral. */
+.verdict {
+  justify-self: start;
+  padding: var(--space-1) var(--space-3);
+  border: 2px solid var(--text);
+  border-radius: var(--radius-control);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
 .verdict[data-verdict="approve"] {
+  border-color: var(--stamp);
   color: var(--stamp);
 }
 
@@ -347,8 +381,7 @@
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--raise);
-  font-family: var(--mono);
-  font-size: var(--type-mono);
+  font-size: var(--type-body);
 }
 
 .file > h2 span {

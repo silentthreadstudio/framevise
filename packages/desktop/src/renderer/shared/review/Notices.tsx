@@ -1,6 +1,7 @@
 /** What the owner should know before reading the submission: the engine, the round, what is amiss. */
 import type { Note, RoomSubmission } from "@framevise/spec";
 import { Notice } from "../../shared/ui/index.ts";
+import { formatName } from "../words.ts";
 import { count, PLAN_UNREAD } from "./model.ts";
 
 /** Stays on screen, and keeps the focus, while what it asked for is on its way. */
@@ -30,14 +31,25 @@ export function Notices(props: {
   /** Reads the gate again, after a read of it that did not come. */
   onReread: (() => void) | undefined;
   submission: RoomSubmission | undefined;
-  /** The styleframe plan could not be read, and nothing by the verdicts says so. */
-  planUnread: boolean;
+  /** For a screen with no plan error to read: says the plan did not. */
+  planUnread?: boolean;
 }) {
   const { submission, notes } = props;
   return (
     <>
       {/* There before it has anything to say, so what appears in it is announced. */}
       <div className="notices" role="status" aria-atomic="false">
+        {submission?.planError && (
+          <Notice as="div" tone="bad">
+            <p>
+              {PLAN_UNREAD} Approve is off, and the files shown are the folder as it is, not a
+              chosen set of key pictures.
+            </p>
+            <p className="muted">
+              {submission.planError.replace(/^the plan could not be read: /, "What is wrong: ")}
+            </p>
+          </Notice>
+        )}
         {!props.online && (
           <Notice tone="bad">
             The engine stopped. This page connects again by itself, and loads the files again then.
@@ -69,7 +81,9 @@ export function Notices(props: {
           <ul>
             {notes.map((note) => (
               <li key={note.id}>
-                {note.where.format && <span className="muted">{note.where.format} · </span>}
+                {note.where.format && (
+                  <span className="muted">{formatName(note.where.format)} · </span>
+                )}
                 {note.text} <span className="muted">({note.state})</span>
                 {note.where.region && <span className="muted">, {props.where(note)}</span>}
               </li>
@@ -78,16 +92,14 @@ export function Notices(props: {
         </details>
       )}
       {submission?.truncated && (
-        <Notice tone="bad">
-          The engine lists only the first {submission.files.length} submitted files.
-        </Notice>
+        <Notice tone="bad">Not every submitted file or still is listed here.</Notice>
       )}
       {(!submission || submission.files.length === 0) && (
         <Notice tone="bad">
           No submitted files are on disk for this stage. There is nothing to approve.
         </Notice>
       )}
-      {props.planUnread && <Notice tone="bad">{PLAN_UNREAD}</Notice>}
+      {props.planUnread && !submission?.planError && <Notice tone="bad">{PLAN_UNREAD}</Notice>}
     </>
   );
 }

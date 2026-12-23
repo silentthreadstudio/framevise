@@ -59,7 +59,7 @@ module.exports = async ({ electron, app, win }) => {
     app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
     const film = gate.split(".")[0];
     await until(
-      `location.hash === '#gate/${gate}' && document.querySelector('.board-head p')?.textContent.startsWith('${film}') && (${ready})`,
+      `location.hash === '#gate/${gate}' && document.querySelector('.board')?.dataset.film === '${film}' && (${ready})`,
       `opened ${gate}`,
     );
   };
@@ -81,13 +81,13 @@ module.exports = async ({ electron, app, win }) => {
   await expect(`${approve}.disabled`, "Approve waits for another look");
 
   // A pick and a note hold for the round they were made in.
-  await go("concept-film.concept", `document.querySelector('.options') && ${loaded}`);
-  await click("document.querySelector('input[value=paper]')");
+  await go("concept-film.concept", `document.querySelector('.idea') && ${loaded}`);
+  await click("document.querySelector('#pick-paper')");
   await type(".field textarea", "Ship the paper one.");
   step("concept-again");
-  await until("document.querySelector('.options').textContent.includes('CGI')", "round two shown");
+  await until("document.querySelector('.ideas').textContent.includes('CGI')", "round two shown");
   await until(loaded, "loaded");
-  await expect("!document.querySelector('.options input:checked')", "nothing picked");
+  await expect("!document.querySelector('.idea [aria-pressed=true]')", "nothing picked");
   await expect("document.querySelector('.field textarea').value === ''", "the note is empty");
   await expect(
     "document.querySelector('.earlier').textContent.includes('Ship the paper one.')",
@@ -95,14 +95,21 @@ module.exports = async ({ electron, app, win }) => {
   );
 
   // A decision with its pick reaches the journal, without the earlier words.
-  await click("document.querySelector('input[value=ledger]')");
+  // A digit typed into the note is a digit; anywhere else it picks, and focus goes with the pick.
+  const digit = (code) =>
+    js(`(${code}).dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }))`);
+  await digit("document.querySelector('.field textarea')");
+  await expect("!document.querySelector('.idea [aria-pressed=true]')", "typing picks nothing");
+  await digit("document.body");
+  await until("document.activeElement.id === 'pick-ledger'", "picked by its number");
+  await expect("document.querySelector('.picked-name').textContent === 'Idea 2, Ledger'", "named");
   await click(approve);
   await until("document.querySelector('.decided')", "decided");
   const [last] = journal("concept-film", "concept").slice(-1);
   if (last.pick !== "ledger" || last.note) throw new Error(JSON.stringify(last));
 
   await until("document.activeElement.id === 'verdict'", "focus on the verdict");
-  await expect("document.title === 'Review concept · concept-film · framevise'", "the title");
+  await expect("document.title === 'Choose the idea · Two beats · framevise'", "the title");
 
   // The next gate waiting is offered and opens only when asked for.
   await until("document.querySelector('.next-up button')", "offered what comes next");

@@ -1,5 +1,12 @@
 /** One gate: what was submitted, large and first, and beside it the decision. */
-import type { Box, RoomFilmResponse, RoomGate, RoomSubmission, Verdict } from "@framevise/spec";
+import type {
+  Box,
+  RoomFile,
+  RoomFilmResponse,
+  RoomGate,
+  RoomSubmission,
+  Verdict,
+} from "@framevise/spec";
 import { useEffect, useRef, useState } from "react";
 import {
   type Connection,
@@ -12,6 +19,7 @@ import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.
 import { type Earlier, moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
 import { fileId, type Source, SubmittedFile, size } from "../../shared/review/Files.tsx";
 import { type FilmShape, readFilmShape } from "../../shared/review/film-json.ts";
+import { CONCEPT_FILE, ideaPictures } from "../../shared/review/ideas.ts";
 import { useLoads } from "../../shared/review/loads.ts";
 import {
   count,
@@ -22,7 +30,6 @@ import {
   holding,
   loadingCount,
   named,
-  PLAN_UNREAD,
   readiness,
   regionWords,
   setAside,
@@ -35,11 +42,11 @@ import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/rel
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice } from "../../shared/ui/index.ts";
+import { fileTitle, formatName, ideaTitle, stepTitle } from "../../shared/words.ts";
+import { Ideas } from "./Ideas.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { filmTime, momentId, type Scale, Styleframes } from "./Styleframes.tsx";
-
-const ASIDE_ID = "set-aside";
 
 function useRatio(): number {
   const [ratio, setRatio] = useState(() => globalThis.devicePixelRatio || 1);
@@ -86,8 +93,10 @@ export function GateBoard(props: {
     (engine) => engine.films(),
     () => true,
   );
-  const waiting = films.data?.flatMap(({ film, gate }) =>
-    gate && gate.gate_id !== gateId ? [{ film, stage: gate.stage, gateId: gate.gate_id }] : [],
+  const waiting = films.data?.flatMap(({ film, title, gate }) =>
+    gate && gate.gate_id !== gateId
+      ? [{ film, title, stage: gate.stage, gateId: gate.gate_id }]
+      : [],
   );
   /** Counts the times this gate opened again while on screen, and the times the owner retried. */
   const [again, setAgain] = useState({ reopened: 0, retried: 0 });
@@ -110,7 +119,7 @@ export function GateBoard(props: {
     return (
       <Waiting
         film={film}
-        title={gone ? "Nothing to review here" : `Review ${gateId.slice(film.length + 1)}`}
+        title={gone ? "Nothing to review here" : stepTitle(gateId.slice(film.length + 1))}
         named={!gone}
         onOpen={props.onOpen}
         {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
@@ -250,7 +259,21 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
 
   const styleframes = row.gate.stage === "styleframes";
   const known = typeof shape === "string" ? undefined : shape;
-  const others = submission ? filesToRead(submission) : [];
+  const toRead = submission ? filesToRead(submission) : [];
+  const options = row.options ?? [];
+  // The ideas are read as cards, and the pictures made for them lead their cards.
+  const cards =
+    row.gate.stage === "concept" &&
+    (options.length > 0 || toRead.some((file) => file.path === CONCEPT_FILE));
+  const carded = new Set(
+    cards
+      ? [
+          CONCEPT_FILE,
+          ...options.flatMap(({ id }) => ideaPictures(toRead, id).map((file) => file.path)),
+        ]
+      : [],
+  );
+  const others = toRead.filter((file) => !carded.has(file.path));
   const aside = submission ? setAside(submission) : [];
   const moments = submission?.moments ?? [];
   const formats = submission ? formatsOf(submission, known) : [];
@@ -361,25 +384,34 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     target?.focus({ preventScroll: true });
   };
   const entries = [
-    ...moments.map((m) => ({ id: momentId(m.id), label: m.id })),
-    ...others.map((f) => ({ id: fileId(f.path), label: named(f.path) })),
-    ...(aside.length > 0 ? [{ id: ASIDE_ID, label: "Not part of the approval" }] : []),
+    ...moments.map((m, i) => ({ id: momentId(m.id), label: `Picture ${i + 1}` })),
+    ...others.map((f) => ({ id: fileId(f.path), label: fileTitle(named(f.path)) })),
   ];
+  const stillName = (moment: string, format: string) => {
+    const at = moments.findIndex((m) => m.id === moment);
+    return `${at < 0 ? "an earlier picture" : `Picture ${at + 1}`}, ${formatName(format)}`;
+  };
+  const pickOf = pending
+    ? draft.pick
+    : row.gate.status === "decided"
+      ? row.gate.decision.pick
+      : undefined;
+  const pickedAt = options.findIndex((option) => option.id === pickOf);
+  const picked =
+    pickOf && pickedAt >= 0
+      ? `Idea ${pickedAt + 1}, ${ideaTitle(pickOf, pickedAt + 1)}`
+      : undefined;
+  // "Idea 2, Idea 2" says nothing twice.
+  const pickedName = picked?.replace(/^(Idea \d+), \1$/, "$1");
 
   return (
-    <div className="board">
+    <div className="board" data-board={cards ? "ideas" : "work"} data-film={film}>
       <main className="work">
         <header className="board-head">
-          <p className="muted">
-            {film}
-            {detail.mode === "lab" && " · lab"}
-          </p>
-          <h1 ref={heading} tabIndex={-1}>
-            Review {row.gate.stage}
+          {detail.mode === "lab" && <p className="muted">Lab film</p>}
+          <h1 ref={heading} tabIndex={-1} className={cards ? "sr-only" : undefined}>
+            {stepTitle(row.gate.stage)}
           </h1>
-          <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
-            Go to the decision
-          </Button>
         </header>
         <Notices
           online={online}
@@ -391,12 +423,16 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           where={(note) => wordsFor(note.where.format, note.where.region)}
           onReread={props.onReread}
           submission={submission}
-          planUnread={
-            styleframes &&
-            Boolean(submission && !submission.moments) &&
-            !holds.some((hold) => hold.say === PLAN_UNREAD)
-          }
         />
+        {cards && (
+          <Ideas
+            options={options}
+            submission={submission}
+            source={source}
+            picked={pickOf}
+            {...(pending ? { onPick: (pick: string) => update((d) => ({ ...d, pick })) } : {})}
+          />
+        )}
         {moments.length > 0 && (
           <Styleframes
             moments={moments}
@@ -421,25 +457,21 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
               : {})}
           />
         )}
-        {others.map((file) => (
-          <SubmittedFile key={file.path} file={file} source={source} />
-        ))}
-        {aside.length > 0 && (
-          <section className="set-aside" id={ASIDE_ID} tabIndex={-1} aria-labelledby="aside-title">
-            <h2 id="aside-title">Other files, not part of the approval</h2>
-            <p>
-              You are deciding on the planned moments and formats above, and nothing else. These
-              files are in the folder too. None of them stands in for a still.
-            </p>
-            <ul className="aside-list">
-              {aside.map((file) => (
-                <li key={file.path}>
-                  {named(file.path)} <span className="muted">{size(file.bytes)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+        {others.map((file) =>
+          // The cards say what the long form says, so it waits closed. It loads all the same.
+          cards && file.path === "concepts.md" ? (
+            <details className="as-written" key={file.path}>
+              <summary>The ideas in full</summary>
+              <SubmittedFile file={file} source={source} />
+            </details>
+          ) : (
+            <SubmittedFile key={file.path} file={file} source={source} />
+          ),
         )}
+        <div className="dock">
+          {cards && <p>{pickedName ?? "No idea picked yet"}</p>}
+          <Button onClick={() => jump(DECISION_ID)}>Go to the decision</Button>
+        </div>
       </main>
       <aside className="side" id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
@@ -467,11 +499,51 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           }}
           onShowOpen={focusNote}
           where={(note) => wordsFor(note.format, note.region)}
+          label={stillName}
+          {...(cards && options.length > 0
+            ? {
+                choice: {
+                  picked: pickedName,
+                  hint:
+                    options.length === 1
+                      ? "Press 1, or pick the card."
+                      : `Press 1 to ${Math.min(options.length, 9)}, or pick a card.`,
+                },
+              }
+            : {})}
         >
           {!pending && props.onOpen && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
-          <OnThisPage entries={entries} onJump={jump} />
+          {!cards && <OnThisPage entries={entries} onJump={jump} />}
+          <FileNames files={submission?.files ?? []} aside={aside} />
         </Decision>
       </aside>
     </div>
+  );
+}
+
+/** The one place file names are listed, for when one has to be found in the folder. */
+function FileNames({ files, aside }: { files: readonly RoomFile[]; aside: readonly RoomFile[] }) {
+  if (files.length === 0) return null;
+  const apart = new Set(aside.map((file) => file.path));
+  const row = (file: RoomFile) => (
+    <li key={file.path}>
+      <span className="file-name">{named(file.path)}</span>{" "}
+      <span className="muted">{size(file.bytes)}</span>
+    </li>
+  );
+  return (
+    <details className="file-names">
+      <summary>Files ({files.length})</summary>
+      <ul>{files.filter((file) => !apart.has(file.path)).map(row)}</ul>
+      {aside.length > 0 && (
+        <>
+          <p className="muted">
+            These are in the folder too, and are not part of the approval. None of them stands in
+            for a still.
+          </p>
+          <ul>{aside.map(row)}</ul>
+        </>
+      )}
+    </details>
   );
 }

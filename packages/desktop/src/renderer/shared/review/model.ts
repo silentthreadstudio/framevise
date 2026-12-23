@@ -187,6 +187,12 @@ export interface Hold {
 
 export const PLAN_UNREAD = "The styleframe plan could not be read.";
 
+/** What holds the approval while the plan does not read; the notice above the files says why. */
+export const PLAN_OFF = "Approve is off until the styleframe plan can be read.";
+
+/** A step that keeps no plan has no key pictures to approve. */
+export const NO_STILLS = "No key pictures are set out to approve.";
+
 export const TICK_DUE = "Look at what cannot be checked or shown here, then tick the box above.";
 
 /**
@@ -231,7 +237,7 @@ function flaw(
   const some = (n: number, one: string, many: string) =>
     `${count(n, "submitted file")} ${n === 1 ? one : many}.`;
   if (submission.truncated) {
-    return "The list of submitted files is cut short, so some are not shown here.";
+    return "The list of submitted files is cut short, so some files or stills are not listed.";
   }
   if (of("short")) return some(of("short"), "is not all there", "are not all there");
   if (of("failed")) return some(of("failed"), "did not load", "did not load");
@@ -239,7 +245,8 @@ function flaw(
   if (of("unshown")) return some(of("unshown"), "did not show", "did not show");
   if (of("cut")) return "A submitted file is too long to show whole.";
   if (!styleframes) return undefined;
-  if (!submission.moments) return PLAN_UNREAD;
+  if (submission.planError) return PLAN_OFF;
+  if (!submission.moments) return NO_STILLS;
   if (typeof shape === "string") {
     return "film.json could not be read, so the formats cannot be checked.";
   }

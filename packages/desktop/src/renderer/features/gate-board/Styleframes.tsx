@@ -10,6 +10,7 @@ import type { Source } from "../../shared/review/Files.tsx";
 import type { FilmShape } from "../../shared/review/film-json.ts";
 import { count } from "../../shared/review/model.ts";
 import { Button, Segmented } from "../../shared/ui/index.ts";
+import { clock, formatName } from "../../shared/words.ts";
 import { focusNote, NoteForm, regionOf } from "./NoteForm.tsx";
 import { Still } from "./Still.tsx";
 
@@ -55,12 +56,18 @@ export function Styleframes(props: StyleframesProps) {
           </button>
         </Segmented>
         <p className="muted">
-          {count(moments.length, "moment")} × {count(formats.length, "format")}
+          {count(moments.length, "picture")} × {count(formats.length, "format")}
           {scale === "true" && " · one still pixel per screen pixel"}
         </p>
       </div>
-      {moments.map((moment) => (
-        <Moment key={moment.id} {...props} moment={moment} time={filmTime(shape, moment)} />
+      {moments.map((moment, i) => (
+        <Moment
+          key={moment.id}
+          {...props}
+          moment={moment}
+          number={i + 1}
+          time={filmTime(shape, moment)}
+        />
       ))}
     </div>
   );
@@ -73,8 +80,24 @@ const fieldsOf = (box: Box | undefined): OpenNote["fields"] => ({
   h: box ? String(box.h) : "",
 });
 
-function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | undefined }) {
-  const { moment, time, formats, shape, scale, drafts, notes, open, onOpen, onNote, files } = props;
+function Moment(
+  props: StyleframesProps & { moment: RoomMoment; number: number; time: number | undefined },
+) {
+  const {
+    moment,
+    number,
+    time,
+    formats,
+    shape,
+    scale,
+    drafts,
+    notes,
+    open,
+    onOpen,
+    onNote,
+    files,
+  } = props;
+  const name = `Picture ${number}`;
   const mine = open?.moment === moment.id ? open : undefined;
   const drawing = mine && regionOf(mine.fields);
   /** One note is open at a time, so words are never dropped to make room for another. */
@@ -93,13 +116,20 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
     opener?.focus();
   };
   return (
-    <section className="moment" id={momentId(moment.id)} tabIndex={-1} aria-label={moment.id}>
+    <section
+      className="moment"
+      id={momentId(moment.id)}
+      tabIndex={-1}
+      aria-label={`${name}: ${moment.why}`}
+    >
       <header>
-        <h2>{moment.id}</h2>
         <p className="muted">
-          {moment.beat} at {moment.t} s{time !== undefined && ` · film ${time} s`}
+          {name}
+          {time !== undefined && ` · at ${clock(time)} in the film`}
         </p>
-        <p className="why">{moment.why}</p>
+        <h2 className="why" dir="auto">
+          {moment.why}
+        </h2>
       </header>
       <div className="stills" data-scale={scale}>
         {formats.map((format) => {
@@ -107,7 +137,7 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
           if (!still) {
             return (
               <p key={format} className="missing">
-                No {format} still was submitted for this moment.
+                No {formatName(format)} still was submitted for this picture.
               </p>
             );
           }
@@ -136,7 +166,8 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
             >
               <figcaption>
                 <span>
-                  {format} <span className="muted">{`${still.width} × ${still.height}`}</span>
+                  {formatName(format)}{" "}
+                  <span className="muted">{`${still.width} × ${still.height}`}</span>
                 </span>
                 {onNote && (
                   <Button
@@ -147,14 +178,14 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
                     Add note
                     <span className="sr-only">
                       {" "}
-                      on {moment.id}, {format}
+                      on {name}, {formatName(format)}
                     </span>
                   </Button>
                 )}
               </figcaption>
               <Still
                 key={files.client.mediaUrl(files.film, still.path, files.revision)}
-                moment={moment}
+                name={name}
                 scale={scale}
                 ratio={props.ratio}
                 still={still}
@@ -170,7 +201,7 @@ function Moment(props: StyleframesProps & { moment: RoomMoment; time: number | u
       </div>
       {mine && onNote && (
         <NoteForm
-          title={`Note on ${moment.id}, ${mine.format}`}
+          title={`Note on ${name}, ${formatName(mine.format)}`}
           size={shape?.formats[mine.format]}
           value={mine}
           onChange={onOpen}

@@ -11,6 +11,7 @@ import {
 } from "@framevise/spec";
 import { type ComponentProps, Fragment, type ReactNode } from "react";
 import { Button, Field, Notice } from "../../shared/ui/index.ts";
+import { doubt, formatName, ideaTitle } from "../words.ts";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
 import { type Hold, type Readiness, TICK_DUE } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
@@ -41,6 +42,13 @@ export interface DecisionProps {
   reloaded?: boolean;
   error?: string;
   onDecide(verdict: Verdict): void;
+  /**
+   * The options are cards on the page: the panel names the one picked and offers no list of its
+   * own.
+   */
+  choice?: { picked?: string | undefined; hint: string };
+  /** What a moment's still is called; its id is never shown. */
+  label?(moment: string, format: string): string;
 }
 
 export const DECISION_ID = "decision";
@@ -48,16 +56,19 @@ export const VERDICT_ID = "verdict";
 /** Stays while its words change, so focus put there is not lost. */
 export const WHY_ID = "why-not";
 
+const still = (moment: string, format: string) => `${moment}, ${formatName(format)}`;
+
 export function Decision(props: DecisionProps) {
   const { gate, draft, readiness, onDraft } = props;
   const { gate: row, options = [] } = gate;
   const { holds, loadAgain, reloaded } = props;
   const notice = { holds, loadAgain, reloaded };
+  const { choice, label = still } = props;
   if (row.status !== "pending") {
     return (
       <div className="decide-body">
         {row.status === "decided" ? (
-          <Decided gate={gate} />
+          <Decided gate={gate} choice={choice} />
         ) : (
           <p id={VERDICT_ID} tabIndex={-1}>
             This gate was skipped in lab mode. There is nothing to decide.
@@ -72,9 +83,12 @@ export function Decision(props: DecisionProps) {
 
   const open =
     draft.open &&
-    `A note on ${draft.open.moment}, ${draft.open.format} is still open. Keep it or cancel it.`;
+    `A note on ${label(draft.open.moment, draft.open.format)} is still open. Keep it or cancel it.`;
   const blocked = readiness.all ?? open ?? (props.sending ? "Sending your decision." : undefined);
-  const needsPick = options.length > 0 && !draft.pick ? "Pick an option to approve." : undefined;
+  const needsPick =
+    options.length > 0 && !draft.pick
+      ? `Pick ${choice ? "an idea" : "an option"} to approve.`
+      : undefined;
   const unsaid =
     !draft.note.trim() && draft.notes.length === 0
       ? "To ask for changes, write what to change."
@@ -89,7 +103,8 @@ export function Decision(props: DecisionProps) {
   return (
     <form className="decide" onSubmit={(event) => event.preventDefault()}>
       <div className="decide-body">
-        {options.length > 0 && (
+        {choice && <Picked {...choice} />}
+        {!choice && options.length > 0 && (
           <Options
             options={options}
             critics={gate.submission?.critics}
@@ -98,11 +113,16 @@ export function Decision(props: DecisionProps) {
             onDraft={onDraft}
           />
         )}
-        {options.length === 0 && gate.submission?.criticsUnreadable && <Unreadable />}
+        {!choice && options.length === 0 && gate.submission?.criticsUnreadable && <Unreadable />}
         <NotOffered options={options} critics={gate.submission?.critics} />
-        <Field label="Note">
+        <Field label="A note for your agent">
           <textarea
             rows={4}
+            placeholder={
+              choice
+                ? "Say what to keep, or what to borrow from another idea."
+                : "Say what to keep, or what to change."
+            }
             maxLength={ROOM_TEXT_MAX}
             value={draft.note}
             onChange={(event) => {
@@ -118,9 +138,7 @@ export function Decision(props: DecisionProps) {
               {draft.notes.map((note) => (
                 <li key={note.key}>
                   <p>
-                    <strong>
-                      {note.moment} · {note.format}
-                    </strong>
+                    <strong>{label(note.moment, note.format)}</strong>
                     {note.region && <span className="muted"> {props.where(note)}</span>}
                   </p>
                   <p>{note.text}</p>
@@ -131,10 +149,7 @@ export function Decision(props: DecisionProps) {
                     }
                   >
                     Remove
-                    <span className="sr-only">
-                      {" "}
-                      note on {note.moment}, {note.format}
-                    </span>
+                    <span className="sr-only"> note on {label(note.moment, note.format)}</span>
                   </Button>
                 </li>
               ))}
@@ -174,7 +189,7 @@ export function Decision(props: DecisionProps) {
             aria-describedby="why-not"
             onClick={() => props.onDecide("approve")}
           >
-            Approve
+            {choice ? "Approve this idea" : "Approve"}
           </Button>
           <button
             type="button"
@@ -183,7 +198,7 @@ export function Decision(props: DecisionProps) {
             aria-describedby="why-not"
             onClick={() => props.onDecide("changes")}
           >
-            Ask for changes
+            {choice ? "Ask for other ideas" : "Ask for changes"}
           </button>
         </div>
         <WhyNot {...notice} reasons={reasons}>
@@ -249,14 +264,15 @@ function Holds({ said, className, children }: { said: boolean } & ComponentProps
 }
 
 /** Words about an earlier version: kept, and never sent unless the person puts them back. */
-function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionProps) {
+function EarlierWords(props: DecisionProps) {
+  const { gate, draft, onDraft, canPutBack, onPutBack, label = still } = props;
   if (draft.earlier.length === 0) return null;
   return (
     <div className="earlier">
       <h3>Written about an earlier version, not sent</h3>
       <ul className="kept">
         {draft.earlier.map((word) => {
-          const about = word.moment ? `${word.moment} · ${word.format}` : "Note";
+          const about = word.moment ? label(word.moment, word.format ?? "") : "Note";
           return (
             <li key={word.key}>
               <p>
@@ -286,6 +302,16 @@ function EarlierWords({ gate, draft, onDraft, canPutBack, onPutBack }: DecisionP
   );
 }
 
+/** The idea picked, by name, or what to do while there is none. */
+function Picked({ picked, hint }: NonNullable<DecisionProps["choice"]>) {
+  return (
+    <div className="picked-idea" data-part="picked">
+      <p className="picked-name">{picked ?? "No idea picked yet"}</p>
+      {!picked && <p className="muted">{hint}</p>}
+    </div>
+  );
+}
+
 type Critics = RoomSubmission["critics"];
 
 /**
@@ -311,7 +337,10 @@ function Judged({ id, critics }: { id: string; critics: Critics }) {
           {" "}
           <br />
           <span className="critic">
-            <strong style={{ fontWeight: 600 }}>Flagged, {question}:</strong> {why}
+            <strong>
+              {question === "feeling" ? "Passes, with a suggested cut" : doubt(question)}:
+            </strong>{" "}
+            {why}
           </span>
         </Fragment>
       ))}
@@ -349,9 +378,9 @@ function NotOffered({ options, critics }: { options: readonly GateOption[]; crit
     <div className="notice">
       <p>In concept.json, not offered here:</p>
       <ul className="offered">
-        {unseen.map(({ id }) => (
+        {unseen.map(({ id }, i) => (
           <li key={id}>
-            <strong>{id}</strong>
+            <strong>{ideaTitle(id, options.length + i + 1)}</strong>
             <Judged id={id} critics={critics} />
           </li>
         ))}
@@ -371,7 +400,7 @@ function Options(props: {
     <fieldset className="options" aria-describedby={props.unreadable ? UNREAD_ID : undefined}>
       <legend>Pick one</legend>
       {props.unreadable && <Unreadable />}
-      {props.options.map(({ id, line }) => (
+      {props.options.map(({ id, line }, i) => (
         <label key={id}>
           <input
             type="radio"
@@ -381,7 +410,7 @@ function Options(props: {
             onChange={() => props.onDraft((d) => ({ ...d, pick: id }))}
           />
           <span>
-            <strong>{id}</strong> {line}
+            <strong>{ideaTitle(id, i + 1)}</strong> {line}
             <Judged id={id} critics={props.critics} />
           </span>
         </label>
@@ -394,7 +423,7 @@ function Options(props: {
 const when = (at: string) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function Decided({ gate }: { gate: RoomGate }) {
+function Decided({ gate, choice }: { gate: RoomGate; choice: DecisionProps["choice"] }) {
   const { gate: row, options = [] } = gate;
   if (row.status !== "decided") return null;
   const { verdict, note, pick, at } = row.decision;
@@ -404,13 +433,14 @@ function Decided({ gate }: { gate: RoomGate }) {
         {verdict === "approve" ? "Approved" : "Changes asked"}
       </p>
       <p className="muted">{when(at)}</p>
+      {choice?.picked && <Picked {...choice} />}
       {note && <p className="said">{note}</p>}
-      {gate.submission?.criticsUnreadable && <Unreadable />}
-      {options.length > 0 && (
+      {!choice && gate.submission?.criticsUnreadable && <Unreadable />}
+      {!choice && options.length > 0 && (
         <ul className="offered">
-          {options.map(({ id, line }) => (
+          {options.map(({ id, line }, i) => (
             <li key={id}>
-              <strong>{id}</strong> {line}
+              <strong>{ideaTitle(id, i + 1)}</strong> {line}
               {pick === id && <span className="picked"> Picked</span>}
               <Judged id={id} critics={gate.submission?.critics} />
             </li>

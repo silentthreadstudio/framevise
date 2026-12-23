@@ -3,6 +3,7 @@ import type { RoomFile } from "@framevise/spec";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Notice, Well } from "../../shared/ui/index.ts";
 import type { RoomClient } from "../engine/index.ts";
+import { fileTitle } from "../words.ts";
 import { type Report, useWhole } from "./loads.ts";
 import { Markdown } from "./Markdown.tsx";
 import { type Load, named, shownAs } from "./model.ts";
@@ -46,20 +47,26 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
   const shown = shownAs(file);
   const { client, film, revision } = source;
   const url = client.mediaUrl(film, file.path, revision);
-  const name = named(file.path);
+  const title = fileTitle(named(file.path));
   return (
-    <section className="file" id={fileId(file.path)} tabIndex={-1} aria-label={name}>
-      <h2>
-        {name} <span className="muted">{size(file.bytes)}</span>
-      </h2>
+    <section className="file" id={fileId(file.path)} tabIndex={-1} aria-label={title}>
+      <h2>{title}</h2>
       {shown === "text" && <TextFile key={url} file={file} source={source} />}
-      {shown === "image" && <Picture key={url} file={file} source={source} url={url} />}
-      {(shown === "video" || shown === "audio") && (
-        <Playable key={url} video={shown === "video"} file={file} source={source} url={url} />
-      )}
+      <FileMedia file={file} source={source} />
       {shown === "none" && <p className="muted file-note">Cannot be shown here</p>}
     </section>
   );
+}
+
+/** A file's picture, video or sound alone, under whatever heading it is given. */
+export function FileMedia(props: { file: RoomFile; source: Source; silent?: boolean }) {
+  const { file, source, silent = false } = props;
+  const shown = shownAs(file);
+  const url = source.client.mediaUrl(source.film, file.path, source.revision);
+  if (shown === "image") return <Picture key={url} file={file} source={source} url={url} />;
+  if (shown !== "video" && shown !== "audio") return null;
+  const video = shown === "video";
+  return <Playable key={url} video={video} silent={silent} file={file} source={source} url={url} />;
 }
 
 interface Shows {
@@ -82,7 +89,7 @@ function Picture({ file, source, url }: Shows) {
           className="picture"
           crossOrigin="anonymous"
           src={url}
-          alt={`Submitted file ${named(file.path)}`}
+          alt={`Submitted picture: ${fileTitle(named(file.path))}`}
           onLoad={onShown}
           onError={onFailed}
           // Never the browser's broken-image icon: the notice says it.
@@ -93,7 +100,8 @@ function Picture({ file, source, url }: Shows) {
   );
 }
 
-function Playable({ video, file, source, url }: Shows & { video: boolean }) {
+function Playable(props: Shows & { video: boolean; silent: boolean }) {
+  const { video, silent, file, source, url } = props;
   const { client, film, revision, report } = source;
   const Tag = video ? "video" : "audio";
   // Only a picture needs the neutral ground; sound has none to keep.
@@ -114,10 +122,18 @@ function Playable({ video, file, source, url }: Shows & { video: boolean }) {
       <Ground>
         <Tag
           controls
+          // A sketch plays in its card, without sound and with no way out of it.
+          {...(silent
+            ? {
+                muted: true,
+                disablePictureInPicture: true,
+                controlsList: "nodownload nofullscreen noremoteplayback noplaybackrate",
+              }
+            : {})}
           preload="auto"
           crossOrigin="anonymous"
           src={url}
-          aria-label={named(file.path)}
+          aria-label={fileTitle(named(file.path))}
           // A video whose picture cannot be decoded may still load its sound.
           onLoadedData={(event) => {
             const element = event.currentTarget;
@@ -131,37 +147,54 @@ function Playable({ video, file, source, url }: Shows & { video: boolean }) {
   );
 }
 
-function TextFile({ file, source }: { file: RoomFile; source: Source }) {
-  const [read, setRead] = useState<{ text?: string; cut?: boolean; error?: string }>({});
-  const held = useRef(source);
-  held.current = source;
+export interface Read {
+  text?: string;
+  cut?: boolean;
+  error?: string;
+}
+
+/** A text file's words, read once for each version of it; its load is reported. */
+export function useText(file: RoomFile | undefined, source: Source): Read {
+  const url = file && source.client.mediaUrl(source.film, file.path, source.revision);
+  const [read, setRead] = useState<Read & { url?: string }>({});
+  const held = useRef({ file, source });
+  held.current = { file, source };
   useEffect(() => {
     let gone = false;
-    const { client, film, revision, report } = held.current;
+    const { file, source } = held.current;
+    if (!file || !url) return;
+    const { client, film, revision, report } = source;
     client.text(film, file.path, revision).then(
       ({ text, cut }) => {
         if (gone) return;
-        setRead({ text, cut });
+        setRead({ url, text, cut });
         report(file.path, cut ? "cut" : "ready", revision);
       },
       (error: Error) => {
         if (gone) return;
-        setRead({ error: error.message });
+        setRead({ url, error: error.message });
         report(file.path, "failed", revision);
       },
     );
     return () => {
       gone = true;
     };
-  }, [file.path]);
+  }, [url]);
+  return read.url === url ? read : {};
+}
 
+function TextFile({ file, source }: { file: RoomFile; source: Source }) {
+  return <TextBody path={file.path} read={useText(file, source)} />;
+}
+
+export function TextBody({ path, read }: { path: string; read: Read }) {
   if (read.error) return <p className="file-mark">Did not load: {read.error}</p>;
   if (read.text === undefined) return <p className="muted">Loading.</p>;
   if (read.text === "") return <p className="muted">The file is empty.</p>;
   return (
     <>
       {read.cut && <Notice tone="bad">Only the start of this file is shown.</Notice>}
-      {/\.(md|txt)$/i.test(file.path) ? (
+      {/\.(md|txt)$/i.test(path) ? (
         <Markdown text={read.text} />
       ) : (
         // A scrolling region has to take focus to be read by keyboard.

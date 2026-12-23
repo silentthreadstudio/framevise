@@ -6,6 +6,7 @@ import { useWhole } from "../../shared/review/loads.ts";
 import { regionWords, type Size, toSource } from "../../shared/review/model.ts";
 import { wholePicture } from "../../shared/review/whole.ts";
 import { Well } from "../../shared/ui/index.ts";
+import { formatName } from "../../shared/words.ts";
 import type { Scale } from "./Styleframes.tsx";
 
 export interface Mark {
@@ -24,7 +25,8 @@ const percent = (box: Box, { w, h }: Size): CSSProperties => ({
 
 export function Still(props: {
   still: RoomMoment["stills"][number];
-  moment: RoomMoment;
+  /** What the picture is called. */
+  name: string;
   /** The format's size in source pixels. */
   size: Size;
   marks: readonly Mark[];
@@ -34,7 +36,7 @@ export function Still(props: {
   scale: Scale;
   ratio: number;
 }) {
-  const { still, moment, size, marks, drawing, onBox, media, scale, ratio } = props;
+  const { still, name, size, marks, drawing, onBox, media, scale, ratio } = props;
   const url = media.client.mediaUrl(media.film, still.path, media.revision);
   const { onShown, onFailed, broken } = useWhole(
     async () => wholePicture(await media.client.bytes(media.film, still.path, media.revision)),
@@ -73,7 +75,7 @@ export function Still(props: {
       <Well
         className="still-scroll"
         ref={scroller}
-        {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": `${moment.id} still` } : {})}
+        {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": `${name} still` } : {})}
       >
         <div
           className="still"
@@ -87,7 +89,7 @@ export function Still(props: {
           <img
             crossOrigin="anonymous"
             src={url}
-            alt={`${moment.id} still, ${still.format}`}
+            alt={`${name} still, ${formatName(still.format)}`}
             draggable={false}
             onLoad={onShown}
             onError={onFailed}

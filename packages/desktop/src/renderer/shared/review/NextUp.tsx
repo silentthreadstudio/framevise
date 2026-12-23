@@ -1,10 +1,12 @@
 /** After a decision: the next gate waiting on the owner. It is offered, never opened by itself. */
+import { stepTitle, words } from "../words.ts";
 import { count } from "./model.ts";
 
 export interface Waiter {
   film: string;
   stage: string;
   gateId: string;
+  title?: string;
 }
 
 export function NextUp(props: {
@@ -21,7 +23,7 @@ export function NextUp(props: {
       </h3>
       {next ? (
         <button type="button" onClick={() => onOpen(next.gateId)}>
-          Next: review {next.stage} of {next.film}
+          Next: {stepTitle(next.stage)}, {next.title ?? words(next.film)}
         </button>
       ) : (
         <button type="button" onClick={() => onOpen(null)}>

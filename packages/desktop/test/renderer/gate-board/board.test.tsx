@@ -67,7 +67,7 @@ describe("the styleframes board", () => {
       }
     }
     expect(html.match(/<img crossorigin="anonymous"/gi)).toHaveLength(12);
-    expect(html).toContain("6 moments × 2 formats");
+    expect(html).toContain("6 pictures × 2 formats");
   });
 
   test("names other files apart and never draws one as a still", () => {
@@ -87,6 +87,8 @@ describe("the styleframes board", () => {
       />,
     );
     expect(html).toContain("not part of the approval");
+    // Its name is in the list of files, and nowhere else.
+    expect(html.indexOf(extra.path)).toBeGreaterThan(html.indexOf('class="file-names"'));
     expect(html).toContain(extra.path);
     expect(html).not.toContain(`/media/tide/${extra.path}`);
     expect(html.match(/<img /g)).toHaveLength(12);
@@ -112,8 +114,8 @@ describe("the styleframes board", () => {
         version="1"
       />,
     );
-    expect(html).toContain('alt="m1 still, 16x9"');
-    expect(html).toContain('alt="m1 still, 9x16"');
+    expect(html).toContain('alt="Picture 1 still, Wide 16:9"');
+    expect(html).toContain('alt="Picture 1 still, Tall 9:16"');
     expect(html).toContain("top left, 30% wide, 20% tall");
   });
 
@@ -154,16 +156,16 @@ describe("a 4:5 still", () => {
 
   test("is shown at its own shape when it is the film's only format", () => {
     const html = boardOf([still("4x5", 1080, 1350)]);
-    expect(html).toContain('alt="m1 still, 4x5"');
+    expect(html).toContain('alt="Picture 1 still, Upright 4:5"');
     expect(html).toContain("--ratio:0.8;--w:1080px");
-    expect(html).toContain("1 moment × 1 format");
+    expect(html).toContain("1 picture × 1 format");
   });
 
   test("is shown beside the other formats", () => {
     const html = boardOf([still("16x9", 1920, 1080), still("4x5", 1080, 1350)]);
-    expect(html).toContain('alt="m1 still, 16x9"');
-    expect(html).toContain('alt="m1 still, 4x5"');
-    expect(html).toContain("1 moment × 2 formats");
+    expect(html).toContain('alt="Picture 1 still, Wide 16:9"');
+    expect(html).toContain('alt="Picture 1 still, Upright 4:5"');
+    expect(html).toContain("1 picture × 2 formats");
   });
 });
 
@@ -183,7 +185,7 @@ describe("plain words", () => {
         version="1"
       />,
     );
-    expect(html).toContain("1 moment × 2 formats");
+    expect(html).toContain("1 picture × 2 formats");
   });
 });
 
@@ -197,7 +199,7 @@ describe("what comes after a decision", () => {
       { film: "boats", stage: "concept", gateId: "boats.concept" },
     ]);
     expect(html).toContain("2 reviews still waiting");
-    expect(html).toContain("Next: review concept of boats");
+    expect(html).toContain("Next: Choose the idea, Boats");
     expect(offer([])).toContain("Back to all films");
     expect(offer(undefined)).toBe("");
   });
@@ -230,6 +232,7 @@ describe("what the critic said of a concept", () => {
   const options = [
     { id: "sound", line: "It passes" },
     { id: "weak", line: "It is flagged" },
+    { id: "cut-me", line: "It has a cut" },
     { id: "alone", line: "Made alone" },
   ];
   const critics = [
@@ -242,12 +245,16 @@ describe("what the critic said of a concept", () => {
         { question: "bar" as const, why: "nothing makes the light" },
       ],
     },
+    {
+      id: "cut-me",
+      by: "critic" as const,
+      failed: [{ question: "feeling" as const, why: "the market drags" }],
+    },
     { id: "alone", by: "author" as const, failed: [] },
   ];
   const concept = (
     gate: RoomFilmResponse["gates"][number]["gate"],
     said?: typeof critics,
-    unreadable?: true,
     offered = options,
   ): string =>
     renderToStaticMarkup(
@@ -260,10 +267,9 @@ describe("what the critic said of a concept", () => {
               gate,
               options: offered,
               submission: {
-                files: [],
+                files: [{ path: "concept.json", kind: "document", bytes: 1 }],
                 truncated: false,
                 ...(said ? { critics: said } : {}),
-                ...(unreadable ? { criticsUnreadable: unreadable } : {}),
               },
             },
           ],
@@ -275,73 +281,48 @@ describe("what the critic said of a concept", () => {
       />,
     );
   const pending = { gate_id: "tide.concept", stage: "concept", status: "pending" as const };
-  /** Each option's words, as the label or row that holds them reads. */
-  const rows = (html: string, tag: "label" | "li") =>
-    [...html.matchAll(new RegExp(`<${tag}>(.*?)</${tag}>`, "g"))].map((m) =>
-      (m[1] ?? "").replace(/<[^>]+>/g, "").replace(/ +/g, " "),
+  const decision = { verdict: "approve" as const, pick: "weak", at: "2026-01-05T10:20:30Z" };
+  /** Each card's words. */
+  const cards = (html: string) =>
+    [...html.matchAll(/<article[^>]*>(.*?)<\/article>/g)].map((m) =>
+      (m[1] ?? "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
     );
 
-  test("says it inside the option's label, where the pick is made and read out", () => {
-    expect(rows(concept(pending, critics), "label")).toEqual([
-      "sound It passes",
-      "weak It is flagged Flagged, tension: both can be had Flagged, bar: nothing makes the light",
-      "alone Made alone Judged by its author, not a separate critic.",
-    ]);
-    expect(concept(pending, critics)).not.toContain('disabled="" name="pick"');
+  test("is on the card it concerns, and describes the card and its button", () => {
+    const html = concept(pending, critics);
+    const [sound, weak, cut, alone] = cards(html);
+    expect(sound).toContain("Passes every question");
+    expect(weak).toContain("The critic doubts the tension both can be had");
+    expect(weak).toContain("The critic doubts that it can reach its bar nothing makes the light");
+    expect(cut).toContain("Passes, with a suggested cut the market drags");
+    expect(cut).not.toContain("doubts");
+    expect(alone).toContain("Judged by its author, not a separate critic.");
+    expect(html.match(/aria-describedby="idea-weak-critic"/g)).toHaveLength(2);
   });
 
-  test("says so of an option left out where others were judged", () => {
-    const html = concept(pending, critics.slice(0, 1));
-    expect(rows(html, "label")).toEqual([
-      "sound It passes",
-      "weak It is flagged No critic&#x27;s word on this option.",
-      "alone Made alone No critic&#x27;s word on this option.",
-    ]);
+  test("offers no list of its own beside the cards, and names no id", () => {
+    const html = concept(pending, critics);
+    expect(html).not.toContain('type="radio"');
+    expect(cards(html)[2]).toContain("Cut me");
+    expect(html).toContain("No idea picked yet");
+    expect(html).toContain("Press 1 to 4, or pick a card.");
+    expect(html).toContain("Loading 1 submitted file.");
   });
 
-  test("sets only the flag's own words in semibold", () => {
-    expect(concept(pending, critics)).toContain(
-      '<strong style="font-weight:600">Flagged, tension:</strong> both can be had',
-    );
+  test("says so of an idea left out where others were judged", () => {
+    const [, weak] = cards(concept(pending, critics.slice(0, 1)));
+    expect(weak).toContain("No critic&#x27;s word on this idea");
   });
 
-  test("says once that the critic's word cannot be read, pending and decided", () => {
-    const decision = { verdict: "approve" as const, pick: "weak", at: "2026-01-05T10:20:30Z" };
-    for (const gate of [pending, { ...pending, status: "decided" as const, decision }]) {
-      const html = concept(gate, undefined, true);
-      expect(html.match(/cannot be read/g)).toHaveLength(1);
-      expect(html).not.toContain("No critic");
-    }
-    expect(concept(pending, undefined, true)).toContain('aria-describedby="critics-unreadable"');
-    expect(concept(pending)).not.toContain("cannot be read");
-  });
-
-  test("says a flag that has no option to stand beside, pending and decided", () => {
-    const decision = { verdict: "approve" as const, at: "2026-01-05T10:20:30Z" };
-    for (const gate of [pending, { ...pending, status: "decided" as const, decision }]) {
-      // None offered, as a lab film's concept may be: a pass stays quiet.
-      const none = concept(gate, critics, undefined, []);
-      expect(none).toContain("not offered here");
-      expect(rows(none, "li")).toEqual([
-        "weak Flagged, tension: both can be had Flagged, bar: nothing makes the light",
-        "alone Judged by its author, not a separate critic.",
-      ]);
-      expect(concept(gate, critics)).not.toContain("not offered here");
-      expect(concept(gate, undefined, true, [])).toContain("cannot be read from concept.json");
-    }
-  });
-
-  test("says it again beside the recorded pick", () => {
-    const decision = { verdict: "approve" as const, pick: "weak", at: "2026-01-05T10:20:30Z" };
+  test("shows a decided page with its stamp and pick, and nothing to press", () => {
     const html = concept({ ...pending, status: "decided", decision }, critics);
-    expect(rows(html, "li")[1]).toStartWith("weak It is flagged Picked Flagged, tension:");
-  });
-
-  test("shows nothing for a concept that has no critic", () => {
-    const html = concept(pending);
-    expect(rows(html, "label")[1]).toBe("weak It is flagged");
-    expect(html).not.toContain("Flagged");
-    expect(html).not.toContain("Judged");
+    expect(html).toContain('data-verdict="approve">Approved<');
+    expect(html).toContain("Idea 2, Weak");
+    expect(html).not.toContain("Pick this one");
+    expect(html).not.toContain("<form");
   });
 });
 
@@ -519,7 +500,8 @@ describe("a styleframe plan that could not be read", () => {
   if (!row?.submission) throw new Error("no fixture");
   // Nothing to load, so what holds the approval back is already said.
   const files = [{ path: "styleframes/x.bin", kind: "other" as const, bytes: 1 }];
-  const unplanned = { ...row, submission: { files, truncated: false } };
+  const planError = "the plan could not be read: not JSON";
+  const unplanned = { ...row, submission: { files, truncated: false, planError } };
   const decision = { verdict: "changes" as const, note: "No.", at: "2026-01-05T10:20:30Z" };
   const decided = { ...row.gate, status: "decided" as const, decision };
   const said = (gate: typeof row) =>
@@ -537,5 +519,9 @@ describe("a styleframe plan that could not be read", () => {
   test("is said once, on a pending gate and on a decided one", () => {
     expect(said(unplanned)).toBe(1);
     expect(said({ ...unplanned, gate: decided })).toBe(1);
+  });
+
+  test("is not spoken of where there is no plan", () => {
+    expect(said({ ...row, submission: { files, truncated: false } })).toBe(0);
   });
 });
