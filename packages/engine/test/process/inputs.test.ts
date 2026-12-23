@@ -283,6 +283,7 @@ describe("the inputs of each approval", () => {
         film["beat b1 as drawn in 9x16"],
         `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
       );
+      assert.equal(film["the film as drawn in 9x16"], `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`);
       assert.equal(
         film["the film's sound in 9x16"],
         `${SOUND_METHOD}:b04872798dbd3003a6cee0936346e22f7754a2d40ba3905e0f962cc0d9a4c8d6`,
@@ -330,8 +331,94 @@ const beatJson = (f: Fixture, cues: Json) => {
 };
 const append = (f: Fixture, path: string) => appendFileSync(join(f.dir, path), " more");
 
-const COMES_BACK: [change: string, asked: string[], make: (f: Fixture) => void][] = [
+type Change = (f: Fixture) => void;
+interface Ref {
+  id: string;
+  dur: number;
+  dir: string;
+}
+const beats = (f: Fixture, change: (beats: Ref[]) => void) =>
+  f.film((film) => change(film.beats as Ref[]));
+/** A beat with a page of its own, last in the film and as long as the first. */
+const addBeat = (f: Fixture, id: string) => {
+  const roots = { "9x16": `beats/${id}/a.html` };
+  f.write(`beats/${id}/beat.json`, JSON.stringify({ id, triggers: {}, cues: {}, sfx: [], roots }));
+  f.write(`beats/${id}/a.html`, `<html>${id}</html>`);
+  beats(f, (all) => all.push({ id, dur: 0.4, dir: `beats/${id}` }));
+};
+const twoBeats: Change = (f) => addBeat(f, "b2");
+const silent: Change = (f) =>
+  f.film((film) => {
+    delete (film.sound as Json).music;
+  });
+const voiced: Change = (f) => {
+  twoBeats(f);
+  f.write("sound/take.wav", "take");
+  appendAssets(f.dir, [
+    {
+      id: "take",
+      kind: "audio",
+      files: [{ path: "sound/take.wav", sha256: "0".repeat(64) }],
+      tool: "synth",
+      capability: "voice",
+      provider: "user",
+      cost: { credits: 0 },
+      licence: { id: "own", commercial: "yes" },
+      made: { at: "2026-12-21T10:00:00Z" },
+    },
+  ]);
+  f.write("timeline/words.json", JSON.stringify([{ id: "w0", text: "a", start: 0.05, end: 0.2 }]));
+  f.film((film) => {
+    film.sources = [
+      {
+        id: "voice",
+        kind: "voice",
+        take: "take",
+        words: "timeline/words.json",
+        aligner: { model: "x", stepMs: 20 },
+      },
+    ];
+    Object.assign((film.beats as Json[])[0] as Json, { voice: { slice: [0, 0.3], at: 0 } });
+  });
+};
+/** Both formats drawn by the one page, so a format comes or goes in `film.json` alone. */
+const rootsInBoth: Change = (f) => {
+  const roots = { "9x16": "beats/b1/a.html", "1x1": "beats/b1/a.html" };
+  const beat = JSON.parse(readFileSync(join(f.dir, "beats/b1/beat.json"), "utf8")) as Json;
+  f.write("beats/b1/beat.json", JSON.stringify({ ...beat, roots }));
+};
+const addFormat: Change = (f) =>
+  f.film((film) => {
+    const formats = film.formats as Json;
+    formats["1x1"] = formats["9x16"];
+  });
+
+const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change][] = [
   ["nothing", [], () => {}],
+  ["beats in another order", ["film"], (f) => beats(f, (all) => all.reverse()), twoBeats],
+  [
+    "beats in another order, a silent film",
+    ["film"],
+    (f) => beats(f, (all) => all.reverse()),
+    (f) => {
+      twoBeats(f);
+      silent(f);
+    },
+  ],
+  ["a beat added to a silent film", ["film"], (f) => addBeat(f, "b2"), silent],
+  ["a beat added to a film with music", ["film"], (f) => addBeat(f, "b2")],
+  ["a beat taken out of a film with music", ["film"], (f) => beats(f, (all) => all.pop()), twoBeats],
+  ["two beats of one length swapped, with a voice", ["film"], (f) => beats(f, (all) => all.reverse()), voiced],
+  ["a format added", ["film"], addFormat, rootsInBoth],
+  [
+    "a transition declared, which no page draws from film.json",
+    [],
+    (f) =>
+      beats(f, (all) =>
+        Object.assign(all[1] as Ref, { transitionIn: { kind: "hard-cut", reason: "a cut" } }),
+      ),
+    twoBeats,
+  ],
   [
     "film.json saved with its keys in another order",
     [],
@@ -425,9 +512,10 @@ async function follow(call: ReturnType<typeof machine>): Promise<string[]> {
 }
 
 describe("what comes back to the owner", () => {
-  for (const [change, asked, make] of COMES_BACK) {
+  for (const [change, asked, make, setup] of COMES_BACK) {
     test(`${change}: ${asked.join(", ") || "nothing"}`, async () => {
       await withFixture(async (f) => {
+        setup?.(f);
         const call = machine(f);
         // Up to the package step, which stays to be submitted.
         for (;;) {

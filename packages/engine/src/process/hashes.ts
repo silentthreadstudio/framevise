@@ -176,6 +176,8 @@ async function collect(
       }
       return;
     }
+    // A format added has no name among an earlier approval's: the list of them says it.
+    inputs["the film's formats"] = sha(canonical([...formats].sort()));
     for (const format of formats) {
       const video = `${DELIVERABLE_RENDERS}/${spec.id}-${format}.mp4`;
       await file(video);
@@ -185,12 +187,15 @@ async function collect(
   const madeFrom = async (format: FormatId) => {
     try {
       const own = readFilm(dir);
+      const drawn = async (beat?: string) =>
+        `${PICTURE_METHOD}:${await pictureOf(journal, film, own.film, format, beat, digests)}`;
       for (const part of parts(own.film)) {
         const beat = "beats" in own.film ? part.id : undefined;
-        const picture = await pictureOf(journal, film, own.film, format, beat, digests);
-        inputs[`beat ${part.id} as drawn in ${format}`] = `${PICTURE_METHOD}:${picture}`;
+        inputs[`beat ${part.id} as drawn in ${format}`] = await drawn(beat);
         if (beat === undefined) break;
       }
+      // The beats' order and number, by the hash `submit film` holds the video to.
+      inputs[`the film as drawn in ${format}`] = await drawn();
       const known = soundDigests.get(digests) ?? new Map<string, string>();
       soundDigests.set(digests, known);
       const sound = await soundOf(own, undefined, format, known);
