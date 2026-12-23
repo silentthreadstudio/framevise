@@ -13,7 +13,7 @@ import type {
   CheckResponse,
 } from "@framevise/spec";
 import { assetFiles, find } from "../checks/run.ts";
-import { readFilmId, registeredDirs, said } from "../client/registry.ts";
+import { printable, readFilmId, registeredDirs, said } from "../client/registry.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import { addAsset } from "../manifest/add.ts";
 import { readManifest } from "../manifest/index.ts";
@@ -46,11 +46,11 @@ function otherSounds(dir: string, home: string): Map<string, string[]> {
     try {
       if (!statSync(join(other, "film.json"), { throwIfNoEntry: false })) continue;
       const { id } = readFilmId(other);
-      const name = typeof id === "string" ? id : other;
+      const name = typeof id === "string" ? said(id) : other;
       for (const row of rowsOf(other)) {
         const file = row.files[0];
         if (row.kind !== "audio" || !file) continue;
-        const where = `film ${name}, as "${row.id}" (${file.path})`;
+        const where = `film ${name}, as "${said(row.id)}" (${said(file.path)})`;
         sounds.set(file.sha256, [...(sounds.get(file.sha256) ?? []), where]);
       }
     } catch {}
@@ -83,7 +83,8 @@ export async function assetWarnings(dir: string, film: string, home: string): Pr
       warnings.push(`the sound "${row.id}" (${file.path}) of film ${film} is also in ${where}`);
     }
   }
-  return warnings.map(said);
+  // Not cut: a warning ends in the other film's name or a hash. What others wrote is cut above.
+  return warnings.map(printable);
 }
 
 /** A check's answer with the warnings, when it is done and there are any. */

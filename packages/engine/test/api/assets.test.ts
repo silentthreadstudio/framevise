@@ -124,17 +124,19 @@ describe("a check's warnings about assets", () => {
   test("name an added file that was edited or removed, by its hash", () =>
     withFilms(async (client, { one }, { root }) => {
       const file = join(root, "beep.wav");
-      const { asset } = await client.assetAdd({ film: one, file, id: "beep", capability: "sfx" });
+      // The longest id, so the warning is a long line: both hashes must still be whole.
+      const id = "b".repeat(64);
+      const { asset } = await client.assetAdd({ film: one, file, id, capability: "sfx" });
       await client.assetAdd({ film: one, synth: "tick" });
       const [{ path, sha256 } = { path: "", sha256: "" }] = asset.files;
       appendFileSync(join(one, path), "x");
       const edited = await checked(client, one);
       assert.equal(edited.warnings?.length, 1);
-      assert.ok(edited.warnings?.[0]?.includes(`${path} (asset "beep") is not the file`));
+      assert.ok(edited.warnings?.[0]?.includes(`${path} (asset "${id}") is not the file`));
       assert.ok(edited.warnings?.[0]?.includes(sha256));
       assert.equal(edited.failed, 0);
       rmSync(join(one, path));
       const gone = await checked(client, one);
-      assert.match(gone.warnings?.[0] ?? "", /asset "beep"\) is missing/);
+      assert.match(gone.warnings?.[0] ?? "", /asset "b+"\) is missing/);
     }));
 });
