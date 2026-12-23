@@ -130,3 +130,14 @@ def test_a_hit_by_a_block_edge_does_not_change_the_musics_level(tmp_path, monkey
         parts(tmp_path, job)
         made.append({p.name: p.read_bytes() for p in (tmp_path / str(size)).iterdir()})
     assert made[0] == made[1] == made[2]
+
+
+@pytest.mark.parametrize("said_for", [1.2, 1.8])
+def test_music_entering_a_second_before_a_very_short_voice_ends_stays_ten_under_it(tmp_path, said_for):
+    """It plays under most of so short a voice, which made it the voice's bed, 9 LU under it."""
+    end = 0.5 + said_for
+    job = film(tmp_path, bed_from(end - 1.0))
+    job["input"]["voice"]["clips"][0] = {"from": 0, "to": said_for, "at": 0.5}
+    job["input"]["voice"]["words"] = [{"start": 0.5, "end": end}]
+    voice, music = parts(tmp_path, job)
+    assert lufs(voice) - level(music, end - 1.0, end) >= 10.0

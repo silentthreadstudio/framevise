@@ -59,6 +59,7 @@ MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced 
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
 MUSIC_CLEAR = 10.5  # LU (10 asked, and room for measuring): music that plays under less than PART of the voiced time stays this far under it
 PART = 0.5
+SHORT_VOICE = 2.0  # s of voiced time
 SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
 AUDIBLE = 1e-4  # -80 dBFS: the music plays where it passes this ...
@@ -638,7 +639,9 @@ def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[
             shared.add(under.read(i, j)[meet])
     whole = lufs(mb)
     own = None if whole <= SILENT else (voice - MUSIC_UNDER) - (whole - job.duck.db)
-    if met >= max(PART * voiced, SHORTEST * SR):  # under SHORTEST nothing has a loudness to set a bed by
+    # Under SHORTEST nothing has a loudness to set a bed by. In a short voice, a bed is under all of it: music
+    # that enters in its last second would otherwise count as one.
+    if met >= max(PART * voiced, SHORTEST * SR) and (met == voiced or voiced >= SHORT_VOICE * SR):
         g = (voice - MUSIC_UNDER) - shared.lufs(gated=False)
         return (g if own is None else min(g, own + MUSIC_LIFT)), True
     g = 0.0 if own is None else own
