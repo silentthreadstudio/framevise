@@ -69,6 +69,8 @@ const NAMES_MAX = 10;
 const TAIL = 15;
 /** Far enough before a cut to find where the character there starts. */
 const AROUND = 256;
+/** The most half flags walked back through to find how they pair up: a thousand flags. */
+const FLAGS_MAX = 2_000;
 const characters = new Intl.Segmenter();
 
 /** Whether a regional indicator, half of a flag, starts at `i`. */
@@ -77,23 +79,31 @@ function halfFlag(text: string, i: number): boolean {
   return text.charCodeAt(i) === 0xd83c && low >= 0xdde6 && low <= 0xddff;
 }
 
+/** `at`, moved off the second half of a surrogate pair. */
+const codePoint = (text: string, at: number) =>
+  (text.codePointAt(at - 1) ?? 0) > 0xffff ? at - 1 : at;
+
 /**
  * The character, as a reader sees one, that holds position `at`: where it starts and ends. Only
- * what stands around `at` is segmented, so a cut costs the same however long the text is.
+ * a fixed stretch around `at` is read, so a cut costs the same however long the text is and
+ * whatever it is made of. In a run of `FLAGS_MAX` half flags or more, how they pair up is not known:
+ * the answer is then the code point at `at`, which may be half a flag.
  */
 function characterAt(text: string, at: number): [start: number, end: number] {
   let from = Math.max(0, at - AROUND);
-  // Flags pair up from the start of their run.
   if (halfFlag(text, from - 1)) from--;
-  while (from > 0 && halfFlag(text, from - 2)) from -= 2;
+  // Flags pair up from the start of their run: an odd number before `from` puts it inside one.
+  let before = 0;
+  while (before < FLAGS_MAX && halfFlag(text, from - 2 * (before + 1))) before++;
+  if (before === FLAGS_MAX) {
+    const start = codePoint(text, at);
+    return [start, start === at ? at : start + 2];
+  }
+  if (before % 2 === 1) from -= 2;
   const found = characters.segment(text.slice(from, at + AROUND)).containing(at - from);
   if (!found) return [at, at];
   return [from + found.index, from + found.index + found.segment.length];
 }
-
-/** `at`, moved off the second half of a surrogate pair. */
-const codePoint = (text: string, at: number) =>
-  (text.codePointAt(at - 1) ?? 0) > 0xffff ? at - 1 : at;
 
 /**
  * `name` as a message repeats it: whole up to `max` characters, else its first `head` and its last
@@ -132,12 +142,13 @@ export class Misses<T extends { rule: string; file: string; path: string; messag
   private form = 0;
   private rest = 0;
 
-  add(miss: T): void {
-    const total = ofForm(miss.rule) ? ++this.form : ++this.rest;
-    const fresh = !this.rules.has(miss.rule);
-    this.rules.add(miss.rule);
-    if (total <= MISSES_MAX) this.kept.push(miss);
-    else if (fresh) this.late.push(miss);
+  /** Counts a miss of `rule`, and has `write` make it only when it is held. */
+  add(rule: T["rule"], write: () => T): void {
+    const total = ofForm(rule) ? ++this.form : ++this.rest;
+    const fresh = !this.rules.has(rule);
+    this.rules.add(rule);
+    if (total <= MISSES_MAX) this.kept.push(write());
+    else if (fresh) this.late.push(write());
   }
 
   /** How many misses are held. */
@@ -184,13 +195,15 @@ function shapeMessage(issue: z.core.$ZodIssue): string {
   return `Unrecognized key${keys.length > 1 ? "s" : ""}: ${named.join(", ")}${more}`;
 }
 
-function shapeIssues(file: string, error: z.ZodError): Issue[] {
-  return error.issues.map((i) => ({
-    rule: "shape",
-    file,
-    path: jsonPointer(i.path),
-    message: shapeMessage(i),
-  }));
+function shapeIssues(issues: Misses<Issue>, file: string, error: z.ZodError): void {
+  for (const i of error.issues) {
+    issues.add("shape", () => ({
+      rule: "shape",
+      file,
+      path: jsonPointer(i.path),
+      message: shapeMessage(i),
+    }));
+  }
 }
 
 /**
@@ -198,9 +211,10 @@ function shapeIssues(file: string, error: z.ZodError): Issue[] {
  * lands on its field with its reason, not as the union's "Invalid input" at the root. For any
  * JSON-parsed film.json it accepts exactly what `Film` accepts: each branch is strict, so only the
  * picked one could pass. It reads own keys only, so a hand-built object with an inherited `beats` or
- * a non-enumerable `composition` is refused where `Film` would accept it.
+ * a non-enumerable `composition` is refused where `Film` would accept it. A film.json it refuses
+ * leaves its faults in `issues` and gives nothing.
  */
-function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Issue[] } {
+function parseFilm(issues: Misses<Issue>, raw: unknown): Film | undefined {
   const isObject = typeof raw === "object" && raw !== null && !Array.isArray(raw);
   const beats = isObject && Object.hasOwn(raw, "beats");
   const composition = isObject && Object.hasOwn(raw, "composition");
@@ -208,11 +222,14 @@ function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Iss
     const message = beats
       ? "a film has beats or a composition, never both"
       : "a film needs beats or a composition";
-    return { issues: [{ rule: "shape", file: FILM, path: "", message }] };
+    issues.add("shape", () => ({ rule: "shape", file: FILM, path: "", message }));
+    return undefined;
   }
   // A film.json that is not an object fails either branch the same way.
   const film = (composition ? WindowedFilm : BeatFilm).safeParse(raw);
-  return film.success ? { data: film.data } : { issues: shapeIssues(FILM, film.error) };
+  if (film.success) return film.data;
+  shapeIssues(issues, FILM, film.error);
+  return undefined;
 }
 
 /**
@@ -221,53 +238,50 @@ function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Iss
  */
 export function validateFilm(input: FilmInput): Issue[] {
   const issues = new Misses<Issue>();
-  const film = parseFilm(input.film);
-  if (film.issues) {
-    for (const issue of film.issues) issues.add(issue);
-    return issues.list();
-  }
+  const film = parseFilm(issues, input.film);
+  if (!film) return issues.list();
   const add = (found: readonly Issue[]) => {
-    for (const issue of found) issues.add(issue);
+    for (const issue of found) issues.add(issue.rule, () => issue);
   };
 
-  const declared = Object.keys(film.data.formats) as FormatId[];
-  const black = blackIssues(film.data.intendedBlack ?? []);
-  if ("composition" in film.data) {
-    const end = Math.max(...film.data.composition.windows.map((w) => w.to));
-    add(missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared));
-    add(windowIssues(film.data.composition.windows));
+  const declared = Object.keys(film.formats) as FormatId[];
+  const black = blackIssues(film.intendedBlack ?? []);
+  if ("composition" in film) {
+    const end = Math.max(...film.composition.windows.map((w) => w.to));
+    add(missingRoots(FILM, "/composition/roots", film.composition.roots, declared));
+    add(windowIssues(film.composition.windows));
     add(black);
-    add(sourceIssues(film.data));
-    add(stillIssues(film.data.intendedStill ?? [], end));
+    add(sourceIssues(film));
+    add(stillIssues(film.intendedStill ?? [], end));
     return issues.list();
   }
 
-  const end = film.data.beats.reduce((t, b) => t + b.dur, 0);
+  const end = film.beats.reduce((t, b) => t + b.dur, 0);
   add(black);
-  add(stillIssues(film.data.intendedStill ?? [], end));
-  add(sourceIssues(film.data));
+  add(stillIssues(film.intendedStill ?? [], end));
+  add(sourceIssues(film));
   const declaredBeats = new Set<string>();
   const beats = new Map<string, Beat>();
-  film.data.beats.forEach((ref, i) => {
+  film.beats.forEach((ref, i) => {
     if (declaredBeats.has(ref.id)) {
-      issues.add(dup(FILM, `/beats/${i}/id`, "beat", ref.id));
+      add([dup(FILM, `/beats/${i}/id`, "beat", ref.id)]);
       return;
     }
     declaredBeats.add(ref.id);
     // Own keys only: a beat id such as `constructor` must not find Object.prototype.
     const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {
-      issues.add({
+      issues.add("missing-beat", () => ({
         rule: "missing-beat",
         file: beatFile(ref.id),
         path: "",
         message: `beat "${shortName(ref.id)}" is declared in film.json but has no beat.json`,
-      });
+      }));
       return;
     }
     const beat = Beat.safeParse(raw);
     if (beat.success) beats.set(ref.id, beat.data);
-    else add(shapeIssues(beatFile(ref.id), beat.error));
+    else shapeIssues(issues, beatFile(ref.id), beat.error);
   });
 
   const known = new Set(input.marks ?? []);
@@ -282,23 +296,26 @@ export function validateFilm(input: FilmInput): Issue[] {
   };
 
   /** What may start a mark: each source's id, a beat's cues and data series. */
-  const prefixes = new Set(["beat", "data", ...filmSources(film.data).map((s) => s.id)]);
+  const prefixes = new Set(["beat", "data", ...filmSources(film).map((s) => s.id)]);
   for (const [id, beat] of beats) {
     add(missingRoots(beatFile(id), "/roots", beat.roots, declared));
     add(undeclaredFormats(beatFile(id), beat, declared));
-    add(unknownText(beatFile(id), beat, film.data.world.text));
+    add(unknownText(beatFile(id), beat, film.world.text));
     for (const [path, time] of cueTimes(beat, declared)) {
       if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
         const prefix = time.mark.slice(0, time.mark.indexOf(":"));
         const sourced = prefixes.has(prefix);
-        const mark = shortName(time.mark, MARK_MAX);
-        issues.add({
-          rule: sourced ? "unknown-mark" : "unknown-source",
-          file: beatFile(id),
-          path,
-          message: sourced
-            ? `"${mark}" names a mark the sources and the beats do not emit`
-            : `"${mark}" starts with "${shortName(prefix)}", which is no source of this film`,
+        const rule = sourced ? "unknown-mark" : "unknown-source";
+        issues.add(rule, () => {
+          const mark = shortName(time.mark, MARK_MAX);
+          return {
+            rule,
+            file: beatFile(id),
+            path: jsonPointer(path),
+            message: sourced
+              ? `"${mark}" names a mark the sources and the beats do not emit`
+              : `"${mark}" starts with "${shortName(prefix)}", which is no source of this film`,
+          };
         });
       }
     }
@@ -372,27 +389,25 @@ function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId
 }
 
 /**
- * Every cue time a beat references, with its JSON Pointer: triggers, cues with their times in the
- * declared formats, sfx and text.
+ * Every cue time a beat references, with the path to it: triggers, cues with their times in the
+ * declared formats, sfx and text. A path is made a pointer only for an issue that is listed.
  */
-function cueTimes(beat: Beat, declared: readonly FormatId[]): [string, CueTime][] {
-  const out: [string, CueTime][] = [];
-  for (const [name, t] of Object.entries(beat.triggers))
-    out.push([jsonPointer(["triggers", name]), t]);
+function cueTimes(beat: Beat, declared: readonly FormatId[]): [PropertyKey[], CueTime][] {
+  const out: [PropertyKey[], CueTime][] = [];
+  for (const [name, t] of Object.entries(beat.triggers)) out.push([["triggers", name], t]);
   for (const [name, t] of Object.entries(beat.cues)) {
     if (Array.isArray(t)) {
-      for (const [i, x] of t.entries()) out.push([jsonPointer(["cues", name, i]), x]);
+      for (const [i, x] of t.entries()) out.push([["cues", name, i], x]);
       continue;
     }
-    out.push([jsonPointer(["cues", name]), t]);
+    out.push([["cues", name], t]);
     for (const [f, x] of Object.entries(t.formats ?? {})) {
-      if (declared.includes(f as FormatId))
-        out.push([jsonPointer(["cues", name, "formats", f]), x]);
+      if (declared.includes(f as FormatId)) out.push([["cues", name, "formats", f], x]);
     }
   }
-  for (const [i, s] of beat.sfx.entries()) out.push([jsonPointer(["sfx", i, "at"]), s.at]);
+  for (const [i, s] of beat.sfx.entries()) out.push([["sfx", i, "at"], s.at]);
   for (const [i, x] of (beat.text ?? []).entries()) {
-    out.push([jsonPointer(["text", i, "on"]), x.on], [jsonPointer(["text", i, "off"]), x.off]);
+    out.push([["text", i, "on"], x.on], [["text", i, "off"], x.off]);
   }
   return out;
 }

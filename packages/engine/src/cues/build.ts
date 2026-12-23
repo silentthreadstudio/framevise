@@ -145,7 +145,7 @@ export function longNames(
   const look = (name: unknown, file: string, path: readonly PropertyKey[]) => {
     if (typeof name !== "string" || name.length <= NAME_MAX) return;
     const message = `this name is longer than ${NAME_MAX} characters: shorten it`;
-    issues.add({ rule: "long-name", file, path: jsonPointer(path), message });
+    issues.add("long-name", () => ({ rule: "long-name", file, path: jsonPointer(path), message }));
   };
   const seen = new Set<string>();
   refs.forEach((ref, i) => {
@@ -223,7 +223,7 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
   const issues = new Misses<CueIssue>();
   const causes = new Map<string, Map<string, string>>();
   const issue = (rule: CueRule, file: string, path: string, message: string) => {
-    issues.add({ rule, file, path, message });
+    issues.add(rule, () => ({ rule, file, path, message }));
     // A time a format names is under its cue: `/cues/<name>/formats/<format>`.
     const cut = path.lastIndexOf("/formats/");
     const place = cut < 0 ? path : path.slice(0, cut);

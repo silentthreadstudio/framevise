@@ -664,27 +664,40 @@ describe("runChecks over a film folder", () => {
     assert.equal(scored?.ok, false, scored?.message);
   });
 
-  test("refuses a 450 kB film with one very long cue name in under 300 MB", () => {
-    const bad = Array.from({ length: 600 }, () => ({ mark: "nope:x" }));
-    const long = { ...BEATS(), b1: beat("b1", { cues: { ["n".repeat(440_000)]: bad } }) };
-    const dir = folder("long-name", theFilm(), long);
+  /** A film with one cue name of 440,000 units and `marks` marks no source emits, read alone. */
+  const readHostile = (called: string, name: string, marks: number) => {
+    const bad = Array.from({ length: marks }, () => ({ mark: "nope:x" }));
+    const long = { ...BEATS(), b1: beat("b1", { cues: { [name]: bad } }) };
+    const dir = folder(called, theFilm(), long);
     // A child of its own, so that what the other tests hold is not counted.
     const read = join(import.meta.dirname, "../../src/film/index.ts");
     const code = `
       import(${JSON.stringify(read)}).then(({ readFilm }) => {
         let answer;
+        const start = Date.now();
         try { readFilm(${JSON.stringify(dir)}); } catch (e) { answer = JSON.stringify(e.body); }
         const { maxRSS } = process.resourceUsage();
-        console.log(JSON.stringify({ answer: answer?.length, maxRSS }));
+        const ms = Date.now() - start;
+        console.log(JSON.stringify({ answer: answer?.length, maxRSS, ms }));
       });
     `;
     const child = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 30_000 });
     assert.equal(child.status, 0, child.stderr);
-    const { answer, maxRSS } = JSON.parse(child.stdout);
+    const { answer, maxRSS, ms } = JSON.parse(child.stdout);
     assert.ok(answer < 100_000, `answered ${answer} characters`);
     // Node counts kB, Bun on macOS bytes: no process here holds under 10 MB.
     const bytes = maxRSS > 1e7 ? maxRSS : maxRSS * 1024;
     assert.ok(bytes < 300e6, `held ${Math.round(bytes / 1e6)} MB`);
+    return ms as number;
+  };
+
+  test("refuses a 450 kB film with one very long cue name in under 300 MB", () => {
+    readHostile("long-name", "n".repeat(440_000), 600);
+  });
+
+  test("refuses one whose long name is all flags in under 2 s", () => {
+    const ms = readHostile("flag-name", "\u{1F1E8}\u{1F1F4}".repeat(110_000), 2000);
+    assert.ok(ms < 2000, `took ${ms} ms`);
   });
 
   test("holds the judging code to what CHECKS_VERSION was made for", () => {
@@ -714,7 +727,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "13dcb1a90436c399",
+      "5927080035bf87af",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

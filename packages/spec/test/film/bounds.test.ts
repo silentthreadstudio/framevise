@@ -110,8 +110,15 @@ describe("a list of more than 100 issues", () => {
 
   test("holds no more than it lists", () => {
     const misses = new Misses();
-    for (let i = 0; i < 10_000; i++) misses.add({ rule: "r", file: "f", path: "", message: "m" });
+    let written = 0;
+    for (let i = 0; i < 10_000; i++) {
+      misses.add("r", () => {
+        written++;
+        return { rule: "r", file: "f", path: "", message: "m" };
+      });
+    }
     assert.equal(misses.held, MISSES_MAX);
+    assert.equal(written, MISSES_MAX, "a miss past the cap is written");
   });
 });
 
@@ -168,7 +175,8 @@ describe("a cut name", () => {
   ] as const) {
     test(`splits no ${what}`, () => {
       for (const lead of ["", "a", "ab", "abc"]) {
-        for (const size of [150, 20_000]) {
+        // Past a thousand flags, how they pair up is not looked for.
+        for (const size of [150, what === "flag" ? 800 : 20_000]) {
           const cut = shortName(`${lead}${one.repeat(size)}`);
           assert.ok(whole(cut) && cut.length <= 40, cut);
           const [head = "", tail = ""] = cut.split("\u2026");
@@ -184,6 +192,26 @@ describe("a cut name", () => {
     for (const trail of ["", "a", "ab", "abc", "abcd", "abcde"]) {
       const [, tail = ""] = shortName(`${flag.repeat(200)}${trail}`).split("\u2026");
       for (const x of graphemes(tail.slice(0, tail.length - trail.length))) assert.equal(x, flag);
+    }
+  });
+
+  test("costs the same whatever one long name is made of", () => {
+    const size = 440_000;
+    const cuts = (one: string) => {
+      const name = one.repeat(size / one.length);
+      const start = performance.now();
+      for (let i = 0; i < 10_000; i++) shortName(name);
+      return performance.now() - start;
+    };
+    const plain = cuts("n");
+    for (const [what, one] of [
+      ["flags", "\u{1F1E8}\u{1F1F4}"],
+      ["accents on one letter", "\u0301"],
+      ["joined emoji", "\u{1F468}\u200d"],
+    ] as const) {
+      const took = cuts(one);
+      // Against plain letters, so that a busy machine slows both sides alike.
+      assert.ok(took < 10 * plain + 500, `${what}: ${took} ms, plain letters ${plain} ms`);
     }
   });
 
@@ -217,5 +245,15 @@ describe("a cut name", () => {
       named.some((m) => m.startsWith(`a voice named ${said}:`)),
       named.join("\n"),
     );
+    const other = "v".repeat(300);
+    const overlapping = [
+      { id: other, from: 0, to: 5 },
+      { id: long, from: 1, to: 6 },
+    ];
+    const film = { ...rest, composition: { roots: {}, windows: overlapping } };
+    const inside = `window ${said} starts at 1, inside window "${shortName(other)}" (0-5)`;
+    assert.ok(validateFilm({ film }).some((i) => i.message === inside));
+    const twice = validateFilm({ film: { ...f, sources: [...sources, ...sources] } });
+    assert.ok(twice.some((i) => i.message === `source id ${said} is used twice`));
   });
 });
