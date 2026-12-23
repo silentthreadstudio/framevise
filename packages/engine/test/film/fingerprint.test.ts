@@ -135,6 +135,19 @@ describe("the film's fingerprint", () => {
     assert.notEqual(await print(dir), named);
   });
 
+  test("never counts vim's test file, kate's swap file or a .bak file no file names", async () => {
+    const dir = folder("editors");
+    const before = await print(dir);
+    for (const path of ["4913", "beats/b1/4913", ".film.json.kate-swp", "beats/b1/16x9.html.bak"]) {
+      put(dir, path, "x");
+      assert.equal(await print(dir), before, path);
+    }
+    put(dir, "beats/b1/16x9.html", '<img src="logo.bak">');
+    const named = await print(dir);
+    put(dir, "beats/b1/logo.bak", "a picture");
+    assert.notEqual(await print(dir), named);
+  });
+
   test("counts a picture drawn under a backup name, and a folder so named", async () => {
     for (const [path, src] of [
       ["bg.png~", "bg.png~"],

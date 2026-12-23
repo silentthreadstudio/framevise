@@ -153,6 +153,9 @@ export function neverDrawn(path: string, wholeFilm: boolean): boolean {
   return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
 }
 
+/** What macOS writes beside a file on a drive that cannot hold its attributes, such as exFAT. */
+const APPLE_DOUBLE = /(^|\/)\._[^/]*$/;
+
 /** The engine's frame cache, never walked: what is in it comes and goes during a render. */
 export const FRAMES = ".fv/frames";
 /** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
@@ -262,7 +265,8 @@ type Entry =
  * the never-drawn files and the CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
  * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
  * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over. What is
- * in `places`, where framevise saves videos, or in `.git`, is listed as `aside`.
+ * in `places`, where framevise saves videos, or in `.git`, is listed as `aside`, and so are backups
+ * and `._` files.
  */
 function projectEntries(
   dir: string,
@@ -279,7 +283,7 @@ function projectEntries(
       git !== undefined
         ? ({ aside: true, name: git } as const)
         : // A renderer draws a `~` backup like any file, so it counts once a file names it.
-          inPlaces(path, places) || BACKUP.test(path)
+          inPlaces(path, places) || BACKUP.test(path) || APPLE_DOUBLE.test(path)
           ? ({ aside: true } as const)
           : {};
     entries.push({ path, full, id: identity(stat), ...aside });
@@ -337,7 +341,11 @@ function projectEntries(
       }
     }
   };
-  walk(relative(root, top));
+  // By the path `film.json` writes where only letter case differs: Bun's realpath answers with the
+  // disk's spelling, and a folder renamed in case alone holds the same film.
+  const spelled = relative(dir, project);
+  const at = relative(root, top);
+  walk(at.toLowerCase() === spelled.toLowerCase() ? spelled : at);
   return entries;
 }
 

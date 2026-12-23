@@ -773,7 +773,7 @@ const SPAN_BREAK = /["'`()<>?#\r\n]+/;
  * which a link may lead to a still.
  */
 const WORTH_LOOKING_UP =
-  /\.(?:html?|css|[cm]?js|svg|json|jsonl|gltf|m3u8|ffconcat|md|aac|aiff?|flac|m4a|mp3|ogg|opus|wav|ds_store|png|jpe?g|webp|gif|avif)$/i;
+  /\.(?:html?|css|[cm]?js|svg|json|jsonl|gltf|m3u8?|mpd|ffconcat|md|aac|aiff?|flac|m4a|mp3|ogg|opus|wav|ds_store|png|jpe?g|webp|gif|avif)$/i;
 /** Any other name is looked up when it is written through the stills folder. */
 const THROUGH_STILLS = /styleframes\/.*\.[a-z0-9]+$/i;
 /** No path is longer, in characters. */

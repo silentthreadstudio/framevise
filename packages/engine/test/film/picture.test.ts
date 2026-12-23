@@ -208,6 +208,26 @@ describe("a video framevise saves in a renders folder", () => {
     });
   }
 
+  test("redraws nothing for the ._ file macOS writes on a drive without its own attributes", async () => {
+    const film = await newFilm("apple");
+    assert.equal(await redraws(film, () => put(film.dir, "beats/b1/._.hyperframes", "x")), false);
+    assert.equal(await redraws(film, () => put(film.dir, "beats/b1/._9x16.html", "x")), false);
+  });
+
+  test("counts a ._ file once a page names it", async () => {
+    const film = await newFilm("apple-named");
+    put(film.dir, "beats/b1/9x16.html", '<img src="._art.png">');
+    put(film.dir, "beats/b1/._art.png", "first");
+    assert.equal(await redraws(film, () => put(film.dir, "beats/b1/._art.png", "another")), true);
+  });
+
+  test("redraws nothing for an editor's test, swap or backup file", async () => {
+    const film = await newFilm("editors", "9x16.html");
+    for (const path of ["4913", ".9x16.html.kate-swp", "9x16.html.bak"]) {
+      assert.equal(await redraws(film, () => put(film.dir, path, "x")), false, path);
+    }
+  });
+
   test("redraws nothing for a temporary file the engine left behind", async () => {
     const film = await newFilm("leftover", "9x16.html");
     assert.equal(await redraws(film, () => put(film.dir, ".cues.json.0e9a.tmp", "half")), false);

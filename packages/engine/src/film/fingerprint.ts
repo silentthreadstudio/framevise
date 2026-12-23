@@ -107,7 +107,7 @@ export function gitName(path: string): string | undefined {
 /** Finder's own files, which no film is made of. */
 const FINDERS = /^(\.DS_Store$|\._)/;
 /** An editor's swap and lock files, which have dot names: nothing of a film is in them. */
-export const SWAP = /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/i;
+export const SWAP = /(^|\/)(\.[^/]*\.sw[a-p]|\.[^/]*\.kate-swp|\.#[^/]*|\.[^/]*~)$/i;
 /** What an engine stopped while writing the cue table leaves behind, at the film's root. */
 export const CUE_LEFTOVER = /^\.cues\.json\.[^/]*\.tmp$/i;
 /** What does not count, by its path in the folder; so neither do the places of renders. */
@@ -122,15 +122,15 @@ const LEFT_OUT = [
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
 ];
 /**
- * An editor's backup file. A renderer draws one like any other file, so it is left out only while
- * no file of the film names it. A folder so named counts as every folder does.
+ * An editor's backup or test file (`4913` is vim's). A renderer draws one like any other file, so it
+ * is left out only while no file of the film names it. A folder so named counts as every folder does.
  */
-export const BACKUP = /(^|\/)(#[^/]*#|[^/]*~)$/;
+export const BACKUP = /(^|\/)(#[^/]*#|[^/]*~|[^/]*\.bak|4913)$/i;
 /** Folders whose files draw nothing, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT =
   /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;
 /** A file whose text can have a picture drawn: pages, styles, scripts, drawings, data, playlists. */
-export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json|gltf|m3u8|ffconcat)$/i;
+export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json|gltf|m3u8?|mpd|ffconcat)$/i;
 /** A reviewer's written note: it counts only when the film names the folder. */
 const REVIEW = /^critique\/.*\.(md|txt)$/i;
 export interface FilmState {

@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -307,7 +308,7 @@ describe("assemble", () => {
     assert.deepEqual(old(await judged(f)), []);
   });
 
-  for (const list of ["m3u8", "ffconcat", "gltf"]) {
+  for (const list of ["m3u8", "m3u", "mpd", "ffconcat", "gltf"]) {
     test(`refuses an old video that a beat draws through a .${list} file`, async () => {
       const f = await newFilm(`listed-${list}`);
       // b2's page lies at the film root, so it may draw b1's video; it names it in the list only.
@@ -438,6 +439,17 @@ function buildCueTable(dir: string) {
 const old = (lines: string[]) => lines.filter((line) => /older picture/.test(line));
 
 describe("what check says of the videos", () => {
+  test("a folder renamed only in letter case leaves its video current", async () => {
+    const f = await newFilm("cased");
+    await f.render("b1");
+    done(await f.assemble({ beat: "b1" }));
+    renameSync(join(f.dir, "beats/b1"), join(f.dir, "beats/moving"));
+    renameSync(join(f.dir, "beats/moving"), join(f.dir, "beats/B1"));
+    // A disk that tells the two apart has no beats/b1 any more, and says so elsewhere.
+    if (!existsSync(join(f.dir, "beats/b1"))) return;
+    assert.deepEqual(old(await judged(f)), []);
+  });
+
   test("nothing is out of date after b1's video, a still and b2's video", async () => {
     const f = await newFilm("turns");
     json(join(f.dir, "styleframes/plan.json"), {
