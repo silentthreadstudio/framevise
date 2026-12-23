@@ -862,7 +862,10 @@ export const PAGE_UNSEEN = "page not seen";
 
 /** What the page says a line under the floor is. */
 type Says =
-  { is: "text"; words: string } | { is: "drawn" } | { is: "untold"; why: string; unseen?: true };
+  | { is: "text"; words: string }
+  | { is: "drawn" }
+  /** `of` tells apart two pictures that give the same reason. */
+  | { is: "untold"; why: string; of?: string; unseen?: true };
 
 const NOT_ALIKE = "the page drawn again does not match the frame";
 
@@ -937,7 +940,10 @@ async function lookedUp(
   return says;
 }
 
-/** One finding for each line the page could not tell from text. */
+/**
+ * What the page could not tell from text: one finding for the lines of a frame with one reason (and
+ * one picture), with their count and the smallest of them.
+ */
 function untold(
   seen: readonly Sighting[],
   says: ReadonlyMap<Sighting, Says>,
@@ -945,14 +951,26 @@ function untold(
   floor: number,
   fps: number,
 ): Finding[] {
-  return seen.flatMap((s) => {
+  const groups = new Map<string, Sighting[]>();
+  for (const s of seen) {
     const said = says.get(s);
-    if (said?.is !== "untold") return [];
+    if (said?.is !== "untold") continue;
+    const key = [s.at, said.why, said.of].join("\0");
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  return [...groups.values()].map((group) => {
+    const s = group.reduce((a, b) => (upperCap(b.worst) < upperCap(a.worst) ? b : a));
+    const said = says.get(s) as Extract<Says, { is: "untold" }>;
+    const many = group.length > 1;
     const message =
-      `could not tell at ${clock(s.at / fps)} whether this is text: ${said.why}. If it is, it is ` +
-      `too small: ${described(s.worst, floor)}${again(s)}; the floor is ${floor} px cap`;
-    const unseen = said.unseen ? { note: PAGE_UNSEEN } : {};
-    return [{ ok: null, subject: `frame ${s.at}`, format, message, ...unseen }];
+      `could not tell at ${clock(s.at / fps)} whether ` +
+      `${many ? `these ${group.length} lines are` : "this is"} text: ${said.why}. ` +
+      `If ${many ? "they are, they are" : "it is, it is"} too small: ` +
+      `${many ? "the worst " : ""}${described(s.worst, floor)}${again(s)}; ` +
+      `the floor is ${floor} px cap`;
+    const unseen = group.some((o) => (says.get(o) as typeof said).unseen);
+    const note = unseen ? { note: PAGE_UNSEEN } : {};
+    return { ok: null, subject: `frame ${s.at}`, format, message, ...note };
   });
 }
 
