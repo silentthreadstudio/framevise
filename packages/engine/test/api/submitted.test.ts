@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -25,6 +26,7 @@ import {
   type SubmitResponse,
 } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
+import { readSubmission } from "../../src/api/room/submission.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { pictureOf } from "../../src/film/made.ts";
@@ -380,13 +382,6 @@ describe("the videos a step shows", () => {
     assert.deepEqual(await r.misses(), []);
   });
 
-  test("does not follow a link that leaves the film", async () => {
-    const r = await rig();
-    await r.deliverables();
-    symlinkSync(video(32, 48), join(r.dir, "film/renders/out.mp4"));
-    assert.deepEqual(await r.misses(), []);
-  });
-
   test("refuses the film while a beat it draws from a video is out of date", async () => {
     const r = await rig();
     await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
@@ -409,10 +404,112 @@ describe("the videos a step shows", () => {
     assert.deepEqual(await r.misses(), []);
   });
 
+  test("lists and judges a beat where film.json puts it, outside beats/", async () => {
+    const r = await rig({ at: "beat" });
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    for (const [i, id] of ["b1", "b2"].entries()) {
+      cpSync(join(r.dir, `beats/${id}`), join(r.dir, `scenes/${id}`), { recursive: true });
+      const beat = join(r.dir, `scenes/${id}/beat.json`);
+      const roots = { "9x16": `scenes/${id}/9x16.html`, "16x9": `scenes/${id}/16x9.html` };
+      json(beat, { ...JSON.parse(readFileSync(beat, "utf8")), roots });
+      film.beats[i].dir = `scenes/${id}`;
+    }
+    json(file, film);
+    rmSync(join(r.dir, "beats"), { recursive: true });
+    await r.make("scenes/b1/renders/b1-9x16.mp4", undefined, "b1");
+    await r.make("scenes/b1/renders/b1-16x9.mp4", undefined, "b1");
+    assert.deepEqual(await r.misses(), []);
+    assert.deepEqual(await listed(r.dir, "beat"), [
+      "scenes/b1/beat.json",
+      "scenes/b1/renders/b1-16x9.mp4",
+      "scenes/b1/renders/b1-9x16.mp4",
+      "scenes/b2/beat.json",
+    ]);
+    copyFileSync(video(32, 32), join(r.dir, "scenes/b2/renders.mp4"));
+    mkdirSync(join(r.dir, "scenes/b2/renders"), { recursive: true });
+    copyFileSync(video(32, 32), join(r.dir, "scenes/b2/renders/x.ts"));
+    assert.match(await r.said(), /scenes\/b2\/renders\/x\.ts .*move it elsewhere/);
+  });
+
   test("judges no file of a film in lab mode", async () => {
     const r = await rig({ mode: "lab" });
     mkdirSync(join(r.dir, "film/renders"), { recursive: true });
     copyFileSync(video(32, 48), join(r.dir, "film/renders/mine.mp4"));
     assert.equal((await r.submit()).ok, true);
   });
+});
+
+const listed = async (dir: string, id: string) => {
+  const stage = stageGraph().stages.find((s) => s.id === id);
+  assert.ok(stage);
+  return (await readSubmission(dir, stage, { now: () => 0 })).files.map((f) => f.path);
+};
+
+describe("a folder framevise saves videos in", () => {
+  const OWN = ["film/renders/demo-16x9.mp4", "film/renders/demo-9x16.mp4"];
+  const clip = () => video(64, 64, 5, "green");
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const planted = (name: string) => (r: Rig) => {
+    copyFileSync(clip(), join(r.dir, "film/renders", name));
+  };
+  /** What is put there, the path the miss names, and what of framevise's own is left listed. */
+  const cases: [string, (r: Rig) => void | Promise<void>, string, string[]?][] = [
+    ["a .ts clip", planted("x.ts"), "film/renders/x.ts"],
+    ["a .wmv clip", planted("x.wmv"), "film/renders/x.wmv"],
+    ["a .webp picture", planted("x.webp"), "film/renders/x.webp"],
+    ["a .gif picture", planted("x.gif"), "film/renders/x.gif"],
+    ["an .mkv clip", planted("x.mkv"), "film/renders/x.mkv"],
+    ["a file with no ending", planted("clip"), "film/renders/clip"],
+    [
+      "the .mp4 in capitals",
+      (r) => renameSync(join(r.dir, OWN[1] ?? ""), join(r.dir, "film/renders/demo-9x16.MP4")),
+      "film/renders/demo-9x16.MP4",
+      [OWN[0] ?? ""],
+    ],
+    ["a folder", (r) => mkdirSync(join(r.dir, "film/renders/takes")), "film/renders/takes"],
+    [
+      "a link to a made video",
+      (r) => symlinkSync("demo-9x16.mp4", join(r.dir, "film/renders/again.mp4")),
+      "film/renders/again.mp4",
+    ],
+    [
+      "a link that leaves the film",
+      (r) => symlinkSync(clip(), join(r.dir, "film/renders/out")),
+      "film/renders/out",
+    ],
+    [
+      "a file renamed to a made file's name",
+      async (r) => {
+        await r.make("film/renders/demo-old-9x16.mp4", video(64, 96, 25, "blue"));
+        renameSync(join(r.dir, "film/renders/demo-old-9x16.mp4"), join(r.dir, OWN[1] ?? ""));
+      },
+      "film/renders/demo-9x16.mp4",
+      [OWN[0] ?? ""],
+    ],
+  ];
+
+  test("an honest film is listed whole and passes", async () => {
+    const r = await rig();
+    await r.deliverables();
+    writeFileSync(join(r.dir, "film/renders/.DS_Store"), "finder");
+    assert.deepEqual(await listed(r.dir, "film"), OWN);
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  for (const [name, plant, path, own = OWN] of cases) {
+    test(`${name} is neither listed nor accepted`, async () => {
+      const r = await rig();
+      await r.deliverables();
+      await plant(r);
+      assert.deepEqual(await listed(r.dir, "film"), own);
+      const misses = await r.misses();
+      assert.deepEqual(
+        misses.map((m) => m.path),
+        [path],
+      );
+      assert.match(misses[0]?.message ?? "", /move it elsewhere/);
+      assert.equal(r.submitted(), 0);
+    });
+  }
 });

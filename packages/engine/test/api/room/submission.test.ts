@@ -615,3 +615,16 @@ test("never lists or counts a video named as assemble's temporary file", () =>
     );
     assert.equal(material, undefined);
   }));
+
+test("what the system writes by itself neither counts nor shows", () =>
+  withFolder(async (film) => {
+    beatFolder(film);
+    const of = stage("beat", "beats/");
+    const first = await read(film, of);
+    for (const path of ["beats/.DS_Store", "beats/b1/assets/.DS_Store", "beats/b1/._x"]) {
+      put(film, path);
+    }
+    const second = await read(film, of);
+    assert.equal(second.material, first.material);
+    assert.deepEqual(second.files, first.files);
+  }));

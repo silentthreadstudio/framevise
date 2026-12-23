@@ -5,18 +5,29 @@
  * other requests wait while this runs, so it gives way between slices, and the walk, the plan and
  * its moments are bounded.
  *
- * Under `beats/` only what the owner is asked to open is listed: the videos in a beat's own
- * `renders/` and the documents. The rest of the folder is material: it is counted in a digest,
- * so a change to it is noticed, and never read.
+ * In a folder framevise saves videos in (`film/animatic/`, `film/renders/`, a beat's own
+ * `renders/`) a new film lists only what framevise recorded making, by path and hash (`madeHere`),
+ * whatever a file is called or holds, and a file the step expects by name. In a beat's folder,
+ * wherever `film.json` puts it, the documents are listed too. Everything else there is counted in
+ * a digest, so a change to it is noticed, and never read.
  */
 import { createHash } from "node:crypto";
-import { type BigIntStats, closeSync, lstatSync, readSync, realpathSync, statSync } from "node:fs";
+import {
+  type BigIntStats,
+  closeSync,
+  lstatSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { opendir } from "node:fs/promises";
 import { basename, extname, join, posix } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
   Concept,
   FormatId,
+  type MadeFile,
   type RoomFile,
   type RoomMoment,
   type RoomSubmission,
@@ -26,8 +37,10 @@ import {
 } from "@framevise/spec";
 import { printable, SAID_MAX } from "../../client/registry.ts";
 import { inside } from "../../film/confine.ts";
+import { ANIMATIC, DELIVERABLE_RENDERS } from "../../film/fingerprint.ts";
 import { readFilmJson } from "../../film/index.ts";
-import { identity } from "../../film/picture.ts";
+import { type MadeRecord, recordOf } from "../../film/made.ts";
+import { type Digests, fileDigest, identity } from "../../film/picture.ts";
 import { whyNotFound, withoutPath } from "../../film/read.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile } from "./media.ts";
@@ -147,12 +160,47 @@ const KINDS: Record<string, RoomFile["kind"]> = {
 const VIDEO = /\.(?:mp4|m4v|mov|webm|mkv|avi|ogv|mpe?g|gif)$/i;
 /** What `assemble` writes beside a video while it encodes; one is left when the engine is killed. */
 const TEMPORARY = /^\..+\.[0-9a-f-]{36}\.tmp\.mp4$/;
-/** The metadata macOS writes beside a file on a disk that cannot hold it: not the film's. */
-const isSidecar = (name: string) => name.startsWith("._");
-/** A file that is neither listed nor judged, by its name. */
-const isScratch = (name: string) => isSidecar(name) || TEMPORARY.test(name);
-/** A video a submit judges: whatever of these a gate can list. */
-export const isVideo = (name: string) => VIDEO.test(name) && !isScratch(name);
+/** What the system writes by itself, as the film's fingerprint leaves it out. */
+const SYSTEM = /^(\.DS_Store$|\._)/;
+/** A file that is neither listed, counted nor judged, by its name. */
+export const isScratch = (name: string) => SYSTEM.test(name) || TEMPORARY.test(name);
+
+/** What each new film's jobs made, by its folder; `films.ts` gives it as it opens a film. */
+const records = new Map<string, () => MadeRecord | undefined>();
+
+/** `record` answers undefined for a film whose files are not judged: all of them are listed. */
+export function keepRecord(dir: string, record: () => MadeRecord | undefined): void {
+  records.set(dir, record);
+}
+
+/** The videos' digests, kept until a file is touched, so a page does not read them again. */
+const digests: Digests = new Map();
+
+/** A folder's case is the disk's or `film.json`'s; a file's name is what was recorded, exactly. */
+const folded = (path: string) => `${posix.dirname(path).toLowerCase()}/${posix.basename(path)}`;
+
+/**
+ * Whether the file at `path` of the film is framevise's own as it lies there: a plain file, no
+ * link and no folder, whose bytes a job of this film recorded at this path. Undefined when it is
+ * no plain file; else its hash, and the record when there is one.
+ */
+export async function madeHere(
+  dir: string,
+  path: string,
+  record: MadeRecord,
+): Promise<{ sha256: string; made: MadeFile | undefined } | undefined> {
+  const full = join(dir, path);
+  const stat = lstatSync(full, { bigint: true, throwIfNoEntry: false });
+  if (!stat?.isFile()) return undefined;
+  const id = identity(stat);
+  const key = `${full}\0${id}`;
+  const known = digests.get(key) ?? fileDigest(full, id);
+  digests.set(key, known);
+  known.catch(() => digests.delete(key));
+  const sha256 = await known;
+  const at = record.has(path) ? path : [...record.keys()].find((k) => folded(k) === folded(path));
+  return { sha256, made: at === undefined ? undefined : recordOf(record, at, sha256) };
+}
 
 type Submissions = ReadonlyMap<string, RoomSubmission>;
 
@@ -223,7 +271,7 @@ async function readStage(dir: string, stage: Stage, time: Time): Promise<RoomSub
   const empty = { files: [], truncated: false };
   const root = filmRoot(dir);
   if (!root) return empty;
-  const listing = await listFiles(root, stage.expects, time);
+  const listing = await listFiles(root, stage.expects, time, records.get(dir)?.());
   const critics = stage.expects.includes("concept.json");
   if (!critics && stage.id !== "styleframes") return listing;
   await time.giveWay();
@@ -253,21 +301,70 @@ async function readStage(dir: string, stage: Stage, time: Time): Promise<RoomSub
   return { ...judged, truncated: listing.truncated || cut, moments };
 }
 
-/** The files at and under `expects`, sorted by path, at most `SUBMISSION_FILES_MAX` of them. */
+/**
+ * The files at and under `expects`, sorted by path, at most `SUBMISSION_FILES_MAX` of them. With
+ * a `record`, a folder framevise saves videos in gives only its own.
+ */
 async function listFiles(
   root: string,
   expects: readonly string[],
   time: Time,
+  record: MadeRecord | undefined,
 ): Promise<Pick<RoomSubmission, "files" | "truncated" | "material">> {
   const found = new Map<string, RoomFile>();
   const material = createHash("sha256");
   let counted = false;
-  const dirs = expects.some((p) => p.startsWith("beats")) ? beatDirs(root) : undefined;
+  const wanted = expects.map((p) => p.replace(/\/$/, ""));
+  const dirs = beatDirs(root);
+  // A beat kept outside `beats/` is where `film.json` puts it; of one at the root, its renders.
+  const elsewhere = wanted.includes("beats")
+    ? [...(dirs ?? [])].filter(([low]) => low !== "beats" && !low.startsWith("beats/"))
+    : [];
+  const inBeats = ["beats", ...elsewhere.map(([low]) => low)];
   let looked = 0;
   let truncated = false;
   const full = () => found.size > SUBMISSION_FILES_MAX || looked > WALK_MAX || time.late();
 
   /** `above` holds the real folders being walked, so a link back to one of them ends there. */
+  const count = (entry: unknown[]) => {
+    material.update(`${JSON.stringify(entry)}\n`);
+    counted = true;
+  };
+
+  /** Counts what is not the film's to show, and whatever a folder of it holds; follows no link. */
+  const aside = async (path: string) => {
+    const entry = lstatSync(join(root, path), { bigint: true, throwIfNoEntry: false });
+    if (!entry) return;
+    if (entry.isSymbolicLink()) {
+      count([path, identity(entry), readlinkSync(join(root, path))]);
+      return;
+    }
+    count(entry.isDirectory() ? [path] : [path, identity(entry)]);
+    if (!entry.isDirectory()) return;
+    const { names, all } = await namesIn(join(root, path), time);
+    if (!all) truncated = true;
+    for (const name of names) {
+      await time.giveWay();
+      if (looked++ > WALK_MAX || time.late()) {
+        truncated = true;
+        return;
+      }
+      await aside(`${path}/${name.replace(/\/$/, "")}`);
+    }
+  };
+
+  /** Whether a file in a saving folder is framevise's; undefined when the time ran out first. */
+  const own = async (path: string, records: MadeRecord) => {
+    let mine: boolean | undefined;
+    // Its hash is read to the end even when this answer stops waiting, for the next one.
+    await time.until(
+      madeHere(root, path, records).then((file) => {
+        mine = file?.made !== undefined;
+      }),
+    );
+    return mine;
+  };
+
   const visit = async (path: string, above: ReadonlySet<string>) => {
     await time.giveWay();
     if (full()) {
@@ -276,6 +373,12 @@ async function listFiles(
       return;
     }
     looked++;
+    if (record && saves(posix.dirname(path), dirs) && !wanted.includes(path)) {
+      const mine = await own(path, record);
+      if (mine === undefined) truncated = true;
+      else if (!mine) await aside(path);
+      if (!mine) return;
+    }
     let real: string;
     let stat: BigIntStats;
     try {
@@ -292,11 +395,10 @@ async function listFiles(
       for (const name of names) await visit(join(path, name.replace(/\/$/, "")), within);
       return;
     }
-    if (path.toLowerCase().startsWith("beats/") && !asked(path, dirs)) {
-      if (!stat.isFile() || !inside(root, real)) return;
+    const lower = path.toLowerCase();
+    if (inBeats.some((folder) => lower.startsWith(`${folder}/`)) && !asked(path, dirs)) {
       // Stats alone, as the stills' check tells one file from another: footage is not read.
-      material.update(`${JSON.stringify([path, identity(stat)])}\n`);
-      counted = true;
+      if (stat.isFile() && inside(root, real)) count([path, identity(stat)]);
       return;
     }
     // The media route's own open: what it would not serve is not listed.
@@ -307,7 +409,8 @@ async function listFiles(
     found.set(path, { path, kind, bytes: file.size });
   };
 
-  for (const path of expects.map((p) => p.replace(/\/$/, "")).sort()) {
+  const outside = elsewhere.map(([low, dir]) => (low === "." ? "renders" : dir));
+  for (const path of [...wanted, ...outside].sort()) {
     if (isScratch(basename(path))) continue;
     try {
       await visit(path, new Set());
@@ -324,8 +427,8 @@ async function listFiles(
   };
 }
 
-/** The beats' folders as `film.json` names them, lower case; undefined when it names none. */
-function beatDirs(root: string): ReadonlySet<string> | undefined {
+/** The beats' folders as `film.json` names them, by lower case; undefined when it names none. */
+function beatDirs(root: string): ReadonlyMap<string, string> | undefined {
   let raw: unknown;
   try {
     raw = readFilmJson(root, "film.json");
@@ -333,30 +436,43 @@ function beatDirs(root: string): ReadonlySet<string> | undefined {
     return undefined;
   }
   const beats = (raw as { beats?: unknown } | null)?.beats;
-  const dirs = (Array.isArray(beats) ? beats : []).flatMap((beat) => {
+  const dirs = (Array.isArray(beats) ? beats : []).flatMap((beat): [string, string][] => {
     const dir = (beat as { dir?: unknown } | null)?.dir;
-    return typeof dir === "string" ? [posix.join(dir, ".").toLowerCase()] : [];
+    if (typeof dir !== "string") return [];
+    const path = posix.join(dir, ".").replace(/\/$/, "");
+    return [[path.toLowerCase(), path]];
   });
-  return dirs.length > 0 ? new Set(dirs) : undefined;
+  return dirs.length > 0 ? new Map(dirs) : undefined;
+}
+
+/** Whether a folder is a beat's: one of `dirs`, or without them each folder of `beats/`. */
+const isBeat = (folder: string, dirs: ReadonlyMap<string, string> | undefined) =>
+  dirs ? dirs.has(folder) : /^beats\/[^./][^/]*$/.test(folder);
+
+/** Whether framevise saves videos in `folder`. */
+function saves(folder: string, dirs: ReadonlyMap<string, string> | undefined): boolean {
+  const lower = folder.toLowerCase();
+  if (lower === ANIMATIC || lower === DELIVERABLE_RENDERS) return true;
+  return posix.basename(lower) === "renders" && isBeat(posix.dirname(lower), dirs);
 }
 
 /**
- * Whether the owner is asked to open a file under `beats/`: a video at any depth of a beat's own
- * `renders/`, or a document lying in `beats/` or in a beat's folder. Without `dirs`, each folder
- * of `beats/` is taken for a beat's.
+ * Whether the owner is asked to open a file of the beats: a document lying in `beats/` or in a
+ * beat's folder, or a video of a beat's own `renders/`.
  */
-function asked(path: string, dirs: ReadonlySet<string> | undefined): boolean {
+function asked(path: string, dirs: ReadonlyMap<string, string> | undefined): boolean {
   const lower = path.toLowerCase();
-  const beat = (folder: string) => (dirs ? dirs.has(folder) : /^beats\/[^./][^/]*$/.test(folder));
-  if (isVideo(basename(path))) {
+  if (VIDEO.test(lower)) {
     const names = lower.split("/");
-    return names.some((name, i) => name === "renders" && beat(names.slice(0, i).join("/")));
+    return names.some(
+      (n, i) => n === "renders" && isBeat(names.slice(0, i).join("/") || ".", dirs),
+    );
   }
   const folder = posix.dirname(lower);
   return (
     KINDS[extname(lower)] === "document" &&
     !basename(lower).startsWith(".") &&
-    (folder === "beats" || /^beats\/[^./][^/]*$/.test(folder) || beat(folder))
+    (folder === "beats" || /^beats\/[^./][^/]*$/.test(folder) || isBeat(folder, dirs))
   );
 }
 

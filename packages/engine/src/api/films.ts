@@ -10,12 +10,14 @@ import { basename, isAbsolute, join } from "node:path";
 import { type Miss, ProcessDefinition, Slug, type Stage } from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
+import { madeRecord } from "../film/made.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
+import { keepRecord } from "./room/submission.ts";
 import { judgesMade, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
@@ -160,6 +162,8 @@ export function openFilms(options: FilmsOptions): Films {
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
+    // The gate's page lists by the same record the submit judges by; a lab film's is not judged.
+    keepRecord(dir, () => (process.mode === "lab" ? undefined : madeRecord(journal, slug)));
     const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
     byDir.set(dir, film);
     bySlug.set(slug, film);

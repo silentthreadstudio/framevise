@@ -11,15 +11,15 @@ import { join, posix } from "node:path";
 import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec";
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
-import { keptMix, madeRecord, madeTogether, pictureOf, recordOf, staleDraw } from "../film/made.ts";
-import { type Digests, FRAMES, fileDigest, identity, Moved, PASSES } from "../film/picture.ts";
+import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
+import { type Digests, FRAMES, identity, Moved, PASSES } from "../film/picture.ts";
 import { type FilmFolder, readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { SILENT, soundFolder, soundOf } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
-import { isVideo } from "./room/submission.ts";
+import { isScratch, madeHere } from "./room/submission.ts";
 
 /** A step whose submit judges videos: one that may make them. */
 export const judgesMade = (stage: Stage) => stage.allowedJobs.includes(ASSEMBLE_KIND);
@@ -92,29 +92,19 @@ function stamps(dir: string): string {
   return lines.join("\n");
 }
 
-/** The videos under `folder` of the film, links followed while they stay inside it. */
-function videosUnder(dir: string, folder: string, keep: (path: string) => boolean): string[] {
-  const root = realpathSync(dir);
-  const found: string[] = [];
-  const seen = new Set<string>();
-  const walk = (at: string) => {
-    let real: string;
-    try {
-      real = realpathSync(join(dir, at));
-    } catch {
-      return;
-    }
-    if (!inside(root, real)) return;
-    if (!statSync(real).isDirectory()) {
-      if (isVideo(posix.basename(at)) && keep(at)) found.push(at);
-      return;
-    }
-    if (seen.has(real)) return;
-    seen.add(real);
-    for (const name of readdirSync(real).sort()) walk(`${at}/${name}`);
-  };
-  walk(folder);
-  return found;
+/** What lies in a folder framevise saves videos in, by its path in the film. */
+function entries(dir: string, folder: string): string[] {
+  try {
+    const real = realpathSync(join(dir, folder));
+    if (!inside(realpathSync(dir), real)) return [];
+    return readdirSync(real)
+      .sort()
+      .flatMap((name) => (isScratch(name) ? [] : [`${folder}/${name}`]));
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    throw e;
+  }
 }
 
 /**
@@ -163,18 +153,14 @@ async function judge(
       )
     : [];
   const known = new Map([...wholes, ...own].map((v) => [v.path.toLowerCase(), v]));
-  const shown = [
-    ...new Set([
-      ...(whole ? videosUnder(film.dir, whole, () => true) : []),
-      // Only a beat's own `renders/` is framevise's: the rest of its folder is the person's.
-      ...(beats ? spec.beats : []).flatMap((ref) => {
-        const renders = posix.join(ref.dir, "renders");
-        // No gate lists a beat kept outside `beats/`: of one, only the videos the film names.
-        const listed = renders.toLowerCase().startsWith("beats/");
-        return videosUnder(film.dir, renders, (p) => listed || known.has(p.toLowerCase()));
-      }),
-    ]),
+  // Only a beat's own `renders/` is framevise's: the rest of its folder is the person's.
+  const folders = [
+    ...(whole ? [whole] : []),
+    ...(beats ? spec.beats.map((ref) => posix.join(ref.dir, "renders")) : []),
   ];
+  const shown = [...new Set(folders)]
+    .flatMap((folder) => entries(film.dir, folder))
+    .filter((path) => !stage.expects.includes(path));
 
   const sounding = new Map<string, string>();
   const soundNow = async (video: Video) => {
@@ -224,22 +210,25 @@ async function judge(
   }
   return misses;
 
-  /** Why the video at `path` is not one to show the owner; undefined when it is. */
+  /** Why what lies at `path` is not to be shown to the owner; undefined when it is. */
   async function fault(path: string, video: Video | undefined): Promise<string | undefined> {
     const file = join(film.dir, path);
-    const sized = await sizeFault(file, path, spec as BeatFilm, video);
-    const sha256 = await fileDigest(file, identity(statSync(file, { bigint: true })));
+    const found = await madeHere(film.dir, path, madeRecord(journal, film.slug));
     onRead();
-    const made = recordOf(madeRecord(journal, film.slug), video?.path ?? path, sha256);
-    // Only a file framevise recorded making is said to be one to delete.
-    const away = made ? `delete ${path}` : "move it elsewhere";
-    const keep = made ? "" : "move it elsewhere to keep it, then ";
-    if (sized !== undefined) {
-      return `${sized}: ${video ? `${keep}run ${await make(video, true)}` : away}`;
+    if (!found) {
+      const what = lstatSync(file).isSymbolicLink() ? "a link" : "a folder";
+      const again = video ? `, then run ${await make(video, true)}` : "";
+      return `${path} is ${what}, and framevise puts only the videos it makes there: move it elsewhere${again}`;
     }
+    const { sha256, made } = found;
+    // Only a file framevise recorded making is said to be one to delete.
+    const keep = made ? "" : "move it elsewhere to keep it, then ";
     if (!video) {
+      const away = made ? `delete ${path}` : "move it elsewhere";
       return `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`;
     }
+    const sized = await sizeFault(file, path, spec as BeatFilm, video);
+    if (sized !== undefined) return `${sized}: ${keep}run ${await make(video, true)}`;
     if (!made) {
       return `framevise did not make ${path}, or it was changed since: ${keep}run ${await make(video, true)}`;
     }
@@ -289,11 +278,9 @@ async function sizeFault(
   file: string,
   path: string,
   spec: BeatFilm,
-  video: Video | undefined,
+  { format }: Video,
 ): Promise<string | undefined> {
-  const format =
-    video?.format ?? (Object.keys(spec.formats) as FormatId[]).find((f) => path.includes(f));
-  const size = format && spec.formats[format];
+  const size = spec.formats[format];
   if (!size) return undefined;
   const found = await probe(file).then(
     (p) => p.video,
