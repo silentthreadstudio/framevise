@@ -60,6 +60,19 @@ describe("a beat plan's on-screen text", () => {
     assert.match(Beat.parse(input.beats[ID]).text?.[0]?.glance ?? "", /rhythm/);
   });
 
+  test("a glance of 300 characters passes, a longer one is an issue, astral ones too", () => {
+    for (const [glance, ok] of [
+      ["g".repeat(300), true],
+      ["🎬".repeat(300), true],
+      ["g".repeat(301), false],
+      ["g".repeat(3_000_000), false],
+    ] as const) {
+      const beat = withText([{ ...shown, glance }]).beats[ID];
+      assert.equal(Beat.safeParse(beat).success, ok, `Zod, ${glance.length}`);
+      assert.equal(jsonSchema(beat), ok, `JSON Schema, ${glance.length}`);
+    }
+  });
+
   test("an id world.text does not have is an issue", () => {
     for (const id of ["nope", "constructor"]) {
       assert.deepEqual(issues([{ ...shown, id }]), [

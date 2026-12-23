@@ -38,7 +38,12 @@ export const BeatText = z.strictObject({
   on: CueTime,
   off: CueTime,
   /** Why this text is seen and not read: the reading-time check lists it and never fails it. */
-  glance: z.string().regex(/\S/).optional(),
+  glance: z
+    .string()
+    .regex(/\S/)
+    // By pattern, so Zod and JSON Schema count characters alike.
+    .regex(/^[\s\S]{0,300}$/u, "say it in 300 characters or fewer")
+    .optional(),
 });
 export type BeatText = z.infer<typeof BeatText>;
 
