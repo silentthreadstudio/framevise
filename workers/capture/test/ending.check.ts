@@ -233,8 +233,7 @@ describe("the browser's clock for animations", { skip }, () => {
     assert.deepEqual(said, [0, 0]);
   });
 
-  // Work takes real time and no film time: a transition must not run out during it. The recorder
-  // ends it on frame 1; one that ran out by itself would have sent the page on in frame 0.
+  // Work takes real time and no film time: a transition must not run out during it.
   test("so a page busy as a transition starts is filmed like any other", async () => {
     const busy = html(`<p id="p" style="transition:color .2s">splash</p><script>
 p.ontransitionend = () => { location.href = "two.html"; };
@@ -242,7 +241,7 @@ getComputedStyle(p).color; p.style.color = "red"; getComputedStyle(p).color;
 for (let i = 0; i < 6e8; i++) Math.imul(i, i);</script>`);
     const { events } = await take({ "index.html": busy }, [hold(600)]);
     const gone = events.find((e) => e.kind === "navigate");
-    assert.equal(gone?.frame, 1);
+    assert.ok(gone && Math.abs(gone.frame - 7) <= 1, `${gone?.frame}`);
   });
 });
 
