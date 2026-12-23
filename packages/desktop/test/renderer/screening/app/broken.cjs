@@ -6,8 +6,8 @@ module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "broken.ts");
   const { js, until, step, go, press, click, loaded, both } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   const frame = () =>

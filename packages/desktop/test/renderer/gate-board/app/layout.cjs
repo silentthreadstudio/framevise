@@ -1,6 +1,6 @@
 /** What only a laid out page shows. Each check throws with what it saw. */
-const { execFileSync } = require("node:child_process");
 const { join } = require("node:path");
+const run = require("../../electron-films.cjs");
 
 module.exports = async ({ app, win }) => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,9 +35,7 @@ module.exports = async ({ app, win }) => {
     "!/^(Loading|Reading)/.test(document.getElementById('why-not')?.textContent ?? '')";
 
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  execFileSync(process.env.BUN, [join(__dirname, "layout-films.ts"), process.env.ROOT], {
-    stdio: "inherit",
-  });
+  await run(join(__dirname, "layout-films.ts"), process.env.ROOT);
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   /** How many cards stand in each row. */

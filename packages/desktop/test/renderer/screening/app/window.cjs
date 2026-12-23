@@ -14,8 +14,8 @@ module.exports = async ({ app, win }) => {
   const { js, until, expect, step, go, pause, shot, click } = h;
   const bar = "document.querySelector('[data-part=bar]')";
   await until(bar, "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until(`${bar}.dataset.engine === 'online' && document.querySelector('.film-row')`, "films");
 
   const offered = () =>

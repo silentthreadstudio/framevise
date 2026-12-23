@@ -6,8 +6,8 @@ module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
   const { js, until, expect, step, go, type, click, both, approve, loaded, readout } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   await go("cut-film.animatic", `document.querySelectorAll('.take').length === 2 && ${loaded}`);
   await click("document.querySelector('input[value=paper]')");

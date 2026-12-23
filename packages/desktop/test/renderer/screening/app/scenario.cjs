@@ -114,8 +114,8 @@ module.exports = async ({ app, win }) => {
   };
 
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   // The beat gate: both formats load, the player opens on frame 0.
@@ -290,14 +290,14 @@ module.exports = async ({ app, win }) => {
   await both("film-missing-format");
 
   // Half written, it is not all there; whole, it loads with Load again.
-  step("vertical-cut");
+  await step("vertical-cut");
   win().webContents.reload();
   await pause(300);
   await until(`document.querySelector('.problems') && ${loaded}`, "reloaded");
   await until("document.body.innerText.includes('Not all there')", "said it is not whole");
   await expect(`${approve}.disabled`, "Approve is off");
   await both("film-cut-short");
-  step("vertical-whole");
+  await step("vertical-whole");
   await js("document.querySelector('#why-not .load-again').focus()");
   await click("document.querySelector('#why-not .load-again')");
   await until(`!document.querySelector('.problems') && !${approve}.disabled`, "whole again");
@@ -354,7 +354,7 @@ module.exports = async ({ app, win }) => {
   await go("last-film.film", `${readout}?.dataset.frame === '0' && !${approve}.disabled`);
 
   // A file at another rate and with no sound is not approved.
-  step("vertical-wrong");
+  await step("vertical-wrong");
   win().webContents.reload();
   await pause(300);
   await until(`document.querySelector('.problems') && ${loaded}`, "reloaded");

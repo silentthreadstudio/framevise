@@ -10,8 +10,8 @@ module.exports = async ({ app, win }) => {
   const { js, until, expect, step, journal, go, press, pause, both, click, approve } = h;
   const { loaded, readout } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   const video = "document.querySelector('.screen-video[data-active]')";
   const button = (name) =>

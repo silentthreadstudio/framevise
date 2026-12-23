@@ -1,7 +1,7 @@
 /** What only the built app proves. Each step throws with what it saw. */
-const { execFileSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
+const run = require("../../electron-films.cjs");
 
 const ROOT = process.env.ROOT;
 
@@ -36,8 +36,7 @@ module.exports = async ({ electron, app, win }) => {
       throw new Error(`not so: ${what}\n${await js("document.body.innerText")}`);
     }
   };
-  const step = (name) =>
-    execFileSync(process.env.BUN, [join(__dirname, "films.ts"), name, ROOT], { stdio: "inherit" });
+  const step = (name) => run(join(__dirname, "films.ts"), name, ROOT);
   const journal = (film, stage) =>
     JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))
       .decisions;
@@ -68,15 +67,15 @@ module.exports = async ({ electron, app, win }) => {
 
   // The app is open first, and the engine starts after it.
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   // A tick holds for the files that were there when it was made.
   await go("bin-film.research", `document.querySelector('.check') && ${loaded}`);
   await click("document.querySelector('.check input')");
   await until(`!${approve}.disabled`, "approvable once ticked");
-  step("bin-again");
+  await step("bin-again");
   await until("!document.querySelector('.check input').checked", "unticked by the new round");
   await expect(`${approve}.disabled`, "Approve waits for another look");
 
@@ -84,7 +83,7 @@ module.exports = async ({ electron, app, win }) => {
   await go("concept-film.concept", `document.querySelector('.idea') && ${loaded}`);
   await click("document.querySelector('#pick-paper')");
   await type(".field textarea", "Ship the paper one.");
-  step("concept-again");
+  await step("concept-again");
   await until("document.querySelector('.ideas').textContent.includes('CGI')", "round two shown");
   await until(loaded, "loaded");
   await expect("!document.querySelector('.idea [aria-pressed=true]')", "nothing picked");
@@ -227,7 +226,7 @@ module.exports = async ({ electron, app, win }) => {
   await go("still-film.styleframes", stills);
 
   // A still with a third of its bytes is not loaded, and the gate can still be sent back.
-  step("cut-still");
+  await step("cut-still");
   win().webContents.reload();
   await pause(300);
   await until(`location.hash === '#gate/still-film.styleframes' && ${stills}`, "reloaded");
@@ -238,7 +237,7 @@ module.exports = async ({ electron, app, win }) => {
   await until("document.body.innerText.includes('Not all there')", "said it is not whole");
   await type(".field textarea", "The wide still stops half way down.");
   await until(`${approve}.disabled && !${changes}.disabled`, "cut still: changes only");
-  step("whole-still");
+  await step("whole-still");
   win().webContents.reload();
   await pause(300);
   await until(`${stills} && !${approve}.disabled`, "whole again");
@@ -250,7 +249,7 @@ module.exports = async ({ electron, app, win }) => {
   process.kill(engine(), "SIGTERM");
   await until("document.querySelector('[data-part=bar]').dataset.engine !== 'online'", "gone");
   await expect(`!${again} && ${said("loads the files again then")}`, "no Load again offline");
-  step("start");
+  await step("start");
   await until(`${stills} && !${approve}.disabled`, "loaded again by itself");
 
   // A silent engine is said to be silent, not a bad link, and can be asked again.
@@ -312,7 +311,7 @@ module.exports = async ({ electron, app, win }) => {
   // A video loads with range requests; cut, it cannot be approved.
   await go("cut-film.research", `document.querySelector('video') && ${loaded}`);
   await until(`!${approve}.disabled`, "a whole video can be approved");
-  step("cut-video");
+  await step("cut-video");
   win().webContents.reload();
   await pause(300);
   await until(`document.querySelector('video') && ${loaded}`, "reloaded");

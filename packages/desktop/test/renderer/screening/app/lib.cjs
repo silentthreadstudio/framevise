@@ -1,7 +1,7 @@
 /** What the scenarios share: waiting, reading the page, pictures and the fixtures' steps. */
-const { execFileSync } = require("node:child_process");
 const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
+const run = require("../../electron-films.cjs");
 
 const { ROOT, SHOTS } = process.env;
 
@@ -34,7 +34,7 @@ module.exports = ({ app, win }, films = "films.ts") => {
   };
   const step = (name) => {
     say(`films ${name}`);
-    execFileSync(process.env.BUN, [join(__dirname, films), name, ROOT], { stdio: "inherit" });
+    return run(join(__dirname, films), name, ROOT);
   };
   const journal = (film, stage) =>
     JSON.parse(readFileSync(join(ROOT, "films", film, "decisions", `${stage}.json`), "utf8"))

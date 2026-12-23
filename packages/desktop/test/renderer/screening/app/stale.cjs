@@ -7,8 +7,8 @@ module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "odd.ts");
   const { until, expect, step, go, pause, shot, click, approve, loaded, readout } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   let first;
@@ -30,7 +30,7 @@ module.exports = async ({ app, win }) => {
   ]) {
     hold = false;
     await go(`${film}.film`, `${loaded} && document.querySelector('.load-again')`);
-    step(`whole:${film}`);
+    await step(`whole:${film}`);
     first = undefined;
     held = 0;
     hold = true;

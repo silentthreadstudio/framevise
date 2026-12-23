@@ -12,8 +12,8 @@ module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
   const { until, expect, step, click } = h;
   s.shortenMain();
-  step("make");
-  step("gates");
+  await step("make");
+  await step("gates");
   await until("document.querySelector('.film-row')", "films");
   process.kill(s.running(), "SIGTERM");
   await until(s.stopped, "stopped");
