@@ -116,6 +116,7 @@ import {
   MOTION_CHANGE,
   MOTION_FLOOR,
   MOTION_SHARE,
+  REST_WARN_SECONDS,
   SILENT_LUFS,
   STILL_MEASURE,
   TOO_QUIET,
@@ -164,7 +165,7 @@ export const EFFECT_MAX_SECONDS = 600;
 export const FLOORS_SOURCE = "69df2700ff0909a5";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 9;
+const RULES = 10;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -177,6 +178,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [EFFECT_FLOOR_DBFS, EFFECT_UNDER_PEAK_DB, HEARD_FLOOR_DBFS, HIT_LEVEL, HARD_RISE],
       [ATTACK_WINDOW],
       [FREEZE_NOISE, MAX_STILL_SECONDS, MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE, STILL_MEASURE],
+      [REST_WARN_SECONDS],
       [MOTION_CHANGE, MOTION_FLOOR, MOTION_SHARE, MOTION_RATE, MOTION_SIDE, BLANK_TOLERANCE],
       [LOUDNESS_TOLERANCE, SYNC_FRAMES, CUE_REACH, ONSET_FRAMES, ONSET_TARGET, ONSET_LEVEL],
       [CEILING_TOLERANCE],

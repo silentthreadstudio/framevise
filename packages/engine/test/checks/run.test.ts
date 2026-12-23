@@ -275,8 +275,11 @@ describe("runChecks over a film folder", () => {
     );
     const bare = folder("bare");
     for (const dir of [held, bare]) await render(dir, DELIVERABLE, 4, { vf: hold });
-    assert.ok((await run(held, ["motion"]))[0]?.ok);
-    assert.deepEqual(told(await run(bare, ["motion"])).motion, [false, true]);
+    const rests = async (dir: string) =>
+      (await run(dir, ["motion"]))[0]?.findings.flatMap((f) => f.note ?? []);
+    assert.deepEqual(await rests(held), []);
+    // Undeclared, the same hold is a warning (D119).
+    assert.deepEqual(await rests(bare), ["a rest of 1.20 s"]);
   });
 
   test("judges each beat's render where there is no deliverable, and no share of one", {
@@ -741,7 +744,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "5927080035bf87af",
+      "f4bfc004963f29aa",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

@@ -2,8 +2,8 @@
  * The checks run on rendered files: length (AC5: every format holds the film's frames at its
  * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
  * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
- * freeze (A7: no still over 1 s), motion (no nearly still stretch over 1 s, on the pixels, and
- * still for at most 30 % of the film) and
+ * freeze (A7) and motion (on the pixels): a still or nearly still stretch over 1 s is a warning and
+ * over 2.5 s fails (D119), and motion holds the film still for at most 30 %; and
  * blank (no pure-white frame, and no pure-black one outside the film's intended black).
  */
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
@@ -255,8 +255,14 @@ export async function checkPicture(
   return report("picture", findings);
 }
 
-/** The longest a picture may hold still, seconds (A7), and freezedetect's noise floor. */
-export const MAX_STILL_SECONDS = 1;
+/**
+ * A rest, a stretch still or nearly still, judged alike by freeze and motion (D119): over
+ * `REST_WARN_SECONDS` it is a warning, over `MAX_STILL_SECONDS` it fails unless declared.
+ */
+export const REST_WARN_SECONDS = 1;
+export const MAX_STILL_SECONDS = 2.5;
+export const MAX_NEAR_STILL_SECONDS = MAX_STILL_SECONDS;
+/** freezedetect's noise floor. */
 export const FREEZE_NOISE = 0.0008;
 
 /**
@@ -291,11 +297,21 @@ const partly = (spans: readonly StillSpan[]) =>
     ? ""
     : `; the intended still${spans.length > 1 ? "s" : ""} ${spans.map((d) => `from ${d.from} s to ${d.to} s`).join(" and ")} cover${spans.length > 1 ? "" : "s"} only part of it`;
 
+/** Whether a stretch lasts longer than `seconds`, past float noise. */
+const longer = (s: Still, seconds: number) => s.end - s.start > seconds + 1e-3;
+
+/** A rest to look at: it passes, and says so. */
+const warned = (s: Still, message: string): Pick<Finding, "ok" | "message" | "note"> => ({
+  ok: true,
+  message: `${message} (${fixed(s.end - s.start)} s): over ${REST_WARN_SECONDS} s, a warning; over ${MAX_STILL_SECONDS} s fails`,
+  note: `a rest of ${fixed(s.end - s.start)} s`,
+});
+
 /**
- * No still over a second in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1), outside the
- * spans the film declares as intended still. freezedetect reports a still of exactly a second
- * too; "over" means longer, so that one passes. A still the declared spans cover passes with
- * their reasons; any other over a second fails whole.
+ * Stills in any format (ffmpeg `freezedetect`, n = 0.0008, d = 1), judged as rests. freezedetect
+ * reports a still of exactly a second too; "over" means longer, so that one passes unsaid. A still
+ * the spans the film declares as intended still cover passes with their reasons; any other over
+ * `MAX_STILL_SECONDS` fails whole, and a shorter one is a warning.
  */
 export async function checkFreeze(
   input: { files: FormatFiles; film?: Pick<Film, "intendedStill"> },
@@ -309,8 +325,8 @@ export async function checkFreeze(
       continue;
     }
     const over = (
-      await stills(file, { noise: FREEZE_NOISE, minSeconds: MAX_STILL_SECONDS }, exec)
-    ).filter((s) => s.end - s.start > MAX_STILL_SECONDS + 1e-3);
+      await stills(file, { noise: FREEZE_NOISE, minSeconds: REST_WARN_SECONDS }, exec)
+    ).filter((s) => longer(s, REST_WARN_SECONDS));
     // A frame of rounding, read only when a declared span is in play.
     const fps = over.some((s) => declaredOver(s, declared, 0).spans.length > 0)
       ? (await probe(file, exec)).video?.fps
@@ -326,7 +342,17 @@ export async function checkFreeze(
         })),
       );
     }
-    const found = judged.filter((j) => !j.covered);
+    const open = judged.filter((j) => !j.covered);
+    const found = open.filter((j) => longer(j.s, MAX_STILL_SECONDS));
+    findings.push(
+      ...open
+        .filter((j) => !found.includes(j))
+        .map(({ s }) => ({
+          ...warned(s, `holds still from ${stretch(s)}`),
+          subject: file,
+          format,
+        })),
+    );
     findings.push(
       ...found.map(({ s, spans }) => ({
         ok: false,
@@ -365,8 +391,8 @@ export async function checkFreeze(
  *   opening hold: at 0.30 % it also fails 8.87-9.93 s, where one frame (9.5 s) changes 27 of its
  *   9216 px (0.293 %). The masters pass at any share up to 2 %. A change of over 2, not 4, counts a
  *   caption's word highlight, whose soft edges change by 3-4 (0.39-0.41 % of the frame).
- * A frame is quiet when either holds; a quiet stretch over `MAX_NEAR_STILL_SECONDS` fails, as
- * freeze does, unless the film's `intendedStill` covers all of it. Calibrated on the hash map's
+ * A frame is quiet when either holds; a quiet stretch is a rest, judged as freeze judges a still,
+ * unless the film's `intendedStill` covers all of it. Calibrated on the hash map's
  * approved masters: their longest quiet stretch is 0.27 s (16:9; 0.27 s in 1:1, 0.17 s in 9:16;
  * 0.25 s and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the three OpenMontage films'
  * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 9.4 of
@@ -376,7 +402,6 @@ export async function checkFreeze(
 export const MOTION_FLOOR = 20;
 export const MOTION_CHANGE = 2;
 export const MOTION_SHARE = 0.0029;
-export const MAX_NEAR_STILL_SECONDS = 1;
 /**
  * What the still share counts: a moment stands still when, in the next half second, no frame
  * differs from it by over 8 of 255 on 1 % of the picture. It is what a viewer sees, where the
@@ -387,10 +412,11 @@ export const STILL_MEASURE: StillMeasure = { seconds: 0.5, levels: 8, area: 0.01
 export const MAX_STILL_SHARE = 0.3;
 
 /**
- * No nearly still stretch over a second in any format, outside the spans the film declares as
- * intended still. A stretch over a second that the declared spans cover, all but a frame, passes
- * with each span's reason; any other fails whole, naming spans that cover only part of it; a
- * format with no failure passes, naming its longest stretch not covered.
+ * Nearly still stretches in any format, judged as rests outside the spans the film declares as
+ * intended still. A stretch over `REST_WARN_SECONDS` that the declared spans cover, all but a
+ * frame, passes with each span's reason; any other over `MAX_NEAR_STILL_SECONDS` fails whole,
+ * naming spans that cover only part of it, and a shorter one is a warning; a format with no
+ * failure passes, naming its longest stretch not covered.
  *
  * Each format also gets one finding on the share of the file that stands still (`STILL_MEASURE`),
  * at most `MAX_STILL_SHARE`: short holds count, and so do declared ones, since a declaration
@@ -408,7 +434,7 @@ export async function checkMotion(
     const m = await motion(file, { over: MOTION_CHANGE }, exec);
     const judged = nearStills(m, { floor: MOTION_FLOOR, share: MOTION_SHARE }).map((s) => ({
       s,
-      over: s.end - s.start > MAX_NEAR_STILL_SECONDS + 1e-3,
+      over: longer(s, REST_WARN_SECONDS),
       ...declaredOver(s, declared, 1 / m.fps),
     }));
     for (const { s, spans } of judged.filter((j) => j.over && j.covered)) {
@@ -422,7 +448,16 @@ export async function checkMotion(
       );
     }
     const loose = judged.filter((j) => !j.covered);
-    const found = loose.filter((j) => j.over);
+    const found = loose.filter((j) => longer(j.s, MAX_NEAR_STILL_SECONDS));
+    findings.push(
+      ...loose
+        .filter((j) => j.over && !found.includes(j))
+        .map(({ s }) => ({
+          ...warned(s, `nearly still from ${stretch(s)}`),
+          subject: file,
+          format,
+        })),
+    );
     findings.push(
       ...found.map(({ s, spans }) => ({
         ok: false,

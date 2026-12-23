@@ -270,29 +270,32 @@ describe("checkPicture", () => {
 });
 
 describe("checkFreeze", () => {
-  test("fails a seeded frozen second", async () => {
-    const file = await withStill(at("frozen.mp4"), { ...SMALL, seconds: 1, stillSeconds: 2 });
+  test("fails seeded frozen seconds", async () => {
+    const file = await withStill(at("frozen.mp4"), { ...SMALL, seconds: 1, stillSeconds: 3 });
     const r = await checkFreeze({ files: { "16x9": file } });
     assert.equal(r.ok, false);
-    assert.match(r.findings[0]?.message ?? "", /holds still from 1\.0\d\d s to 3\.0\d\d s/);
+    assert.match(r.findings[0]?.message ?? "", /holds still from 1\.0\d\d s to 4\.0\d\d s/);
   });
 
-  test("passes a still of exactly a second and fails one a frame longer", async () => {
-    const fps = SMALL.fps;
-    const exact = await withStill(at("one.mp4"), { ...SMALL, seconds: 1, stillSeconds: 1 });
-    const longer = await withStill(at("one-more.mp4"), {
-      ...SMALL,
-      seconds: 1,
-      stillSeconds: (fps + 1) / fps,
-    });
-    const r = await checkFreeze({ files: { "16x9": exact, "9x16": longer } });
-    assert.deepEqual(
-      r.findings.map((f) => [f.format, f.ok]),
-      [
-        ["16x9", true],
-        ["9x16", false],
-      ],
-    );
+  // D119: over 1 s is a warning, over 2.5 s fails.
+  test("says nothing at 1 s, warns from a frame over it, fails a frame over 2.5 s", {
+    timeout: 60_000,
+  }, async () => {
+    const still = async (frames: number) => {
+      const stillSeconds = frames / SMALL.fps;
+      const file = at(`rest-${frames}.mp4`);
+      await withStill(file, { ...SMALL, seconds: 1, stillSeconds });
+      return (await checkFreeze({ files: { "16x9": file } })).findings.map((f) => [f.ok, !!f.note]);
+    };
+    const { fps } = SMALL;
+    assert.deepEqual(await still(fps), [[true, false]]);
+    const warned = [
+      [true, true],
+      [true, false],
+    ];
+    assert.deepEqual(await still(fps + 1), warned);
+    assert.deepEqual(await still(2.5 * fps), warned);
+    assert.deepEqual(await still(Math.floor(2.5 * fps) + 1), [[false, false]]);
   });
 
   test("passes picture that never holds a second", async () => {
@@ -330,18 +333,18 @@ describe("checkFreeze", () => {
       w: 160,
       h: 90,
       fps: 30,
-      holdSeconds: 2,
+      holdSeconds: 3,
       seconds: 2,
     });
     assert.deepEqual(await frozen(hold), [
-      [false, "holds still from 0.000 s to 2.000 s (2.00 s; at most 1 s)"],
+      [false, "holds still from 0.000 s to 3.000 s (3.00 s; at most 2.5 s)"],
     ]);
-    assert.deepEqual(await frozen(hold, [0, 2]), [
+    assert.deepEqual(await frozen(hold, [0, 3]), [
       [
         true,
-        "holds still from 0.000 s to 2.000 s, inside the intended still from 0 s to 2 s: held",
+        "holds still from 0.000 s to 3.000 s, inside the intended still from 0 s to 3 s: held",
       ],
-      [true, "no still over 1 s"],
+      [true, "no still over 2.5 s"],
     ]);
   });
 
@@ -351,7 +354,7 @@ describe("checkFreeze", () => {
     timeout: 60_000,
   }, async () => {
     const still = await heldStill(at("f-still-4.mp4"), { w: 320, h: 180, seconds: 4 });
-    const whole = "holds still from 0.000 s to 4.000 s (4.00 s; at most 1 s)";
+    const whole = "holds still from 0.000 s to 4.000 s (4.00 s; at most 2.5 s)";
     assert.deepEqual(await frozen(still, [1, 3]), [
       [false, `${whole}; the intended still from 1 s to 3 s covers only part of it`],
     ]);
@@ -363,7 +366,7 @@ describe("checkFreeze", () => {
         true,
         "holds still from 0.000 s to 4.000 s, inside the intended still from 0 s to 3.967 s: held",
       ],
-      [true, "no still over 1 s"],
+      [true, "no still over 2.5 s"],
     ]);
   });
 });
@@ -372,7 +375,7 @@ describe("checkMotion", () => {
   // testsrc2 barely moves at 64x36; at 160x90 every frame changes.
   const MOVING = { w: 160, h: 90, fps: 30 };
   const LIMITS =
-    "quiet when no area changes by 20 of 255, or under 0.29 % of the frame by over 2, per 1/30 s at a 72 px short side; at most 1 s";
+    "quiet when no area changes by 20 of 255, or under 0.29 % of the frame by over 2, per 1/30 s at a 72 px short side; at most 2.5 s";
   // The suite under this judges the rule on one stretch, so it asks for no still-share finding.
   const stretches = (input: Parameters<typeof checkMotion>[0]) =>
     checkMotion({ ...input, share: false });
@@ -393,29 +396,31 @@ describe("checkMotion", () => {
     ]);
   });
 
-  test("passes a still of exactly a second and fails one a frame longer", {
+  test("says nothing at 1 s, warns from a frame over it, fails a frame over 2.5 s", {
     timeout: 60_000,
   }, async () => {
-    const fps = MOVING.fps;
-    const exact = await withStill(at("m-one.mp4"), { ...MOVING, seconds: 1, stillSeconds: 1 });
-    const longer = await withStill(at("m-one-more.mp4"), {
-      ...MOVING,
-      seconds: 1,
-      stillSeconds: (fps + 1) / fps,
-    });
-    const r = await stretches({ files: { "16x9": exact, "9x16": longer } });
+    const { fps } = MOVING;
+    const still = async (frames: number) => {
+      const file = at(`m-rest-${frames}.mp4`);
+      await withStill(file, { ...MOVING, seconds: 1, stillSeconds: frames / fps });
+      return (await stretches({ files: { "16x9": file } })).findings;
+    };
+    const short = await still(fps);
     assert.deepEqual(
-      r.findings.map((f) => [f.format, f.ok]),
-      [
-        ["16x9", true],
-        ["9x16", false],
-      ],
+      short.map((f) => [f.ok, f.note]),
+      [[true, undefined]],
     );
-    assert.match(r.findings[0]?.message ?? "", /the longest is 1\.00 s from 1\.000 s$/);
-    assert.match(
-      r.findings[1]?.message ?? "",
-      /^nearly still from 1\.000 s to 2\.033 s \(1\.03 s;/,
-    );
+    assert.match(short[0]?.message ?? "", /the longest is 1\.00 s from 1\.000 s$/);
+    for (const frames of [fps + 1, 2.5 * fps]) {
+      const [rest, summary] = await still(frames);
+      assert.equal(rest?.ok, true);
+      assert.match(rest?.note ?? "", /^a rest of \d\.\d\d s$/);
+      assert.match(rest?.message ?? "", /^nearly still from 1\.000 s to .*a warning/);
+      assert.equal(summary?.ok, true);
+    }
+    const [long] = await still(Math.floor(2.5 * fps) + 1);
+    assert.equal(long?.ok, false);
+    assert.match(long?.message ?? "", /^nearly still from 1\.000 s to 3\.533 s \(2\.53 s;/);
   });
 
   test("passes moving picture", { timeout: 60_000 }, async () => {
@@ -510,7 +515,7 @@ describe("checkMotion", () => {
     const caption = await captionHighlight(at("caption.mp4"));
     const [ok, message] = (await told(caption))[0] ?? [];
     assert.equal(ok, true, String(message));
-    assert.match(String(message), /^no nearly still stretch over 1 s/);
+    assert.match(String(message), /^no nearly still stretch over 2\.5 s/);
   });
 
   // Verifier round 2, N4: what motion catches beyond freeze.
@@ -541,36 +546,36 @@ describe("checkMotion", () => {
   test("passes an opening hold the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {
-    const hold = await openingHold(at("hold.mp4"), { ...MOVING, holdSeconds: 2, seconds: 2 });
-    const declared = [{ from: 0, to: 2, reason: "title hold" }];
+    const hold = await openingHold(at("hold.mp4"), { ...MOVING, holdSeconds: 3, seconds: 2 });
+    const declared = [{ from: 0, to: 3, reason: "title hold" }];
     assert.deepEqual(await told(hold), [
-      [false, `nearly still from 0.000 s to 2.000 s (2.00 s; ${LIMITS})`],
+      [false, `nearly still from 0.000 s to 3.000 s (3.00 s; ${LIMITS})`],
     ]);
     assert.deepEqual(await told(hold, { intendedStill: declared }), [
       [
         true,
-        "nearly still from 0.000 s to 2.000 s, inside the intended still from 0 s to 2 s: title hold",
+        "nearly still from 0.000 s to 3.000 s, inside the intended still from 0 s to 3 s: title hold",
       ],
-      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+      [true, `no nearly still stretch over 2.5 s (${LIMITS})`],
     ]);
   });
 
-  test("passes a 2 s fade the film declares, and fails it undeclared", {
+  test("passes a 3 s fade the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {
     const fade = await heldStill(at("fade.mp4"), {
       w: 320,
       h: 180,
-      seconds: 2,
-      after: ",fade=t=out:st=0:d=2",
+      seconds: 3,
+      after: ",fade=t=out:st=0:d=3",
     });
-    const declared = [{ from: 0, to: 2, reason: "fade to black" }];
+    const declared = [{ from: 0, to: 3, reason: "fade to black" }];
     assert.equal((await stretches({ files: { "16x9": fade } })).ok, false);
     const r = await stretches({ files: { "16x9": fade }, film: { intendedStill: declared } });
     assert.ok(r.ok, JSON.stringify(r.findings));
     assert.match(
       r.findings[0]?.message ?? "",
-      /inside the intended still from 0 s to 2 s: fade to black$/,
+      /inside the intended still from 0 s to 3 s: fade to black$/,
     );
   });
 
@@ -604,7 +609,7 @@ describe("checkMotion", () => {
         true,
         "nearly still from 0.000 s to 4.000 s, inside the intended still from 0 s to 3.967 s: held",
       ],
-      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+      [true, `no nearly still stretch over 2.5 s (${LIMITS})`],
     ]);
     assert.deepEqual(await r([0, 2], [2, 4]), [
       [
@@ -615,7 +620,7 @@ describe("checkMotion", () => {
         true,
         "nearly still from 0.000 s to 4.000 s, inside the intended still from 2 s to 4 s: held",
       ],
-      [true, `no nearly still stretch over 1 s (${LIMITS})`],
+      [true, `no nearly still stretch over 2.5 s (${LIMITS})`],
     ]);
   });
 
@@ -665,7 +670,7 @@ describe("checkMotion's still share", () => {
     return file;
   }
 
-  test("fails a clip still for 0.9 s of every second, which passes the 1 s rule", {
+  test("fails a clip still for 0.9 s of every second, which passes the rest rule", {
     timeout: 60_000,
   }, async () => {
     const file = await drawn(
@@ -677,7 +682,7 @@ describe("checkMotion's still share", () => {
     assert.deepEqual(
       r.findings.map((f) => [f.ok, f.message.replace(/ \(quiet when.*/, "")]),
       [
-        [true, "no nearly still stretch over 1 s"],
+        [true, "no nearly still stretch over 2.5 s"],
         [
           false,
           "still for 45.7 % of the film (1.60 of 3.50 s: nothing changes by over 8 of 255 on 1 % of the picture within 0.5 s; declared holds included; at most 30 %)",
