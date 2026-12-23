@@ -534,6 +534,8 @@ export class Take implements Film {
 
   /** Runs one input, never so close to a frame that the page's next paint would miss it. */
   async act(input: () => Promise<unknown>): Promise<void> {
+    // Before the frame it may take first: a hop that lands there is no part of an earlier run.
+    this.scripted();
     if (this.#boundary - this.now < Math.min(17, 500 / this.fps)) await this.nextFrame();
     await this.arrive();
     this.scripted();
