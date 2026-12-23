@@ -22,6 +22,7 @@ import {
   type MixResponse,
   RENDER_WAIT_MS,
 } from "@framevise/spec";
+import { asLoudAsClicks } from "../checks/renders.ts";
 import { filmPath } from "../film/confine.ts";
 import { CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, pictureOf, recordOf, staleDraw, TO_BEATS } from "../film/made.ts";
@@ -324,7 +325,14 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const under = `${at}, under its target of ${out.targetLufs}`;
     const notes: string[] = [];
     const [worst, ...more] = out.tooLoud ?? [];
-    if (worst) {
+    const { film: spec, beats } = readFilm(film.dir);
+    const clicks =
+      !sounds({ film: spec, beats: {} }, video.beat) &&
+      sounds({ film: spec, beats }, video.beat) &&
+      asLoudAsClicks(out, { target: out.targetLufs, maxDbtp: spec.sound.mix.maxDbtp });
+    if (clicks) {
+      notes.push(`${at}, as loud as its clicks allow (the target is ${out.targetLufs})`);
+    } else if (worst) {
       const rest = more.length > 0 ? `, and ${more.length} more are too loud too` : "";
       notes.push(
         `${under}: effect "${worst.id}" of beat ${worst.beat} is too loud for the music by ${worst.overDb} dB${rest}; lower its gainDb by that much`,
@@ -334,16 +342,7 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
         `${under}: a mix is raised 30 dB at most and this sound is quieter than that, so use louder files or raise the effects' gainDb`,
       );
     } else if (out.flags.includes("target-lufs-missed")) {
-      const { film: spec, beats } = readFilm(film.dir);
-      const clicks =
-        out.lufs < out.targetLufs &&
-        !sounds({ film: spec, beats: {} }, video.beat) &&
-        sounds({ film: spec, beats }, video.beat);
-      notes.push(
-        clicks
-          ? `${at}, as loud as its clicks allow (the target is ${out.targetLufs})`
-          : `${at}, not its target of ${out.targetLufs}`,
-      );
+      notes.push(`${at}, not its target of ${out.targetLufs}`);
     }
     if (out.flags.includes("clipped")) notes.push(`${what} clips: lower what is loudest in it`);
     return notes;

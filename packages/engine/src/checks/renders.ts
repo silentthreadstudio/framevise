@@ -27,7 +27,7 @@ import {
   stills,
   wholePicture,
 } from "../media/measure.ts";
-import { filmSeconds } from "../media/mix.ts";
+import { ENCODER_ROOM, filmSeconds } from "../media/mix.ts";
 import { type CheckReport, entries, type Finding, report, span } from "./report.ts";
 
 /** One file per format. */
@@ -79,9 +79,27 @@ export const LOUDNESS_TOLERANCE = 0.5;
 
 /**
  * How far under the ceiling a mix of clicks may peak and still be taken to stand at it, dB: the
- * master's limiter holds its peaks there, and the encode moves them by less.
+ * room it is mixed with (`ENCODER_ROOM`) and the most AAC has been measured to take off a click's
+ * peak, 1.2 dB for a single sample, with 0.1 for the meter's rounding.
  */
-export const CLICK_PEAK_ROOM = 1;
+export const CLICK_PEAK_ROOM = ENCODER_ROOM + 1.3;
+
+/**
+ * Whether a mix of effects alone is under its target because its clicks can be no louder: its
+ * peaks stand at the ceiling. `mix` says so of its own file and the loudness check passes the
+ * encoded one by this one rule.
+ */
+export function asLoudAsClicks(
+  { lufs, dbtp }: { lufs: number; dbtp: number },
+  { target, maxDbtp }: { target: number; maxDbtp: number },
+  tolerance = LOUDNESS_TOLERANCE,
+): boolean {
+  return (
+    lufs < target - tolerance &&
+    dbtp <= maxDbtp + ENCODER_ROOM + 1e-9 &&
+    dbtp >= maxDbtp - CLICK_PEAK_ROOM - 1e-9
+  );
+}
 
 /** Each file's integrated loudness and true peak against the limits. */
 export async function checkLoudness(
@@ -98,16 +116,12 @@ export async function checkLoudness(
   const findings: Finding[] = [];
   for (const file of input.files) {
     const l = await loudness(file, exec);
-    const asClicks =
-      input.clicksOnly === true &&
-      l.lufs < target - tolerance &&
-      l.dbtp <= maxDbtp &&
-      l.dbtp >= maxDbtp - CLICK_PEAK_ROOM;
+    const asClicks = input.clicksOnly === true && asLoudAsClicks(l, input.limits, tolerance);
     findings.push({
       ok: asClicks || (Math.abs(l.lufs - target) <= tolerance && l.dbtp <= maxDbtp),
       subject: file,
       message: asClicks
-        ? `${fixed(l.lufs, 1)} LUFS, as loud as its clicks allow: its peaks stand at the ceiling, ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp}), and it has no voice or music to carry ${target}`
+        ? `${fixed(l.lufs, 1)} LUFS, as loud as its clicks allow: its peaks stand at the ceiling, ${fixed(l.dbtp, 1)} dBTP (the ceiling is ${maxDbtp}), and it has no voice or music to carry ${target}`
         : `${fixed(l.lufs, 1)} LUFS (${target} ± ${tolerance}), ${fixed(l.dbtp, 1)} dBTP (at most ${maxDbtp})`,
     });
   }

@@ -202,6 +202,14 @@ describe("an authored film", () => {
       assert.notEqual(await stream(file, "a"), before[1], "the sound is new");
       const { lufs } = await loudness(file, localExec);
       assert.ok(Math.abs(lufs - -20) <= 0.5, `${lufs} LUFS`);
+
+      // With the frames gone, a beat changed since the video was made leaves no picture to copy.
+      put(join(dir, "beats/b2/16x9.html"), "<html>another picture</html>");
+      await assert.rejects(work.assemble(film, request), (e: unknown) => {
+        const said = JSON.stringify((e as { body?: unknown }).body);
+        assert.match(said, /run framevise render b2/);
+        return true;
+      });
     } finally {
       await work.close();
     }

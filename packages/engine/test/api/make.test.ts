@@ -1034,6 +1034,68 @@ setInterval(() => {}, 1000);
     }
   });
 
+  test("takes a new mix of the same sound for one the video does not hold", async () => {
+    const f = await soundFilm("twice", { effects: true, music: true });
+    await f.render();
+    mixed(await f.mix({ format: "9x16" }));
+    done(await f.assemble({ format: "9x16" }));
+    // The same film, mixed by a worker that gives other bytes, as a newer one might.
+    const stub = join(tmp, "twice-mix.mjs");
+    writeFileSync(
+      stub,
+      `import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+const [from, , job, , result] = process.argv.slice(2);
+const { id, input } = JSON.parse(readFileSync(job, "utf8"));
+const file = (name) => input.outDir + "/" + name + ".wav";
+for (const name of ["voice", "music", "effects", "mix"]) copyFileSync(from, file(name));
+const stems = { voice: file("voice"), music: file("music"), effects: file("effects") };
+writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliverable: "film",
+  targetLufs: -16, lufs: -16, dbtp: -3, flags: [], samples: 1, sampleRate: 48000,
+  mix: file("mix"), stems } }));
+`,
+    );
+    const command = (argv: readonly string[]) => [
+      ...[process.execPath, stub, join(f.dir, "sound/track.wav")],
+      ...argv.slice(5),
+    ];
+    const work = createWork({
+      journal: f.journal,
+      log: () => {},
+      ...standIn(f.id),
+      mix: { command },
+    });
+    open.push(work);
+    mixed(await work.mix(f.film, { film: f.dir, format: "9x16" }));
+    const found = (await findings(f, "loudness")).filter((x) => x.format === "9x16");
+    assert.equal(found[0]?.ok, null, JSON.stringify(found));
+    assert.match(found[0]?.message ?? "", /run framevise assemble$/);
+  });
+
+  test("passes what mix calls right for films of clicks alone, whatever the encoder adds", {
+    timeout: 600_000,
+  }, async () => {
+    const f = await soundFilm("sweep", { effects: true });
+    await f.render();
+    const clicks = [
+      "0.8*sin(2*PI*3000*t)*exp(-t*400):s=48000:d=0.02",
+      "0.5*sin(2*PI*2000*t)*exp(-t*60):s=48000:d=0.02",
+      "0.8*sin(2*PI*1000*t)*exp(-t*200):s=48000:d=0.02",
+      "0.7*(2*random(0)-1)*exp(-t*500):s=48000:d=0.01",
+      "0.5*sin(2*PI*2000*t)*exp(-t*60):s=48000:d=0.08",
+      "0.8*sin(2*PI*900*t)*exp(-t*30):s=48000:d=0.4",
+      "0.8*sin(2*PI*5000*t)*exp(-t*300):s=48000:d=0.02",
+      "if(eq(n\\,1)\\,0.9\\,0):s=48000:d=0.005",
+    ];
+    for (const click of clicks) {
+      await ffmpeg(["-f", "lavfi", "-i", `aevalsrc=${click}`, join(f.dir, "sound/click.wav")]);
+      rehash(f.dir, "click");
+      mixed(await f.mix({ format: "9x16" }));
+      done(await f.assemble({ format: "9x16" }));
+      const [found] = (await findings(f, "loudness")).filter((x) => x.format === "9x16");
+      assert.equal(found?.ok, true, `${click}: ${found?.message}`);
+    }
+  });
+
   test("says in one sentence why it cannot mix, and what kept a mix from its target", async () => {
     const f = await soundFilm("said", { effects: true, music: true });
     const served = async (mix: Parameters<typeof createWork>[0]["mix"]) => {
@@ -1057,7 +1119,7 @@ setInterval(() => {}, 1000);
       served({ searchPath: tmp }),
       refused("validation", /needs uv .*: install uv and start the engine again/),
     );
-    const stub = join(tmp, "said.mjs");
+    const stub = join(tmp, "said-mix.mjs");
     writeFileSync(
       stub,
       `import { readFileSync, writeFileSync } from "node:fs";
@@ -1067,7 +1129,7 @@ const file = (name) => input.outDir + "/" + name + ".wav";
 for (const name of ["voice", "music", "effects", "mix"]) writeFileSync(file(name), out);
 const stems = { voice: file("voice"), music: file("music"), effects: file("effects") };
 writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliverable: "film",
-  targetLufs: -16, dbtp: -2, samples: 1, sampleRate: 48000, mix: file("mix"), stems,
+  targetLufs: -16, dbtp: -3, samples: 1, sampleRate: 48000, mix: file("mix"), stems,
   ...JSON.parse(out) } }));
 `,
     );
@@ -1084,6 +1146,8 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
       return mixed(await served({ command })).note;
     };
     const missed = { lufs: -18, flags: ["target-lufs-missed"] };
+    // Drawn, so that the note says nothing of a render.
+    await f.render();
     assert.match(
       await said({ ...missed, tooLoud: [{ effect: 1, overDb: 2.5 }] }),
       /under its target of -16: effect "tap" of beat b2 is too loud for the music by 2\.5 dB; lower its gainDb/,

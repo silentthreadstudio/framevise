@@ -636,6 +636,34 @@ describe("runChecks over a film folder", () => {
     assert.match(none?.findings[0]?.message ?? "", /holds no sound .* run framevise mix/);
   });
 
+  test("passes quiet peaks at the ceiling only in a film with no voice and no music", {
+    timeout: 120_000,
+  }, async () => {
+    const tap = { id: "tap", at: { t: 0.1 }, asset: "tick", gainDb: 0, kind: "action" as const };
+    const judge = async (name: string, music: boolean) => {
+      const spec = theFilm((f) => {
+        f.timeline = { driver: { kind: "authored" } };
+        if (music) f.sound.music = { asset: "tick" };
+      });
+      const beats = BEATS();
+      beats.b1 = beat("b1", { sfx: [{ ...tap, what: "tap" }] });
+      const dir = folder(name, spec, beats);
+      mkdirSync(join(dir, "film/renders"), { recursive: true });
+      // A tick of 10 ms each second: its peaks at the film's ceiling, -2, and very quiet.
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", `testsrc2=s=${SIZE}:r=30:d=4`, "-f", "lavfi", "-i"],
+        "aevalsrc=0.78*sin(2*PI*1000*t)*lt(mod(t\\,1)\\,0.01):s=48000:d=4",
+        ...["-c:v", "libx264", "-c:a", "aac", "-b:a", "320k", join(dir, DELIVERABLE)],
+      ]);
+      return (await run(dir, ["loudness"]))[0]?.findings[0];
+    };
+    const clicks = await judge("clicks", false);
+    assert.equal(clicks?.ok, true, clicks?.message);
+    assert.match(clicks?.message ?? "", /as loud as its clicks allow/);
+    const scored = await judge("scored", true);
+    assert.equal(scored?.ok, false, scored?.message);
+  });
+
   test("holds the judging code to what CHECKS_VERSION was made for", () => {
     const src = join(import.meta.dirname, "../../src");
     const hash = (paths: string[]) => {
@@ -663,7 +691,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "2aea5d8bcb44c8f2",
+      "3e0d59e7179b94f9",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

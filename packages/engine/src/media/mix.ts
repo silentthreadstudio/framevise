@@ -187,6 +187,14 @@ export function voicePlan(film: BeatFilm, table: CueTable, beat?: string) {
   return { clips, words: own.length > 0 ? own : spoken };
 }
 
+/**
+ * The most AAC has been measured to add to the true peak of clicks, dB (twelve click sounds at
+ * three ceilings, 2026-12-23: +0.2 for a 5 kHz tick). A mix of effects alone, whose peaks stand at
+ * the ceiling, is mixed this far under it, so that the file keeps to the ceiling, and the loudness
+ * check allows the same over it for a click that encodes worse than those measured.
+ */
+export const ENCODER_ROOM = 0.2;
+
 /** The worker job that mixes `plan`: `{id, task: "mix", input}`. */
 export async function mixJob(
   id: string,
@@ -217,7 +225,7 @@ export async function mixJob(
     input: {
       deliverable: plan.deliverable,
       targetLufs: mix.targetLufs,
-      maxDbtp: mix.maxDbtp,
+      maxDbtp: voice || music ? mix.maxDbtp : mix.maxDbtp - ENCODER_ROOM,
       ...(mix.voiceBus ? { voiceBus: mix.voiceBus } : {}),
       ...(mix.duck ? { duck: mix.duck } : {}),
       duration,
