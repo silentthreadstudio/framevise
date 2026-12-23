@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from conftest import speechy, tone, write_job
 
+from fv_audio import follow
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import kweight, lufs
 from fv_audio.mix import main
@@ -102,3 +103,30 @@ def test_a_section_the_music_barely_reaches_is_not_ducked_deeper(tmp_path):
     job["input"]["sections"] = [{"from": 0, "to": 3.0}, {"from": 3.0, "to": 14}]
     _, music = parts(tmp_path, job)
     assert abs(level(music, 2.85, 2.95) - level(music, 4.0, 5.0)) < 2.0
+
+
+@pytest.mark.parametrize("back", [480, 0, -480], ids=["10 ms before the edge", "on it", "10 ms after it"])
+def test_a_hit_by_a_block_edge_does_not_change_the_musics_level(tmp_path, monkeypatch, back):
+    """Drum hits of which one falls by the 10.92 s edge, in music that enters as the voice ends: the stretch
+    where both play crosses the edge, and was cut in two there."""
+    write_wav(tmp_path / "v.wav", speechy(11.5))
+    t = np.arange(SR // 2) / SR
+    hit = np.sin(2 * np.pi * 180 * t) * np.exp(-t * 25) * 0.8
+    drums = np.zeros(16 * SR)
+    for s in range((1 << 19) - back, len(drums) - len(hit), len(hit)):
+        drums[s : s + len(hit)] = hit
+    job = film(tmp_path, drums)
+    write_wav(tmp_path / "voice.wav", speechy(11.5))
+    job["input"]["duration"] = 16.0
+    job["input"]["voice"] = {
+        "file": "voice.wav",
+        "clips": [{"from": 0, "to": 11.5, "at": 0.5}],
+        "words": [{"start": 0.5, "end": 12.0}],
+    }
+    made = []
+    for size in (1 << 19, 1 << 24, 5000):
+        monkeypatch.setattr(follow, "BLOCK", size)
+        job["input"]["outDir"] = str(tmp_path / str(size))
+        parts(tmp_path, job)
+        made.append({p.name: p.read_bytes() for p in (tmp_path / str(size)).iterdir()})
+    assert made[0] == made[1] == made[2]

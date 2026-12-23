@@ -588,6 +588,19 @@ def playing(mb: Signal) -> Signal:
     return Signal(mb.n, lambda i, j: loud[np.arange(i, j) // frame])
 
 
+def stretches(x: Signal) -> list[list[int]]:
+    """Where a boolean signal is true, as [start, end) samples; a block's edge cuts none in two."""
+    found: list[list[int]] = []
+    for i, j in blocks(0, x.n):
+        edges = i + np.flatnonzero(np.diff(np.r_[False, x.read(i, j), False]))
+        for a, b in zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True):
+            if found and found[-1][1] == a:
+                found[-1][1] = b
+            else:
+                found.append([a, b])
+    return found
+
+
 def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> float:
     """The most gain, in dB, that leaves `under` MUSIC_CLEAR LU under the voice wherever both play: in
     stretches of 0.4 s at most, each against the voice as loud as it is over the 0.4 s that end with it, or as
@@ -600,13 +613,11 @@ def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> fl
         return -0.691 + 10 * math.log10((y**2).sum(axis=1).mean() + 1e-20)
 
     most = math.inf
-    for i, j in blocks(0, under.n):
-        edges = np.flatnonzero(np.diff(np.r_[False, both.read(i, j), False]))
-        for a, b in zip(i + edges[::2], i + edges[1::2], strict=True):
-            for s in range(a, b, window):
-                e = min(s + window, b)
-                there = max(voice - MUSIC_CLEAR, min(voice, level(vbus, max(0, e - window), e)))
-                most = min(most, there - MUSIC_CLEAR - level(under, s, e))
+    for a, b in stretches(both):
+        for s in range(a, b, window):
+            e = min(s + window, b)
+            there = max(voice - MUSIC_CLEAR, min(voice, level(vbus, max(0, e - window), e)))
+            most = min(most, there - MUSIC_CLEAR - level(under, s, e))
     return most
 
 
