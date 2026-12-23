@@ -5,7 +5,7 @@ silent, or said only in part, fails the job by name."""
 
 import re
 
-from . import spoken
+from . import long_words, spoken
 from .mix import JobError
 
 UNKNOWN = "❓"  # misaki's mark for what neither its lexicon nor its rules can say
@@ -47,7 +47,7 @@ def g2p(british: bool):
 
     if not spacy.util.is_package("en_core_web_sm"):
         raise JobError("speak needs the spaCy model en_core_web_sm, which is not installed")
-    return en.G2P(trf=False, british=british, fallback=None, unk=UNKNOWN)
+    return long_words.speeded(en.G2P(trf=False, british=british, fallback=None, unk=UNKNOWN))
 
 
 def sounds(phonemes: str) -> bool:
