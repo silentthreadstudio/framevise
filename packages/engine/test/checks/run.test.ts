@@ -691,7 +691,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "1099d02b021d99f7",
+      "f311f289275f2ac3",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

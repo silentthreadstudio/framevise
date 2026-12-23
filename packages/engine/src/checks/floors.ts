@@ -1064,14 +1064,24 @@ export async function checkFloors(
         for (const s of rested) if (!under(s.worst)) measure(s.worst);
         small = rested.filter((s) => under(s.worst));
       }
-      // The page is asked only for what is under the floor: a clean file costs nothing more.
-      const page = input.pages?.[format];
-      if (page && small.length > 0) {
-        const read = (f: number) => ({ rgb: decoded.read(f).slice(), w: decoded.w, h: decoded.h });
-        says = await lookedUp(small, page, read, exec);
-      }
     } finally {
       decoded.close();
+    }
+    // The page is asked only for what is under the floor: a clean file costs nothing more.
+    const page = input.pages?.[format];
+    if (page && small.length > 0) {
+      // A line moved to where it rests stands on a frame the sample never held: decode them anew.
+      const stood = await decode(
+        file,
+        small.map((s) => s.at),
+        exec,
+      );
+      try {
+        const read = (f: number) => ({ rgb: stood.read(f).slice(), w: stood.w, h: stood.h });
+        says = await lookedUp(small, page, read, exec);
+      } finally {
+        stood.close();
+      }
     }
     const named = floorNamed(spec);
     const doubts = untold(small, says, format, floor, v.fps);
