@@ -56,7 +56,7 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 export interface SiteHooks {
   /** A fetch or XHR of the film's page leaves; returns the id it is logged under, if it is. */
-  onCall(call: PageCall): string | undefined;
+  onCall(call: PageCall, sent: number): string | undefined;
   /** The request logged under `request` has ended: called once, however many redirects it took. */
   onEnd(request: string, end: PageEnd): void;
   onSave(text: string): void;
@@ -293,7 +293,9 @@ export async function serve(
       ["fetch", "xhr"].includes(request.resourceType())
     ) {
       // Logged as it is announced: one cancelled at once never reaches the routes.
-      const id = hooks.onCall({ method: request.method(), url: url.pathname + url.search });
+      // The page's count of it, from the mark; none for a web worker's or a synchronous one.
+      const sent = Number(request.headers().accept?.split(`${MARK}sent-`)[1]);
+      const id = hooks.onCall({ method: request.method(), url: url.pathname + url.search }, sent);
       if (id !== undefined) logged.set(request, id);
     }
   });

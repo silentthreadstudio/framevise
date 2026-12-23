@@ -31,7 +31,7 @@ export interface Film {
   /** A document the site did not answer with (`blob:`, `data:`, `about:blank`) is in place. */
   replaced(url: string): void;
   /** A script of the page asked for a new window and was given none. */
-  opened(url: string): void;
+  opened(url: string, sent: number): void;
   /** Gives a page that waits for an answer to finish loading the one due, if there is one. */
   answer(): "released" | "parked" | "busy";
 }
@@ -53,7 +53,7 @@ interface Told {
   /** The film's time on the page's clock. */
   ticks: number;
   /** Addresses a script asked a new window for, since last read. */
-  opened: string[];
+  opened: [url: string, sent: number][];
   /** The database work the film's page has unfinished. */
   storing: number;
 }
@@ -232,7 +232,7 @@ export class Navigation {
 
   async #told(): Promise<Told> {
     const told = await this.#look();
-    for (const url of told.opened) this.film?.opened(url);
+    for (const [url, sent] of told.opened) this.film?.opened(url, sent);
     if (this.#refusal) throw new Error(this.#refusal);
     const blocked = this.#blocked();
     if (blocked) throw new Error(`blocked a request to ${blocked}`);

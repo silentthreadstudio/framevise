@@ -224,7 +224,7 @@ export async function capture(
       });
       await road.greet(context);
       site = await serve(context, app, tape.editor.file, road, {
-        onCall: (call) => take?.event("request", call).id,
+        onCall: (call, sent) => take?.event("request", call, sent).id,
         onEnd: (request, end) => take?.end(request, end),
         onDocument: async (document) => navigation?.hold(document),
         onSave(text) {

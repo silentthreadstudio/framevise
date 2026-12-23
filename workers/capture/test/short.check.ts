@@ -170,6 +170,12 @@ go.onclick = () => {
     assert.deepEqual(run.said, [[true, true, false, false]]);
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
     assert.equal(run.events.filter((e) => e.kind === "open").length, 2);
+    // One handler's lines stand in the order it made them, though a request is announced and an
+    // `open` is read from the page.
+    const both = `window.open("two.html"); ${say("1")}; window.open("two.html")`;
+    const one = await twice({ "index.html": html(button(both)) });
+    const kinds = one.events.map((e) => e.kind).filter((k) => k === "open" || k === "request");
+    assert.deepEqual(kinds, ["open", "request", "open"]);
   },
 
   // Each write takes long enough in real time that only a take that waits for it goes on in time.

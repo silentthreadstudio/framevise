@@ -89,6 +89,8 @@ export class Take implements Film {
   screenshotMs = 0;
   #boundary = 0;
   readonly #counts = new Map<string, number>();
+  /** Where the page's shared count stood at a request or an `open`, by the line's id. */
+  readonly #sent = new Map<string, number>();
   /** How each request that has ended did, and the first frame that shows it, by its id. */
   readonly #ends = new Map<string, { frame: number; end: PageEnd }>();
   readonly page: Page;
@@ -124,7 +126,7 @@ export class Take implements Film {
     return frame;
   }
 
-  event(kind: TakeEvent["kind"], detail: object = {}): TakeEvent {
+  event(kind: TakeEvent["kind"], detail: object = {}, sent?: number): TakeEvent {
     const n = (this.#counts.get(kind) ?? 0) + 1;
     this.#counts.set(kind, n);
     const event = {
@@ -135,6 +137,7 @@ export class Take implements Film {
       kind,
     };
     this.events.push(event);
+    if (sent) this.#sent.set(event.id, sent);
     return event;
   }
 
@@ -168,8 +171,12 @@ export class Take implements Film {
     this.event("navigate", { method: "GET", url });
   }
 
-  opened(url: string): void {
-    this.event("open", { url: url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url });
+  opened(url: string, sent: number): void {
+    this.event(
+      "open",
+      { url: url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url },
+      sent,
+    );
   }
 
   async arrived(): Promise<void> {
@@ -290,14 +297,33 @@ export class Take implements Film {
       .sort((a, b) => byKey(a.key, b.key))
       .map(({ line }, i) => ({ ...line, id: `end-${i + 1}` }));
     let slot = 0;
+    const sent = new Map<TakeEvent, number | undefined>();
     const events = this.events.map((event) => {
-      if (event.kind !== "request") return event;
+      if (event.kind !== "request") {
+        sent.set(event, this.#sent.get(event.id));
+        return event;
+      }
       const { event: listed } = requests[slot] as (typeof requests)[number];
       // When the browser announced it is a matter of real time; its frame is not.
-      return { ...listed, t: this.#seconds(listed.frame), id: `request-${++slot}` };
+      const line = { ...listed, t: this.#seconds(listed.frame), id: `request-${++slot}` };
+      sent.set(line, this.#sent.get(listed.id));
+      return line;
     });
     // A stable sort: a frame's ends stay in their order, after its other events.
-    return [...events, ...ends].sort((a, b) => a.frame - b.frame);
+    const lines = [...events, ...ends].sort((a, b) => a.frame - b.frame);
+    // An `open` is read from the page and a request is announced: which reaches us first says
+    // nothing. On its frame, it goes before the first request the page sent after it.
+    for (const open of lines.filter((line) => line.kind === "open")) {
+      const beside = (line?: TakeEvent) =>
+        line?.frame === open.frame && line.kind !== "navigate" && line.kind !== "end";
+      let at = lines.indexOf(open);
+      lines.splice(at, 1);
+      while (beside(lines[at - 1])) at--;
+      const after = (line: TakeEvent) => (sent.get(line) ?? 0) > (sent.get(open) ?? 0);
+      while (beside(lines[at]) && !after(lines[at] as TakeEvent)) at++;
+      lines.splice(at, 0, open);
+    }
+    return lines;
   }
 
   /**

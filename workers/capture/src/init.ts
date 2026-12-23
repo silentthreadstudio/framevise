@@ -110,10 +110,12 @@ export function prepareDocument([seed, marker]: [number, string]): void {
       if (here) return open.call(window, url, target, features);
       try {
         const { href, protocol } = new URL(String(url ?? ""), document.baseURI);
-        const screen = window.top as unknown as { __opened?: string[] };
+        const screen = window.top as unknown as { __opened?: [string, number][]; __sent?: number };
         if (url && /^https?:$/.test(protocol)) {
           screen.__opened ??= [];
-          screen.__opened.push(href);
+          // Counted with the page's requests, so the log can tell which came first.
+          screen.__sent = (screen.__sent ?? 0) + 1;
+          screen.__opened.push([href, screen.__sent]);
         }
       } catch {
         // An address the browser cannot read opens nothing either.
