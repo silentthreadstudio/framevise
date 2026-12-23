@@ -111,7 +111,8 @@ ${wire}</script>`),
       "index.html": html(`<p id="v">0</p><script>${first}
 let n = 0; const chance = Math.random(); setInterval(() => v.textContent = ++n + chance, 100);</script>`),
     });
-    const own = "performance.now = () => 0; window.__recorder = { now: () => 0 };";
+    // Strict, where a write the recorder refused would throw.
+    const own = '"use strict"; performance.now = () => 0; window.__recorder = { now: () => 0 };';
     const run = await twice(counter(own), [hold(300)]);
     const plain = await twice(counter(""), [hold(300)]);
     assert.equal(run.hashes.frames, plain.hashes.frames);

@@ -60,8 +60,10 @@ export function prepareDocument([seed, marker]: [number, string]): void {
       for (let i = 0; i < 3; i++) await new Promise<void>(turn);
     },
   };
-  // Neither writable nor listed: a page cannot put its own in its place.
-  Object.defineProperty(window, "__recorder", { value: Object.freeze(recorder) });
+  // Not listed, and a write is dropped without a word: a page cannot put its own in its place,
+  // and one in strict mode does not throw for trying.
+  const own = Object.freeze(recorder);
+  Object.defineProperty(window, "__recorder", { get: () => own, set: () => {} });
 
   // The driver moves this clock by a call that it gives up, or never makes, when the page asks for
   // another document on the way. The run is kept here, so that the recorder can see it through.
