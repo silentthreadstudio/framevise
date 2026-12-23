@@ -19,6 +19,8 @@ extraResources:
 npmRebuild: false
 publish: null
 mac:
+  # The Dock, Finder and the DMG take it from the app.
+  icon: build/framevise.icns
   target:
     - target: dmg
       arch: arm64
