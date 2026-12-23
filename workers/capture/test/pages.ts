@@ -107,6 +107,7 @@ export async function record(folder: string, steps: TapeStep[], more: Partial<Ta
     frames: out.frameCount,
     errors: meta.pageErrors as string[],
     hashes: meta.hashes as { frames: string; events: string },
+    notShown: meta.notShown as string[] | undefined,
     navigations: events.filter((e) => e.kind === "navigate").map((e) => [e.method, e.url]),
     /** What the pages sent to `/r?`, in order. */
     said: events.flatMap(({ url }) =>

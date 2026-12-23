@@ -368,8 +368,9 @@ export class Take implements Film {
   async settle(onFrame = false): Promise<void> {
     // What was typed may hold a language not loaded yet: the editor paints it on the clock's time.
     await coloured(this.page, this.file);
-    // Animations end once for each frame and each new document, when all else has landed.
+    // Animations end once for each frame, when all else has landed.
     let end = onFrame;
+    let endedSome = false;
     for (;;) {
       // A few turns of the event loop, on a channel the fake clock does not hold.
       const busy = await this.app.evaluate(async () => {
@@ -385,7 +386,9 @@ export class Take implements Film {
       if (busy === undefined) throw new Error("the recorder's script did not run in the page");
       // A page on its way to another goes before it is given anything more.
       if (await this.arrive()) {
-        end = onFrame;
+        // A new page's are ended on this frame too, unless an ending is what led to it: two
+        // pages that go to each other that way would do so for ever within one frame.
+        end = onFrame && !endedSome;
         continue;
       }
       // Quiet: all that is still on the way is held here, and the page waits for no more than that.
@@ -401,13 +404,14 @@ export class Take implements Film {
           continue;
         }
         if (!onFrame) return;
-        const ended = await this.app.evaluate(
+        const ended = await this.page.evaluate(
           (end) => (window as unknown as EndingsWindow).__ends?.round(end),
           end,
         );
         end = false;
         // What the page did on hearing of it is waited for like anything else.
         if (!ended) return;
+        endedSome = true;
         continue;
       }
       // A blocked request may never be reported finished.

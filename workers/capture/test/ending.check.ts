@@ -1,7 +1,20 @@
 /** What a page does when an animation, a transition or a view transition ends is in every take. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { BLACK, button, click, hold, html, link, same, say, server, skip } from "./pages.ts";
+import {
+  app,
+  BLACK,
+  button,
+  click,
+  hold,
+  html,
+  link,
+  record,
+  same,
+  say,
+  server,
+  skip,
+} from "./pages.ts";
 
 /** Eight takes by hand; two in the gate. */
 const TAKES = Number(process.env.TAKES ?? 2);
@@ -113,6 +126,136 @@ describe("animations and transitions", { skip }, () => {
   });
 });
 
+/** A click on `#go` that runs `on`, and tells what `log` holds a little later. */
+const logging = (on: string, more = "") =>
+  html(`<button id="go">go</button><p id="p">x</p>${more}<script>
+const log = [];
+const L = (what) => log.push(what);
+const watch = (t, k = "") => {
+  for (const [name, of] of [["ucd", t.updateCallbackDone], ["ready", t.ready], ["finished", t.finished]]) {
+    of.then(() => L(k + name), (error) => L(k + name + " " + error.name));
+  }
+};
+go.onclick = () => { ${on}; setTimeout(() => ${say('log.join(", ")')}, 300); };</script>`);
+const transition = async (on: string, more = "") =>
+  take({ "index.html": logging(on, more) }, [...click("#go"), hold(600)]);
+
+describe("a view transition is what the browser's is", { skip }, () => {
+  test("its callback runs after the page's own microtasks, and the take says it is not shown", async () => {
+    const { said, notShown } = await transition(
+      `watch(document.startViewTransition(() => L("callback"))); queueMicrotask(() => L("micro"));
+       L("active " + (document.activeViewTransition !== null))`,
+    );
+    assert.deepEqual(said, ["active true, micro, callback, ucd, ready, finished"]);
+    assert.equal(notShown?.length, 1);
+  });
+
+  test("skipped, its ready rejects", async () => {
+    const { said, errors } = await transition(
+      `const t = document.startViewTransition(() => {}); watch(t); t.skipTransition()`,
+    );
+    assert.deepEqual(said, ["ready AbortError, ucd, finished"]);
+    assert.deepEqual(errors, []);
+  });
+
+  test("a second one skips the first", async () => {
+    const { said } = await transition(
+      `watch(document.startViewTransition(() => L("A")), "a ");
+       watch(document.startViewTransition(() => L("B")), "b ")`,
+    );
+    assert.deepEqual(said, [
+      "a ready AbortError, A, a ucd, a finished, B, b ucd, b ready, b finished",
+    ]);
+  });
+
+  test("two elements of one name abort it", async () => {
+    const { said } = await transition(
+      `watch(document.startViewTransition(() => {}))`,
+      `<i style="view-transition-name:a">1</i><i style="view-transition-name:a">2</i>`,
+    );
+    assert.deepEqual(said, ["ready InvalidStateError, ucd, finished"]);
+  });
+
+  test("a callback that fails is reported as often as the browser reports it", async () => {
+    const folder = app({
+      "index.html": html(
+        `<button id="go">go</button><script>go.onclick = () => {
+          document.startViewTransition(() => { throw new Error("x"); }).finished.catch(() => {});
+        };</script>`,
+      ),
+    });
+    const { errors } = await record(folder, [...click("#go"), hold(300)]);
+    assert.deepEqual(errors, ["x", "x"]);
+  });
+
+  test("finishes in a sandboxed frame and in one inside a shadow root", async () => {
+    const inner = `const t = document.startViewTransition(() => {}); t.finished.then(() => parent.postMessage`;
+    const { said } = await take(
+      {
+        "index.html": html(`<button id="go">go</button>
+<iframe id="f" sandbox="allow-scripts" srcdoc="<p>in</p><script>onmessage = () => { ${inner}('sandboxed', '*')); };</script>"></iframe>
+<div id="h"></div><script>
+const shadow = h.attachShadow({ mode: "closed" });
+const frame = document.createElement("iframe");
+frame.srcdoc = "<p>in</p>";
+shadow.append(frame);
+onmessage = (e) => fetch("/r?" + encodeURIComponent(JSON.stringify(e.data)));
+go.onclick = () => {
+  f.contentWindow.postMessage(1, "*");
+  frame.contentDocument.startViewTransition(() => {}).finished.then(() => ${say('"shadow"')});
+};</script>`),
+      },
+      [...click("#go"), hold(900)],
+    );
+    assert.deepEqual([...said].sort(), ["sandboxed", "shadow"]);
+  });
+});
+
+const SPIN = `<style>@keyframes x{to{transform:rotate(1turn)}}i{display:block;width:40px;height:40px;
+background:#f70;animation:x 1s linear infinite}</style><i></i>`;
+
+describe("a frame the page takes away", { skip }, () => {
+  test("by clearing its box, while its animation runs", async () => {
+    const { said } = await take(
+      {
+        "index.html": html(`${STYLE}<button id="go">go</button><div id="d"></div><script>
+go.onclick = () => { d.innerHTML = '<iframe src="embed.html"></iframe>'; go.className = "in"; };
+go.onanimationend = () => { d.innerHTML = ""; ${say('"gone"')}; };</script>`),
+        "embed.html": SPIN,
+      },
+      [...click("#go"), hold(600)],
+    );
+    assert.deepEqual(said, ["gone"]);
+  });
+
+  test("by itself, on hearing its animation end", async () => {
+    const { said } = await take(
+      {
+        "index.html": html(`<iframe id="f" src="embed.html"></iframe>`),
+        "embed.html": `<style>@keyframes x{from{opacity:0}}p{animation:x 1s}</style><p>in</p><script>
+onanimationend = () => { parent.fetch("/r?%22gone%22"); parent.document.getElementById("f").remove(); };
+</script>`,
+      },
+      [hold(600)],
+    );
+    assert.deepEqual(said, ["gone"]);
+  });
+});
+
+test("two pages that go to each other when an animation ends go on, one a frame", {
+  skip,
+}, async () => {
+  const to = (next: string) =>
+    html(
+      `${STYLE}<p class="in" id="p">x</p><script>p.onanimationend = () => { location.href = "${next}"; };</script>`,
+    );
+  const { navigations } = await take(
+    { "index.html": html(link("a.html")), "a.html": to("b.html"), "b.html": to("a.html") },
+    [...click("#go"), hold(300)],
+  );
+  assert.ok(navigations.length > 3 && navigations.length < 25, String(navigations.length));
+});
+
 describe("a window named page", { skip }, () => {
   test("is a new window like any other", async () => {
     const { said, events, navigations } = await take({
@@ -128,7 +271,7 @@ describe("a window named page", { skip }, () => {
   test("a link to it is refused", async () => {
     await assert.rejects(
       take({ "index.html": html(link("two.html", 'target="page"')) }),
-      /opened a new window for \/two\.html/,
+      /opened a new window for \/two\.html; .*target="page" in app\/$/,
     );
   });
 });

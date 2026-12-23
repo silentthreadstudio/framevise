@@ -9,7 +9,7 @@ import {
   TapeStep,
 } from "../../../packages/spec/src/workers/capture.ts";
 import { openEditor } from "./editor.ts";
-import { keepPaint, prepareEndings } from "./endings.ts";
+import { type EndingsWindow, keepPaint, prepareEndings } from "./endings.ts";
 import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
@@ -31,6 +31,9 @@ const CLOCK_START_MS = 1000;
 export const MIN_CAP_PX = 40;
 /** Generous: a 60 s hold at full scale on a busy machine still fits. */
 const STEP_LIMIT_MS = 300_000;
+
+const NO_TRANSITION =
+  "the page's view transition is not shown: a take has the page as it is before and after it";
 
 export const INSTALL_HINT =
   "the browser is not installed; run `bun run --cwd workers/capture browser` (about 110 MB, " +
@@ -56,6 +59,9 @@ async function launch(proxy: Gate["proxy"]): Promise<Browser> {
         // apart from take to take, depending on which changes landed in one paint.
         "--disable-partial-raster",
         "--disable-checker-imaging",
+        // The compositor would run an animation of its own accord before the timeline's standstill
+        // reached it, and a frame would catch it on the way.
+        "--disable-threaded-animation",
       ],
     });
   } catch (error) {
@@ -338,6 +344,10 @@ export async function capture(
     writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
     writeFileSync(paths.events, `${JSON.stringify(events, null, 1)}\n`);
     writeFileSync(paths.marks, `${JSON.stringify(marks, null, 1)}\n`);
+    const transitioned = await loaded.page.evaluate(
+      () => (window as unknown as EndingsWindow).__ends?.transitioned === true,
+    );
+    if (transitioned) process.stderr.write(`${NO_TRANSITION}\n`);
 
     const size = {
       width: Math.round(tape.viewport.width * tape.scale),
@@ -361,6 +371,7 @@ export async function capture(
       ...size,
       capHeightPx: loaded.capPx,
       pageErrors,
+      ...(transitioned ? { notShown: [NO_TRANSITION] } : {}),
       hashes: {
         app: hashFolder(appSource).sha256,
         frames: sha256(t.frameHashes.join("\n")),

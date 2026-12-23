@@ -184,12 +184,18 @@ timer or `requestAnimationFrame` if it must be seen. The browser's clock for the
 frame first ends those there are: a finite one is finished, an endless one cancelled, whatever their
 length or delay. So `animationend`, `animationcancel`, `transitionend`, `finished` and `onfinish` reach
 the page for the first frame after the start. One started by the page on hearing that is shown at its
-start on that frame, and ends on the next.
+start on that frame, and ends on the next, and so does what a page shows when an ending led to it:
+two pages that go to each other that way change once a frame. An endless animation is cancelled on the
+first frame that meets it and stays cancelled: it is not in `getAnimations()` after, and its
+`animationcancel` handler runs once.
 
-`document.startViewTransition` is the recorder's own, not the browser's: it calls the update as soon as
-the script that asked has run, and is `finished` on the next frame. A callback may wait for a timer or
-an answer; the frames meanwhile show the page as it is, not the old one held. No `::view-transition`
-element is made, and a name used twice does not abort it.
+`document.startViewTransition` is the recorder's own, not the browser's: it calls the update in a task
+of its own and is `finished` on the next frame, with `ready` rejected as the browser rejects it. A take
+that meets one says so on stderr and in `meta.json` (`notShown`). A callback may wait for a timer or an
+answer; the frames meanwhile show the page as it is, not the old one held. `document.activeViewTransition`
+is set, but no `::view-transition` element is made, `:active-view-transition` and
+`:active-view-transition-type()` match nothing, and what it returns is not `instanceof ViewTransition`.
+In a sandboxed frame or a frame of another origin it is `finished` as soon as it has called back.
 
 The film's page's IndexedDB work is waited for after each input and before each frame, since it
 answers in real time and a page often goes on once it has. A page that asks it again and again with no
@@ -208,8 +214,8 @@ Not repeatable, and not detected:
 - A transition or animation started and taken back between two frames may or may not have begun, so its
   `animationcancel` or `transitionend` may come in one take and not another. The same holds for
   `animationstart` and `transitionrun`, which the browser sends on its own clock.
-- One in a sandboxed frame or a frame of another origin is finished by the screenshot, and one in a
-  declarative shadow root too: what the page does on hearing of it may land a frame apart.
+- An animation or transition in a sandboxed frame or a frame of another origin is finished by the
+  screenshot, and one in a declarative shadow root too: what the page does on hearing of it may land a frame apart.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once

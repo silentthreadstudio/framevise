@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { covers } from "./mechanisms.ts";
 import {
-  app,
   click,
   DATA,
   done,
@@ -11,12 +10,10 @@ import {
   hold,
   html,
   link,
-  record,
   recorded,
   same,
   server,
   skip,
-  TAKES,
   visit,
 } from "./pages.ts";
 
@@ -58,14 +55,10 @@ describe(covers(
     });
   }
 
-  // A view transition ends on the browser's own clock, with or without a router, so the takes may
-  // differ by a frame: what is asked of each is that it goes on through it.
   test("whose handler waits for a view transition, goes on once it has ended", async () => {
     const { api } = routed(`await document.startViewTransition(() => {}).finished`);
-    const folder = app({ "index.html": html(api) });
-    for (let takes = 0; takes < TAKES; takes++) {
-      assert.deepEqual((await record(folder, visit)).said, ["/x"]);
-    }
+    const run = await recorded({ "index.html": html(api) });
+    assert.deepEqual(run.said, ["/x"]);
   });
 
   test("that takes over a form post", async () => {
