@@ -24,12 +24,20 @@ export interface PageNames {
   loads: boolean;
 }
 
-/** One part of a page: all outside its templates, or one template, and the hosts in it. */
+/** One part of a page: all outside its templates, or one template, and what stands in it. */
 interface Part extends PageNames {
   hosts: string[];
+  /** The templates directly in it, by id. */
+  templates: Map<string, Part>;
 }
 
-const part = (): Part => ({ names: new Set(), uncounted: new Set(), loads: false, hosts: [] });
+const part = (): Part => ({
+  names: new Set(),
+  uncounted: new Set(),
+  loads: false,
+  hosts: [],
+  templates: new Map(),
+});
 
 /** Elements that are never part of the picture. */
 const UNDRAWN = new Set("html head body meta link title script style noscript template".split(" "));
@@ -51,8 +59,21 @@ function past(text: string, end: string, at: number): number {
   return found < 0 ? text.length : found + end.length;
 }
 
-/** One start tag's names, filed where its element and attributes put them. */
-function file(to: Part, element: string, attributes: ReadonlyMap<string, string>): void {
+/** A composition a host asks a template for, and the part the host stands in. */
+interface Host {
+  in: Part;
+  id: string;
+}
+
+/**
+ * One start tag's names, filed where its element and attributes put them; the host it is, if it
+ * may draw a template.
+ */
+function file(
+  to: Part,
+  element: string,
+  attributes: ReadonlyMap<string, string>,
+): Host | undefined {
   const id = attributes.get("id");
   const listed =
     attributes
@@ -64,15 +85,18 @@ function file(to: Part, element: string, attributes: ReadonlyMap<string, string>
   if (id) (drawn && composition === undefined ? to.names : to.uncounted).add(id);
   for (const name of listed) (drawn ? to.names : to.uncounted).add(name);
   if (attributes.has("data-composition-src")) to.loads = true;
-  else if (composition) to.hosts.push(composition);
+  else if (composition) return { in: to, id: composition };
+  return undefined;
 }
 
 /**
  * The page outside its templates, with each template a host draws: HyperFrames draws
- * `<template id="X-template">` for an element with `data-composition-id="X"`, the first of that id,
- * and no other template.
+ * `<template id="X-template">` for an element with `data-composition-id="X"` that holds no element
+ * of its own (a script aside), the first of that id, and no other template. A template inside a
+ * template is there to be drawn only once the outer one is.
  */
-function drawnParts(page: Part, templates: Map<string, Part>): PageNames {
+function drawnParts(page: Part): PageNames {
+  const templates = new Map(page.templates);
   const hosts = [...page.hosts];
   for (const host of hosts) {
     const id = `${host}-template`;
@@ -83,6 +107,9 @@ function drawnParts(page: Part, templates: Map<string, Part>): PageNames {
     for (const name of drawn.uncounted) page.uncounted.add(name);
     page.loads ||= drawn.loads;
     for (const inner of drawn.hosts) hosts.push(inner);
+    for (const [name, inner] of drawn.templates) {
+      if (!templates.has(name)) templates.set(name, inner);
+    }
   }
   return { names: page.names, uncounted: page.uncounted, loads: page.loads };
 }
@@ -134,10 +161,14 @@ function tagFrom(html: string, at: number): Tag | undefined {
  */
 export function pageNames(html: string): PageNames {
   const page = part();
-  const templates = new Map<string, Part>();
-  /** How deep in `<template>`, and the part the outermost one fills. */
-  let depth = 0;
-  let template = part();
+  /** The page, then each `<template>` open in it. */
+  const open: [Part, ...Part[]] = [page];
+  /** A host until it is seen to hold an element of its own, or to end without one. */
+  let host: Host | undefined;
+  const empty = () => {
+    host?.in.hosts.push(host.id);
+    host = undefined;
+  };
   /** How many `<svg>` or `<math>` are open: in one, `<title />` holds no text. */
   let foreign = 0;
   let i = html.indexOf("<");
@@ -156,14 +187,18 @@ export function pageNames(html: string): PageNames {
       next = read.end;
       const svg = name === "svg" || name === "math";
       if (slash) {
+        if (name !== "script") empty();
         if (svg && foreign > 0) foreign--;
-        if (name === "template" && depth > 0) depth--;
+        if (name === "template" && open.length > 1) open.pop();
       } else {
-        file(depth > 0 ? template : page, name, read.attributes);
-        if (name === "template" && depth++ === 0) {
-          template = part();
+        if (name !== "script") host = undefined;
+        const at = open.at(-1) as Part;
+        host = file(at, name, read.attributes) ?? host;
+        if (name === "template") {
+          const inner = part();
           const id = read.attributes.get("id");
-          if (id && !templates.has(id)) templates.set(id, template);
+          if (id && !at.templates.has(id)) at.templates.set(id, inner);
+          open.push(inner);
         }
         if (svg && !read.selfClosed) foreign++;
         if (name === "plaintext") break;
@@ -176,7 +211,8 @@ export function pageNames(html: string): PageNames {
     else next = i + 1;
     i = html.indexOf("<", next);
   }
-  return drawnParts(page, templates);
+  empty();
+  return drawnParts(page);
 }
 
 /** A page's names, or why it could not be read and whether that fails. */
