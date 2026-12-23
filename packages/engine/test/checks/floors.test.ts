@@ -243,7 +243,7 @@ describe("checkFloors", () => {
     const two = await film("two-under", (c) => c.caps(20, 100, 38, 4));
     const r = await checkFloors({ film: spec, files: { "16x9": one } });
     assert.ok(r.ok, JSON.stringify(r.findings));
-    assert.match(r.findings[0]?.message ?? "", /the least headroom 39 px cap at .*, -1 px;/);
+    assert.match(r.findings[0]?.message ?? "", /the least headroom 39 px cap at .*, \+0 px;/);
     assert.equal((await checkFloors({ film: spec, files: { "16x9": two } })).ok, false);
   });
 
