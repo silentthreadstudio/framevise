@@ -791,6 +791,19 @@ describe("the gate page holds what is broken or unsure", () => {
     ["cut.gif", GIF.subarray(0, GIF.length - 1), /is not all there/],
     ["cut.svg", SVG.subarray(0, SVG.indexOf("</svg>")), /is not all there/],
     ["cut.webm", WEBM.subarray(0, WEBM.length - 1), /is not all there/],
+    [
+      "s3.svg",
+      bytes('<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>'),
+      /is not a picture, sound or video/,
+    ],
+    ["error.png", bytes('{"error":1}'), /is not a picture, sound or video/],
+    [
+      "pointer.png",
+      bytes("version https://git-lfs.github.com/spec/v1\nsize 1\n"),
+      /is not a picture, sound or video/,
+    ],
+    ["said.mp4", bytes("Access denied.\n"), /is not a picture, sound or video/],
+    ["holes.svg", bytes("<svg><rect", Array(100_000).fill(0)), /is not all there/],
   ];
   const whole: [string, Buffer][] = [
     ["ok.png", PNG],
@@ -906,7 +919,7 @@ describe("the gate page holds what is broken or unsure", () => {
         // The one over the limit and the one past the page's total; the others are on the page.
         assert.match(
           shown,
-          /looked:<code>research\/over\.md<\/code><code>research\/big3\.json<\/code><code>research\/big4\.json<\/code></,
+          /listened:<code>research\/over\.md<\/code><code>research\/big3\.json<\/code><code>research\/big4\.json<\/code></,
         );
         assert.ok(page.text.length < 12_000_000, `${page.text.length}`);
         const seen = seenOn(page.text);
@@ -956,6 +969,16 @@ describe("the gate page holds what is broken or unsure", () => {
       ["film.png", MP4],
       ["photo.jpg", box("ftyp", "heic")],
       ["scan.png", bytes("II*\0", "tiff")],
+      // Media the page has no pattern for.
+      ["favicon.png", bytes([0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0], "pixels")],
+      ["bw64.wav", bytes("BW64", [255, 255, 255, 255], "WAVEds64", [28, 0, 0, 0])],
+      ["tagged.mp3", bytes("APETAGEX", Array(24).fill(0), [0xff, 0xfb, 0x90, 0])],
+      ["newline.mp3", bytes("\r\n", [...MP3])],
+      ["stream.mp4", bytes([0x47, 0x40, 0, 0x10, 0, 0, 0xb0, 0x0d], "packet")],
+      ["flash.mp4", bytes("FLV", [1, 5, 0, 0, 0, 9, 0, 0, 0, 0])],
+      ["jxl.png", bytes([0, 0, 0, 12], "JXL \r\n\x87\n", Array(40).fill(0))],
+      ["nul.svg", bytes([...SVG], [0])],
+      ["long-nul.svg", bytes("<svg>", "<g/>".repeat(30_000), "</svg>\n", [0, 0])],
     ];
     return withPage(
       "research",
@@ -969,6 +992,8 @@ describe("the gate page holds what is broken or unsure", () => {
         for (const [name] of unsure) {
           assert.ok(page.text.includes(`<code>research/${name}</code>`), name);
         }
+        // The tick's words fit a sound as well as a picture.
+        assert.match(page.text, /from the film folder and looked or listened:<code>/);
         const seen = seenOn(page.text);
         assert.equal((await post({ seen, verdict: "approve" })).status, 422);
         assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);
@@ -990,6 +1015,43 @@ describe("the gate page holds what is broken or unsure", () => {
         const page = await read();
         assert.doesNotMatch(page.text, disabled);
         assert.match(page.text, /alt="Still m1, 9x16, full size"/);
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
+      },
+    ));
+
+  test("whole stills past the budget for walking them ask for no tick", () =>
+    withPage(
+      "styleframes",
+      ["styleframes/"],
+      (film) => {
+        const formats = { "9x16": {}, "16x9": {}, "1x1": {} };
+        put(film, "film.json", JSON.stringify({ id: "toy", formats }));
+        const moments = Array.from({ length: 12 }, (_, i) => ({
+          id: `m${i}`,
+          beat: "film",
+          t: i,
+          why: "the door",
+        }));
+        put(film, "styleframes/plan.json", JSON.stringify({ moments }));
+        // 2.5 MB in the small chunks a headless browser writes: 90 MB to walk, all 36.
+        const chunk = bytes(u32(4096), "IDAT", Array(4100).fill(0));
+        const header = bytes(u32(13), "IHDR", u32(9), u32(16), [8, 2, 0, 0, 0], u32(0));
+        const still = Buffer.concat([
+          PNG.subarray(0, 8),
+          header,
+          ...Array<Buffer>(610).fill(chunk),
+          PNG.subarray(8),
+        ]);
+        for (const { id } of moments) {
+          for (const format of Object.keys(formats)) {
+            put(film, `styleframes/${id}/${format}.png`, still);
+          }
+        }
+      },
+      async ({ read, post }) => {
+        const page = await read();
+        assert.doesNotMatch(page.text, disabled);
+        assert.equal(page.text.includes('name="looked"'), false);
         assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
       },
     ));

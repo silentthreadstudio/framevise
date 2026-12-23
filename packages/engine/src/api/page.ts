@@ -427,8 +427,9 @@ type Check = (read: Read, size: number) => Fault | undefined;
 /**
  * What a picture, a sound or a video shows to be wrong with it, judged by its content and not its
  * name. Only a regular file is opened (`openFilmFile`), so no read waits on a pipe or a device,
- * and one page view reads no more than its budget. It finds a file that is empty, not media, or cut
- * short; not one that is whole and does not decode.
+ * and one page view reads no more than its budget. It finds a file that is empty, text or zeros in
+ * place of media, or cut short; not one that is whole and does not decode. What it does not know is
+ * the owner's to open and tick.
  */
 function faultIn(
   root: string,
@@ -488,19 +489,6 @@ const FAMILIES: Record<string, string> = {
   ".webm": "media",
 };
 
-/** Media the page knows by its first bytes and has no walk for. */
-const OTHER_MEDIA = [
-  "BM",
-  "II*\0",
-  "MM\0*",
-  "OggS",
-  "fLaC",
-  "FORM",
-  "caff",
-  "RF64",
-  "RIFF",
-  "\x1f\x8b",
-];
 const BOXES = new Set([
   ...["ftyp", "moov", "mdat", "moof", "mfra", "free", "skip", "wide"],
   ...["udta", "meta", "styp", "sidx", "uuid", "pnot"],
@@ -532,8 +520,6 @@ function judge(extension: string, read: Read, size: number): Fault | undefined {
   if (BOXES.has(latin(head, 4, 8))) {
     return /^(avi|hei|mif|msf)/.test(form) ? "unchecked" : of("media", boxes);
   }
-  const opening = latin(head, 0, 8);
-  if (OTHER_MEDIA.some((magic) => opening.startsWith(magic))) return "unchecked";
   const encoding =
     head[0] === 0xff && head[1] === 0xfe ? "le" : start.startsWith("\xfe\xff") ? "be" : "";
   if (!encoding && isMp3(head)) return of("media", mp3);
@@ -541,8 +527,8 @@ function judge(extension: string, read: Read, size: number): Fault | undefined {
     // Padding before an MP3's first frame.
     const piece = read(0, PIECE);
     const first = piece.findIndex((byte) => byte !== 0);
-    if (first >= 0) return isMp3(piece.subarray(first)) && family === "media" ? undefined : "wrong";
-    return size > PIECE ? "unchecked" : "wrong";
+    if (first < 0) return size > PIECE ? "unchecked" : "wrong";
+    return isMp3(piece.subarray(first)) && family === "media" ? undefined : "unchecked";
   }
   return svg(read, size, encoding, family);
 }
@@ -550,6 +536,8 @@ function judge(extension: string, read: Read, size: number): Fault | undefined {
 /** Chunk by chunk to `IEND`, by their headers alone. */
 function png(read: Read, size: number): Fault | undefined {
   if (latin(read(0, 8), 0, 8) !== "\x89PNG\r\n\x1a\n") return "short";
+  // One that ends as a PNG ends is not walked: a page of large stills stays within its budget.
+  if (latin(read(size - 12, 12), 0, 12) === "\0\0\0\0IEND\xaeB`\x82") return undefined;
   for (let at = 8; at + 12 <= size; ) {
     const head = read(at, 8);
     const type = latin(head, 4, 8);
@@ -632,7 +620,9 @@ function riff(read: Read, size: number): Fault | undefined {
 }
 
 /**
- * The closing tag, with nothing but space and comments after it. Every search here goes through
+ * An SVG, or content the page has no walk for. Text that is no drawing (a web page, an error, a
+ * pointer) is wrong; the rest is a format the page does not know. An SVG ends in its closing tag,
+ * with nothing but space and comments after it. Every search here goes through
  * the text once, whatever it holds: a film's file must not be able to hold the engine.
  */
 function svg(read: Read, size: number, encoding: string, family: string): Fault | undefined {
@@ -642,14 +632,19 @@ function svg(read: Read, size: number, encoding: string, family: string): Fault 
     return (encoding === "be" ? even.swap16() : even).toString("utf16le");
   };
   const head = decode(read(0, PIECE)).replace("\ufeff", "");
-  if (!/^\s*</.test(head) || /^\s*<(!doctype html|html)[\s>]/i.test(head)) return "wrong";
-  if (!/<([\w-]+:)?svg[\s/>]/.test(head)) {
+  if (/^\s*<(!doctype html|html)[\s>]/i.test(head)) return "wrong";
+  if (!/^\s*</.test(head) || !/<([\w-]+:)?svg[\s/>]/.test(head)) {
     // A preamble longer than one piece may still open an SVG further on.
-    return family === "svg" && size > PIECE && /^\s*<[!?]/.test(head) ? "unchecked" : "wrong";
+    if (family === "svg" && size > PIECE && /^\s*<[!?]/.test(head)) return "unchecked";
+    // Text has no control characters but those that space it.
+    return /(?![\t\n\f\r])\p{Cc}/u.test(head) ? "unchecked" : "wrong";
   }
   const from = Math.max(0, size - PIECE);
   const tail = decode(read(from + (encoding ? from % 2 : 0), PIECE)).trimEnd();
   let end = tail.length;
+  while (end > 0 && " \t\r\n\0".includes(tail.charAt(end - 1))) end -= 1;
+  // NULs after the closing tag are no XML, and no sign of a cut either.
+  const padded = tail.includes("\0", end);
   while (tail.endsWith("-->", end)) {
     const open = tail.lastIndexOf("<!--", end - 3);
     if (open < 0) return "unchecked";
@@ -658,9 +653,9 @@ function svg(read: Read, size: number, encoding: string, family: string): Fault 
   }
   const last = tail.slice(Math.max(0, tail.lastIndexOf("<", end - 1)), end);
   if (/^<(\/([\w-]+:)?svg\s*|([\w-]+:)?svg\s[^<>]*\/)>$/.test(last)) {
-    return family === "svg" ? undefined : "unchecked";
+    return family === "svg" && !padded ? undefined : "unchecked";
   }
-  return last.endsWith("?>") || end === 0 ? "unchecked" : "short";
+  return last.endsWith("?>") || (end === 0 && !padded) ? "unchecked" : "short";
 }
 
 function mp3(read: Read, size: number): Fault | undefined {
@@ -948,7 +943,7 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
     .join("");
   const look = view.toLook.length;
   const tick = look
-    ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have opened ${look === 1 ? "it" : "them"} from the film folder and looked:${view.toLook
+    ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have opened ${look === 1 ? "it" : "them"} from the film folder and looked or listened:${view.toLook
         .map((path) => `<code>${text(path)}</code>`)
         .join("")}</span></label>`
     : "";
