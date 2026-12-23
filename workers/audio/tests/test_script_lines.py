@@ -162,6 +162,11 @@ def test_a_form_for_the_whole_stretch_is_what_is_listed():
     assert spoken.said_lines(["Seats 5 - 10."], film, spoken.dashed) == [{"line": "Seats 5 - 10.", "said": "Seats five to ten."}]
 
 
+@pytest.mark.parametrize("word", ["afternoon-late", "afternoon-2", "2-afternoon", "morning-2", "evening-late"])
+def test_the_other_parts_of_the_day_are_read(english, word):
+    assert phonemes.words(english, f"At {word}, then.")
+
+
 # What a person may mean by the word, each offered only where it is right. None: no wording is offered.
 HINTS = [
     ("3-1", ["three one"]),

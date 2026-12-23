@@ -79,7 +79,7 @@ _JOINED = re.compile(rf"\d(?:[^\W\d_]|[%°.)'\"’”′″])*{_DASH}[+~($#]*\d"
 # noon-evening). An end word that a dash joins to another word is part of a compound (front-end-2,
 # 2-late-stage) and ends no time. "Evening" follows a number as a count (5-evening), so it is one only
 # beside noon or midnight.
-_HOUR_OR_NOON = r"(?:noon|midnight|(?<![\w.,:])(?:2[0-4]|1\d|0?[1-9])(?::\d\d)?(?:\s?[ap]\.?m\.?)?)(?!\w)"
+_HOUR_OR_NOON = r"(?:\bnoon|\bmidnight|(?<![\w.,:])(?:2[0-4]|1\d|0?[1-9])(?::\d\d)?(?:\s?[ap]\.?m\.?)?)(?!\w)"
 _END_WORD = r"(?:late|close|end|dusk|dawn|midday|sunset|sundown)"
 # The word after an hour, and before one.
 _LAST = rf"\b{_END_WORD}\b(?!{_DASH}[^\W\d_])"
@@ -88,7 +88,7 @@ _NOON = r"\b(?:noon|midnight)\b"
 _WORDED = re.compile(
     rf"{_HOUR_OR_NOON}{_DASH}{_LAST}|{_FIRST}{_DASH}{_HOUR_OR_NOON}"
     rf"|{_NOON}{_DASH}evening\b(?!{_DASH}[^\W\d_])|(?<![^\W\d_]{_DASH_CHAR})\bevening{_DASH}{_NOON}"
-    rf"|(?:noon|midnight){_DASH}\d|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
+    rf"|{_NOON}{_DASH}\d|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
     rf"|[^\W\d_]\.?\d+{_DASH}#?[^\W\d_]+\.?\d"
     rf"|\d[ap]\.?m\.?{_DASH}[^\W\d_]|[^\W\d_]{_DASH}\d+(?::\d\d)?[ap]\.?m(?![^\W\d_])",
     re.IGNORECASE,
