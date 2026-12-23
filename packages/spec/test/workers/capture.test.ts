@@ -41,6 +41,12 @@ describe("a capture job", () => {
     agree({ ...job, input: { ...job.input, tape: { ...tape, answerMs } } }, true, "answerMs");
   });
 
+  test("a tape that says how animations run is accepted by both", () => {
+    for (const motion of ["film", "instant"]) {
+      agree({ ...job, input: { ...job.input, tape: { ...tape, motion } } }, true, motion);
+    }
+  });
+
   const cases: [string, Record<string, unknown>][] = [
     ["an unknown step", { steps: [{ do: "swipe" }] }],
     ["an unknown field on a step", { steps: [{ do: "click", at: 1 }] }],
@@ -55,6 +61,7 @@ describe("a capture job", () => {
     ["a fractional seed", { seed: 1.5 }],
     ["a scale under 1", { scale: 0.5 }],
     ["an unknown tape key", { script: "x" }],
+    ["an unknown way to run animations", { motion: "slow" }],
     ["a negative answer time", { answerMs: { "/a": -1 } }],
     ["an answer that takes no time", { answerMs: { "/a": 0 } }],
     ["an answer time for no path", { answerMs: { "a?q=1": 5 } }],

@@ -67,6 +67,11 @@ export const Tape = z.strictObject({
    * A request that is not named is answered at once.
    */
   answerMs: z.record(z.string().regex(/^\//), Ms).optional(),
+  /**
+   * How the page's CSS animations and transitions run: `film`, on the film's clock as a browser
+   * shows them, or `instant`, each ended on the frame after it starts. `film` when absent.
+   */
+  motion: z.enum(["film", "instant"]).optional(),
   steps: z.array(TapeStep).min(1),
 });
 export type Tape = z.infer<typeof Tape>;
