@@ -109,6 +109,11 @@ export const FilmSource = z.discriminatedUnion("kind", [
 export type FilmSource = z.infer<typeof FilmSource>;
 export type VoiceSource = Extract<FilmSource, { kind: "voice" }>;
 
+/** Text that says something: not empty, not only spaces. */
+const Said = z.string().regex(/\S/);
+/** An element's `id`, or one of the names in its `data-k`: one word. */
+const ElementName = z.string().regex(/^\S+$/);
+
 export const BeatRef = z.strictObject({
   id: Slug,
   title: z.string().optional(),
@@ -131,7 +136,21 @@ export const BeatRef = z.strictObject({
         dur: z.number().positive(),
         params: z.unknown().optional(),
       }),
+      /** Declared: nothing carries in (D64). */
+      z.strictObject({ kind: z.literal("hard-cut"), reason: Said }),
     ])
+    .optional(),
+  /**
+   * What this beat hands to the next (D64): an element of its page, the name it has on the next
+   * page when that differs, and how it transforms.
+   */
+  carries: z
+    .array(z.strictObject({ element: ElementName, becomes: ElementName.optional(), how: Said }))
+    .optional(),
+  /** The techniques this beat uses and why. The engine holds no list of names. */
+  techniques: z
+    .array(z.strictObject({ id: Slug, why: Said }))
+    .max(2)
     .optional(),
   edges: z
     .strictObject({ first: z.enum(["join", "free"]), last: z.enum(["join", "free"]) })
