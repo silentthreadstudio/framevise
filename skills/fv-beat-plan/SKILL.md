@@ -123,15 +123,19 @@ Write each file yourself: no script that generates them.
 
 ## 5. Sound
 
-- No command here makes or adds a voice or a sound: use what `film.json` `sources` and
-  `manifest.jsonl` hold, and never invent an asset id.
+- `{{profile.cli.name}} asset add --synth tick|knock|swish --json` makes an effect: a
+  `manifest.jsonl` row with `id` `synth-<name>` and capability `sfx`. No command makes a voice.
+  Never invent an asset id.
 - An effect is one entry in a scene's `sfx`, when a `manifest.jsonl` row with capability `sfx` gives
   its `asset`: `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>",
   "gainDb": -12, "kind": "action", "what": "the dough meets the rim"}`. `kind` is `action` or
   `accent`. With no voice, name the contacts first and give each a cue, so its sound can land on it.
 - A stand-in voice (free local, or the owner's rough take): say so at the gate and offer the real
   takes before the owner approves.
-- With no voice, tell the owner the grey film is silent.
+- With a voice, give each scene its part of the take in `film.json`,
+  `"voice": {"slice": [from, to], "at": 0}`: take seconds, then where it starts in the scene. Cut
+  between words, and make `dur` long enough for it.
+- With no sound, tell the owner the grey film is silent.
 
 ## 6. Make it, look at it, submit
 
