@@ -18,12 +18,29 @@ describe("stage briefs", () => {
     }
   });
 
-  test("research, concept, look, styleframes and script have rules; the other stages none yet", () => {
-    const written = DEFAULT_STAGES.filter((stage) => briefFor(stage).length > 0);
-    assert.deepEqual(written, ["research", "concept", "look", "styleframes", "script"]);
+  test("beat, build, package and publish have no rules yet", () => {
+    const empty = DEFAULT_STAGES.filter((stage) => briefFor(stage).length === 0);
+    assert.deepEqual(empty, ["beat", "build", "package", "publish"]);
     assert.deepEqual(briefFor("material"), []);
     assert.deepEqual(briefFor("constructor"), []);
   });
+
+  test("script asks for the grey film, its joins and the commands that make it", () => {
+    const script = briefFor("script").join("\n");
+    assert.match(script, /grey boxes/i);
+    assert.match(script, /"beats" in place of "composition"/);
+    assert.match(script, /carries across a join is the same box on both sides/);
+    assert.match(script, /framevise render all.*framevise mix.*framevise assemble/);
+    assert.match(script, /facts\.json/);
+  });
+
+  for (const stage of ["assemble", "film"]) {
+    test(`${stage} says only framevise's own videos are taken`, () => {
+      const brief = briefFor(stage).join("\n");
+      assert.match(brief, /framevise assemble/);
+      assert.match(brief, /never edit, re-encode or copy a video into film\/renders/);
+    });
+  }
 
   test("research gives the date's format", () => {
     assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);

@@ -16,6 +16,7 @@ import { splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
+import { judgesMade, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -28,8 +29,8 @@ export interface Film {
 }
 
 /**
- * A film's process. Its `submit` answers at once, but for a new film's stills: those are hashed
- * first, so it answers with a promise.
+ * A film's process. Its `submit` answers at once, but for a new film's stills and videos: those
+ * are hashed first, so it answers with a promise.
  */
 export type FilmProcess = Omit<Process, "submit"> & {
   submit(
@@ -39,9 +40,11 @@ export type FilmProcess = Omit<Process, "submit"> & {
 
 /** A new film's stills are the engine's own renders; an imported film's are the lab's. */
 const judgesStills = (stage: Stage) => stage.expects.includes("styleframes/");
+/** The steps whose submit waits for files to be hashed. */
+const hashed = (stage: Stage) => judgesStills(stage) || judgesMade(stage);
 
 const SENT_BACK =
-  "the owner sent the gate back while these stills were checked; look at the notes, then submit again";
+  "the owner sent the gate back while this step's files were checked; look at the notes, then submit again";
 
 export interface Films {
   /** The registered film at `path`; anything else is refused as `not_found`. */
@@ -108,7 +111,8 @@ export function openFilms(options: FilmsOptions): Films {
       });
     }
     const openedGates = journal.gates(slug).map((g) => g.gate_id.slice(slug.length + 1));
-    const definition = currentDefinition(stored, openedGates);
+    const submitted = journal.submissions(slug).map((s) => s.stage);
+    const definition = currentDefinition(stored, openedGates, submitted);
     const parsed = parseRecord(ProcessDefinition, definition, "process definition");
     // A longer id makes a gate id over its 128 characters.
     const most = 127 - Math.max(0, ...parsed.stages.map((s) => s.gate?.length ?? 0));
@@ -118,8 +122,9 @@ export function openFilms(options: FilmsOptions): Films {
         message: `film.json's id is too long; give it one of ${most} characters at most`,
       });
     }
-    /** What the stills check found, for the submit it is made in; read nowhere else. */
-    let stills: Miss[] = [{ message: "the stills were not checked" }];
+    /** What the hashed files' check found, for the submit it is made in; read nowhere else. */
+    const unchecked = [{ message: "the step's files were not checked; submit again" }];
+    let found: Miss[] = unchecked;
     const process = openProcess({
       journal,
       film: slug,
@@ -128,13 +133,18 @@ export function openFilms(options: FilmsOptions): Films {
       onProjectionError,
       checkOutputs: (stage) => {
         const misses = checkOutputs(dir, stage);
-        return misses.length > 0 || !judgesStills(stage) ? misses : stills;
+        return misses.length > 0 || !hashed(stage) ? misses : found;
       },
       briefFor,
     });
     const submit: FilmProcess["submit"] = (step, options) => {
       const stage = parsed.stages.find((s) => s.id === step);
-      if (process.mode === "lab" || !stage || !judgesStills(stage)) {
+      if (process.mode === "lab" || !stage || !hashed(stage)) {
+        return process.submit(step, options);
+      }
+      found = unchecked;
+      // What an output lacks is said at once, and nothing is hashed for it.
+      if (judgesMade(stage) && checkOutputs(dir, stage).length > 0) {
         return process.submit(step, options);
       }
       // A submit belongs to the round it began in: one the owner has since sent back is over.
@@ -145,10 +155,12 @@ export function openFilms(options: FilmsOptions): Films {
           .filter((d) => d.gate_id === gate && d.decision.verdict === "changes").length;
       const began = sentBack();
       const judge = (misses: Miss[]) => {
-        stills = sentBack() === began ? misses : [{ message: SENT_BACK }];
+        found = sentBack() === began ? misses : [{ message: SENT_BACK }];
         return process.submit(step, options);
       };
-      return withStillMisses(journal, film, judge, onStillRead);
+      return judgesStills(stage)
+        ? withStillMisses(journal, film, judge, onStillRead)
+        : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
     const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
     byDir.set(dir, film);

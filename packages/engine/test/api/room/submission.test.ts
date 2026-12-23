@@ -22,6 +22,7 @@ import {
   readSubmission,
   readSubmissions,
 } from "../../../src/api/room/submission.ts";
+import { stageGraph } from "../../../src/film/stages.ts";
 import { makePipe, neverWaits } from "./pipe.ts";
 
 const stage = (id: string, ...expects: string[]): Stage => ({
@@ -503,4 +504,42 @@ test("takes the time a read waited its turn from its deadline", () =>
     const queued = read(film, of, limits);
     t += 600;
     assert.equal((await queued).truncated, true);
+  }));
+
+test("every gate of a new film shows files, and none lists the sound's parts", () =>
+  withFolder(async (film) => {
+    for (const path of [
+      "research/inspiration.md",
+      "research/subject.md",
+      "research/audience.md",
+      "research/measurements/README.md",
+      "concepts.md",
+      "concept.json",
+      "script.md",
+      "film.json",
+      "beats/b1/beat.json",
+      "film/animatic/demo-9x16.mp4",
+      ".fv/sound/film/animatic/demo-9x16/voice.wav",
+      "stylesheet.md",
+      "styleframes/m1/9x16.png",
+      "film/renders/demo-9x16.mp4",
+      ".fv/sound/film/renders/demo-9x16/mix.wav",
+    ]) {
+      put(film, path);
+    }
+    for (const of of stageGraph().stages.filter((s) => s.gate)) {
+      const { files } = await read(film, of);
+      assert.ok(files.length > 0, `${of.gate} shows nothing`);
+      assert.deepEqual(
+        files.filter((f) => f.path.startsWith(".fv/") || f.path.endsWith(".wav")),
+        [],
+        of.gate,
+      );
+    }
+    const shown = async (id: string) =>
+      (await read(film, stageGraph().stages.find((s) => s.id === id) as Stage)).files.map(
+        (f) => f.path,
+      );
+    assert.ok((await shown("script")).includes("film/animatic/demo-9x16.mp4"));
+    assert.deepEqual(await shown("film"), ["film/renders/demo-9x16.mp4"]);
   }));

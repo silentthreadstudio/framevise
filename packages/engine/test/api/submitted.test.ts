@@ -1,0 +1,343 @@
+/**
+ * What a submit judges of the videos a step shows: made by framevise, of the film as it is now,
+ * in every format. The videos here are small files with a journaled record, as `assemble` leaves.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import {
+  DEFAULT_HYPERFRAMES_VERSION,
+  type Miss,
+  type ProcessMode,
+  type SubmitResponse,
+} from "@framevise/spec";
+import { openFilms } from "../../src/api/films.ts";
+import { writeRegistry } from "../../src/client/index.ts";
+import { fileDigest } from "../../src/film/fingerprint.ts";
+import { pictureOf } from "../../src/film/made.ts";
+import { readFilm } from "../../src/film/read.ts";
+import { stageGraph } from "../../src/film/stages.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import { appendAssets } from "../../src/manifest/index.ts";
+import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const FORMATS = { "9x16": [64, 96], "16x9": [96, 64] } as const;
+type Format = keyof typeof FORMATS;
+
+/** A tiny mp4 of one color, made once per size, rate and color. */
+function video(w: number, h: number, fps = 25, color = "red"): string {
+  const file = join(tmp, `${w}x${h}-${fps}-${color}.mp4`);
+  execFileSync("ffmpeg", [
+    ...["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=${color}:s=${w}x${h}:r=${fps}`],
+    ...["-frames:v", "5", "-pix_fmt", "yuv420p", file],
+  ]);
+  return file;
+}
+
+const json = (file: string, value: unknown) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(value));
+};
+
+interface Options {
+  at?: string;
+  mode?: ProcessMode;
+  onRead?: () => void;
+}
+
+let films = 0;
+
+/** A registered film of beats b1 and b2 at step `at`, whose videos the test makes. */
+async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
+  const root = join(tmp, `rig-${++films}`);
+  const dir = join(root, "demo");
+  const home = join(root, "home");
+  const format = ([w, h]: readonly [number, number]) => {
+    const box = { x: 0, y: 0, w, h };
+    const floors = { textPx: 24, labelCapPx: 24 };
+    return { w, h, safe: { title: box, action: box, captions: box }, floors };
+  };
+  json(join(dir, "film.json"), {
+    $schema: "film.v0.json",
+    specVersion: 0,
+    id: "demo",
+    title: "demo",
+    fps: 25,
+    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    formats: { "9x16": format(FORMATS["9x16"]), "16x9": format(FORMATS["16x9"]) },
+    world: { seed: 0, tokens: {}, text: {} },
+    beats: ["b1", "b2"].map((id) => ({ id, dur: 0.4, dir: `beats/${id}` })),
+    sound: { mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false } },
+  });
+  for (const beat of ["b1", "b2"]) {
+    const roots = { "9x16": `beats/${beat}/9x16.html`, "16x9": `beats/${beat}/16x9.html` };
+    json(join(dir, `beats/${beat}/beat.json`), {
+      id: beat,
+      triggers: {},
+      cues: {},
+      sfx: [],
+      roots,
+    });
+    for (const file of Object.values(roots)) writeFileSync(join(dir, file), "<html></html>");
+  }
+  writeFileSync(join(dir, "idea.md"), "a film");
+  writeFileSync(join(dir, "script.md"), "One line.\n");
+  writeRegistry([{ dir, definition: { ...stageGraph(), mode } }], home);
+  const journal = openJournal(join(root, "journal.db"));
+  for (const stage of stageGraph().stages) {
+    if (stage.id === at) break;
+    journal.appendStage("demo", stage);
+    if (!stage.gate) continue;
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate = { gate_id: `demo.${stage.gate}`, stage: stage.id };
+    journal.appendGate("demo", { ...gate, status: "decided", decision });
+  }
+  const film = openFilms({
+    journal,
+    registry: join(home, "films.json"),
+    onProjectionError: (e) => assert.fail(String(e)),
+    log: (m) => assert.fail(m),
+    ...(onRead ? { onStillRead: onRead } : {}),
+  }).byDir(dir);
+
+  let jobs = 0;
+  /** Puts `from` at `path` and journals it as a job's own, of the film as it is now. */
+  const make = async (path: string, from = videoFor(path), beat?: string, sound = "silent") => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    copyFileSync(from, join(dir, path));
+    const format = path.includes("16x9") ? "16x9" : "9x16";
+    const spec = readFilm(dir).film;
+    const picture = await pictureOf(journal, film, spec, format, beat, new Map());
+    const made = [{ path, sha256: await fileDigest(join(dir, path)), from: { picture, sound } }];
+    journal.appendJob("demo", { id: `j${++jobs}`, kind: "assemble", status: "done", made });
+  };
+  const deliverables = async (place = "film/renders") => {
+    for (const format of Object.keys(FORMATS)) await make(`${place}/demo-${format}.mp4`);
+  };
+  const submit = async (step = at): Promise<SubmitResponse> => film.process.submit(step);
+  const misses = async (step = at): Promise<Miss[]> => {
+    const answer = await submit(step);
+    return answer.ok ? [] : answer.misses;
+  };
+  const said = async (step = at) => (await misses(step)).map((m) => m.message).join("\n");
+  const submitted = () => journal.submissions("demo").filter((s) => s.stage.id === at).length;
+  return { dir, journal, film, make, deliverables, submit, misses, said, submitted };
+}
+
+const videoFor = (path: string) => {
+  const [w, h] = FORMATS[path.includes("16x9") ? "16x9" : ("9x16" as Format)];
+  return video(w, h);
+};
+
+describe("the race of a submit that hashes", () => {
+  test("a file replaced in the middle of the hash is a miss, and nothing is journaled", async () => {
+    let swap = () => {};
+    const r = await rig({ onRead: () => swap() });
+    await r.deliverables();
+    const path = join(r.dir, "film/renders/demo-9x16.mp4");
+    swap = () => {
+      swap = () => {};
+      copyFileSync(video(64, 96, 25, "blue"), path);
+    };
+    assert.match(await r.said(), /framevise did not make film\/renders\/demo-9x16\.mp4/);
+    assert.equal(r.submitted(), 0);
+  });
+
+  test("a gate sent back in the middle of the hash is a miss, and nothing is journaled", async () => {
+    let send = () => {};
+    const r = await rig({ onRead: () => send() });
+    await r.deliverables();
+    send = () => {
+      send = () => {};
+      const decision = { verdict: "changes" as const, at: "2026-12-21T11:00:00Z" };
+      r.journal.appendDecision("demo", "demo.film", decision);
+    };
+    assert.match(await r.said(), /sent the gate back/);
+    assert.equal(r.submitted(), 0);
+  });
+
+  test("the engine's own videos pass", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    assert.equal(r.submitted(), 1);
+  });
+});
+
+const DELIVERABLE = "film/renders/demo-9x16.mp4";
+
+const clickAsset = {
+  id: "click",
+  kind: "audio" as const,
+  files: [{ path: "sound/click.wav", sha256: "0".repeat(64) }],
+  tool: "synth",
+  capability: "sfx",
+  provider: "user",
+  cost: { credits: 0 },
+  licence: { id: "own", commercial: "yes" as const },
+  made: { at: "2026-12-21T10:00:00Z" },
+};
+
+describe("the videos a step shows", () => {
+  test("asks for one in every format, naming the path and the commands", async () => {
+    const r = await rig();
+    const all = await r.said();
+    assert.match(
+      all,
+      /no video in 9x16 at film\/renders\/demo-9x16\.mp4: run framevise render all, then framevise assemble/,
+    );
+    assert.match(all, /no video in 16x9 at film\/renders\/demo-16x9\.mp4/);
+    await r.make(DELIVERABLE);
+    assert.doesNotMatch(await r.said(), /9x16/);
+    assert.equal(r.submitted(), 0);
+  });
+
+  test("refuses a video made elsewhere, and one re-encoded by hand", async () => {
+    const r = await rig();
+    await r.deliverables();
+    copyFileSync(video(64, 96, 25, "green"), join(r.dir, DELIVERABLE));
+    copyFileSync(video(64, 96), join(r.dir, "film/renders/mine.mp4"));
+    const all = await r.said();
+    assert.match(
+      all,
+      /framevise did not make film\/renders\/demo-9x16\.mp4, or it was changed since: run .*framevise assemble/,
+    );
+    assert.match(
+      all,
+      /film\/renders\/mine\.mp4 is no video of the film .*delete film\/renders\/mine\.mp4/,
+    );
+    rmSync(join(r.dir, "film/renders/mine.mp4"));
+    await r.make(DELIVERABLE);
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  for (const [name, w, h, fps, said] of [
+    ["another size", 32, 48, 25, /is 32x48 and the film's 9x16 is 64x96/],
+    ["a low rate", 64, 96, 12, /shows 12 fps and a video of this film shows at least 25/],
+  ] as const) {
+    test(`refuses a video of ${name}, naming both numbers`, async () => {
+      const r = await rig();
+      await r.deliverables();
+      // Journaled as framevise's own, so only the numbers are wrong.
+      await r.make(DELIVERABLE, video(w, h, fps));
+      assert.match(await r.said(), said);
+    });
+  }
+
+  test("refuses an older picture, naming the commands, and takes it made again", async () => {
+    const r = await rig();
+    await r.deliverables();
+    writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    assert.match(
+      await r.said(),
+      /demo-9x16\.mp4 was made from an older picture: run framevise render all, then framevise assemble/,
+    );
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("refuses a video without the sound the film now has, naming mix", async () => {
+    const r = await rig();
+    await r.deliverables();
+    mkdirSync(join(r.dir, "sound"));
+    writeFileSync(join(r.dir, "sound/click.wav"), "a click");
+    appendAssets(r.dir, [clickAsset]);
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...film, sound: { ...film.sound, music: { asset: "click" } } });
+    assert.match(await r.said(), /sound as it is now: run framevise mix, then framevise assemble/);
+  });
+
+  test("refuses a video that holds an older mix than the one kept", async () => {
+    const r = await rig();
+    await r.deliverables();
+    mkdirSync(join(r.dir, "sound"));
+    writeFileSync(join(r.dir, "sound/click.wav"), "a click");
+    appendAssets(r.dir, [clickAsset]);
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...film, sound: { ...film.sound, music: { asset: "click" } } });
+    const sound = (await soundOf(readFilm(r.dir), undefined, "9x16")).hash;
+    const folder = soundFolder(DELIVERABLE);
+    mkdirSync(join(r.dir, folder), { recursive: true });
+    const parts = await Promise.all(
+      SOUND_FILES.map(async (name) => {
+        writeFileSync(join(r.dir, folder, name), name);
+        const sha256 = await fileDigest(join(r.dir, folder, name));
+        return { path: `${folder}/${name}`, sha256, from: { sound } };
+      }),
+    );
+    await r.make(DELIVERABLE, undefined, undefined, sound);
+    r.journal.appendJob("demo", { id: "remix", kind: "mix", status: "done", made: parts });
+    assert.match(await r.said(), /demo-9x16\.mp4 holds an older mix.*run framevise assemble$/m);
+  });
+
+  test("judges the grey film at the script step, in its own place", async () => {
+    const r = await rig({ at: "script" });
+    assert.match(
+      await r.said(),
+      /film\/animatic\/demo-16x9\.mp4: run framevise render all, then framevise assemble/,
+    );
+    await r.deliverables("film/animatic");
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("a stale grey film does not stop the assemble step, which cannot remake it", async () => {
+    const r = await rig({ at: "assemble" });
+    await r.deliverables("film/animatic");
+    writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("asks the beat step for one beat in every format, and judges every beat video", async () => {
+    const r = await rig({ at: "beat" });
+    assert.match(
+      await r.said(),
+      /no beat has a video in every format \(9x16, 16x9\).*framevise render b1, then framevise assemble --beat b1/,
+    );
+    await r.make("beats/b2/renders/b2-9x16.mp4", undefined, "b2");
+    assert.match(await r.said(), /no beat has a video in every format/);
+    await r.make("beats/b2/renders/b2-16x9.mp4", undefined, "b2");
+    copyFileSync(video(64, 96), join(r.dir, "beats/b2/renders/hand.mp4"));
+    assert.match(await r.said(), /delete beats\/b2\/renders\/hand\.mp4/);
+    rmSync(join(r.dir, "beats/b2/renders/hand.mp4"));
+    await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
+    writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    assert.match(
+      await r.said(),
+      /run framevise render b1, then framevise assemble --beat b1, or delete beats\/b1/,
+    );
+    rmSync(join(r.dir, "beats/b1/renders"), { recursive: true });
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("leaves a source clip of a beat alone", async () => {
+    const r = await rig({ at: "beat" });
+    await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
+    await r.make("beats/b1/renders/b1-16x9.mp4", undefined, "b1");
+    copyFileSync(video(32, 32, 10), join(r.dir, "beats/b2/clip.mp4"));
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("judges no file of a film in lab mode", async () => {
+    const r = await rig({ mode: "lab" });
+    mkdirSync(join(r.dir, "film/renders"), { recursive: true });
+    copyFileSync(video(32, 48), join(r.dir, "film/renders/mine.mp4"));
+    assert.equal((await r.submit()).ok, true);
+  });
+});

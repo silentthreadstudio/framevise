@@ -734,6 +734,26 @@ describe("the gate page's submission", () => {
       },
     ));
 
+  test("a film gate shows the finished film in every format and can be approved", () =>
+    withPage(
+      "film",
+      ["film/renders/"],
+      (film) => {
+        put(film, "film/renders/toy-9x16.mp4", MP4);
+        put(film, "film/renders/toy-16x9.mp4", MP4);
+        put(film, ".fv/sound/film/renders/toy-9x16/mix.wav", "parts");
+      },
+      async ({ film, client, read, post }) => {
+        const page = await read();
+        const shown = unescaped(page.text);
+        assert.ok(shown.includes("film/renders/toy-9x16.mp4"));
+        assert.ok(shown.includes("film/renders/toy-16x9.mp4"));
+        assert.equal(shown.includes("mix.wav"), false);
+        assert.equal((await post({ seen: seenOn(page.text), verdict: "approve" })).status, 200);
+        assert.equal(await gateStatus(client, film), "decided");
+      },
+    ));
+
   test("what cannot be shown is ticked for, and a missing still holds approval", async () => {
     await withPage(
       "research",

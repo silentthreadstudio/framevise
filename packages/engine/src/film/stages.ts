@@ -8,8 +8,28 @@
  */
 import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
 import { ASSEMBLE_KIND, HYPERFRAMES_KIND, MIX_KIND } from "../jobs/index.ts";
+import { ANIMATIC, DELIVERABLE_RENDERS } from "./fingerprint.ts";
 
 type StageId = (typeof DEFAULT_STAGES)[number];
+
+/**
+ * The order a new film runs in (D125): the whole film is approved as moving grey shapes before its
+ * look. An imported film runs `DEFAULT_STAGES`, as did a new film made before this order.
+ */
+const FILM_ORDER: readonly StageId[] = [
+  "research",
+  "concept",
+  "script",
+  "look",
+  "styleframes",
+  "beat",
+  "build",
+  "assemble",
+  "critique",
+  "film",
+  "package",
+  "publish",
+];
 
 /** Each default stage's owner, outputs (film paths), job kinds and gate, as plan § 2.4 has them. */
 const STAGES: Record<StageId, Omit<Stage, "id" | "refs">> = {
@@ -113,7 +133,8 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
   concept: ["concepts.md", "concept.json"],
   look: ["stylesheet.md", "film.json"],
   styleframes: ["styleframes/"],
-  script: ["script.md"],
+  script: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
+  film: [`${DELIVERABLE_RENDERS}/`],
 };
 
 /**
@@ -130,46 +151,82 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
     skill: "fv-styleframes",
     allowedJobs: [HYPERFRAMES_KIND],
   },
-  script: { agent: "fv-director" },
+  // The script step ends with the grey film: every beat as boxes, watched before its look.
+  script: {
+    agent: "fv-director",
+    gate: "animatic",
+    allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND],
+  },
 };
 
-/** The gates a new film opens, and no others (D81). */
-const FILM_GATES = new Set(["research", "concept", "look", "styleframes", "beat", "film"]);
+/** The steps a new film stops at for the owner, by gate, and no others (D81, D93). */
+const FILM_GATES = new Set([
+  "research",
+  "concept",
+  "animatic",
+  "look",
+  "styleframes",
+  "beat",
+  "film",
+]);
 
 /** The stage graph of a new film, in film mode: one for every film, whatever its sources. */
 export function stageGraph(): ProcessDefinition {
+  return { mode: "film", stages: FILM_ORDER.map(filmStage) };
+}
+
+/** A stage of a new film, with today's fields. */
+function filmStage(id: StageId): Stage {
+  const { gate: lab, expects, ...stage } = STAGES[id];
+  const own = FILM_STAGES[id];
+  const gate = own?.gate ?? lab;
   return {
-    mode: "film",
-    stages: DEFAULT_STAGES.map((id) => {
-      const { gate, expects, ...stage } = STAGES[id];
-      return {
-        id,
-        refs: [],
-        ...stage,
-        ...FILM_STAGES[id],
-        expects: [...(FILM_EXPECTS[id] ?? expects)],
-        ...(gate !== undefined && FILM_GATES.has(gate) ? { gate } : {}),
-      };
-    }),
+    id,
+    refs: [],
+    ...stage,
+    ...own,
+    expects: [...(FILM_EXPECTS[id] ?? expects)],
+    ...(gate !== undefined && FILM_GATES.has(gate) ? { gate } : {}),
   };
 }
 
+/** The orders a new film has been made with: today's, and the one before it. */
+const FILM_ORDERS = [FILM_ORDER, DEFAULT_STAGES].map((order) => order.join());
+
 /**
- * The graph a registered film runs on (D91): a film `framevise new` made follows today's
- * `stageGraph`, not the copy stored when it was made. It is known by film mode, the default stage
- * ids and `stylesheet.md` at the folder root; any other graph, an imported film's among them
+ * The graph a registered film runs on (D91): a film `framevise new` made keeps the order it was
+ * stored with and takes today's fields. It is known by film mode, one of the orders a new film has
+ * had and `stylesheet.md` at the folder root; any other graph, an imported film's among them
  * (`research/stylesheet.md`), is the stored one. So is the graph of a film that has opened a gate
  * today's graph lacks (`openedGates`, such as `voice`): the owner must still be able to answer it.
+ *
+ * A step `submitted` with no gate where today's has one is past: it is not opened again, and keeps
+ * the paths it was submitted with.
  */
-export function currentDefinition(stored: unknown, openedGates: readonly string[]): unknown {
+export function currentDefinition(
+  stored: unknown,
+  openedGates: readonly string[],
+  submitted: readonly Stage[] = [],
+): unknown {
   const parsed = ProcessDefinition.safeParse(stored);
   if (!parsed.success || parsed.data.mode !== "film") return stored;
   const { stages } = parsed.data;
   const isNewFilm =
-    stages.map((s) => s.id).join() === DEFAULT_STAGES.join() &&
+    FILM_ORDERS.includes(stages.map((s) => s.id).join()) &&
     stages.some((s) => s.id === "look" && s.expects.includes("stylesheet.md"));
   if (!isNewFilm) return stored;
   const today = stageGraph();
   const gates = new Set(today.stages.map((s) => s.gate));
-  return openedGates.every((gate) => gates.has(gate)) ? today : stored;
+  if (!openedGates.every((gate) => gates.has(gate))) return stored;
+  const last = new Map(submitted.map((s) => [s.id, s]));
+  return {
+    ...today,
+    stages: stages.map(({ id }) => {
+      const stage = filmStage(id as StageId);
+      const passed = last.get(id);
+      if (!passed || passed.gate !== undefined || stage.gate === undefined) return stage;
+      const { gate: _, ...ungated } = stage;
+      return { ...ungated, expects: [...passed.expects] };
+    }),
+  };
 }

@@ -24,7 +24,7 @@ import {
 } from "@framevise/spec";
 import { asLoudAsClicks } from "../checks/renders.ts";
 import { filmPath } from "../film/confine.ts";
-import { CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
+import { ANIMATIC, CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, pictureOf, recordOf, staleDraw, TO_BEATS } from "../film/made.ts";
 import {
   beatRoots,
@@ -172,8 +172,11 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
       throw refuse(`${command} names no beat ${request.beat}; there are ${ids}`);
     }
     const formats = request.format ? [request.format] : declared;
+    // A step that shows the grey film takes the whole film there, with no flag to say so.
+    const rough = film.process.next()?.expects.includes(`${ANIMATIC}/`);
+    const whole = rough ? ANIMATIC : DELIVERABLE_RENDERS;
     const videos = formats.map((format) => {
-      const at = ref ? posix.join(ref.dir, "renders") : DELIVERABLE_RENDERS;
+      const at = ref ? posix.join(ref.dir, "renders") : whole;
       return { format, path: `${at}/${ref?.id ?? spec.id}-${format}.mp4` };
     });
     return { folder, spec, ref, videos };

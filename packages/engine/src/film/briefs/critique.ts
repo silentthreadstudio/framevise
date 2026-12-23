@@ -1,2 +1,3 @@
-/** No rules yet: an empty brief is left out of the step. */
-export const BRIEF: readonly string[] = [];
+export const BRIEF: readonly string[] = [
+  "Judge the videos in film/renders/ as they are; fixes happen in the beats, at the film step.",
+];

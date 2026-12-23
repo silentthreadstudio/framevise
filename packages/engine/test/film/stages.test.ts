@@ -45,19 +45,47 @@ describe("stageGraph", () => {
     }
   });
 
-  test("is a valid film-mode graph of the default stages", () => {
+  test("runs the grey film before the look, in film mode", () => {
     const graph = ProcessDefinition.parse(stageGraph());
     assert.equal(graph.mode, "film");
+    const order =
+      "research concept script look styleframes beat build assemble critique film package publish";
     assert.deepEqual(
       graph.stages.map((s) => s.id),
+      order.split(" "),
+    );
+    assert.deepEqual([...graph.stages.map((s) => s.id)].sort(), [...DEFAULT_STAGES].sort());
+  });
+
+  test("leaves the list an imported film runs on as it was", () => {
+    assert.deepEqual(
       [...DEFAULT_STAGES],
+      "research concept look styleframes script beat build assemble critique film package publish".split(
+        " ",
+      ),
     );
   });
 
-  test("opens exactly the gates of D81", () => {
+  test("ends the script step with the grey film and the jobs that make it", () => {
+    const script = stageGraph().stages.find((s) => s.id === "script");
+    assert.equal(script?.gate, "animatic");
+    assert.deepEqual(script?.expects, ["script.md", "film.json", "beats/", "film/animatic/"]);
+    assert.deepEqual(script?.allowedJobs, ["hyperframes", "mix", "assemble"]);
+  });
+
+  test("gives every gate of a new film something to show", () => {
+    for (const { gate, expects } of stageGraph().stages) {
+      if (gate) assert.ok(expects.length > 0, gate);
+    }
+    const film = stageGraph().stages.find((s) => s.id === "film");
+    assert.deepEqual(film?.expects, ["film/renders/"]);
+  });
+
+  test("opens exactly the gates of D81 and D93", () => {
     assert.deepEqual(gates(stageGraph()), [
       "research",
       "concept",
+      "animatic",
       "look",
       "styleframes",
       "beat",
@@ -71,13 +99,12 @@ describe("stageGraph", () => {
     assert.ok(!paths.research?.includes("checks/"));
     assert.deepEqual(paths.look, ["stylesheet.md", "film.json"]);
     assert.deepEqual(paths.styleframes, ["styleframes/"]);
-    assert.deepEqual(paths.script, ["script.md"]);
   });
 
-  test("allows assemble at the beat, assemble and film steps, and render again in the last two", () => {
+  test("allows assemble at the script, beat, assemble and film steps", () => {
     const allowed = Object.fromEntries(stageGraph().stages.map((s) => [s.id, s.allowedJobs]));
     const assembling = Object.keys(allowed).filter((id) => allowed[id]?.includes("assemble"));
-    assert.deepEqual(assembling, ["beat", "assemble", "film"]);
+    assert.deepEqual(assembling, ["script", "beat", "assemble", "film"]);
     assert.deepEqual(allowed.assemble, ["hyperframes", "mix", "assemble"]);
     assert.deepEqual(allowed.film, ["hyperframes", "mix", "assemble"]);
   });

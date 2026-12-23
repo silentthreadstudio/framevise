@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import type { ProcessDefinition } from "@framevise/spec";
+import { DEFAULT_STAGES, type ProcessDefinition } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
@@ -77,20 +77,33 @@ describe("openFilms on a registry that is a symlink to nothing", () => {
   });
 });
 
-/** The graph `framevise new` stored before today's: the old names, paths and jobs. */
+/** The paths, names and jobs `framevise new` stored before the grey film had its place. */
+const BEFORE: Record<string, Partial<ProcessDefinition["stages"][number]>> = {
+  research: { expects: ["research/checks/"] },
+  styleframes: { allowedJobs: [] },
+  script: { expects: ["script.md"], allowedJobs: [] },
+  film: { expects: [] },
+};
+
+/** The graph `framevise new` stored before today's: the old order, names, paths and jobs. */
 function storedBefore(): ProcessDefinition {
-  const graph = stageGraph();
+  const today = new Map(stageGraph().stages.map((s) => [s.id, s]));
   return {
-    ...graph,
-    stages: graph.stages.map((s) => ({
-      ...s,
-      agent: s.agent.replace(/^fv-/, ""),
-      skill: s.skill.replace(/^fv-/, ""),
-      expects: s.id === "research" ? ["research/checks/"] : s.expects,
-      allowedJobs: s.id === "styleframes" ? [] : s.allowedJobs,
-    })),
+    mode: "film",
+    stages: DEFAULT_STAGES.map((id) => {
+      const { gate, ...s } = today.get(id) as ProcessDefinition["stages"][number];
+      return {
+        ...s,
+        ...(gate && id !== "script" ? { gate } : {}),
+        agent: s.agent.replace(/^fv-/, ""),
+        skill: s.skill.replace(/^fv-/, ""),
+        ...BEFORE[id],
+      };
+    }),
   };
 }
+
+const ORDERS = { old: [...DEFAULT_STAGES] as string[], new: stageGraph().stages.map((s) => s.id) };
 
 /** The graph with another gate on the script stage. */
 function gatedScript(gate: string): ProcessDefinition {
@@ -112,7 +125,7 @@ function storedVoice(): ProcessDefinition {
   };
 }
 
-const STEPS = stageGraph().stages.map((s) => s.id);
+const STEPS: string[] = [...DEFAULT_STAGES];
 
 /** Submits `step` and, when it has a gate, approves it. */
 function pass(process: Process, step: string): void {
@@ -150,16 +163,22 @@ describe("the graph a registered film is loaded with", () => {
   };
   const pending = () => journal.gates("promo").filter((g) => g.status === "pending");
 
-  test("is today's for a film new made before it", () => {
+  /** Today's fields in the order an old film was stored with. */
+  const inOldOrder = () => {
+    const today = new Map(stageGraph().stages.map((s) => [s.id, s]));
+    return { mode: "film", stages: DEFAULT_STAGES.map((id) => today.get(id)) };
+  };
+
+  test("keeps the order of a film made before, and takes today's fields", () => {
     const film = registered(storedBefore()).load();
-    assert.deepEqual(film.definition, stageGraph());
+    assert.deepEqual(film.definition, inOldOrder());
     assert.deepEqual(film.process.next()?.expects, stageGraph().stages[0]?.expects);
     assert.equal(film.process.next()?.skill, "fv-research");
   });
 
   for (const gate of ["voice", "animatic"]) {
     test(`is the one graph for a film registered with a ${gate} gate on its script step`, () => {
-      assert.deepEqual(registered(gatedScript(gate)).load().definition, stageGraph());
+      assert.deepEqual(registered(gatedScript(gate)).load().definition, inOldOrder());
     });
   }
 
@@ -183,7 +202,7 @@ describe("the graph a registered film is loaded with", () => {
     const { load, old } = registered(storedVoice());
     for (const step of STEPS.slice(0, STEPS.indexOf("script"))) pass(old, step);
     old.submit("script");
-    assert.deepEqual(load().definition, stageGraph());
+    assert.deepEqual(load().definition, inOldOrder());
   });
 
   for (const [gate, step] of [
@@ -209,6 +228,37 @@ describe("the graph a registered film is loaded with", () => {
       });
     }
   }
+
+  for (const [name, definition] of [
+    ["old", storedBefore],
+    ["new", stageGraph],
+  ] as const) {
+    test(`keeps the ${name} order over an engine restarted at every step`, () => {
+      const { dir, load } = registered(definition());
+      for (const [i, step] of ORDERS[name].entries()) {
+        const { definition: loaded } = load();
+        assert.deepEqual(
+          loaded.stages.map((s) => s.id),
+          ORDERS[name],
+          `before ${step}`,
+        );
+        const process = processOf(journal, dir, loaded);
+        assert.equal(process.next()?.step, step, `${i}`);
+        pass(process, step);
+      }
+      assert.equal(processOf(journal, dir, load().definition).next(), null);
+      assert.deepEqual(pending(), []);
+    });
+  }
+
+  test("leaves a script that was submitted with no gate passed, with its own paths", () => {
+    const { load, old } = registered(storedBefore());
+    for (const id of STEPS.slice(0, STEPS.indexOf("beat"))) pass(old, id);
+    const script = load().definition.stages.find((s) => s.id === "script");
+    assert.equal(script?.gate, undefined);
+    assert.deepEqual(script?.expects, ["script.md"]);
+    assert.equal(load().process.next()?.step, "beat");
+  });
 
   test("is the stored one for an imported film, in lab mode or promoted", () => {
     for (const mode of ["lab", "film"] as const) {
@@ -244,7 +294,8 @@ describe("submit at the styleframes step", () => {
     writeFileSync(join(dir, folder, "still.png"), "x");
     writeRegistry([{ dir, definition }], home);
     const old = processOf(journal, dir, definition);
-    for (const id of STEPS.slice(0, STEPS.indexOf("styleframes"))) pass(old, id);
+    const order = definition.stages.map((s) => s.id);
+    for (const id of order.slice(0, order.indexOf("styleframes"))) pass(old, id);
     return films(join(home, "films.json")).byDir(dir);
   }
 
