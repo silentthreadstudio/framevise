@@ -1188,6 +1188,19 @@ const holds = (box: PlacedArea["box"], l: TextLine) =>
 /** The most words one area's line in the report names before it counts the rest. */
 const NAMED_WORDS = 20;
 
+/**
+ * How many different texts the lines are. A moving screen shows one text in many places, so a line
+ * is told by the page's words where it gave them, else by its ink, wherever it stood.
+ */
+function texts(seen: readonly Sighting[], words: ReadonlyMap<Sighting, string>): number {
+  const inked: Print[] = [];
+  for (const s of seen) {
+    if (words.has(s)) continue;
+    if (!inked.some((o) => o.cols === s.ink.cols && sameInk(o, s.ink))) inked.push(s.ink);
+  }
+  return new Set(seen.flatMap((s) => words.get(s) ?? [])).size + inked.length;
+}
+
 /** One finding per area: what it is for, and what it left out. */
 async function listed(
   areas: readonly PlacedArea[],
@@ -1196,31 +1209,31 @@ async function listed(
   exec: Exec,
 ): Promise<Finding[]> {
   const { format, file, fps, page } = ground;
-  const words = areas.map(() => new Set<string>());
+  const words = new Map<Sighting, string>();
   const asked = [...new Set(left.flat().map((s) => s.at))];
   let unread = page ? "" : "its page is not there to read them";
   if (page && asked.length > 0) {
     const decoded = await decode(file, asked, exec);
     try {
       const copies = await page("none", asked, exec);
-      for (const [i, seen] of left.entries())
-        for (const s of seen) {
-          const copy = copies[asked.indexOf(s.at)];
-          if (!copy || "why" in copy) unread = copy?.why ?? "no frame was drawn";
-          else {
-            const frame = { rgb: new Uint8Array(), w: decoded.w, h: decoded.h };
-            const said = wordsAt(frame, copy, s.worst);
-            if (said) words[i]?.add(said);
-          }
+      for (const s of left.flat()) {
+        const copy = copies[asked.indexOf(s.at)];
+        if (!copy || "why" in copy) unread = copy?.why ?? "no frame was drawn";
+        else {
+          const frame = { rgb: new Uint8Array(), w: decoded.w, h: decoded.h };
+          const said = wordsAt(frame, copy, s.worst);
+          if (said) words.set(s, said);
         }
+      }
     } finally {
       decoded.close();
     }
   }
   return areas.map((area, i) => {
     const { x, y, w, h } = area.box;
-    const count = left[i]?.length ?? 0;
-    const all = [...(words[i] ?? [])];
+    const seen = left[i] ?? [];
+    const count = texts(seen, words);
+    const all = [...new Set(seen.flatMap((s) => words.get(s) ?? []))];
     const more = all.length - NAMED_WORDS;
     const named = all.length
       ? `, with the words ${all
@@ -1235,7 +1248,7 @@ async function listed(
     const span = `${(area.from / fps).toFixed(2)} s to ${(area.to / fps).toFixed(2)} s`;
     const message =
       `glanceAreas ${area.index} of beat ${area.beat}, ${JSON.stringify(area.reason)}: ` +
-      `${x},${y} (${w}x${h}) from ${span} left ${count} line${count === 1 ? "" : "s"} under the floor out${named}`;
+      `${x},${y} (${w}x${h}) from ${span} left ${count} different text${count === 1 ? "" : "s"} under the floor out${named}`;
     const note = "seen, not read: left out of the text floor";
     return { ok: true, subject: `${area.beat} glanceAreas ${area.index}`, format, message, note };
   });

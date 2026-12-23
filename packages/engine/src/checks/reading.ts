@@ -331,7 +331,20 @@ export function placedAreas(
     start += ref.dur;
     for (const [index, area] of (beats[ref.id]?.glanceAreas ?? []).entries()) {
       const box = area.box[format];
-      if (!box) continue;
+      if (!box) {
+        const where = `in ${clip(beatFile(ref), 100)}, glanceAreas ${index}`;
+        const add = `add \`box."${format}"\` with x, y, w and h in pixels of its frame`;
+        said.push({
+          ok: true,
+          format,
+          subject: clean(`${clip(ref.id)} glanceAreas ${index}`),
+          message: clean(
+            `${where} has no box for ${format}, so it leaves nothing out there: ${add}`,
+          ),
+          note: "no box for this format",
+        });
+        continue;
+      }
       const at = (edge: "from" | "to") => frames.get(`${ref.id}\0${index} ${edge}`);
       const from = at("from");
       const to = area.to ? at("to") : end;

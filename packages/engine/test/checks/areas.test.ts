@@ -37,12 +37,46 @@ function picture(top = 40): Uint8Array {
   return rgb;
 }
 
-async function video(path: string, seconds: number): Promise<string> {
+/**
+ * "HEHE" in block capitals as wide as tall, 36 px: under the floor only if it is all capitals.
+ */
+function doubtful(): Uint8Array {
+  const rgb = new Uint8Array(W * H * 3).fill(230);
+  const unit = 36 / 8;
+  const rect = (at: number, [x, y, w, h]: number[]) => {
+    const [x0, x1] = [
+      at + Math.round((x ?? 0) * unit),
+      at + Math.round(((x ?? 0) + (w ?? 0)) * unit),
+    ];
+    const [y0, y1] = [
+      40 + Math.round((y ?? 0) * unit),
+      40 + Math.round(((y ?? 0) + (h ?? 0)) * unit),
+    ];
+    for (let yy = y0; yy < y1; yy++) rgb.fill(30, (yy * W + x0) * 3, (yy * W + x1) * 3);
+  };
+  const H_ = [
+    [0, 0, 1.2, 8],
+    [5.2, 0, 1.2, 8],
+    [0, 3.5, 6.4, 1],
+  ];
+  const E = [
+    [0, 0, 1.2, 8],
+    [0, 0, 6, 1.2],
+    [0, 3.4, 5, 1.2],
+    [0, 6.8, 6, 1.2],
+  ];
+  for (const [k, letter] of [H_, E, H_, E].entries()) for (const r of letter) rect(40 + k * 38, r);
+  return rgb;
+}
+
+async function video(path: string, seconds: number, ...shown: Uint8Array[]): Promise<string> {
   mkdirSync(dirname(path), { recursive: true });
   const raw = `${path}.rgb`;
-  writeFileSync(raw, picture());
+  // Each picture shown for a second; the one of E's when none is given.
+  const stills = shown.length > 0 ? shown : [picture()];
+  writeFileSync(raw, Buffer.concat(stills.flatMap((s) => Array.from({ length: FPS }, () => s))));
   await ffmpeg([
-    ...["-stream_loop", String(seconds * FPS - 1), "-f", "rawvideo", "-pix_fmt", "rgb24"],
+    ...["-stream_loop", String(seconds / stills.length - 1), "-f", "rawvideo", "-pix_fmt", "rgb24"],
     ...["-s", `${W}x${H}`, "-r", String(FPS), "-i", raw],
     ...["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", path],
   ]);
@@ -80,15 +114,55 @@ describe("checkFloors with glanceAreas", () => {
     const listed = r.findings.find((f) => f.note?.startsWith("seen, not read"));
     assert.match(
       listed?.message ?? "",
-      /^glanceAreas 0 of beat b1, "a drawn editor": 30,30 \(100x40\) from 0\.00 s to 1\.00 s left 1 line under the floor out; words not read: its page/,
+      /^glanceAreas 0 of beat b1, "a drawn editor": 30,30 \(100x40\) from 0\.00 s to 1\.00 s left 1 different text under the floor out; words not read: its page/,
     );
+  });
+
+  test("counts texts, not the places they were seen in", async () => {
+    const file = await video(
+      join(tmp.dir, "moving.mp4"),
+      3,
+      picture(40),
+      picture(80),
+      picture(120),
+    );
+    const box = { x: 30, y: 30, w: 100, h: 120 };
+    const said = async (pages?: PageCopies) => {
+      const r = await checkFloors({
+        film: spec,
+        files: { "16x9": file },
+        areas: { "16x9": [area({ box, to: 3 * FPS })] },
+        ...(pages ? { pages: { "16x9": pages } } : {}),
+      });
+      return r.findings.find((f) => f.note)?.message ?? "";
+    };
+    // By its ink, one text in three places.
+    assert.match(await said(), /left 1 different text under/);
+    // By the page's words, two texts in three places.
+    const pages: PageCopies = async (_unpaint, frames) =>
+      frames.map((frame) => {
+        const label = frame === 45 ? "two" : "one";
+        const elements = [{ kind: "text", tag: "div", label, box: [0, 0, 1, 1] }];
+        return { rgb: picture(), w: W, h: H, elements };
+      });
+    assert.match(await said(pages), /left 2 different texts under .* with the words "one", "two"$/);
+  });
+
+  test("gives no warning of capitals inside an area", async () => {
+    const file = await video(join(tmp.dir, "capitals.mp4"), 1, doubtful());
+    const judged = async (areas: PlacedArea[]) =>
+      (
+        await checkFloors({ film: spec, files: { "16x9": file }, areas: { "16x9": areas } })
+      ).findings.filter((f) => f.note === "not certain").length;
+    assert.equal(await judged([]), 1);
+    assert.equal(await judged([area({ box: { x: 30, y: 30, w: 200, h: 60 } })]), 0);
   });
 
   test("fails a line the area only touches", async () => {
     const r = await judge([area({ box: { ...AROUND, w: 60 } })]);
     assert.equal(r.ok, false);
     assert.match(r.findings[0]?.message ?? "", /20 px cap at 40,40/);
-    assert.match(r.findings.at(-1)?.message ?? "", /left 0 lines/);
+    assert.match(r.findings.at(-1)?.message ?? "", /left 0 different texts/);
   });
 
   test("fails a line seen when its area is not up", async () => {
@@ -152,6 +226,27 @@ describe("placedAreas", () => {
     assert.deepEqual(said, []);
   });
 
+  test("holds an area to its beat's end", () => {
+    const { areas } = placed({ b1: [named({ to: { t: 5 } })] });
+    assert.deepEqual(
+      areas.map((a) => [a.from, a.to]),
+      [[0, 30]],
+    );
+  });
+
+  test("says of an area with no box for the format what to add", () => {
+    const { areas, said } = placed({ b1: [named({ box: {} })] });
+    assert.deepEqual(areas, []);
+    assert.deepEqual(
+      said.map((f) => [f.ok, f.subject, f.note]),
+      [[true, "b1 glanceAreas 0", "no box for this format"]],
+    );
+    assert.match(
+      said[0]?.message ?? "",
+      /has no box for 16x9.*add `box\."16x9"` with x, y, w and h/,
+    );
+  });
+
   test("says of an area that is never up, or whose time cannot be told", () => {
     const { areas, said } = placed({
       b1: [
@@ -201,7 +296,7 @@ describe("runChecks floors with glanceAreas", () => {
       await video(join(dir, path), seconds);
       const [r] = await runChecks(readFilm(dir), ["floors"]);
       const listed = r?.findings.find((f) => f.subject === "b2 glanceAreas 0");
-      assert.match(listed?.message ?? "", /left 1 line under the floor out/, path);
+      assert.match(listed?.message ?? "", /left 1 different text under the floor out/, path);
       // The film's first second has no area: the same line fails there.
       const failed = r?.findings.filter((f) => f.ok === false) ?? [];
       assert.deepEqual(
