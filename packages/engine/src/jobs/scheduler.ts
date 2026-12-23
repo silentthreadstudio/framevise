@@ -73,7 +73,8 @@ export interface JobHandle {
 export interface Scheduler {
   /**
    * Queues a job and returns at once; throws for a kind with no runner or input it refuses. A job
-   * over the film's credit cap is journaled `refused` with its reason and never runs.
+   * over the film's credit cap is journaled `refused` with its reason. Refused here it never runs;
+   * one over the cap only when its paid request is due has started, and sends no such request.
    */
   submit(request: JobRequest, options?: SubmitOptions): JobHandle;
   /** Cancels every job, waits until each of its processes has exited, then stops. */
@@ -164,12 +165,20 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       `${provider ?? `the ${kind} runner`} reported ${credits} credits, ${FAR_ABOVE} the ` +
       `${estimate} this job was estimated at`;
     // Local work has no account: no cap counts what it reports.
-    const said = provider
-      ? `${reported}: all of it counts against the film's cap. Check your ${provider} usage ` +
-        `page; to go on, remove budget.credits.${provider} from the film or raise it above the count`
-      : reported;
+    let said = reported;
+    if (provider !== undefined) {
+      said +=
+        capOf(job) === undefined
+          ? `: check your ${provider} usage page`
+          : `: all of it counts against the film's cap; ${advice(provider)}`;
+    }
     return reason ? `${reason}; ${said}` : said;
   };
+
+  /** What the owner can do about a cap that the count has reached. */
+  const advice = (provider: string | undefined) =>
+    `check your ${provider} usage page; to go on, remove budget.credits.${provider} from the film ` +
+    "or raise it above the count";
 
   /**
    * Writes a job's last record. A journal that refuses it does not fail the job's `done`: the
@@ -179,12 +188,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     try {
       return write(job, next);
     } catch (e) {
-      const { film, provider, record } = job;
+      const { film, provider } = job;
+      // Nothing trusts a local job's file without its done row, so the job reads as it is: failed.
+      if (next.status === "done" && provider === undefined) {
+        return writeLast(job, { status: "failed", reason: messageOf(e) });
+      }
+      const { record } = job;
       owed.set(job.id, { film, provider, record });
-      const counted =
-        record.credits === undefined
-          ? "it is written once the journal takes it"
-          : `${record.credits} ${provider} credits stay counted until it is written`;
+      const credits = creditsOf(provider, record);
+      const counted = credits
+        ? `${credits} stay counted until it is written`
+        : "it is written once the journal takes it";
       log(
         `job ${job.id} (${job.kind}): the journal refused its record (${messageOf(e)}); ${counted}`,
       );
@@ -258,7 +272,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
     const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
-    return refusal + farAmong([...over, ...others.map((j) => j.record)], provider);
+    const far = farAmong([...over, ...others.map((j) => j.record)]);
+    return far ? `${refusal}; ${far}; ${advice(provider)}` : refusal;
   };
 
   /**
@@ -274,10 +289,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const charged = total(counted);
     if (charged + needs <= cap) return undefined;
     const { provider } = job;
+    const far = farAmong(counted);
     return (
       `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
-      `${cap}: this take needs ${needs}, was not sent and nothing was taken for it` +
-      farAmong(counted, provider)
+      `${cap}: this job needs ${needs}, was not sent and nothing was taken for it; ` +
+      `${far ? `${far}; ` : ""}${advice(provider)}`
     );
   };
 
@@ -303,14 +319,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const total = (records: readonly Job[]) => records.reduce((sum, j) => sum + (j.credits ?? 0), 0);
 
-  /** What a cap's sentence adds when a figure far above its estimate is part of the count. */
-  const farAmong = (records: readonly Job[], provider: string | undefined): string => {
+  /** What a cap's sentence says of a figure far above its estimate in the count, if any is. */
+  const farAmong = (records: readonly Job[]): string | undefined => {
     const far = records.find((j) => (j.credits ?? 0) > 0 && j.reason?.includes(FAR_ABOVE));
-    if (!far) return "";
     return (
-      `; ${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its ` +
-      `estimate: check your ${provider} usage page, then remove budget.credits.${provider} from ` +
-      "the film or raise it above the count"
+      far && `${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its estimate`
     );
   };
 
@@ -591,7 +604,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (job.abort.signal.aborted) return stopped();
       const made = result.made ? { made: result.made } : {};
       const done = end({ status: "done", progress: 1, credits, ...made });
-      return result.output === undefined ? done : { ...done, output: result.output };
+      if (done.job.status !== "done" || result.output === undefined) return done;
+      return { ...done, output: result.output };
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();
       if (job.overCap) return end({ status: "refused", reason: job.overCap });
@@ -656,11 +670,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       rewrite = undefined;
       writeOwed();
       for (const [id, { provider, record }] of owed) {
-        const lost = record.credits === undefined ? "" : `: ${record.credits} ${provider} credits`;
+        const credits = creditsOf(provider, record);
+        const lost = credits ? `: ${credits}` : "";
         log(`job ${id} (${record.kind}): closed with its record not in the journal${lost}`);
       }
     },
   };
+}
+
+/** A record's credits in words; only a provider's are counted, so local work has none to say. */
+function creditsOf(provider: string | undefined, { credits }: Job): string | undefined {
+  if (provider === undefined || credits === undefined) return undefined;
+  return `${credits} ${provider} credits`;
 }
 
 function messageOf(e: unknown): string {

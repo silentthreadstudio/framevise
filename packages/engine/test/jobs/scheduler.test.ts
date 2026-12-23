@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { JobRequest } from "@framevise/spec";
+import type { Job, JobRequest } from "@framevise/spec";
 import {
   createScheduler,
   type Exit,
@@ -1128,6 +1128,7 @@ describe("scheduler credit caps", () => {
         await ctx.exec(sleeper(1, "a"));
         disk.full = true;
         ctx.progress(0.5);
+        disk.full = false;
         return { credits: 0 };
       },
     };
@@ -1311,4 +1312,67 @@ test("a throw right before a program starts fails the job with its sentence and 
     journal.close();
     cleanup();
   }
+});
+
+describe("a local job whose last row the journal refuses", () => {
+  /** A local job reporting 5 credits, its journal refusing the rows `bad` picks. */
+  const local = (bad: (job: Job) => boolean) => {
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const logs: string[] = [];
+    const tidy: Runner = {
+      ...FAKES.light,
+      kind: "fake.tidy",
+      run: async () => ({ credits: 5, output: "a file" }),
+    };
+    const scheduler = createScheduler({
+      journal: {
+        ...journal,
+        appendJob: (film, job) => {
+          if (bad(job)) throw new Error("database or disk is full");
+          return journal.appendJob(film, job);
+        },
+      },
+      runners: [tidy],
+      machine: { memBudgetGb: 11 },
+      headroom: IDLE,
+      log: (m) => logs.push(m),
+    });
+    const end = async () => {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+    };
+    const run = () => scheduler.submit(req("fake.tidy", { label: "a", ms: 1 })).done;
+    return { journal, logs, scheduler, run, end };
+  };
+
+  test("fails with the reason, as nothing would trust its file", async () => {
+    let refusals = 0;
+    const s = local((job) => job.status === "done" && refusals++ === 0);
+    try {
+      const { job, output } = await s.run();
+      assert.deepEqual(
+        [job.status, job.reason?.split(";")[0]],
+        ["failed", "database or disk is full"],
+      );
+      assert.equal(output, undefined);
+      assert.deepEqual(s.journal.jobs(FILM), [job]);
+    } finally {
+      await s.end();
+    }
+  });
+
+  test("names no provider's credits, at its end or at close", async () => {
+    const s = local((job) => job.status !== "queued");
+    try {
+      assert.equal((await s.run()).job.status, "failed");
+      await s.scheduler.close();
+      const said = s.logs.filter((m) => /its record/.test(m));
+      assert.equal(said.length, 2, said.join("\n"));
+      for (const line of said) assert.doesNotMatch(line, /credits|undefined/);
+    } finally {
+      await s.end();
+    }
+  });
 });

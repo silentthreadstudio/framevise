@@ -1246,8 +1246,14 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
     );
     assert.match(
       results[4]?.reason ?? "",
-      /^budget: 1000 elevenlabs credits are charged or under way, and the film's cap is 300: this take needs 25, was not sent and nothing was taken for it/,
+      /^budget: 1000 elevenlabs credits are charged or under way, and the film's cap is 300: this job needs 25, was not sent and nothing was taken for it/,
     );
+    for (const refused of results.slice(2)) {
+      assert.match(
+        refused.reason ?? "",
+        /usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it above the count$/,
+      );
+    }
     assert.deepEqual(s.journal.jobs(FILM), results);
   });
 
@@ -1259,5 +1265,40 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
     const jobs = [0, 1, 2, 3, 4].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
     await Promise.all(jobs.map((j) => j.done));
     assert.equal(posts(s.seen).length, 5);
+  });
+});
+
+describe("voice-elevenlabs what a cap's words say", () => {
+  const costing = (cost: string): Speak => {
+    return (text, res) =>
+      void setTimeout(
+        () =>
+          send(
+            res,
+            200,
+            { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+            { "character-cost": cost },
+          ),
+        50,
+      );
+  };
+
+  test("tells what to do about a late refusal with no figure far above", async (t) => {
+    const s = await setup(t, { cap: 75, speak: costing("60") });
+    const jobs = [0, 1, 2].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
+    const last = (await Promise.all(jobs.map((j) => j.done)))[2]?.job;
+    assert.equal(last?.status, "refused");
+    assert.doesNotMatch(last?.reason ?? "", /times|this take/);
+    assert.match(
+      last?.reason ?? "",
+      /nothing was taken for it; check your elevenlabs usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it above the count$/,
+    );
+  });
+
+  test("gives no advice about a cap the film does not have", async (t) => {
+    const s = await setup(t, { speak: costing("501") });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /more than 20 times.*: check your elevenlabs usage page$/);
+    assert.doesNotMatch(job.reason ?? "", /cap|budget/);
   });
 });
