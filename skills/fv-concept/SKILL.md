@@ -48,8 +48,8 @@ Each option has:
   unless the user asks for fiction: then `concepts.md` and `limits` say it is fiction;
 - for each part of the film, the simplest medium that explains it. One film may mix several.
 
-In a vertical film, code must fit about 28 characters a line: show a short part or wrap it, never
-shrink it.
+In a picture 1080 px wide (9:16, 1:1, 4:5), code must fit about 28 characters a line: show a short
+part or wrap it, never shrink it.
 
 `concepts.md` tells each option in a short paragraph: its feeling, its technique and why. If an option
 needs a fact that research did not save, add `Flagged: fact: <what is missing>`.

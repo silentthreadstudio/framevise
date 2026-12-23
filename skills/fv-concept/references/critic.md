@@ -18,7 +18,7 @@ proof. "Probably" is a fail. One fail fails the option. You may fail them all.
    Proof: for each quality of the bar (light, detail, pace; not its objects), name the part of
    `medium` that makes it, unblocked by `limits`.
    Fail: a quality nothing makes; a limit that hides the subject; a simpler medium that is still a
-   film and shows the same change; vertical code that needs lines over 28 characters.
+   film and shows the same change; code over 28 characters a line in a picture 1080 px wide.
 4. **Real.** Is what drives the picture real or invented?
    Proof: name the file, run, recording or source that moves the picture, and check it is there.
    With "none", say what replaces it, and check the film never presents that as real.
