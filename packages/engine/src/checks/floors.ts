@@ -32,9 +32,10 @@
  * Where framevise draws the frame itself, a line under the floor is looked up in its page: the frame
  * is drawn again with every text unpainted, and if the line's place changes it is text and fails,
  * with its words. If it does not, it is drawn again with boxes and simple shapes unpainted: what
- * goes then (a circle, ellipse, rect, line, border or box) is a drawing and no finding. Anything
- * else (a path, a polygon, a canvas, a picture, a video), and a copy that cannot be made or does
- * not match the frame, is "could not tell", never a pass. With no page the pixels judge alone.
+ * goes then (a circle, ellipse, rect, line, border or box that nothing clips, masks or fills with a
+ * picture) is a drawing and no finding. Anything else (a path, a polygon, a canvas, a picture, a
+ * video), and a copy that cannot be made or does not match the frame, is "could not tell", never a
+ * pass: one finding for the lines of a frame with one reason. With no page the pixels judge alone.
  *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
@@ -59,6 +60,8 @@
  *   it is);
  * - letters that touch make one mark too wide for a glyph, so a line in a tight heavy face (Impact,
  *   Arial Black) can go unfound;
+ * - lettering built of plain rects or boxes (a pixel face, a logo made of rectangles) passes the
+ *   page lookup as drawn;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;
  * - text partly hidden by a mask is measured by the part that shows where no other frame is read (a
  *   still) or where it stays hidden that way for a second on each side.
