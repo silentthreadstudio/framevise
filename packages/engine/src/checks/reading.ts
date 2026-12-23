@@ -14,7 +14,8 @@
  * and the report is bounded: the lines it lists per format, and every value of the film a line
  * repeats goes through `clip`.
  */
-import type { Beat, BeatRef, CueTime, FormatId } from "@framevise/spec";
+import { type Beat, type BeatRef, type CueTime, type FormatId, shortName } from "@framevise/spec";
+import { causesOf } from "../cues/build.ts";
 import { beatFile, buildCues, type CueIssue, toFrame } from "../cues/index.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { filmSeconds } from "../media/mix.ts";
@@ -80,8 +81,7 @@ interface Words {
 }
 
 /** Every value of the film a line repeats goes through here: its start and end, when long. */
-const clip = (text: string, max = 60) =>
-  text.length > max ? `${text.slice(0, max - 16)}…${text.slice(-15)}` : text;
+const clip = (text: string, max = 60) => shortName(text, max, max - 16);
 const quoted = (text: string) => JSON.stringify(clip(text));
 /** The first few of `all`, clipped, and how many more there are. */
 const some = (all: ReadonlySet<string>, join: string, max: number) => {
@@ -219,15 +219,7 @@ function textTimes({ film, beats, words }: FilmFolder & { film: { beats: unknown
  */
 function causes(beats: Record<string, Beat>, refs: readonly BeatRef[], issues: CueIssue[]) {
   // By file, then path: a file's name may be long, and is looked up, never joined to.
-  const at = new Map<string, Map<string, string>>();
-  for (const x of issues) {
-    // A time a format names is under its cue: `/cues/<name>/formats/<format>`.
-    const cut = x.path.lastIndexOf("/formats/");
-    const path = cut < 0 ? x.path : x.path.slice(0, cut);
-    const own = at.get(x.file) ?? new Map<string, string>();
-    at.set(x.file, own);
-    if (!own.has(path)) own.set(path, x.message);
-  }
+  const at = causesOf(issues);
   const files = new Map(refs.map((r) => [r.id, beatFile(r)]));
   const found = new Map<string, string | undefined>();
   const follow = (first: CueTime): string | undefined => {

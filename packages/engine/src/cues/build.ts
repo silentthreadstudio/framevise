@@ -32,7 +32,8 @@ export type CueRule =
   | "mark-cycle"
   | "long-name"
   | "long-chain"
-  | "table-too-large";
+  | "table-too-large"
+  | "more";
 
 /** The most cues one time may be followed through. */
 const CHAIN_MAX = 2000;
@@ -46,6 +47,21 @@ export interface CueIssue {
   /** Where in that file, as a JSON Pointer. */
   path: string;
   message: string;
+}
+
+/** Why each trigger or cue that failed did, by its file and then its path. */
+export type Causes = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/** The places a reader of the causes looks up: a trigger's or a cue's own. */
+const LOOKED_UP = /^\/(?:triggers|cues)\/[^/]*$/;
+const allCauses = new WeakMap<readonly CueIssue[], Causes>();
+
+/**
+ * The first cause at every trigger and cue of the resolving that gave `issues`, the ones that list
+ * leaves out included: a list is bounded for a reader, and a cause is looked up here.
+ */
+export function causesOf(issues: readonly CueIssue[]): Causes {
+  return allCauses.get(issues) ?? new Map();
 }
 
 /** A film time and the frame it lands on in each format the film declares. */
@@ -205,8 +221,17 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
   }
 
   const issues = new Misses<CueIssue>();
+  const causes = new Map<string, Map<string, string>>();
   const issue = (rule: CueRule, file: string, path: string, message: string) => {
     issues.add({ rule, file, path, message });
+    // A time a format names is under its cue: `/cues/<name>/formats/<format>`.
+    const cut = path.lastIndexOf("/formats/");
+    const place = cut < 0 ? path : path.slice(0, cut);
+    if (LOOKED_UP.test(place)) {
+      const own = causes.get(file) ?? new Map<string, string>();
+      causes.set(file, own);
+      if (!own.has(place)) own.set(place, message);
+    }
     return null;
   };
   // Own keys only: a beat or cue named `constructor` must not find Object.prototype.
@@ -363,5 +388,7 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
     });
   }
 
-  return { table: { fps: film.fps, marks, cues }, issues: issues.list() };
+  const listed = issues.list();
+  allCauses.set(listed, causes);
+  return { table: { fps: film.fps, marks, cues }, issues: listed };
 }

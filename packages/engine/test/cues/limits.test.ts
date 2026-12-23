@@ -1,8 +1,13 @@
 /** What the resolver refuses of a film that would cost the engine far more than it holds. */
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
 import type { Beat, CueTime, SfxEvent } from "@framevise/spec";
+import { checkReadingTime } from "../../src/checks/reading.ts";
 import { buildCues, parseWords, placeVoice } from "../../src/cues/index.ts";
+import { checkOutputs } from "../../src/process/outputs.ts";
+import { scratch } from "../media/fixtures.ts";
 import { beat, beatRef, film } from "./film.ts";
 
 const one = () => film([beatRef("b1", 2)], { driver: { kind: "authored" } });
@@ -30,7 +35,7 @@ describe("the file a miss names", () => {
 
 describe("a name longer than 200 characters", () => {
   const long = "n".repeat(201);
-  const cut = `${"n".repeat(40)}…`;
+  const cut = `${"n".repeat(24)}…${"n".repeat(15)}`;
   const sfx = {
     id: long,
     at: { t: 0 },
@@ -158,8 +163,61 @@ describe("a words file", () => {
     for (const words of [[word, word], [{ ...word, end: -1 }]]) {
       assert.throws(
         () => parseWords(words),
-        (e: Error) => e.message.length < 200 && e.message.includes(`"${"n".repeat(40)}…"`),
+        (e: Error) =>
+          e.message.length < 200 && e.message.includes(`"${"n".repeat(24)}…${"n".repeat(15)}"`),
       );
     }
+  });
+});
+
+/** What reasons over the misses sees them all, however few an answer lists. */
+describe("past 100 misses", () => {
+  test("reading time still names the cause of a late cue", () => {
+    const n = 130;
+    const slice = (from: number) => ({ slice: [from, from + 2] as [number, number], at: 0 });
+    const f = film([beatRef("b1", 10, slice(0)), beatRef("b2", 10, slice(1))]);
+    f.world.text = { k: { en: "hi" } };
+    const spoken = Array.from({ length: n }, (_, i) => ({ id: `w${i}`, start: 5 + i }));
+    const words = [...spoken, { id: "both", start: 1.5 }].map((w) => ({
+      ...w,
+      text: "a",
+      end: w.start,
+    }));
+    const cues = Object.fromEntries(
+      spoken.map((w, i) => [`c${i}`, { mark: `voice:${w.id}.start` }]),
+    );
+    const title = { mark: "voice:both.start" };
+    const text = [
+      { id: "k", on: { mark: "beat:b2.cue:title" }, off: { t: 5 } },
+      { id: "k", on: title, off: { t: 5 } },
+    ];
+    const beats = { b1: beat("b1", { cues }), b2: { ...beat("b2", { cues: { title } }), text } };
+    const { findings } = checkReadingTime({ dir: "/x", film: f, beats, words });
+    assert.equal(findings.length, 6);
+    for (const { message } of findings) {
+      assert.match(message, /"voice:both\.start": the voice slices of "b1" and "b2" both play it/);
+    }
+  });
+
+  const tmp = scratch("fv-limits-");
+  after(tmp.cleanup);
+
+  test("submit counts only what its answer leaves out", () => {
+    const dir = join(tmp.dir, "film");
+    mkdirSync(dir, { recursive: true });
+    const beats = Array.from({ length: 150 }, (_, i) => beatRef(`b${i}`, 1));
+    const sources = [{ id: "beat", kind: "recording" as const, tape: "t" }];
+    const { timeline: _, ...f } = film(beats);
+    writeFileSync(join(dir, "film.json"), JSON.stringify({ ...f, sources }));
+    const misses = checkOutputs(dir, {
+      id: "x",
+      agent: "a",
+      skill: "s",
+      refs: [],
+      expects: ["film.json"],
+      allowedJobs: [],
+    });
+    assert.equal(misses.length, 1, JSON.stringify(misses.slice(0, 3)));
+    assert.match(misses[0]?.message ?? "", /is reserved/);
   });
 });
