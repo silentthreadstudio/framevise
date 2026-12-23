@@ -359,7 +359,7 @@ describe("assemble", () => {
   });
 
   test("refuses a step that does not allow the job", async () => {
-    const f = await newFilm("early", "script");
+    const f = await newFilm("early", "look");
     await assert.rejects(f.assemble(), refused("out_of_order", /does not allow job kind assemble/));
   });
 
