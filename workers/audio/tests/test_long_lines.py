@@ -284,3 +284,34 @@ def test_a_fault_is_said_once_and_leaves_room_for_the_others(readers, monkeypatc
     said, aligned = str(voice.value), str(aligner.value)
     assert said.count("the amount") == 1 and said.count("the word '") == others and "more" not in said
     assert aligned.count("the amount") == 1 and "the word '?!' has no sound to align" in aligned
+
+
+# Words that are cut to the same quote are still different words: each is counted.
+def test_faults_that_are_quoted_alike_are_each_counted(readers, monkeypatch):
+    monkeypatch.setattr(align, "tokenizer", lambda: lambda text: re.findall(r"\w+", text))
+    stem = "https://example.com/" + "a" * spoken.QUOTED
+    links = [f"{stem}/{n}/{n + 1}" for n in range(1, 8)]
+    silent = ["?!" * 61 + "..." * n for n in range(1, 8)]
+    for refusing in (
+        lambda: phonemes.script(readers(), [" ".join(links)]),
+        lambda: phonemes.script(readers(), ["see it"], {"it": " ".join(links)}),
+        lambda: align.told([" ".join(silent)], {}, {}),
+    ):
+        with pytest.raises(JobError) as refused:
+            refusing()
+
+        assert "; and 2 more" in str(refused.value)
+
+
+# One key mends every use of an amount, whatever follows it: it takes one place of the five.
+def test_an_amount_used_again_leaves_room_for_the_other_faults(readers, monkeypatch):
+    monkeypatch.setattr(align, "tokenizer", lambda: lambda text: re.findall(r"\w+", text))
+    line = "It is $5 now, $5 later, $5 then, $5 soon, $5 again, $5 there, then 1/2 ?!"
+    with pytest.raises(JobError) as voice:
+        phonemes.script(readers(), [line, "Or $5 here."])
+    with pytest.raises(JobError) as aligner:
+        align.told([line, "Or $5 here."], {}, {})
+
+    said, aligned = str(voice.value), str(aligner.value)
+    assert said.count("the amount") == 1 and "the word '1/2'" in said and "more;" not in said
+    assert aligned.count("the amount") == 1 and "the word '?!'" in aligned and "more;" not in aligned

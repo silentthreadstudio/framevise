@@ -204,7 +204,7 @@ def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
             return None, f"{cannot}: it is not /phonemes/ Kokoro reads"
     else:
         read = _read(model, form.split(), None, vocab)
-        reasons = [why for _, _, why in read if why]
+        reasons = list({spoken.nfc(text): why for text, _, why in read if why}.values())  # each word once
         if reasons:
             return None, f"{cannot} ({spoken.listed(reasons, '; ')})"
         said = " ".join(ps for _, ps, _ in read)
@@ -224,8 +224,9 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
     for line in lines:
         words = line.split()
         for missing, after in spoken.unformed(words, spoken.units(words, film)):
-            why = spoken.no_form(missing, after, line)
-            bad[why], amount = why, True
+            # By the amount: one key mends it wherever it stands, whatever follows it.
+            bad.setdefault(("amount", spoken.nfc(missing)), spoken.no_form(missing, after, line))
+            amount = True
         said_line = []
         for text, said, why in _read(model, words, film, vocab):
             if why is None:
