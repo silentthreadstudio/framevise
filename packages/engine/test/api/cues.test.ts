@@ -39,6 +39,13 @@ function authored(dir: string, b2: Partial<Beat> = {}, spec?: BeatFilm): void {
   }
 }
 
+/** The voice source's one word. */
+function words(dir: string): void {
+  mkdirSync(join(dir, "timeline"), { recursive: true });
+  const spoken = [{ id: "w0", text: "hi", start: 0.2, end: 0.4 }];
+  writeFileSync(join(dir, "timeline/words.json"), JSON.stringify(spoken));
+}
+
 const OLD = "the old table\n";
 
 /** Runs `fn` on a film with an engine, and expects the build refused with cues.json as it was. */
@@ -80,14 +87,22 @@ async function checked(engine: EngineClient, dir: string, kind: string) {
 describe("the cues build route", () => {
   test("writes the table the film's files give, which the checks then judge", () =>
     withHome(async (h) => {
-      authored(h.film);
+      // A spoken word, a trigger on it and an effect: what each of the three checks judges.
+      const sfx = { id: "on", at: { t: 0.2 }, asset: "tick", gainDb: 0, what: "lands" };
+      const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
+        formats: ["16x9"],
+      });
+      authored(h.film, { sfx: [{ ...sfx, kind: "action" }] }, spec);
+      const own = beat("b1", { triggers: { hi: { mark: "voice:w0.start" } } });
+      writeFileSync(join(h.film, "beats/b1/beat.json"), JSON.stringify({ ...own, roots: ROOTS }));
+      words(h.film);
       const engine = await connect({ home: h.home });
       for (const kind of ["sync", "cue-range", "onsets"]) {
         const [before] = await checked(engine, h.film, kind);
         assert.match(before?.message ?? "", /no cue table to judge/, kind);
       }
       const done = await engine.cuesBuild({ film: h.film });
-      assert.deepEqual(done, { film: "toy", written: "cues.json", marks: 0, cues: 2 });
+      assert.deepEqual(done, { film: "toy", written: "cues.json", marks: 2, cues: 3 });
       const folder = readFilm(h.film);
       const { table } = buildCues({
         film: folder.film as BeatFilm,
@@ -116,11 +131,7 @@ describe("the cues build route", () => {
         formats: ["16x9"],
       });
       authored(h.film, {}, spec);
-      mkdirSync(join(h.film, "timeline"), { recursive: true });
-      writeFileSync(
-        join(h.film, "timeline/words.json"),
-        JSON.stringify([{ id: "w0", text: "hi", start: 0.2, end: 0.4 }]),
-      );
+      words(h.film);
       const engine = await connect({ home: h.home });
       const done = await engine.cuesBuild({ film: h.film });
       assert.equal(done.marks, 2);

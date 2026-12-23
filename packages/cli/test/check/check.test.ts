@@ -60,8 +60,20 @@ test("check exits 0 with nothing to judge, 4 on a failure and 2 on a bad call", 
     const all = await framevise(["check", "--json"], film, home);
     assert.equal(all.code, 0, all.stdout);
     const body = all.json as Json;
-    assert.deepEqual([body.verdict, body.passed, body.failed], ["not judged", 0, 0]);
+    assert.deepEqual([body.verdict, body.passed, body.failed], ["not judged", 5, 0]);
     assert.ok(Number(body.notJudged) > 0);
+    // What the film does not have does not apply; everything else is still not judged.
+    const reports = body.reports as { kind: string; findings: { message: string }[] }[];
+    const skipped = reports.filter((r) =>
+      r.findings.some((f) => f.message.startsWith("does not apply: ")),
+    );
+    assert.deepEqual(skipped.map((r) => r.kind).sort(), [
+      "cue-range",
+      "onsets",
+      "sync",
+      "voice-cuts",
+      "word-cuts",
+    ]);
 
     const unknown = await framevise(["check", "colour", "--json"], film, home);
     assert.equal(unknown.code, 2, unknown.stdout);
@@ -76,8 +88,13 @@ test("check exits 0 with nothing to judge, 4 on a failure and 2 on a bad call", 
       assert.equal(bad.code, 2, `${args.join(" ")}: ${bad.stdout}`);
     }
 
+    // With a cue the film needs its table: it is asked for, and a broken one fails.
+    const cued = { ...beat, cues: { open: { t: 0.5 } } };
+    writeFileSync(join(film, "beats/b1/beat.json"), JSON.stringify(cued));
+    const asked = await framevise(["check", "cue-range", "--json"], film, home);
+    assert.match(asked.stdout, /no cue table to judge/);
     writeFileSync(join(film, "cues.json"), "not json");
-    const failed = await framevise(["check", "sync", "--json"], film, home);
+    const failed = await framevise(["check", "cue-range", "--json"], film, home);
     assert.equal(failed.code, 4, failed.stdout);
     assert.equal((failed.json as Json).verdict, "failed");
   }));
