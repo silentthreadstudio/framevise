@@ -1,6 +1,7 @@
 """What cannot be mixed is refused in one sentence that names it, never with a Python error."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -119,3 +120,30 @@ def test_a_start_past_a_files_end_is_noted(tmp_path, job):
 
 def test_whole_files_have_no_notes(tmp_path, job):
     assert noted(tmp_path, job) == []
+
+
+def piped_wav(path: Path, sounds, size: bytes | None = None) -> bytes:
+    """The music as ffmpeg writes it to a pipe: it cannot go back to fill in the sizes."""
+    args = ["ffmpeg", "-v", "error", "-i", str(sounds["music"]), "-c:a", "pcm_s16le", "-f", "wav", "-"]
+    data = subprocess.run(args, capture_output=True, check=True).stdout
+    at = data.index(b"data") + 4
+    assert data[at : at + 4] == b"\xff" * 4
+    data = data if size is None else data[:at] + size + data[at + 4 :]
+    path.write_bytes(data)
+    return data
+
+
+@pytest.mark.parametrize("size", [None, b"\0" * 4], ids=["all ones", "zero"])
+def test_a_whole_wav_written_to_a_pipe_has_no_note(tmp_path, job, sounds, size):
+    piped_wav(tmp_path / "piped.wav", sounds, size)
+    job["input"]["music"]["file"] = "piped.wav"
+    assert noted(tmp_path, job) == []
+
+
+def test_a_piped_wav_cut_inside_a_sample_is_still_noted(tmp_path, job, sounds):
+    data = piped_wav(tmp_path / "piped.wav", sounds)
+    half = data.index(b"data") + 8 + 4 * 48000 + 1
+    (tmp_path / "piped.wav").write_bytes(data[:half])
+    job["input"]["music"]["file"] = "piped.wav"
+    notes = noted(tmp_path, job)
+    assert len(notes) == 1 and "input.music.file" in notes[0]

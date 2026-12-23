@@ -111,6 +111,8 @@ class Pool:
 
 # What ffmpeg logs when it reads a damaged or cut-short file as far as it can, and succeeds.
 DAMAGE = ("[error]", "[fatal]", "Packet corrupt", "filesize and duration do not match")
+# A WAV written to a pipe says no sizes, and ffmpeg then calls its end a corrupt packet, whole or not.
+NO_SIZE = "Ignoring maximum wav data size"
 
 
 def decode(path: Path, channels: int = 1, pool: Pool | None = None) -> Signal:
@@ -140,7 +142,8 @@ def decode(path: Path, channels: int = 1, pool: Pool | None = None) -> Signal:
         return x if channels > 1 else x[:, 0]
 
     sound = Signal(n, read)
-    sound.damaged = any(sign in log for sign in DAMAGE)
+    signs = (s for s in DAMAGE if not (s == "Packet corrupt" and NO_SIZE in log))
+    sound.damaged = any(sign in log for sign in signs)
     return sound
 
 
