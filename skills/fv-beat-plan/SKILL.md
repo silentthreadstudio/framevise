@@ -11,8 +11,7 @@ metadata:
 The owner watches the whole film in grey boxes and approves its movement, timing and words. The look
 goes on top later and must move nothing. A scene is a `beat` in the files.
 
-Read `concept.json` (the picked option), the research, `film.json`, and any notes. Do the sections in
-order.
+Read `concept.json` (the picked option), the research, `film.json` and any notes. Work in order.
 
 ## 1. The words
 
@@ -37,9 +36,12 @@ Glance: none.
   `the beat itself`.
 - `change` is the one thing the viewer waits for in this scene, and when it comes, in words: early,
   near the middle, near the end. `until then` is what visibly moves towards it. A bob, a drift or a
-  text appearing is not a change. If you cannot name one, join this scene to the next. At most one
-  scene in a film may be quiet on purpose, never the first: write `change: none, quiet because …` and
-  tell the owner at the gate.
+  text appearing is not a change. If you cannot name one, join this scene to the next. In a film
+  made of words, the word is the thing: what it does (grows, breaks, turns into the next) is the
+  change. At most one scene in a film may be quiet on purpose, never the first: write
+  `change: none, quiet because …` and tell the owner at the gate.
+- Give the film a shape: each scene differs from the one before in framing, size or speed, and one
+  change is the biggest of the film.
 - `stays` is what stays on screen. `next` is `carried`, `end`, or why it cuts.
 - `Riskiest` is one scene or one join, and why it could fail.
 - `Rests` names every place the picture holds still, the ending included, or `none`.
@@ -79,15 +81,17 @@ Then in `film.json`, when the film needs them:
 
 Read the three basics in `fv-techniques` first.
 
-- The picture shows the change before the words explain it. Before the change the thing gathers
-  itself, with a short pull the other way or a slowing. The change is the fastest move of the scene,
-  and it lands before anything else starts.
+- The picture shows the change before the words explain it. A soft or physical thing may first
+  gather itself, with a short pull the other way or a slowing. The change is the fastest move of the
+  scene, and it lands before anything else starts.
 - One thing leads at a time: a text arrives before the change or after it has landed. It arrives from
   the thing it names, or on its cue with a short move; it does not just switch on, unless you mean a
   cut.
-- Compose each format for its own shape: one main thing, large enough to read on a phone. Words sit in `safe.title`, spoken captions in `safe.captions`. What must be seen
-  stays above `safe.decorationBelowY` where the format has it (4x5 has none); run the ground or table
-  on below, to the edge. Nothing passes over words, also while they arrive.
+- Compose each format for its own shape: one main thing, large enough to read on a phone. Words
+  sit in `safe.title`, spoken captions in `safe.captions`. In 9x16 use the whole height: words near
+  the top, the thing as large as the room under them. What must be seen stays above
+  `safe.decorationBelowY` (4x5 has none); the app covers what is below: draw the ground, legs or
+  surroundings there, to the edge. Nothing passes over words, also while they arrive.
 
 A scene's folder:
 
@@ -99,7 +103,8 @@ A scene's folder:
 | `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
 | `look/look.js` | draws inside the boxes; empty when there is no canvas |
 
-Write each file yourself: no script that generates them.
+Write each file yourself, with no generating script. One continuous shot is one scene, however
+long, not several near-copies.
 
 - The grey set, and no other: background `#16181d`; greys `#3a3f47`, `#8b929c`, `#eceef1` (text);
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
@@ -107,7 +112,7 @@ Write each file yourself: no script that generates them.
 - The background goes on `#root`. A `body` background is not drawn.
 - A thing hard to draw is a box at its real size, its name painted by `look.css`
   (`#dough::after { content: "dough"; }`). That name is no word of the film: never in the page or
-  `world.text`, and the real look removes it.
+  `world.text`.
 - Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
   changes in it: thin lines, a few small dots and arriving words do not reach that.
 - A join: a box or part has the same place, size **and speed** on both sides. What is moving at the
@@ -119,7 +124,8 @@ Write each file yourself: no script that generates them.
 
 **`move.js` says where each part is; `look/look.js` draws them all, in grey now.** Open [the canvas scene](references/many-parts.md) before writing one.
 
-**To show an earlier scene again**, follow [the rewind](references/rewind.md).
+**To show an earlier scene again**, follow [the rewind](references/rewind.md). **Real footage** goes
+into the grey page itself, copied into the scene's folder and placed the same way.
 
 ## 5. Sound
 
@@ -157,6 +163,6 @@ Each command with `--json`. Fix a failure before the next one.
 
 ## Notes from the owner
 
-Change what the notes name and keep the rest. **A scene sent back a second time:** before tuning it
+Change only what the notes name. **A scene sent back a second time:** before tuning it
 again, offer the owner two new ideas of what the scene is, one line each. Tune instead if the owner
 asks for that.

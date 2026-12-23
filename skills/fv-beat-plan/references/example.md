@@ -1,13 +1,13 @@
 # A whole grey film
 
-Two scenes, hook and answer, in 9x16. These files are all of it but `times.js`, which
-`cues build` writes into each scene's folder. Before this step `film.json` had, where `beats` is now:
+Two scenes, hook and answer, in 9x16. All its files but `times.js`, which `cues build` writes. Before this step `film.json`
+had, where `beats` is now:
 
 ```
 "composition": { "roots": { "9x16": "vertical.html" }, "windows": [{ "id": "film", "from": 0, "to": 1 }] }
 ```
 
-Delete that key and `vertical.html` is not needed.
+Delete that key; no `vertical.html`.
 
 ## `film.json`
 
@@ -89,9 +89,9 @@ Delete that key and `vertical.html` is not needed.
       <div id="table" data-k="table" class="table"
            style="position: absolute; left: 0px; top: 1330px; width: 1080px; height: 590px"></div>
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 260px; top: 1110px; width: 560px; height: 220px"></div>
+           style="position: absolute; left: 162px; top: 1033px; width: 756px; height: 297px"></div>
       <div id="tin" data-k="tin" class="tin"
-           style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
+           style="position: absolute; left: 135px; top: 790px; width: 810px; height: 540px"></div>
       <div id="question" data-k="question" class="words"
            style="position: absolute; left: 90px; top: 280px; width: 900px">Why does bread rise?</div>
     </div>
@@ -104,27 +104,26 @@ Delete that key and `vertical.html` is not needed.
 ## `beats/hook/move.js`
 
 ```js
-// Where each box is at t seconds into this scene. Times come from times.js; nothing reads a clock.
 const root = document.getElementById("root");
 const T = window.TIMES[root.dataset.format];
 const el = (id) => document.getElementById(id);
 const clamp = (v) => Math.min(1, Math.max(0, v));
-/** From 0 at `from` to 1 at `to`, slowing as it arrives. */
+/** 0 to 1, slowing as it arrives. */
 const arrive = (t, from, to) => 1 - (1 - clamp((t - from) / (to - from))) ** 3;
-/** From 0 at `from` to 1 at `to`, easing at both ends: for travel and wind-ups. */
+/** 0 to 1, easing at both ends. */
 const travel = (t, from, to) => {
   const p = clamp((t - from) / (to - from));
   return p * p * (3 - 2 * p);
 };
-/** Shows `node` while the text `id` of beat.json is on, rising into place from `below` px. */
+/** Shows a text while it is on, rising into place. */
 const enter = (node, id, t, below) => {
   const on = T.text[id].find((s) => t >= s.on && t < s.off);
   node.style.opacity = on ? 1 : 0;
   if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
 };
-/** The dough stands on the floor of the tin, `w` wide and `h` high. */
-const dough = (w, h) => {
-  const s = el("dough").style;
+/** Stands a box, centred, on the table. */
+const stand = (id, w, h) => {
+  const s = el(id).style;
   s.left = `${540 - w / 2}px`;
   s.width = `${w}px`;
   s.top = `${1330 - h}px`;
@@ -132,11 +131,10 @@ const dough = (w, h) => {
 };
 
 function renderAt(t) {
-  // It climbs all the way. Just before `over` it gathers in; then it spills, the fastest move.
+  // Seen close: it climbs, gathers in, then spills.
   const gather = travel(t, T.cues.over - 0.35, T.cues.over);
   const spill = arrive(t, T.cues.over, T.cues.over + 0.3);
-  dough(560 - 40 * gather + 240 * spill, 220 + 100 * t);
-  // The question is in place before the spill.
+  stand("dough", 1.35 * (560 - 40 * gather + 240 * spill), 1.35 * (220 + 100 * t));
   enter(el("question"), "question", t, 80);
 }
 window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
@@ -175,9 +173,9 @@ renderAt(0);
       <div id="table" data-k="table" class="table"
            style="position: absolute; left: 0px; top: 1330px; width: 1080px; height: 590px"></div>
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 160px; top: 710px; width: 760px; height: 620px"></div>
+           style="position: absolute; left: 27px; top: 493px; width: 1026px; height: 837px"></div>
       <div id="tin" data-k="tin" class="tin"
-           style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
+           style="position: absolute; left: 135px; top: 790px; width: 810px; height: 540px"></div>
       <div id="gas1" data-k="gas1" class="gas"
            style="position: absolute; left: 250px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="gas2" data-k="gas2" class="gas"
@@ -210,8 +208,8 @@ const enter = (node, id, t, below) => {
   node.style.opacity = on ? 1 : 0;
   if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
 };
-const dough = (w, h) => {
-  const s = el("dough").style;
+const stand = (id, w, h) => {
+  const s = el(id).style;
   s.left = `${540 - w / 2}px`;
   s.width = `${w}px`;
   s.top = `${1330 - h}px`;
@@ -219,7 +217,7 @@ const dough = (w, h) => {
 };
 
 function renderAt(t) {
-  // Three bubbles of gas rise from the bottom and stay under the top, which gives way a little.
+  // Gas rises and lifts the top.
   const lands = [0, 1, 2].map((i) => T.cues.gas + 0.6 * i + 1);
   const pushed = lands.reduce((sum, at) => sum + 30 * arrive(t, at, at + 0.2), 0);
   // The join: it was climbing 100 px a second, so it goes on and slows to rest.
@@ -227,7 +225,10 @@ function renderAt(t) {
   const sink = travel(t, T.cues.dome - 0.25, T.cues.dome);
   const dome = arrive(t, T.cues.dome, T.cues.dome + 0.35);
   const high = 620 + coast + pushed - 30 * sink + 90 * dome;
-  dough(760 + 80 * dome, high);
+  // From the hook's close view out to a wide one.
+  const near = 1.35 - 0.35 * travel(t, 0, 1.2);
+  stand("tin", 600 * near, 400 * near);
+  stand("dough", (760 + 80 * dome) * near, high * near);
   lands.forEach((at, i) => {
     const risen = arrive(t, at - 1, at);
     const under = 1330 - high + 40;
@@ -243,14 +244,13 @@ renderAt(0);
 ## `beats/hook/look/look.css` and `beats/answer/look/look.css`
 
 ```css
-/* Grey film: paint only. Places, sizes and movement are in the page and in move.js. */
 body { margin: 0; }
 #root { background: #16181d; color: #eceef1; font: 84px/1.25 Helvetica, Arial, sans-serif; }
-.table { background: #3a3f47; border-top: 6px solid #8b929c; box-sizing: border-box; }
+.table { border-top: 60px solid #3a3f47; box-sizing: border-box; /* legs */
+  background: linear-gradient(90deg, #0000 8%, #3a3f47 0 14%, #0000 0 86%, #3a3f47 0 92%, #0000 0); }
 .tin { border: 6px dashed #8b929c; border-top: 0; box-sizing: border-box; }
 .box { background: #3a3f47; border: 6px solid #8b929c; border-radius: 120px 120px 30px 30px;
   box-sizing: border-box; display: grid; place-items: center; }
-/* A box's stand-in name, not a word of the film: the real look removes this line. */
 #dough::after { content: "dough"; }
 .words { text-align: center; }
 .gas { background: #e8a33d; border-radius: 50%; }
@@ -259,7 +259,7 @@ body { margin: 0; }
 ## `beats/hook/look/look.js` and `beats/answer/look/look.js`
 
 ```js
-// Grey film: nothing is drawn inside the boxes yet. The look writes here, never in the page.
+// Nothing yet: the look draws here.
 ```
 
 ## `script.md`
@@ -270,7 +270,7 @@ Yeast makes gas. The dough traps it.
 
 ## Plan
 - hook · leads: the beat itself · stays: the dough and its tin · change: the dough spills over the tin, near the middle · until then: it climbs · next: carried
-- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: gas rises and stays under its top · next: end
+- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: the view pulls out and gas rises · next: end
 Riskiest: the join hook into answer: the dough must not jump.
 Rests: the end of answer, so the last line can be read.
 Glance: none.
