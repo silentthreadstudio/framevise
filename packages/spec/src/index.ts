@@ -3,6 +3,7 @@
  * Every package may import this one; it imports nothing in the workspace.
  */
 export * from "./api/api.ts";
+export * from "./api/asset.ts";
 export * from "./api/room.ts";
 export * from "./concept/concept.ts";
 export * from "./film/asset.ts";

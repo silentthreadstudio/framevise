@@ -5,6 +5,7 @@
  */
 import {
   AssembleRequest,
+  AssetAddRequest,
   CheckRequest,
   CuesBuildRequest,
   type CuesBuildResponse,
@@ -30,6 +31,7 @@ import {
 } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { buildCueFile } from "./cues.ts";
 import type { Film, Films } from "./films.ts";
@@ -116,10 +118,20 @@ export function createApi(options: ApiOptions): Handler {
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     "films/new": (body): NewFilmResponse =>
       newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
-    check: (body) => {
+    "asset/add": (body) => {
+      const request = parseRecord(AssetAddRequest, body, "request");
+      return addToFilm(films.byDir(request.film), request);
+    },
+    check: async (body) => {
       const request = parseRecord(CheckRequest, body, "request");
-      const { dir, slug, process } = films.byDir(request.film);
-      return checks.check(dir, request, { journal, slug, lab: process.mode === "lab" });
+      const film = films.byDir(request.film);
+      const { dir, slug, process } = film;
+      const answer = await checks.check(dir, request, {
+        journal,
+        slug,
+        lab: process.mode === "lab",
+      });
+      return withAssetWarnings(answer, film, home);
     },
     "cues/build": (body): CuesBuildResponse => {
       const { film } = parseRecord(CuesBuildRequest, body, "request");

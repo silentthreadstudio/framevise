@@ -12,8 +12,10 @@ import {
   ApiError,
   type AssembleRequest,
   AssembleResponse,
+  type AssetAddRequest,
+  AssetAddResponse,
+  CheckAnswer,
   type CheckRequest,
-  CheckResponse,
   type CuesBuildRequest,
   CuesBuildResponse,
   EngineInfo,
@@ -157,7 +159,9 @@ export interface EngineClient {
   /** Mixes the film's or a beat's sound; `pending` means make the same request again. */
   mix(request: MixRequest): Promise<MixResponse>;
   /** Runs the film's checks; `pending` means ask again with the run it names. */
-  check(request: CheckRequest): Promise<CheckResponse>;
+  check(request: CheckRequest): Promise<CheckAnswer>;
+  /** Copies a file, or one of the engine's effects, into a film and records it. */
+  assetAdd(request: AssetAddRequest): Promise<AssetAddResponse>;
   /** Writes the film's `cues.json`. */
   cuesBuild(request: CuesBuildRequest): Promise<CuesBuildResponse>;
   /** Imports a lab folder into a new film folder, registered and journaled by the engine. */
@@ -288,7 +292,8 @@ export function clientOn(paths: EnginePaths): EngineClient {
     render: async (request) => RenderResponse.parse(await post("render", request)),
     assemble: async (request) => AssembleResponse.parse(await post("assemble", request)),
     mix: async (request) => MixResponse.parse(await post("mix", request)),
-    check: async (request) => CheckResponse.parse(await post("check", request)),
+    check: async (request) => CheckAnswer.parse(await post("check", request)),
+    assetAdd: async (request) => AssetAddResponse.parse(await added("asset/add", request)),
     cuesBuild: async (request) => CuesBuildResponse.parse(await post("cues/build", request)),
   };
 }
