@@ -135,8 +135,9 @@ function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable)
     start += ref.dur;
     const beat = beats[ref.id];
     const cues = own.get(ref.id) ?? [];
+    // Rounded down: a page asks `t >= time` at the frame itself, which a value rounded up misses.
     const local = (frame: number) =>
-      Number(((frame - (spans[i]?.from ?? 0)) / film.fps).toFixed(6));
+      Math.floor(((frame - (spans[i]?.from ?? 0)) * 1e6) / film.fps) / 1e6;
     /** A text's time in a format; 0, with an issue, when it names nothing. */
     const textTime = (time: CueTime, format: FormatId, path: string): number => {
       if ("t" in time) return local(toFrame(began + time.t, film.fps));

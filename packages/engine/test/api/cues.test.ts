@@ -295,7 +295,7 @@ describe("a scene's times.js", () => {
       assert.match(text.split("\n")[0] ?? "", /Written by `framevise cues build`/);
       const wide = {
         dur: 1,
-        triggers: { from: 0.266667 },
+        triggers: { from: 0.266666 },
         cues: { open: 0.5, ticks: [0.1, 0.2] },
         sfx: { on: 0.2 },
         text: { title: [{ on: 0.5, off: 0.9 }] },
@@ -305,7 +305,7 @@ describe("a scene's times.js", () => {
       assert.deepEqual(times["16x9"]?.sfx, wide.sfx);
       assert.deepEqual(times["16x9"]?.text, wide.text);
       // b1's cue at 0.5 s of the film, 0.75 s on, in a scene that starts at 1 s.
-      assert.equal(times["16x9"]?.triggers.from, 0.266667);
+      assert.equal(times["16x9"]?.triggers.from, 0.266666);
       assert.equal(times["9x16"]?.cues.open, 0.7);
       assert.deepEqual(times["9x16"]?.text.title, [{ on: 0.7, off: 0.9 }]);
       assert.deepEqual(timesOf(h.film, "beats/b1"), {
