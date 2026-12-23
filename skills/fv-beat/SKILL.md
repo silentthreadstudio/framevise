@@ -31,8 +31,8 @@ and tell the owner what moved.
 
 - `look.css` paints: the stylesheet's colours and type. Keep the background on `#root`. Never `left`,
   `top`, `width`, `height` or `transform` on a box.
-- `look.js` draws **inside** the boxes, as a function of time. Breathing, grain and fills are yours;
-  the box stays where `move.js` puts it.
+- `look.js` draws **inside** the boxes, as a function of time; the box stays where `move.js` puts it.
+- A name painted by `::after` in the grey `look.css` is a stand-in: take it out.
 - For a canvas of many parts, call `move.js`'s `place(i, t)`; never work out a place here.
 
 ```js

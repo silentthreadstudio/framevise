@@ -8,8 +8,8 @@ metadata:
 
 # The build step: the look on every scene not finished yet
 
-The hardest scene, or both scenes of the hardest join, are approved. Dress each other scene like
-them, one at a time.
+`Riskiest:` in `script.md` names the approved scene or join. Dress each other scene like it; if none
+is left, the step is ready to submit.
 
 ## Per scene
 
