@@ -1352,3 +1352,52 @@ describe("voice-elevenlabs a folder named like a far charge", () => {
     assert.match(job.reason ?? "", /reported 9999 credits, more than 20 times the 25/);
   });
 });
+
+describe("voice-elevenlabs a place taken while its take waits", () => {
+  const cases: [string, (dir: string) => void, RegExp][] = [
+    [
+      "a link out of the film at the folder",
+      (dir) => {
+        mkdirSync(join(dir, "away"));
+        symlinkSync(join(dir, "away"), join(dir, "film", "take-3"));
+      },
+      /is a link/,
+    ],
+    [
+      "a link to nothing at take.mp3",
+      (dir) => {
+        mkdirSync(join(dir, "film", "take-3"));
+        symlinkSync(join(dir, "nowhere"), join(dir, "film", "take-3", "take.mp3"));
+      },
+      /is a link/,
+    ],
+    [
+      "a plain file with the folder's name",
+      (dir) => writeFileSync(join(dir, "film", "take-3"), "x"),
+      /is not a folder/,
+    ],
+  ];
+  for (const [name, take, why] of cases) {
+    test(`is not sent over ${name}, and says why`, async (t) => {
+      const held: (() => void)[] = [];
+      const s = await setup(t, {
+        speak: (text, res) => {
+          if (held.length < 2) held.push(() => spoken(text, res));
+          else spoken(text, res);
+        },
+      });
+      const speak = (n: number) => s.speak({ out: join(s.dir, "film", `take-${n}`) });
+      const jobs = [1, 2, 3].map(speak);
+      assert.ok(await until(() => held.length === 2));
+      mkdirSync(join(s.dir, "film"), { recursive: true });
+      take(s.dir);
+      for (const answer of held) answer();
+      const results = (await Promise.all(jobs.map((j) => j.done))).map((r) => r.job);
+      assert.equal(results[2]?.status, "failed");
+      assert.match(results[2]?.reason ?? "", why);
+      assert.match(results[2]?.reason ?? "", /nothing was sent$/);
+      assert.equal(results[2]?.credits, undefined);
+      assert.equal(posts(s.seen).length, 2);
+    });
+  }
+});

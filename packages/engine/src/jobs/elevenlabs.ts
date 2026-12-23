@@ -5,8 +5,8 @@
  * into the request: every error is written here, never passed on from `fetch` or the server, since
  * either may quote the URL, a header or part of a key. A folder that already holds a take is
  * refused, so a paid take is never written over (D66), and so is one that a link leads to or that
- * is not inside the film. The folder is looked at again right before the speech request: one filled
- * while the job waited is not sent.
+ * is not inside the film. All of it is looked at again right before the speech request: a take, a
+ * link or a file that arrived while the job waited stops it, with nothing sent.
  *
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
@@ -120,10 +120,17 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       if (under === "") throw new Error("give the take a folder in the film folder, not itself");
       /** Where to write `path` of the film; asked before the request, so a refusal costs nothing. */
       const own = (path: string) => filmPath(input.film, path);
-      for (const file of [take, words]) own(join(under, basename(file)));
-      const held = () => [take, words].find((path) => existsSync(path));
-      const before = held();
-      if (before) throw new Error(`${before} already holds a take: give this one another folder`);
+      /** Throws when the take cannot go to its folder; nothing is charged for asking. */
+      const free = () => {
+        for (const file of [take, words]) {
+          own(join(under, basename(file)));
+          // Refuses a file where a folder of the way goes.
+          realTarget(file);
+        }
+        const held = [take, words].find((path) => existsSync(path));
+        if (held) throw new Error(`${held} already holds a take: give this one another folder`);
+      };
+      free();
       // Claimed and queued before anything is awaited, so both keep the order of the submits.
       // The real folder, whatever link or letters spell it: macOS reads two cases or two
       // Unicode forms of a name as one. Lower then upper case, so "ß", "ẞ" and "SS" are one, and
@@ -167,12 +174,10 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         const listing = within();
         const models = await call(`${api}/v1/models`, key, listing);
         checkModel(await json(models, listing), input.model, text);
-        const filled = held();
-        if (filled) {
-          throw new Error(
-            `${filled} already holds a take, written while this one waited: nothing was sent; ` +
-              "give this one another folder",
-          );
+        try {
+          free();
+        } catch (e) {
+          throw new Error(`${(e as Error).message}; nothing was sent`);
         }
         const speech = within();
         const response = await call(
