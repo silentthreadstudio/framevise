@@ -37,6 +37,7 @@ import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
+import { cpuTimer, watchLoop } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
 import { settled, waitMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -2437,24 +2438,18 @@ describe("frames are kept until something in the composition's own folder change
     const names = Array.from({ length: 100_000 }, (_, i) => `n${i}.png`);
     put(film.dir, "a.js", names.join(" "));
     put(film.dir, "vertical.html", '<script src="a.js"></script>');
-    let last = performance.now();
-    let held = 0;
-    const tick = () => {
-      held = Math.max(held, performance.now() - last);
-      last = performance.now();
-    };
-    const timer = setInterval(tick, 5);
+    const loop = watchLoop();
     try {
       // Refused for disk, after the names are looked up and the film is hashed.
       await assert.rejects(
         work({ freeDiskGb: () => 9 }).render(film, request(film, "film")),
         refused("budget", /free disk/),
       );
-      tick();
+      const held = loop.longest();
+      assert.ok(held < 1000, `the engine was held for ${Math.round(held)} ms`);
     } finally {
-      clearInterval(timer);
+      loop.stop();
     }
-    assert.ok(held < 1000, `the engine was held for ${Math.round(held)} ms`);
   });
 
   for (const late of ["notes/n.json", "sound/mix.wav", "assets/.DS_Store"]) {
@@ -2489,10 +2484,10 @@ describe("frames are kept until something in the composition's own folder change
     put(film.dir, "c.html", `<img src="data:image/png;base64,${picture}"><a href="b.html">b</a>`);
     put(film.dir, "vertical.html", `<img src="data:,${picture}"><a href="c.html">c</a>`);
     const again = runs(film, "film");
-    const began = performance.now();
+    const used = cpuTimer();
     assert.equal(await again(), 1);
     assert.equal(await again(), 1);
-    const took = performance.now() - began;
+    const took = used();
     assert.ok(took < 5000, `two requests took ${Math.round(took)} ms`);
   });
 

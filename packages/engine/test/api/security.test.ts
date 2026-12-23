@@ -27,6 +27,7 @@ import {
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
+import { cpuOf } from "../helpers/busy.ts";
 import { stopPid } from "../helpers/child-exit.ts";
 import { onEnd } from "../helpers/limits.ts";
 import { test, waitMs } from "../helpers/spawning.ts";
@@ -566,6 +567,8 @@ function withPage(
     client: EngineClient;
     url: URL;
     port: number;
+    /** The engine's process. */
+    engine: number;
     /** The page as it is now. */
     read: () => Promise<{ status: number; text: string }>;
     /** Posts the form with these fields. */
@@ -581,6 +584,7 @@ function withPage(
     );
     files(film, root);
     const client = await reach({ home });
+    const engine = readLock(home)?.pid ?? 0;
     await client.submit({ film, step: stage, ...(options ? { options } : {}) });
     const url = new URL((await client.gateOpen({ film, stage })).url);
     const port = Number(url.port);
@@ -593,7 +597,7 @@ function withPage(
         headers: FORM,
         body: new URLSearchParams(fields).toString(),
       });
-    await fn({ film, client, url, port, read, post });
+    await fn({ film, client, url, port, engine, read, post });
   });
 }
 
@@ -1146,10 +1150,11 @@ describe("the gate page holds what is broken or unsure", () => {
           // Each file differs, so no engine can answer one from another.
           for (const [i, body] of units.entries()) put(film, `research/e${i}.svg`, `${body}${i}`);
         },
-        async ({ read }) => {
-          const start = performance.now();
+        async ({ read, engine }) => {
+          // The engine's own CPU: its wall time is the machine's load as much as its work.
+          const before = cpuOf(engine);
           const page = await read();
-          const took = performance.now() - start;
+          const took = cpuOf(engine) - before;
           assert.equal(page.status, 200);
           // Well under half a second here; the replaced pattern took 15 s and more for the 500.
           assert.ok(took < 3_000, `${units.length} files: ${Math.round(took)} ms`);

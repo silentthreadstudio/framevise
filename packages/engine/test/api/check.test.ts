@@ -37,6 +37,7 @@ import { readFilm } from "../../src/film/index.ts";
 import { pictureOf } from "../../src/film/made.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
+import { watchLoop } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
 import { runMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -660,21 +661,16 @@ describe("how a check reads and writes a film's files", () => {
     const dir = made("footage");
     writeFileSync(join(dir, "footage.mov"), "");
     truncateSync(join(dir, "footage.mov"), 2e9);
-    let last = performance.now();
-    let held = 0;
-    const timer = setInterval(() => {
-      held = Math.max(held, performance.now() - last);
-      last = performance.now();
-    }, 5);
+    await sleep(30);
+    const loop = watchLoop();
     try {
-      await sleep(30);
-      held = 0;
       const s = await run(createChecks(), dir);
       assert.ok(s.reports.length > 15);
-      // The bound asked for is 250 ms on an idle machine; this leaves room for a loaded one.
+      // The bound asked for is 250 ms on an idle machine; this leaves room for a slower core.
+      const held = loop.longest();
       assert.ok(held < 500, `held ${held.toFixed(0)} ms`);
     } finally {
-      clearInterval(timer);
+      loop.stop();
     }
   });
 });

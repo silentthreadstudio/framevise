@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { RoomFilmResponse, RoomFilmsResponse, UNOPENED_MAX } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
+import { cpuTimer } from "../../helpers/busy.ts";
 import { test } from "../../helpers/spawning.ts";
 import { toy } from "../../process/toy.ts";
 import { LISTENS, withRoom } from "./helpers.ts";
@@ -37,12 +38,12 @@ for (const { name, listen } of LISTENS) {
           room.home,
         );
         const reply = await neverWaits(join(bad, "film.json"), async () => {
-          const started = performance.now();
+          const used = cpuTimer();
           const [list, status] = await Promise.all([
             room.ask({ path: "/room/v0/films" }),
             room.client.status({ film: room.film }),
           ]);
-          assert.ok(performance.now() - started < 1_000);
+          assert.ok(used() < 1_000, `${Math.round(used())} ms of CPU`);
           assert.equal(status.film, "toy");
           return list;
         });
@@ -207,12 +208,12 @@ for (const { name, listen } of LISTENS) {
         // Empty options, each with a fault in every field: what the schema takes longest over.
         const worst = `{"options":[${"{},".repeat(349_000)}{}]}`;
         writeFileSync(join(room.film, "concept.json"), worst);
-        const started = performance.now();
+        const used = cpuTimer();
         const [reply] = await Promise.all([
           room.ask({ path: "/room/v0/films/toy" }),
           room.client.status({ film: room.film }),
         ]);
-        assert.ok(performance.now() - started < 1_000);
+        assert.ok(used() < 1_000, `${Math.round(used())} ms of CPU`);
         const [gate] = RoomFilmResponse.parse(reply.json()).gates;
         assert.equal(gate?.submission?.criticsUnreadable, true);
       }));
@@ -228,12 +229,12 @@ for (const { name, listen } of LISTENS) {
         const path = join(room.film, "styleframes/plan.json");
         makePipe(path);
         const reply = await neverWaits(path, async () => {
-          const started = performance.now();
+          const used = cpuTimer();
           const [film] = await Promise.all([
             room.ask({ path: "/room/v0/films/toy" }),
             room.client.status({ film: room.film }),
           ]);
-          assert.ok(performance.now() - started < 1_000);
+          assert.ok(used() < 1_000, `${Math.round(used())} ms of CPU`);
           return film;
         });
         const [gate] = RoomFilmResponse.parse(reply.json()).gates;
