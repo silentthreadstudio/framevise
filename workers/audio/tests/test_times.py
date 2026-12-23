@@ -72,11 +72,12 @@ TABLE = [
     ("10—20", None),
     ("24/7", None),
     ("9am-ish", None),
+    ("555-1234", None),
 ]
 
 
-def test_the_table_holds_sixty():
-    assert len({written for written, _ in TABLE}) == len(TABLE) == 60
+def test_the_table_holds_sixty_or_more():
+    assert len({written for written, _ in TABLE}) == len(TABLE) >= 60
 
 
 @pytest.fixture(scope="module", params=[False, True], ids=["us", "gb"])
@@ -105,6 +106,14 @@ def test_it_is_refused_by_name(english, written):
     with pytest.raises(JobError) as e:
         phonemes.words(english, f"At {written} then.")
     assert f"the word {written!r}" in str(e.value) and "input.spoken" in str(e.value)
+
+
+@needs_misaki
+@pytest.mark.parametrize("written", ["9-5", "24-7", "555-1234"])
+def test_a_refused_dash_says_how_to_write_it_out(english, written):
+    with pytest.raises(JobError) as e:
+        phonemes.words(english, f"Call {written}.")
+    assert 'such as "nine to five", "twenty four seven" or "five five five, one two three four"' in str(e.value)
 
 
 @needs_misaki

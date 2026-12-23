@@ -202,10 +202,11 @@ With no entry in `spoken.json` or the job's `spoken`, which both win, a few writ
 | `9am-5pm`, `9-5pm`                | "nine a.m. to five p.m.", "nine to five p.m." |
 
 A plain range goes up, and no number in it starts with a 0. Any other numbers joined by a dash are refused by
-name (`9-5`, `24-7`, a score such as `3-1`, a date such as `2024-01-05`), and so is an `am` joined to a number
-in any other way (`9am-ish`). A phone number written `555-1234` goes up, so it is read as a range: give it a
-form. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are refused as before.
-`tests/test_times.py` holds 60 such words and what each is read as in both accents.
+name (`9-5`, `24-7`, a score such as `3-1`, a date such as `2024-01-05`, and a phone number, three digits, a
+dash and four digits such as `555-1234`), and so is an `am` joined to a number in any other way (`9am-ish`).
+Write such a word out as it is said, or give it a form. Clock times with a colon (`9:30`), versions with a
+dot (`v2.1`) and `250ms` are refused as before. `tests/test_times.py` holds over 60 such words and what each
+is read as in both accents.
 
 ### Currency amounts
 

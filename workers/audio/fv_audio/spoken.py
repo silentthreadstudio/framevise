@@ -37,6 +37,7 @@ SHORTENED = re.compile(r"\d[^\W\d_]|\d[\s-]*(?:k|g|m|mm|mn|b|bn|t|tn)\b", re.IGN
 _HOUR = re.compile(r"(1[0-2]|0?[1-9])am", re.IGNORECASE)
 _ES = re.compile(r"es(\d+)", re.IGNORECASE)
 _NUMBER = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+_PHONE = re.compile(r"\d{3}[-–]\d{4}")  # goes up like a range, and is not one
 _RANGE = re.compile(_NUMBER + r"(am|pm|%)?[-–]" + _NUMBER + r"(am|pm|%|x|k)?", re.IGNORECASE)
 AMOUNT_HINT = (
     "in input.spoken, give the whole amount as the script writes it, with its scale, range and unit, and the "
@@ -71,13 +72,14 @@ def lookup(word: str, film: dict[str, str]) -> str | None:
 
 def rule(core: str) -> str | None:
     """The words for a time, an ES version or a range that misaki says wrongly, or None. A range goes up
-    and no number in it starts with a 0, so a score, a date or 24-7 is not one; a range of times, with am
-    or pm, may go past noon. What this leaves of them is refused (phonemes.py)."""
+    and no number in it starts with a 0, so a score, a date or 24-7 is not one, nor is a phone number such
+    as 555-1234; a range of times, with am or pm, may go past noon. What this leaves of them is refused
+    (phonemes.py)."""
     if hour := _HOUR.fullmatch(core):
         return f"{hour[1]} a.m."
     if version := _ES.fullmatch(core):
         return f"E S {version[1]}"
-    if not (found := _RANGE.fullmatch(core)):
+    if _PHONE.fullmatch(core) or not (found := _RANGE.fullmatch(core)):
         return None
     low, low_unit, high, high_unit = found.groups()
     units = [(unit or "").lower() for unit in (low_unit, high_unit)]

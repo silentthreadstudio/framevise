@@ -57,7 +57,8 @@ def _misread(word: str, tokens: list) -> str | None:
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
     if DASHED.match(spoken.split(word)[1]):
-        return "has a dash between numbers that is no plain range, so they would run together"
+        examples = '"nine to five", "twenty four seven" or "five five five, one two three four"'
+        return f"has a dash between numbers that is no plain range, so they would run together: write it out, such as {examples}"
     if JOINED_AM.search(word):
         return "would have its am said as um"
     return None
