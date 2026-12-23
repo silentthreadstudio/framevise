@@ -1090,6 +1090,33 @@ describe("scheduler credit caps", () => {
     }
   });
 
+  test("counts a live charge above its estimate at its real size", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((done) => {
+      answer = done;
+    });
+    const dear: Runner = {
+      ...cloud,
+      async run(input, ctx) {
+        if ((input as { label: string }).label !== "a") return { credits: 0 };
+        ctx.spend(40);
+        await answered;
+        return { credits: 40 };
+      },
+    };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [dear], creditCaps: caps });
+    try {
+      const first = s.scheduler.submit(spend("a", 25, 0));
+      const { job } = await s.scheduler.submit(spend("b", 70, 0)).done;
+      assert.equal(job.reason, "budget: needs 70 comfy-cloud credits, 60 of 100 left");
+      answer();
+      assert.equal((await first.done).job.credits, 40);
+    } finally {
+      answer();
+      await s.teardown();
+    }
+  });
+
   test("counts the credits done jobs reported, even past their estimate", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
     try {
