@@ -618,3 +618,36 @@ for (const { name, openDb } of ADAPTERS) {
     });
   });
 }
+
+for (const { name, openDb } of ADAPTERS) {
+  describe(`approval records on ${name}`, () => {
+    test("are kept in order with their seq, per film, and survive a reopen", () => {
+      withJournal((path) => {
+        let journal = openJournal(path, openDb);
+        const gate_id = "a.look";
+        journal.appendApproval("a", {
+          gate_id,
+          what: "recorded",
+          inputs: { "stylesheet.md": "1" },
+        });
+        journal.appendApproval("a", { gate_id, what: "kept", reason: "unchanged" });
+        journal.appendApproval("a", { gate_id, what: "reopened", reason: "changed", resend: true });
+        journal.close();
+        journal = openJournal(path, openDb);
+        const all = journal.approvals("a");
+        assert.deepEqual(
+          all.map((a) => a.record.what),
+          ["recorded", "kept", "reopened"],
+        );
+        assert.deepEqual(all[0]?.record, {
+          gate_id,
+          what: "recorded",
+          inputs: { "stylesheet.md": "1" },
+        });
+        assert.ok((all[0]?.seq ?? 0) < (all[1]?.seq ?? 0));
+        assert.deepEqual(journal.approvals("b"), []);
+        journal.close();
+      });
+    });
+  });
+}

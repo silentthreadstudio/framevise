@@ -18,6 +18,17 @@ export interface DecisionEntry {
   seq: number;
 }
 
+/**
+ * What the engine knows of an approval beyond the owner's decision: the hashes of its inputs as they
+ * were then, that it was kept through a redo, or that it was opened again. `resend` also asks for
+ * the step to be submitted again.
+ */
+export type ApprovalRecord = { gate_id: GateId } & (
+  | { what: "recorded"; inputs: Record<string, string> }
+  | { what: "kept"; reason: string }
+  | { what: "reopened"; reason: string; resend: boolean }
+);
+
 export interface Journal {
   readonly path: string;
   /** Each append returns the record's `seq` in the log, the order of every change in the journal. */
@@ -27,6 +38,7 @@ export interface Journal {
   appendDecision(film: string, gateId: GateId, decision: Decision): number;
   appendNote(film: string, note: Note): number;
   appendJob(film: string, job: Job): number;
+  appendApproval(film: string, record: ApprovalRecord): number;
   /** Each record's latest state, in the order the records first appeared. */
   stages(film: string): Submission[];
   gates(film: string): Gate[];
@@ -39,6 +51,8 @@ export interface Journal {
    * order a submission against the decisions around it.
    */
   submissions(film: string): { seq: number; stage: Submission }[];
+  /** Every approval record, oldest first, with its `seq`. */
+  approvals(film: string): { seq: number; record: ApprovalRecord }[];
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
@@ -66,7 +80,7 @@ export class JournalStuckError extends Error {
   override name = "JournalStuckError";
 }
 
-type Kind = "stage" | "gate" | "decision" | "note" | "job";
+type Kind = "stage" | "gate" | "decision" | "note" | "job" | "approval";
 
 /** Opens the journal at `path`, creating it and running its migrations; refuses a second writer. */
 export function openJournal(path: string, openDb: OpenDb = openRuntimeDb): Journal {
@@ -194,6 +208,7 @@ function journalOn(db: Db, path: string): Journal {
     appendDecision: (film, gateId, decision) => append(film, "decision", gateId, decision),
     appendNote: (film, note) => append(film, "note", note.id, note),
     appendJob: (film, job) => append(film, "job", job.id, job),
+    appendApproval: (film, record) => append(film, "approval", record.gate_id, record),
     stages: (film) => current<Submission>(latest, film, "stage"),
     gates: (film) => current<Gate>(latest, film, "gate"),
     notes: (film) => current<Note>(latest, film, "note"),
@@ -211,6 +226,13 @@ function journalOn(db: Db, path: string): Journal {
       return history.all(film, "stage").map((row) => ({
         seq: Number(row.seq),
         stage: JSON.parse(String(row.body)) as Submission,
+      }));
+    },
+    approvals: (film) => {
+      live();
+      return history.all(film, "approval").map((row) => ({
+        seq: Number(row.seq),
+        record: JSON.parse(String(row.body)) as ApprovalRecord,
       }));
     },
     transaction: (fn) => {
