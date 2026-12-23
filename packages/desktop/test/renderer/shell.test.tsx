@@ -20,6 +20,8 @@ function harness(hash = "") {
       return () => {};
     },
     room: async () => null,
+    onCommand: () => () => {},
+    startEngine: async () => false,
   };
   return { page, bridge, send: (gateId: string) => listener(gateId) };
 }
@@ -27,7 +29,7 @@ function harness(hash = "") {
 const shell = ({ bridge, page }: ReturnType<typeof harness>) => {
   const connection = createConnection({ bridge });
   const html = renderToStaticMarkup(
-    <App route={createRoute(bridge, page)} connection={connection} />,
+    <App route={createRoute(bridge, page)} connection={connection} bridge={bridge} />,
   );
   connection.close();
   return html;
@@ -36,9 +38,10 @@ const shell = ({ bridge, page }: ReturnType<typeof harness>) => {
 describe("the app shell", () => {
   test("opens on the films when no link named a gate", () => {
     const html = shell(harness());
-    expect(html).toContain("framevise");
+    expect(html).toContain(">Films</p>");
     expect(html).toContain('<h1 tabindex="-1">Films</h1>');
-    expect(html).toContain("Looking for the engine");
+    expect(html).toContain('data-engine="looking"');
+    expect(html).toContain("Connecting");
   });
 
   test("keeps the routed gate across a reload", () => {

@@ -1,0 +1,130 @@
+/** The bar's words and marks, and the not-running screen, as the page renders them. */
+import { describe, expect, test } from "bun:test";
+import type { RoomFilmSummary } from "@framevise/spec";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Bar } from "../../src/renderer/app/Bar.tsx";
+import { NotRunning } from "../../src/renderer/app/NotRunning.tsx";
+import { agentLine, filmLine, filmsLine, nextWaiting } from "../../src/renderer/app/words.ts";
+
+const GATES = ["research", "concept", "look", "styleframes", "beat", "film"];
+
+function film(
+  slug: string,
+  done: number,
+  over: Partial<RoomFilmSummary> = {},
+  waits = true,
+): RoomFilmSummary {
+  const now = GATES[done] ?? null;
+  return {
+    film: slug,
+    title: `The ${slug}`,
+    mode: "film",
+    stage: now,
+    gate: waits && now ? { gate_id: `${slug}.${now}`, stage: now, status: "pending" } : null,
+    job: null,
+    approvals: {
+      done,
+      of: GATES.length,
+      now,
+      steps: GATES.map((id, i) => ({ id, approved: i < done })),
+    },
+    ...over,
+  };
+}
+
+const rendering = (progress?: number, status: "running" | "queued" = "running") => ({
+  job: { id: "j", kind: "hyperframes", status, ...(progress === undefined ? {} : { progress }) },
+});
+
+const bar = (films: RoomFilmSummary[] | undefined, gateId: string | null, status = "online") =>
+  renderToStaticMarkup(
+    <Bar status={status as "online"} films={films} gateId={gateId} onFilms={() => {}} />,
+  );
+
+describe("the bar's words", () => {
+  test("say what a film waits for", () => {
+    expect(filmLine(film("kite", 5))).toBe("Finished film, waiting for you");
+    expect(filmLine(film("kite", 4))).toBe("Hardest scene, waiting for you");
+    expect(filmLine(film("kite", 3))).toBe("Stills, waiting for you");
+    expect(filmLine(film("kite", 2, {}, false))).toBe("Nothing waits for you");
+    expect(filmLine(film("kite", 6))).toBe("All approved");
+  });
+
+  test("say how many films wait", () => {
+    expect(filmsLine(undefined)).toBe("");
+    expect(filmsLine([film("a", 6)])).toBe("Nothing waits for you");
+    expect(filmsLine([film("a", 0)])).toBe("1 waits for you");
+    expect(filmsLine([film("a", 0), film("b", 1)])).toBe("2 wait for you");
+  });
+
+  test("say one thing about the agent, a render before a wait", () => {
+    expect(agentLine("online", [film("a", 1)])).toEqual({
+      words: "Your agent is waiting for you",
+      tone: "agent",
+    });
+    expect(agentLine("online", [film("a", 1), film("b", 2, rendering(0.404), false)])).toEqual({
+      words: "Rendering,",
+      percent: "40%",
+      tone: "agent",
+    });
+    expect(agentLine("online", [film("b", 2, rendering(), false)])?.words).toBe("Rendering");
+    expect(agentLine("online", [film("b", 2, rendering(0, "queued"), false)])?.words).toBe(
+      "Waiting to render",
+    );
+    expect(agentLine("online", [film("a", 6)])).toBeUndefined();
+    expect(agentLine("offline", [film("a", 1)])?.words).toBe("framevise is not running");
+  });
+
+  test("open the next waiting film, round to the first", () => {
+    const films = [film("c", 1), film("a", 0), film("b", 6)];
+    expect(nextWaiting(films, null)).toBe("a.research");
+    expect(nextWaiting(films, "a.research")).toBe("c.concept");
+    expect(nextWaiting(films, "c.concept")).toBe("a.research");
+    expect(nextWaiting(films, "b.film")).toBe("c.concept");
+    expect(nextWaiting([film("a", 0)], "a.research")).toBeUndefined();
+    expect(nextWaiting([film("a", 6)], null)).toBeUndefined();
+  });
+});
+
+describe("the bar", () => {
+  const films = [film("kite", 4), film("tide", 0), film("moss", 6)];
+
+  test("names the film, counts what waits and marks the current approval", () => {
+    const html = bar(films, "kite.beat");
+    expect(html).toContain("The kite");
+    expect(html).toContain("Hardest scene, waiting for you");
+    expect(html).toContain('class="count" aria-hidden="true">2</span>');
+    expect(html).toContain('aria-label="Approvals, 4 of 6 given"');
+    expect(html).toContain('aria-current="step"><span>Hardest scene</span>');
+    expect(html).toContain(">5 of 6</p>");
+    // Read as a list, not pressed: the films button is the bar's only one.
+    expect(html.match(/<button/g)).toHaveLength(1);
+  });
+
+  test("on the films has no button and no approvals", () => {
+    const html = bar(films, null);
+    expect(html).toContain("2 wait for you");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("<ol");
+  });
+
+  test("with no engine says only that", () => {
+    const html = bar(films, "kite.beat", "offline");
+    expect(html).toContain("Not connected");
+    expect(html).toContain("framevise is not running");
+    expect(html).not.toContain("The kite");
+  });
+});
+
+describe("the not-running screen", () => {
+  const screen = (stopped: boolean) =>
+    renderToStaticMarkup(<NotRunning stopped={stopped} start={async () => true} />);
+
+  test("has one button, and says whether it ran", () => {
+    expect(screen(false)).toContain("framevise is not running");
+    expect(screen(false)).not.toContain("rendering has stopped");
+    expect(screen(true)).toContain("framevise has stopped");
+    expect(screen(true).match(/<button/g)).toHaveLength(1);
+    expect(screen(true)).toContain("Start framevise");
+  });
+});

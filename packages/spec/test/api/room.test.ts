@@ -62,7 +62,9 @@ describe("a listed film", () => {
 
   test("says its title and its approvals", () => {
     assert.ok(ok(RoomFilmSummary, film));
-    assert.ok(ok(RoomFilmSummary, { ...film, approvals: { done: 0, of: 0, now: null, steps: [] } }));
+    assert.ok(
+      ok(RoomFilmSummary, { ...film, approvals: { done: 0, of: 0, now: null, steps: [] } }),
+    );
     for (const bad of [
       { ...film, title: "" },
       { ...film, title: undefined },

@@ -1,39 +1,320 @@
-/* The bar over every screen. */
+/*
+ * The bar in the window's title, over every screen. It drags the window; its button does not. Its
+ * left padding clears the Mac's window buttons at every zoom, and is the usual one in full screen,
+ * where there are none.
+ */
 .bar {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 14px;
   height: var(--bar-height);
-  padding: 0 var(--space-4);
-  background: var(--panel);
+  padding: 0 14px 0 max(14px, env(titlebar-area-x, 0px));
+  background: linear-gradient(var(--raise), var(--panel));
   box-shadow:
     inset 0 1px 0 var(--lip),
     0 1px 0 var(--deck);
+  user-select: none;
+  app-region: drag;
 }
 
-.wordmark {
+.bar button {
+  app-region: no-drag;
+}
+
+.films-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--owner);
+  color: var(--deck);
+  font: 600 11px / 1 var(--mono);
+}
+
+.bar-title {
+  flex: 0 0 196px;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.bar-title p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-title p:first-child {
   font-weight: 600;
 }
 
-.engine-state {
-  margin-left: auto;
+.bar-title p:last-child {
   color: var(--text-2);
-  font-size: var(--type-mono);
+  font-size: var(--type-label);
 }
 
-.engine-state::before {
+/* What is left of the bar is the approvals'; how they are shown goes by how much that is. */
+.bar-middle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.approvals {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approvals li {
+  display: flex;
+  flex: 0 1 86px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--type-label);
+}
+
+.approvals li::before {
   content: "";
-  display: inline-block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--lit);
+}
+
+.approvals li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approvals li.given {
+  color: var(--text-2);
+}
+
+.approvals li.given::before {
+  background: var(--text-2);
+}
+
+.approvals li.now {
+  color: var(--owner);
+  font-weight: 600;
+}
+
+.approvals li.now::before {
+  background: var(--owner);
+}
+
+.approvals-count {
+  display: none;
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--type-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Too little room for names: the marks alone, with the number of the current one. */
+@container (max-width: 539px) {
+  .approvals {
+    flex: 0 1 auto;
+  }
+
+  .approvals li {
+    flex: 0 1 18px;
+    width: 18px;
+  }
+
+  .approvals li > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .approvals-count {
+    display: block;
+  }
+}
+
+/* One width, so that nothing moves while a render counts up. */
+.agent {
+  display: flex;
+  flex: 0 0 200px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--type-mono);
+  white-space: nowrap;
+}
+
+.agent[data-tone="agent"] {
+  color: var(--agent);
+}
+
+.dot {
+  flex: none;
   width: 7px;
   height: 7px;
-  margin-right: var(--space-2);
-  border: 1px solid var(--text-3);
+  border: 1px solid;
   border-radius: 50%;
 }
 
-.engine-state[data-status="online"]::before {
-  background: var(--text-3);
+.agent[data-tone="agent"] .dot {
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.agent-words:empty {
+  display: none;
+}
+
+/*
+ * A slot as wide as "100%", filled from the left: the words before it never move, and the space a
+ * shorter number leaves is at the window's edge.
+ */
+.percent {
+  min-width: 4ch;
+  margin-left: -0.5ch;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The bar already says "Films"; the heading stays for who moves by headings. */
+.films > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Under 720 px the approvals are "5 of 7" and the agent is its mark, both still read out whole. */
+@media (max-width: 719px) {
+  .bar {
+    gap: var(--space-2);
+  }
+
+  .bar-title {
+    flex: 1;
+  }
+
+  .bar-middle {
+    flex: none;
+    container-type: normal;
+  }
+
+  .approvals {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .approvals-count {
+    display: block;
+  }
+
+  .agent {
+    flex: none;
+    min-width: 7px;
+  }
+
+  .agent-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.not-running {
+  position: fixed;
+  inset: var(--bar-height) 0 0;
+  z-index: 2;
+  display: flex;
+  padding: var(--space-6) var(--space-5);
+  overflow: auto;
+  background: var(--well);
+}
+
+/* In the middle when there is room, and from the top, all of it reachable, when there is not. */
+.not-running > div {
+  display: grid;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: 620px;
+  margin: auto;
+  font-size: var(--type-heading);
+  line-height: 1.55;
+}
+
+.not-running .icon {
+  width: 34px;
+  height: 34px;
+  stroke-width: 1;
+}
+
+.not-running h1 {
+  font-size: var(--type-display);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.not-running section {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+  padding-left: var(--space-5);
+  border-left: 3px solid var(--text);
+}
+
+.by-hand {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--type-body);
+}
+
+.by-hand .row {
+  align-items: center;
+}
+
+.by-hand pre {
+  user-select: text;
+}
+
+@media (max-width: 719px) {
+  .not-running h1 {
+    font-size: var(--type-title);
+  }
+
+  .not-running section {
+    padding-left: var(--space-4);
+  }
 }

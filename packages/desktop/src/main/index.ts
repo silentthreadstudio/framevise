@@ -4,14 +4,15 @@
  */
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { app, BrowserWindow, ipcMain, protocol } from "electron";
-import { ROOM_CHANNEL } from "../preload/bridge.ts";
+import { app, BrowserWindow, ipcMain, Menu, protocol } from "electron";
+import { COMMAND_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { roomHandler } from "./room/handover.ts";
+import { engineStarter, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
   ROOM_PAGE,
@@ -19,6 +20,8 @@ import {
   registerRoomScheme,
   roomProtocolHandler,
 } from "./room-protocol.ts";
+import { menuTemplate } from "./window/menu.ts";
+import { keepButtonsInTheBar, TITLE_BAR, zoom } from "./window/title-bar.ts";
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
@@ -80,15 +83,28 @@ function start() {
   const win = new BrowserWindow({
     width: 1360,
     height: 880,
-    minWidth: 560,
+    minWidth: 420,
     minHeight: 420,
-    backgroundColor: "#111111",
+    // `--deck`, so that the window is the app's ground before the page draws.
+    backgroundColor: "#0c0b0b",
     useContentSize: true,
     title: "framevise",
+    ...TITLE_BAR,
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });
   confineWindow(win.webContents);
+  keepButtonsInTheBar(win);
   ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
+  const start = engineStarter({ appPath: app.getAppPath(), resources: process.resourcesPath });
+  ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menuTemplate({
+        command: (command) => win.webContents.send(COMMAND_CHANNEL, command),
+        zoom: (by) => zoom(win, by),
+      }),
+    ),
+  );
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.

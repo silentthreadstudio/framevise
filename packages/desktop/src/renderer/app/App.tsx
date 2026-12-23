@@ -1,44 +1,75 @@
-/** The app shell: the bar with the way back and the engine's state, over the films or one gate,
- * which is watched in the screening room or read on the board. */
-import { useEffect, useSyncExternalStore } from "react";
+/** The app shell: the bar, over the films or one gate, which is watched in the screening room or
+ * read on the board, and over both the screen for when no engine answers. */
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { FrameviseBridge } from "../../preload/bridge.ts";
 import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
-import { type Connection, type ConnectionState, useConnection } from "../shared/engine/index.ts";
-import { Button } from "../shared/ui/index.ts";
+import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
+import { Bar } from "./Bar.tsx";
+import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
+import { nextWaiting } from "./words.ts";
 
-export function App({ route, connection }: { route: Route; connection: Connection }) {
+export function App({
+  route,
+  connection,
+  bridge,
+}: {
+  route: Route;
+  connection: Connection;
+  bridge: Pick<FrameviseBridge, "onCommand" | "startEngine">;
+}) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const state = useConnection(connection);
+  const { data: films } = useResource(
+    connection,
+    "bar",
+    (client) => client.films(),
+    () => true,
+  );
   const screened = gateId === null ? undefined : screenedGate(gateId);
+  const offline = state.status === "offline";
   useEffect(() => {
     document.title = titleOf(gateId);
   }, [gateId]);
 
+  /** What a menu choice is carried out on, as it is when the choice is made. */
+  const latest = useRef({ films, offline });
+  latest.current = { films, offline };
+  useEffect(
+    () =>
+      bridge.onCommand((command) => {
+        const now = latest.current;
+        if (now.offline) return;
+        if (command === "all-films") return route.open(null);
+        if (command !== "next-waiting") return;
+        const next = nextWaiting(now.films ?? [], route.current());
+        if (next) route.open(next);
+      }),
+    [bridge, route],
+  );
+
   return (
     <div className="shell">
-      <header className="bar">
-        <span className="wordmark">framevise</span>
-        {gateId !== null && (
-          <Button variant="quiet" onClick={() => route.open(null)}>
-            All films
-          </Button>
+      <Bar status={state.status} films={films} gateId={gateId} onFilms={() => route.open(null)} />
+      <div className="screens" inert={offline}>
+        {gateId === null ? (
+          <Films connection={connection} onOpen={route.open} />
+        ) : screened ? (
+          <ScreeningRoom
+            key={gateId}
+            gateId={gateId}
+            gate={screened}
+            connection={connection}
+            onOpen={route.open}
+          />
+        ) : (
+          <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
         )}
-        <EngineState state={state} />
-      </header>
-      {gateId === null ? (
-        <Films connection={connection} onOpen={route.open} />
-      ) : screened ? (
-        <ScreeningRoom
-          key={gateId}
-          gateId={gateId}
-          gate={screened}
-          connection={connection}
-          onOpen={route.open}
-        />
-      ) : (
-        <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
+      </div>
+      {offline && (
+        <NotRunning stopped={state.client !== undefined} start={() => bridge.startEngine()} />
       )}
     </div>
   );
@@ -50,19 +81,4 @@ export function titleOf(gateId: string | null): string {
   const [film, ...stage] = gateId.split(".");
   const name = stage.join(".") === "animatic" ? "rough cut" : stage.join(".");
   return `Review ${name} · ${film} · framevise`;
-}
-
-const STATES = {
-  looking: "Looking for the engine",
-  offline: "Engine not running",
-  online: "Engine connected",
-} as const;
-
-/** The engine's state, announced when it changes. Its origin and token are never shown. */
-function EngineState({ state }: { state: ConnectionState }) {
-  return (
-    <p className="engine-state" data-status={state.status} role="status">
-      {STATES[state.status]}
-    </p>
-  );
 }

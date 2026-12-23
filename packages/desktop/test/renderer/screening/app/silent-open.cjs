@@ -5,13 +5,10 @@
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
   const { until, expect, step, go, both, approve } = h;
-  await until("document.querySelector('.engine-state')", "drawn");
+  await until("document.querySelector('[data-part=bar]')", "drawn");
   step("make");
   step("gates");
-  await until(
-    "document.querySelector('.engine-state').textContent === 'Engine connected'",
-    "online",
-  );
+  await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   win().webContents.session.webRequest.onBeforeRequest({ urls: ["http://*/*"] }, (d, done) => {
     done({ cancel: d.url.includes("/film.json") });
   });

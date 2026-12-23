@@ -43,3 +43,11 @@
   color: var(--text);
   font-weight: 600;
 }
+
+.segmented button[aria-pressed="true"]:hover:not(:disabled) {
+  background: linear-gradient(to bottom, var(--key-lit-top), var(--key-lit-bottom));
+}
+
+.segmented button[aria-pressed="true"]:active:not(:disabled) {
+  background: var(--key-down);
+}

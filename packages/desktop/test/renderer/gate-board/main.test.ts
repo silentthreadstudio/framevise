@@ -10,9 +10,29 @@ const calls: unknown[][] = [];
 const note = (...call: unknown[]) => void calls.push(call);
 const mainFrame = {};
 let handler: ((event: { senderFrame: unknown }) => unknown) | undefined;
+let starter: typeof handler;
+
+type Item = { label?: string; role?: string; click?: () => void; submenu?: Item[] };
+let menu: Item[] = [];
+let zoomed = 1;
 
 class BrowserWindow {
-  webContents = { mainFrame, on() {}, setWindowOpenHandler() {}, send() {} };
+  constructor(options: Record<string, unknown>) {
+    note("window", options);
+  }
+  setWindowButtonPosition(position: unknown) {
+    note("buttons", position);
+  }
+  webContents = {
+    mainFrame,
+    on() {},
+    setWindowOpenHandler() {},
+    send: (...sent: unknown[]) => note("send", ...sent),
+    getZoomFactor: () => zoomed,
+    setZoomFactor: (factor: number) => {
+      zoomed = factor;
+    },
+  };
   loadURL(url: string) {
     note("loadURL", url);
     return Promise.resolve();
@@ -28,10 +48,17 @@ mock.module("electron", () => ({
     setAsDefaultProtocolClient: () => true,
   },
   BrowserWindow,
+  Menu: {
+    buildFromTemplate: (template: Item[]) => template,
+    setApplicationMenu: (built: Item[]) => {
+      menu = built;
+    },
+  },
   ipcMain: {
     handle: (channel: string, fn: typeof handler) => {
       note("handle", channel);
-      handler = fn;
+      if (channel === "fv:room") handler = fn;
+      else starter = fn;
     },
   },
   protocol: {
@@ -84,5 +111,36 @@ describe("main", () => {
       token: "tok",
     });
     expect(handler?.({ senderFrame: {} })).toBeNull();
+
+    // A frame that is not the window's own starts nothing.
+    expect(calls).toContainEqual(["handle", "fv:start"]);
+    expect(await starter?.({ senderFrame: {} })).toBe(false);
+
+    const window = calls.find(([name]) => name === "window")?.[1];
+    expect(window).toMatchObject({
+      width: 1360,
+      height: 880,
+      minWidth: 420,
+      titleBarStyle: "hidden",
+      titleBarOverlay: { height: 48 },
+      trafficLightPosition: { x: 14, y: 17 },
+      backgroundColor: "#0c0b0b",
+    });
+
+    const item = (top: string, label: string) =>
+      menu.find((m) => m.label === top)?.submenu?.find((i) => i.label === label);
+    item("Go", "All Films")?.click?.();
+    item("Go", "Next Waiting")?.click?.();
+    expect(calls).toContainEqual(["send", "fv:command", "all-films"]);
+    expect(calls).toContainEqual(["send", "fv:command", "next-waiting"]);
+    // Copy, paste, undo and close are the system's own roles.
+    expect(menu.map((m) => m.role ?? m.label)).toContain("editMenu");
+    expect(item("File", undefined as never)?.role).toBe("close");
+
+    item("View", "Zoom In")?.click?.();
+    expect(zoomed).toBe(1.1);
+    item("View", "Actual Size")?.click?.();
+    expect(zoomed).toBe(1);
+    expect(calls).toContainEqual(["buttons", { x: 14, y: 19 }]);
   });
 });

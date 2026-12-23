@@ -113,13 +113,10 @@ module.exports = async ({ app, win }) => {
     if (MEASURE && median(results) > 150) throw new Error(`median ${median(results)} ms`);
   };
 
-  await until("document.querySelector('.engine-state')", "drawn");
+  await until("document.querySelector('[data-part=bar]')", "drawn");
   step("make");
   step("gates");
-  await until(
-    "document.querySelector('.engine-state').textContent === 'Engine connected'",
-    "online",
-  );
+  await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   // The beat gate: both formats load, the player opens on frame 0.
   await go("beat-film.beat", `${readout}?.dataset.frame === '0' && !${approve}.disabled`);

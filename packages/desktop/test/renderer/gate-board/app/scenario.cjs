@@ -67,13 +67,10 @@ module.exports = async ({ electron, app, win }) => {
     "!/^(Loading|Reading)/.test(document.getElementById('why-not')?.textContent ?? '')";
 
   // The app is open first, and the engine starts after it.
-  await until("document.querySelector('.engine-state')", "drawn");
+  await until("document.querySelector('[data-part=bar]')", "drawn");
   step("make");
   step("gates");
-  await until(
-    "document.querySelector('.engine-state').textContent === 'Engine connected'",
-    "online",
-  );
+  await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
 
   // A tick holds for the files that were there when it was made.
   await go("bin-film.research", `document.querySelector('.check') && ${loaded}`);
@@ -244,7 +241,7 @@ module.exports = async ({ electron, app, win }) => {
   cancel = 1;
   await unshown();
   process.kill(engine(), "SIGTERM");
-  await until("document.querySelector('.engine-state').textContent !== 'Engine connected'", "gone");
+  await until("document.querySelector('[data-part=bar]').dataset.engine !== 'online'", "gone");
   await expect(`!${again} && ${said("loads the files again then")}`, "no Load again offline");
   step("start");
   await until(`${stills} && !${approve}.disabled`, "loaded again by itself");

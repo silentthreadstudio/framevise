@@ -9,13 +9,10 @@ module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "odd.ts");
   const { js, until, expect, step, journal, go, press, pause, both, click, approve } = h;
   const { loaded, readout } = h;
-  await until("document.querySelector('.engine-state')", "drawn");
+  await until("document.querySelector('[data-part=bar]')", "drawn");
   step("make");
   step("gates");
-  await until(
-    "document.querySelector('.engine-state').textContent === 'Engine connected'",
-    "online",
-  );
+  await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   const video = "document.querySelector('.screen-video[data-active]')";
   const button = (name) =>
     `[...document.querySelectorAll('.control-row button')].find((b) => b.textContent === '${name}')`;

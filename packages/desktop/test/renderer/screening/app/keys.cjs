@@ -6,13 +6,10 @@
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
   const { js, until, step, go, pause, loaded, readout } = h;
-  await until("document.querySelector('.engine-state')", "drawn");
+  await until("document.querySelector('[data-part=bar]')", "drawn");
   step("make");
   step("gates");
-  await until(
-    "document.querySelector('.engine-state').textContent === 'Engine connected'",
-    "online",
-  );
+  await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   await go("beat-film.beat", `${readout}?.dataset.frame === '0' && ${loaded}`);
 
   const debug = win().webContents.debugger;
@@ -74,6 +71,7 @@ module.exports = async ({ app, win }) => {
     "a quiet button": "header button.quiet",
     Play: ".control-row button.play",
     "one of a few": ".segmented button[aria-pressed=false]",
+    "the chosen one of a few": ".segmented button[aria-pressed=true]",
   };
   for (const [value, still] of [
     ["no-preference", false],
@@ -111,6 +109,18 @@ module.exports = async ({ app, win }) => {
   if (!pressed.shadow.includes("0px -2px 0px 0px inset") || pressed.shadow === other.shadow) {
     throw new Error(`the chosen one: ${pressed.shadow}`);
   }
+
+  // A key held down answers the pointer and the press like any other.
+  const mute = ".control-row button[aria-pressed]";
+  await js(`document.querySelector('${mute}').click()`);
+  await until(`document.querySelector('${mute}[aria-pressed=true]')`, "held");
+  const held = {};
+  for (const state of ["rest", "hover", "pressed"]) held[state] = await look(mute, state);
+  differ("a held key", held);
+  if (held.pressed.move !== "matrix(1, 0, 0, 1, 0, 1)") {
+    throw new Error(`a held key pressed: ${held.pressed.move}`);
+  }
+  await js(`document.querySelector('${mute}').click()`);
 
   // A field keeps its edge, and says it is being written in with the owner's colour.
   const colour = (token) =>
@@ -156,6 +166,9 @@ module.exports = async ({ app, win }) => {
       return [...document.querySelectorAll('button')]
         .filter((b) => b.checkVisibility() && !b.disabled && b.getBoundingClientRect().width > 2)
         .flatMap((b) => {
+          if (getComputedStyle(b).transitionDelay.split(', ').some((d) => d !== '0s')) {
+            return [b.textContent.trim() + ' waits before it answers'];
+          }
           const ground = behind(b);
           const ink = rgb(getComputedStyle(b).color)[0];
           const own = fills(b).length ? fills(b) : [ground];

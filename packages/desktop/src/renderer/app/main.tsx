@@ -19,4 +19,4 @@ const route = createRoute(window.framevise, window);
 const connection = createConnection({ bridge: window.framevise });
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root");
-createRoot(root).render(<App route={route} connection={connection} />);
+createRoot(root).render(<App route={route} connection={connection} bridge={window.framevise} />);

@@ -75,6 +75,8 @@
   --type-body: 13px;
   --type-heading: 15px;
   --type-title: 20px;
+  /* A screen that says one thing, such as framevise not running. */
+  --type-display: 34px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -92,6 +94,7 @@
   --control-small: 24px;
   --control: 30px;
   --control-large: 36px;
+  --control-hero: 46px;
   --bar-height: 48px;
   --inspector: 320px;
 

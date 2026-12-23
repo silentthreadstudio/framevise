@@ -305,9 +305,19 @@ describe("what the critic said of a concept", () => {
 
 describe("the films list", () => {
   const films: RoomFilmSummary[] = [
-    { film: "quiet", mode: "film", stage: "look", gate: null, job: null },
+    {
+      film: "quiet",
+      title: "quiet",
+      mode: "film",
+      stage: "look",
+      gate: null,
+      job: null,
+      approvals: { done: 0, of: 0, now: null, steps: [] },
+    },
     {
       film: "boats",
+      title: "boats",
+      approvals: { done: 0, of: 0, now: null, steps: [] },
       mode: "film",
       stage: "concept",
       gate: { gate_id: "boats.concept", stage: "concept", status: "pending" },

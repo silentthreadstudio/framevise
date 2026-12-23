@@ -2,17 +2,29 @@
  * The preload script: runs sandboxed with context isolation and exposes exactly the bridge, nothing else.
  */
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
-import { type FrameviseBridge, GATE_CHANNEL, ROOM_CHANNEL } from "./bridge.ts";
+import {
+  COMMAND_CHANNEL,
+  type FrameviseBridge,
+  GATE_CHANNEL,
+  type MenuCommand,
+  ROOM_CHANNEL,
+  START_CHANNEL,
+} from "./bridge.ts";
+
+/** Hands the page one value per message, never the message's event. */
+function listen<T>(channel: string, listener: (value: T) => void): () => void {
+  const forward = (_event: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, forward);
+  return () => {
+    ipcRenderer.removeListener(channel, forward);
+  };
+}
 
 const bridge: FrameviseBridge = {
   pathForFile: (file) => webUtils.getPathForFile(file),
-  onGate(listener) {
-    const forward = (_event: IpcRendererEvent, gateId: string) => listener(gateId);
-    ipcRenderer.on(GATE_CHANNEL, forward);
-    return () => {
-      ipcRenderer.removeListener(GATE_CHANNEL, forward);
-    };
-  },
+  onGate: (listener) => listen<string>(GATE_CHANNEL, listener),
+  onCommand: (listener) => listen<MenuCommand>(COMMAND_CHANNEL, listener),
+  startEngine: () => ipcRenderer.invoke(START_CHANNEL),
   room: () => ipcRenderer.invoke(ROOM_CHANNEL),
 };
 

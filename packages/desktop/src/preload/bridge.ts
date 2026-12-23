@@ -9,6 +9,16 @@ export const GATE_CHANNEL = "fv:gate";
 /** The renderer asks main on this channel for the running engine's room handover. */
 export const ROOM_CHANNEL = "fv:room";
 
+/** Main sends the menu's choice on this channel, for the page to carry out. */
+export const COMMAND_CHANNEL = "fv:command";
+
+/** The renderer asks main on this channel to start the engine. The message carries nothing. */
+export const START_CHANNEL = "fv:start";
+
+/** What the menu can ask of the page. */
+export const COMMANDS = ["all-films", "next-waiting"] as const;
+export type MenuCommand = (typeof COMMANDS)[number];
+
 /** How to reach the running engine's HTTP listener on 127.0.0.1. */
 export interface RoomHandover {
   origin: string;
@@ -23,4 +33,8 @@ export interface FrameviseBridge {
   onGate(listener: (gateId: string) => void): () => void;
   /** The running engine's origin and token, or null when no engine runs. */
   room(): Promise<RoomHandover | null>;
+  /** Calls `listener` with each choice made in the menu; returns the unsubscribe. */
+  onCommand(listener: (command: MenuCommand) => void): () => void;
+  /** Starts the engine as the command does, unless one already answers; false when it did not start. */
+  startEngine(): Promise<boolean>;
 }
