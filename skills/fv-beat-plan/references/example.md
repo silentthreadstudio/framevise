@@ -127,7 +127,6 @@ const stand = (id, w, h) => {
 };
 
 function renderAt(t) {
-  // Seen close: it climbs, gathers in, then spills.
   const gather = travel(t, T.cues.over - 0.35, T.cues.over);
   const spill = arrive(t, T.cues.over, T.cues.over + 0.3);
   stand("dough", 1.35 * (560 - 40 * gather + 240 * spill), 1.35 * (220 + 100 * t));
@@ -220,7 +219,6 @@ function renderAt(t) {
   const sink = travel(t, T.cues.dome - 0.25, T.cues.dome);
   const dome = arrive(t, T.cues.dome, T.cues.dome + 0.35);
   const high = 620 + coast + pushed - 30 * sink + 90 * dome;
-  // From the hook's close view out to a wide one.
   const near = 1.35 - 0.35 * travel(t, 0, 1.2);
   stand("tin", 600 * near, 400 * near);
   stand("dough", (760 + 80 * dome) * near, high * near);
@@ -264,9 +262,10 @@ Why does bread rise?
 Yeast makes gas. The dough traps it.
 
 ## Plan
-- hook · leads: the beat itself · stays: the dough and its tin · change: the dough spills over the tin, near the middle · until then: it climbs · next: carried
-- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: the view pulls out and gas rises · next: end
+- hook · view: close · leads: the beat itself · stays: the dough and its tin · change: the dough spills over the tin, near the middle · until then: it climbs · next: carried
+- answer · view: wide · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: the view pulls out and gas rises · next: end
 Riskiest: the join hook into answer: the dough must not jump.
+Biggest: hook, because the spill fills the frame.
 Rests: the end of answer, so the last line can be read.
 Glance: none.
 ```

@@ -8,14 +8,15 @@ metadata:
 
 # The script step: plan the scenes, make the grey film
 
-The owner watches the whole film in grey boxes and approves its movement, timing and words. The look
-goes on top later and must move nothing. A scene is a `beat` in the files.
+The owner approves the grey film's movement, timing and words. The look goes on top later and must
+move nothing. A scene is a `beat` in the files.
 
-Read `concept.json` (the picked option), the research, `film.json` and any notes. Work in order.
+Read `concept.json` (the picked option), research, `film.json` and notes. Work in order.
 
 ## 1. The words
 
-Write `script.md`: the narration, short lines, one idea at a time, the user's words. Every number in
+Write `script.md`: the narration, or with no voice the words on screen, short lines, one idea at a
+time, the user's words. A headline never says what the picture already shows. Every number in
 it and in `world.text` needs a fact in `research/facts.json`, or submit refuses it. No proof: cut the number.
 
 ## 2. The plan
@@ -24,14 +25,16 @@ End `script.md` with this, one line per scene:
 
 ```
 ## Plan
-- hook · leads: the beat itself · stays: the dough · change: it spills over the tin, near the middle · until then: it climbs · next: carried
-- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: gas rises and stays under its top · next: end
+- hook · view: close · leads: the beat itself · stays: the dough · change: it spills over the tin, near the middle · until then: it climbs · next: carried
+- answer · view: wide · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: gas rises and stays under its top · next: end
 Riskiest: the join hook into answer: the dough must not jump.
+Biggest: hook, because the spill fills the frame.
 Rests: the end of answer, so the last line can be read.
 Glance: none.
 ```
 
 - **No digits in these lines** (each would need a fact): name scenes with words.
+- `view`: the framing, such as wide, close or from above.
 - `leads` is what sets the scene's timing: `a word`, `a bar`, `an event in a recording or clip`, or
   `the beat itself`.
 - `change` is the one thing the viewer waits for in this scene, and when it comes, in words: early,
@@ -40,8 +43,10 @@ Glance: none.
   made of words, the word is the thing: what it does (grows, breaks, turns into the next) is the
   change. At most one scene in a film may be quiet on purpose, never the first: write
   `change: none, quiet because …` and tell the owner at the gate.
-- Give the film a shape: each scene differs from the one before in framing, size or speed, and one
-  change is the biggest of the film. In a carried scene, make the difference after the join.
+- Give the film a shape: each scene differs from the one before in framing or size, and speed where
+  it helps. In a carried scene, make the difference after the join.
+- `Biggest`: the film's biggest change. It fills the frame, never a short move in a small wide
+  shot.
 - `stays` is what stays on screen. `next` is `carried`, `end`, or why it cuts.
 - `Riskiest` is one scene or one join, and why it could fail.
 - `Rests` names every place the picture holds still, the ending included, or `none`.
@@ -51,8 +56,8 @@ Glance: none.
 
 Open [the whole example](references/example.md) first and copy its shape.
 
-In `film.json`, take out `composition` and put `beats`, in film order, at their final lengths. Add a
-format only if the owner asks: each needs its own page. For each scene:
+In `film.json`, take out `composition` and put `beats`, in film order, at their final lengths. Another
+format only if the owner asks. For each scene:
 
 - `id` a word, `dur` in seconds (2 frames or longer), `dir` `beats/<id>`.
 - Into the next scene, say one of two things. `carries` on this scene:
@@ -64,9 +69,11 @@ format only if the owner asks: each needs its own page. For each scene:
 
 Then in `film.json`, when the film needs them:
 
-- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s.
-- `intendedBlack`: `[{"from", "to"}]`, film seconds, where the picture is meant to be black, such as a
-  build from darkness.
+- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s. Time
+  it from `move.js`: a move that slows into place looks still before it ends, so start `from` about
+  0.8 s before the last move's end. A pause between two moves stays under 0.5 s, or gets its own.
+- `intendedBlack`: `[{"from", "to"}]`, film seconds, where black is meant, such as a build from
+  darkness.
 
 `beats/<id>/beat.json`:
 
@@ -82,15 +89,16 @@ Then in `film.json`, when the film needs them:
 Read the three basics in `fv-techniques` first.
 
 - The picture shows the change before the words explain it. A soft or physical thing may first
-  gather itself, with a short pull the other way or a slowing. The change is the fastest move of the
-  scene, and it lands before anything else starts.
-- One thing leads at a time: a text arrives before the change or after it lands, from the thing it
-  names or on its cue with a short move. It switches on only if you mean a cut.
-- Compose each format for its own shape: one main thing, large enough to read on a phone. Words
-  sit in `safe.title`, spoken captions in `safe.captions`. In 9x16 use the whole height: words near
-  the top, the thing as large as the room under them. What must be seen stays above
-  `safe.decorationBelowY` (4x5 has none); the app covers what is below: draw the ground, legs or
-  surroundings there, to the edge. Nothing passes over words, also while they arrive.
+  gather itself, with a short pull the other way or a slowing. The change is the scene's fastest
+  move.
+- One thing leads at a time: the scene's change lands before anything else starts. A text arrives
+  before it or after, from the thing it names or on its cue with a short move; it switches on only if
+  you mean a cut.
+- Compose each format for its own shape: one main thing, readable on a phone. Words sit in
+  `safe.title`, spoken captions in `safe.captions`. In 9x16 use the whole height: words near the
+  top, the thing as large as the room under them. What must be seen stays above
+  `safe.decorationBelowY` (4x5 has none); the app covers what is below, so draw ground or
+  surroundings to the edge. Nothing passes over words, even arriving ones.
 
 A scene's folder:
 
@@ -107,31 +115,30 @@ long, not several near-copies.
 
 - The grey set, and no other: background `#16181d`; greys `#3a3f47`, `#8b929c`, `#eceef1` (text);
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
-- Text: a font size at least 1.5 times the format's `floors.textPx` in `film.json`.
+- Text, stand-in names too: a font size at least 1.5 times the format's `floors.textPx`.
+- The page's `data-duration` is the scene's `dur`: change both.
 - The background goes on `#root`. A `body` background is not drawn.
-- A thing hard to draw is a box at its real size, its name painted by `look.css`
+- A thing hard to draw is a box its real size, named by `look.css`
   (`#dough::after { content: "dough"; }`). Never put that name in the page or `world.text`.
 - Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
   changes in it: thin lines, a few small dots and arriving words do not reach that.
-- A join: a box or part has the same place, size **and speed** on both sides. What is moving at the
-  cut keeps moving.
+- A join: a box or part has the same place, size **and speed** on both sides.
 - `move.js` uses `t` alone: no clock, no `Math.random()`, no CSS animation, no timer.
-- A page reads only its own folder.
 
 ### Many small parts (grains, drops, a crowd)
 
-**`move.js` says where each part is; `look/look.js` draws them all, in grey now.** Open [the canvas scene](references/many-parts.md) before writing one.
+**`move.js` says where each part is; `look/look.js` draws them all, in grey now.** Open [the canvas scene](references/many-parts.md) first.
 
 **To show an earlier scene again**, follow [the rewind](references/rewind.md). **Real footage** goes
-into the grey page itself, copied into the scene's folder and placed the same way.
+into the grey page itself, placed the same way: a page reads only its own folder, so copy it there.
 
 ## 5. Sound
 
 - `{{profile.cli.name}} asset add --synth tick|knock|swish --json` makes an effect: a
   `manifest.jsonl` row with `id` `synth-<name>` and capability `sfx`. No command makes a voice.
   Never invent an asset id.
-- An effect is one entry in a scene's `sfx`, when a `manifest.jsonl` row with capability `sfx` gives
-  its `asset`: `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>",
+- An effect is one entry in a scene's `sfx`, its `asset` a `manifest.jsonl` row with capability
+  `sfx`: `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>",
   "gainDb": -12, "kind": "action", "what": "the dough meets the rim"}`. `kind` is `action` or
   `accent`. With no voice, cue each contact, so its sound lands on it.
 - A stand-in voice (free local or the owner's rough take): say so at the gate, and offer real takes
@@ -141,9 +148,9 @@ into the grey page itself, copied into the scene's folder and placed the same wa
   "timeline/words.json", "aligner": {"model": "<what timed the words>", "stepMs": 20}}]`. That file is
   `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]` in take seconds, or `[]` if nobody timed
   them; then no cue names a word.
-- Then give each scene its part of the take in `film.json`,
+- Give each scene its part of the take in `film.json`,
   `"voice": {"slice": [from, to], "at": 0}`: take seconds, then where it starts in the scene. Cut
-  between words, and make `dur` long enough for it.
+  between words, and make `dur` long enough.
 - With no sound, tell the owner the grey film is silent.
 
 ## 6. Make it, look at it, submit
@@ -153,18 +160,15 @@ Each command with `--json`. Fix a failure before the next one.
 1. `{{profile.cli.name}} cues build`: writes `times.js`. Run it again after any time changes.
 2. `{{profile.cli.name}} check continuity`, then `{{profile.cli.name}} check reading-time`.
 3. `{{profile.cli.name}} render all`, again while `pending`.
-4. Time the rests from `move.js` as you wrote it. A move that slows into place looks still before it
-   ends: start `from` about 0.8 s before the last move's end. A pause between two moves stays under
-   0.5 s, or gets its own `intendedStill`.
-5. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
+4. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
    `film/animatic/`.
-6. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle and last of each
-   scene, and one while each text arrives. Is every word inside the frame and uncovered, does the
-   change show, does the join hold?
-7. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
+5. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: each scene's first, middle and
+   last, and one as each text arrives. Are words inside the frame and uncovered, does the change
+   show, does the join hold?
+6. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
    the gate's. Change nothing in `film/animatic/` by hand.
 
 ## Notes from the owner
 
-Change only what the notes name. **A scene sent back a second time:** before tuning it
-again, offer the owner two new ideas of what the scene is, one line each. Tune if the owner asks.
+Change only what the notes name. **A scene sent back a second time:** before tuning, offer two
+new ideas of what it is, one line each. Tune if the owner asks.

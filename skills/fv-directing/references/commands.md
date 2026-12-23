@@ -22,11 +22,7 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   copied into `idea.md`; without it `idea.md` is empty and must hold those words before research starts.
   `--format` is the film's one format (`16x9`, `9x16`, `1x1` or `4x5`); without it, `9x16`. Every
   film has the same steps; what it is made with is listed in `film.json` `sources`, and the script step checks
-  each one's files. A voice is
-  `"sources": [{"id": "voice", "kind": "voice", "take": "<asset id>", "words": "timeline/words.json",
-  "aligner": {"model": "<what timed the words>", "stepMs": 20}}]`, where `take` is the id `asset add` gave with
-  `--capability voice`, and the words file is `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]` in take
-  seconds, or `[]` when nobody timed them. An older
+  each one's files. An older
   `film.json` holds `timeline`: remove it before adding `sources`, keeping a voice driver there as a source with the
   id `voice`. `new` takes `--dir`, never `--film`.
 - `{{profile.cli.name}} next --json`: the next step, as
@@ -43,7 +39,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   - every number in `script.md` and `world.text` has a source, a measurement or a `notAClaim` reason in
     `research/facts.json`;
   - on a step that may render, each beat's `times.js` is what `cues build` would write now; a beat with a cue,
-    trigger, effect or text and no `times.js` is a miss too.
+    trigger, effect or text and no `times.js` is a miss too;
+  - on such a step, a voice `film.json` lists has at least one beat with a slice of it.
 - `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
@@ -87,6 +84,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `--licence-url` where you read it; give all you know, since a row is never edited. An unstated licence is recorded
   as `unknown`, the day is recorded, and framevise judges none of it. A used id, a link, a folder or a file too large
   exits 4.
+  A voice is then listed in `film.json`:
+  `"sources": [{"id": "voice", "kind": "voice", "take": "<asset id>", "words": "timeline/words.json",
+  "aligner": {"model": "<what timed the words>", "stepMs": 20}}]`, where `take` is the voice's `asset.id`, and
+  the words file is `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]` in take seconds, or `[]` when
+  nobody timed them. Each beat that plays it has `"voice": {"slice": [from, to], "at": 0}` in `film.json`: take
+  seconds, then where it starts in the beat.
 - `{{profile.cli.name}} asset add --synth tick|knock|swish [--id <id>] --json`: adds one of framevise's own effects
   as `synth-<name>`, or `<id>`. Each film gets its own version of each.
 - `{{profile.cli.name}} mix [--beat <id>] [--format <id>] --json`: mixes the film's sound, or one beat's: the
@@ -118,7 +121,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
 - `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,
   in film seconds and frames for each format, from the beats and the film's voice if it has one. It also writes
   `times.js` into each beat's folder, which the beat's pages load: that beat's triggers, cues, sfx and texts in
-  seconds from the beat's start, for each format. Never edit it. Returns
+  seconds from the beat's start, for each format. Never edit it. A `times.js` it did
+  not write is refused and kept. Returns
   `{film, written, marks, cues}`. Run it after a beat's times, a length or the voice changes, and before you
   render: the `sync`, `cue-range` and `onsets` checks judge nothing without it. It takes no step or gate. A cue
   or a text's time that does not resolve
