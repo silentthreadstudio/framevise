@@ -403,6 +403,26 @@ ${script}</script>`),
     });
   }
 
+  test("a page brought in on a frame is filmed before its callbacks take it away", async () => {
+    const { events } = await same(
+      {
+        "index.html": html(
+          `<script>setTimeout(() => { location.href = "b.html"; }, 700);</script>`,
+        ),
+        "b.html": html(
+          `b<script>requestAnimationFrame(() => { location.href = "two.html"; });</script>`,
+        ),
+        "two.html": BLACK,
+        "server.mjs": server(""),
+      },
+      [hold(900)],
+      {},
+      TAKES,
+    );
+    const [first, next] = events.filter((e) => e.kind === "navigate").map((e) => e.frame);
+    assert.equal(next, (first as number) + 1);
+  });
+
   test("time passes from each to the next, on every clock of the page", async () => {
     const { said } = await run(`
 let last, calls = 0, still = 0, apart = 0;

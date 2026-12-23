@@ -426,6 +426,8 @@ export class Take implements Film {
     // Animations end once for each frame, when all else has landed.
     let end = onFrame;
     let endedSome = false;
+    // A page that came in on this frame is photographed before its animation frames run.
+    let arrived = false;
     for (;;) {
       this.waiting = "the page's own scripts, fonts and images";
       // A few turns of the event loop, on a channel the fake clock does not hold.
@@ -446,6 +448,7 @@ export class Take implements Film {
         // A new page's are ended on this frame too, unless an ending is what led to it: two
         // pages that go to each other that way would do so for ever within one frame.
         end = onFrame && !endedSome;
+        arrived = true;
         continue;
       }
       // Quiet: all that is still on the way is held here, and the page waits for no more than that.
@@ -467,7 +470,7 @@ export class Take implements Film {
         if (end) await this.parts();
         this.waiting = "the page to run what is due on this frame";
         // One for each paint a screen at 60 a second makes in a frame's time.
-        const passes = Math.max(1, Math.round(60 / this.fps));
+        const passes = arrived ? 0 : Math.max(1, Math.round(60 / this.fps));
         const { ended, left } = await this.page.evaluate(
           async ([end, passes]) => {
             const screen = (window as unknown as EndingsWindow).__ends;
