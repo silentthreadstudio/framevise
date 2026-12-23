@@ -2,6 +2,7 @@
  * Shared pieces for the API suites: a fresh engine home per test (never the real one) with the toy
  * film registered, and a way to stop the engine an autostart left running there.
  */
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { toy } from "../process/toy.ts";
 
 export const SLUG = "toy";
+const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
 
 export interface Home {
   root: string;
@@ -68,4 +70,58 @@ function signal(pid: number, name: NodeJS.Signals): void {
   try {
     process.kill(pid, name);
   } catch {}
+}
+
+/** The child's events; with two @types/node versions installed, ChildProcess loses them. */
+export interface ChildEvents {
+  once(event: "exit", listener: (code: number | null) => void): void;
+}
+
+export interface Serve {
+  pid: number;
+  /** Ready (printed its info line), or the code it exited with. */
+  outcome: "ready" | number;
+  stderr: string;
+  /** The exit code, once the process has exited; -1 when a signal ended it. */
+  exited: Promise<number>;
+}
+
+/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (6 s cap). */
+export function serve(home: string): Promise<Serve> {
+  const child = spawn(process.execPath, [MAIN, "serve"], {
+    env: { ...process.env, FRAMEVISE_HOME: home },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise<number>((resolve) => {
+    (child as unknown as ChildEvents).once("exit", (code) => resolve(code ?? -1));
+  });
+  let stderr = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (text: string) => {
+    stderr += text;
+  });
+  const ready = new Promise<"ready">((resolve) => {
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (text: string) => {
+      out += text;
+      if (out.includes("\n")) resolve("ready");
+    });
+  });
+  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), 6_000).unref());
+  return Promise.race([ready, exited, cap]).then((outcome) => ({
+    pid: child.pid ?? -1,
+    outcome,
+    get stderr() {
+      return stderr;
+    },
+    exited,
+  }));
+}
+
+export async function stop(s: Serve): Promise<void> {
+  try {
+    process.kill(s.pid, "SIGTERM");
+  } catch {}
+  await s.exited;
 }

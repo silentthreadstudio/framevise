@@ -2,7 +2,8 @@
  * engine/api: the running engine (ADR 001). It takes the journal first, which admits one writer,
  * so a second engine started on the same home stops there and touches nothing. Then it opens the
  * gate page on 127.0.0.1 with a fresh session token, the room API beside it on the same listener,
- * answers the API on the Unix socket, and writes the lock file last, once it answers.
+ * answers the API on the Unix socket, and writes the lock file last, once it answers. It removes
+ * only the files it put in the home (`owned.ts`).
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { openFilms } from "./films.ts";
+import { newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
 import { createApi } from "./server.ts";
@@ -48,7 +50,10 @@ export interface Engine {
   readonly info: EngineInfo;
   /** The gate page's TCP port on 127.0.0.1. */
   readonly pagePort: number;
-  /** Stops both listeners, removes the socket, the token, then the lock, and closes the journal. */
+  /**
+   * Stops both listeners, removes the socket, the token, then the lock, as far as they are still
+   * this engine's, and closes the journal.
+   */
   stop(): Promise<void>;
 }
 
@@ -99,19 +104,21 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   // Every writer goes through this one, so the room hears of every change.
   const journal = publishing(await takeJournal(paths, options.openDb), events.publish);
   const listeners: Listener[] = [];
+  /** The socket, the token and the lock, in the order they are removed. */
+  const files: { socket?: Owned; token?: Owned; lock?: Owned } = {};
   let work: Work | undefined;
   const cleanup = async () => {
     events.close();
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
     await work?.close();
-    // The journal closes after the files are gone: until then no other engine can start, so this
-    // one never removes a newer engine's files.
+    // The journal closes after the files are gone: until then no other engine can start on it. One
+    // that started because the home was deleted has put its own files there, which stay.
     try {
-      rmSync(paths.socket, { force: true });
-      rmSync(paths.token, { force: true });
+      files.socket?.remove();
+      files.token?.remove();
       // Last, so that a missing lock means every file is gone.
-      rmSync(paths.lock, { force: true });
+      files.lock?.remove();
     } finally {
       journal.close();
     }
@@ -129,8 +136,9 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       log(`${scratch} could not be cleared: ${e instanceof Error ? e.message : e}`);
     }
     const token = randomBytes(32).toString("base64url");
-    rmSync(paths.token, { force: true });
-    writeFileSync(paths.token, token, { mode: 0o600 });
+    const tokenFile = newName(paths.home);
+    writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
+    files.token = place(tokenFile, paths.token);
 
     const films = openFilms({
       journal,
@@ -180,11 +188,16 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,
     });
-    listeners.push(await listen({ unix: paths.socket, maxBody: API_MAX_BODY }, api));
-    chmodSync(paths.socket, 0o600);
+    // Bound under a private name: stopping a listener removes whatever is at the name it bound.
+    const socketFile = newName(paths.home);
+    listeners.push(await listen({ unix: socketFile, maxBody: API_MAX_BODY }, api));
+    chmodSync(socketFile, 0o600);
+    files.socket = place(socketFile, paths.socket);
 
     const lock = { ...info, binary: process.execPath, page: pagePort };
-    writeFileSync(paths.lock, `${JSON.stringify(lock)}\n`, { mode: 0o600 });
+    const lockFile = newName(paths.home);
+    writeFileSync(lockFile, `${JSON.stringify(lock)}\n`, { mode: 0o600, flag: "wx" });
+    files.lock = place(lockFile, paths.lock);
     let stopped: Promise<void> | undefined;
     return {
       info,

@@ -4,7 +4,7 @@
  * resolve only to registered folders.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -104,10 +104,9 @@ function withOpenGate(
   });
 }
 
-/** Puts a folder that is not empty where `file` is, so that removing it as a file fails. */
-function blockRemoval(file: string) {
-  rmSync(file, { force: true });
-  mkdirSync(join(file, "kept"), { recursive: true });
+/** Sets or clears the flag under which macOS refuses to remove `file`. */
+function immutable(file: string, on: boolean) {
+  execFileSync("chflags", [on ? "uchg" : "nouchg", file]);
 }
 
 /**
@@ -119,7 +118,7 @@ function withInProcessHome(fn: (home: string) => Promise<void>) {
     try {
       await fn(home);
     } finally {
-      rmSync(enginePaths(home).lock, { recursive: true, force: true });
+      rmSync(enginePaths(home).lock, { force: true });
     }
   });
 }
@@ -228,32 +227,42 @@ describe("engine security", () => {
 
   // The lock goes last: a file whose removal fails must leave the lock in place.
   for (const name of ["socket", "token"] as const) {
-    test(`stop keeps the lock while the ${name} is still there`, () =>
-      withInProcessHome(async (home) => {
-        const paths = enginePaths(home);
-        const engine = await serve({ home, log: () => {} });
-        blockRemoval(paths[name]);
-        await assert.rejects(engine.stop());
-        assert.equal(existsSync(paths.lock), true);
-      }));
-
-    test(`a failed start keeps the lock while the ${name} is still there`, () =>
-      withInProcessHome(async (home) => {
-        const paths = enginePaths(home);
-        const failed = serve({
-          home,
-          log: () => {},
-          listen: async (options, handler) => {
-            if (!("unix" in options)) return runtimeListen(options, handler);
-            writeFileSync(paths.lock, "{}");
-            blockRemoval(paths[name]);
-            throw new Error("no socket");
-          },
-        });
-        await assert.rejects(failed, /no socket/);
-        assert.equal(existsSync(paths.lock), true);
-      }));
+    test(
+      `stop keeps the lock while the ${name} is still there`,
+      {
+        skip: process.platform !== "darwin",
+      },
+      () =>
+        withInProcessHome(async (home) => {
+          const paths = enginePaths(home);
+          const engine = await serve({ home, log: () => {} });
+          immutable(paths[name], true);
+          try {
+            await assert.rejects(engine.stop());
+            assert.equal(existsSync(paths.lock), true);
+          } finally {
+            immutable(paths[name], false);
+          }
+        }),
+    );
   }
+
+  test("a failed start removes its token and leaves a lock it did not write", () =>
+    withInProcessHome(async (home) => {
+      const paths = enginePaths(home);
+      const failed = serve({
+        home,
+        log: () => {},
+        listen: async (options, handler) => {
+          if (!("unix" in options)) return runtimeListen(options, handler);
+          writeFileSync(paths.lock, "{}");
+          throw new Error("no socket");
+        },
+      });
+      await assert.rejects(failed, /no socket/);
+      assert.equal(existsSync(paths.token), false);
+      assert.equal(readFileSync(paths.lock, "utf8"), "{}");
+    }));
 
   test("a start right after a stop works", () =>
     withInProcessHome(async (home) => {

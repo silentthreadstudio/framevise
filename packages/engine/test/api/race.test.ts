@@ -6,67 +6,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, test } from "node:test";
 import { clientOn, connect, enginePaths } from "../../src/client/index.ts";
-import { stopEngine, withHome } from "./helpers.ts";
+import { type ChildEvents, serve, stop, stopEngine, withHome } from "./helpers.ts";
 
-const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
 const ROUNDS = 5;
-
-/** The child's events; with two @types/node versions installed, ChildProcess loses them. */
-interface ChildEvents {
-  once(event: "exit", listener: (code: number | null) => void): void;
-}
-
-interface Serve {
-  pid: number;
-  /** Ready (printed its info line), or the code it exited with. */
-  outcome: "ready" | number;
-  stderr: string;
-  /** Settles once the process has exited. */
-  exited: Promise<void>;
-}
-
-/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (6 s cap). */
-function serve(home: string): Promise<Serve> {
-  const child = spawn(process.execPath, [MAIN, "serve"], {
-    env: { ...process.env, FRAMEVISE_HOME: home },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const exited = new Promise<number>((resolve) => {
-    (child as unknown as ChildEvents).once("exit", (code) => resolve(code ?? -1));
-  });
-  let stderr = "";
-  child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (text: string) => {
-    stderr += text;
-  });
-  const ready = new Promise<"ready">((resolve) => {
-    let out = "";
-    child.stdout?.setEncoding("utf8");
-    child.stdout?.on("data", (text: string) => {
-      out += text;
-      if (out.includes("\n")) resolve("ready");
-    });
-  });
-  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), 6_000).unref());
-  return Promise.race([ready, exited, cap]).then((outcome) => ({
-    pid: child.pid ?? -1,
-    outcome,
-    get stderr() {
-      return stderr;
-    },
-    exited: exited.then(() => {}),
-  }));
-}
-
-async function stop(s: Serve): Promise<void> {
-  try {
-    process.kill(s.pid, "SIGTERM");
-  } catch {}
-  await s.exited;
-}
 
 /** Two serves at once on `home`: exactly one is ready, the other exits 1, and the ready one answers. */
 async function pair(home: string): Promise<void> {
