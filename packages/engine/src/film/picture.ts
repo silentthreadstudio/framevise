@@ -21,7 +21,14 @@ import type { Journal } from "../journal/index.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
-import { ANIMATIC, DELIVERABLE_RENDERS, DRAWS, inPlaces, namedBackups } from "./fingerprint.ts";
+import {
+  ANIMATIC,
+  DELIVERABLE_RENDERS,
+  DRAWS,
+  gitName,
+  inPlaces,
+  namedBackups,
+} from "./fingerprint.ts";
 import { readFilmFile, readFilmJson } from "./read.ts";
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -241,15 +248,15 @@ export const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s
 /** An entry of a folder's walk: a link's line, or a file whose digest is still to be read. */
 type Entry =
   | { link: string[] }
-  /** `aside` counts only once a file of the project names it. */
-  | { path: string; full: string; id: string; aside?: true };
+  /** `aside` counts only once a file of the project names it, `name` being what it says. */
+  | { path: string; full: string; id: string; aside?: true; name?: string };
 
 /**
  * Every file and link in a project folder of the film but `FRAMES`, the never-drawn files and the
  * CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
  * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
  * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over. What is
- * in `places`, where framevise saves videos, is listed as `aside`.
+ * in `places`, where framevise saves videos, or in `.git`, is listed as `aside`.
  */
 function projectEntries(
   dir: string,
@@ -261,7 +268,13 @@ function projectEntries(
   const root = realpathSync(dir);
   const top = realpathSync(project);
   const file = (path: string, full: string, stat: BigIntStats) => {
-    const aside = inPlaces(path, places) ? ({ aside: true } as const) : {};
+    const git = gitName(path);
+    const aside =
+      git !== undefined
+        ? ({ aside: true, name: git } as const)
+        : inPlaces(path, places)
+          ? ({ aside: true } as const)
+          : {};
     entries.push({ path, full, id: identity(stat), ...aside });
   };
   // Where the project's own path goes through a link, pointing it elsewhere is a change.
@@ -299,7 +312,7 @@ function projectEntries(
         // A still is left out by its name (`Written`), which a link to it does not have.
         const to = relative(root, real);
         // So is one a link draws from where framevise saves videos.
-        const saved = inPlaces(`${to}/`, places);
+        const saved = inPlaces(`${to}/`, places) || gitName(to) !== undefined;
         const unread =
           !within || saved || ownState(to) || neverDrawn(to, wholeFilm) || STILL.test(to);
         const hides = saved || ownState(to) || (wholeFilm && HOLDS_NEVER_DRAWN.test(to));
@@ -331,7 +344,7 @@ function savedIn(spec: FilmSpec): string[] {
  * name, as `fingerprint.ts` tells an editor's backup.
  */
 async function counted(entries: readonly Entry[]): Promise<readonly Entry[]> {
-  const aside: { path: string; full: string }[] = [];
+  const aside: { path: string; full: string; name?: string }[] = [];
   const sources: string[] = [];
   for (const entry of entries) {
     if ("link" in entry) continue;

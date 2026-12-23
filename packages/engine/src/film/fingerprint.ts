@@ -89,6 +89,16 @@ export const ANIMATIC = "film/animatic";
 /** Whether a path of the film is in one of `places`, the folders framevise saves videos in. */
 export const inPlaces = (path: string, places: readonly string[]) =>
   places.some((place) => path.startsWith(`${place}/`));
+/** Version control's record of the film. It counts only as far as a file of the film names it. */
+const GIT = /(^|\/)\.git(\/|$)/;
+/**
+ * What a text must say to name a file of `.git`, the folder and the path in it; undefined for any
+ * other file. Its own names, such as `HEAD` and `config`, are words of every page.
+ */
+export function gitName(path: string): string | undefined {
+  const at = GIT.exec(path);
+  return at ? `${path.slice(at.index + (at[1]?.length ?? 0))}` : undefined;
+}
 
 /** Finder's own files, which no film is made of. */
 const FINDERS = /^(\.DS_Store$|\._)/;
@@ -100,7 +110,6 @@ const LEFT_OUT = [
   /^decisions\/[^/]+\.json$/, // the engine's record of the gates
   /^notes\/[^/]+\.json$/, // the engine's record of the notes
   /^\.fv$/, // the frames of renders
-  /(^|\/)\.git(\/|$)/, // version control's record of the film, not the film
   /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/, // an editor's swap files, which have dot names
   // HyperFrames' own state, but the files the pinned CLI lets a composition draw or play.
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
@@ -268,11 +277,13 @@ function spelled(file: string): string | undefined {
 }
 
 /**
- * The backups a file of `sources` names, or that one so named does, in the order they came. Names
+ * The files of `backups` that a file of `sources` names, or that one so named does, in the order
+ * they came: a file is named by its `name`, else by its own. So are told the files that count only
+ * once named: backups, what framevise saved as a video, and what `.git` holds. Names
  * are matched in any letter case, as a volume that ignores it would draw them. Past `TEXTS_MAX` or
  * `SEARCH_MAX` they are all taken as named.
  */
-export async function namedBackups<T extends { path: string; full: string }>(
+export async function namedBackups<T extends { path: string; full: string; name?: string }>(
   backups: readonly T[],
   sources: readonly string[],
   signal: AbortSignal | undefined,
@@ -293,7 +304,7 @@ export async function namedBackups<T extends { path: string; full: string }>(
   const found = new Set<T>();
   for (let i = 0; i < texts.length; i++) {
     for (const backup of backups) {
-      const name = posix.basename(backup.path).normalize("NFC").toLowerCase();
+      const name = (backup.name ?? posix.basename(backup.path)).normalize("NFC").toLowerCase();
       if (found.has(backup) || !(texts[i]?.includes(name) ?? true)) continue;
       found.add(backup);
       if (!(await take(backup.full))) return backups;
@@ -342,7 +353,16 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
   const stills: [string, BigIntStats][] = [];
   const reviews: [string, BigIntStats][] = [];
   const drawing: string[] = [];
-  const backups: { path: string; full: string; file: BigIntStats; entry?: BigIntStats }[] = [];
+  /** What counts only once a file of the film names it: `entry` is the link's, for one. */
+  const backups: {
+    path: string;
+    full: string;
+    file: BigIntStats;
+    entry?: BigIntStats;
+    name?: string;
+  }[] = [];
+  /** The `.git` folders passed over. */
+  const gits: string[] = [];
   const aged = (path: string, s: BigIntStats) => {
     if (STYLEFRAMES.test(path)) stills.push([path, s]);
     else if (!NOT_AN_INPUT.test(path) && !MADE.has(path)) {
@@ -376,6 +396,10 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
       const path = folder ? `${folder}/${name}` : name;
       const renders = made || places.has(path);
       if (!renders && LEFT_OUT.some((out) => out.test(path))) continue;
+      if (!renders && GIT.test(path)) {
+        gits.push(path);
+        continue;
+      }
       const full = join(root, path);
       /** What stands for something that may not be read: what would change with a write to it. */
       const closed = (s: BigIntStats) => () => {
@@ -402,8 +426,10 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
         aged(path, entry);
       }
       if (target?.isFile()) {
-        if (renders) seen.set(path, identity(target));
-        else if (REVIEW.test(path)) reviews.push([path, target]);
+        if (renders) {
+          seen.set(path, identity(target));
+          backups.push({ path, full, file: target });
+        } else if (REVIEW.test(path)) reviews.push([path, target]);
         else {
           count(target);
           const digest = await fileDigest(full, kept).catch((e) => {
@@ -426,6 +452,28 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
     }
   };
   await walk("", false, new Set());
+  /** The files of a `.git`, as candidates to be named; links in it are passed over. */
+  const walkGit = async (path: string) => {
+    await giveWay(signal);
+    const full = join(root, path);
+    const s = allowed(
+      () => lstatSync(full, { bigint: true }),
+      () => undefined,
+    );
+    if (s?.isFile()) backups.push({ path, full, file: s, name: gitName(path) as string });
+    if (!s?.isDirectory()) return;
+    const names = allowed(
+      () => readdirSync(full).sort(),
+      () => [] as string[],
+    );
+    entries += names.length;
+    if (entries > maxFiles) return;
+    for (const name of names) await walkGit(`${path}/${name}`);
+  };
+  // Walked only when a page speaks of it: a repository holds many files.
+  if (drawing.some((path) => spelled(join(root, path))?.includes(".git/") ?? true)) {
+    for (const path of gits) await walkGit(path);
+  }
   /** A file's digest, or what stands for one that may not be read. */
   const digestOf = async (full: string, s: BigIntStats) => {
     count(s);

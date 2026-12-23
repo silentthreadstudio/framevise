@@ -22,6 +22,7 @@ import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createWork } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
+import { filmState } from "../../src/film/fingerprint.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { CLIP_FRAME_FORMAT } from "../../src/jobs/hyperframes.ts";
 import { openJournal } from "../../src/journal/index.ts";
@@ -229,3 +230,35 @@ function statIdentity(path: string) {
   const s = statSync(path, { bigint: true });
   return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
+
+describe("a page that draws from a renders folder or .git, as render and check see it", () => {
+  const print = async (dir: string) => (await filmState(dir)).fingerprint;
+  for (const [id, src, path] of [
+    ["from-renders", "renders/old.mp4", "beats/b1/renders/old.mp4"],
+    ["from-git", ".git/art.png", "beats/b1/.git/art.png"],
+  ] as const) {
+    test(`both take a change to ${path}`, async () => {
+      const film = await newFilm(id);
+      put(film.dir, "beats/b1/9x16.html", `<img src="${src}">`);
+      put(film.dir, path, "first");
+      const before = await print(film.dir);
+      const drawn = await redraws(film, () => put(film.dir, path, "another"));
+      assert.equal(drawn, true, "render");
+      assert.notEqual(await print(film.dir), before, "check");
+    });
+  }
+
+  test("both pass over what no page names: a video made again, a git commit", async () => {
+    const film = await newFilm("unnamed");
+    put(film.dir, "beats/b1/9x16.html", "<head></head>");
+    put(film.dir, "beats/b1/.git/HEAD", "first");
+    put(film.dir, "beats/b1/renders/b1-9x16.mp4", "first");
+    const before = await print(film.dir);
+    const drawn = await redraws(film, () => {
+      put(film.dir, "beats/b1/.git/HEAD", "another");
+      put(film.dir, "beats/b1/renders/b1-9x16.mp4", "another");
+    });
+    assert.equal(drawn, false, "render");
+    assert.equal(await print(film.dir), before, "check");
+  });
+});
