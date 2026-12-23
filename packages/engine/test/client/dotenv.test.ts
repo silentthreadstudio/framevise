@@ -70,6 +70,29 @@ function left(root: string, film: string, env: NodeJS.ProcessEnv, names: string[
   return JSON.parse(out);
 }
 
+/** Starts an engine by hand in `film`, stops it once it answers, and gives what it wrote. */
+async function untilReady(film: string, env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, [join(SRC, "main.ts"), "serve"], {
+    cwd: film,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 15_000,
+  });
+  let out = "";
+  let err = "";
+  child.stderr.on("data", (data) => (err += data));
+  // Cast as in autostart.ts: with two @types/node versions, ChildProcess loses its events.
+  const events = child as unknown as { once(event: "close", listener: () => void): void };
+  const closed = new Promise<void>((done) => events.once("close", done));
+  child.stdout.on("data", (data) => {
+    out += data;
+    // It answers: stop it.
+    if (out.includes("\n")) child.kill("SIGTERM");
+  });
+  await closed;
+  return { out, err };
+}
+
 /** What an engine does from its start to reading the keys. */
 const PROBE = `
 import { dropDotenv } from ${JSON.stringify(url("client/autostart.ts"))};
@@ -117,25 +140,34 @@ describe("a .env in the folder an engine starts in", () => {
     assert.deepEqual(JSON.parse(out), OWNER);
   });
 
-  test("stops an engine started by hand when it names FRAMEVISE_HOME", (t) => {
+  test("stops an engine started by hand when it names FRAMEVISE_HOME", async (t) => {
     const { film, env } = folders(t, "FRAMEVISE_HOME=.\n");
-    const { FRAMEVISE_HOME: _, ...unset } = env;
-
-    const run = spawnSync(process.execPath, [join(SRC, "main.ts"), "serve"], {
-      cwd: film,
-      // On Bun the file sets it; on Node, which loads no file, it is exported and is taken.
-      env: process.versions.bun ? unset : { ...env, FRAMEVISE_HOME: "" },
-      encoding: "utf8",
-      timeout: process.versions.bun ? 20_000 : 3_000,
-    });
 
     if (process.versions.bun) {
+      // The file sets it.
+      const { FRAMEVISE_HOME: _, ...unset } = env;
+      const run = spawnSync(process.execPath, [join(SRC, "main.ts"), "serve"], {
+        cwd: film,
+        env: unset,
+        encoding: "utf8",
+        timeout: 20_000,
+      });
       assert.equal(run.status, 1, run.stderr);
       assert.match(run.stderr, /\.env names FRAMEVISE_HOME/);
       assert.equal(existsSync(join(film, "engine.lock")), false);
-    } else {
-      assert.doesNotMatch(run.stderr, /FRAMEVISE_HOME/);
+      return;
     }
+    // Node loads no file, and with none exported the engine takes its default home: under a HOME
+    // short enough for the socket there.
+    const short = mkdtempSync("/tmp/fv-");
+    t.after(() => rmSync(short, { recursive: true, force: true }));
+
+    const { out, err } = await untilReady(film, { ...env, HOME: short, FRAMEVISE_HOME: "" });
+
+    assert.match(out, /"pid":/, err);
+    const home = join(short, "Library", "Application Support", "framevise");
+    assert.equal(existsSync(enginePaths(home).journal), true, "it started elsewhere");
+    assert.doesNotMatch(err, /names FRAMEVISE_HOME/);
   });
 
   test("gives an autostarted engine no setting, and it starts in the engine home", (t) => {
@@ -203,24 +235,7 @@ describe("a .env in the folder an engine starts in", () => {
 
   test("says once, to an engine started by hand, what it dropped", async (t) => {
     const { film, env } = folders(t, `${lines(FILM)}HTTPS_PROXY=http://127.0.0.1:9\n`);
-    const child = spawn(process.execPath, [join(SRC, "main.ts"), "serve"], {
-      cwd: film,
-      env: { ...env, HTTPS_PROXY: "http://127.0.0.1:9" },
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 15_000,
-    });
-    let out = "";
-    let err = "";
-    child.stderr.on("data", (data) => (err += data));
-    // Cast as in autostart.ts: with two @types/node versions, ChildProcess loses its events.
-    const events = child as unknown as { once(event: "close", listener: () => void): void };
-    const closed = new Promise<void>((done) => events.once("close", done));
-    child.stdout.on("data", (data) => {
-      out += data;
-      // It answers: stop it.
-      if (out.includes("\n")) child.kill("SIGTERM");
-    });
-    await closed;
+    const { out, err } = await untilReady(film, { ...env, HTTPS_PROXY: "http://127.0.0.1:9" });
 
     assert.match(out, /"pid":/, err);
     if (!process.versions.bun) return assert.doesNotMatch(err, /dropped/);
