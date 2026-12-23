@@ -1214,3 +1214,50 @@ describe("voice-elevenlabs what a refused figure leaves", () => {
     assert.equal(ended.filter((status) => status === "done").length, 5);
   });
 });
+
+describe("voice-elevenlabs the cap when a take's turn comes", () => {
+  test("sends no waiting take once the charges have passed the cap", async (t) => {
+    const s = await setup(t, {
+      cap: 300,
+      speak: (text, res) =>
+        void setTimeout(
+          () =>
+            send(
+              res,
+              200,
+              { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+              { "character-cost": "500" },
+            ),
+          50,
+        ),
+    });
+    const jobs = [0, 1, 2, 3, 4].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
+    const results = (await Promise.all(jobs.map((j) => j.done))).map((r) => r.job);
+    assert.equal(posts(s.seen).length, 2, "the two already sent are not cancelled");
+    assert.deepEqual(
+      results.map((j) => [j.status, j.credits]),
+      [
+        ["done", 500],
+        ["done", 500],
+        ["refused", undefined],
+        ["refused", undefined],
+        ["refused", undefined],
+      ],
+    );
+    assert.match(
+      results[4]?.reason ?? "",
+      /^budget: 1000 elevenlabs credits are charged or under way, and the film's cap is 300: this take needs 25, was not sent and nothing was taken for it/,
+    );
+    assert.deepEqual(s.journal.jobs(FILM), results);
+  });
+
+  test("sends every waiting take that still fits", async (t) => {
+    const s = await setup(t, {
+      cap: 125,
+      speak: (_, res) => send(res, 500, {}),
+    });
+    const jobs = [0, 1, 2, 3, 4].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
+    await Promise.all(jobs.map((j) => j.done));
+    assert.equal(posts(s.seen).length, 5);
+  });
+});

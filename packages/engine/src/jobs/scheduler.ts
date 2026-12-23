@@ -11,7 +11,8 @@
  * its runner reports them, and count toward the cap however the job ends. A record the journal
  * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
  * written again until the journal takes it. A refused write that only shows how a job goes is
- * logged and nothing else.
+ * logged and nothing else. The cap is checked at submit, and again right before a paid request is
+ * sent, against what is charged by then.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -93,6 +94,8 @@ interface LiveJob {
   spent: Pick<Job, "credits" | "estimated"> | undefined;
   /** A process started after the job ended has been logged. */
   lateLogged: boolean;
+  /** Why the cap stopped the job's first request; nothing was sent. */
+  overCap: string | undefined;
   /** Why the scheduler failed the job (a runner's bug); the job was stopped as if cancelled. */
   failure: string | undefined;
 }
@@ -235,39 +238,72 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
    * it has been charged.
    */
   const overBudget = (job: LiveJob): string | undefined => {
-    const { film, provider } = job;
+    const { provider } = job;
     if (provider !== undefined && job.resources.credits === undefined) {
       return `budget: ${job.kind} spends ${provider} credits but declared no estimate`;
     }
-    const cap = provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
+    const cap = capOf(job);
     if (cap === undefined) return undefined;
-    const sameAccount = (kind: string) => runners.get(kind)?.provider === provider;
+    const { over, others } = sameAccount(job);
+    const reserved = others.reduce((sum, { record, resources }) => {
+      const underWay = record.status === "queued" || record.status === "running";
+      return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
+    }, 0);
+    const left = cap - total(over) - reserved;
+    const needs = job.resources.credits ?? 0;
+    if (needs <= left) return undefined;
+    const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
+    return refusal + farAmong([...over, ...others.map((j) => j.record)], provider);
+  };
+
+  /**
+   * Why the job's request may not be sent after all, or `undefined` when it may: asked right
+   * before its first estimate. What counts is what is charged by now, sent requests at their
+   * estimate until they answer; a job that has sent nothing yet counts nothing.
+   */
+  const passedCap = (job: LiveJob, needs: number): string | undefined => {
+    const cap = capOf(job);
+    if (cap === undefined) return undefined;
+    const { over, others } = sameAccount(job);
+    const counted = [...over, ...others.map((j) => j.record)];
+    const charged = total(counted);
+    if (charged + needs <= cap) return undefined;
+    const { provider } = job;
+    return (
+      `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
+      `${cap}: this take needs ${needs}, was not sent and nothing was taken for it` +
+      farAmong(counted, provider)
+    );
+  };
+
+  const capOf = ({ film, provider }: LiveJob): number | undefined =>
+    provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
+
+  /** The other jobs on this one's film and account: the records of those over, and those live. */
+  const sameAccount = (job: LiveJob): { over: Job[]; others: LiveJob[] } => {
+    const { film, provider } = job;
     // An owed record counts beside the journal's row of its job: the higher of the two figures.
     const over = journal
       .jobs(film)
-      .filter((j) => !live.has(j.id) && sameAccount(j.kind))
+      .filter((j) => !live.has(j.id) && runners.get(j.kind)?.provider === provider)
       .map((j) => {
         const due = owed.get(j.id)?.record;
         return due && (due.credits ?? 0) > (j.credits ?? 0) ? due : j;
       });
-    const spent = over.reduce((sum, j) => sum + (j.credits ?? 0), 0);
-    const underWayHere = [...live.values()]
+    const others = [...live.values()]
       .map((l) => l.job)
-      .filter((j) => j.film === film && j.provider === provider);
-    const reserved = underWayHere.reduce((sum, { record, resources }) => {
-      const underWay = record.status === "queued" || record.status === "running";
-      return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
-    }, 0);
-    const left = cap - spent - reserved;
-    const needs = job.resources.credits ?? 0;
-    if (needs <= left) return undefined;
-    const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
-    const far = [...over, ...underWayHere.map((j) => j.record)].find(
-      (j) => (j.credits ?? 0) > 0 && j.reason?.includes(FAR_ABOVE),
-    );
-    if (!far) return refusal;
+      .filter((j) => j !== job && j.film === film && j.provider === provider);
+    return { over, others };
+  };
+
+  const total = (records: readonly Job[]) => records.reduce((sum, j) => sum + (j.credits ?? 0), 0);
+
+  /** What a cap's sentence adds when a figure far above its estimate is part of the count. */
+  const farAmong = (records: readonly Job[], provider: string | undefined): string => {
+    const far = records.find((j) => (j.credits ?? 0) > 0 && j.reason?.includes(FAR_ABOVE));
+    if (!far) return "";
     return (
-      `${refusal}; ${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its ` +
+      `; ${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its ` +
       `estimate: check your ${provider} usage page, then remove budget.credits.${provider} from ` +
       "the film or raise it above the count"
     );
@@ -521,6 +557,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       },
       spend: (credits, estimated) => {
         const before = { spent: job.spent, record: job.record };
+        const first = estimated && !before.spent;
+        if (first) {
+          job.overCap = passedCap(job, credits);
+          if (job.overCap) throw new Error(job.overCap);
+        }
         job.spent = { credits, ...(estimated ? { estimated } : {}) };
         const { id, kind, credits: _, estimated: __, ...now } = job.record;
         try {
@@ -529,7 +570,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         } catch (e) {
           // The first estimate is journaled before anything is sent, and this throw stops the
           // send: nothing is counted. Any other figure may have been taken, and stays.
-          if (estimated && !before.spent) ({ spent: job.spent, record: job.record } = before);
+          if (first) ({ spent: job.spent, record: job.record } = before);
           throw e;
         }
       },
@@ -548,6 +589,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       return result.output === undefined ? done : { ...done, output: result.output };
     } catch (e) {
       if (job.abort.signal.aborted) return stopped();
+      if (job.overCap) return end({ status: "refused", reason: job.overCap });
       return end({ status: "failed", reason: e instanceof Error ? e.message : String(e) });
     } finally {
       leave(job);
@@ -572,6 +614,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         record: { id: "", kind: request.kind, status: "queued" },
         spent: undefined,
         lateLogged: false,
+        overCap: undefined,
         failure: undefined,
       };
       writeOwed();
