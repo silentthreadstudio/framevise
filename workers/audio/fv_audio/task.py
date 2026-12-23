@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .mix import JOB_FIELDS, JobError, _list, _obj
+from .spoken import unsigned
 
 LONGEST_LINE = 10_000  # characters of one line of a script
 # The most marks one letter may carry. Real writing stays under ten: two in Vietnamese, four in polytonic
@@ -21,6 +22,9 @@ LONGEST_LINE = 10_000  # characters of one line of a script
 # Unicode's Stream-Safe Text Format draws the line (UAX #15). Reading a letter takes time that grows with the
 # square of its marks: thousands of them took seconds.
 MARKS_ON_A_LETTER = 30
+# misaki's splitter drops one of these when no letter follows it, and reads the marks on its two sides as
+# one letter's. A test goes through the characters for any other it drops.
+DROPPED = "'\u2018\u2019"
 
 
 def _mark(c: str) -> bool:
@@ -39,7 +43,8 @@ def _not_stacked(text: str, where: str) -> None:
                     f"{where}: the letter at character {letter + 1:,} carries more than {MARKS_ON_A_LETTER} "
                     "accents or marks, more than any language writes: delete the extra ones"
                 )
-        elif unicodedata.category(c) != "Sc":  # a currency sign is taken out before the line is read
+        # The count goes on over what the reading takes out: a currency sign (unsigned) and a dropped mark.
+        elif unsigned(c) and c not in DROPPED:
             letter, marks = i, 0
 
 

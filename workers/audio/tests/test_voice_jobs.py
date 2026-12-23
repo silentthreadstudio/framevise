@@ -87,6 +87,9 @@ STACKED = {
     "currency-signs-between": ("ok a" + "\u0301$" * 31, 4),
     "half-width-voiced-marks": ("\uff76" + "\uff9e" * 31, 1),
     "marks-and-no-letter": ("\u0300" * 31, 1),
+    # misaki's splitter drops a lone apostrophe, so the marks on both sides of it are read as one letter's.
+    "apostrophes-between": ("a" + ("\u0301" * 30 + "'") * 322, 1),
+    "curly-apostrophes-between": ("a" + "\u0301\u2018\u0344\u2019" * 31, 1),
 }
 
 

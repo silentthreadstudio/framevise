@@ -286,6 +286,31 @@ def test_a_fault_is_said_once_and_leaves_room_for_the_others(readers, monkeypatc
     assert aligned.count("the amount") == 1 and "the word '?!' has no sound to align" in aligned
 
 
+# The marks on a letter are counted on the script as written, before misaki splits it. A character its
+# splitter drops joins the marks on its two sides, so the count must not start again there.
+def test_every_character_misaki_drops_between_two_marks_is_counted_across():
+    from misaki import en
+
+    mark = "\u0301"
+    chars = [chr(p) for p in range(0x20, 0x30000) if not (0xD800 <= p <= 0xDFFF or chr(p).isspace())]
+    # One word of them all, each between two marks: far quicker than a word for each.
+    word = mark + "".join(c + mark for c in chars)
+    kept = set("".join(en.subtokenize(spoken.unsigned(word))))
+    dropped = [c for c in chars if c not in kept and spoken.unsigned(c)]
+    assert "'" in dropped  # the splitter was asked
+    # Currency signs are taken out before the splitter sees the word.
+    dropped += [c for c in chars if not spoken.unsigned(c)]
+    taken = []
+    for c in dropped:
+        try:
+            task.lines({"lines": ["a" + (mark * 16 + c) * 2]})
+            taken.append(hex(ord(c)))
+        except JobError:
+            pass
+
+    assert taken == []
+
+
 # Words that are cut to the same quote are still different words: each is counted.
 def test_faults_that_are_quoted_alike_are_each_counted(readers, monkeypatch):
     monkeypatch.setattr(align, "tokenizer", lambda: lambda text: re.findall(r"\w+", text))
