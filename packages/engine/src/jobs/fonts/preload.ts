@@ -6,6 +6,7 @@
  * is changed: `fonts-cli.test.ts` holds this to the real one, at each upgrade.
  */
 export const FONT_PRELOAD = String.raw`
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -47,7 +48,10 @@ if (to) {
             expression: "window.__fvFonts?.()",
             returnByValue: true,
           });
-          if (asked.result?.value) await tell({ answer: asked.result.value });
+          const taken = await send.call(this, method, params, ...rest);
+          const shot = createHash("sha1").update(taken.data, "base64").digest("hex");
+          if (asked.result?.value) await tell({ answer: asked.result.value, shot });
+          return taken;
         }
         return send.call(this, method, params, ...rest);
       };

@@ -23,7 +23,8 @@ import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { filmPath } from "../../film/confine.ts";
-import { pageScript, type Said } from "./page.ts";
+import { hearing } from "./heard.ts";
+import { pageScript } from "./page.ts";
 
 /** The film's copy of what was fetched. */
 export const KEPT_FONTS = "fonts/kept";
@@ -87,16 +88,6 @@ export function hasWhole(film: string, family: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-/** What the page said of the pictures taken since `begin`. */
-export interface Asked {
-  /** How many pictures it was asked before, `fv-none` there to measure with. */
-  pictures: number;
-  said: Said[];
-  unseen: string[];
-  /** The other web hosts it asked for a font. */
-  web: string[];
-}
-
 /**
  * One job's server: `use` tells what it gave and could not give, `asked` what the page said;
  * `close` ends it.
@@ -107,18 +98,7 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
   const failed = new Set<string>();
   /** Families this server made a whole copy of. */
   const whole = new Set<string>();
-  let pictures = 0;
-  const said = new Map<string, Said>();
-  const unseen = new Set<string>();
-  const web = new Set<string>();
-  const hear = (body: string) => {
-    const told = JSON.parse(body) as { web?: string; answer?: Partial<Asked> & { blankOk?: true } };
-    if (typeof told.web === "string") web.add(told.web);
-    if (!told.answer?.blankOk) return;
-    pictures++;
-    for (const text of told.answer.said ?? []) said.set(JSON.stringify(text), text);
-    for (const where of told.answer.unseen ?? []) unseen.add(where);
-  };
+  const page = hearing();
   /** The family each font file was asked for under, and its weights. */
   const owners = new Map<string, { family: string; weights: string }>();
   const token = randomBytes(16).toString("hex");
@@ -315,7 +295,7 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
       });
       request.on("end", () => {
         try {
-          hear(Buffer.concat(parts).toString("utf8"));
+          page.hear(Buffer.concat(parts).toString("utf8"));
         } catch {}
         response.end();
       });
@@ -358,18 +338,8 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
   return {
     address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,
     drop,
-    begin: () => {
-      pictures = 0;
-      said.clear();
-      unseen.clear();
-      web.clear();
-    },
-    asked: (): Asked => ({
-      pictures,
-      said: [...said.values()],
-      unseen: [...unseen],
-      web: [...web],
-    }),
+    begin: page.begin,
+    asked: page.asked,
     use: () => ({
       letters: [...letters],
       served: [...served].filter((family) => !failed.has(family)),

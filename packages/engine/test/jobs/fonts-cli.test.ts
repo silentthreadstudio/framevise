@@ -53,6 +53,19 @@ function shipped(): Buffer {
   throw new Error("the CLI ships no Inter any more");
 }
 
+/** GSAP as the CLI ships it. */
+const gsap = () =>
+  readFileSync(join(dirname(cli as string), "..", "dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js"));
+
+/** A page whose timeline is `tweens` over `seconds`, moving `#t`. */
+const timeline = (seconds: number, tweens: string) =>
+  page("sans-serif", {
+    body:
+      '<div id="t">Ag</div><script src="gsap.min.js"></script><script>window.__timelines={};' +
+      `const tl=gsap.timeline({paused:true});${tweens};tl.set({},{},${seconds});` +
+      "window.__timelines.main=tl;</script>",
+  }).replace('data-duration="0.1"', `data-duration="${seconds}"`);
+
 const page = (family: string, { css = "", head = "", body = "", style = "" } = {}) =>
   `<!doctype html>
 <html lang="en"><head>${head}<style>${css}</style></head><body style="margin: 0">
@@ -122,7 +135,7 @@ describe("a web font, with the real CLI", {
     Object.assign(source, { off: false, junk: false });
     asked.length = 0;
     const frames = join(at, "16x9.noindex");
-    const render = async (options: HyperframesOptions = {}, kept = true) => {
+    const render = async (options: HyperframesOptions = {}, kept = true, to = 3) => {
       const { path, cleanup } = tempJournal();
       const journal = openJournal(path);
       const scheduler = createScheduler({
@@ -138,7 +151,7 @@ describe("a web font, with the real CLI", {
           runners: { hyperframes: VERSION },
           fps: 30,
           from: 0,
-          to: 3,
+          to,
           frames,
           ...(kept && { film: at }),
         };
@@ -226,6 +239,26 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
     assert.match(job.reason ?? "", /could not check the fonts of this render/);
     assert.equal(f.pictures().length, 0);
   });
+
+  // The renderer takes one picture for a stretch where the timeline holds still.
+  const HELD: [string, number, string][] = [
+    ["holds still after a move", 2, 'tl.from("#t",{x:-60,duration:.4},0)'],
+    [
+      "holds still twice",
+      3,
+      'tl.from("#t",{x:-60,duration:.4},0);tl.to("#t",{x:40,duration:.4},1.4)',
+    ],
+    ["never moves", 1, ""],
+  ];
+  for (const [name, seconds, tweens] of HELD) {
+    test(`draws a GSAP film that ${name}`, { timeout: 120_000 }, async () => {
+      const f = film(timeline(seconds, tweens), { "gsap.min.js": gsap() });
+      const job = await f.render({}, true, seconds * 30);
+      assert.equal(job.status, "done", job.reason);
+      assert.deepEqual(job.standIns, []);
+      assert.equal(readdirSync(f.frames).filter((n) => n.endsWith(".png")).length, seconds * 30);
+    });
+  }
 
   // The verifier's cases: nine that drew the wrong font without a word, and right ones that failed.
   const Z = "'Zzfv Test', serif";

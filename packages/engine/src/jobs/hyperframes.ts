@@ -17,7 +17,7 @@
  * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes. Those frames are
  * large: a job is refused before it draws only where the disk cannot even hold the frames it must
  * write, is stopped while it draws once the free disk falls under a margin, and fails in one
- * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts.ts`),
+ * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts/`),
  * and the frames are stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
  */
 import { execFile } from "node:child_process";
@@ -46,6 +46,7 @@ import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
+import { allAsked } from "./fonts/heard.ts";
 import { judge } from "./fonts/judge.ts";
 import { FONT_PRELOAD } from "./fonts/preload.ts";
 import { FONT_RECORD, recordDrawn } from "./fonts/record.ts";
@@ -398,7 +399,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       short.signal.throwIfAborted();
       if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
       const files = written(out, chunk);
-      if (fonts && mustAsk && fonts.asked().pictures < files.length) throw new Error(NOT_ASKED);
+      const drawn = files.map((file) => join(out, file));
+      if (fonts && mustAsk && !allAsked(drawn, fonts.asked())) throw new Error(NOT_ASKED);
       const why = await blank(out, files, input, chunk, exec);
       short.signal.throwIfAborted();
       // Before its frames are placed, so none is there without what it was drawn with.
