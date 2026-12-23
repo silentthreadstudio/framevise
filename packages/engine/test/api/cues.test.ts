@@ -382,17 +382,18 @@ describe("a scene's times.js", () => {
         },
         spec,
       );
-      // The fastest of three: a busy machine only ever adds time.
-      const fastest = (run: () => unknown) =>
-        Math.min(
-          ...[0, 1, 2].map(() => {
-            const began = performance.now();
-            run();
-            return performance.now() - began;
-          }),
-        );
-      const read = fastest(() => readFilm(h.film));
-      const built = fastest(() => buildCueFile(h.film));
+      const time = (run: () => unknown) => {
+        const began = performance.now();
+        run();
+        return performance.now() - began;
+      };
+      // In turn, so a busy moment falls on both; the fastest of five: it only ever adds time.
+      const taken = [0, 1, 2, 3, 4].map(() => ({
+        read: time(() => readFilm(h.film)),
+        built: time(() => buildCueFile(h.film)),
+      }));
+      const read = Math.min(...taken.map((t) => t.read));
+      const built = Math.min(...taken.map((t) => t.built));
       // Reading grows with the film, as building does. Copying the lists took tens of readings.
       assert.ok(built < 6 * read, `${built} ms to build, ${read} ms to read`);
     }));
