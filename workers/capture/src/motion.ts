@@ -71,6 +71,10 @@ export function prepareMotion(): void {
       };
       known.set(a, held);
       fresh = true;
+      if (!ticking) {
+        ticking = true;
+        paint(tick);
+      }
       setRate(a, 0);
       setTime(a, time);
       return held;
@@ -139,9 +143,11 @@ export function prepareMotion(): void {
       return held.shown;
     };
 
-    // As at a browser's own paints, so that a timer reads each animation where it is, and one that
-    // a style has just begun starts then.
+    // While one runs, as at a browser's own paints: a timer reads it where it is, and one that a
+    // style begins then starts then. Not otherwise: a page with no animation gets no timer of the
+    // recorder's.
     const paint = window.requestAnimationFrame.bind(window);
+    let ticking = false;
     const tick = () => {
       if (screen.rolling) {
         for (const [a, held] of found(false)) {
@@ -149,9 +155,9 @@ export function prepareMotion(): void {
           setTime(a, between(a, held));
         }
       }
-      paint(tick);
+      ticking = known.size > 0;
+      if (ticking) paint(tick);
     };
-    paint(tick);
 
     const wrap = (name: string, value: (...args: never[]) => unknown) =>
       Object.defineProperty(prototype, name, { configurable: true, writable: true, value });
