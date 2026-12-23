@@ -90,6 +90,7 @@ import {
   beatFrames,
   bestOffset,
   FORMATS,
+  type LabFormat,
   labPin,
   PLACEMENT_FLOOR,
   PLACEMENT_OFFSETS,
@@ -477,7 +478,7 @@ function text(r: Report, label: string = r.kind): string {
 /** The three deliverables. */
 const deliverables = () =>
   Object.fromEntries(FORMATS.map((f) => [f, join(run(), "out", `hashmap-${f}.mp4`)])) as Record<
-    FormatId,
+    LabFormat,
     string
   >;
 
@@ -521,7 +522,7 @@ async function spanSsim(
  * its own frames. A lab render the lab replaced at a smaller size is compared with the film scaled
  * down to it.
  */
-async function checkPlacement(film: BeatFilm, files: Record<FormatId, string>): Promise<Report> {
+async function checkPlacement(film: BeatFilm, files: Record<LabFormat, string>): Promise<Report> {
   const findings: Finding[] = [];
   const spans: { beat: string; judged: boolean }[] = [];
   for (const { id } of film.beats) {
@@ -672,7 +673,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (command === "assemble" && isTarget(target)) {
     const at = rest.indexOf("--format");
-    const format = rest[at + 1] as FormatId;
+    const format = rest[at + 1] as LabFormat;
     if (at >= 0 && !FORMATS.includes(format)) throw new Error(`no format ${format}`);
     return assembleTarget(target, at < 0 ? FORMATS : [format]);
   }

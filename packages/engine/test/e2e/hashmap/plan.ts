@@ -9,11 +9,13 @@ import type { PublishedJoin } from "../../../src/checks/index.ts";
 import { toFrame } from "../../../src/cues/index.ts";
 import { type HyperframesInput, MAX_CHUNK_FRAMES } from "../../../src/jobs/index.ts";
 
-export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
+/** The formats the lab made. */
+export type LabFormat = Extract<FormatId, "16x9" | "9x16" | "1x1">;
+
+export const FORMATS: LabFormat[] = ["16x9", "9x16", "1x1"];
 
 /** Each format's HyperFrames root in a hash map beat folder. */
-export const ROOTS: Record<FormatId, string> = {
-  ...({} as Record<"4x5", string>),
+export const ROOTS: Record<LabFormat, string> = {
   "16x9": "index.html",
   "9x16": "vertical.html",
   "1x1": "square.html",
@@ -93,12 +95,11 @@ export function renderJobs(
 }
 
 /** The published joins per format, from the edit list's "Joins" table. */
-export function publishedJoins(edl: string): Record<FormatId, PublishedJoin[]> {
-  const out: Record<FormatId, PublishedJoin[]> = {
+export function publishedJoins(edl: string): Record<LabFormat, PublishedJoin[]> {
+  const out: Record<LabFormat, PublishedJoin[]> = {
     "16x9": [],
     "9x16": [],
     "1x1": [],
-    ...({} as Record<"4x5", PublishedJoin[]>),
   };
   const at = edl.indexOf("### Joins");
   if (at < 0) throw new Error('the edit list has no "Joins" section');

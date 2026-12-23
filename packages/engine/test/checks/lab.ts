@@ -129,10 +129,13 @@ function runImport(importer: string): { dir: string } | { failed: Error } {
   return { failed: new Error(`importing the lab failed (${how}): ${child.stderr?.trim()}`) };
 }
 
-export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
+/** The formats the lab made. */
+export type LabFormat = Extract<FormatId, "16x9" | "9x16" | "1x1">;
+
+export const FORMATS: LabFormat[] = ["16x9", "9x16", "1x1"];
 
 /** The film's picture size in each format. */
-const SIZES: Record<FormatId, { w: number; h: number }> = {
+const SIZES: Record<LabFormat, { w: number; h: number }> = {
   "16x9": { w: 1920, h: 1080 },
   "9x16": { w: 1080, h: 1920 },
   "1x1": { w: 1080, h: 1080 },
@@ -144,7 +147,7 @@ const MASTERS = process.env.FV_HASHMAP_MASTERS ?? "";
 /** A rendered file the tests read, and the format whose size it must have. */
 export interface Rendered {
   path: string;
-  format: FormatId;
+  format: LabFormat;
 }
 
 /** The master of a format, and its share copy. */
@@ -160,7 +163,7 @@ export const beatRender = (b: string, f: FormatId) =>
     : join(LAB, "beats", b, "renders", `${b}-${f}.mp4`);
 
 /** The masters of `formats`, with their share copies when `share`. */
-export const masters = (formats: readonly FormatId[] = FORMATS, share = false): Rendered[] =>
+export const masters = (formats: readonly LabFormat[] = FORMATS, share = false): Rendered[] =>
   formats.flatMap((format) =>
     (share ? [false, true] : [false]).map((s) => ({ path: master(format, s), format })),
   );
@@ -207,8 +210,7 @@ export function unfit(files: readonly Rendered[]): string | false {
 }
 
 /** Each format's HyperFrames root in a beat folder. */
-export const ROOTS: Record<FormatId, string> = {
-  ...({} as Record<"4x5", string>),
+export const ROOTS: Record<LabFormat, string> = {
   "16x9": "index.html",
   "9x16": "vertical.html",
   "1x1": "square.html",
@@ -239,7 +241,7 @@ export interface Hashmap {
   /** Each beat's start in film seconds. */
   starts: Map<string, number>;
   /** The published joins per format. */
-  joins: Record<FormatId, PublishedJoin[]>;
+  joins: Record<LabFormat, PublishedJoin[]>;
 }
 
 /**
@@ -295,11 +297,10 @@ export function hashmap(pinned?: string): Hashmap {
     own[m[2]] = { t: Number(m[3]) - (starts.get(m[1]) ?? 0) };
     triggers.set(m[1], own);
   }
-  const joins: Record<FormatId, PublishedJoin[]> = {
+  const joins: Record<LabFormat, PublishedJoin[]> = {
     "16x9": [],
     "9x16": [],
     "1x1": [],
-    ...({} as Record<"4x5", PublishedJoin[]>),
   };
   for (const l of section("### Joins")) {
     const m =
