@@ -84,6 +84,11 @@ const tooLarge = (maxBytes: number) =>
 
 /** Where a film keeps its deliverables. */
 export const DELIVERABLE_RENDERS = "film/renders";
+/** Where a film keeps its rough cuts. */
+export const ANIMATIC = "film/animatic";
+/** Whether a path of the film is in one of `places`, the folders framevise saves videos in. */
+export const inPlaces = (path: string, places: readonly string[]) =>
+  places.some((place) => path.startsWith(`${place}/`));
 
 /** Finder's own files, which no film is made of. */
 const FINDERS = /^(\.DS_Store$|\._)/;
@@ -110,7 +115,7 @@ const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
 /** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT = /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/;
 /** A file whose text can have a picture drawn. */
-const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
+export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
 const STYLEFRAMES = /^styleframes(\/|$)/i;
 /** A reviewer's written note: it counts only when the film names the folder. */
 const REVIEW = /^critique\/.*\.(md|txt)$/i;
@@ -267,7 +272,7 @@ function spelled(file: string): string | undefined {
  * are matched in any letter case, as a volume that ignores it would draw them. Past `TEXTS_MAX` or
  * `SEARCH_MAX` they are all taken as named.
  */
-async function namedBackups<T extends { path: string; full: string }>(
+export async function namedBackups<T extends { path: string; full: string }>(
   backups: readonly T[],
   sources: readonly string[],
   signal: AbortSignal | undefined,

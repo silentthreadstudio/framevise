@@ -53,7 +53,7 @@ const json = (file: string, value: unknown) => {
 const box = { x: 0, y: 0, w: 64, h: 96 };
 
 /** A registered film of one format and one beat, at its beat step, and a render of it. */
-async function newFilm(id: string) {
+async function newFilm(id: string, root = "beats/b1/9x16.html") {
   const dir = join(tmp, id);
   json(join(dir, "film.json"), {
     $schema: "film.v0.json",
@@ -76,12 +76,12 @@ async function newFilm(id: string) {
       mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
     },
   });
-  const roots = { "9x16": "beats/b1/9x16.html" };
+  const roots = { "9x16": root };
   json(join(dir, "beats/b1/beat.json"), { id: "b1", triggers: {}, cues: {}, sfx: [], roots });
-  writeFileSync(join(dir, "beats/b1/9x16.html"), "<html></html>");
+  writeFileSync(join(dir, root), "<html></html>");
   await ffmpeg([
     ...["-f", "lavfi", "-i", "color=c=red:s=64x96", "-frames:v", "1"],
-    join(dir, "beats/b1/9x16.html.png"),
+    join(dir, `${root}.png`),
   ]);
   writeFileSync(join(tmp, `${id}.mjs`), FAKE);
   const journal = openJournal(join(tmp, `${id}.db`));
@@ -173,6 +173,55 @@ describe("the frame cache's hash", () => {
     const expected = createHash("sha256");
     for (const line of lines) expected.update(`${JSON.stringify(line)}\n`);
     assert.equal(readFileSync(at(".fv/frames/b1/9x16.inputs"), "utf8"), expected.digest("hex"));
+  });
+});
+
+/** A render of b1 and then, after `change`, another; whether the second drew the same picture. */
+async function redraws(film: Awaited<ReturnType<typeof newFilm>>, change: () => void) {
+  const stamp = () => readFileSync(join(film.dir, ".fv/frames/b1/9x16.inputs"), "utf8");
+  await film.render("b1");
+  const before = stamp();
+  change();
+  await film.render("b1");
+  return stamp() !== before;
+}
+
+const put = (dir: string, path: string, content: string) => {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  writeFileSync(join(dir, path), content);
+};
+
+describe("a video framevise saves in a renders folder", () => {
+  for (const [id, root, video] of [
+    ["own", "beats/b1/9x16.html", "beats/b1/renders/b1-9x16.mp4"],
+    ["film", "9x16.html", "film/renders/film-9x16.mp4"],
+    ["beat", "9x16.html", "beats/b1/renders/b1-9x16.mp4"],
+    ["rough", "9x16.html", "film/animatic/rough-9x16.mp4"],
+  ] as const) {
+    test(`redraws no frame: ${video} under ${root}`, async () => {
+      const film = await newFilm(id, root);
+      assert.equal(await redraws(film, () => put(film.dir, video, "a video")), false);
+    });
+  }
+
+  test("counts once a page names it, so a change to it redraws", async () => {
+    const film = await newFilm("named");
+    put(film.dir, "beats/b1/9x16.html", '<video src="renders/old.mp4"></video>');
+    put(film.dir, "beats/b1/renders/old.mp4", "first");
+    assert.equal(
+      await redraws(film, () => put(film.dir, "beats/b1/renders/old.mp4", "another")),
+      true,
+    );
+  });
+
+  test("counts when a link in the project leads to it, as a rewind of another beat", async () => {
+    const film = await newFilm("rewind");
+    put(film.dir, "beats/b0/renders/b0-9x16.mp4", "first");
+    symlinkSync("../b0/renders/b0-9x16.mp4", join(film.dir, "beats/b1/rewind.mp4"));
+    assert.equal(
+      await redraws(film, () => put(film.dir, "beats/b0/renders/b0-9x16.mp4", "another")),
+      true,
+    );
   });
 });
 

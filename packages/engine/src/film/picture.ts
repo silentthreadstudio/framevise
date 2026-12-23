@@ -21,6 +21,7 @@ import type { Journal } from "../journal/index.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
+import { ANIMATIC, DELIVERABLE_RENDERS, DRAWS, inPlaces, namedBackups } from "./fingerprint.ts";
 import { readFilmFile, readFilmJson } from "./read.ts";
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -238,20 +239,31 @@ export async function fileDigest(path: string, listed?: string): Promise<string>
 export const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 
 /** An entry of a folder's walk: a link's line, or a file whose digest is still to be read. */
-type Entry = { link: string[] } | { path: string; full: string; id: string };
+type Entry =
+  | { link: string[] }
+  /** `aside` counts only once a file of the project names it. */
+  | { path: string; full: string; id: string; aside?: true };
 
 /**
  * Every file and link in a project folder of the film but `FRAMES`, the never-drawn files and the
  * CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
  * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
- * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over.
+ * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over. What is
+ * in `places`, where framevise saves videos, is listed as `aside`.
  */
-function projectEntries(dir: string, project: string, left?: string[]): Entry[] {
+function projectEntries(
+  dir: string,
+  project: string,
+  places: readonly string[],
+  left?: string[],
+): Entry[] {
   const entries: Entry[] = [];
   const root = realpathSync(dir);
   const top = realpathSync(project);
-  const file = (path: string, full: string, stat: BigIntStats) =>
-    entries.push({ path, full, id: identity(stat) });
+  const file = (path: string, full: string, stat: BigIntStats) => {
+    const aside = inPlaces(path, places) ? ({ aside: true } as const) : {};
+    entries.push({ path, full, id: identity(stat), ...aside });
+  };
   // Where the project's own path goes through a link, pointing it elsewhere is a change.
   let step = dir;
   for (const name of relative(dir, project).split("/").filter(Boolean)) {
@@ -286,8 +298,11 @@ function projectEntries(dir: string, project: string, left?: string[]): Entry[] 
         const within = inside(top, real);
         // A still is left out by its name (`Written`), which a link to it does not have.
         const to = relative(root, real);
-        const unread = !within || ownState(to) || neverDrawn(to, wholeFilm) || STILL.test(to);
-        const hides = ownState(to) || (wholeFilm && HOLDS_NEVER_DRAWN.test(to));
+        // So is one a link draws from where framevise saves videos.
+        const saved = inPlaces(`${to}/`, places);
+        const unread =
+          !within || saved || ownState(to) || neverDrawn(to, wholeFilm) || STILL.test(to);
+        const hides = saved || ownState(to) || (wholeFilm && HOLDS_NEVER_DRAWN.test(to));
         if (target.isFile() && unread) file(path, full, target);
         else if (target.isDirectory() && within && hides && !followed.has(real)) {
           followed.add(real);
@@ -303,6 +318,29 @@ function projectEntries(dir: string, project: string, left?: string[]): Entry[] 
   };
   walk(relative(root, top));
   return entries;
+}
+
+/** The folders framevise saves a film's videos in: none of them is drawn unless a page says so. */
+function savedIn(spec: FilmSpec): string[] {
+  const beats = "composition" in spec ? [] : spec.beats;
+  return [DELIVERABLE_RENDERS, ANIMATIC, ...beats.map((b) => join(b.dir, "renders"))];
+}
+
+/**
+ * The entries that count: all but those set aside that no file of the project names, told by the
+ * name, as `fingerprint.ts` tells an editor's backup.
+ */
+async function counted(entries: readonly Entry[]): Promise<readonly Entry[]> {
+  const aside: { path: string; full: string }[] = [];
+  const sources: string[] = [];
+  for (const entry of entries) {
+    if ("link" in entry) continue;
+    if (entry.aside) aside.push(entry);
+    else if (DRAWS.test(entry.path)) sources.push(entry.full);
+  }
+  if (aside.length === 0) return entries;
+  const named = new Set(await namedBackups(aside, sources, undefined));
+  return entries.filter((e) => "link" in e || !e.aside || named.has(e));
 }
 
 /** What draws a part in a format, as stats find it: the settings, then the files to be read. */
@@ -322,7 +360,7 @@ export function pictureInputs(
       ...[format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
       CLIP_FRAME_FORMAT,
     ],
-    entries: projectEntries(dir, project, left),
+    entries: projectEntries(dir, project, savedIn(spec), left),
   };
 }
 
@@ -340,7 +378,7 @@ export async function hashInputs(
   const hash = createHash("sha256");
   const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
   add(settings);
-  for (const entry of entries) {
+  for (const entry of await counted(entries)) {
     if ("link" in entry) {
       add(entry.link);
       continue;
