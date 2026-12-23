@@ -40,6 +40,7 @@ import {
 import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
@@ -171,6 +172,10 @@ const NONE_FREE =
   "reports no free space: if Finder shows room there, it is not telling how much, so keep the " +
   "film on another disk";
 
+const NOT_ASKED =
+  "framevise could not check the fonts of this render, so it is not kept as done: update " +
+  `framevise, or pin HyperFrames ${DEFAULT_HYPERFRAMES_VERSION}`;
+
 /** The first line of `-version` of the ffmpeg the CLI draws with. */
 async function ffmpegVersion(): Promise<string> {
   const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || "ffmpeg";
@@ -256,6 +261,11 @@ export interface HyperframesOptions {
   freeDiskGb?: FreeDisk;
   /** How a web font is downloaded; `fetch` by default. */
   fontFetch?: FontFetch;
+  /**
+   * Whether a picture nothing asked the page about fails the render: by default where the CLI is
+   * the real one, since a stand-in `cli` draws no page.
+   */
+  askPage?: boolean;
   /** How often a drawing job reads it, in milliseconds; 2000 by default. */
   watchMs?: number;
 }
@@ -274,6 +284,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   pageScratch = options.scratch ?? pageScratch;
   const move = options.rename ?? renameSync;
   const free = diskSpace(options.freeDiskGb);
+  const mustAsk = options.askPage ?? options.cli === undefined;
   discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
@@ -318,12 +329,16 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         ? await fontServer(input.film, options.fontFetch ?? fetch)
         : undefined;
     const inherited = childEnv();
-    const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_PRELOAD)}`;
+    const hook = join(cache, "framevise-preload.mjs");
+    if (fonts) writeFileSync(hook, FONT_PRELOAD);
     const env = {
       ...inherited,
       // An empty cache of the job's own: the renderer asks for every font, and the film answers.
       ...(fonts && {
-        NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
+        NODE_OPTIONS: [inherited.NODE_OPTIONS, `--import=${pathToFileURL(hook)}`]
+          .filter(Boolean)
+          .join(" "),
+        BUN_OPTIONS: [inherited.BUN_OPTIONS, `--preload=${hook}`].filter(Boolean).join(" "),
         FRAMEVISE_FONT_PROXY: fonts.address,
         HYPERFRAMES_FONT_CACHE_DIR: join(cache, "fonts"),
         HYPERFRAMES_FONT_SEED_CACHE_DIR: "",
@@ -364,6 +379,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     };
     const renderIn = async (out: string, chunk: Chunk) => {
       const stdout: string[] = [];
+      fonts?.begin();
       const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
         env,
         beforeStart,
@@ -373,6 +389,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       short.signal.throwIfAborted();
       if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
       const files = written(out, chunk);
+      if (fonts && mustAsk && fonts.asked().pictures < files.length) throw new Error(NOT_ASKED);
       const why = await blank(out, files, input, chunk, exec);
       short.signal.throwIfAborted();
       // Before its frames are placed, so none is there without what it was drawn with.

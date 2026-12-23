@@ -12,26 +12,11 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { type Answer, pageScript, type Said } from "../../src/jobs/fonts/page.ts";
-import { DEFAULT_HYPERFRAMES_VERSION } from "../../src/jobs/index.ts";
+import { cliScript } from "./cli-script.ts";
 
 const run = promisify(execFile);
 const dir = mkdtempSync(join(tmpdir(), "fv-page-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
-
-/** The pinned CLI's own script, to load puppeteer from; its path is told by a preload. */
-async function cliScript(): Promise<string | undefined> {
-  const out = join(dir, "cli");
-  const tell = `import { realpathSync, writeFileSync } from "node:fs";
-writeFileSync(${JSON.stringify(out)}, realpathSync(process.argv[1]));`;
-  await run("bunx", [`hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`, "--version"], {
-    env: {
-      ...process.env,
-      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(tell)}`,
-    },
-    timeout: 60_000,
-  }).catch(() => {});
-  return existsSync(out) ? readFileSync(out, "utf8") : undefined;
-}
 
 function chrome(): string | undefined {
   const root = join(homedir(), ".cache/hyperframes/chrome/chrome-headless-shell");
@@ -43,7 +28,7 @@ function chrome(): string | undefined {
     .find((path) => existsSync(path));
 }
 
-const cli = await cliScript();
+const cli = await cliScript(dir);
 const exe = chrome();
 const COURIER = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 

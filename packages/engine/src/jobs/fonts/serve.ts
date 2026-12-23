@@ -23,6 +23,7 @@ import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { filmPath } from "../../film/confine.ts";
+import { pageScript, type Said } from "./page.ts";
 
 /** The film's copy of what was fetched. */
 export const KEPT_FONTS = "fonts/kept";
@@ -31,6 +32,8 @@ export const MOST_FILES = 200;
 const CSS_MAX = 4 * 2 ** 20;
 const FONT_MAX = 8 * 2 ** 20;
 const ANSWER_MS = 20_000;
+/** The most an answer from the page may hold. */
+const SAID_MAX = 2 ** 20;
 const CSS_HOST = "fonts.googleapis.com";
 const FONT_HOST = "fonts.gstatic.com";
 
@@ -84,13 +87,38 @@ export function hasWhole(film: string, family: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-/** One job's server: `use` tells what it gave and could not give; `close` ends it. */
+/** What the page said of the pictures taken since `begin`. */
+export interface Asked {
+  /** How many pictures it was asked before, `fv-none` there to measure with. */
+  pictures: number;
+  said: Said[];
+  unseen: string[];
+  /** The other web hosts it asked for a font. */
+  web: string[];
+}
+
+/**
+ * One job's server: `use` tells what it gave and could not give, `asked` what the page said;
+ * `close` ends it.
+ */
 export async function fontServer(film: string, fetcher: FontFetch = fetch) {
   const letters = new Set<string>();
   const served = new Set<string>();
   const failed = new Set<string>();
   /** Families this server made a whole copy of. */
   const whole = new Set<string>();
+  let pictures = 0;
+  const said = new Map<string, Said>();
+  const unseen = new Set<string>();
+  const web = new Set<string>();
+  const hear = (body: string) => {
+    const told = JSON.parse(body) as { web?: string; answer?: Partial<Asked> & { blankOk?: true } };
+    if (typeof told.web === "string") web.add(told.web);
+    if (!told.answer?.blankOk) return;
+    pictures++;
+    for (const text of told.answer.said ?? []) said.set(JSON.stringify(text), text);
+    for (const where of told.answer.unseen ?? []) unseen.add(where);
+  };
   /** The family each font file was asked for under, and its weights. */
   const owners = new Map<string, { family: string; weights: string }>();
   const token = randomBytes(16).toString("hex");
@@ -229,6 +257,20 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
     return { status: 400 };
   };
 
+  /** A `<link>` may name several families in one address: one stylesheet for each. */
+  const stylesheets = async (url: URL, written: string, agent: string) => {
+    const families = url.searchParams.getAll("family");
+    if (families.length < 2) return stylesheet(url, written, agent);
+    const bodies: string[] = [];
+    for (const family of families) {
+      const one = new URL(written);
+      one.searchParams.set("family", family);
+      const found = await stylesheet(one, one.href, agent);
+      if (found.body) bodies.push(found.body);
+    }
+    return bodies.length > 0 ? { status: 200, body: bodies.join("\n") } : { status: 400 };
+  };
+
   const font = async (url: string): Promise<{ status: number; body?: Buffer }> => {
     const { family } = owners.get(url) ?? { family: new URL(url).pathname.split("/")[2] ?? "" };
     const slug = slugOf(family);
@@ -258,6 +300,22 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
 
   const server = createServer((request, response) => {
     const [, given, host, ...rest] = (request.url ?? "").split("/");
+    if (given === token && (host === "page.js" || host === "said")) {
+      if (host === "page.js") return void response.end(pageScript());
+      const parts: Buffer[] = [];
+      let length = 0;
+      request.on("data", (part: Buffer) => {
+        length += part.length;
+        if (length <= SAID_MAX) parts.push(part);
+      });
+      request.on("end", () => {
+        try {
+          hear(Buffer.concat(parts).toString("utf8"));
+        } catch {}
+        response.end();
+      });
+      return;
+    }
     const url = new URL(`https://${host}/${rest.join("/")}`);
     // As the renderer wrote it: its cache and the film's are keyed by that very string.
     const written = asWritten(request.headers["x-framevise-url"], url);
@@ -265,7 +323,7 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
       given !== token
         ? Promise.resolve({ status: 404, body: undefined })
         : host === CSS_HOST && url.pathname === "/css2"
-          ? stylesheet(url, written, String(request.headers["user-agent"] ?? ""))
+          ? stylesheets(url, written, String(request.headers["user-agent"] ?? ""))
           : host === FONT_HOST
             ? font(written)
             : Promise.resolve({ status: 404, body: undefined });
@@ -288,6 +346,18 @@ export async function fontServer(film: string, fetcher: FontFetch = fetch) {
   return {
     address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,
     drop,
+    begin: () => {
+      pictures = 0;
+      said.clear();
+      unseen.clear();
+      web.clear();
+    },
+    asked: (): Asked => ({
+      pictures,
+      said: [...said.values()],
+      unseen: [...unseen],
+      web: [...web],
+    }),
     use: () => ({
       letters: [...letters],
       served: [...served].filter((family) => !failed.has(family)),
