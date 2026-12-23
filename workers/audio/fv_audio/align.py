@@ -91,7 +91,8 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
         words = line.split()
         line_units = spoken.units(words, film)
         for missing, after in spoken.unformed(words, line_units):
-            bad[missing, after, line], amount = spoken.no_form(missing, after, line), True
+            why = spoken.no_form(missing, after, line)
+            bad[why], amount = why, True
         for start, end, own in line_units:
             text = " ".join(words[start:end])
             money = spoken.money(text)

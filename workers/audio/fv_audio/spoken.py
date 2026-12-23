@@ -148,7 +148,9 @@ def shown(text: str) -> str:
 
 
 def listed(items: list[str], between: str) -> str:
-    """The first few of them, and how many more there are."""
+    """The first few different ones, and how many more there are. A fault is said once: two that are said in
+    one sentence, such as the same lone sign twice, take one place."""
+    items = list(dict.fromkeys(items))
     more = len(items) - LISTED
     return between.join(items[:LISTED]) + (f"{between}and {more} more" if more > 0 else "")
 

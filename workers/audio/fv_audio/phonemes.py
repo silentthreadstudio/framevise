@@ -224,8 +224,8 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
     for line in lines:
         words = line.split()
         for missing, after in spoken.unformed(words, spoken.units(words, film)):
-            # Told apart by the whole line: the reason quotes only its start.
-            bad[missing, after, line], amount = spoken.no_form(missing, after, line), True
+            why = spoken.no_form(missing, after, line)
+            bad[why], amount = why, True
         said_line = []
         for text, said, why in _read(model, words, film, vocab):
             if why is None:
