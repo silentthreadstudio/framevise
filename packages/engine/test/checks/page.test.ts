@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -62,16 +63,20 @@ async function video(name: string, frames: Uint8Array[]): Promise<string> {
 const spec = beatFilm({ a: 1 }, { "16x9": smallFormat(W, H) });
 const still = (rgb: Uint8Array) => Array.from({ length: 30 }, () => rgb);
 
-/** A page whose copies are the frames `text` and `shapes` give, listing `elements`. */
+/**
+ * A page whose copies are the frames `text` and `shapes` give, listing `elements`. Its plain copy is
+ * `plain`; by default it is the text copy, as of a page that draws otherwise each time.
+ */
 function page(
   text: Uint8Array,
   shapes: Uint8Array = text,
   elements: PageCopy["elements"] = [],
+  plain: Uint8Array = text,
 ): { pages: { "16x9": PageCopies }; asked: string[] } {
   const asked: string[] = [];
   const copies: PageCopies = async (unpaint, frames) => {
     asked.push(`${unpaint} ${frames.length}`);
-    const rgb = unpaint === "text" ? text : shapes;
+    const rgb = unpaint === "text" ? text : unpaint === "shapes" ? shapes : plain;
     return frames.map(() => ({ rgb, w: W, h: H, elements }));
   };
   return { pages: { "16x9": copies }, asked };
@@ -131,6 +136,63 @@ describe("checkFloors with the page of its frames", () => {
     }
   });
 
+  test("asks for a plain copy, once a frame, where something else differs from the frame", async () => {
+    // Both lines go with the text, and so does something the page does not list.
+    const other = two.slice();
+    other.fill(0, 0, W * 3 * 20);
+    const { pages, asked } = page(picture([]), two, [], other);
+    const file = await video("unlisted-other", still(other));
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+    assert.deepEqual(
+      r.findings.map((f) => f.ok),
+      [false],
+      JSON.stringify(r.findings),
+    );
+    assert.deepEqual(asked, ["text 1", "none 1"]);
+    // A plain copy that is not the frame settles nothing.
+    const not = page(picture([]), two, [], two).pages;
+    const off = await checkFloors({ film: spec, files: { "16x9": file }, pages: not });
+    assert.deepEqual(
+      off.findings.map((f) => f.ok),
+      [null],
+    );
+  });
+
+  test("fails listed text whose pale halo showed art when it went", async () => {
+    const file = await video("halo", still(two));
+    // Unpainted, the letters leave ink beside where they stood: the art under their halo.
+    const under = picture([47, 157]);
+    const words = [40, 150].map((y) => ({
+      kind: "text",
+      tag: "div",
+      label: "EEEEE",
+      box: [0, y / H, 0.5, (y + 20) / H],
+    }));
+    const { pages } = page(under, under, words, two);
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+    assert.equal(r.ok, false, JSON.stringify(r.findings));
+    assert.match(r.findings[0]?.message ?? "", /^"EEEEE/);
+  });
+
+  test("lets no couple of pixels beside a speck of a line turn it into doubt", async () => {
+    const dot = (rgb: Uint8Array, x: number, y: number, w = 1, h = 1) => {
+      for (let yy = y; yy < y + h; yy++) rgb.fill(30, (yy * W + x) * 3, (yy * W + x + w) * 3);
+    };
+    // Three T's, 3 px wide and 6 high, and the same ground with two stray pixels in the copy.
+    const speck = picture([]);
+    for (const x of [40, 45, 50]) {
+      dot(speck, x, 40, 3, 1);
+      dot(speck, x + 1, 40, 1, 6);
+    }
+    const text = picture([]);
+    dot(text, 37, 40);
+    dot(text, 37, 43);
+    const file = await video("speck", still(speck));
+    const { pages } = page(text, speck);
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+    assert.equal(r.ok, false, JSON.stringify(r.findings));
+  });
+
   test("asks no page about a clean file", async () => {
     const file = await video("clean", still(picture([40], 48)));
     const { pages, asked } = page(two);
@@ -178,7 +240,8 @@ function held(dir: string): [string, string][] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e): [string, string][] => {
     const path = join(dir, e.name);
     if (e.isDirectory()) return held(path);
-    return e.isFile() ? [[path, readFileSync(path, "utf8")]] : [];
+    // The big file is left unread: nothing draws it, and it is made to be large.
+    return e.isFile() && e.name !== "big" ? [[path, readFileSync(path, "utf8")]] : [];
   });
 }
 
@@ -241,6 +304,18 @@ describe("a copy of a page is never written into the film", () => {
     assert.match(why, /links=0 <html><body>/);
   });
 
+  test("a link to more than a copy takes refuses it, and says so", async () => {
+    const why = await drawn((film, outside) => {
+      pageIn(join(film, "beat", "comps"));
+      // Sparse: it takes no room on disk.
+      writeFileSync(join(outside, "big"), "");
+      truncateSync(join(outside, "big"), 600 * 2 ** 20);
+      symlinkSync(outside, join(film, "beat", "link"));
+    });
+    assert.match(why, /could not be drawn again \(.*more than 512 MB/);
+    assert.doesNotMatch(why, /links=/);
+  });
+
   test("a link that leads nowhere, or back to a folder that holds it, refuses the copy", async () => {
     for (const target of ["gone.png", "..", "."]) {
       const why = await drawn((film) => {
@@ -251,6 +326,25 @@ describe("a copy of a page is never written into the film", () => {
       assert.doesNotMatch(why, /links=/, target);
     }
   });
+});
+
+describe("a line moved to where it rests, with a page", () => {
+  /** A line whose cap on frame `f` is `cap(f)`, always under the floor of 40. */
+  for (const [name, count, cap] of [
+    ["between two samples", 60, (f: number) => Math.min(34, 20 + f / 2)],
+    ["on the first frame", 45, (f: number) => Math.max(20, 34 - f / 2)],
+    ["on the last frame", 21, (f: number) => 24 + f / 2],
+    ["in a file shorter than a sample step", 24, (f: number) => Math.min(34, 23 + f / 2)],
+  ] as const) {
+    test(`is judged on a frame that was decoded: ${name}`, async () => {
+      const frames = Array.from({ length: count }, (_, f) => picture([100], Math.round(cap(f))));
+      const file = await video(`rest-${count}`, frames);
+      const { pages } = page(picture([]));
+      const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+      assert.equal(r.ok, false, JSON.stringify(r.findings));
+      assert.match(r.findings[0]?.message ?? "", /^3[34] px cap/);
+    });
+  }
 });
 
 const VERSION = DEFAULT_HYPERFRAMES_VERSION;
