@@ -106,7 +106,9 @@ async function guarded<T>(
   signal: AbortSignal | undefined,
   site: {
     blocked(): string | undefined;
-    waiting(): string | undefined;
+    stuck(ms: number): { server?: string; request?: string };
+    /** The page the film is on; undefined before there is one. */
+    page(): string | undefined;
     navigating(): string | undefined;
     refused(): string | undefined;
   },
@@ -114,14 +116,22 @@ async function guarded<T>(
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
+  /** `server.mjs` is named only when a call to it is what has not come back. */
   const overran = () => {
-    const url = site.waiting();
-    const page = site.navigating();
-    const request = url
-      ? `still waiting for ${url} (server.mjs may not have answered; a shared worker's ` +
-        "request, or one a web worker never reads, never finishes)"
-      : "";
-    const why = [page, request].filter(Boolean).join(", ");
+    const { server, request } = site.stuck(Math.min(1000, limitMs / 2));
+    const page = site.page();
+    let cause: string | undefined;
+    if (server) cause = `still waiting for ${server} (server.mjs has not answered it)`;
+    else if (request) {
+      cause =
+        `still waiting for ${request} (a shared worker's request, or one a web worker never ` +
+        "reads, never finishes: fetch it from the page instead)";
+    } else if (page) {
+      cause =
+        `the page at ${page} never came to rest; look in app/ for a loop that does not end, a ` +
+        "reload, or a request sent again on every answer (if the step is only long, raise limitMs)";
+    }
+    const why = [site.navigating(), cause].filter(Boolean).join(", ");
     return new Error(`ran past its limit of ${limitMs} ms${why ? `: ${why}` : ""}`);
   };
   const cut = new Promise<never>((_, reject) => {
@@ -198,7 +208,8 @@ export async function capture(
       options.signal,
       {
         blocked: () => gate?.blocked(),
-        waiting: () => site?.waiting(),
+        stuck: (ms) => site?.stuck(ms) ?? {},
+        page: () => navigation?.page(),
         navigating: () => navigation?.waiting(),
         refused: () => navigation?.refusal(),
       },

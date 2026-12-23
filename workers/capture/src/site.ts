@@ -98,8 +98,11 @@ export interface Site {
   close(): Promise<void>;
   /** Requests the page has sent and not finished reading. */
   pending(): number;
-  /** The address of one of them. */
-  waiting(): string | undefined;
+  /**
+   * What has been outstanding for `ms` or longer: a call `server.mjs` has not answered, or else a
+   * request of the page's that nothing here holds. A page that never stops asking has neither.
+   */
+  stuck(ms: number): { server?: string; request?: string };
   /** The first address outside the worker's own that was asked for, if any. */
   blocked(): string | undefined;
 }
@@ -166,7 +169,12 @@ export async function serve(
   hooks: SiteHooks,
 ): Promise<Site> {
   const server = await startServer(app);
-  const open = new Set<PageRequest>();
+  /** Requests not finished, and when each was announced. */
+  const open = new Map<PageRequest, number>();
+  /** Calls `server.mjs` has been given and not answered. */
+  const serving = new Set<{ url: string; since: number }>();
+  /** The take is over: what still fails then is not the film's. */
+  let closed = false;
   /** Logged requests that have not ended, by the hop now on the way. */
   const logged = new Map<PageRequest, string>();
   /** What a redirect was answered with: one the page does not follow is reported as cancelled. */
@@ -209,17 +217,23 @@ export async function serve(
       return { status: 200, headers, body: readFileSync(file) };
     }
     if (!server) return { status: 404, headers: {}, body: "" };
-    const response = await server.fetch(request);
-    return {
-      status: response.status,
-      headers: flatten(response.headers),
-      body: Buffer.from(await response.arrayBuffer()),
-    };
+    const call = { url: request.url, since: Date.now() };
+    serving.add(call);
+    try {
+      const response = await server.fetch(request);
+      return {
+        status: response.status,
+        headers: flatten(response.headers),
+        body: Buffer.from(await response.arrayBuffer()),
+      };
+    } finally {
+      serving.delete(call);
+    }
   };
 
   /** A handler that throws is the film's bug: the page sees a 500 and the log says why. */
   const failed = (request: PageRequest, error: unknown): Answer => {
-    process.stderr.write(`${request.url()}: ${String(error)}\n`);
+    if (!closed) process.stderr.write(`${request.url()}: ${String(error)}\n`);
     return { status: 500, headers: {}, body: "" };
   };
 
@@ -278,7 +292,7 @@ export async function serve(
     return respond(request);
   });
   context.on("request", (request) => {
-    open.add(request);
+    open.set(request, Date.now());
     // A redirect's next hop never reaches the routes, but it is announced.
     const url = new URL(request.url());
     if (/^(https?|wss?):$/.test(url.protocol) && url.origin !== ORIGIN) gate.note(request.url());
@@ -335,7 +349,15 @@ export async function serve(
     held: () => [...held.values()],
     synchronous: (id) => synchronous.has(id),
     pending: () => open.size,
-    waiting: () => [...open][0]?.url(),
+    stuck(ms) {
+      const before = Date.now() - ms;
+      const call = [...serving].find(({ since }) => since <= before);
+      const own = [...open].find(
+        ([request, since]) =>
+          since <= before && !request.isNavigationRequest() && !held.has(request),
+      );
+      return { server: call?.url, request: own?.[0].url() };
+    },
     blocked: gate.blocked,
     leaving() {
       // Those of the old page: the new one does not exist yet, so none is its own.
@@ -348,6 +370,9 @@ export async function serve(
         }
       };
     },
-    close: async () => server?.close(),
+    close: async () => {
+      closed = true;
+      await server?.close();
+    },
   };
 }
