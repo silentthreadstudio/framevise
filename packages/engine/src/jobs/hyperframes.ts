@@ -182,6 +182,7 @@ export function frameFile(frame: number): string {
 export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const cli = options.cli ?? ((version) => ["bunx", `hyperframes@${version}`]);
   const base = options.scratch ?? tmpdir();
+  pageScratch = options.scratch ?? pageScratch;
   const move = options.rename ?? renameSync;
   const readFree = options.freeDiskGb ?? freeGb;
   /** The free disk to the tenth a sentence shows, or undefined where it cannot be read. */
@@ -707,6 +708,19 @@ again();
 }
 
 /**
+ * Where page copies are made: the scratch folder of the engine's runner, which every engine start
+ * empties, so a crash leaves a copy of the film no longer than until then.
+ */
+let pageScratch: string | undefined;
+
+/** That folder while its engine home is there, else the system's temporary folder. */
+function pageBase(): string {
+  if (!pageScratch || !existsSync(dirname(pageScratch))) return tmpdir();
+  mkdirSync(pageScratch, { recursive: true, mode: 0o700 });
+  return pageScratch;
+}
+
+/**
  * Copies of the pages a film's frames are drawn from, taken with the pinned CLI's `snapshot`, which
  * draws as its render does. The project is copied out of the film first, so the film is only read.
  * The frames of one composition share one run of the CLI.
@@ -789,7 +803,7 @@ async function drawCopy(
   cli: (version: string) => string[],
   exec: Exec,
 ): Promise<PageCopy[]> {
-  const scratch = mkdtempSync(join(tmpdir(), "fv-page-"));
+  const scratch = mkdtempSync(join(pageBase(), "fv-page-"));
   try {
     const copy = join(scratch, "project");
     const held = realpathSync.native(scratch);

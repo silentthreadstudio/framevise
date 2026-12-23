@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -18,7 +19,12 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { checkFloors } from "../../src/checks/floors.ts";
-import { type PageCopies, type PageCopy, pageCopies } from "../../src/jobs/hyperframes.ts";
+import {
+  hyperframesRunner,
+  type PageCopies,
+  type PageCopy,
+  pageCopies,
+} from "../../src/jobs/hyperframes.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
 
@@ -386,6 +392,33 @@ describe("a copy of a page is never written into the film", () => {
     });
     assert.match(why, /could not be drawn again \(.*more than 512 MB/);
     assert.doesNotMatch(why, /links=/);
+  });
+
+  test("is made in the folder the engine empties at its start, while that engine lives", async () => {
+    const home = scratch("fv-page-home-");
+    const project = scratch("fv-page-project-");
+    try {
+      pageIn(join(project.dir, "comps"));
+      const chunks = join(home.dir, "chunks.noindex");
+      hyperframesRunner({ scratch: chunks });
+      const where = async () => {
+        const copies = pageCopies(
+          () => ({ project: project.dir, composition: "comps/index.html", frame: 0 }),
+          { version: "x", fps: 30 },
+          () => ["sh", "-c", 'echo "at=$2" >&2; exit 1', "sh"],
+        );
+        const [copy] = await copies("text", [0]);
+        return copy && "why" in copy ? copy.why : "";
+      };
+      assert.match(await where(), /chunks\.noindex\/fv-page-/);
+      // An engine home that is gone is not made again.
+      home.cleanup();
+      assert.doesNotMatch(await where(), /chunks\.noindex/);
+      assert.equal(existsSync(home.dir), false);
+    } finally {
+      home.cleanup();
+      project.cleanup();
+    }
   });
 
   test("a link that leads nowhere, or back to a folder that holds it, refuses the copy", async () => {
