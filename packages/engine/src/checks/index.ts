@@ -19,6 +19,11 @@ export {
 export { checkFloors, lowestFloor, type TextLine, textLines } from "./floors.ts";
 export { checkOnsets, ONSET_FRAMES, type OnsetEffect } from "./onsets.ts";
 export {
+  checkReadingTime,
+  READING_MARGIN_SECONDS,
+  READING_WORDS_PER_SECOND,
+} from "./reading.ts";
+export {
   checkBlank,
   checkFreeze,
   checkJoins,

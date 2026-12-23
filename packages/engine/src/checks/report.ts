@@ -25,7 +25,9 @@ export type CheckKind =
   /** A region that turns into a flat dark or light box during a transition (lab round 7 § 5). */
   | "fade-boxes"
   /** A beat change where nothing carries and no hard cut is declared, or a carry is broken (D64). */
-  | "continuity";
+  | "continuity"
+  /** An on-screen text that is not up long enough to be read. */
+  | "reading-time";
 
 export interface Finding {
   /** Passed, failed, or null: not judged (nothing on file to judge it against). */

@@ -86,6 +86,7 @@ import {
 } from "./fades.ts";
 import { CAP_PER_X, checkFloors, MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX } from "./floors.ts";
 import { checkOnsets, ONSET_FRAMES, ONSET_TARGET, type OnsetEffect } from "./onsets.ts";
+import { checkReadingTime, READING_MARGIN_SECONDS, READING_WORDS_PER_SECOND } from "./reading.ts";
 import {
   checkBlank,
   checkFreeze,
@@ -167,6 +168,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [BOX_CELL, BOX_SHARE, BOX_SPREAD, BOX_TONE, REGION_SIDE],
       [FILM_MAX_BYTES, FILM_MAX_FILES, TEXT_MAX_BYTES, CUES_MAX_BYTES, MANIFEST_MAX_BYTES],
       [EFFECT_MAX_SECONDS],
+      [READING_WORDS_PER_SECOND, READING_MARGIN_SECONDS],
     ]),
   )
   .digest("hex")
@@ -785,6 +787,9 @@ const continuity: Check = async ({ folder, formats, judged: used }) => {
   return findings;
 };
 
+const readingTime: Check = async ({ folder, formats }) =>
+  checkReadingTime(folder, { formats }).findings;
+
 const notHere =
   (why: string): Check =>
   async ({ folder }) => [unjudged(folder.film.id, why)];
@@ -816,6 +821,7 @@ const CHECKS: Record<CheckKind, Check> = {
   ),
   determinism: notHere("determinism renders the compositions, which check does not do yet"),
   continuity,
+  "reading-time": readingTime,
 };
 
 export const CHECK_KINDS = Object.keys(CHECKS) as CheckKind[];
@@ -831,6 +837,7 @@ export const FORMAT_KINDS: ReadonlySet<CheckKind> = new Set([
   "fade-boxes",
   "onsets",
   "continuity",
+  "reading-time",
 ]);
 
 /** What to do when a program could not read a file. */
