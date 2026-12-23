@@ -115,9 +115,37 @@ def test_a_letter_with_30_marks_is_taken(tmp_path, monkeypatch, task):
 def test_a_stacked_letter_in_a_spoken_form_or_its_key_is_refused(tmp_path, monkeypatch, task):
     installed(monkeypatch)
     stacked = "a" + "\u0301" * 31
-    for entry, where in (({"two": stacked}, "input.spoken['two']"), ({stacked: "two"}, "a key of input.spoken")):
+    cut = spoken.shown("b" * 500)
+    for entry, where in (
+        ({"two": stacked}, "input.spoken['two']"),
+        ({stacked: "two"}, f"the key {stacked!r} of input.spoken"),
+        ({"b" * 500: stacked}, f"input.spoken[{cut!r}]"),
+        ({stacked + "b" * 500: "two"}, f"the key {spoken.shown(stacked + 'b' * 500)!r} of input.spoken"),
+    ):
         _, result = call(tmp_path, task, job(task, spoken=entry))
         assert result["error"].startswith(f"{where}: the letter at character 1 carries more than 30")
+
+
+# A key is looked for at every word of a line, at each number of words some key has.
+@pytest.mark.parametrize("task", TASKS)
+def test_a_key_of_more_than_20_words_is_refused(tmp_path, monkeypatch, task):
+    installed(monkeypatch)
+    _, result = call(tmp_path, task, job(task, spoken={" ".join(["no"] * 20): "yes"}))
+    assert "install group" in result["error"]
+    key = " ".join(["no"] * 500)
+    _, result = call(tmp_path, task, job(task, spoken={key: "yes"}))
+    assert result["error"] == (
+        f"input.spoken: the key {spoken.shown(key)!r} is 500 words and a key may be 20 at most: give the words "
+        "that are said differently a key of their own"
+    )
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_a_refusal_quotes_a_long_key_cut(tmp_path, monkeypatch, task):
+    installed(monkeypatch)
+    for entry in ({"b" * 5_000: " "}, {"b" * 5_000 + "  c": "d"}):
+        _, result = call(tmp_path, task, job(task, spoken=entry))
+        assert "bbb…" in result["error"] and len(result["error"]) < 300
 
 
 def test_a_job_that_cannot_be_read_exits_2_with_no_result(tmp_path):

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .mix import JOB_FIELDS, JobError, _list, _obj
-from .spoken import unsigned
+from .spoken import shown, unsigned
 
 LONGEST_LINE = 10_000  # characters of one line of a script
 # The most marks one letter may carry. Real writing stays under ten: two in Vietnamese, four in polytonic
@@ -25,6 +25,9 @@ MARKS_ON_A_LETTER = 30
 # misaki's splitter drops one of these when no letter follows it, and reads the marks on its two sides as
 # one letter's. A test goes through the characters for any other it drops.
 DROPPED = "'\u2018\u2019"
+# The most words of one key of input.spoken: each number of words that a key has is looked for at every word
+# of a line.
+KEY_WORDS = 20
 
 
 def _mark(c: str) -> bool:
@@ -70,12 +73,18 @@ def spoken(o: dict) -> dict[str, str]:
     if not isinstance(v, dict):
         raise JobError("input.spoken must be an object of words and their spoken forms")
     for key, form in v.items():
-        _not_stacked(key, "a key of input.spoken")
+        quoted = repr(shown(key))
+        _not_stacked(key, f"the key {quoted} of input.spoken")
         if not re.fullmatch(r"\S+(?: \S+)*", key) or key == "__proto__":
-            raise JobError(f"input.spoken: the key {key!r} must be a word, or words with one space between them")
+            raise JobError(f"input.spoken: the key {quoted} must be a word, or words with one space between them")
+        if (words := key.count(" ") + 1) > KEY_WORDS:
+            raise JobError(
+                f"input.spoken: the key {quoted} is {words:,} words and a key may be {KEY_WORDS} at most: give "
+                "the words that are said differently a key of their own"
+            )
         if not isinstance(form, str) or not re.search(r"\S", form):
-            raise JobError(f"input.spoken[{key!r}] must be words or /phonemes/")
-        _not_stacked(form, f"input.spoken[{key!r}]")
+            raise JobError(f"input.spoken[{quoted}] must be words or /phonemes/")
+        _not_stacked(form, f"input.spoken[{quoted}]")
     return v
 
 

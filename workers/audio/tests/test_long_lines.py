@@ -286,6 +286,14 @@ def test_a_fault_is_said_once_and_leaves_room_for_the_others(readers, monkeypatc
     assert aligned.count("the amount") == 1 and "the word '?!' has no sound to align" in aligned
 
 
+def test_a_word_repeated_in_a_spoken_form_leaves_room_for_its_other_faults(readers):
+    with pytest.raises(JobError) as refused:
+        phonemes.script(readers(), ["see it"], {"it": "1/2 " * 6 + "3/4"})
+
+    message = str(refused.value)
+    assert message.count("the word '1/2'") == 1 and "the word '3/4'" in message and "more" not in message
+
+
 # The marks on a letter are counted on the script as written, before misaki splits it. A character its
 # splitter drops joins the marks on its two sides, so the count must not start again there.
 def test_every_character_misaki_drops_between_two_marks_is_counted_across():

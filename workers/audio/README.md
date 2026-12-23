@@ -394,6 +394,7 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
   five faults and says how many more there are.
 - A letter carries 30 accents or marks at most, far more than any language writes, in `lines` and `spoken`: one
   with more is refused at once, by its place.
+- A key of `spoken` is 20 words at most.
 - `voice` is one of Kokoro's English voices (`af_`, `am_`, `bf_` or `bm_` and a name). A job's `speed` is from 0.5
   to 2, 1 when left out, and `speak` refuses one under 0.8 (see "Slow speech").
 - `window` is optional, in file seconds, and ends after it starts. Without it the whole file is aligned.

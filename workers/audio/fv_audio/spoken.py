@@ -428,9 +428,11 @@ def units(words: list[str], film: dict[str, str]) -> list[tuple[int, int, str | 
     """A line's words in the stretches that are said as one, each with where it starts, where it ends and
     its spoken form: a key of several words as the script writes them, the longest first, else one word."""
     longest = max((len(key.split()) for key in film), default=1)
+    # Only the numbers of words that some key has, by the spaces between them, which a looked up stretch keeps.
+    sizes = sorted({n for key in film if 1 < (n := key.count(" ") + 1) <= longest}, reverse=True)
     out, i = [], 0
     while i < len(words):
-        for j in range(min(len(words), i + longest), i + 1, -1):
+        for j in (i + n for n in sizes if i + n <= len(words)):
             form = film.get(_key(" ".join(words[i:j])))
             if form is not None:
                 break
