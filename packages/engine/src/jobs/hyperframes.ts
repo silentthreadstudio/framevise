@@ -17,8 +17,12 @@
  * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes. Those frames are
  * large: a job is refused before it draws only where the disk cannot even hold the frames it must
  * write, is stopped while it draws once the free disk falls under a margin, and fails in one
- * sentence where the disk filled up all the same. Local work: 0 credits (A19).
+ * sentence where the disk filled up all the same. A render during which the CLI could not
+ * download a web font fails, so a frame in the fallback font is never kept; and the frames are
+ * stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
  */
+import { execFile } from "node:child_process";
+
 import {
   constants,
   copyFileSync,
@@ -37,6 +41,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
@@ -96,6 +101,69 @@ const SAYS_DISK_FULL =
 export function freeGb(dir: string): number {
   const s = statfsSync(dir);
   return (s.bavail * s.bsize) / 1e9;
+}
+
+/** The file, named to the CLI's process, that `FONT_HOOK` writes to. */
+const FONT_LOG = "FRAMEVISE_FONT_LOG";
+
+/**
+ * Loaded into the CLI's own process, which goes on to draw with a fallback font when a download
+ * fails and only warns, or says nothing: it writes down each font request that failed (no answer,
+ * or one worth asking again, never a "no such font") and each warning that a font or stylesheet
+ * could not be fetched. `fonts.test.ts` holds it to the real CLI.
+ */
+const FONT_HOOK = String.raw`
+import { appendFileSync } from "node:fs";
+const log = process.env.FRAMEVISE_FONT_LOG;
+if (log) {
+  const lost = (what) => appendFileSync(log, what + "\n");
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    let url;
+    try { url = new URL(String(input?.url ?? input)); } catch {}
+    if (!/^fonts\.(googleapis|gstatic)\.com$/.test(url?.hostname)) return real(input, init);
+    const family = url.searchParams.get("family")?.split(":")[0] ?? url.pathname.split("/")[2];
+    try {
+      const response = await real(input, init);
+      const { status } = response;
+      if (status >= 500 || [408, 425, 429].includes(status)) lost("the font " + family);
+      return response;
+    } catch (e) {
+      lost("the font " + family);
+      throw e;
+    }
+  };
+  const warn = console.warn.bind(console);
+  console.warn = (...args) => {
+    const said = /(?:Remote font download|External stylesheet fetch) failed.*?"host":"([^"]*)"/;
+    const host = said.exec(String(args[0]))?.[1];
+    if (host !== undefined) lost("a font or stylesheet from " + host);
+    warn(...args);
+  };
+}
+`;
+
+/** Refuses a chunk during which a font or stylesheet could not be downloaded. */
+function askFonts(log: string): void {
+  if (!existsSync(log)) return;
+  const lost = [...new Set(readFileSync(log, "utf8").trim().split("\n"))];
+  throw new Error(
+    `this render could not download ${lost.join(", ")}: put the font file in the film's fonts/ ` +
+      "(for a beat's page, in the beat's folder) and name it with @font-face, or connect and " +
+      "render again",
+  );
+}
+
+/** The first line of `-version` of the ffmpeg the CLI draws with. */
+async function ffmpegVersion(): Promise<string> {
+  const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || "ffmpeg";
+  try {
+    const options = { env: childEnv(), timeout: 10_000 };
+    const { stdout } = await promisify(execFile)(ffmpeg, ["-version"], options);
+    return stdout.split("\n")[0] as string;
+  } catch (e) {
+    throw new Error(`${ffmpeg} did not tell its version: ${(e as Error).message}`);
+  }
 }
 
 /** Removes a folder a process may still be writing in; what is left is never read again. */
@@ -205,7 +273,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const version = input.runners.hyperframes;
       const folder = frameFolder(resolve(input.frames), input.film);
       const own: Own = (name, options) => inFrames(folder, name, input.film, options);
-      claim(own, folder, input);
+      claim(own, folder, input, await ffmpegVersion());
       // Left in the frame folder by an engine killed before it could clear them.
       for (const entry of readdirSync(folder)) {
         if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));
@@ -221,8 +289,11 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         askRoom(free, volumes, undrawn);
       }
       const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
+      const inherited = childEnv();
+      const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_HOOK)}`;
       const env = {
-        ...childEnv(),
+        ...inherited,
+        NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
         ...NO_TELEMETRY,
         HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
         HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
@@ -259,13 +330,15 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       };
       const renderIn = async (out: string, chunk: Chunk) => {
         const stdout: string[] = [];
+        const fonts = join(dirname(out), "fonts-lost");
         const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env,
+          env: { ...env, [FONT_LOG]: fonts },
           beforeStart,
           onLine: (line) => stdout.push(line),
         });
         // A stopped process says nothing of why, and may even have exited 0.
         short.signal.throwIfAborted();
+        askFonts(fonts);
         if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
         const files = written(out, chunk);
         const why = await blank(out, files, input, chunk, exec);
@@ -372,7 +445,7 @@ export const RENDER_STAMP = ".render.json";
  * Clears the folder's frames unless its stamp matches this render, then stamps it. An edit to the
  * composition's content does not change the stamp: clearing the folder after one is the caller's.
  */
-function claim(own: Own, folder: string, input: HyperframesInput): void {
+function claim(own: Own, folder: string, input: HyperframesInput, ffmpeg: string): void {
   const stamp = JSON.stringify({
     project: resolve(input.project),
     version: input.runners.hyperframes,
@@ -382,6 +455,8 @@ function claim(own: Own, folder: string, input: HyperframesInput): void {
     raster: "software",
     // Nor do frames drawn from a clip's JPEG frames (no `clips` here).
     clips: CLIP_FRAME_FORMAT,
+    // Nor do frames of another ffmpeg, which may decode a clip another way.
+    ffmpeg,
   });
   const path = own(RENDER_STAMP);
   if (existsSync(path) && readFileSync(path, "utf8") === stamp) return;

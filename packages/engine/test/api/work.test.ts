@@ -1940,6 +1940,11 @@ describe("a link that arrives after a render was asked for", () => {
     const ask = (of: Film) => request(of, "b1", { format: "9x16" });
     await doer.render(first, { ...ask(first), maxMs: 1 });
     await doer.render(film, { ...ask(film), maxMs: 1 });
+    // The first renderer at work, and the second render's frame folder claimed behind it.
+    const claimed = join(film.dir, ".fv/frames/b1/9x16.noindex/.render.json");
+    while (renders().length === 0 || !existsSync(claimed)) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     const answer = () => {
       rmSync(join(root, "hold"), { force: true });
       return doer.render(film, ask(film));

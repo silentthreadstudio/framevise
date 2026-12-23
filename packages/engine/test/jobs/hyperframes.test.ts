@@ -563,6 +563,7 @@ test("refuses a project or composition that would read as a flag, and passes the
 
 describe("hyperframes runner with the real CLI", () => {
   test(`renders a tiny composition in two chunks at ${REAL_VERSION}`, {
+    // A cold bunx downloads the CLI first; drawing takes 2.8 to 5.2 s (20 runs, 2026-12-22).
     timeout: 120_000,
     skip: reachable ? false : `bunx cannot reach hyperframes@${REAL_VERSION} (offline?)`,
   }, async () => {
@@ -575,6 +576,34 @@ describe("hyperframes runner with the real CLI", () => {
       assert.deepEqual(pngs(join(s.dir, "16x9.noindex")), frameNames(0, 6));
     } finally {
       await s.teardown();
+    }
+  });
+});
+
+describe("frames and the ffmpeg that drew them", () => {
+  test("are drawn again under another ffmpeg, and kept under the same one", async () => {
+    const at = mkdtempSync(join(tmpdir(), "fv-ffmpeg-"));
+    const bin = join(at, "ffmpeg");
+    const upgrade = (version: string) =>
+      writeFileSync(bin, `#!/bin/sh\necho "ffmpeg version ${version} Copyright"\n`, {
+        mode: 0o755,
+      });
+    const kept = process.env.HYPERFRAMES_FFMPEG_PATH;
+    process.env.HYPERFRAMES_FFMPEG_PATH = bin;
+    const s = setup(fakeCli);
+    try {
+      upgrade("8.0");
+      assert.equal((await s.render({}).done).job.status, "done");
+      assert.equal((await s.render({}).done).job.status, "done");
+      assert.equal(renders(s), 1);
+      upgrade("8.1");
+      assert.equal((await s.render({}).done).job.status, "done");
+      assert.equal(renders(s), 2);
+    } finally {
+      if (kept === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH;
+      else process.env.HYPERFRAMES_FFMPEG_PATH = kept;
+      await s.teardown();
+      rmSync(at, { recursive: true, force: true });
     }
   });
 });
