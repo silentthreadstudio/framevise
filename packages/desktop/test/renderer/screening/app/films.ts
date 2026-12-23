@@ -2,16 +2,10 @@
  * Private fixture films in a throwaway home, one per gate the screening room opens.
  * Usage: bun films.ts <step> <root>
  */
-import {
-  copyFileSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  truncateSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { connect, writeRegistry } from "@framevise/engine/client";
+import { beatFilm, recordMade, writeBeats } from "./made.ts";
 import { video } from "./video.ts";
 
 const [step = "", root = ""] = process.argv.slice(2);
@@ -37,11 +31,10 @@ const FORMATS = ["16x9", "9x16"] as const;
 export const FRAMES = 600;
 
 if (step === "make") {
-  const fixture = "../../../../../spec/test/fixtures/valid/beat-film/film.json";
-  const film = JSON.parse(readFileSync(join(import.meta.dirname, fixture), "utf8"));
   for (const id of Object.keys(FILMS)) {
-    writeFileSync(at(id, "film.json"), JSON.stringify({ ...film, id }));
+    writeFileSync(at(id, "film.json"), JSON.stringify(beatFilm(id)));
   }
+  writeBeats(dir("cut-film"), FORMATS);
   for (const format of FORMATS) {
     video(at("beat-film", `beats/b1-open/renders/b1-open-${format}.mp4`), {
       ...SIZES[format],
@@ -66,6 +59,19 @@ if (step === "make") {
   writeRegistry(
     Object.entries(FILMS).map(([id, gate]) => ({ dir: dir(id), definition: definition(gate) })),
     home,
+  );
+  // framevise itself makes no take per option: these are recorded so the picker can be driven.
+  recordMade(
+    home,
+    "cut-film",
+    dir("cut-film"),
+    ["paper", "ledger"].flatMap((take) => FORMATS.map((f) => `film/animatic/${take}-${f}.mp4`)),
+  );
+  recordMade(
+    home,
+    "beat-film",
+    dir("beat-film"),
+    FORMATS.map((f) => `beats/b1-open/renders/b1-open-${f}.mp4`),
   );
   process.exit(0);
 }
