@@ -3,9 +3,9 @@
  * motion check (D58 and D77) must pass on the hash map film's approved masters, also
  * resampled to 60 and 24 fps; motion must still fail a slow pan over one of their frames, and the
  * OpenMontage films' near-static stretches (the lab's `openmontage/films`, beside the hash map
- * folder; those tests skip without it). The picture check holds the masters against the
- * film assembled again by the engine from the approved beat renders (the proof-3 fallback), so it
- * proves assembly too. Skips unless FV_HASHMAP_LAB points at the lab's `projects/hashmap` folder.
+ * folder; those tests skip without it). The picture check is in `hashmap-picture.test.ts`. Skips unless FV_HASHMAP_LAB points at the lab's
+ * `projects/hashmap` folder; a test reading rendered files also skips unless they are all there at
+ * the film's size (`lab.ts`).
  */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -18,20 +18,29 @@ import {
   checkLength,
   checkLoudness,
   checkMotion,
-  checkPicture,
   type FormatFiles,
 } from "../../src/checks/renders.ts";
-import type { CheckReport } from "../../src/checks/report.ts";
-import { assemble } from "../../src/media/assemble.ts";
 import { type Still, stills } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { beatRender, FORMATS, hashmap, LAB, master, present, skip } from "./lab.ts";
+import {
+  FORMATS,
+  hashmap,
+  LAB,
+  master,
+  passes,
+  present,
+  masters as rendered,
+  skip,
+  unfit,
+} from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-ac5-");
 after(tmp.cleanup);
 
 const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as FormatFiles;
+const noMasters = unfit(rendered());
+const noMaster16x9 = unfit(rendered(["16x9"]));
 
 /** The three films the lab made with OpenMontage, read-only beside the hash map project. */
 const OPENMONTAGE = join(LAB, "..", "lab", "openmontage", "films");
@@ -57,23 +66,13 @@ function covered(a: readonly Still[], b: readonly Still[]): number {
   );
 }
 
-/** Prints the report, then requires it to pass. */
-function passes(r: CheckReport) {
-  console.log(
-    `[${r.kind}] ${r.ok ? "PASS" : "FAIL"}\n${r.findings
-      .map(
-        (f) =>
-          `  ${f.ok === false ? "FAIL" : f.ok ? "ok  " : "--  "} ${f.format ?? ""} ${f.subject}: ${f.message}`,
-      )
-      .join("\n")}`,
-  );
-  assert.ok(r.ok, `${r.kind}: ${JSON.stringify(r.findings.filter((f) => f.ok === false))}`);
-}
-
-describe("AC5 on the hash map's approved masters (positive control, local-only)", () => {
+describe("AC5 on the hash map's masters (positive control, local-only)", () => {
   const h = present ? hashmap() : undefined;
 
-  test("length: 3 formats x 2,640 frames at their sizes", { skip, timeout: 120_000 }, async () => {
+  test("length: 3 formats x 2,640 frames at their sizes", {
+    skip: noMasters,
+    timeout: 120_000,
+  }, async () => {
     if (!h) return;
     passes(await checkLength({ film: h.film, files: masters }));
   });
@@ -91,7 +90,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   test("loudness: -16.0 ± 0.5 LUFS and at most -2.0 dBTP, masters and share copies", {
-    skip,
+    skip: unfit(rendered(FORMATS, true)),
     timeout: 300_000,
   }, async () => {
     const files = FORMATS.flatMap((f) => [master(f), master(f, true)]);
@@ -99,7 +98,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   test("joins: each cut within ± 0.5 points of the published table", {
-    skip,
+    skip: noMasters,
     timeout: 300_000,
   }, async () => {
     if (!h) return;
@@ -109,7 +108,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   test("blank: no white frame, and no black one outside intended black, in any master", {
-    skip,
+    skip: noMasters,
     timeout: 900_000,
   }, async () => {
     if (!h) return;
@@ -119,7 +118,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   test("motion: no nearly still stretch over 1 s in any master", {
-    skip,
+    skip: noMasters,
     timeout: 300_000,
   }, async () => {
     const r = await checkMotion({ files: masters, share: false });
@@ -132,7 +131,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
   });
 
   test("motion: fails a master frame panned 1 px a frame for 3 s", {
-    skip,
+    skip: noMaster16x9,
     timeout: 120_000,
   }, async () => {
     // Frame 300 of the 16:9 master at twice its size, a 1920x1080 window sliding across it.
@@ -150,7 +149,7 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
 
   // Verifier round 2, F1: at 60 fps the same animation changes half as much a frame.
   test("motion: 10 s of the 16:9 master resampled to 60 and 24 fps still passes", {
-    skip,
+    skip: noMaster16x9,
     timeout: 300_000,
   }, async () => {
     const at60 = join(tmp.dir, "master-60fps.mp4");
@@ -213,30 +212,5 @@ describe("AC5 on the hash map's approved masters (positive control, local-only)"
     for (const f of (await checkMotion({ files, film })).findings) {
       console.log(`[motion] debounce ${f.format}: ${f.message}`);
     }
-  });
-
-  test("picture: the engine's assembly from the beat renders matches the masters (SSIM >= 0.99)", {
-    skip,
-    timeout: 900_000,
-  }, async () => {
-    if (!h) return;
-    const renders = Object.fromEntries(
-      FORMATS.map((f) => [
-        f,
-        Object.fromEntries(h.film.beats.map((b) => [b.id, { video: beatRender(b.id, f) }])),
-      ]),
-    );
-    const { files, cues } = await assemble({ film: h.film, renders, cues: h.table, out: tmp.dir });
-    assert.ok(cues.endsWith("cues.json"));
-    passes(
-      await checkLength({
-        film: h.film,
-        files: Object.fromEntries(files.map((a) => [a.format, a.file])),
-      }),
-    );
-    const pairs = Object.fromEntries(
-      files.map((a) => [a.format, { candidate: a.file, reference: master(a.format) }]),
-    );
-    passes(await checkPicture({ pairs }));
   });
 });

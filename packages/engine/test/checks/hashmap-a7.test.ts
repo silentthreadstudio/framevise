@@ -43,12 +43,25 @@ import { test } from "../helpers/deadline.ts";
 import { IDLE } from "../jobs/helpers.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { effects, FORMATS, hashmap, imported, LAB, master, present, ROOTS, skip } from "./lab.ts";
+import {
+  effects,
+  FORMATS,
+  hashmap,
+  imported,
+  LAB,
+  master,
+  present,
+  ROOTS,
+  masters as rendered,
+  skip,
+  unfit,
+} from "./lab.ts";
 
 const tmp = scratch("fv-hashmap-a7-");
 after(tmp.cleanup);
 
 const masters = Object.fromEntries(FORMATS.map((f) => [f, master(f)])) as FormatFiles;
+const noMasters = unfit(rendered());
 
 /**
  * Prints the report for the owner, with the count of passes, failures and findings not judged,
@@ -69,17 +82,17 @@ function reported(r: CheckReport) {
   assert.ok(r.findings.length > 0, `${r.kind} measured nothing`);
 }
 
-describe("A7 on the hash map's approved masters (reported, local-only)", () => {
+describe("A7 on the hash map's masters (reported, local-only)", () => {
   const h = present ? hashmap() : undefined;
 
-  test("freeze: no still over 1 s", { skip, timeout: 300_000 }, async () => {
+  test("freeze: no still over 1 s", { skip: noMasters, timeout: 300_000 }, async () => {
     const r = await checkFreeze({ files: masters });
     reported(r);
     assert.ok(r.ok, "the masters hold no still over a second");
   });
 
   test("freeze: catches a second and a half frozen into the master's footage", {
-    skip,
+    skip: unfit(rendered(["16x9"])),
     timeout: 120_000,
   }, async () => {
     // Three seconds of the 16:9 master with its frame 30 held for 45 more frames (1.5 s).
@@ -117,7 +130,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
   });
 
   test("floors: text on the rendered frames at or over each format's floor", {
-    skip,
+    skip: noMasters,
     timeout: 600_000,
   }, async () => {
     if (!h) return;
@@ -137,7 +150,7 @@ describe("A7 on the hash map's approved masters (reported, local-only)", () => {
   });
 
   test("floors: measures cap height on the frames the verifier measured by hand", {
-    skip,
+    skip: noMasters,
     timeout: 120_000,
   }, async () => {
     /** The lines on one frame of a format's master. */

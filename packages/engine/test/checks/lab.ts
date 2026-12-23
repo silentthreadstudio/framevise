@@ -4,7 +4,13 @@
  * (`film/edl.md`), the words from `narration/E-words.json`, the effects from each beat's
  * `sfx.json`, the voice stem from the take `narration/E-local.mp3`. The lab suites skip unless
  * FV_HASHMAP_LAB points at its `projects/hashmap` folder.
+ *
+ * The tests that judge rendered files read them from the lab, or from the folder
+ * FV_HASHMAP_MASTERS names: `renders/hashmap-<format>.mp4` and `-share.mp4` (the masters and their
+ * share copies) and `beats/<beat>-<format>.mp4` (each beat's render). A test skips, saying why,
+ * when one of its files is missing or not at the film's size.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -16,10 +22,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Beat, BeatFilm, BeatRef, Format, FormatId } from "@framevise/spec";
 import type { OnsetEffect } from "../../src/checks/onsets.ts";
 import type { PublishedJoin } from "../../src/checks/renders.ts";
+import type { CheckReport } from "../../src/checks/report.ts";
 import { buildCues, type CueTable, parseWords, type Word } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { type SynthRecipe, synthesize, wav } from "../../src/media/synth.ts";
@@ -123,13 +130,80 @@ function runImport(importer: string): { dir: string } | { failed: Error } {
 
 export const FORMATS: FormatId[] = ["16x9", "9x16", "1x1"];
 
-/** The approved master of a format, and its share copy. */
-export const master = (f: FormatId, share = false) =>
-  join(LAB, "film", "renders", `hashmap-${f}${share ? "-share" : ""}.mp4`);
+/** The film's picture size in each format. */
+const SIZES: Record<FormatId, { w: number; h: number }> = {
+  "16x9": { w: 1920, h: 1080 },
+  "9x16": { w: 1080, h: 1920 },
+  "1x1": { w: 1080, h: 1080 },
+};
 
-/** A beat's approved render in a format, as the masters were cut from. */
+/** A folder of rendered files at the film's size, read in place of the lab's own. */
+const MASTERS = process.env.FV_HASHMAP_MASTERS ?? "";
+
+/** A rendered file the tests read, and the format whose size it must have. */
+export interface Rendered {
+  path: string;
+  format: FormatId;
+}
+
+/** The master of a format, and its share copy. */
+export const master = (f: FormatId, share = false) => {
+  const name = `hashmap-${f}${share ? "-share" : ""}.mp4`;
+  return MASTERS ? join(MASTERS, "renders", name) : join(LAB, "film", "renders", name);
+};
+
+/** A beat's render in a format, as the masters are cut from. */
 export const beatRender = (b: string, f: FormatId) =>
-  join(LAB, "beats", b, "renders", `${b}-${f}.mp4`);
+  MASTERS
+    ? join(MASTERS, "beats", `${b}-${f}.mp4`)
+    : join(LAB, "beats", b, "renders", `${b}-${f}.mp4`);
+
+/** The masters of `formats`, with their share copies when `share`. */
+export const masters = (formats: readonly FormatId[] = FORMATS, share = false): Rendered[] =>
+  formats.flatMap((format) =>
+    (share ? [false, true] : [false]).map((s) => ({ path: master(format, s), format })),
+  );
+
+/** The first picture's size, or undefined when ffprobe reads none. */
+function pictureSize(path: string): { w: number; h: number } | undefined {
+  const r = spawnSync(
+    "ffprobe",
+    [
+      ...["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height"],
+      ...["-of", "csv=p=0", path],
+    ],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  const [w, h] = (r.stdout ?? "").trim().split(",").map(Number);
+  return r.status === 0 && w && h ? { w, h } : undefined;
+}
+
+/**
+ * Why a test reading `files` cannot judge them, as its `skip`: no lab, no masters folder, a file
+ * that is not there, or one that is not at the film's size. False when every file is fit.
+ */
+export function unfit(files: readonly Rendered[]): string | false {
+  if (!present) return skip;
+  const from = MASTERS ? "FV_HASHMAP_MASTERS" : "the lab";
+  const fix = `set FV_HASHMAP_MASTERS to a folder of renders at the film's size (see lab.ts)`;
+  if (MASTERS && !existsSync(MASTERS)) return `FV_HASHMAP_MASTERS names no folder; ${fix}`;
+  const missing = files.filter((f) => !existsSync(f.path));
+  if (missing[0]) {
+    const name = basename(missing[0].path);
+    return `${missing.length} of ${files.length} files missing from ${from}, first ${name}; ${fix}`;
+  }
+  const wrong = files.flatMap((f) => {
+    const got = pictureSize(f.path);
+    const want = SIZES[f.format];
+    if (got?.w === want.w && got.h === want.h) return [];
+    const is = got ? `is ${got.w}x${got.h}` : "has no readable picture";
+    return [`${basename(f.path)} ${is}, the film ${want.w}x${want.h}`];
+  });
+  if (wrong[0]) {
+    return `${wrong.length} of ${files.length} files in ${from} are the wrong size (${wrong[0]}); ${fix}`;
+  }
+  return false;
+}
 
 /** Each format's HyperFrames root in a beat folder. */
 export const ROOTS: Record<FormatId, string> = {
@@ -142,7 +216,7 @@ export const ROOTS: Record<FormatId, string> = {
  * The formats at their sizes, with the stylesheet's readable floor: 40 px cap height on the short
  * side of 16:9, x1.35 for 9:16 (54) and 50 for 1:1 (`stylesheet.md`, "The readable floor").
  */
-function format(w: number, h: number, floor: number): Format {
+function format({ w, h }: { w: number; h: number }, floor: number): Format {
   return {
     w,
     h,
@@ -238,9 +312,9 @@ export function hashmap(pinned?: string): Hashmap {
   });
   f.id = "hashmap";
   f.formats = {
-    "16x9": format(1920, 1080, 40),
-    "9x16": format(1080, 1920, 54),
-    "1x1": format(1080, 1080, 50),
+    "16x9": format(SIZES["16x9"], 40),
+    "9x16": format(SIZES["9x16"], 54),
+    "1x1": format(SIZES["1x1"], 50),
   };
   const beats = Object.fromEntries(
     refs.map((r) => [r.id, beat(r.id, { triggers: triggers.get(r.id) ?? {} })]),
@@ -384,4 +458,17 @@ export async function effects(h: Hashmap, dir: string): Promise<OnsetEffect[]> {
     }
   }
   return out;
+}
+
+/** Prints the report, then requires it to pass. */
+export function passes(r: CheckReport) {
+  console.log(
+    `[${r.kind}] ${r.ok ? "PASS" : "FAIL"}\n${r.findings
+      .map(
+        (f) =>
+          `  ${f.ok === false ? "FAIL" : f.ok ? "ok  " : "--  "} ${f.format ?? ""} ${f.subject}: ${f.message}`,
+      )
+      .join("\n")}`,
+  );
+  assert.ok(r.ok, `${r.kind}: ${JSON.stringify(r.findings.filter((f) => f.ok === false))}`);
 }
