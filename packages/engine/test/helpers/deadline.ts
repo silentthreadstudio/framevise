@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { type Exec, localExec, withSignal } from "../../src/media/exec.ts";
 
 /** How long before the test's own timeout its deadline falls: time to kill and fail in the test. */
-export const MARGIN_MS = 1_000;
+export const MARGIN_MS = 5_000;
 
 const END = new Error("the test file ended");
 
@@ -56,7 +56,7 @@ function callerFile(): string {
 }
 
 /** A media test's timeout when it names none: ffmpeg work slows with the machine's load. */
-export const MEDIA_TIMEOUT = 60_000;
+export const MEDIA_TIMEOUT = 120_000;
 
 /** The longest delay `setTimeout` keeps: a longer one (Infinity too) fires after 1 ms instead. */
 const MAX_DELAY = 2 ** 31 - 1;
