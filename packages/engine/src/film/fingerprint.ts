@@ -13,7 +13,6 @@ import {
   type BigIntStats,
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -123,22 +122,13 @@ const LEFT_OUT = [
  * no file of the film names it. A folder so named counts as every folder does.
  */
 const BACKUP = /(^|\/)(#[^/]*#|[^/]*~)$/;
-/** Files that are no input of a render, so never what makes one out of date. */
-const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
-/** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
+/** Folders whose files draw nothing, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT =
   /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;
 /** A file whose text can have a picture drawn. */
 export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
-const STYLEFRAMES = /^styleframes(\/|$)/i;
 /** A reviewer's written note: it counts only when the film names the folder. */
 const REVIEW = /^critique\/.*\.(md|txt)$/i;
-/**
- * Folders whose own times change when something is made in them, beside any that holds its renders:
- * the root (the cue table) and the stem's.
- */
-const MADE_IN = /^$|^sound(\/stems)?$/;
-
 export interface FilmState {
   /** One hash over the path and bytes of every file counted, and the target of every link. */
   fingerprint: string;
@@ -147,12 +137,6 @@ export interface FilmState {
    * size, times and inode of a render, which does not.
    */
   seen: Map<string, string>;
-  /**
-   * The file or folder of the film a render is made from that changed last, by the later of its
-   * modified and changed times: a file put there with an old date still counts as new, and one
-   * removed changes its folder, unless things are made in that folder (`MADE_IN`).
-   */
-  newest: { path: string; at: number } | undefined;
 }
 
 const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
@@ -350,38 +334,35 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
   };
   const root = realpathSync(dir);
   const places = renderPlaces(root);
-  const holders = new Set([...places].map((place) => posix.dirname(place)));
   const hash = createHash("sha256");
   const seen = new Map<string, string>();
-  let newest: FilmState["newest"];
-  const newer = (path: string, s: BigIntStats) => {
-    const at = Math.max(Number(s.mtimeNs), Number(s.ctimeNs)) / 1e6;
-    if (!newest || at > newest.at) newest = { path, at };
-  };
-  // Stills are made from the film, so they age a render only when the film draws them.
-  const stills: [string, BigIntStats][] = [];
+  // Stills and review notes count only when the film draws them, told from these.
   const reviews: [string, BigIntStats][] = [];
   const drawing: string[] = [];
-  /** What counts only once a file of the film names it: `entry` is the link's, for one. */
+  /** What counts only once a file of the film names it: `linked` when the name is a link's. */
   const backups: {
     path: string;
     full: string;
     file: BigIntStats;
-    entry?: BigIntStats;
     name?: string;
+    linked?: true;
   }[] = [];
   /** The `.git` folders passed over. */
   const gits: string[] = [];
-  const aged = (path: string, s: BigIntStats) => {
-    if (STYLEFRAMES.test(path)) stills.push([path, s]);
-    else if (!NOT_AN_INPUT.test(path) && !MADE.has(path.toLowerCase())) {
-      newer(path, s);
-      if (s.isFile() && DRAWS.test(path)) drawing.push(path);
-    }
+  const read = (path: string) => {
+    if (DRAWS.test(path) && !NOT_AN_INPUT.test(path)) drawing.push(path);
   };
   const add = (path: string, what: string) => {
     seen.set(path, what);
     hash.update(`${JSON.stringify([path, what])}\n`);
+  };
+  /** Counts what a folder lists; refuses a film past the limit. */
+  const listed = (n: number) => {
+    entries += n;
+    if (entries <= maxFiles) return;
+    throw new FilmTooLarge(
+      `the film folder holds more than ${maxFiles} files and folders, the most a check reads: remove the link or folder that does not belong to the film`,
+    );
   };
   /** `made` is inside a place of renders; `held` the linked folders walked to get here. */
   const walk = async (folder: string, made: boolean, held: ReadonlySet<string>) => {
@@ -393,12 +374,7 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
         return [];
       },
     );
-    entries += names.length;
-    if (entries > maxFiles) {
-      throw new FilmTooLarge(
-        `the film folder holds more than ${maxFiles} files and folders, the most a check reads: remove the link or folder that does not belong to the film`,
-      );
-    }
+    listed(names.length);
     for (const name of names) {
       await giveWay(signal);
       if (FINDERS.test(name)) continue;
@@ -426,14 +402,11 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
           ? entry
           : allowed(() => statSync(full, { bigint: true, throwIfNoEntry: false }), closed(entry));
       if (!renders && target?.isFile() && BACKUP.test(path)) {
-        const through = link === undefined ? {} : { entry };
+        const through = link === undefined ? {} : { linked: true as const };
         backups.push({ path, full, file: target, ...through });
         continue;
       }
-      if (link !== undefined && !renders) {
-        add(`${path} ->`, link);
-        aged(path, entry);
-      }
+      if (link !== undefined && !renders) add(`${path} ->`, link);
       if (target?.isFile()) {
         if (renders) {
           seen.set(path, identity(target));
@@ -446,16 +419,13 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
             return closed(target)();
           });
           if (digest !== undefined) add(path, digest);
-          aged(path, target);
+          read(path);
         }
       } else if (target?.isDirectory()) {
         const real = realpathSync(full);
         // A link to a folder is followed once, and never to one that holds the film: the renderer
         // draws nothing through a link that leads out of its project (fingerprint.test).
         if (link !== undefined && (held.has(real) || real === root || inside(real, root))) continue;
-        const madeIn =
-          MADE_IN.test(path) || (holders.has(path) && existsSync(join(full, "renders")));
-        if (!renders && !madeIn) aged(path, target);
         await walk(path, renders, link === undefined ? held : new Set([...held, real]));
       }
     }
@@ -475,8 +445,7 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
       () => readdirSync(full).sort(),
       () => [] as string[],
     );
-    entries += names.length;
-    if (entries > maxFiles) return;
+    listed(names.length);
     for (const name of names) await walkGit(`${path}/${name}`);
   };
   // Walked only when a page speaks of it: a repository holds many files.
@@ -494,13 +463,10 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
     }
   };
   const sources = drawing.map((path) => join(root, path));
-  for (const { path, full, file, entry } of await namedBackups(backups, sources, signal)) {
-    if (entry) {
-      add(`${path} ->`, readlinkSync(full));
-      aged(path, entry);
-    }
+  for (const { path, full, file, linked } of await namedBackups(backups, sources, signal)) {
+    if (linked) add(`${path} ->`, readlinkSync(full));
     add(path, await digestOf(full, file));
-    aged(path, file);
+    read(path);
   }
   const drawn = async (folder: "styleframes" | "critique") => {
     for (const path of drawing) {
@@ -512,8 +478,5 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
   if (reviews.length > 0 && (await drawn("critique"))) {
     for (const [path, s] of reviews) add(path, await digestOf(join(root, path), s));
   }
-  if (stills.length > 0 && (await drawn("styleframes"))) {
-    for (const [path, s] of stills) newer(path, s);
-  }
-  return { fingerprint: hash.digest("hex"), seen, newest };
+  return { fingerprint: hash.digest("hex"), seen };
 }

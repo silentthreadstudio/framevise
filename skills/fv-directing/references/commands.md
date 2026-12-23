@@ -90,10 +90,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `not judged`. A run replaces the reports it was asked for and keeps the rest; one made before the film or a file it
   judged changed, or by another version of the checks, reads as `not judged`. The top `verdict` is `passed` only when every kind and format was judged on
   the film as it is and passed; `missing` lists the rest. Exit 4 when a finding in the report failed, else 0. A
-  `not judged` finding is not a pass: it names what was missing, such as a render older than the film's files (make
-  it again), or what this command does not judge, so say so to the owner. Do not edit the film while it runs: it is
-  refused. A newer render is not proof it was made from today's files. A render the report already took as current stays
-  so while it and the film hold the same bytes, so touching or copying the folder costs no new render.
+  `not judged` finding is not a pass: it names what was missing, such as a video made from an older picture (render
+  and assemble it again), or what this command does not judge, so say so to the owner. Do not edit the film while it
+  runs: it is refused. A video is judged by the record of what `assemble` made it from, never by file times. A video
+  framevise did not make is not judged in a new film; in an imported one it is judged, with a `note` saying so. The
+  record is in the engine's journal, so a film folder copied to another machine keeps its videos and loses their
+  records: assemble them again.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, status: "pending"}`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns

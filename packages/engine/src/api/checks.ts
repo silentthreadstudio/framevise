@@ -10,8 +10,8 @@
  * format. A run writes the cells it was asked for. Each cell holds the hash of the files it judged,
  * the film's fingerprint, what it read in the manifest and the version of the checks; one that no
  * longer matches reads as not judged, and the verdict is computed from the table after that, so
- * nothing judged on an older film or by other checks counts. A render or stem a stored cell took
- * as current on this film is current in the new run too, while its bytes are the same.
+ * nothing judged on an older film or by other checks counts. A render or stem is judged by the
+ * record of what it was made from (`film/made.ts`).
  *
  * Each file is hashed once in a run, in pieces that give way, and every digest is dropped when the
  * run ends. A film too large to read is judged in nothing, and no cell of it counts. The report is
@@ -49,6 +49,7 @@ import {
   type Reading,
   unreadable,
 } from "../film/fingerprint.ts";
+import { originOf, type Provenance } from "../film/made.ts";
 import { readFilm } from "../film/read.ts";
 import { withSignal } from "../media/exec.ts";
 import { RefusalError } from "../process/index.ts";
@@ -61,7 +62,7 @@ export const REPORT_MAX_BYTES = 4 * 2 ** 20;
 /** The fingerprint of a cell judged on a film that could not be read: no film's. */
 const NO_PRINT = "0".repeat(64);
 const NOTE =
-  "Whether a render or stem was made from the film as it is now cannot be proved: nothing records yet what it was made from. One older than the film's files is not judged.";
+  "A video is judged by the record of what framevise made it from. One made from an older picture is not judged, nor, in a new film, one framevise did not make.";
 
 interface Run {
   dir: string;
@@ -80,7 +81,8 @@ interface Run {
 }
 
 export interface Checks {
-  check(dir: string, request: CheckRequest): Promise<CheckResponse>;
+  /** `provenance` holds the film's record of made files; without it every file is judged. */
+  check(dir: string, request: CheckRequest, provenance?: Provenance): Promise<CheckResponse>;
 }
 
 /** The film a cell is held against: its fingerprint, or why it could not be read. */
@@ -101,7 +103,11 @@ export function createChecks(options: CheckOptions = {}): Checks {
   let last = Promise.resolve();
 
   /** Runs the cells asked for over the folder as it is now, and writes the table. */
-  const judge = async (run: Run, kinds: readonly CheckKind[]): Promise<CheckSummary> => {
+  const judge = async (
+    run: Run,
+    kinds: readonly CheckKind[],
+    provenance: Provenance | undefined,
+  ): Promise<CheckSummary> => {
     const { signal } = run.stop;
     // This run's digests: one is used only while its file is as it was, and all go with the run.
     const reading: Reading = { digests: new Map(), signal, maxBytes, maxFiles };
@@ -128,9 +134,10 @@ export function createChecks(options: CheckOptions = {}): Checks {
       return write(folder.dir, head, none, table, { unread }, reading);
     }
     const { fingerprint } = before;
-    const taken = await acceptedBefore(folder.dir, fingerprint);
-    const accepted = async (path: string) =>
-      taken.has(`${path}\0${await hashOf(folder.dir, path, reading)}`);
+    const told = provenance && originOf(provenance, folder.dir, folder.film, new Map());
+    const origin = told
+      ? async (path: string) => told(path, (await hashOf(folder.dir, path, reading)) ?? "")
+      : undefined;
     const cells: CheckKindReport[] = [];
     for (const { kind, format } of cellsOf(kinds, formats)) {
       // Under the signal the checks' programs stop with the run, and die with the engine.
@@ -138,12 +145,12 @@ export function createChecks(options: CheckOptions = {}): Checks {
         runChecks(folder, [kind], {
           ...(format ? { format } : {}),
           signal,
-          accepted,
+          ...(origin ? { origin } : {}),
           state: before,
           maxBytes,
         }),
       );
-      const { findings, ok, files = [], assets, current } = r as CheckReport;
+      const { findings, ok, files = [], assets } = r as CheckReport;
       const judged: CheckKindReport["files"] = [];
       for (const path of files) {
         judged.push({ path, sha256: await hashOf(folder.dir, path, reading) });
@@ -154,7 +161,6 @@ export function createChecks(options: CheckOptions = {}): Checks {
         ...stamp,
         fingerprint,
         ...(assets ? { assets } : {}),
-        ...(current ? { current } : {}),
         verdict: verdictOf(findings),
         ok,
         files: judged,
@@ -215,7 +221,7 @@ export function createChecks(options: CheckOptions = {}): Checks {
     }
   };
 
-  const start = (dir: string, request: CheckRequest): string => {
+  const start = (dir: string, request: CheckRequest, provenance?: Provenance): string => {
     const kinds = kindsOf(request.kind);
     const { film } = readFilm(dir);
     const { format } = request;
@@ -242,7 +248,7 @@ export function createChecks(options: CheckOptions = {}): Checks {
       running = run;
       run.started = true;
       try {
-        run.result = { summary: await judge(run, kinds) };
+        run.result = { summary: await judge(run, kinds, provenance) };
       } catch (error) {
         run.result = { error };
       }
@@ -256,8 +262,8 @@ export function createChecks(options: CheckOptions = {}): Checks {
   };
 
   return {
-    async check(dir, request) {
-      const id = request.run ?? start(dir, request);
+    async check(dir, request, provenance) {
+      const id = request.run ?? start(dir, request, provenance);
       const run = runs.get(id);
       if (!run || run.dir !== dir) {
         throw new RefusalError({
@@ -369,27 +375,6 @@ function identity(file: string): string {
   } catch {
     return "";
   }
-}
-
-/**
- * What the stored report took as current on the film with this fingerprint, path and hash. Only
- * this version of the checks is believed: another may have taken a render as current by a rule
- * since found wrong. After an upgrade a render is judged by its age again.
- */
-async function acceptedBefore(dir: string, fingerprint: string): Promise<Set<string>> {
-  let cells: CheckKindReport[];
-  try {
-    cells = stored(dir);
-  } catch {
-    return new Set();
-  }
-  return new Set(
-    cells
-      .filter((c) => c.fingerprint === fingerprint && c.version === CHECKS_VERSION)
-      .flatMap((c) =>
-        c.files.flatMap((f) => (c.current?.includes(f.path) ? [`${f.path}\0${f.sha256}`] : [])),
-      ),
-  );
 }
 
 /** Whether the manifest still gives each asset the cell looked up the file it gave then. */

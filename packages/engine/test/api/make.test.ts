@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import { type AssembleResponse, DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
 import { clearCueLeftovers } from "../../src/api/make.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
@@ -38,12 +40,15 @@ after(async () => {
 });
 
 const FAKE = `
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const args = process.argv.slice(2);
 const flag = (name) => args[args.indexOf(name) + 1];
 const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
 mkdirSync(flag("--output"), { recursive: true });
+// As the pinned CLI does: history files of its own, rewritten by every run.
+mkdirSync(join(args[1], ".hyperframes"), { recursive: true });
+writeFileSync(join(args[1], ".hyperframes", "history-turn.json"), String(Math.random()));
 for (let k = 1; k <= count; k++) {
   const name = "frame_" + String(k).padStart(6, "0") + ".png";
   copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
@@ -240,5 +245,54 @@ describe("assemble", () => {
     clearCueLeftovers(f.dir);
     assert.equal(existsSync(join(f.dir, ".cues.json.0e9a.tmp")), false);
     assert.ok(existsSync(join(f.dir, "cues.json")));
+  });
+});
+
+/** The verdict of `length` on each video the film holds, as `check` answers it. */
+async function judged(f: Awaited<ReturnType<typeof newFilm>>) {
+  const checks = createChecks();
+  const provenance = { journal: f.journal, slug: f.id, lab: false };
+  let response = await checks.check(f.dir, { film: f.dir, kind: "length" }, provenance);
+  while (response.status === "pending") {
+    response = await checks.check(f.dir, { film: f.dir, run: response.run }, provenance);
+  }
+  const found = response.reports.flatMap((r) => r.findings);
+  return found.map((x) => `${x.format} ${x.subject}: ${x.ok} ${x.ok === true ? "" : x.message}`);
+}
+
+const old = (lines: string[]) => lines.filter((line) => /older picture/.test(line));
+
+describe("what check says of the videos", () => {
+  test("nothing is out of date after b1's video, a still and b2's video", async () => {
+    const f = await newFilm("turns");
+    json(join(f.dir, "styleframes/plan.json"), {
+      moments: [{ id: "hook", beat: "b1", t: 0, why: "the opening" }],
+    });
+    await f.render("b1");
+    done(await f.assemble({ beat: "b1" }));
+    await f.render("styleframes");
+    await f.render("b2");
+    done(await f.assemble({ beat: "b2" }));
+    const lines = await judged(f);
+    assert.deepEqual(old(lines), [], lines.join("\n"));
+    assert.equal(lines.filter((line) => /: true /.test(line)).length, 4, lines.join("\n"));
+  });
+
+  test("a video that draws another beat's render goes out of date when that changes", async () => {
+    const f = await newFilm("rewind");
+    await f.render("b1");
+    done(await f.assemble({ beat: "b1", format: "9x16" }));
+    symlinkSync("../b1/renders/b1-9x16.mp4", join(f.dir, "beats/b2/rewind.mp4"));
+    await f.render("b2");
+    done(await f.assemble({ beat: "b2" }));
+    assert.deepEqual(old(await judged(f)), []);
+    writeFileSync(join(f.dir, "beats/b1/9x16.html"), "<html>rewound</html>");
+    await f.render("b1");
+    appendFileSync(join(f.dir, "beats/b1/renders/b1-9x16.mp4"), "made again");
+    const lines = old(await judged(f));
+    assert.ok(
+      lines.some((line) => line.includes("b2-9x16")),
+      lines.join("\n"),
+    );
   });
 });

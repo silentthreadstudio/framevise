@@ -146,10 +146,9 @@ describe("the film's fingerprint", () => {
       const dir = folder(`backup-${path.replaceAll("/", "-")}`);
       put(dir, "beats/b1/16x9.html", `<img src="${src}">`);
       put(dir, path, "red");
-      const before = await filmState(dir);
+      const before = await print(dir);
       put(dir, path, "blue");
-      assert.notEqual(await print(dir), before.fingerprint, path);
-      assert.equal((await filmState(dir)).newest?.path, path);
+      assert.notEqual(await print(dir), before, path);
     }
   });
 
@@ -164,7 +163,6 @@ describe("the film's fingerprint", () => {
     const named = await print(dir);
     put(dir, "art/logo.png~", "green");
     assert.notEqual(await print(dir), named);
-    assert.equal((await filmState(dir)).newest?.path, "art/logo.png~");
   });
 
   test("counts a folder named renders that framevise does not write to", async () => {
@@ -176,11 +174,6 @@ describe("the film's fingerprint", () => {
       assert.notEqual(first, before, path);
       put(dir, path, "another");
       assert.notEqual(await print(dir), first, path);
-      assert.equal(
-        (await filmState(dir)).newest?.path.startsWith(path.split("/")[0] as string),
-        true,
-        path,
-      );
     }
   });
 
@@ -192,20 +185,6 @@ describe("the film's fingerprint", () => {
       assert.equal(await print(dir), before, path);
       assert.equal((await filmState(dir)).seen.has(path), false, path);
     }
-  });
-
-  test("ages a picture under styleframes only when the film draws it", async () => {
-    const dir = folder("stills");
-    put(dir, "styleframes/hero.png", "first");
-    assert.doesNotMatch((await filmState(dir)).newest?.path ?? "", /^styleframes/);
-    put(dir, "beats/b1/16x9.html", '<img src="../../styleframes/hero.png">');
-    put(dir, "styleframes/hero.png", "another");
-    assert.match((await filmState(dir)).newest?.path ?? "", /^styleframes/);
-    // In data a path says so; the stage's name alone does not.
-    put(dir, "beats/b1/16x9.html", "no picture");
-    put(dir, "beats/b1/data.json", '{"stage":"styleframes"}');
-    put(dir, "styleframes/hero.png", "a third");
-    assert.doesNotMatch((await filmState(dir)).newest?.path ?? "", /^styleframes/);
   });
 
   test("counts a file it may not read by what a write to it would change", {
@@ -246,23 +225,11 @@ describe("the film's fingerprint", () => {
     assert.ok(await print(dir));
   });
 
-  test("says which file changed last, by the later of its modified and changed times", async () => {
-    const dir = folder("age");
-    const old = new Date(Date.now() - 7 * 86_400_000);
-    const before = (await filmState(dir)).newest;
-    put(dir, "beats/b1/logo.png", "replaced by an older file");
-    // Its modified time is a week old; only its changed time says it arrived now.
-    utimesSync(join(dir, "beats/b1/logo.png"), old, old);
-    const newest = (await filmState(dir)).newest;
-    assert.ok((newest?.at ?? 0) >= (before?.at ?? 0));
-    assert.equal(newest?.path, "beats/b1/logo.png");
-    put(dir, "cues.json", "[]");
-    put(dir, "sound/stems/voice.wav", "made again");
-    assert.equal(
-      (await filmState(dir)).newest?.path,
-      "beats/b1/logo.png",
-      "what is made sets no age",
-    );
+  test("holds a .git a page speaks of to the limit of files", async () => {
+    const dir = folder("repository");
+    put(dir, "beats/b1/16x9.html", '<img src="../../.git/a">');
+    for (const name of ["a", "b", "c", "d", "e", "f", "g", "h"]) put(dir, `.git/${name}`, name);
+    await assert.rejects(filmState(dir, { maxFiles: 9 }), /more than 9 files and folders/);
   });
 
   test("reads no film past its limits of bytes or files", async () => {

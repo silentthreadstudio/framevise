@@ -15,15 +15,13 @@
  * and an approved render, which a film folder does not hold, and determinism renders compositions:
  * none of the three is judged here.
  *
- * A render or stem older than any of the film's own files is not judged: it may show the film as
- * it was. One already taken as current on this same film is current still, whatever its times say
- * (`accepted`).
+ * A render or stem is judged by the record of what it was made from (`origin`), never by its
+ * times: one made from an older picture, or in a new film not made by framevise, is not judged.
  * Sound that ffmpeg cannot decode without an error fails the check that reads it. A file that may
  * not be read is not judged. What a check reads in `manifest.jsonl` is listed in its report.
  * A file is read only as the film reader reads one (`find`): a regular file inside the folder, with
  * no other hard link. One larger than its limit is not judged, and nothing of a film too large to
  * read (`FilmTooLarge`).
- * One that is newer may still have been made from something else, which nothing records yet.
  */
 import { createHash } from "node:crypto";
 import { accessSync, closeSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
@@ -50,6 +48,7 @@ import {
   TEXT_MAX_BYTES,
   unreadable,
 } from "../film/fingerprint.ts";
+import type { Origin } from "../film/made.ts";
 import type { FilmFolder } from "../film/read.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
@@ -153,7 +152,7 @@ export const EFFECT_MAX_SECONDS = 600;
 export const FLOORS_SOURCE = "b747b0c37dcf0bce";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 4;
+const RULES = 5;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.
@@ -187,11 +186,11 @@ export interface CheckRunOptions {
   /** Stops the run between kinds; its programs stop by the signal they run under. */
   signal?: AbortSignal;
   /**
-   * Whether the file at a path, with the bytes it holds, was taken as made from this same film
-   * before: what its times would only guess, its content has shown.
+   * What the record says of the render or stem at a path of the film; every one is judged when
+   * absent.
    */
-  accepted?: (path: string) => boolean | Promise<boolean>;
-  /** The folder as it was just read; read here when absent. */
+  origin?: (path: string) => Promise<Origin>;
+  /** The folder as it was just read; read here, to hold the film to its limit, when absent. */
   state?: FilmState;
   /** The most any one judged file may hold; `FILM_MAX_BYTES` when absent. */
   maxBytes?: number | undefined;
@@ -201,16 +200,14 @@ interface Context {
   folder: FilmFolder;
   formats: FormatId[];
   exec: Exec;
-  /** The newest of the files the film is made from. */
-  newest: FilmState["newest"];
   /** The paths of the files the kind running has judged. */
   judged: Set<string>;
   /** The file the manifest gave each asset the kind running looked up; null: none. */
   assets: Map<string, string | null>;
-  accepted: (path: string) => boolean | Promise<boolean>;
+  origin: (path: string) => Promise<Origin>;
   maxBytes: number;
-  /** The renders and stem the kind running has taken as current. */
-  current: Set<string>;
+  /** What the record says beside the renders the kind running judged. */
+  notes: Set<string>;
 }
 
 type Check = (context: Context) => Promise<Finding[]>;
@@ -328,25 +325,15 @@ async function unsound(file: string, exec: Exec): Promise<string | undefined> {
 }
 
 /**
- * The finding on a render that is not older than the film's files: none. An older one is not
- * judged, naming the file that is newer and how to make the render again.
+ * The finding on a render the record does not let be judged, naming how to make it again; none on
+ * one it does, whose note is kept.
  */
-async function stale(
-  context: Context,
-  path: string,
-  file: string,
-  again: string,
-): Promise<Finding | undefined> {
-  const { newest, accepted, current } = context;
-  if (!newest || statSync(file).mtimeMs >= newest.at || (await accepted(path))) {
-    current.add(path);
-    return undefined;
-  }
-  return unjudged(path, `older than ${newest.path}, so it may show the film as it was: ${again}`);
+async function stale(context: Context, path: string): Promise<Finding | undefined> {
+  const origin = await context.origin(path);
+  if ("unjudged" in origin) return unjudged(path, origin.unjudged);
+  if (origin.note) context.notes.add(origin.note);
+  return undefined;
 }
-
-const DELIVERABLE_AGAIN =
-  "run framevise render all, then assemble it again (this build has no assemble command)";
 
 const deliverable = (film: Film, format: FormatId, share = false) =>
   `${DELIVERABLES_DIR}/${film.id}-${format}${share ? "-share" : ""}.mp4`;
@@ -412,10 +399,9 @@ function onRenders(run: FileCheck): Check {
       path: string,
       found: NonNullable<ReturnType<typeof find>>,
       whole: boolean,
-      again: string,
     ) => {
       if ("why" in found) return [{ ...barred(path, found), format }];
-      const old = await stale(context, path, found.file, again);
+      const old = await stale(context, path);
       if (old) return [{ ...old, format }];
       return onPicture(run, own, format, found.file, whole, exec);
     };
@@ -424,7 +410,7 @@ function onRenders(run: FileCheck): Check {
       used.add(path);
       const whole = find(dir, path, context.maxBytes);
       if (whole) {
-        out.push(...(await one(film, format, path, whole, true, DELIVERABLE_AGAIN)));
+        out.push(...(await one(film, format, path, whole, true)));
         continue;
       }
       const beats = beatFilm(film);
@@ -443,8 +429,7 @@ function onRenders(run: FileCheck): Check {
           intendedBlack: within(film.intendedBlack, start, ref.dur),
           intendedStill: within<StillSpan>(film.intendedStill, start, ref.dur),
         };
-        const again = `run framevise render ${ref.id}, then make its video again`;
-        out.push(...(await one(own, format, rel, found, false, again)));
+        out.push(...(await one(own, format, rel, found, false)));
       }
       const missing = (beats?.beats.length ?? 0) - rendered;
       if (rendered === 0) out.push({ ...unjudged(path, "no render of this format"), format });
@@ -502,7 +487,7 @@ const loudness: Check = async (context) => {
     const found = find(dir, path, context.maxBytes);
     if (!found) return [unjudged(path, "no deliverable of this format")];
     if ("why" in found) return [barred(path, found)];
-    const old = await stale(context, path, found.file, DELIVERABLE_AGAIN);
+    const old = await stale(context, path);
     if (old) return [old];
     if (!(await probe(found.file, exec)).audio) {
       return [unjudged(found.file, "has no sound to measure")];
@@ -544,7 +529,7 @@ const fadeBoxes: Check = async (context) => {
     if (!found) out.push({ ...unjudged(path, "no deliverable of this format"), format });
     else if ("why" in found) out.push({ ...barred(path, found), format });
     else {
-      const old = await stale(context, path, found.file, DELIVERABLE_AGAIN);
+      const old = await stale(context, path);
       if (old) {
         out.push({ ...old, format });
         continue;
@@ -767,7 +752,7 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
     const found = find(dir, VOICE_STEM, context.maxBytes);
     if (!found) return [unjudged(VOICE_STEM, "not there: no voice stem to read")];
     if ("why" in found) return [barred(VOICE_STEM, found)];
-    const old = await stale(context, VOICE_STEM, found.file, "make the stem again");
+    const old = await stale(context, VOICE_STEM);
     if (old) return [old];
     if (!(await probe(found.file, context.exec)).audio) {
       return [unjudged(VOICE_STEM, "has no sound: make the stem again")];
@@ -869,10 +854,9 @@ export async function runChecks(
   const here = (text: string) => text.replaceAll(`${folder.dir}/`, "");
   const out: CheckReport[] = [];
   const { signal, maxBytes = FILM_MAX_BYTES } = options;
-  let newest: FilmState["newest"];
   let tooLarge: string | undefined;
   try {
-    newest = (options.state ?? (await filmState(folder.dir, { signal, maxBytes }))).newest;
+    if (!options.state) await filmState(folder.dir, { signal, maxBytes });
   } catch (e) {
     if (!(e instanceof FilmTooLarge)) throw e;
     tooLarge = e.message;
@@ -888,7 +872,7 @@ export async function runChecks(
     options.signal?.throwIfAborted();
     const used = new Set<string>(read);
     const assets = new Map<string, string | null>();
-    const current = new Set<string>();
+    const notes = new Set<string>();
     let findings: Finding[];
     try {
       if (tooLarge !== undefined) findings = [unjudged(folder.film.id, tooLarge)];
@@ -897,11 +881,10 @@ export async function runChecks(
           folder,
           formats,
           exec,
-          newest,
           judged: used,
           assets,
-          accepted: options.accepted ?? (() => false),
-          current,
+          origin: options.origin ?? (async () => ({})),
+          notes,
           maxBytes,
         });
     } catch (e) {
@@ -911,6 +894,10 @@ export async function runChecks(
         : [failed(kind, `the check could not run: ${why}${remedy(why)}`)];
     }
     if (findings.length === 0) findings = [unjudged(folder.film.id, "nothing here to judge")];
+    if (notes.size > 0) {
+      const note = [...notes].sort().join("; ");
+      findings = findings.map((f) => (f.ok === null ? f : { ...f, note: f.note ?? note }));
+    }
     // Ok only when all of it was judged: a run never reads as passed on what it could not see.
     const r = {
       ...judged(
@@ -921,7 +908,6 @@ export async function runChecks(
       ...(assets.size > 0
         ? { assets: [...assets].sort().map(([id, path]) => ({ id, path })) }
         : {}),
-      ...(current.size > 0 ? { current: [...current].sort() } : {}),
     };
     options.signal?.throwIfAborted();
     out.push(r);

@@ -83,7 +83,8 @@ export function createApi(options: ApiOptions): Handler {
       newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
     check: (body) => {
       const request = parseRecord(CheckRequest, body, "request");
-      return checks.check(films.byDir(request.film).dir, request);
+      const { dir, slug, process } = films.byDir(request.film);
+      return checks.check(dir, request, { journal, slug, lab: process.mode === "lab" });
     },
     "cues/build": (body): CuesBuildResponse => {
       const { film } = parseRecord(CuesBuildRequest, body, "request");

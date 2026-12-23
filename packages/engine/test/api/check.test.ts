@@ -7,7 +7,6 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
-  chmodSync,
   cpSync,
   existsSync,
   linkSync,
@@ -33,7 +32,10 @@ import {
 import { type Checks, createChecks } from "../../src/api/checks.ts";
 import { connect, EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
+import { fileDigest } from "../../src/film/fingerprint.ts";
 import { readFilm } from "../../src/film/index.ts";
+import { pictureOf } from "../../src/film/made.ts";
+import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -74,7 +76,7 @@ describe("the check route", () => {
       const { status: _, ...summary } = first;
       assert.deepEqual(stored(h.film), summary);
       assert.deepEqual(summary.asked, { kind: "all" });
-      assert.match(summary.note, /cannot be proved/);
+      assert.match(summary.note, /judged by the record/);
       const hash = (path: string) =>
         createHash("sha256")
           .update(readFileSync(join(h.film, path)))
@@ -233,87 +235,62 @@ describe("the check report and its queue", () => {
     }
   });
 
-  test("takes a render as current again while it and the film hold the same bytes", {
-    timeout: 300_000,
+  /** Records the file at `path` as made by framevise from the picture the film has now. */
+  const record = async (journal: Journal, dir: string, path: string) => {
+    const { film: spec } = readFilm(dir);
+    assert.ok("beats" in spec);
+    const from = await pictureOf(journal, { slug: "toy", dir }, spec, "16x9", undefined, new Map());
+    const made = [{ path, sha256: await fileDigest(join(dir, path)), from: { picture: from } }];
+    journal.appendJob("toy", { id: "j1", kind: "assemble", status: "done", made });
+  };
+
+  test("judges a video by the record of what it was made from, whatever the times say", {
+    timeout: 120_000,
   }, async () => {
-    const dir = await rendered("handled");
-    put(dir, "art/hero.png", "drawn");
-    put(dir, "beats/b1/16x9.html", "<img src=../../art/hero.png>");
+    const dir = await rendered("recorded");
     const deliverable = "film/renders/toy-16x9.mp4";
-    utimesSync(join(dir, deliverable), new Date(Date.now() + 1000), new Date(Date.now() + 1000));
+    for (const name of ["16x9", "9x16"]) put(dir, `beats/b1/${name}.html`, "<img src=hero.png>");
+    put(dir, "beats/b1/hero.png", "drawn");
+    const journal = openJournal(join(tmp.dir, "recorded.db"));
+    await record(journal, dir, deliverable);
     const checks = createChecks();
-    const length = async (of: string) => {
-      const s = await ask(checks, of, { kind: "length", format: "16x9" });
+    const length = async (of: string, lab = false) => {
+      const provenance = { journal, slug: "toy", lab };
+      const request = { film: of, kind: "length", format: "16x9" as const };
+      const s = await done(checks, of, await checks.check(of, request, provenance));
       return cell(s, "length", "16x9")?.findings[0];
     };
     assert.equal((await length(dir))?.ok, true);
-    const later = () => new Date(Date.now() + 10_000);
-    /** Each does something to the folder and answers where the film is afterwards. */
-    const acts: [string, (of: string) => void, string?][] = [
-      // Everyday handling: each moves a time and changes no byte of the film.
-      ["touched", (of) => utimesSync(join(of, "art/hero.png"), later(), later())],
-      ["a tag, as macOS writes one", (of) => chmodSync(join(of, "film.json"), 0o644)],
-      ["a new .DS_Store in art/", (of) => put(of, "art/.DS_Store", "finder")],
-      [
-        "a swap file, a review note and git",
-        (of) => {
-          put(of, ".film.json.swp", "x");
-          put(of, "critique/review.md", "good");
-          put(of, ".git/index", "x");
-        },
-      ],
-      ["copied", (of) => cpSync(of, `${of}-copy`, { recursive: true }), "-copy"],
-    ];
-    let at = dir;
-    for (const [what, act, moved = ""] of acts) {
-      await sleep(20);
-      act(at);
-      at += moved;
-      const found = await length(at);
-      assert.equal(found?.ok, true, `${what}: ${found?.message}`);
-    }
-    // A real change behind any of them is still seen.
-    for (const [what, change] of [
-      ["a changed asset", () => put(at, "art/hero.png", "drawn anew")],
-      ["a deleted asset", () => rmSync(join(at, "art/hero.png"))],
-    ] as const) {
-      await sleep(20);
-      change();
-      utimesSync(join(at, "film.json"), later(), later());
-      const found = await length(at);
-      assert.equal(found?.ok, null, `${what}: ${found?.message}`);
-      assert.match(found?.message ?? "", /^older than /, what);
-    }
-  });
+    const later = new Date(Date.now() + 10_000);
+    utimesSync(join(dir, "beats/b1/hero.png"), later, later);
+    cpSync(dir, `${dir}-copy`, { recursive: true });
+    assert.equal((await length(`${dir}-copy`))?.ok, true, "touched and copied");
 
-  test("judges a render it never took as current by its age", async () => {
-    const dir = await rendered("never");
-    await sleep(20);
-    put(dir, "beats/b1/16x9.html", "<html>newer than the render</html>");
-    const checks = createChecks();
-    for (const _ of [1, 2]) {
-      const s = await ask(checks, dir, { kind: "length", format: "16x9" });
-      assert.match(cell(s, "length", "16x9")?.findings[0]?.message ?? "", /^older than /);
+    put(dir, "beats/b1/hero.png", "drawn anew");
+    utimesSync(join(dir, deliverable), later, later);
+    for (const lab of [false, true]) {
+      const found = await length(dir, lab);
+      assert.equal(found?.ok, null);
+      assert.match(
+        found?.message ?? "",
+        /older picture: run framevise render all, then framevise assemble/,
+      );
     }
-  });
+    rmSync(join(dir, "beats/b1/hero.png"));
+    assert.equal((await length(dir))?.ok, null, "a deleted source");
 
-  test("takes no render as current on the word of another version of the checks", async () => {
-    const dir = await rendered("trusted");
-    const length = async () => {
-      const s = await ask(createChecks(), dir, { kind: "length", format: "16x9" });
-      return cell(s, "length", "16x9")?.findings[0];
-    };
-    assert.equal((await length())?.ok, true);
-    // The folder's time moves and the film does not: only the stored report keeps it current.
-    await sleep(20);
-    put(dir, "art/.DS_Store", "finder");
-    assert.equal((await length())?.ok, true);
-    const report = stored(dir);
-    for (const r of report.reports) r.version = "an older one";
-    writeFileSync(join(dir, "critique/checks.json"), JSON.stringify(report));
-    await sleep(20);
-    put(dir, "art/more/.DS_Store", "finder");
-    assert.match((await length())?.message ?? "", /^older than /);
+    // Bytes framevise did not record: judged only in an imported film, with a note.
+    appendFileSync(join(dir, deliverable), "x");
+    const foreign = await length(dir);
+    assert.equal(foreign?.ok, null);
+    assert.match(
+      foreign?.message ?? "",
+      /did not make it.*framevise render all, then framevise assemble/,
+    );
+    const imported = await length(dir, true);
+    assert.equal(imported?.ok, true, imported?.message);
+    assert.match(imported?.note ?? "", /framevise did not make/);
+    journal.close();
   });
 
   test("counts no cell another version of the checks judged", async () => {

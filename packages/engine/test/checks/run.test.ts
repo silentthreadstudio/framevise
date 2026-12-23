@@ -10,7 +10,6 @@ import {
   linkSync,
   mkdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   truncateSync,
   utimesSync,
@@ -18,7 +17,6 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Beat, BeatFilm } from "@framevise/spec";
 import type { CheckKind, CheckReport } from "../../src/checks/report.ts";
 import { CHECK_KINDS, FLOORS_SOURCE, MANIFEST_MAX_BYTES, runChecks } from "../../src/checks/run.ts";
@@ -627,46 +625,56 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "7ddf9445619789a5",
+      "44d63080000f3b6d",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });
 
-  test("does not judge a render older than the film's files", { timeout: 60_000 }, async () => {
-    const dir = folder("older");
+  test("judges by no file time: a file of the film touched after a render changes nothing", async () => {
+    const dir = folder("touched");
     await render(dir, DELIVERABLE, 2);
     const later = new Date(Date.now() + 5000);
     utimesSync(join(dir, "beats/b1/beat.json"), later, later);
-    for (const r of await run(dir, ["length", "blank", "motion", "floors", "loudness"])) {
-      assert.deepEqual(
-        r.findings.map((f) => f.ok),
-        [null],
-        r.kind,
-      );
-      assert.match(r.findings[0]?.message ?? "", /older than beats\/b1\/beat\.json.*render all/);
-    }
+    assert.deepEqual(told(await run(dir, ["length"])), { length: [true] });
   });
 
-  test("does not judge a render older than an edited composition, a beat's own included", {
+  test("does not judge a render or a stem the record says was made from an older picture", {
     timeout: 60_000,
   }, async () => {
-    const whole = folder("edited");
+    const whole = folder("old");
     await render(whole, DELIVERABLE, 2);
-    const beats = folder("edited-beat");
+    mkdirSync(join(whole, "sound/stems"), { recursive: true });
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2", join(whole, "sound/stems/voice.wav")],
+    ]);
+    const beats = folder("old-beat");
     await render(beats, "beats/b1/renders/b1-16x9.mp4", DUR);
-    const later = new Date(Date.now() + 5000);
-    for (const dir of [whole, beats]) {
-      put(dir, "beats/b1/16x9.html", "<html>a different picture</html>");
-      utimesSync(join(dir, "beats/b1/16x9.html"), later, later);
+    const origin = async () => ({ unjudged: "made from an older picture" });
+    const kinds = ["length", "blank", "motion", "floors", "loudness", "voice-cuts", "word-cuts"];
+    for (const r of await runChecks(readFilm(whole), kinds as CheckKind[], { origin })) {
+      assert.deepEqual(
+        r.findings.map((f) => [f.ok, f.message]),
+        [[null, "made from an older picture"]],
+        r.kind,
+      );
     }
-    assert.deepEqual(told(await run(whole, ["length"])), { length: [null] });
-    const [r] = await run(beats, ["length"]);
+    const [r] = await runChecks(readFilm(beats), ["length"], { origin });
     assert.deepEqual(
       r?.findings.map((f) => f.ok),
       [null, null],
       JSON.stringify(r),
     );
-    assert.match(r?.findings[0]?.message ?? "", /older than .*framevise render b1/);
+  });
+
+  test("judges a file framevise did not make with a note that says so", async () => {
+    const dir = folder("foreign");
+    await render(dir, DELIVERABLE, 2);
+    const origin = async (path: string) => ({ note: `framevise did not make ${path}` });
+    const [r] = await runChecks(readFilm(dir), ["length"], { origin });
+    assert.deepEqual(
+      r?.findings.map((f) => [f.ok, f.note]),
+      [[true, `framevise did not make ${DELIVERABLE}`]],
+    );
   });
 
   test("does not judge a voice stem shorter or longer than the film", async () => {
@@ -729,52 +737,12 @@ describe("runChecks over a film folder", () => {
     ]);
   });
 
-  test("does not judge a voice stem older than the film's files", async () => {
-    const dir = folder("old-stem");
-    mkdirSync(join(dir, "sound/stems"), { recursive: true });
-    await ffmpeg([
-      ...["-f", "lavfi", "-i", "sine=f=1000:r=48000:d=2", join(dir, "sound/stems/voice.wav")],
-    ]);
-    const later = new Date(Date.now() + 5000);
-    utimesSync(join(dir, "beats/b1/beat.json"), later, later);
-    for (const r of await run(dir, ["voice-cuts", "word-cuts"])) {
-      assert.deepEqual(
-        r.findings.map((f) => f.ok),
-        [null],
-        r.kind,
-      );
-      assert.match(r.findings[0]?.message ?? "", /older than beats\/b1\/beat\.json/);
-    }
-  });
-
-  test("does not judge a render when a file of the film was put there since, however old", async () => {
-    const dir = folder("replaced");
-    await render(dir, DELIVERABLE, 2);
-    await sleep(20);
-    put(dir, "beats/b1/logo.png", "exported last week");
-    const old = new Date(Date.now() - 7 * 86_400_000);
-    utimesSync(join(dir, "beats/b1/logo.png"), old, old);
-    assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
-  });
-
   test("judges each beat render, made one after the other", async () => {
     const dir = folder("beat-by-beat");
     for (const beat of ["b1", "b2"]) {
-      await sleep(20);
       await render(dir, `beats/${beat}/renders/${beat}-16x9.mp4`, DUR);
     }
     assert.deepEqual(told(await run(dir, ["length"])), { length: [true, true] });
-  });
-
-  test("does not judge a render when a file of the film was removed since", async () => {
-    const dir = folder("removed");
-    put(dir, "beats/b1/assets/logo.png", "in the picture");
-    await sleep(20);
-    await render(dir, DELIVERABLE, 2);
-    assert.deepEqual(told(await run(dir, ["length"])), { length: [true] });
-    await sleep(20);
-    rmSync(join(dir, "beats/b1/assets/logo.png"));
-    assert.deepEqual(told(await run(dir, ["length"])), { length: [null] });
   });
 
   test("fails a deliverable it cannot read, and one that leads outside the folder", async () => {
