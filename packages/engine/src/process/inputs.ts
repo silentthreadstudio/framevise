@@ -40,6 +40,20 @@ export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
   film: ["look outputs", "film videos"],
 };
 
+/**
+ * By step, the files compared between its submit and its approval alone: the script the owner reads
+ * with the grey film. The approval records none of them, so a later edit of one brings nothing back.
+ */
+export const UNTIL_APPROVED: Record<string, readonly string[]> = {
+  script: ["script.md", "research/script.md"],
+};
+
+/** What the approval of `step` records of what was submitted. */
+export const recordable = (step: string, submitted: Inputs): Inputs =>
+  Object.fromEntries(
+    Object.entries(submitted).filter(([name]) => !UNTIL_APPROVED[step]?.includes(name)),
+  );
+
 /** The step whose own work an input is: while it is asked again, what rests on it is too. */
 const MADE_BY: Partial<Record<Input, string>> = {
   "research outputs": "research",

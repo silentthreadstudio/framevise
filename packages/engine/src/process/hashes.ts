@@ -13,7 +13,7 @@ import { readFilm, readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
-import { APPROVAL_INPUTS, type Input, type Inputs } from "./inputs.ts";
+import { APPROVAL_INPUTS, type Input, type Inputs, UNTIL_APPROVED } from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -258,5 +258,6 @@ async function collect(
       else await path(at);
     }
   }
+  for (const at of UNTIL_APPROVED[stage] ?? []) await file(at);
   return inputs;
 }

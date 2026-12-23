@@ -39,7 +39,7 @@ import {
 } from "@framevise/spec";
 import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
-import { approvalsOf, changedInputs, type Inputs, restsOn } from "./inputs.ts";
+import { approvalsOf, changedInputs, type Inputs, recordable, restsOn } from "./inputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {
@@ -285,7 +285,10 @@ export function openProcess({
     const verdicts = approved?.gate?.verdicts ?? [];
     // What was submitted and shown, never what happens to be there now.
     const made = approved && submittedInputs(approved);
-    if (made) journal.appendApproval(film, { gate_id: id, what: "recorded", inputs: made });
+    if (made) {
+      const inputs = recordable(approved.stage.id, made);
+      journal.appendApproval(film, { gate_id: id, what: "recorded", inputs });
+    }
     const { resendAt, earlierAt } = approvalsOf(journal, film, id);
     const redo = verdicts.at(-2) === "changes" || resendAt > earlierAt;
     const review: Gate[] = [];

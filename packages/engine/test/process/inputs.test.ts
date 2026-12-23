@@ -431,6 +431,12 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
       }),
   ],
   ["a new title", [], (f) => f.film((film) => Object.assign(film, { title: "new" }))],
+  [
+    "script.md alone, edited after the grey film's approval",
+    [],
+    (f) => f.write("script.md", "other words"),
+    (f) => f.write("script.md", "words"),
+  ],
   ["file times", [], (f) => utimesSync(join(f.dir, "assets/tape.json"), 0, 0)],
   [
     "the recording replaced and put back",
@@ -512,6 +518,26 @@ async function follow(call: ReturnType<typeof machine>): Promise<string[]> {
 }
 
 describe("what comes back to the owner", () => {
+  test("script.md rewritten while the grey film waits refuses the approval", async () => {
+    await withFixture(async (f) => {
+      f.write("script.md", "words");
+      const call = machine(f);
+      for (;;) {
+        const step = (await call((p) => p.next()))?.step as string;
+        const sent = await call((p) => p.submit(step));
+        assert.ok(sent.ok && sent.gate);
+        await call((p) => p.openGate(step));
+        if (step === "script") break;
+        await call((p) => p.decide(`demo.${sent.gate}`, "approve"));
+      }
+      f.write("script.md", "other words");
+      await assert.rejects(
+        call((p) => p.decide("demo.animatic", "approve")),
+        (e) => e instanceof RefusalError && /script\.md changed since/.test(e.body.message ?? ""),
+      );
+    });
+  });
+
   for (const [change, asked, make, setup] of COMES_BACK) {
     test(`${change}: ${asked.join(", ") || "nothing"}`, async () => {
       await withFixture(async (f) => {
