@@ -214,7 +214,8 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const misses: Miss[] = [];
     const unmixed: Miss[] = [];
     for (const { format, path } of videos) {
-      if (lstatSync(filmPath(film.dir, path), { throwIfNoEntry: false })?.isDirectory()) {
+      // Only looked at: a renders folder behind a link is refused where the video is written.
+      if (lstatSync(join(film.dir, path), { throwIfNoEntry: false })?.isDirectory()) {
         const then = `move it elsewhere, then run framevise assemble${onlyBeat(beat)}`;
         throw refuse(`${path} is a folder, and assemble saves a video under that name: ${then}`);
       }
