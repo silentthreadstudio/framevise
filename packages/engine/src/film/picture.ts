@@ -1,0 +1,380 @@
+/**
+ * What draws a part of a film in a format: the files of its composition's project folder and the
+ * render's settings, listed and hashed. A render matches its kept frames against this hash.
+ */
+import { createHash } from "node:crypto";
+import {
+  type BigIntStats,
+  constants,
+  lstatSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { open } from "node:fs/promises";
+import { basename, dirname, join, relative } from "node:path";
+import type { Film as FilmSpec, FormatId } from "@framevise/spec";
+import { toFrame } from "../cues/index.ts";
+import { CLIP_FRAME_FORMAT } from "../jobs/hyperframes.ts";
+import type { Journal } from "../journal/index.ts";
+import { MANIFEST, readManifest } from "../manifest/index.ts";
+import { RefusalError } from "../process/index.ts";
+import { filmPath, inside } from "./confine.ts";
+import { readFilmFile, readFilmJson } from "./read.ts";
+
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
+
+/** A beat or a window: what one render job can cover. */
+export interface Part {
+  id: string;
+  /** The folder a beat keeps its composition in; a window has none. */
+  dir?: string;
+  roots: Partial<Record<FormatId, string>>;
+  /** The number of its first frame in its composition, and how many it holds. */
+  first: number;
+  count: number;
+  /** The film frame its composition's frame 0 falls on. */
+  offset: number;
+}
+
+/** How often a film is read again when it moves while its stills are hashed. */
+export const PASSES = 6;
+
+/** The film's beats, or its windows, as parts a job can render. */
+export function parts(spec: FilmSpec): Part[] {
+  if ("composition" in spec) {
+    return spec.composition.windows.map((w) => {
+      const first = toFrame(w.from, spec.fps);
+      const count = toFrame(w.to, spec.fps) - first;
+      return { id: w.id, roots: spec.composition.roots, first, count, offset: 0 };
+    });
+  }
+  let start = 0;
+  return spec.beats.map((beat) => {
+    const offset = toFrame(start, spec.fps);
+    start += beat.dur;
+    const count = toFrame(beat.dur, spec.fps);
+    return { id: beat.id, dir: beat.dir, roots: {}, first: 0, count, offset };
+  });
+}
+
+/** A beat's roots, from its `beat.json`, which `readFilm` has validated. */
+export function beatRoots(dir: string, part: Part): Part["roots"] {
+  const file = `${part.dir?.replace(/\/?$/, "/")}beat.json`;
+  return (readFilmJson(dir, file) as { roots: Part["roots"] }).roots;
+}
+
+/**
+ * The HyperFrames project and composition of a part in a format: a beat's own folder when its root
+ * lies in it, else the root's folder. The root must be a file inside the film folder, neither it
+ * nor the beat's folder in a `.hyperframes/`, and the project's own `.hyperframes` not a link.
+ */
+export function sources(dir: string, part: Part, format: FormatId) {
+  const root = part.roots[format];
+  if (!root) throw refuse(`${part.id} has no root for ${format}`);
+  readFilmFile(dir, root);
+  for (const path of [part.dir, root]) {
+    if (path !== undefined && inState(dir, path)) {
+      throw refuse(`${path} is in .hyperframes/, the renderer's own state folder; move it out`);
+    }
+  }
+  const own = part.dir && inside(join(dir, part.dir), join(dir, root)) ? part.dir : undefined;
+  const project = join(dir, own ?? dirname(root));
+  // The renderer writes in the folder it is given.
+  filmPath(dir, own ?? dirname(root), { insideLinks: true });
+  // The CLI writes there: behind a link, every render would read as a change to the film.
+  const state = join(project, ".hyperframes");
+  if (lstatSync(state, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    const name = relative(dir, state);
+    throw refuse(`${name} is a link; the renderer keeps its state there, so make it a folder`);
+  }
+  return { project, composition: own ? relative(project, join(dir, root)) : basename(root) };
+}
+
+/** Whether a path of the film is in a `.hyperframes/`, as written or where its links lead. */
+function inState(dir: string, path: string): boolean {
+  const real = relative(realpathSync(dir), realpathSync(join(dir, path)));
+  return [path, real].some((p) => p.split(/[\\/]/).some((name) => /^\.hyperframes$/i.test(name)));
+}
+
+/** The film's intended black as frames of a composition that starts at film frame `offset`. */
+export function blackFrames(spec: FilmSpec, offset: number): { from: number; to: number }[] {
+  return (spec.intendedBlack ?? []).flatMap((s) => {
+    const from = Math.max(0, toFrame(s.from, spec.fps) - offset);
+    const to = toFrame(s.to, spec.fps) - offset;
+    return to > from ? [{ from, to }] : [];
+  });
+}
+
+/** The files the engine writes under a fixed name: each writer takes its path from here. */
+export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json"];
+
+/**
+ * In a film that is one composition the project folder is the whole film. These files in it are
+ * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
+ * asked for stills and what the engine writes (`ENGINE_WRITES`). A change to one redraws nothing,
+ * so a composition that names one is refused; a picture or video in those folders redraws like any
+ * other file. `.DS_Store` is never drawn in any project folder. Nor may such a composition name a
+ * picture or video (by its extension) in `styleframes/`, there yet or not: the engine writes the
+ * stills there as it draws them from that composition, and leaves them out of the hash. A font,
+ * script or stylesheet kept there is in the hash, and is drawn like any other.
+ *
+ * The limit of that check: if a composition reads a note, record, sound or still through a path it cannot
+ * see (built by a script, escaped, set by `<base>`, or listed in another kind of file such as
+ * `.txt`), the old frame is kept, even for a moving picture stored as one (a video in a `sound/`
+ * file, a Lottie `.json` in `notes/` or `decisions/`): write the path out, or keep the file
+ * elsewhere. Nor may a file that is added, changed or swapped while its composition renders, and
+ * put back exactly as it was before the engine next looks (when the render ends or, after the
+ * engine was killed, when the render is asked for again), be seen: what was drawn meanwhile is kept.
+ * And two engines, each with a home of its own, that render one film at once share its frames: one
+ * may answer with a chunk the other drew from an older picture, which stays until the other looks
+ * and marks the stamp, and for good if it is killed first. Render a film from one home at a time.
+ */
+const NEVER_DRAWN =
+  /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
+const DS_STORE = /(?:^|\/)\.DS_Store$/i;
+/** The folders that hold such files, walked through a link to them as any other folder. */
+const HOLDS_NEVER_DRAWN = /^(?:sound|notes|decisions)(?:\/|$)/i;
+
+/** Whether a file, by its path in the film, is one no composition is meant to draw. */
+export function neverDrawn(path: string, wholeFilm: boolean): boolean {
+  if (DS_STORE.test(path)) return true;
+  return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
+}
+
+/** The engine's frame cache, never walked: what is in it comes and goes during a render. */
+export const FRAMES = ".fv/frames";
+/** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
+export const STILLS = `${FRAMES}/.stills`;
+
+/**
+ * `.hyperframes/` is the HyperFrames CLI's own state folder, which its renders rewrite, so nothing
+ * under it enters the film's hash but what the pinned CLI (0.10.52) lets a composition draw or play
+ * from it, and no render writes: its two studio JSON files, `prepared-assets/` (but `downloads/`,
+ * which it refuses) and `requests/`. Names are compared without letter case, as the CLI does.
+ */
+const STATE = /(?:^|\/)\.hyperframes\/(.+)$/i;
+const SERVED =
+  /^(?:studio-(?:motion|manual-edits)\.json$|(?:prepared-assets(?!\/downloads(?:\/|$))|requests)(?:\/|$))/i;
+
+/** Where a render puts a still: `styleframes/<moment>/<format>.png`. */
+const STILL = /^styleframes\/[^/]+\/\d+x\d+\.png$/;
+/** The same in any letter case: the gate shows a still whatever the case of its name. */
+export const ANY_STILL = new RegExp(STILL.source, "i");
+
+/** Whether a file is left out of the film's hash; `digest` reads it, only when that decides. */
+export type Written = (path: string, digest: () => Promise<string>) => Promise<boolean>;
+
+/**
+ * Whether the engine itself writes `path` of the film, told by the file's own name and never by
+ * the folder it is in: `ENGINE_WRITES`, its projection of the journal's gates and notes, the stills
+ * the render asking is about to write (`own`), and a recorded still for as long as it holds its
+ * recorded bytes.
+ */
+export function engineWritten(
+  journal: Journal,
+  { slug, dir }: { slug: string; dir: string },
+  own: Set<string>,
+): Written {
+  const written = new Set([...ENGINE_WRITES, ...own]);
+  for (const gate of journal.gates(slug)) {
+    written.add(`decisions/${gate.gate_id.slice(slug.length + 1)}.json`);
+  }
+  for (const note of journal.notes(slug)) written.add(`notes/${note.id}.json`);
+  const stills = new Map<string, string>();
+  for (const row of readManifest(dir)) {
+    if (!row.id.startsWith("styleframe-")) continue;
+    for (const { path, sha256 } of row.files) if (STILL.test(path)) stills.set(path, sha256);
+  }
+  return async (path, digest) =>
+    written.has(path) || (stills.has(path) && stills.get(path) === (await digest()));
+}
+
+export type Digests = Map<string, Promise<string>>;
+
+/** A file that, when read, was no longer the one listed. */
+export class Moved extends RefusalError {
+  constructor() {
+    const message =
+      "the film kept changing while it was read; run it again once nothing writes to it";
+    super({ error: "validation", message });
+  }
+}
+
+/**
+ * A file's SHA-256, read in chunks, so a large one neither fills a buffer nor holds the engine.
+ * With `listed`, its identity when it was listed, the open file is held to it before and after it
+ * is read: another file at the same path, or a write meanwhile, is `Moved`.
+ */
+export async function fileDigest(path: string, listed?: string): Promise<string> {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(1 << 20);
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(
+    (e: NodeJS.ErrnoException) => {
+      if (listed !== undefined && (e.code === "ENOENT" || e.code === "ENOTDIR")) throw new Moved();
+      throw e;
+    },
+  );
+  const check = async () => {
+    if (listed !== undefined && identity(await file.stat({ bigint: true })) !== listed) {
+      throw new Moved();
+    }
+  };
+  try {
+    await check();
+    for (;;) {
+      const { bytesRead } = await file.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      hash.update(chunk.subarray(0, bytesRead));
+    }
+    await check();
+    return hash.digest("hex");
+  } finally {
+    await file.close();
+  }
+}
+
+export const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+
+/** An entry of a folder's walk: a link's line, or a file whose digest is still to be read. */
+type Entry = { link: string[] } | { path: string; full: string; id: string };
+
+/**
+ * Every file and link in a project folder of the film but `FRAMES`, the never-drawn files and the
+ * CLI's own state (`STATE`), as they are now, by their paths in the film. What a link leads to
+ * counts wherever it lies, one of those among them. Stats only, and all at once: an edit made after
+ * it returns cannot enter it. `left` is given the paths of the never-drawn files passed over.
+ */
+function projectEntries(dir: string, project: string, left?: string[]): Entry[] {
+  const entries: Entry[] = [];
+  const root = realpathSync(dir);
+  const top = realpathSync(project);
+  const file = (path: string, full: string, stat: BigIntStats) =>
+    entries.push({ path, full, id: identity(stat) });
+  // Where the project's own path goes through a link, pointing it elsewhere is a change.
+  let step = dir;
+  for (const name of relative(dir, project).split("/").filter(Boolean)) {
+    step = join(step, name);
+    const entry = lstatSync(step, { bigint: true });
+    if (entry.isSymbolicLink()) {
+      entries.push({ link: [name, identity(entry), "->", readlinkSync(step)] });
+    }
+  }
+  // The lists are about the film's own folders, so they are read from its root.
+  const wholeFilm = top === root;
+  const ownState = (path: string) => {
+    const state = STATE.exec(path)?.[1];
+    return state !== undefined && !SERVED.test(state);
+  };
+  /** Folders walked through a link, so a loop of links ends. */
+  const followed = new Set<string>();
+  const walk = (folder: string) => {
+    for (const name of readdirSync(join(root, folder)).sort()) {
+      const path = folder ? `${folder}/${name}` : name;
+      if (ownState(path)) continue;
+      const full = join(root, path);
+      const entry = lstatSync(full, { bigint: true, throwIfNoEntry: false });
+      if (entry?.isSymbolicLink()) {
+        entries.push({ link: [path, identity(entry), "->", readlinkSync(full)] });
+        // What it leads to inside the project is walked where it is. Else a file is read through
+        // the link, as is a folder that holds what is left out where it is; a folder outside the
+        // project is drawn by nothing.
+        const target = statSync(full, { bigint: true, throwIfNoEntry: false });
+        if (!target) continue;
+        const real = realpathSync(full);
+        const within = inside(top, real);
+        // A still is left out by its name (`Written`), which a link to it does not have.
+        const to = relative(root, real);
+        const unread = !within || ownState(to) || neverDrawn(to, wholeFilm) || STILL.test(to);
+        const hides = ownState(to) || (wholeFilm && HOLDS_NEVER_DRAWN.test(to));
+        if (target.isFile() && unread) file(path, full, target);
+        else if (target.isDirectory() && within && hides && !followed.has(real)) {
+          followed.add(real);
+          walk(path);
+        }
+      } else if (entry?.isDirectory()) {
+        if (path !== FRAMES) walk(path);
+      } else if (entry?.isFile()) {
+        if (neverDrawn(path, wholeFilm)) left?.push(path);
+        else file(path, full, entry);
+      }
+    }
+  };
+  walk(relative(root, top));
+  return entries;
+}
+
+/** What draws a part in a format, as stats find it: the settings, then the files to be read. */
+export function pictureInputs(
+  dir: string,
+  spec: FilmSpec,
+  part: Part,
+  format: FormatId,
+  left?: string[],
+) {
+  const { project, composition } = sources(dir, part, format);
+  const { w, h } = spec.formats[format] ?? { w: 0, h: 0 };
+  const black = blackFrames(spec, part.offset);
+  const served = relative(dir, project);
+  return {
+    settings: [
+      ...[format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
+      CLIP_FRAME_FORMAT,
+    ],
+    entries: projectEntries(dir, project, left),
+  };
+}
+
+/**
+ * A hash of what draws a part in a format (`pictureInputs`), which kept frames are matched against
+ * (`framesMatch`): the settings and every file but the ones the engine writes. A file counts with
+ * its inode and times as well as its bytes, so an edit later undone still changes the hash, and a
+ * link with where it points. `digests` keeps each file's digest until the file is touched.
+ */
+export async function hashInputs(
+  { settings, entries }: ReturnType<typeof pictureInputs>,
+  written: Written,
+  digests: Digests,
+): Promise<string> {
+  const hash = createHash("sha256");
+  const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
+  add(settings);
+  for (const entry of entries) {
+    if ("link" in entry) {
+      add(entry.link);
+      continue;
+    }
+    const { path, full, id } = entry;
+    const digest = () => {
+      const key = `${full}\0${id}`;
+      const known = digests.get(key) ?? fileDigest(full, id);
+      digests.set(key, known);
+      known.catch(() => digests.delete(key));
+      return known;
+    };
+    if (!(await written(path, digest))) add([path, id, await digest()]);
+  }
+  return hash.digest("hex");
+}
+
+/** `hashInputs` of a part as it is now, listed again while its files move under the reading. */
+export async function pictureHash(
+  dir: string,
+  spec: FilmSpec,
+  part: Part,
+  format: FormatId,
+  written: Written,
+  digests: Digests,
+  onListed: (() => void) | undefined,
+): Promise<string> {
+  for (let pass = 1; ; pass++) {
+    try {
+      const inputs = pictureInputs(dir, spec, part, format);
+      onListed?.();
+      return await hashInputs(inputs, written, digests);
+    } catch (e) {
+      if (!(e instanceof Moved) || pass === PASSES) throw e;
+    }
+  }
+}

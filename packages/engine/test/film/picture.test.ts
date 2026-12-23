@@ -1,0 +1,182 @@
+/**
+ * The picture inputs: the hash kept frames are matched against, read back from the stamp beside
+ * them after a render with a stand-in for the HyperFrames CLI.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe } from "node:test";
+import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { openFilms } from "../../src/api/films.ts";
+import { createWork } from "../../src/api/work.ts";
+import { writeRegistry } from "../../src/client/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
+import { CLIP_FRAME_FORMAT } from "../../src/jobs/hyperframes.ts";
+import { openJournal } from "../../src/journal/index.ts";
+import { test } from "../helpers/deadline.ts";
+import { ffmpeg } from "../media/fixtures.ts";
+
+const tmp = mkdtempSync(join(tmpdir(), "fv-picture-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** A CLI that draws each frame as the PNG kept beside the composition. */
+const FAKE = `
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+const args = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
+mkdirSync(flag("--output"), { recursive: true });
+for (let k = 1; k <= count; k++) {
+  const name = "frame_" + String(k).padStart(6, "0") + ".png";
+  copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
+}
+`;
+
+const json = (file: string, value: unknown) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(value));
+};
+
+const box = { x: 0, y: 0, w: 64, h: 96 };
+
+/** A registered film of one format and one beat, at its beat step, and a render of it. */
+async function newFilm(id: string) {
+  const dir = join(tmp, id);
+  json(join(dir, "film.json"), {
+    $schema: "film.v0.json",
+    specVersion: 0,
+    id,
+    title: id,
+    fps: 25,
+    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    formats: {
+      "9x16": {
+        w: 64,
+        h: 96,
+        safe: { title: box, action: box, captions: box },
+        floors: { textPx: 24, labelCapPx: 24 },
+      },
+    },
+    world: { seed: 0, tokens: {}, text: {} },
+    beats: [{ id: "b1", dur: 0.2, dir: "beats/b1" }],
+    sound: {
+      mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
+    },
+  });
+  const roots = { "9x16": "beats/b1/9x16.html" };
+  json(join(dir, "beats/b1/beat.json"), { id: "b1", triggers: {}, cues: {}, sfx: [], roots });
+  writeFileSync(join(dir, "beats/b1/9x16.html"), "<html></html>");
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", "color=c=red:s=64x96", "-frames:v", "1"],
+    join(dir, "beats/b1/9x16.html.png"),
+  ]);
+  writeFileSync(join(tmp, `${id}.mjs`), FAKE);
+  const journal = openJournal(join(tmp, `${id}.db`));
+  const home = join(tmp, `home-${id}`);
+  writeRegistry([{ dir, definition: stageGraph() }], home);
+  const films = openFilms({
+    journal,
+    registry: join(home, "films.json"),
+    onProjectionError: () => {},
+    log: () => {},
+  });
+  const film = films.byDir(dir);
+  for (const stage of film.definition.stages) {
+    if (stage.id === "beat") break;
+    journal.appendStage(id, stage);
+    if (!stage.gate) continue;
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate = { gate_id: `${id}.${stage.gate}`, stage: stage.id };
+    journal.appendGate(id, { ...gate, status: "decided", decision });
+  }
+  const render = async (target: string) => {
+    const work = createWork({
+      journal,
+      log: () => {},
+      hyperframes: { cli: () => [process.execPath, join(tmp, `${id}.mjs`)] },
+      headroom: { read: async () => ({ load: 0, freePct: 100 }) },
+      totalMemGb: 16,
+      freeDiskGb: () => 100,
+    });
+    try {
+      const response = await work.render(film, { film: dir, target });
+      assert.equal(response.status, "done", JSON.stringify(response));
+    } finally {
+      await work.close();
+    }
+  };
+  return { dir, render };
+}
+
+const identity = (path: string) => {
+  const s = lstatSync(path, { bigint: true });
+  return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+};
+const bytes = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+/** A film of one format whose beat b1 has links, a still, state files and a clip. */
+async function fixture(id: string) {
+  const film = await newFilm(id);
+  const at = (path: string) => join(film.dir, path);
+  const put = (path: string, content: string) => {
+    mkdirSync(dirname(at(path)), { recursive: true });
+    writeFileSync(at(path), content);
+  };
+  put("shared/logo.png", "logo");
+  put("shared/art/a.png", "a");
+  put("beats/b1/still.png", "a still");
+  put("beats/b1/clip.mp4", "a clip");
+  put("beats/b1/.hyperframes/studio-motion.json", "{}");
+  put("beats/b1/.hyperframes/cache/x", "the CLI's own");
+  symlinkSync("../../shared/art", at("beats/b1/art"));
+  symlinkSync("../../shared/logo.png", at("beats/b1/logo.png"));
+  return film;
+}
+
+describe("the frame cache's hash", () => {
+  test("is over the settings, each link and each file of the project, with its identity", async () => {
+    const film = await fixture("pin");
+    await film.render("b1");
+    const at = (path: string) => join(film.dir, path);
+    const settings = [
+      ...["9x16", 64, 96, 25, [], DEFAULT_HYPERFRAMES_VERSION, "beats/b1", "9x16.html"],
+      CLIP_FRAME_FORMAT,
+    ];
+    const file = (path: string) => [path, identity(at(path)), bytes(at(path))];
+    const link = (path: string) => [path, identity(at(path)), "->", readlinkSync(at(path))];
+    const lines: unknown[][] = [
+      settings,
+      file("beats/b1/.hyperframes/studio-motion.json"),
+      file("beats/b1/9x16.html"),
+      file("beats/b1/9x16.html.png"),
+      link("beats/b1/art"),
+      file("beats/b1/beat.json"),
+      file("beats/b1/clip.mp4"),
+      link("beats/b1/logo.png"),
+      // A link that leads out of the project is read through it.
+      ["beats/b1/logo.png", statIdentity(at("beats/b1/logo.png")), bytes(at("shared/logo.png"))],
+      file("beats/b1/still.png"),
+    ];
+    const expected = createHash("sha256");
+    for (const line of lines) expected.update(`${JSON.stringify(line)}\n`);
+    assert.equal(readFileSync(at(".fv/frames/b1/9x16.inputs"), "utf8"), expected.digest("hex"));
+  });
+});
+
+function statIdentity(path: string) {
+  const s = statSync(path, { bigint: true });
+  return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+}
