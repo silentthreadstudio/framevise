@@ -14,6 +14,19 @@ export class EngineUnavailableError extends Error {
   override name = "EngineUnavailableError";
 }
 
+/** The longest path of a Unix socket the system connects to, in bytes. */
+export const SOCKET_PATH_MAX = process.platform === "linux" ? 107 : 104;
+
+/** What to tell the person when `socket` is a longer path than that; nothing when it is not. */
+export function socketPathFault(socket: string): string | undefined {
+  const over = Buffer.byteLength(socket) - SOCKET_PATH_MAX;
+  if (over <= 0) return undefined;
+  return (
+    `the path of the engine's socket is too long for this system, by ${over} ` +
+    `byte${over === 1 ? "" : "s"}: choose a shorter engine home (FRAMEVISE_HOME)`
+  );
+}
+
 /** The socket errors that mean nothing is listening there. */
 const ABSENT = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE", "ENOTSOCK"]);
 
@@ -25,6 +38,9 @@ interface RequestEvents {
 export function send(socket: string, method: string, path: string, body?: unknown): Promise<Reply> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
+    // Not an absent engine: starting one would not help.
+    const fault = socketPathFault(socket);
+    if (fault) return reject(new Error(fault));
     const req = request(
       {
         socketPath: socket,

@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
+import { socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
@@ -21,6 +22,11 @@ import { type Listen, type Listener, runtimeListen } from "./transport/index.ts"
 import { createWork, type Work, type WorkOptions } from "./work.ts";
 
 export { JournalBusyError };
+
+/** No client could reach an engine on this home: its socket's path is too long. */
+export class SocketPathError extends Error {
+  override name = "SocketPathError";
+}
 
 export const ENGINE_VERSION = "0.0.0";
 
@@ -94,11 +100,16 @@ function liveLock(paths: EnginePaths): boolean {
   }
 }
 
-/** Starts the engine on `home`; throws `JournalBusyError` when another engine holds it. */
+/**
+ * Starts the engine on `home`; throws `JournalBusyError` when another engine holds it, and
+ * `SocketPathError` when the home's path is too long for its socket.
+ */
 export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const paths = enginePaths(options.home);
   const listen = options.listen ?? runtimeListen;
   const log = options.log ?? logToStderr;
+  const fault = socketPathFault(paths.socket);
+  if (fault) throw new SocketPathError(fault);
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const events = createEvents();
   // Every writer goes through this one, so the room hears of every change.
