@@ -15,10 +15,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { importFilm } from "../../src/api/import.ts";
 import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import type { Journal } from "../../src/journal/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { type ImportHome, importHome, quiet } from "./import-home.ts";
 
 let h: ImportHome;

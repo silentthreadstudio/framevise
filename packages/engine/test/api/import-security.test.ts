@@ -16,10 +16,11 @@ import {
 } from "node:fs";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { ImportResponse } from "@framevise/spec";
 import { API_MAX_BODY, serve } from "../../src/api/index.ts";
 import { enginePaths } from "../../src/client/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { type ImportHome, importHome, quiet } from "./import-home.ts";
 
 const SECRET = "TOP-SECRET-OUTSIDE-THE-LAB";

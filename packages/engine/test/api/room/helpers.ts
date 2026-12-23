@@ -13,6 +13,8 @@ import type { Listen } from "../../../src/api/transport/index.ts";
 import { connect, type EngineClient, enginePaths } from "../../../src/client/index.ts";
 import { withHome } from "../helpers.ts";
 
+export { until } from "../../helpers/spawning.ts";
+
 export const LISTENS: { name: string; listen: Listen }[] = [
   ...(process.versions.bun
     ? [{ name: "bun", listen: (await import("../../../src/api/transport/bun.ts")).listen }]
@@ -142,12 +144,3 @@ export function openOn(path: string): number {
 }
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Waits up to 5 s for `done`. */
-export async function until(done: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error(`never happened: ${what}`);
-    await pause(10);
-  }
-}

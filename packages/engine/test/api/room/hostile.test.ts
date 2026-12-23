@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { RoomFilmResponse, RoomFilmsResponse, UNOPENED_MAX } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
+import { test } from "../../helpers/spawning.ts";
 import { toy } from "../../process/toy.ts";
 import { LISTENS, withRoom } from "./helpers.ts";
 import { makePipe, neverWaits } from "./pipe.ts";

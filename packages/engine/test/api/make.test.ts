@@ -45,6 +45,7 @@ import { soundFolder } from "../../src/media/sound.ts";
 import { synthesize, wav } from "../../src/media/synth.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
+import { settled, until } from "../helpers/spawning.ts";
 import { ffmpeg, speech, tone } from "../media/fixtures.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fv-make-"));
@@ -169,13 +170,13 @@ async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp 
   });
   open.push(work);
   const render = async (target = "all") => {
-    const response = await work.render(film, { film: dir, target });
+    const response = await settled(() => work.render(film, { film: dir, target }));
     assert.equal(response.status, "done", JSON.stringify(response));
   };
   const assemble = (request: { beat?: string; format?: "9x16" | "16x9" } = {}) =>
-    work.assemble(film, { film: dir, ...request });
+    settled(() => work.assemble(film, { film: dir, ...request }));
   const mix = (request: { beat?: string; format?: "9x16" | "16x9" } = {}) =>
-    work.mix(film, { film: dir, ...request });
+    settled(() => work.mix(film, { film: dir, ...request }));
   return { dir, id, journal, film, work, render, assemble, mix };
 }
 
@@ -270,9 +271,9 @@ describe("assemble", () => {
     const first = await f.work.assemble(f.film, { ...request, maxMs: 1 });
     assert.equal(first.status, "pending");
     const made = () => f.journal.jobs("unread").some((j) => j.made && j.status === "done");
-    while (!made()) await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(made, "the video made");
     rmSync(file);
-    done(await f.work.assemble(f.film, request));
+    done(await settled(() => f.work.assemble(f.film, request)));
     assert.ok(existsSync(file));
   });
 
@@ -957,7 +958,7 @@ setInterval(() => {}, 1000);
     await click(join(f.dir, "sound/click.wav"), 1800);
     const request = { film: f.dir, format: "9x16" as const, maxMs: 1 };
     await dying.mix(f.film, request);
-    while (!existsSync(join(tmp, "half.done"))) await new Promise((r) => setTimeout(r, 20));
+    await until(() => existsSync(join(tmp, "half.done")), "the first part written");
     assert.deepEqual(await digests(folder), old, "while the second part is not there");
     await dying.close();
     assert.deepEqual(await digests(folder), old, "after the engine stopped");
@@ -1066,7 +1067,7 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
       mix: { command },
     });
     open.push(work);
-    mixed(await work.mix(f.film, { film: f.dir, format: "9x16" }));
+    mixed(await settled(() => work.mix(f.film, { film: f.dir, format: "9x16" })));
     const found = (await findings(f, "loudness")).filter((x) => x.format === "9x16");
     assert.equal(found[0]?.ok, null, JSON.stringify(found));
     assert.match(found[0]?.message ?? "", /run framevise assemble$/);
@@ -1177,7 +1178,7 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
         ...(mix ? { mix } : {}),
       });
       open.push(work);
-      return work.mix(f.film, { film: f.dir, format: "9x16" });
+      return settled(() => work.mix(f.film, { film: f.dir, format: "9x16" }));
     };
     await assert.rejects(
       served({ worker: join(tmp, "nowhere") }),

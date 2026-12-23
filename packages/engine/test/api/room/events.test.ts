@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { type Job, RoomEvent } from "@framevise/spec";
 import { STREAM_BUFFER } from "../../../src/api/room/events.ts";
 import { createEvents, publishing } from "../../../src/api/room/index.ts";
 import { openJournal } from "../../../src/journal/index.ts";
+import { test } from "../../helpers/spawning.ts";
 
 const job: Job = { id: "j1", kind: "render", status: "running", progress: 0.5 };
 const gate = { gate_id: "toy.look", stage: "look", status: "pending" } as const;

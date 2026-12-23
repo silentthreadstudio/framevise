@@ -13,7 +13,6 @@ import {
 import { opendir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { RoomSubmission, type Stage, SUBMISSION_FILES_MAX } from "@framevise/spec";
 import {
   CONCEPT_ENTRIES_MAX,
@@ -23,6 +22,7 @@ import {
   readSubmissions,
 } from "../../../src/api/room/submission.ts";
 import { stageGraph } from "../../../src/film/stages.ts";
+import { test } from "../../helpers/spawning.ts";
 import { makePipe, neverWaits } from "./pipe.ts";
 
 const stage = (id: string, ...expects: string[]): Stage => ({

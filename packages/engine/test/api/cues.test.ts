@@ -11,12 +11,12 @@ import {
 import { join } from "node:path";
 import { describe } from "node:test";
 import type { Beat, BeatFilm } from "@framevise/spec";
-import { connect, type EngineClient, EngineError } from "../../src/client/index.ts";
+import { type EngineClient, EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
-import { type Home, withHome } from "./helpers.ts";
+import { type Home, reach, withHome } from "./helpers.ts";
 
 const ROOTS = { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" };
 
@@ -57,7 +57,7 @@ const refused = (
   withHome(async (h) => {
     if (cuesBefore !== null) writeFileSync(join(h.film, "cues.json"), cuesBefore);
     arrange(h);
-    const engine = await connect({ home: h.home });
+    const engine = await reach({ home: h.home });
     await assert.rejects(engine.cuesBuild({ film: h.film }), (e) => {
       assert.ok(e instanceof EngineError, String(e));
       assert.equal(e.body.error, "validation");
@@ -96,7 +96,7 @@ describe("the cues build route", () => {
       const own = beat("b1", { triggers: { hi: { mark: "voice:w0.start" } } });
       writeFileSync(join(h.film, "beats/b1/beat.json"), JSON.stringify({ ...own, roots: ROOTS }));
       words(h.film);
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       for (const kind of ["sync", "cue-range", "onsets"]) {
         const [before] = await checked(engine, h.film, kind);
         assert.match(before?.message ?? "", /no cue table to judge/, kind);
@@ -132,7 +132,7 @@ describe("the cues build route", () => {
       });
       authored(h.film, {}, spec);
       words(h.film);
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       const done = await engine.cuesBuild({ film: h.film });
       assert.equal(done.marks, 2);
     }));
@@ -236,7 +236,7 @@ describe("the cues build route", () => {
       authored(h.film);
       writeFileSync(join(h.root, "outside.json"), OLD);
       linkSync(join(h.root, "outside.json"), join(h.film, "cues.json"));
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       await engine.cuesBuild({ film: h.film });
       assert.equal(readFileSync(join(h.root, "outside.json"), "utf8"), OLD);
       assert.match(readFileSync(join(h.film, "cues.json"), "utf8"), /"fps": 30/);

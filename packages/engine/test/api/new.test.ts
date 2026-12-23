@@ -14,13 +14,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { openFilms } from "../../src/api/films.ts";
 import { createApi } from "../../src/api/server.ts";
 import { enginePaths, registerFilm } from "../../src/client/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
+import { test } from "../helpers/spawning.ts";
 
 const quiet = () => {};
 

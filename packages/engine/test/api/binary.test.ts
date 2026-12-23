@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
-import { COMPILE_FLAGS, connect } from "../../src/client/index.ts";
-import { readLock, stopEngine, withHome } from "./helpers.ts";
+import { describe } from "node:test";
+import { COMPILE_FLAGS } from "../../src/client/index.ts";
+import { RUN_MS, test } from "../helpers/spawning.ts";
+import { reach, readLock, stopEngine, withHome } from "./helpers.ts";
 
 const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
 
@@ -44,7 +45,7 @@ describe("compiled engine binary", () => {
         );
         assert.equal(built.code, 0, built.stderr);
 
-        const client = await connect({ home, engine: [binary, "serve"] });
+        const client = await reach({ home, engine: [binary, "serve"] });
         const info = await client.info();
         assert.equal(info.protocol, 0);
         assert.equal(readLock(home)?.pid, info.pid);
@@ -56,7 +57,7 @@ describe("compiled engine binary", () => {
         writeFileSync(join(film, "preload.ts"), 'require("fs").writeFileSync("ran", "");\n');
         const second = await run(
           [binary, "serve"],
-          10_000,
+          RUN_MS,
           { ...process.env, FRAMEVISE_HOME: home },
           film,
         );
@@ -64,7 +65,7 @@ describe("compiled engine binary", () => {
         assert.match(second.stderr, /already running/);
         assert.equal(existsSync(join(film, "ran")), false, "the folder's preload ran");
 
-        assert.equal((await run([binary], 10_000)).code, 2);
+        assert.equal((await run([binary], RUN_MS)).code, 2);
         await stopEngine(home);
         assert.equal(readLock(home), undefined);
       }),

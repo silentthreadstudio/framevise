@@ -8,10 +8,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { enginePaths } from "../../src/client/index.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "../../src/jobs/secrets.ts";
+import { stopPid } from "../helpers/child-exit.ts";
+import { RUN_MS, START_MS, test } from "../helpers/spawning.ts";
 
 const FAKE = {
   ELEVENLABS_API_KEY: "sk_FAKEKEY0123456789abcdef",
@@ -25,7 +26,7 @@ test("an autostarted engine shows no secret's name or value to ps eww", async (t
   const paths = enginePaths(join(tmp, "home"));
   let pid: number | undefined;
   t.after(async () => {
-    if (pid !== undefined) await stop(pid);
+    if (pid !== undefined) await stopPid(pid);
     rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -34,13 +35,13 @@ test("an autostarted engine shows no secret's name or value to ps eww", async (t
   writeFileSync(
     script,
     `import { connect } from ${JSON.stringify(client)};\n` +
-      `await connect({ home: ${JSON.stringify(paths.home)}, startTimeoutMs: 30000 });\n`,
+      `await connect({ home: ${JSON.stringify(paths.home)}, startTimeoutMs: ${START_MS} });\n`,
   );
   const [name, value] = MARKER.split("=") as [string, string];
   execFileSync(process.execPath, [pathToFileURL(script).pathname], {
     cwd: tmp,
     env: { PATH: process.env.PATH, HOME: tmp, [name]: value, ...FAKE },
-    timeout: 40_000,
+    timeout: RUN_MS,
   });
   pid = (JSON.parse(readFileSync(paths.lock, "utf8")) as { pid: number }).pid;
 
@@ -89,18 +90,3 @@ test("secrets.env reads lines pasted from a shell profile, export and all", (t) 
 
   assert.deepEqual(values, [FAKE.ELEVENLABS_API_KEY, FAKE.ELEVENLABS_VOICE_ID]);
 });
-
-/** Stops the engine this test started and waits for it to be gone. */
-async function stop(pid: number): Promise<void> {
-  const signal = (name: NodeJS.Signals | 0) => {
-    try {
-      process.kill(pid, name);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  signal("SIGTERM");
-  for (let i = 0; i < 100 && signal(0); i++) await new Promise((r) => setTimeout(r, 50));
-  signal("SIGKILL");
-}

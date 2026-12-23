@@ -30,7 +30,7 @@ import {
   CheckSummary,
 } from "@framevise/spec";
 import { type Checks, createChecks } from "../../src/api/checks.ts";
-import { connect, EngineError } from "../../src/client/index.ts";
+import { EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { readFilm } from "../../src/film/index.ts";
@@ -38,8 +38,9 @@ import { pictureOf } from "../../src/film/made.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
+import { RUN_MS } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { withHome } from "./helpers.ts";
+import { reach, withHome } from "./helpers.ts";
 
 /** The report as the film folder holds it. */
 const stored = (dir: string): CheckSummary =>
@@ -85,7 +86,7 @@ describe("the check route", () => {
   test("runs every kind, writes a dated report, and judges nothing that is not there", () =>
     withHome(async (h) => {
       bare(h.film);
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       const first = await engine.check({ film: h.film });
       assert.equal(first.status, "done");
       if (first.status !== "done") return;
@@ -112,7 +113,7 @@ describe("the check route", () => {
   test("refuses an unknown kind, naming the kinds, and an unknown run or format", () =>
     withHome(async (h) => {
       bare(h.film);
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       await assert.rejects(engine.check({ film: h.film, kind: "colour" }), (e) => {
         assert.ok(e instanceof EngineError);
         assert.equal(e.body.error, "bad_request");
@@ -135,7 +136,7 @@ describe("the check route", () => {
       bare(h.film);
       timed(h.film);
       writeFileSync(join(h.film, "cues.json"), "not json");
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       let response = await engine.check({ film: h.film, kind: "sync", maxMs: 1 });
       while (response.status === "pending") {
         assert.equal(response.total, 1);
@@ -514,7 +515,7 @@ describe("how a check reads and writes a film's files", () => {
       mkdirSync(join(h.film, "sound/stems"), { recursive: true });
       mkdirSync(join(h.film, "critique"), { recursive: true });
       put(h.film);
-      const engine = await connect({ home: h.home });
+      const engine = await reach({ home: h.home });
       const ask = async () => {
         let r = await engine.check({ film: h.film });
         while (r.status === "pending") r = await engine.check({ film: h.film, run: r.run });
@@ -522,8 +523,8 @@ describe("how a check reads and writes a film's files", () => {
       };
       // Old code never answers: it reads a device for ever, or waits on a pipe.
       const over = new AbortController();
-      const late = sleep(30_000, undefined, { signal: over.signal }).then(() => {
-        throw new Error("no answer in 30 s: the engine read what it had refused");
+      const late = sleep(RUN_MS, undefined, { signal: over.signal }).then(() => {
+        throw new Error("no answer in time: the engine read what it had refused");
       });
       try {
         const { status: _, ...summary } = await Promise.race([ask(), late]);

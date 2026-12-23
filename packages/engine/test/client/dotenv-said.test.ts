@@ -9,8 +9,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, type TestContext, test } from "node:test";
+import { describe, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { RUN_MS, test } from "../helpers/spawning.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const url = (file: string) => pathToFileURL(join(SRC, file)).href;
@@ -70,7 +71,7 @@ function engines(t: TestContext) {
         cwd: film,
         env: { ...env, FRAMEVISE_HOME: join(root, "file", "home") },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: RUN_MS,
       }).stderr;
     },
     /** `engine.log` after an autostart, with `/usr/bin/true` in place of the engine. */
@@ -89,7 +90,7 @@ function engines(t: TestContext) {
       execFileSync(process.execPath, [script], {
         cwd: film,
         env: { ...env, FRAMEVISE_HOME: home },
-        timeout: 30_000,
+        timeout: RUN_MS,
       });
       return readFileSync(join(home, "engine.log"), "utf8");
     },

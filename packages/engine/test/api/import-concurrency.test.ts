@@ -18,8 +18,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { writeMiniLab } from "../film/mini-lab.ts";
+import { test } from "../helpers/spawning.ts";
 import { type ImportHome, importHome } from "./import-home.ts";
 
 let h: ImportHome;

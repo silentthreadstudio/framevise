@@ -8,9 +8,10 @@ import { request } from "node:http";
 import { connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import type { Listen } from "../../src/api/transport/index.ts";
 import { send } from "../../src/client/http.ts";
+import { test, WAIT_MS } from "../helpers/spawning.ts";
 
 const LISTENS: { name: string; listen: Listen }[] = [
   ...(process.versions.bun
@@ -75,7 +76,7 @@ function rawHttp(port: number, text: string): Promise<string> {
     let reply = "";
     // Written, not ended: Node closes a half-closed connection before a slow handler answers.
     const socket = tcp(port, "127.0.0.1", () => socket.write(text));
-    socket.setTimeout(3_000, () => socket.destroy());
+    socket.setTimeout(WAIT_MS, () => socket.destroy());
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
       reply += chunk;

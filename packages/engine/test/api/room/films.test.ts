@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { type RoomFilmSummary, RoomFilmsResponse } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
 import { importedDefinition } from "../../../src/film/index.ts";
+import { test } from "../../helpers/spawning.ts";
 import { LISTENS, type Room, withRoom } from "./helpers.ts";
 
 const summary = async (room: Room): Promise<RoomFilmSummary> => {

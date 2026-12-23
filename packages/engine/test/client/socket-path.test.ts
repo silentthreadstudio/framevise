@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { SOCKET_PATH_MAX } from "../../src/client/http.ts";
 import { connect, enginePaths } from "../../src/client/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { homeOfSocketBytes } from "./long-home.ts";
 
 describe("a socket path too long to reach", () => {

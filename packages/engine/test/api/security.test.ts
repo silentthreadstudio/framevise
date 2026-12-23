@@ -17,18 +17,18 @@ import {
 import { request } from "node:http";
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "../../src/api/index.ts";
 import { runtimeListen } from "../../src/api/transport/index.ts";
 import {
-  connect,
   type EngineClient,
   EngineError,
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
-import { readLock, stopEngine, withHome } from "./helpers.ts";
+import { test, WAIT_MS } from "../helpers/spawning.ts";
+import { reach, readLock, stopEngine, withHome } from "./helpers.ts";
 
 interface Raw {
   port?: number;
@@ -73,7 +73,7 @@ function rawTcp(port: number, text: string): Promise<string> {
     let reply = "";
     const socket = tcp(port, "127.0.0.1", () => socket.write(text));
     socket.setEncoding("utf8");
-    socket.setTimeout(3_000, () => socket.destroy());
+    socket.setTimeout(WAIT_MS, () => socket.destroy());
     socket.on("data", (chunk: string) => {
       reply += chunk;
     });
@@ -97,7 +97,7 @@ function withOpenGate(
   }) => Promise<void>,
 ) {
   return withHome(async ({ home, film, root }) => {
-    const client = await connect({ home });
+    const client = await reach({ home });
     await client.submit({ film, step: "research" });
     const url = new URL((await client.gateOpen({ film, stage: "research" })).url);
     await fn({ home, film, root, client, url, port: Number(url.port) });
@@ -151,7 +151,7 @@ function startBlocking(home: string) {
     stdio: "ignore",
   });
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + WAIT_MS;
   while (lockPid(home) !== engine.pid) {
     if (Date.now() > deadline) {
       engine.kill("SIGKILL");
@@ -270,7 +270,7 @@ describe("engine security", () => {
       await first.stop();
       const second = await serve({ home, log: () => {} });
       try {
-        const client = await connect({ home, autostart: false });
+        const client = await reach({ home, autostart: false });
         assert.equal((await client.info()).pid, process.pid);
       } finally {
         await second.stop();
@@ -304,7 +304,7 @@ describe("engine security", () => {
   ];
   for (const [label, stopping] of stops) {
     const name = `${label} leaves the files of an engine that takes the journal from it`;
-    test(name, { timeout: 30_000 }, () =>
+    test(name, () =>
       withHome(async ({ home }) => {
         const paths = enginePaths(home);
         const release = startingOnRelease(home);
@@ -316,7 +316,7 @@ describe("engine security", () => {
             assert.equal(existsSync(file), true, `${file} of the second engine is gone`);
           }
           assert.equal(lockPid(home), second.pid);
-          const client = await connect({ home, autostart: false });
+          const client = await reach({ home, autostart: false });
           assert.equal((await client.info()).pid, second.pid);
         } finally {
           const second = release.second();
@@ -513,7 +513,7 @@ describe("engine security", () => {
       mkdirSync(outside);
       writeFileSync(join(outside, "film.json"), JSON.stringify({ id: "outside" }));
       symlinkSync(outside, join(film, "out"));
-      const client = await connect({ home });
+      const client = await reach({ home });
 
       const cases: [string, string][] = [
         [`${film}/escape`, "not_found"],
@@ -573,7 +573,7 @@ function withPage(
       home,
     );
     files(film, root);
-    const client = await connect({ home });
+    const client = await reach({ home });
     await client.submit({ film, step: stage, ...(options ? { options } : {}) });
     const url = new URL((await client.gateOpen({ film, stage })).url);
     const port = Number(url.port);

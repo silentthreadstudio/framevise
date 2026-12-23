@@ -8,13 +8,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { type Gate, ImportResponse, StatusResponse } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createApi } from "../../src/api/server.ts";
 import { enginePaths } from "../../src/client/index.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { type MiniLab, writeMiniLab } from "../film/mini-lab.ts";
+import { test } from "../helpers/spawning.ts";
 
 let tmp: string;
 let mini: MiniLab;

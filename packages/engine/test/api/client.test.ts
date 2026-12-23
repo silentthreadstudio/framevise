@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import type { ApiError } from "@framevise/spec";
 import {
   clientOn,
@@ -17,8 +17,9 @@ import {
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
+import { START_MS, test } from "../helpers/spawning.ts";
 import { toy } from "../process/toy.ts";
-import { makeFilm, readLock, SLUG, withHome } from "./helpers.ts";
+import { makeFilm, reach, readLock, SLUG, withHome } from "./helpers.ts";
 
 const RESEARCH = `${SLUG}.research`;
 
@@ -62,9 +63,9 @@ describe("engine client", () => {
   test("autostarts the engine from cold and answers its info", () =>
     withHome(async ({ home, film }) => {
       assert.equal(existsSync(enginePaths(home).socket), false);
-      await assert.rejects(connect({ home, autostart: false }), EngineUnavailableError);
+      await assert.rejects(reach({ home, autostart: false }), EngineUnavailableError);
 
-      const client = await connect({ home });
+      const client = await reach({ home });
       const info = await client.info();
       assert.equal(info.protocol, 0);
       assert.equal(readLock(home)?.pid, info.pid);
@@ -74,7 +75,7 @@ describe("engine client", () => {
 
   test("two clients started together reach one engine and see the same journal", () =>
     withHome(async ({ home, film }) => {
-      const [a, b] = await Promise.all([connect({ home }), connect({ home })]);
+      const [a, b] = await Promise.all([reach({ home }), reach({ home })]);
       assert.equal((await a.info()).pid, (await b.info()).pid);
       // Only one client started an engine: its log holds that engine's ready line alone.
       const log = readFileSync(enginePaths(home).log, "utf8").trim().split("\n");
@@ -94,7 +95,7 @@ describe("engine client", () => {
       assert.equal(seen.stage, "research");
       assert.deepEqual(seen.gates, [{ gate_id: RESEARCH, stage: "research", status: "pending" }]);
 
-      const waiting = b.gateWait({ gate_id: RESEARCH, maxMs: 10_000 });
+      const waiting = b.gateWait({ gate_id: RESEARCH, maxMs: START_MS });
       const decided = await a.gateDecide({ gate_id: RESEARCH, verdict: "approve", note: "good" });
       assert.deepEqual(await waiting, {
         status: "decided",
@@ -106,12 +107,12 @@ describe("engine client", () => {
 
   test("a decision from the gate page reaches a waiting client", () =>
     withHome(async ({ home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       await client.submit({ film, step: "research" });
       const { url } = await client.gateOpen({ film, stage: "research" });
       assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/gate\/toy\.research\?token=/);
 
-      const waiting = client.gateWait({ gate_id: RESEARCH, maxMs: 10_000 });
+      const waiting = client.gateWait({ gate_id: RESEARCH, maxMs: START_MS });
       const shown = await page(url);
       assert.equal(shown.status, 200);
       assert.match(shown.text, /pending/);
@@ -134,7 +135,7 @@ describe("engine client", () => {
 
   test("the gate page refuses a missing or wrong token and decides nothing", () =>
     withHome(async ({ home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       await client.submit({ film, step: "research" });
       const { url } = await client.gateOpen({ film, stage: "research" });
       const bare = new URL(url);
@@ -155,7 +156,7 @@ describe("engine client", () => {
 
   test("a film that is not a registered folder is not found, however it is spelled", () =>
     withHome(async ({ root, home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       const stranger = makeFilm(join(root, "films", "other"), "other");
       for (const path of [
         "../../etc",
@@ -182,7 +183,7 @@ describe("engine client", () => {
     withHome(async ({ root, home, film }) => {
       const link = join(root, "link");
       symlinkSync(film, link);
-      const client = await connect({ home });
+      const client = await reach({ home });
       await client.submit({ film: link, step: "research" });
       const opened = await client.gateOpen({ film, stage: "research" });
       assert.equal(opened.gate_id, RESEARCH);
@@ -191,7 +192,7 @@ describe("engine client", () => {
 
   test("a film registered after the engine started is found", () =>
     withHome(async ({ root, home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       await client.next({ film });
       const later = makeFilm(join(root, "films", "later"), "later");
       writeRegistry(
@@ -208,7 +209,7 @@ describe("engine client", () => {
 
   test("requests are parsed with the spec's schemas before they reach the process", () =>
     withHome(async ({ home, film }) => {
-      const client = await connect({ home });
+      const client = await reach({ home });
       const loose = client as unknown as Record<string, (body: unknown) => Promise<unknown>>;
       const bad: [string, unknown][] = [
         ["submit", { film, step: 5 }],
@@ -233,7 +234,7 @@ describe("engine client", () => {
         connect({
           home,
           engine: [process.execPath, "-e", "process.exit(7)"],
-          startTimeoutMs: 10_000,
+          startTimeoutMs: START_MS,
         }),
         (e) => {
           assert.ok(e instanceof EngineUnavailableError, `got ${e}`);
@@ -241,7 +242,7 @@ describe("engine client", () => {
           return true;
         },
       );
-      assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
+      assert.ok(Date.now() - t0 < START_MS / 2, `took ${Date.now() - t0} ms`);
       assert.equal(existsSync(enginePaths(home).starting), false);
     }));
 
@@ -255,7 +256,7 @@ describe("engine client", () => {
       });
       await new Promise<void>((resolve) => fake.listen(paths.socket, resolve));
       try {
-        await assert.rejects(connect({ home }), /protocol 1/);
+        await assert.rejects(reach({ home }), /protocol 1/);
         await assert.rejects(clientOn(paths).info(), /protocol 1/);
       } finally {
         await new Promise<void>((resolve) => fake.close(() => resolve()));

@@ -5,6 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { Worker } from "node:worker_threads";
+import { WAIT_MS } from "../../helpers/spawning.ts";
 
 /** How long a reader is left waiting before the worker lets it go. */
 const PATIENCE_MS = 1_500;
@@ -32,7 +33,7 @@ export async function neverWaits<T>(path: string, fn: () => T | Promise<T>): Pro
     workerData: { path, ms: PATIENCE_MS, stuck },
   });
   // Waited for without the event loop, which the types of both runtimes share no listener for.
-  Atomics.wait(stuck, 1, 0, 5_000);
+  Atomics.wait(stuck, 1, 0, WAIT_MS);
   let result: T | undefined;
   let failure: unknown;
   try {

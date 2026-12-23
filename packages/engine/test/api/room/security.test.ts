@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { ROOM_ORIGIN } from "@framevise/spec";
+import { test } from "../../helpers/spawning.ts";
 import { type Ask, LISTENS, type Room, withRoom } from "./helpers.ts";
 
 const ROUTES: Ask[] = [

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { serve } from "../../src/api/index.ts";
 import { clientOn, EngineError, enginePaths } from "../../src/client/index.ts";
 import { writeMiniLab } from "../film/mini-lab.ts";
+import { test } from "../helpers/spawning.ts";
 
 /** Runs `fn` with a made-up lab and a client on a running engine, then stops and removes both. */
 async function withEngine(

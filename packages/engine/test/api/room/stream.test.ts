@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { get, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
+import { test } from "../../helpers/spawning.ts";
 import { LISTENS, open, pause, until } from "./helpers.ts";
 
 const CHUNK = 64 * 1024;

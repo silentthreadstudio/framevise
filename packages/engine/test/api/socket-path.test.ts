@@ -1,13 +1,14 @@
 /** A home whose socket path the system cannot reach: `serve` stops and says so before ready. */
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { SOCKET_PATH_MAX } from "../../src/client/http.ts";
 import { clientOn, enginePaths } from "../../src/client/index.ts";
 import { homeOfSocketBytes } from "../client/long-home.ts";
+import { test } from "../helpers/spawning.ts";
 import { serve, stop, withHome } from "./helpers.ts";
 
 describe("the engine's socket path", () => {
-  test("at the limit the engine serves and is reached", { timeout: 30_000 }, async () => {
+  test("at the limit the engine serves and is reached", async () => {
     await withHome(async ({ root }) => {
       const home = homeOfSocketBytes(root, SOCKET_PATH_MAX);
       const engine = await serve(home);
@@ -20,9 +21,7 @@ describe("the engine's socket path", () => {
     });
   });
 
-  test("past the limit, counted in bytes, serve exits 1 with one sentence", {
-    timeout: 30_000,
-  }, async () => {
+  test("past the limit, counted in bytes, serve exits 1 with one sentence", async () => {
     await withHome(async ({ root }) => {
       const home = homeOfSocketBytes(root, SOCKET_PATH_MAX + 2);
       // Fewer characters than the limit's bytes would allow: an accent takes two.

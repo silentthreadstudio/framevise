@@ -6,7 +6,14 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enginePaths, writeRegistry } from "../../src/client/index.ts";
+import {
+  type ConnectOptions,
+  connect,
+  enginePaths,
+  writeRegistry,
+} from "../../src/client/index.ts";
+import { stopPid } from "../helpers/child-exit.ts";
+import { START_MS } from "../helpers/spawning.ts";
 import { toy } from "../process/toy.ts";
 
 export const SLUG = "toy";
@@ -54,22 +61,13 @@ export function readLock(home: string): { pid: number; page: number } | undefine
   return existsSync(lock) ? JSON.parse(readFileSync(lock, "utf8")) : undefined;
 }
 
-/** Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). */
+/** `connect`, with the time an engine needs to answer on a busy machine. */
+export const reach = (options: ConnectOptions) => connect({ startTimeoutMs: START_MS, ...options });
+
+/** Stops the engine on `home` and waits for the process to be gone, not only for its lock. */
 export async function stopEngine(home: string): Promise<void> {
   const lock = readLock(home);
-  if (!lock) return;
-  signal(lock.pid, "SIGTERM");
-  const deadline = Date.now() + 5_000;
-  while (existsSync(enginePaths(home).lock) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  if (existsSync(enginePaths(home).lock)) signal(lock.pid, "SIGKILL");
-}
-
-function signal(pid: number, name: NodeJS.Signals): void {
-  try {
-    process.kill(pid, name);
-  } catch {}
+  if (lock) await stopPid(lock.pid);
 }
 
 /** The child's events; with two @types/node versions installed, ChildProcess loses them. */
@@ -86,7 +84,7 @@ export interface Serve {
   exited: Promise<number>;
 }
 
-/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (6 s cap). */
+/** Starts `main.ts serve` on `home` and settles once it is ready or has exited (-99 after `START_MS`). */
 export function serve(home: string): Promise<Serve> {
   const child = spawn(process.execPath, [MAIN, "serve"], {
     env: { ...process.env, FRAMEVISE_HOME: home },
@@ -108,7 +106,7 @@ export function serve(home: string): Promise<Serve> {
       if (out.includes("\n")) resolve("ready");
     });
   });
-  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), 6_000).unref());
+  const cap = new Promise<number>((resolve) => setTimeout(() => resolve(-99), START_MS).unref());
   return Promise.race([ready, exited, cap]).then((outcome) => ({
     pid: child.pid ?? -1,
     outcome,

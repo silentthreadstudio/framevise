@@ -5,8 +5,9 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import { enginePaths } from "../../src/client/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { type ImportHome, importHome } from "./import-home.ts";
 
 let h: ImportHome;

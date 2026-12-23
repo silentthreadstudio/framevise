@@ -21,14 +21,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
-import { setTimeout } from "node:timers/promises";
+import { afterEach, beforeEach, describe } from "node:test";
 import { DEFAULT_STAGES, type ProcessDefinition } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
+import { test, WAIT_MS } from "../helpers/spawning.ts";
+import { gone } from "../jobs/helpers.ts";
+import { reach } from "./helpers.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
 const quiet = () => {};
@@ -328,14 +330,14 @@ function cli(dir: string, home: string, args: string[], input = "") {
   });
 }
 
-/** Stops the engine of `home` and waits for it to let its journal go. */
+/** Stops the engine of `home` and waits for its process to be gone. */
 async function stopEngine(home: string): Promise<void> {
   const { lock } = enginePaths(home);
   if (!existsSync(lock)) return;
   const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
   globalThis.process.kill(pid, "SIGTERM");
-  for (let i = 0; i < 100 && existsSync(lock); i++) await setTimeout(50);
-  assert.ok(!existsSync(lock), `the engine ${pid} did not stop`);
+  assert.ok(await gone(pid, WAIT_MS), `the engine ${pid} did not stop`);
+  assert.ok(!existsSync(lock), `the engine ${pid} left its lock`);
 }
 
 describe("an old film's waiting gate, through the CLI on a restarted engine", () => {
@@ -365,12 +367,15 @@ describe("an old film's waiting gate, through the CLI on a restarted engine", ()
       const run = (...args: string[]) => cli(dir, home, args);
       const wait = () => run("gate", "wait", `promo.${gate}`, "--max", "1", "--json");
       try {
+        // Started here: the command gives an engine it starts 10 s to answer.
+        await reach({ home });
         const waiting = await run("next", "--json");
         assert.equal(waiting.code, 3, waiting.out);
         assert.deepEqual(JSON.parse(waiting.out).expected, { gate, status: "pending" });
         assert.equal(JSON.parse((await wait()).out).status, "pending");
         assert.equal((await cli(dir, home, ["hook", "stop"], "{}")).code, 2);
         await stopEngine(home);
+        await reach({ home });
         const decided = await run("gate", "decide", `promo.${gate}`, "approve", "--json");
         assert.equal(decided.code, 0, decided.out);
         assert.equal(JSON.parse((await wait()).out).status, "decided");

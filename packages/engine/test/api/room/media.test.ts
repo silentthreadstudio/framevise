@@ -12,7 +12,8 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
+import { test } from "../../helpers/spawning.ts";
 import { LISTENS, open, openOn, pause, type Room, until, withRoom } from "./helpers.ts";
 
 const BYTES = Buffer.from(Array.from({ length: 200_000 }, (_, i) => i % 251));

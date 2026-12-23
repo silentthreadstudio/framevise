@@ -5,8 +5,9 @@
 import assert from "node:assert/strict";
 import { lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { clientOn, type EnginePaths, enginePaths } from "../../src/client/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { type Serve, serve, stop, withHome } from "./helpers.ts";
 
 /** Which file stands at each of the second engine's paths, the journal's log among them. */

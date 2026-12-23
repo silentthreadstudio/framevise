@@ -15,8 +15,9 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { JournalBusyError, serve } from "../../src/api/index.ts";
+import { test } from "../helpers/spawning.ts";
 import { withHome } from "./helpers.ts";
 
 /** Leaves a socket file at `path`, as a killed engine does: closing removes only the bound name. */

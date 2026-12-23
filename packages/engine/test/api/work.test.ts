@@ -38,6 +38,7 @@ import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
+import { settled } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
@@ -81,7 +82,7 @@ const ran = existsSync(log) ? readFileSync(log, "utf8").split("\\n").length - 1 
 const fail = join(here, "fail");
 if (existsSync(fail) && ran >= Number(readFileSync(fail, "utf8"))) process.exit(1);
 appendFileSync(join(here, "renders.log"), args[1] + " " + flag("--composition") + "\\n");
-const until = Date.now() + 20000;
+const until = Date.now() + 120_000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
@@ -159,6 +160,10 @@ function work(options: WorkOptions = {}): Work {
     freeDiskGb: () => 100,
     ...options,
   });
+  // A render asked with no limit of its own is asked again while pending, as the command does.
+  const render = made.render.bind(made);
+  made.render = (film, asked) =>
+    asked.maxMs === undefined ? settled(() => render(film, asked)) : render(film, asked);
   open.push(made);
   return made;
 }
@@ -1530,7 +1535,7 @@ describe("two engines on one film", () => {
     const drawsThenHolds =
       fake.replace('existsSync(join(here, "hold"))', "false") +
       `appendFileSync(join(here, "drawn"), flag("--start") + "\\n");
-      const late = Date.now() + 20000;
+      const late = Date.now() + 120_000;
       while (existsSync(join(here, "hold-" + flag("--start"))) && Date.now() < late) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }`;
@@ -1965,10 +1970,7 @@ describe("a link that arrives after a render was asked for", () => {
     // The film does not read while the beat leads outside: wait for the job, then put it back.
     const running = () =>
       journal.jobs(film.slug).some((j) => j.status === "queued" || j.status === "running");
-    const until = Date.now() + 10_000;
-    while (running() && Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await until(() => !running());
     assert.deepEqual(tree(away), before);
     assert.equal(renders().length, 1);
     rmSync(join(film.dir, "beats/b1"));
@@ -1982,10 +1984,7 @@ describe("a link that arrives after a render was asked for", () => {
     const doer = work();
     writeFileSync(join(root, "hold"), "");
     await doer.render(film, request(film, "b1", { format: "9x16", maxMs: 1 }));
-    const until = Date.now() + 10_000;
-    while (renders().length < 1 && Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await until(() => renders().length === 1);
     const away = join(root, "outside");
     renameSync(join(film.dir, ".fv"), away);
     symlinkSync(away, join(film.dir, ".fv"));

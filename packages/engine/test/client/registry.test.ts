@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe } from "node:test";
 import {
   enginePaths,
   registeredWithId,
@@ -28,6 +28,7 @@ import {
 } from "../../src/client/index.ts";
 import { isSymlink, readFilmId } from "../../src/client/registry.ts";
 import { makePipe, neverWaits } from "../api/room/pipe.ts";
+import { test } from "../helpers/spawning.ts";
 
 let tmp: string;
 let home: string;

@@ -6,9 +6,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { describe, test } from "node:test";
-import { clientOn, connect, enginePaths } from "../../src/client/index.ts";
-import { type ChildEvents, serve, stop, stopEngine, withHome } from "./helpers.ts";
+import { describe } from "node:test";
+import { clientOn, enginePaths } from "../../src/client/index.ts";
+import { test } from "../helpers/spawning.ts";
+import { type ChildEvents, reach, serve, stop, stopEngine, withHome } from "./helpers.ts";
 
 const ROUNDS = 5;
 
@@ -42,11 +43,7 @@ describe("engine cold-start race", () => {
   }, async () => {
     for (let i = 0; i < ROUNDS; i++) {
       await withHome(async ({ home }) => {
-        const clients = await Promise.all([
-          connect({ home }),
-          connect({ home }),
-          connect({ home }),
-        ]);
+        const clients = await Promise.all([reach({ home }), reach({ home }), reach({ home })]);
         const pids = await Promise.all(clients.map(async (c) => (await c.info()).pid));
         assert.equal(new Set(pids).size, 1, `pids ${pids}`);
         const paths = enginePaths(home);

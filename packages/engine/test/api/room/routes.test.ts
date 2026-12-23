@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { get, type IncomingMessage } from "node:http";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import {
   GateDecideResponse,
   Note,
@@ -13,6 +13,7 @@ import {
   RoomFilmResponse,
   RoomFilmsResponse,
 } from "@framevise/spec";
+import { START_MS, test } from "../../helpers/spawning.ts";
 import { LISTENS, pause, type Room, until, useFilm, withRoom } from "./helpers.ts";
 
 const OPTIONS = [
@@ -149,7 +150,7 @@ for (const { name, listen } of LISTENS) {
     test("a decision with its pick wakes a CLI gate wait", () =>
       withRoom(listen, async (room) => {
         await openGate(room);
-        const waiting = room.client.gateWait({ gate_id: "toy.research", maxMs: 20_000 });
+        const waiting = room.client.gateWait({ gate_id: "toy.research", maxMs: START_MS });
         await pause(100);
         const body = { verdict: "approve", note: "go", pick: "b" };
         const decided = await post(room, "/room/v0/gates/toy.research/decide", body);
