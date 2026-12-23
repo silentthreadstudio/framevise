@@ -75,6 +75,8 @@ Then in `film.json`, when the film needs them:
 
 A scene's folder:
 
+Write each file yourself, in the scene's folder: no script that generates them.
+
 | File | Holds |
 |---|---|
 | `<format>.html` | one box for each main thing, with `id`, `data-k` and its place and size in `style` |
@@ -122,7 +124,8 @@ Each command with `--json`. Fix a failure before the next one.
    `film/animatic/`.
 5. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`, at least the first, middle and last
    of each scene. Is every box there, is every word inside the frame, does the join hold?
-6. `{{profile.cli.name}} submit <step>`, then the gate. Change nothing in `film/animatic/` by hand.
+6. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
+   the gate's. Change nothing in `film/animatic/` by hand.
 
 ## Notes from the owner
 
