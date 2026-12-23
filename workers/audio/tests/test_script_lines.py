@@ -162,6 +162,41 @@ def test_a_form_for_the_whole_stretch_is_what_is_listed():
     assert spoken.said_lines(["Seats 5 - 10."], film, spoken.dashed) == [{"line": "Seats 5 - 10.", "said": "Seats five to ten."}]
 
 
+@pytest.mark.parametrize(
+    "line, word, offer",
+    [
+        ("At -10C degrees", "-10C", "minus ten C"),
+        ("Gain of -10dB here.", "-10dB", "minus ten dB"),
+        ("At ~10C degrees", "~10C", "about ten C"),
+        ("At \u00b15% here.", "\u00b15%", "plus or minus five percent"),
+        ('"id": "job-2",', '"job-2",', None),
+    ],
+)
+def test_a_number_that_would_not_be_heard_is_refused_with_a_wording(english, line, word, offer):
+    with pytest.raises(JobError) as e:
+        phonemes.words(english, line)
+    assert f"the word {word!r} would" in str(e.value)
+    if offer:
+        assert f"as '{offer}'" in str(e.value)
+        assert phonemes.words(english, f"At {offer} degrees")
+    else:
+        assert "out as it should be said" in str(e.value)
+
+
+@pytest.mark.parametrize("sign", ["-", "\u2212", "~", "\u00b1", "+"])
+@pytest.mark.parametrize("unit", ["", "%", "x", "C", "F", "K", "dB", "\u00b0C", "km", "KB", "GHz", "min"])
+def test_every_wording_offered_for_a_lost_number_reads(english, sign, unit):
+    offers = spoken.said_in_words(f"{sign}2.5{unit}").split("as '")[1:]
+    assert len(offers) == 1
+    assert phonemes.words(english, f"At {offers[0].split(chr(39))[0]} then.")
+
+
+def test_a_signed_number_that_is_heard_is_still_read(english):
+    assert phonemes.words(english, "It is 5 -10C.")
+    film = spoken.film({"-10C": "minus ten C"})[0]
+    assert phonemes.words(english, "At -10C degrees", film)
+
+
 @pytest.mark.parametrize("word", ["afternoon-late", "afternoon-2", "2-afternoon", "morning-2", "evening-late"])
 def test_the_other_parts_of_the_day_are_read(english, word):
     assert phonemes.words(english, f"At {word}, then.")

@@ -51,7 +51,11 @@ def sounds(phonemes: str) -> bool:
 def _misread(word: str, tokens: list) -> str | None:
     """Why misaki's reading of a word cannot be used, or None: silent, said only in part, or wrongly."""
     out = "".join(t.phonemes or "" for t in tokens)
+    core = spoken.split(word)[1]
     partly = "would be silent or only partly said"
+    # A sign before a number is often why: it can be said in words.
+    if spoken.signed(core):
+        partly += f": {spoken.said_in_words(core)}"
     if UNKNOWN in out or not sounds(out) or re.match(r"-+[^\W\d]", word):
         return partly
     for t in tokens:
@@ -60,7 +64,6 @@ def _misread(word: str, tokens: list) -> str | None:
             return partly
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
-    core = spoken.split(word)[1]
     if spoken.joined(word) and core.lower() not in DASH_NAMES:
         return f"joins numbers with a dash and is no range that is read here: {spoken.written_out(core)}"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
@@ -74,6 +77,9 @@ def _misread(word: str, tokens: list) -> str | None:
             return f"{fault}, which would be run together: write it as it is said"
     if JOINED_AM.search(word):
         return "would have its am said as um"
+    # A token with a number that got only the sound of a mark: the number would not be said.
+    if any(spoken._numbered(t.text) and not sounds(t.phonemes or "") for t in tokens):
+        return f"would lose its number: {spoken.said_in_words(core)}"
     return None
 
 

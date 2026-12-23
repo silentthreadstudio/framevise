@@ -246,6 +246,9 @@ A plus is read "plus". Whether a leading zero after it is said depends on how it
 In the words joined to `late` and the like, an end word that a dash joins to another word ends no time:
 `front-end-2`, `5-end-user` and `2-late-stage` are read as compounds.
 
+A word whose number the voice would leave out is refused too, with or without a dash (`-10C` or `~10C` in
+some sentences): the error offers it with the sign in words ("minus ten C", "about ten C") when it can.
+
 For a dashed number the error offers the wordings it may stand for, each with when it is the one: digits one
 by one for the shape of a phone number or a zip code, years as years are said, and no "to" for a pair that
 falls. When none is sure, it says to write the word out as it should be said.

@@ -95,6 +95,20 @@ _WORDED = re.compile(
 )
 # A number as a hint writes it out. A longer one is left to the person.
 _WRITTEN = re.compile(r"(?:\d{1,3}(?:,\d{3}){1,4}|\d{1,12})(?:\.\d{1,4})?")
+# A number with a sign, and what may be on it, as said_in_words() takes it apart.
+_SIGNED = re.compile(r"([-−~±+])((?:[1-9][\d,]*|0)(?:\.\d+)?)(\D*)")
+_SIGNS = {"-": "minus", "−": "minus", "~": "about", "±": "plus or minus", "+": "plus"}
+# What is said for what is on such a number. Any other letters may mean more than one thing.
+_SAID_ON = {
+    "": "",
+    "%": "percent",
+    "x": "x",
+    "X": "x",
+    **{unit: unit for unit in ("C", "F", "K", "dB")},
+    "°C": "degrees C",
+    "°F": "degrees F",
+    **_UNITS,
+}
 _DATE = re.compile(r"(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d")
 _MONTHS = "January February March April May June July August September October November December".split()
 AMOUNT_HINT = (
@@ -231,6 +245,20 @@ def written_out(core: str) -> str:
         return f"write {core!r} out as it should be said"
     hint = f"write {core!r} " + ", or ".join(f"as '{said}'{f' {when}' if when else ''}" for said, when in offers)
     return f"{hint}, or else out as it should be said" if unsure else hint
+
+
+def signed(core: str) -> re.Match | None:
+    """A number with a sign, when it is one that can be said in words."""
+    found = _SIGNED.fullmatch(core.translate(HYPHENS))
+    return found if found and _WRITTEN.fullmatch(found[2]) and found[3] in _SAID_ON else None
+
+
+def said_in_words(core: str) -> str:
+    """What to do about a number the voice would leave out: it with its sign in words, when it can be."""
+    if not (found := signed(core)):
+        return f"write {core!r} out as it should be said"
+    said = " ".join(part for part in (_SIGNS[found[1]], _number(found[2]), _SAID_ON[found[3]]) if part)
+    return f"write {core!r} as '{said}'"
 
 
 def _meant(word: str) -> tuple[list[tuple[str, str]], bool]:
