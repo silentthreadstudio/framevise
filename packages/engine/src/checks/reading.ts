@@ -1,15 +1,18 @@
 /**
  * Reading time: each text a beat plan names stays up at least `words / READING_WORDS_PER_SECOND +
  * READING_MARGIN_SECONDS`, in every language `world.text` gives it; `READING_TIGHT_SHARE` of that
- * passes and is called tight. It reads the plan only, so it runs on a grey film, and it cannot see
+ * passes and is called tight. Holds are compared in whole frames. It reads the plan only, so it runs on a grey film, and it cannot see
  * what a page shows. A text that is seen and not read says why in its `glance`: it is listed with
  * its time and the time reading would need, and never fails.
  *
- * A word is what stands between spaces, dashes or slashes and holds a letter or a digit. Showings
+ * A word is what stands between spaces and holds a letter or a digit; dashes, slashes and
+ * ellipses between letters or digits split words too. A long word of letters alone, as German
+ * compounds are, counts one for each `LETTERS_PER_WORD` begun. Showings
  * of one id that touch or overlap, over a beat change too, are one showing.
  *
- * A film may come from a stranger, so the report is bounded: the lines it lists per format, and
- * how much of the film's own words, ids and reasons a line repeats.
+ * A film may come from a stranger. Its words are read in one walk, with no pattern that repeats,
+ * and the report is bounded: the lines it lists per format, and every value of the film a line
+ * repeats goes through `clip`.
  */
 import type { Beat, BeatRef, CueTime, FormatId } from "@framevise/spec";
 import { beatFile, buildCues, type CueIssue, toFrame } from "../cues/index.ts";
@@ -33,11 +36,21 @@ const SOURCE =
   "the rule of lab round 9's SaaS promo; signs do not count as words, and its 2 s for a closing " +
   "line is not applied";
 
-/** Scripts written without spaces: two letters or more of them may be any number of words. */
+/** Each pattern here tests one character: none repeats, so none can backtrack. */
+const SPACE = /\s/u;
+const SEPARATOR = /[\p{Pd}/….]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
+const MARK = /\p{M}/u;
+/** A character of a script written without spaces: two in a word may be any number of words. */
 const SPACELESS =
-  /(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}][^\p{L}]*){2}/u;
-/** The longest a word may be; past it, it is code or an address. */
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+/** Past this many characters a word of signs or digits is code or an address. */
 const WORD_MAX = 20;
+/** A longer word of letters counts as this many letters a word. */
+const LETTERS_PER_WORD = 12;
+/** The most of one word that is kept; past it the word is not judged. */
+const WORD_CUT = 100;
 /** The most lines a report lists for one format. */
 const LINES_MAX = 2000;
 /** The most unlisted `world.text` keys a report names. */
@@ -66,15 +79,22 @@ interface Words {
   uncounted?: string;
 }
 
-const clip = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** Every value of the film a line repeats goes through here: its start and end, when long. */
+const clip = (text: string, max = 60) =>
+  text.length > max ? `${text.slice(0, max - 16)}…${text.slice(-15)}` : text;
 const quoted = (text: string) => JSON.stringify(clip(text));
-const some = (all: Iterable<string>, join: string) => {
-  const list = [...all];
-  const shown = list.slice(0, NAMED).join(join);
-  return list.length > NAMED ? `${shown} and ${list.length - NAMED} more` : shown;
+/** The first few of `all`, clipped, and how many more there are. */
+const some = (all: ReadonlySet<string>, join: string, max: number) => {
+  const shown: string[] = [];
+  for (const one of all) {
+    if (shown.length === NAMED) break;
+    shown.push(clip(one, max));
+  }
+  const more = all.size - shown.length;
+  return more > 0 ? `${shown.join(join)} and ${more} more` : shown.join(join);
 };
-const named = (beats: Set<string>) =>
-  `${beats.size > 1 ? "beats" : "beat"} ${some(beats, " and ")}`;
+const named = (beats: ReadonlySet<string>) =>
+  `${beats.size > 1 ? "beats" : "beat"} ${some(beats, " and ", 60)}`;
 
 /**
  * A film's words may hold escape codes or marks that turn the text around: each is written as its
@@ -86,20 +106,95 @@ const clean = (text: string) =>
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 
+/** One word as it is read: its first characters, and whether it holds anything to read. */
+interface Token {
+  chars: string[];
+  cut: boolean;
+  said: boolean;
+}
+
+/** The words of a text, in one walk over its characters. */
+function* tokens(value: string): Generator<Token> {
+  let word: Token = { chars: [], cut: false, said: false };
+  /** Separators not yet given to the word: they split it when a letter or digit follows. */
+  let run: string[] = [];
+  let splits = false;
+  let last = "";
+  const add = (c: string) => {
+    if (word.chars.length < WORD_CUT) word.chars.push(c);
+    else word.cut = true;
+    word.said ||= LETTER_OR_DIGIT.test(c);
+    last = c;
+  };
+  const end = function* () {
+    for (const c of run) add(c);
+    if (word.said) yield word;
+    word = { chars: [], cut: false, said: false };
+    run = [];
+    splits = false;
+    last = "";
+  };
+  for (const c of value) {
+    if (SPACE.test(c)) yield* end();
+    else if (SEPARATOR.test(c)) {
+      // One full stop joins a name; two of them, a dash, a slash or an ellipsis do not.
+      splits ||= c !== "." || run.length > 0;
+      if (run.length <= WORD_CUT) run.push(c);
+    } else {
+      const between = splits && (LETTER_OR_DIGIT.test(last) || MARK.test(last));
+      if (between && LETTER_OR_DIGIT.test(c)) {
+        run = [];
+        yield* end();
+      }
+      for (const held of run) add(held);
+      run = [];
+      splits = false;
+      add(c);
+    }
+  }
+  yield* end();
+}
+
+/** What one word counts for, or why it cannot be counted. */
+function counted({ chars, cut }: Token): number | { spaceless: true } | { long: string } {
+  let spaceless = 0;
+  for (const c of chars) if (SPACELESS.test(c) && LETTER_OR_DIGIT.test(c)) spaceless++;
+  if (spaceless > 1) return { spaceless: true };
+  // The signs at either end are no part of its length.
+  let from = 0;
+  let to = chars.length;
+  while (from < to && !LETTER_OR_DIGIT.test(chars[from] as string)) from++;
+  while (to > from && !LETTER_OR_DIGIT.test(chars[to - 1] as string)) {
+    if (MARK.test(chars[to - 1] as string)) break;
+    to--;
+  }
+  if (!cut && to - from <= WORD_MAX) return 1;
+  let letters = 0;
+  for (let i = from; i < to; i++) {
+    const c = chars[i] as string;
+    if (!LETTER_OR_MARK.test(c)) return { long: chars.join("") };
+    if (!MARK.test(c)) letters++;
+  }
+  return cut ? { long: chars.join("") } : Math.ceil(letters / LETTERS_PER_WORD);
+}
+
 function read(lang: string, value: string): Words {
-  const base = { lang, quoted: quoted(value), count: 0 };
-  const words = value
-    .replace(/(?<=[\p{L}\p{M}])[\p{Pd}/]+(?=\p{L})/gu, " ")
-    .split(/\s+/)
-    .filter((w) => /[\p{L}\p{N}]/u.test(w));
-  const long = words.find((w) => [...w.replace(/^\p{P}+|\p{P}+$/gu, "")].length > WORD_MAX);
-  let uncounted: string | undefined;
-  if (words.some((w) => SPACELESS.test(w))) {
-    uncounted = "is written without spaces, and there is no reading speed for that";
-  } else if (long !== undefined) {
-    uncounted = `holds ${quoted(long)}, too long to count as a word`;
-  } else if (words.length === 0) uncounted = "has no word to read";
-  return { ...base, count: words.length, ...(uncounted ? { uncounted } : {}) };
+  const base = { lang: clip(lang), quoted: quoted(value) };
+  let count = 0;
+  let long: string | undefined;
+  for (const token of tokens(value)) {
+    const n = counted(token);
+    if (typeof n === "number") count += n;
+    else if ("long" in n) long ??= n.long;
+    else {
+      const uncounted = "is written without spaces, and there is no reading speed for that";
+      return { ...base, count, uncounted };
+    }
+  }
+  if (long !== undefined) {
+    return { ...base, count, uncounted: `holds ${quoted(long)}, too long to count as a word` };
+  }
+  return count > 0 ? { ...base, count } : { ...base, count, uncounted: "has no word to read" };
 }
 
 /** Each text's `on` and `off` resolved as the cue table resolves a trigger, so no second resolver. */
@@ -123,10 +218,15 @@ function textTimes({ film, beats, words }: FilmFolder & { film: { beats: unknown
  * follows, and no other broken cue of the film.
  */
 function causes(beats: Record<string, Beat>, refs: readonly BeatRef[], issues: CueIssue[]) {
-  const at = new Map<string, string>();
+  // By file, then path: a file's name may be long, and is looked up, never joined to.
+  const at = new Map<string, Map<string, string>>();
   for (const x of issues) {
-    const key = `${x.file} ${x.path.replace(/\/formats\/[^/]*$/, "")}`;
-    if (!at.has(key)) at.set(key, x.message);
+    // A time a format names is under its cue: `/cues/<name>/formats/<format>`.
+    const cut = x.path.lastIndexOf("/formats/");
+    const path = cut < 0 ? x.path : x.path.slice(0, cut);
+    const own = at.get(x.file) ?? new Map<string, string>();
+    at.set(x.file, own);
+    if (!own.has(path)) own.set(path, x.message);
   }
   const files = new Map(refs.map((r) => [r.id, beatFile(r)]));
   const found = new Map<string, string | undefined>();
@@ -141,13 +241,15 @@ function causes(beats: Record<string, Beat>, refs: readonly BeatRef[], issues: C
         break;
       }
       seen.add(mark);
-      const [, id = "", name = ""] = /^beat:([^.]+)\.cue:(.+)$/.exec(mark) ?? [];
+      const dot = mark.indexOf(".cue:");
+      if (!mark.startsWith("beat:") || dot < 0) break;
+      const [id, name] = [mark.slice(5, dot), mark.slice(dot + 5)];
       const cues = Object.hasOwn(beats, id) ? beats[id]?.cues : undefined;
       const cue: Beat["cues"][string] | undefined =
         cues && Object.hasOwn(cues, name) ? cues[name] : undefined;
       if (cue === undefined || Array.isArray(cue)) break;
       const path = `/cues/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-      why = at.get(`${files.get(id)} ${path}`);
+      why = at.get(files.get(id) ?? "")?.get(path);
       if (why !== undefined) break;
       time = Object.values(cue.formats ?? {}).find((x) => "mark" in x) ?? cue;
     }
@@ -155,7 +257,7 @@ function causes(beats: Record<string, Beat>, refs: readonly BeatRef[], issues: C
     return why;
   };
   return (file: string, path: string, time: CueTime): string => {
-    const own = at.get(`${file} ${path}`);
+    const own = at.get(file)?.get(path);
     if (own !== undefined) return clip(own, 200);
     const why = follow(time) ?? issues[0]?.message ?? "it does not resolve";
     const follows = "mark" in time ? `it follows ${quoted(time.mark)}: ` : "";
@@ -168,17 +270,18 @@ function judge(show: Showing, text: Words, fps: number, format: FormatId): Findi
   const up = show.to - show.from;
   const when = `is up ${(up / fps).toFixed(2)} s from ${(show.from / fps).toFixed(2)} s`;
   const what = `${text.quoted} (${clip(show.id)}, ${text.lang})`;
-  const reason = show.glance && some(show.glance, "; ");
+  const [first = ""] = show.beats;
+  const reason = show.glance && some(show.glance, "; ", 300);
   const line = (ok: boolean | null, message: string, note?: string): Finding => ({
     ok,
     format,
-    subject: `${show.beats.values().next().value} ${clip(show.id)} (${text.lang})`,
+    subject: `${clip(first)} ${clip(show.id)} (${text.lang})`,
     message: `${named(show.beats)}: ${what} ${message}`,
     ...(note ? { note } : {}),
   });
   const glanced = (need: string) =>
     line(true, `${when}; ${need}; seen, not read: ${reason}`, `not meant to be read: ${reason}`);
-  const inPlan = `in ${show.file},`;
+  const inPlan = `in ${clip(show.file, 100)},`;
   if (text.uncounted) {
     if (reason) return glanced("the time reading would need cannot be told");
     const todo = `${inPlan} say in \`glance\` why it need not be read, or judge its hold by eye`;
@@ -190,16 +293,17 @@ function judge(show: Showing, text: Words, fps: number, format: FormatId): Findi
     `${(1 / READING_WORDS_PER_SECOND).toFixed(1)} s each + ${READING_MARGIN_SECONDS} s; ${SOURCE}`;
   if (reason) return glanced(`reading would need ${need.toFixed(2)} s (${rule})`);
   const said = `${when} and needs ${need.toFixed(2)} s (${rule})`;
-  // Each edge is rounded to a frame, so an exact hold may come out one frame short.
-  const holds = (share: number) => up >= share * need * fps - 1 - 1e-6;
+  // In whole frames: an exact hold lands on the frame under its time or the one over, never less.
+  const holds = (share: number) => up >= Math.floor(share * need * fps + 1e-6);
   if (holds(1)) return line(true, said);
   if (holds(READING_TIGHT_SHARE)) {
     const short = `up ${(up / fps).toFixed(2)} s of the ${need.toFixed(2)} s it needs`;
-    return line(
+    const tight = line(
       true,
-      `${said}: tight, held for ${READING_TIGHT_SHARE} of it or more`,
+      `${said}: held for ${READING_TIGHT_SHARE} of it or more`,
       `tight: ${short}`,
     );
+    return { ...tight, message: `Tight: ${tight.message}` };
   }
   const todo = `${inPlan} move \`off\` later, or say in \`glance\` why it need not be read`;
   return line(false, `${said}: ${todo}`);
@@ -212,7 +316,7 @@ export function checkReadingTime(
 ): CheckReport {
   const { film, beats } = folder;
   const unjudged = (message: string) =>
-    judged("reading-time", [{ ok: null, subject: film.id, message }]);
+    judged("reading-time", [{ ok: null, subject: clean(clip(film.id)), message }]);
   if (!("beats" in film)) return unjudged("the film has no beats");
   if (!film.beats.some((b) => beats[b.id]?.text?.length)) {
     return unjudged(
@@ -222,9 +326,12 @@ export function checkReadingTime(
   }
 
   const { table, issues } = textTimes({ ...folder, film });
-  const times = new Map(
-    table.cues.filter((c) => c.kind === "trigger").map((c) => [`${c.beat} ${c.name}`, c.frames]),
-  );
+  const times = new Map<string, Map<string, Partial<Record<FormatId, number>>>>();
+  for (const c of table.cues) {
+    if (c.kind !== "trigger") continue;
+    const own = times.get(c.beat) ?? new Map<string, Partial<Record<FormatId, number>>>();
+    times.set(c.beat, own.set(c.name, c.frames));
+  }
   const why = causes(beats, film.beats, issues);
   const end = toFrame(filmSeconds(film), film.fps);
   const inFilm = (frame: number) => Math.min(end, Math.max(0, frame));
@@ -251,21 +358,26 @@ export function checkReadingTime(
     const lines: Finding[] = [];
     let dropped = 0;
     const whole = (ok: boolean | null, message: string) => {
-      findings.push({ ok, format, subject: film.id, message });
+      findings.push({ ok, format, subject: clip(film.id), message });
     };
     const showings: Showing[] = [];
+    /** Lists a line, while the format has room for one. */
+    const list = (finding: () => Finding) => {
+      if (lines.length >= LINES_MAX) dropped++;
+      else lines.push(finding());
+    };
     for (const ref of film.beats) {
       const file = beatFile(ref);
+      const path = clip(file, 100);
+      const beat = clip(ref.id);
+      const own = times.get(ref.id);
       for (const [i, entry] of (beats[ref.id]?.text ?? []).entries()) {
         const { id, glance } = entry;
-        const at = (edge: "on" | "off") => times.get(`${ref.id} ${i} ${edge}`)?.[format];
+        const at = (edge: "on" | "off") => own?.get(`${i} ${edge}`)?.[format];
         const [from, to] = [at("on"), at("off")];
         const line = (ok: boolean | null, message: string) => {
-          if (lines.length >= LINES_MAX) dropped++;
-          else {
-            const subject = `${ref.id} ${clip(id)}`;
-            lines.push({ ok, format, subject, message: `beat ${ref.id}: ${message}` });
-          }
+          const subject = `${beat} ${clip(id)}`;
+          list(() => ({ ok, format, subject, message: `beat ${beat}: ${message}` }));
         };
         if (from === undefined || to === undefined) {
           const edge = from === undefined ? "on" : "off";
@@ -273,16 +385,16 @@ export function checkReadingTime(
           line(
             null,
             `when text ${quoted(id)} ${edge === "on" ? "comes" : "goes"} cannot be told ` +
-              `(${cause}): in ${file}, fix its \`${edge}\`, or give it seconds, like {"t": 2}`,
+              `(${cause}): in ${path}, fix its \`${edge}\`, or give it seconds, like {"t": 2}`,
           );
         } else if (inFilm(to) <= inFilm(from)) {
           line(
             false,
-            `text ${quoted(id)} is never up: in ${file}, make \`off\` later than \`on\`, ` +
+            `text ${quoted(id)} is never up: in ${path}, make \`off\` later than \`on\`, ` +
               "both before the film ends",
           );
         } else {
-          const reasons = glance === undefined ? undefined : new Set([clip(glance, 300)]);
+          const reasons = glance === undefined ? undefined : new Set([glance]);
           const span = { from: inFilm(from), to: inFilm(to), file };
           showings.push({ id, ...span, beats: new Set([ref.id]), glance: reasons });
         }
@@ -306,16 +418,23 @@ export function checkReadingTime(
       else for (const reason of next.glance) last.glance?.add(reason);
     }
     const unread = lines.length === 0 && dropped === 0 && joined.every((s) => s.glance);
+    let tight = 0;
     for (const show of joined) {
       const texts = wordsOf(show.id);
       const room = Math.max(0, LINES_MAX - lines.length);
       dropped += Math.max(0, texts.length - room);
-      for (const text of texts.slice(0, room)) lines.push(judge(show, text, film.fps, format));
+      const judgedNow = texts.slice(0, room).map((text) => judge(show, text, film.fps, format));
+      for (const finding of judgedNow) lines.push(finding);
+      if (judgedNow.some((f) => f.note?.startsWith("tight:"))) tight++;
       if (texts.length === 0) {
-        const message =
-          `${named(show.beats)}: text ${quoted(show.id)} has no words: ` +
-          "write them in film.json under `world.text`";
-        lines.push({ ok: null, format, subject: clip(show.id), message });
+        list(() => ({
+          ok: null,
+          format,
+          subject: clip(show.id),
+          message:
+            `${named(show.beats)}: text ${quoted(show.id)} has no words: ` +
+            "write them in film.json under `world.text`",
+        }));
       }
     }
     findings.push(...lines);
@@ -330,6 +449,13 @@ export function checkReadingTime(
     if (glances > 0) {
       const all = unread ? "every text is marked `glance`, so none had to be read: " : "";
       whole(true, `${all}${glances} ${glances === 1 ? "is" : "are"} marked as seen, not read`);
+    }
+    if (tight > 0) {
+      const are = tight === 1 ? "is tight" : "are tight";
+      whole(
+        true,
+        `${tight} ${are}: up for less than the time needed, within the share that passes`,
+      );
     }
     if (unlisted.length > 0) whole(true, forgotten);
   }

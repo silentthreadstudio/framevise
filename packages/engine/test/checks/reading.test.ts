@@ -217,7 +217,7 @@ describe("checkReadingTime", () => {
     // 2 words need 1.10 s: 33 frames, and 0.8 of it is 26.4.
     const [tight] = check(folder(TWO, [{ text: [span("label", 0, 27 / 30)] }]));
     assert.equal(tight?.ok, true);
-    assert.match(tight?.message ?? "", /is up 0\.90 s.*needs 1\.10 s.*tight/);
+    assert.match(tight?.message ?? "", /^Tight: .*is up 0\.90 s.*needs 1\.10 s/);
     assert.equal(tight?.note, "tight: up 0.90 s of the 1.10 s it needs");
     assert.deepEqual(oks(folder(TWO, [{ text: [span("label", 0, 25 / 30)] }])), [false]);
     assert.equal(READING_TIGHT_SHARE, 0.8);
@@ -309,6 +309,97 @@ describe("checkReadingTime", () => {
     const said = found.flatMap((f) => [f.subject, f.message, f.note ?? ""]).join("");
     assert.doesNotMatch(said, /[\p{Cc}\p{Bidi_Control}]/u);
     assert.match(said, /\\u202e.*\\u001b/s);
+  });
+
+  test("fails a hold under 0.8 of the time, with a frame only for rounding", () => {
+    // 1 word needs 0.80 s: 20 frames at 25 fps, and 0.8 of it is 16.
+    const text = { l: { en: "Go" } };
+    const at = (frames: number) =>
+      check(folder(text, [{ text: [span("l", 0, frames / 25)] }], ["16x9"], 25))[0];
+    assert.equal(at(15)?.ok, false);
+    assert.equal(at(16)?.ok, true);
+    assert.match(at(19)?.message ?? "", /^Tight: /);
+    assert.doesNotMatch(at(20)?.message ?? "", /Tight/);
+  });
+
+  test("counts the tight texts in a line of their own", () => {
+    const found = check(folder(TWO, [{ text: [span("label", 0, 0.9)] }]));
+    assert.match(found.at(-1)?.message ?? "", /^1 is tight/);
+  });
+
+  test("splits words at dashes, slashes and ellipses between letters or digits", () => {
+    for (const en of ["1—2—3", "one…two…three", "one...two...three"]) {
+      const [f] = check(folder({ l: { en } }, [{ text: [span("l", 0, 1.9)] }]));
+      assert.match(f?.message ?? "", /3 words/, en);
+    }
+  });
+
+  test("counts a long word of letters by its length, one for each 12 begun", () => {
+    const text = { l: { en: "Geschwindigkeitsbegrenzung" } };
+    const [f] = check(folder(text, [{ text: [span("l", 0, 1.9)] }]));
+    assert.equal(f?.ok, true);
+    assert.match(f?.message ?? "", /3 words/);
+    const url = { l: { en: "silentthreadstudio.com" } };
+    assert.deepEqual(oks(folder(url, [{ text: [span("l", 0, 1.9)] }])), [null]);
+  });
+
+  test("reads a megabyte of signs or of small words once, into a bounded report", () => {
+    const long = "k".repeat(100_000);
+    const text = {
+      dots: { en: `a${".".repeat(200_000)}a` },
+      han: { en: `東${".".repeat(200_000)}a` },
+      signs: { en: "-".repeat(200_000) },
+      words: { en: "a ".repeat(100_000) },
+      [long]: { en: "Hi" },
+    };
+    const shows = Object.keys(text).map((id) => span(id, 0, 1));
+    const r = checkReadingTime(readFilm(folder(text, [{ text: shows }])));
+    // Five texts, and the line that counts the tight one.
+    assert.equal(r.findings.length, 6);
+    assert.ok(JSON.stringify(r).length < 10_000);
+  });
+
+  test("clips every value of the film a line repeats", () => {
+    const n = 50_000;
+    const long = (c: string) => c.repeat(n);
+    const lang = `en${"-abcdefgh".repeat(n / 10)}`;
+    const id = long("t");
+    const text = { [id]: { [lang]: long("w") }, none: {} };
+    const dir = `beats/${`${"d".repeat(200)}/`.repeat(3)}`;
+    const off = { mark: `beat:${long("b")}.cue:${long("c")}` };
+    const folderOf = folder(text, [{ text: [] }]);
+    const found = checkReadingTime({
+      ...readFilm(folderOf),
+      film: {
+        ...readFilm(folderOf).film,
+        id: long("f"),
+        beats: [{ id: long("b"), dur: 3, dir }],
+      } as BeatFilm,
+      beats: {
+        [long("b")]: {
+          ...beat("b1", {}),
+          text: [
+            { ...span(id, 0, 0.1), glance: long("g") },
+            span(id, 1, 1.1),
+            span("none", 0, 1),
+            { id, on: { t: 0 }, off },
+          ],
+        },
+      },
+    }).findings;
+    assert.ok(found.length > 3);
+    for (const f of found) {
+      const said = f.subject + f.message + (f.note ?? "");
+      assert.ok(said.length < 2000, `${said.length}: ${said.slice(0, 80)}`);
+    }
+  });
+
+  test("counts the lines on texts with no words in the 2000 a format lists", () => {
+    const ids = Array.from({ length: 2100 }, (_, i) => `k${i}`);
+    const text = Object.fromEntries(ids.map((k) => [k, {}]));
+    const found = check(folder(text, [{ text: ids.map((k) => span(k, 0, 1)) }]));
+    assert.equal(found.length, 2001);
+    assert.match(found.at(-1)?.message ?? "", /100 more/);
   });
 
   test("does not judge a film whose beats name no text", () => {
