@@ -408,3 +408,31 @@ def test_no_pause_is_advised_where_a_space_would_not_give_one(english, word):
     with pytest.raises(JobError, match="doubled hyphen") as e:
         phonemes.words(english, f"It is 5 {word} now.")
     assert "for a pause" not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "word, offer",
+    [
+        ("-1km", "minus one kilometer"),
+        ("-1min", "minus one minute"),
+        ("~1h", "about one hour"),
+        ("+1sec", "plus one second"),
+        ("\u00b11ms", "plus or minus one millisecond"),
+        ("-1cm", "minus one centimeter"),
+        ("-1kg", "minus one kilogram"),
+        ("-1KB", "minus one kilobyte"),
+        ("-1MB", "minus one megabyte"),
+        ("-1GB", "minus one gigabyte"),
+        ("-1TB", "minus one terabyte"),
+        ("-1\u00b0C", "minus one degree C"),
+        ("-1\u00b0F", "minus one degree F"),
+        ("-1MHz", "minus one megahertz"),
+        ("-1%", "minus one percent"),
+        ("-1.5km", "minus one point five kilometers"),
+        ("-11km", "minus eleven kilometers"),
+        ("-21h", "minus twenty one hours"),
+    ],
+)
+def test_one_of_a_unit_is_offered_in_the_singular(english, word, offer):
+    assert spoken.said_in_words(word) == f"write {word!r} as '{offer}'"
+    assert phonemes.words(english, f"At {offer} then.")

@@ -259,7 +259,10 @@ def said_in_words(core: str, written: str | None = None) -> str:
     written = written or core
     if not (found := signed(core)):
         return f"write {written!r} out as it should be said"
-    said = " ".join(part for part in (_SIGNS[found[1]], _number(found[2]), _SAID_ON[found[3]]) if part)
+    on = _SAID_ON[found[3]]
+    if found[2] == "1":
+        on = re.sub(r"s\b", "", on)  # one kilometer, one degree C
+    said = " ".join(part for part in (_SIGNS[found[1]], _number(found[2]), on) if part)
     return f"write {written!r} as '{said}'"
 
 
