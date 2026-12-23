@@ -125,6 +125,11 @@ test.skipIf(!runnable).each([
     };
     const { output, hung } = await run(electron, env);
     if (hung !== undefined) {
+      // An ended scenario never reached its own cleanup, so its stand-in engine runs on.
+      try {
+        const pid = Number(readFileSync(join(root, "fake.pid"), "utf8"));
+        if (pid > 1) process.kill(pid, "SIGKILL");
+      } catch {}
       const restarted = output.includes("Network service crashed")
         ? " (Chromium's network service restarted)"
         : "";
