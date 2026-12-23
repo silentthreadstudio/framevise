@@ -61,9 +61,8 @@ format only if the owner asks: each needs its own page. For each scene:
 
 Then in `film.json`, when the film needs them:
 
-- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s. A move
-  that slows into place looks still before it ends: start `from` about 0.8 s before the last move's
-  end.
+- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s. Set it
+  again after `move.js` is written (section 6, step 4).
 - `intendedBlack`: `[{"from", "to"}]`, film seconds, where the picture is meant to be black, such as a
   build from darkness. Declare it now, not after a render fails.
 
@@ -127,11 +126,14 @@ Each command with `--json`. Fix a failure before the next one.
 1. `{{profile.cli.name}} cues build`: writes `times.js`. Run it again after any time changes.
 2. `{{profile.cli.name}} check continuity`, then `{{profile.cli.name}} check reading-time`.
 3. `{{profile.cli.name}} render all`, again while `pending`.
-4. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
+4. Time the rests from `move.js` as you wrote it. A move that slows into place looks still before it
+   ends: start `from` about 0.8 s before the last move's end. A pause between two moves stays under
+   0.5 s, or gets its own `intendedStill`.
+5. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
    `film/animatic/`.
-5. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle and last of each
+6. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle and last of each
    scene. Is every word inside the frame, does the change show, does the join hold?
-6. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
+7. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
    the gate's. Change nothing in `film/animatic/` by hand.
 
 ## Notes from the owner
