@@ -352,14 +352,18 @@ describe("a scene's times.js", () => {
           },
           spec,
         );
-        const began = performance.now();
-        buildCueFile(h.film);
-        return performance.now() - began;
+        // The fastest of three: a busy machine only ever adds time.
+        const took = [0, 1, 2].map(() => {
+          const began = performance.now();
+          buildCueFile(h.film);
+          return performance.now() - began;
+        });
+        return Math.min(...took);
       };
       const few = built(10_000);
       const many = built(40_000);
-      // Four times as many takes about four times as long; the square of it takes sixteen.
-      assert.ok(many < 8 * Math.max(few, 50), `${few} ms for 10,000, ${many} ms for 40,000`);
+      // Four times as many takes about four times as long; copying the lists took over twenty.
+      assert.ok(many < 10 * Math.max(few, 50), `${few} ms for 10,000, ${many} ms for 40,000`);
     }));
 
   test("is left alone while its bytes stay, so its scene is not drawn again", () =>
