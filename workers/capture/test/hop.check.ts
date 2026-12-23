@@ -145,8 +145,23 @@ document.body.className="out"};document.body.onanimationend=()=>{location.href="
 
   test("refuses a page that reloads itself that way for ever", async () => {
     await assert.rejects(take({ "index.html": logo("/") }, [hold(600)]), {
-      message: /a loop, \/, go on .*from a timer in \/ instead$/,
+      message: /this page reloads itself each time .*; go on from a timer in \/ instead$/,
     });
+  });
+
+  /** A page that starts a fade from a timer and reloads at its end, again and again. */
+  const reloading = doc(`<p id="p" style="width:200px;height:60px">page</p>
+<script>setTimeout(()=>{p.className="out";p.onanimationend=()=>location.reload()},1000)</script>`);
+
+  test("counts a wait of the tape between two such hops", async () => {
+    const { navigations } = await take({ "index.html": reloading }, [hold(900), hold(1000)]);
+    assert.deepEqual(wentTo(navigations), ["/", "/"]);
+  });
+
+  test("counts an input that a hop arrives just before", async () => {
+    const steps: TapeStep[] = [hold(1426), { do: "move", to: { page: "#p" }, ms: 100 }];
+    const { navigations } = await take({ "index.html": reloading }, steps);
+    assert.deepEqual(wentTo(navigations), ["/", "/"]);
   });
 
   /** A page that starts a fade from a timer and reloads at its end, again and again. */

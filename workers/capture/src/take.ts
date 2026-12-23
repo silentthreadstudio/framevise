@@ -233,9 +233,13 @@ export class Take implements Film {
     const start = this.#chain.findIndex(([a, b]) => a === from && b === to);
     if (start >= 0) {
       const pages = [...new Set(this.#chain.slice(start).map(([page]) => page))];
+      const what =
+        pages.length === 1
+          ? "this page reloads itself"
+          : `the pages of a loop, ${pages.join(", ")}, go on to each other`;
       throw new Error(
-        `the pages of a loop, ${pages.join(", ")}, go on to each other each time an animation or ` +
-          `transition ends, which in a take is at once; go on from a timer in ${from} instead`,
+        `${what} each time an animation or transition ends, which in a take is at once; ` +
+          `go on from a timer in ${from} instead`,
       );
     }
     this.#chain.push([from, to]);
