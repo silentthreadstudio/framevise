@@ -1105,6 +1105,18 @@ describe("voice-elevenlabs one folder by two spellings", () => {
     ["a link to the film, for the out folder only", ["film", "film/a"], ["link", "film/a"]],
     ["a link inside the film", ["film", "film/sub/a"], ["film", "film/alias/a"]],
     ["composed and decomposed letters", ["film", "film/caf\u00e9"], ["film", "film/cafe\u0301"]],
+    ["a sharp s and two", ["film", "film/stra\u00dfe"], ["film", "film/STRASSE"]],
+    ["a capital sharp s", ["film", "film/stra\u1e9ee"], ["film", "film/strasse"]],
+    [
+      "capital and small sigmas",
+      ["film", "film/\u039f\u0394\u039f\u03a3"],
+      ["film", "film/\u03bf\u03b4\u03bf\u03c3"],
+    ],
+    [
+      "the two small sigmas",
+      ["film", "film/\u03bf\u03b4\u03bf\u03c2"],
+      ["film", "film/\u03bf\u03b4\u03bf\u03c3"],
+    ],
   ];
   for (const [name, one, two] of spellings) {
     test(`sends one take once through ${name}`, async (t) => {
@@ -1300,5 +1312,43 @@ describe("voice-elevenlabs what a cap's words say", () => {
     const { job } = await s.speak().done;
     assert.match(job.reason ?? "", /more than 20 times.*: check your elevenlabs usage page$/);
     assert.doesNotMatch(job.reason ?? "", /cap|budget/);
+  });
+});
+
+describe("voice-elevenlabs a folder filled while its take waits", () => {
+  for (const file of ["take.mp3", "words.json"]) {
+    test(`is not sent once ${file} is there, and says so`, async (t) => {
+      const held: (() => void)[] = [];
+      const s = await setup(t, {
+        speak: (text, res) => {
+          if (held.length < 2) held.push(() => spoken(text, res));
+          else spoken(text, res);
+        },
+      });
+      const take = (n: number) => s.speak({ out: join(s.dir, "film", `take-${n}`) });
+      const jobs = [1, 2, 3].map(take);
+      assert.ok(await until(() => held.length === 2));
+      mkdirSync(join(s.dir, "film", "take-3"), { recursive: true });
+      writeFileSync(join(s.dir, "film", "take-3", file), "someone else's");
+      for (const answer of held) answer();
+      const results = (await Promise.all(jobs.map((j) => j.done))).map((r) => r.job);
+      assert.equal(results[2]?.status, "failed");
+      assert.match(results[2]?.reason ?? "", /already holds a take.*nothing was sent/);
+      assert.equal(results[2]?.credits, undefined);
+      assert.equal(posts(s.seen).length, 2);
+      assert.equal(readFileSync(join(s.dir, "film", "take-3", file), "utf8"), "someone else's");
+    });
+  }
+});
+
+describe("voice-elevenlabs a folder named like a far charge", () => {
+  test("still has its absurd charge said", async (t) => {
+    const s = await setup(t, {
+      speak: (_, res) => send(res, 200, {}, { "character-cost": "9999" }),
+    });
+    const out = join(s.dir, "film", "more than 20 times");
+    const { job } = await s.speak({ out }).done;
+    assert.equal(job.farAbove, true);
+    assert.match(job.reason ?? "", /reported 9999 credits, more than 20 times the 25/);
   });
 });
