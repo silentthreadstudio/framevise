@@ -235,7 +235,13 @@ a number in any other way (`9am-ish`) and a word of more than 100 digits. Clock 
 versions with a dot (`v2.1`) and `250ms` are refused as before. In a phone number after its country code, a
 part that starts with 0 is refused, since the voice would drop the 0: write it digit by digit. It is taken
 for a phone number when the code has two digits or more, seven digits or more follow it, or a `(0)` does.
-Anywhere else a plus before a number is read "plus" and a leading zero after it is dropped, as in `+3 020`.
+
+A plus is read "plus". Whether a leading zero after it is said depends on how it is written:
+
+- joined to the plus, it is kept: `+020` is "plus zero two zero" and `+05%` "plus zero five percent";
+- joined to the plus, it is dropped from four digits, which are read as a year (`+0044`, "plus forty four"),
+  and from an ordinal (`+05th`, "plus fifth");
+- in a number that stands apart, it is dropped: `+ 05` is "plus five", and `+3 020` ends in "twenty".
 
 In the words joined to `late` and the like, an end word that a dash joins to another word ends no time:
 `front-end-2`, `5-end-user` and `2-late-stage` are read as compounds.
