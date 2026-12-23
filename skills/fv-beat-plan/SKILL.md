@@ -91,7 +91,7 @@ A scene's folder:
 | `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
 | `look/look.js` | empty for grey: the look draws inside the boxes there |
 
-Write each file yourself, in the scene's folder: no script that generates them.
+Write each file yourself: no script that generates them.
 
 - The grey set, and no other: background `#16181d`; greys `#3a3f47`, `#8b929c`, `#eceef1` (text);
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
@@ -110,8 +110,6 @@ then **copy**
 Copy it again whenever that scene changes: nothing warns you.
 
 ## 5. Sound
-
-Cue times follow the voice, so a voice must be in before the owner approves.
 
 - No command here makes or adds a voice or a sound: use what `film.json` `sources` and
   `manifest.jsonl` hold, and never invent an asset id.
