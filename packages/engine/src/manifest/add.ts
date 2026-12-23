@@ -5,13 +5,16 @@
  * append then run without a pause, so of two adds of one id only one writes. An engine killed
  * between the two leaves a file no row names, under a name that holds its hash: no row is without
  * its file, and adding again takes the same id.
+ *
+ * An add changes and deletes only what framevise made: its own staged copy, and one an earlier add
+ * left. The source, and any other file of the film, is read at most.
  */
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
-  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -20,10 +23,11 @@ import {
   renameSync,
   rmSync,
   type Stats,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { copyFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import {
   ASSET_MAX_BYTES,
   ASSET_VIDEO_MAX_BYTES,
@@ -33,15 +37,31 @@ import {
   type SynthName,
 } from "@framevise/spec";
 import { fileFault, printable } from "../client/registry.ts";
-import { filmPath } from "../film/confine.ts";
+import { filmPath, realTarget } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
-import { localExec } from "../media/exec.ts";
+import { type Exec, localExec, withSignal } from "../media/exec.ts";
 import { type SynthRecipe, synthesize, wav } from "../media/synth.ts";
 import { RefusalError } from "../process/index.ts";
 import { appendAssets, MANIFEST, readManifest } from "./write.ts";
 
 /** Where a file waits while it is copied: under `.fv`, which no fingerprint counts. */
 const STAGING = ".fv/asset";
+/** The names framevise gives its staged copies: no other file there is its to remove. */
+const OWN = /^add-[0-9a-f]{16}\.[a-z0-9]+$/;
+/** How long a copy may take: this long, and as long again for a slow disk's read of the file. */
+const COPY_MS = 60_000;
+const SLOW_BYTES_PER_MS = 5 * 1024;
+
+export interface AddOptions {
+  /** Runs the copy's program. */
+  exec?: Exec;
+  /** The most the copy may take, ms. */
+  copyMs?: number;
+  /** Called between the look at the source and its copy; a test swaps it there. */
+  looked?: () => void;
+  /** Called once the copy is made, before the source is looked at again. */
+  copied?: () => void | Promise<void>;
+}
 
 type Kind = Asset["kind"];
 
@@ -109,17 +129,61 @@ const size = (bytes: number) =>
 /** The staged files of adds still running, which no other add may clear. */
 const staged = new Set<string>();
 
-/** An unused name in the film's staging folder, after removing what a killed engine left there. */
-function stage(dir: string, ext: string): string {
+/** Whether two looks saw one file or folder, by whatever names. */
+const one = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
+
+/**
+ * Takes a macOS lock or append-only flag off a file framevise made. A clone carries its source's.
+ * Not from a file that has another name, which may be the owner's.
+ */
+function unlock(path: string): void {
+  const at = lstatSync(path, { throwIfNoEntry: false });
+  if (process.platform !== "darwin" || !at?.isFile() || at.nlink > 1) return;
+  execFileSync("/usr/bin/chflags", ["nouchg,nouappnd", path], { stdio: "ignore" });
+}
+
+/** Removes a file framevise made, if it will go; one that will not is left, and stops nothing. */
+function discard(path: string): void {
+  try {
+    unlock(path);
+  } catch {}
+  try {
+    rmSync(path, { force: true });
+  } catch {}
+}
+
+/**
+ * An unused name in the film's staging folder, after removing the copies a killed engine left
+ * there, but never the file `source`, by any name.
+ */
+function stage(dir: string, ext: string, source?: Stats): string {
   mkdirSync(filmPath(dir, STAGING), { recursive: true });
   const folder = filmPath(dir, STAGING);
-  for (const name of readdirSync(folder)) {
-    const left = join(folder, name);
-    if (!staged.has(left)) rmSync(left, { recursive: true, force: true });
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const left = join(folder, entry.name);
+    if (!entry.isFile() || !OWN.test(entry.name) || staged.has(left)) continue;
+    const at = lstatSync(left, { throwIfNoEntry: false });
+    if (at && !(source && one(at, source))) discard(left);
   }
-  const temp = join(folder, `${randomBytes(8).toString("hex")}.${ext}`);
+  const temp = join(folder, `add-${randomBytes(8).toString("hex")}.${ext}`);
   staged.add(temp);
   return temp;
+}
+
+/** Refuses a source in the staging folder, or below it: what is there is framevise's to remove. */
+function outsideStaging(dir: string, file: string): void {
+  const staging = statSync(filmPath(dir, STAGING), { throwIfNoEntry: false });
+  if (!staging) return;
+  // By identity, so that no other spelling of the folder passes.
+  for (let at = realTarget(dirname(file)); ; at = dirname(at)) {
+    if (one(statSync(at), staging)) {
+      throw refuse(
+        `${file} is in the film's ${STAGING}, framevise's own staging folder: move it out, then ` +
+          "add it",
+      );
+    }
+    if (at === dirname(at)) return;
+  }
 }
 
 function freeId(dir: string, id: string): void {
@@ -141,15 +205,37 @@ function commit(
   freeId(dir, row.id);
   mkdirSync(filmPath(dir, folder), { recursive: true });
   const dest = filmPath(dir, path);
-  const there = existsSync(dest);
-  renameSync(temp, dest);
+  // A file at the name already is kept if it is this one, as a killed add leaves it, and is never
+  // written over.
+  const there = lstatSync(dest, { throwIfNoEntry: false });
+  if (there && (fileFault(there) !== undefined || digestNow(dest) !== sha256)) {
+    throw refuse(
+      `${path} is already there and is not this file: move it away, or give another --id`,
+    );
+  }
+  if (!there) renameSync(temp, dest);
   try {
     const [written] = appendAssets(dir, [{ ...row, files: [{ path, sha256 }] }]);
     return written as Asset;
   } catch (e) {
-    if (!there) rmSync(dest, { force: true });
+    if (!there) discard(dest);
     throw e;
   }
+}
+
+/** A file's hash, read without a pause, for a moment that may not have one. */
+function digestNow(path: string): string {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(1 << 20);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) {
+      hash.update(chunk.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
 }
 
 /** The source as it is now, when it is a file that may be copied. */
@@ -166,27 +252,27 @@ function sourceAt(file: string): Stats {
     );
   }
   if (stat.isSymbolicLink()) throw refuse(`${file} is a link: add the file it points to`);
-  const fault = fileFault(stat);
-  if (fault) throw refuse(`${file} ${fault}`);
+  // A file with other names is taken: the copy has one, and the source is only read.
+  if (!stat.isFile()) throw refuse(`${file} ${fileFault(stat)}`);
   return stat;
 }
 
 /**
  * Copies `file` to `temp`. On macOS `cp -c` clones, so the copy takes no disk; Node's own copy
- * does not there. A clone keeps the source's lock and mode, which are taken off the copy.
+ * does not there. A clone keeps the source's lock and mode, which are taken off the copy. A `cp`
+ * that does not end in time, as one reading a pipe would not, is killed.
  */
-async function copy(file: string, temp: string): Promise<void> {
+async function copy(file: string, temp: string, exec: Exec, ms: number): Promise<void> {
   if (process.platform === "darwin") {
-    const cloned = await localExec(["/bin/cp", "-c", file, temp]);
-    if (cloned.code === 0) {
-      await localExec(["/usr/bin/chflags", "nouchg", temp]);
-      chmodSync(temp, 0o644);
-      return;
-    }
-    rmSync(temp, { force: true });
+    const signal = AbortSignal.timeout(ms);
+    const cloned = await withSignal(signal, () => exec(["/bin/cp", "-c", file, temp]));
+    if (cloned.code === 0) return;
+    discard(temp);
+    // What is there now may be why: a pipe is refused by name, and never opened again.
+    sourceAt(file);
+    if (signal.aborted) throw refuse(`${file} took more than ${ms / 1000} s to copy: add it again`);
   }
   await copyFile(file, temp, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
-  chmodSync(temp, 0o644);
 }
 
 function headOf(path: string): Buffer {
@@ -206,7 +292,11 @@ const stated = <K extends string>(key: K, value: string | undefined) =>
 /** The day, in UTC, as the manifest records when a source was read. */
 const day = (at: string) => at.slice(0, 10);
 
-async function addFile(dir: string, request: AssetAddRequest): Promise<Asset> {
+async function addFile(
+  dir: string,
+  request: AssetAddRequest,
+  { exec = localExec, copyMs, looked, copied: made }: AddOptions,
+): Promise<Asset> {
   const { file, id, capability } = request;
   if (!file || !id || !capability) throw refuse("a file needs --id and --capability");
   if (!isAbsolute(file)) throw refuse(`${file} is not an absolute path`);
@@ -227,18 +317,23 @@ async function addFile(dir: string, request: AssetAddRequest): Promise<Asset> {
   const most = type.kind === "video" ? ASSET_VIDEO_MAX_BYTES : ASSET_MAX_BYTES;
   const tooLarge = () =>
     refuse(
-      `${name} is larger than ${size(most)}, the most a ${type.kind} may be ` +
+      `${name} is larger than ${size(most)}, the most ` +
+        `${/^[ai]/.test(type.kind) ? "an" : "a"} ${type.kind} may be ` +
         `(video ${size(ASSET_VIDEO_MAX_BYTES)}, anything else ${size(ASSET_MAX_BYTES)})`,
     );
   if (source.size > most) throw tooLarge();
 
-  const temp = stage(dir, ext);
+  outsideStaging(dir, file);
+  const temp = stage(dir, ext, source);
   try {
+    looked?.();
     try {
-      await copy(file, temp);
+      await copy(file, temp, exec, copyMs ?? COPY_MS + Math.ceil(source.size / SLOW_BYTES_PER_MS));
     } catch (e) {
+      if (e instanceof RefusalError) throw e;
       throw refuse(`${name} could not be copied (${String((e as { code?: unknown }).code)})`);
     }
+    await made?.();
     const after = sourceAt(file);
     const copied = lstatSync(temp);
     const same = after.ino === source.ino && after.dev === source.dev;
@@ -247,6 +342,8 @@ async function addFile(dir: string, request: AssetAddRequest): Promise<Asset> {
     }
     if (!copied.isFile()) throw refuse(`${name} is not a file`);
     if (copied.size > most) throw tooLarge();
+    unlock(temp);
+    chmodSync(temp, 0o644);
     if (!type.reads(headOf(temp))) {
       throw refuse(`${name} does not read as a .${ext} file: give it the ending of what it is`);
     }
@@ -279,15 +376,16 @@ async function addFile(dir: string, request: AssetAddRequest): Promise<Asset> {
       sha256,
     );
   } finally {
-    rmSync(temp, { force: true });
+    discard(temp);
     staged.delete(temp);
   }
 }
 
-/** The recipe of an effect for one film: its seed moves the noise, and a tick's pitch. */
+/** The recipe of an effect for one film: its seed moves the noise, and a tick's or knock's pitch. */
 function recipeOf(name: SynthName, seed: number): SynthRecipe {
   if (name === "tick") return { recipe: "tick", f0: 2300 + (600 * seed) / 2 ** 32 };
-  if (name === "knock") return { recipe: "knock", f0: 330 };
+  // Low to high wood, over more than half an octave, so that two films' knocks are told apart.
+  if (name === "knock") return { recipe: "knock", f0: 240 + (180 * seed) / 2 ** 32 };
   return { recipe: "swish" };
 }
 
@@ -325,7 +423,7 @@ function addSynth(dir: string, film: string, name: SynthName, request: AssetAddR
       createHash("sha256").update(bytes).digest("hex"),
     );
   } finally {
-    rmSync(temp, { force: true });
+    discard(temp);
     staged.delete(temp);
   }
 }
@@ -335,6 +433,9 @@ export async function addAsset(
   dir: string,
   film: string,
   request: AssetAddRequest,
+  options: AddOptions = {},
 ): Promise<Asset> {
-  return request.synth ? addSynth(dir, film, request.synth, request) : addFile(dir, request);
+  return request.synth
+    ? addSynth(dir, film, request.synth, request)
+    : addFile(dir, request, options);
 }

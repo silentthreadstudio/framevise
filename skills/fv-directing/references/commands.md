@@ -73,7 +73,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   font enters the film, at any step from research on. It copies the file into `sound/`, `fonts/` or `assets/` and
   writes one row of `manifest.jsonl`; the source file is left as it is. Returns `{film, asset}`: a beat names the
   sound by `asset.id`, and a page draws the file at `asset.files[0].path` (a beat's page draws only files in its own
-  folder, so copy a picture there). `<c>` is one of `image`, `image-edit`, `video`, `model3d`, `music`, `voice`,
+  folder, so copy a picture or a font there: a page that names `../../fonts/…` is drawn in another face, with no
+  word said). `<c>` is one of `image`, `image-edit`, `video`, `model3d`, `music`, `voice`,
   `sfx`, `capture`, `render` or `font`, and must fit what the file's ending says it is, which its first bytes must
   bear out. A video may hold 4 GiB and any other file 512 MiB. `<id>` is lowercase words joined by `-`, new to the
   film. `--author` is who made it, `--source` where it was found, `--licence` the licence as stated there and
