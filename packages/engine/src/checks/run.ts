@@ -86,7 +86,12 @@ import {
 } from "./fades.ts";
 import { CAP_PER_X, checkFloors, MIN_TEXT_CAP_PX, RASTER_TOLERANCE_PX } from "./floors.ts";
 import { checkOnsets, ONSET_FRAMES, ONSET_TARGET, type OnsetEffect } from "./onsets.ts";
-import { checkReadingTime, READING_MARGIN_SECONDS, READING_WORDS_PER_SECOND } from "./reading.ts";
+import {
+  checkReadingTime,
+  READING_MARGIN_SECONDS,
+  READING_TIGHT_SHARE,
+  READING_WORDS_PER_SECOND,
+} from "./reading.ts";
 import {
   checkBlank,
   checkFreeze,
@@ -168,7 +173,7 @@ export const CHECKS_VERSION = createHash("sha256")
       [BOX_CELL, BOX_SHARE, BOX_SPREAD, BOX_TONE, REGION_SIDE],
       [FILM_MAX_BYTES, FILM_MAX_FILES, TEXT_MAX_BYTES, CUES_MAX_BYTES, MANIFEST_MAX_BYTES],
       [EFFECT_MAX_SECONDS],
-      [READING_WORDS_PER_SECOND, READING_MARGIN_SECONDS],
+      [READING_WORDS_PER_SECOND, READING_MARGIN_SECONDS, READING_TIGHT_SHARE],
     ]),
   )
   .digest("hex")

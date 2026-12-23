@@ -21,6 +21,7 @@ export { checkOnsets, ONSET_FRAMES, type OnsetEffect } from "./onsets.ts";
 export {
   checkReadingTime,
   READING_MARGIN_SECONDS,
+  READING_TIGHT_SHARE,
   READING_WORDS_PER_SECOND,
 } from "./reading.ts";
 export {

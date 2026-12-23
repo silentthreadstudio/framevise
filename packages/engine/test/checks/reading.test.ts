@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Beat, BeatFilm, FormatId } from "@framevise/spec";
-import { checkReadingTime } from "../../src/checks/reading.ts";
+import { checkReadingTime, READING_TIGHT_SHARE } from "../../src/checks/reading.ts";
 import { runChecks } from "../../src/checks/run.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
@@ -30,12 +30,13 @@ function folder(
   text: Record<string, Record<string, string>>,
   beats: Parts[],
   formats: FormatId[] = ["16x9"],
+  fps: BeatFilm["fps"] = 30,
 ): string {
   const dir = join(tmp.dir, `f${made++}`);
   const refs = beats.map((_, i) =>
     beatRef(`b${i + 1}`, 2, i ? undefined : { slice: [0, 2], at: 0 }),
   );
-  const f: BeatFilm = film(refs, { formats });
+  const f: BeatFilm = film(refs, { formats, fps });
   f.world.text = text;
   put(dir, "film.json", f);
   put(dir, "timeline/words.json", [{ id: "w1", text: "go", start: 1, end: 1.5 }]);
@@ -59,17 +60,23 @@ describe("checkReadingTime", () => {
     assert.equal(f?.ok, false);
     assert.equal(f?.subject, "b1 label (en)");
     assert.match(f?.message ?? "", /beat b1.*"First quarter".*0\.17 s.*needs 1\.10 s/);
-    assert.match(f?.message ?? "", /2 words.*0\.3 s.*0\.5 s.*readtime\.py/);
+    assert.match(
+      f?.message ?? "",
+      /2 words.*0\.3 s.*0\.5 s.*SaaS promo.*signs do not count.*2 s.*not applied/,
+    );
+    assert.doesNotMatch(f?.message ?? "", /\.py/);
   });
 
-  test("passes one at the minimum and fails one a frame short", () => {
+  test("passes one at the minimum", () => {
     assert.deepEqual(oks(folder(TWO, [{ text: [span("label", 0.2, 1.3)] }])), [true]);
-    assert.deepEqual(oks(folder(TWO, [{ text: [span("label", 0.2, 1.3 - 1 / 30)] }])), [false]);
   });
 
   test("offers both ways out of a failure", () => {
     const [f] = check(folder(TWO, [{ text: [span("label", 0, 0.5)] }]));
-    assert.match(f?.message ?? "", /hold it longer.*`glance`/);
+    assert.match(
+      f?.message ?? "",
+      /in beats\/b1\/beat\.json, move `off` later, or say in `glance` why it need not be read/,
+    );
   });
 
   test("never fails a text marked glance, and lists its times and reason", () => {
@@ -82,7 +89,10 @@ describe("checkReadingTime", () => {
     );
     assert.equal(found[0]?.note, `not meant to be read: ${glance}`);
     assert.match(found[0]?.message ?? "", /0\.40 s from 0\.50 s.*would need 1\.10 s.*rhythm/);
-    assert.match(found[1]?.message ?? "", /every text is marked `glance`/);
+    assert.match(
+      found[1]?.message ?? "",
+      /every text is marked `glance`.*1 is marked as seen, not read/,
+    );
     assert.equal(checkReadingTime(readFilm(dir)).ok, true);
   });
 
@@ -117,8 +127,8 @@ describe("checkReadingTime", () => {
     const [a, b] = check(folder(sum, [{ text: [span("sum", 0, 1.4), span("url", 0, 0.8)] }]));
     assert.equal(a?.ok, true);
     assert.match(a?.message ?? "", /3 words/);
-    assert.equal(b?.ok, true);
-    assert.match(b?.message ?? "", /1 word /);
+    assert.equal(b?.ok, false);
+    assert.match(b?.message ?? "", /2 words/);
   });
 
   test("judges each language by its own words", () => {
@@ -137,7 +147,7 @@ describe("checkReadingTime", () => {
       found.map((f) => f.ok),
       [null, null, null],
     );
-    assert.match(found[0]?.message ?? "", /without spaces.*yourself/);
+    assert.match(found[0]?.message ?? "", /without spaces.*by eye/);
   });
 
   test("joins the showings of one text that touch, over a cut too, and no others", () => {
@@ -172,7 +182,7 @@ describe("checkReadingTime", () => {
       TWO,
       [
         {
-          cues: { out: { t: 1.2, formats: { "9x16": { t: 0.9 } } } },
+          cues: { out: { t: 1.2, formats: { "9x16": { t: 0.8 } } } },
           text: [{ id: "label", on: { t: 0 }, off: { mark: "beat:b1.cue:out" } }],
         },
       ],
@@ -201,6 +211,104 @@ describe("checkReadingTime", () => {
     assert.equal(f?.ok, null);
     assert.match(f?.message ?? "", /cannot be told.*leads back to itself.*\{"t"/);
     assert.equal(checkReadingTime(readFilm(loop)).ok, false);
+  });
+
+  test("calls a hold of 0.8 of the time tight, and fails one under it", () => {
+    // 2 words need 1.10 s: 33 frames, and 0.8 of it is 26.4.
+    const [tight] = check(folder(TWO, [{ text: [span("label", 0, 27 / 30)] }]));
+    assert.equal(tight?.ok, true);
+    assert.match(tight?.message ?? "", /is up 0\.90 s.*needs 1\.10 s.*tight/);
+    assert.equal(tight?.note, "tight: up 0.90 s of the 1.10 s it needs");
+    assert.deepEqual(oks(folder(TWO, [{ text: [span("label", 0, 25 / 30)] }])), [false]);
+    assert.equal(READING_TIGHT_SHARE, 0.8);
+  });
+
+  test("never calls an exact hold short for the rounding to frames", () => {
+    const dir = folder(TWO, [{ text: [span("label", 0.2, 1.3)] }], ["16x9"], 24);
+    const [f] = check(dir);
+    assert.equal(f?.ok, true);
+    assert.equal(f?.note, undefined);
+  });
+
+  test("splits words at dashes and slashes between letters", () => {
+    const text = { l: { en: "one—two/three-four" } };
+    const [f] = check(folder(text, [{ text: [span("l", 0, 0.8)] }]));
+    assert.equal(f?.ok, false);
+    assert.match(f?.message ?? "", /4 words/);
+  });
+
+  test("does not judge code or an address too long to be a word", () => {
+    const text = {
+      code: { en: 'coats.get("Ada").toString().padStart(40,"-")' },
+      url: { en: "https://framevise.dev/docs/checks/reading-time?film=hashmap#why" },
+    };
+    const found = check(folder(text, [{ text: [span("code", 0, 0.8), span("url", 0, 0.8)] }]));
+    assert.deepEqual(
+      found.map((f) => f.ok),
+      [null, null],
+    );
+    assert.match(found[0]?.message ?? "", /too long.*`glance`.*by eye/);
+  });
+
+  test("counts a lone character of a script without spaces; Tibetan is not judged", () => {
+    const text = { one: { en: "The 東 sign says east" }, bo: { bo: "བོད་སྐད་ཡིག་གཟུགས" } };
+    const found = check(folder(text, [{ text: [span("one", 0, 2), span("bo", 0, 2)] }]));
+    assert.deepEqual(
+      found.map((f) => f.ok),
+      [true, null],
+    );
+  });
+
+  test("counts the glances in a report that also passes and fails", () => {
+    const glance = { ...span("label", 0, 0.1), glance: "a flash" };
+    const found = check(folder(TWO, [{ text: [glance, span("label", 0.5, 1.9)] }]));
+    assert.match(found.at(-1)?.message ?? "", /^1 is marked as seen, not read$/);
+  });
+
+  const BROKEN = { c0: { mark: "beat:b1.cue:c0" }, c1: { mark: "beat:b1.cue:c1" } };
+  const after_ = (cue: string) => ({
+    id: "label",
+    on: { t: 0 },
+    off: { mark: `beat:b1.cue:${cue}` },
+  });
+
+  test("names only the broken cue a text follows, through a chain too", () => {
+    const cues = { ...BROKEN, c2: { mark: "beat:b1.cue:c1" } };
+    const [a, b] = check(folder(TWO, [{ cues, text: [after_("c0"), after_("c2")] }]));
+    assert.match(a?.message ?? "", /b1\.cue:c0/);
+    assert.doesNotMatch(a?.message ?? "", /c1|c2/);
+    assert.match(b?.message ?? "", /b1\.cue:c2.*b1\.cue:c1/);
+    assert.doesNotMatch(b?.message ?? "", /c0/);
+  });
+
+  test("keeps the report of many broken cues and texts small", () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `c${i}`);
+    const cues = Object.fromEntries(names.map((c) => [c, { mark: `beat:b1.cue:${c}` }]));
+    const r = checkReadingTime(readFilm(folder(TWO, [{ cues, text: names.map(after_) }])));
+    assert.equal(r.findings.length, 2001);
+    assert.match(r.findings.at(-1)?.message ?? "", /1000 more/);
+    assert.equal(r.findings.at(-1)?.ok, null);
+    assert.ok(JSON.stringify(r).length < 1_000_000);
+  });
+
+  test("keeps the report of one huge text shown many times small", () => {
+    const text = { ["k".repeat(100_000)]: { en: "a ".repeat(100_000) } };
+    const [id] = Object.keys(text) as [string];
+    const shows = Array.from({ length: 3000 }, (_, i) => span(id, i / 1000, i / 1000 + 0.01));
+    const apart = shows.map((s, i) => ({ ...s, on: { t: i }, off: { t: i + 0.5 } }));
+    const beats = [{ text: apart }, ...Array.from({ length: 2 }, () => ({}))];
+    const r = checkReadingTime(readFilm(folder(text, beats)));
+    assert.ok(JSON.stringify(r).length < 1_000_000);
+  });
+
+  test("escapes control and direction characters everywhere in a finding", () => {
+    const id = "l\u001b\u202e";
+    const text = { [id]: { en: "Hi\u202e there" } };
+    const entry = { ...span(id, 0, 1), glance: "\u001b[2J\nfine\u2066" };
+    const found = check(folder(text, [{ text: [entry] }]));
+    const said = found.flatMap((f) => [f.subject, f.message, f.note ?? ""]).join("");
+    assert.doesNotMatch(said, /[\p{Cc}\p{Bidi_Control}]/u);
+    assert.match(said, /\\u202e.*\\u001b/s);
   });
 
   test("does not judge a film whose beats name no text", () => {
