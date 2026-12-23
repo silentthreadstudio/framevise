@@ -63,7 +63,9 @@ Each command with `--json`; fix a failure before the next one.
 4. Open the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle, last, and each moment
    something arrives. Is it the approved still's look, is every word readable, is anything clipped?
 5. `{{profile.cli.name}} check all`: fix what fails in your scene. A rest it calls still gets an
-   `intendedStill` in `film.json`, starting about 0.8 s before the last move ends.
+   `intendedStill` in `film.json`, starting about 0.8 s before the last move ends. `still for … % of the
+   film` is not fixed by that: draw what changes larger or thicker in `look.js`, or stop and tell the
+   owner the movement must change.
 
 **A join**: finish both scenes as far as the last second of one and the first of the next. Then
 `{{profile.cli.name}} render all`, `mix` when the film has sound, `{{profile.cli.name}} assemble`, and

@@ -98,6 +98,8 @@ Write each file yourself: no script that generates them.
 - Text: a font size at least 1.5 times the format's `floors.textPx` in `film.json`.
 - The background goes on `#root`. A `body` background is not drawn.
 - A thing hard to draw is a box with its name, at its real size.
+- Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
+  changes in it: thin lines, small dots and arriving words do not reach that.
 - A join: the last frame of one scene and the first of the next have the box at the same place and
   size.
 - `move.js` uses `t` alone: no clock, no `Math.random()`, no CSS animation, no timer.
