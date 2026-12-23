@@ -975,3 +975,46 @@ describe("voice-elevenlabs when the journal refuses", () => {
     assert.match(lost.s.logs.at(-1) ?? "", /not in the journal.*40 elevenlabs credits/);
   });
 });
+
+describe("voice-elevenlabs a figure far above its estimate", () => {
+  const costing = (cost: string): Speak => {
+    return (text, res) =>
+      send(
+        res,
+        200,
+        { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+        { "character-cost": cost },
+      );
+  };
+
+  test("is kept, and said on the job and at the cap", async (t) => {
+    const s = await setup(t, { cap: 1000, speak: costing("1e300") });
+    const first = s.speak();
+    const { job } = await first.done;
+    assert.equal(job.status, "done", job.reason);
+    assert.equal(job.credits, 1e300);
+    assert.match(job.reason ?? "", /reported 1e\+300 credits, more than 20 times the 25/);
+    assert.match(job.reason ?? "", /usage page.*budget\.credits\.elevenlabs/);
+    assert.deepEqual(s.journal.jobs(FILM), [job]);
+    const next = (await s.speak({ out: join(s.dir, "film", "take-2") }).done).job;
+    assert.equal(next.status, "refused");
+    assert.match(next.reason ?? "", /^budget: needs 25 elevenlabs credits, 0 of 1000 left; /);
+    assert.ok(next.reason?.includes(`job ${first.id}`), next.reason);
+    assert.match(next.reason ?? "", /more than 20 times.*usage page.*budget\.credits\.elevenlabs/);
+  });
+
+  test("is not said of 20 times the estimate", async (t) => {
+    const s = await setup(t, { speak: costing("500") });
+    const { job } = await s.speak().done;
+    assert.deepEqual([job.status, job.credits, job.reason], ["done", 500, undefined]);
+  });
+
+  test("is said once on a job that fails", async (t) => {
+    const s = await setup(t, {
+      speak: (_, res) => send(res, 422, {}, { "character-cost": "501" }),
+    });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /^ElevenLabs answered HTTP 422; elevenlabs reported 501 /);
+    assert.equal(job.reason?.split("more than 20 times").length, 2);
+  });
+});

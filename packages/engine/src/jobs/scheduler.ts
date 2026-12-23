@@ -32,6 +32,10 @@ export interface Machine {
 export const DEFAULT_GPU_SLOTS = 1;
 /** How long a cancelled job's process has after SIGTERM before it gets SIGKILL. */
 export const DEFAULT_KILL_GRACE_MS = 5_000;
+/** A charge of more than this many times its job's estimate is said to the owner in words. */
+export const FAR_ABOVE_ESTIMATE = 20;
+/** The words that mark such a charge in a job's reason, and so in the journal. */
+const FAR_ABOVE = `more than ${FAR_ABOVE_ESTIMATE} times`;
 
 export interface SchedulerOptions {
   journal: Journal;
@@ -134,9 +138,28 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
   const write = (job: LiveJob, next: Omit<Job, "id" | "kind">): Job => {
-    job.record = { id: job.id, kind: job.kind, ...next, ...job.spent };
+    const note = farAbove(job, next.reason);
+    job.record = {
+      id: job.id,
+      kind: job.kind,
+      ...next,
+      ...(note ? { reason: note } : {}),
+      ...job.spent,
+    };
     journal.appendJob(job.film, job.record);
     return job.record;
+  };
+
+  /** `reason` with what to say of a charge far above the estimate, or `undefined` for none due. */
+  const farAbove = (job: LiveJob, reason: string | undefined): string | undefined => {
+    const credits = job.spent?.credits ?? 0;
+    const estimate = job.resources.credits ?? 0;
+    if (!(credits > FAR_ABOVE_ESTIMATE * estimate) || reason?.includes(FAR_ABOVE)) return undefined;
+    const said =
+      `${job.provider} reported ${credits} credits, ${FAR_ABOVE} the ${estimate} this job was ` +
+      `estimated at: all of it counts against the film's cap. Check your ${job.provider} usage ` +
+      `page; to go on, remove budget.credits.${job.provider} from the film or raise it above the count`;
+    return reason ? `${reason}; ${said}` : said;
   };
 
   /**
@@ -215,7 +238,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const left = cap - spent - reserved;
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
-    return `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
+    const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
+    const far = [...over, ...underWayHere.map((j) => j.record)].find(
+      (j) => (j.credits ?? 0) > 0 && j.reason?.includes(FAR_ABOVE),
+    );
+    if (!far) return refusal;
+    return (
+      `${refusal}; ${far.credits} of the count is what job ${far.id} reported, ${FAR_ABOVE} its ` +
+      `estimate: check your ${provider} usage page, then remove budget.credits.${provider} from ` +
+      "the film or raise it above the count"
+    );
   };
 
   /** What a job that declares more than the whole budget says, from its submit to its end. */
