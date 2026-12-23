@@ -24,8 +24,10 @@ and tests/test_parity.py runs sample jobs through both.
 """
 
 import argparse
+import errno
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +37,7 @@ import numpy as np
 from .audio_io import PCM24_FULL, SR, AudioError, pcm24
 from .follow import (
     Meter,
+    Pool,
     Signal,
     Track,
     blocks,
@@ -417,9 +420,9 @@ def duck_env(
     return Signal(n, read)
 
 
-def load_take(path: Path) -> Signal:
+def load_take(path: Path, pool: Pool) -> Signal:
     """A voice take, peak-normalised to VOICE_REF_DB."""
-    take = decode(path)
+    take = decode(path, pool=pool)
     top = peak(take)
     if top == 0:
         raise JobError(f"the voice take is silent: {path}")
@@ -459,7 +462,10 @@ def build_voice(job: MixJob, n: int) -> Track:
     vbus = Track(n)
     if not job.clips:
         return vbus
-    takes = {f: load_take(f) for f in dict.fromkeys(c.file for c in job.clips)}
+    pool, takes = Pool(), {}
+    for c in job.clips:
+        if c.file not in takes:
+            takes[c.file] = load_take(c.file, pool)
     for i, c in enumerate(job.clips):
         if int(round(c.start * SR)) >= takes[c.file].n:
             raise JobError(
@@ -512,9 +518,9 @@ def ends_with_film(x: Signal, t: float, n: int) -> Signal:
     return Signal(x.n, read)
 
 
-def normalised(path: Path, voiced: bool, where: str) -> Signal:
+def normalised(path: Path, voiced: bool, where: str, pool: Pool) -> Signal:
     """An effect's file peak-normalised to 1, as the builders' loaders did."""
-    a = decode(path)
+    a = decode(path, pool=pool)
     if voiced and not a.n:
         raise JobError(f"{where}.file holds no sound: {path}")
     top = peak(a)
@@ -528,10 +534,10 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
     v_loud = voice.lufs()
     v_floor = v_loud - 20
     sbus = Track(vbus.n)
-    sources: dict[Path, Signal] = {}
+    pool, sources = Pool(), {}
     for k, e in enumerate(job.effects):
         if e.file not in sources:
-            sources[e.file] = normalised(e.file, bool(job.clips), f"input.effects[{k}]")
+            sources[e.file] = normalised(e.file, bool(job.clips), f"input.effects[{k}]", pool)
         x = effect_sound(sources[e.file], e, bool(job.clips))
         if not x.n:
             if peaks is not None:
@@ -833,6 +839,32 @@ def progress(p: float, message: str) -> None:
     print(json.dumps({"progress": p, "message": message}), flush=True)
 
 
+def save_all(files: dict[Path, Signal]) -> None:
+    """Writes every file or none: each beside its place first, then all moved into it. A failure also takes
+    away the folders made for them."""
+    made = [p for p in [next(iter(files)).parent, *next(iter(files)).parent.parents] if not p.exists()]
+    beside = {path: path.with_name(f".{path.name}.partial") for path in files}
+    try:
+        for path, x in files.items():
+            save(beside[path], x)
+        for path, partial in beside.items():
+            partial.replace(path)
+    except BaseException:
+        for partial in beside.values():
+            partial.unlink(missing_ok=True)
+        for folder in made:
+            if folder.is_dir():
+                folder.rmdir()
+        raise
+
+
+def full_disk() -> str:
+    return (
+        "the disk is full: free a few GB where the mix is written and for temporary files (TMPDIR, now "
+        f"{os.environ.get('TMPDIR', '/tmp')}), then mix again"
+    )
+
+
 def run(job: MixJob) -> dict:
     """Mixes the job, writes mix.wav and the three stems into out_dir, and returns the result output.
 
@@ -860,8 +892,7 @@ def run(job: MixJob) -> dict:
     buses = {"voice": vbus, "music": mus, "effects": sbus}
     files = {"mix": mix, **{k: scaled(x, gain, curve) for k, x in buses.items()}}
     paths = {k: job.out_dir / f"{k}.wav" for k in files}
-    for k, x in files.items():
-        save(paths[k], x)
+    save_all({paths[k]: x for k, x in files.items()})
     progress(1.0, "written")
     delivered = Signal(n, lambda i, j: pcm24(mix.read(i, j)) / PCM24_FULL)
     loud, top = lufs(delivered), true_peak(delivered)
@@ -912,9 +943,19 @@ def main(argv: list[str] | None = None) -> int:
         result = {"id": job_id, "ok": True, "output": output, "credits": 0}
     except (JobError, AudioError) as e:
         result = {"id": job_id, "ok": False, "error": str(e), "credits": 0}
+    except OSError as e:
+        error = full_disk() if e.errno == errno.ENOSPC else f"{type(e).__name__}: {e}"
+        result = {"id": job_id, "ok": False, "error": error, "credits": 0}
     except Exception as e:  # anything else still ends in a result the engine can read
         result = {"id": job_id, "ok": False, "error": f"{type(e).__name__}: {e}", "credits": 0}
-    args.out.write_text(json.dumps(result, indent=2) + "\n")
+    try:
+        args.out.write_text(json.dumps(result, indent=2) + "\n")
+    except OSError as e:
+        if e.errno != errno.ENOSPC:
+            raise
+        args.out.unlink(missing_ok=True)  # half a result would be read as a broken one
+        print(f"mix: {full_disk()}", file=sys.stderr)
+        return 1
     return 0 if result["ok"] else 1
 
 

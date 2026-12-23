@@ -7,7 +7,9 @@ scipy give on the whole array (tests/test_follow.py holds them to it), so a mix 
 the blocks fall.
 """
 
+import errno
 import math
+import os
 import subprocess
 import tempfile
 import wave
@@ -58,7 +60,9 @@ class Track(Signal):
 
     def write(self, i: int, x: np.ndarray) -> None:
         self.file.seek(i * self.ch * 8)
-        self.file.write(np.ascontiguousarray(x, np.float64))
+        left = memoryview(np.ascontiguousarray(x, np.float64)).cast("B")
+        while len(left):  # a filling disk takes part of a write; the next one then says it is full
+            left = left[self.file.write(left) :]
 
     def add(self, i: int, x: np.ndarray) -> None:
         self.write(i, self.read(i, i + len(x)) + x)
@@ -81,37 +85,49 @@ def around(x: Signal, i: int, j: int) -> np.ndarray:
 # ---------------------------------------------------------------- files
 
 
-def _ffmpeg(args: list[str], stdin, stdout, seconds: float | None = None) -> None:
-    """ffmpeg from and to open files, so that neither side is held in memory."""
+def _ffmpeg(args: list[str], stdin, stdout, seconds: float | None = None) -> str:
+    """ffmpeg from and to open files, so that neither side is held in memory. Returns what it logged. A full
+    disk is an OSError here too, as it is where Python writes."""
     try:
-        r = subprocess.run(
-            ["ffmpeg", "-v", "error", *args], stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, timeout=seconds
-        )
+        r = subprocess.run(["ffmpeg", *args], stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, timeout=seconds)
     except subprocess.TimeoutExpired:
         raise AudioError(f"ffmpeg did not finish in {seconds:g} s and was stopped") from None
     except FileNotFoundError:
         raise AudioError("ffmpeg is not on the PATH") from None
+    log = r.stderr.decode(errors="replace").strip()
+    if os.strerror(errno.ENOSPC) in log:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
     if r.returncode != 0:
-        raise AudioError(r.stderr.decode(errors="replace").strip() or f"ffmpeg exited {r.returncode}")
+        raise AudioError(log or f"ffmpeg exited {r.returncode}")
+    return log
 
 
-def decode(path: Path, channels: int = 1) -> Signal:
-    """audio_io.load() without holding the file: the same samples, decoded into a temporary file."""
+class Pool:
+    """One temporary file for any number of decoded sounds, so that they take one open file between them."""
+
+    def __init__(self):
+        self.file = tempfile.TemporaryFile(buffering=0)
+
+
+def decode(path: Path, channels: int = 1, pool: Pool | None = None) -> Signal:
+    """audio_io.load() without holding the file: the same samples, decoded onto the end of the pool's file."""
     if not path.is_file():
         raise AudioError(f"no such sound file: {path}")
-    out = tempfile.TemporaryFile(buffering=0)
-    args = ["-format_whitelist", FORMATS, "-i", str(path), "-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"]
+    out = (pool or Pool()).file
+    start = out.seek(0, 2)
+    args = ["-v", "error", "-format_whitelist", FORMATS, "-i", str(path)]
+    args += ["-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"]
     try:
         _ffmpeg(args, subprocess.DEVNULL, out, LOAD_SECONDS)
     except AudioError as e:
-        if "not on whitelist" not in str(e):
-            raise
-        raise AudioError(f"{path} is not an audio file that can be read here (a playlist is not one)") from None
-    n = out.seek(0, 2) // (4 * channels)
+        if "not on whitelist" in str(e):
+            raise AudioError(f"{path} is not an audio file that can be read here (a playlist is not one)") from None
+        raise
+    n = (out.seek(0, 2) - start) // (4 * channels)
 
     def read(i: int, j: int) -> np.ndarray:
         x = np.empty((max(0, min(j, n) - i), channels), np.float32)
-        out.seek(i * 4 * channels)
+        out.seek(start + i * 4 * channels)
         out.readinto(x)
         x = x.astype(np.float64)
         return x if channels > 1 else x[:, 0]
@@ -124,7 +140,7 @@ def filtered(x: Track, af: str) -> Track:
     out = Track(x.n)
     x.file.seek(0)
     raw = ["-f", "f64le", "-ac", "2", "-ar", str(SR)]
-    _ffmpeg([*raw, "-i", "-", "-af", af, *raw, "-"], x.file, out.file)
+    _ffmpeg(["-v", "error", *raw, "-i", "-", "-af", af, *raw, "-"], x.file, out.file)
     out.file.truncate(x.n * 16)  # a filter may give a few samples more or less
     return out
 
