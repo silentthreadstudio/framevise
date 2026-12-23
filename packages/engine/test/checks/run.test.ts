@@ -607,9 +607,9 @@ describe("runChecks over a film folder", () => {
       return all.digest("hex").slice(0, 16);
     };
     assert.equal(
-      hash(["checks/floors.ts"]),
+      hash(["checks/capitals.ts", "checks/floors.ts"]),
       FLOORS_SOURCE,
-      "floors.ts changed: put its new hash in FLOORS_SOURCE (checks/run.ts)",
+      "floors.ts or capitals.ts changed: put their new hash in FLOORS_SOURCE (checks/run.ts)",
     );
     const judging = [
       ...[

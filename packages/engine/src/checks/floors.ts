@@ -10,6 +10,8 @@
  * - the shortest marks on the baseline are the x-height; the taller ones are capitals, digits or
  *   ascenders, and a tall mark that rises over the x-height as a single stem (b d h k l t) is an
  *   ascender, not measured;
+ * - a line of one height is capitals and digits when its glyphs stand tall and narrow, or when one
+ *   of them has a shape only a capital has (`capitals.ts`), else lowercase;
  * - a line with no capital or digit has no cap on screen: it fails only when even the upper
  *   declared cap-to-x-height ratio leaves it under the floor;
  * - a label of one or two glyphs counts when it reads as a capital or numeral, has clear ground
@@ -30,11 +32,18 @@
  *   the floor in a face whose real ratio is low (JetBrains Mono's is 1.26);
  * - some short labels are never measured, a false pass: an unframed "No." whose own full stop
  *   sits in its clearance, unframed numerals with no counter ("17", "7"), a lone round or wide
- *   capital (O, M, W), and one-character code tokens set apart by spaces.
+ *   capital (O, M, W), and one-character code tokens set apart by spaces;
+ * - capitals of one height with no shape of their own read as lowercase, so from about 25 px of a
+ *   40 px floor they pass: a line with no A B D E F H L N P R T ("SUMS", "ZOO", "WOW"), most
+ *   italic capitals, a serif A in some faces, and digits about as wide as capitals ("2026");
+ * - letters that touch make one mark too wide for a glyph, so a line in a tight heavy face (Impact,
+ *   Arial Black) can go unfound;
+ * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound.
  */
 import type { Film, Format, FormatId } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
+import { capitalOnly, type Glyph } from "./capitals.ts";
 import type { FormatFiles } from "./renders.ts";
 import { type CheckReport, entries, type Finding, report } from "./report.ts";
 
@@ -82,7 +91,8 @@ const X_BAND = 1.12;
 const DOT_FILL = 0.7;
 /**
  * A line whose glyphs all share a height is capitals and digits when they stand this much taller
- * than wide (monospaced capitals and digits do; lowercase is squarer), else lowercase.
+ * than wide (monospaced capitals and digits do; lowercase is squarer). Proportional capitals are
+ * squarer too: their shapes tell them (`capitalOnly`).
  */
 const CAP_ASPECT = 1.4;
 /**
@@ -101,8 +111,10 @@ const SAME_PLACE = 0.5;
 /**
  * And hold the same words when this much of the ink of any stretch, at most, has no ink of the
  * other next to it. On the hash map at 1080p a ticket a second later measured at most 0.073, other
- * words drawn in one box at least 0.64. One character swapped for one like it can measure less: it
- * is then counted with the line before it.
+ * words drawn in one box at least 0.64. Any change that leaves the ink nearly equal measures less,
+ * not only one character swapped for one like it: "ON SALE NOW" to "NO SALE NOW" does. The new
+ * words are then counted with the line before them and named only once that one is fixed: a second
+ * round, never a pass.
  */
 const SAME_INK = 0.1;
 /** The rows a line's ink is compared at, its width in proportion. */
@@ -275,7 +287,8 @@ function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "x
   let capitals: Mark[];
   if (tallest <= X_BAND * shortest) {
     // One height on the baseline: a run of capitals and digits, or of lowercase.
-    if (median(base.map((m) => height(m) / width(m))) >= CAP_ASPECT) return { capPx: tallest };
+    const narrow = median(base.map((m) => height(m) / width(m))) >= CAP_ASPECT;
+    if (narrow || base.some((m) => capitalOnly(glyph(ink, m)))) return { capPx: tallest };
     xPx = median(heights);
     capitals = [];
   } else {
@@ -284,6 +297,16 @@ function measure(ink: Ink, glyphs: readonly Mark[]): Pick<TextLine, "capPx" | "x
   }
   if (capitals.length > 0) return { capPx: Math.max(...capitals.map(height)), xPx };
   return { xPx, capRange: [round(xPx * CAP_PER_X.min), round(xPx * CAP_PER_X.max)] };
+}
+
+/** A mark's own pixels, without its neighbours'. */
+function glyph(ink: Ink, m: Mark): Glyph {
+  return {
+    w: width(m),
+    h: height(m),
+    on: (x, y) => x >= 0 && x < width(m) && ink.owner[(m.y0 + y) * ink.w + m.x0 + x] === m.id,
+    counter: () => hasCounter(ink, m),
+  };
 }
 
 /**
