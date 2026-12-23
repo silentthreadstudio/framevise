@@ -1,7 +1,13 @@
 /** `framevise check`, run as the binary: what it prints and exits with. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -79,11 +85,12 @@ test("check exits 0 with nothing to judge, 4 on a failure and 2 on a bad call", 
 test("check says to run it again when the engine is lost mid-run", { timeout: 120_000 }, () =>
   withRig(async ({ film, home }) => {
     bare(film);
-    mkdirSync(join(film, "film/renders"), { recursive: true });
-    execFileSync("ffmpeg", [
-      ...["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=60", "-c:v", "libx264"],
-      ...["-preset", "ultrafast", join(film, "film/renders/toy-16x9.mp4")],
-    ]);
+    // Something that keeps check busy: a file of the film it must hash. It is sparse, so it takes
+    // no disk, and withRig removes it with the film whether the test passes or fails.
+    const footage = join(film, "footage.mov");
+    writeFileSync(footage, "");
+    truncateSync(footage, 4 * 2 ** 30);
+    assert.ok(statSync(footage).blocks * 512 < 2 ** 20, "the file is not sparse here");
     const lost = framevise(["check", "--json"], film, home);
     const lock = join(home, "engine.lock");
     while (!existsSync(lock)) await sleep(50);
