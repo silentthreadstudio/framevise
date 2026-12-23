@@ -487,6 +487,7 @@ export interface Rig {
   saving: Promise<void> | undefined;
   open(file: string, fontSize: number): Promise<void>;
   coloured(): Promise<boolean>;
+  plain(): boolean;
   show(fontSize: number): number;
   load(): Promise<void>;
   lines(): number;

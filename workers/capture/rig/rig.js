@@ -128,19 +128,29 @@
       });
     },
     /**
-     * Whether every language in the text is loaded; asked again until it is. Colouring the text
-     * loads what it holds, another language inside one too, and resolves when that is in.
+     * Whether the lines that can be shown have their colours; asked again until they do. Monaco
+     * tokenizes them, which loads what they hold, and colouring no text then resolves once all it
+     * has met is in. The first time it goes through the whole file, so a scroll meets nothing new.
      */
     async coloured() {
       const version = model.getVersionId();
       if (version === inked) return true;
       const language = model.getLanguageId();
-      await monaco.editor.colorize(model.getValue(), language, {});
+      const shown = editor?.getVisibleRanges().at(-1)?.endLineNumber;
+      const last = Math.min(model.getLineCount(), shown ?? model.getLineCount());
+      // A language inside another inside a third is met only once the one around it is in.
+      for (let depth = 0; depth < 3; depth++) {
+        await monaco.editor.colorize("", language, {});
+        model.tokenization.forceTokenization(last);
+      }
       // JSON's colouring comes with its language service instead, which says nothing of itself.
       if (language === "json" && !monaco.editor.tokenize("{}", language)[0][0].type) return false;
+      model.tokenization.forceTokenization(last);
       inked = version;
       return true;
     },
+    /** Past Monaco's own size limit no text is coloured. */
+    plain: () => model.isTooLargeForTokenization(),
     /** Creates the editor, and returns the height of a capital letter in CSS pixels. */
     show(fontSize) {
       const lineHeight = Math.round(fontSize * 1.4);

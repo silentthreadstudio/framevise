@@ -4,11 +4,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Page, type Route } from "playwright-core";
 import { coloured, openEditor } from "../src/editor.ts";
 import { type Gate, openGate } from "../src/gate.ts";
 import { MARK, prepareDocument } from "../src/init.ts";
 import { ORIGIN, serve } from "../src/site.ts";
+import type { Rig } from "../src/take.ts";
 import { skip } from "./pages.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "capture-colour-"));
@@ -106,7 +107,21 @@ describe("the editor's colours", { skip }, () => {
     assert.equal(keyword, "def=rgb(199, 146, 234)");
   });
 
-  test("a language that never arrives fails by name", async () => {
+  test("a fence far below the first screen is coloured once it is scrolled to", async () => {
+    const text = `${"text\n".repeat(400)}\n\`\`\`python\ndef f(): return 42\n\`\`\`\n`;
+    const page = await open("a.md", text, 500);
+    await page.evaluate(() => {
+      const rig = (window as unknown as { rig: Rig }).rig;
+      rig.setScrollTop(rig.topOfLine(400));
+    });
+    await coloured(page, "a.md");
+    await page.clock.runFor(100);
+    const spans = (await colours(page)).flatMap((line) => line.spans);
+    assert.ok(spans.includes("def=rgb(199, 146, 234)"), spans.join(" "));
+  });
+
+  /** The rig with the language files answered by `how`, before the editor is asked for `a.ts`. */
+  async function broken(how: (route: Route) => unknown) {
     const app = mkdtempSync(join(scratch, "app-"));
     writeFileSync(join(app, "a.ts"), "const a = 1;\n");
     const gate = await openGate();
@@ -117,13 +132,27 @@ describe("the editor's colours", { skip }, () => {
       onEnd: () => {},
       onSave: () => {},
     });
-    await context.route(LATE, () => new Promise(() => {}));
+    await context.route(LATE, how);
     const page = await context.newPage();
     await page.goto(`${ORIGIN}/_rig/screen.html`);
-    await assert.rejects(
-      openEditor(page, "a.ts", 29, 1000),
-      /^Error: the editor had not coloured a\.ts after 1 s; reinstall /,
-    );
+    return { context, page };
+  }
+
+  test("a language file that cannot be loaded is named, with what to do", async () => {
+    const { context, page } = await broken((route) => route.fulfill({ status: 404, body: "" }));
+    await assert.rejects(openEditor(page, "a.ts", 29, 5000), {
+      message:
+        /^the editor could not load monaco\/vs\/typescript-[^ ]+\.js, which colours a\.ts; reinstall /,
+    });
+    await context.close();
+  });
+
+  test("a language that never arrives fails by name, without advice to reinstall", async () => {
+    const { context, page } = await broken(() => new Promise(() => {}));
+    await assert.rejects(openEditor(page, "a.ts", 29, 1000), {
+      message:
+        "the editor had not coloured a.ts after 1 s; run the take again when the machine is less busy",
+    });
     await context.unrouteAll({ behavior: "ignoreErrors" });
     await context.close();
   });
