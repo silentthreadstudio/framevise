@@ -195,6 +195,12 @@ describe("checkFloors with the page of its frames", () => {
     }
   });
 
+  test("gives a factor rounded up, and both where the line may be capitals", async () => {
+    const size = await video("factor36", still(picture([40], 36)));
+    const r = await checkFloors({ film: spec, files: { "16x9": size } });
+    assert.match(r.findings[0]?.message ?? "", /^36 px cap .*, must be 1\.2 times larger/);
+  });
+
   test("names every place of a doubt up to ten, then counts the rest", async () => {
     const rows = picture(Array.from({ length: 12 }, (_, k) => 4 + 22 * k));
     const file = await video("many", still(rows));
@@ -820,6 +826,49 @@ describe("copies drawn by the real CLI", {
       `<div style="${BIG};-webkit-text-fill-color:#fff;transition:-webkit-text-fill-color 5s">SLOW WORDS</div>`,
     ]);
     assert.deepEqual(rows, ["fails"], said);
+  });
+
+  test("a small line passes once it is enlarged by the factor it is told", {
+    timeout: 240_000,
+  }, async () => {
+    const texts: [string, number][] = [
+      ["5000 GRAINS", 34],
+      ["No. 17", 40],
+      ["Counted", 17],
+      ["sums are mean", 40],
+      ["seen on seven runs", 23],
+    ];
+    const html = (sizes: number[]) =>
+      texts.map(
+        ([words], k) =>
+          `<div style="width:max-content;white-space:nowrap;font:${sizes[k]}px/60px Arial">${words}</div>`,
+      );
+    const first = await called("factor", html(texts.map(([, size]) => size)));
+    assert.deepEqual(
+      first.rows,
+      texts.map(() => "fails"),
+      first.said,
+    );
+    // The largest factor a line is told, which is the one for capitals.
+    const factors = (JSON.parse(first.said) as { ok: boolean; message: string }[])
+      .flatMap((f) => (f.ok === false ? f.message.split("; ") : []))
+      .flatMap((m) => {
+        const y = m.match(/ at \d+,(\d+) \(/);
+        const told = [...m.matchAll(/([\d.]+) times|, ([\d.]+) if/g)].map((t) =>
+          Number(t[1] ?? t[2]),
+        );
+        return y ? [[Math.floor((Number(y[1]) - 10) / 100), Math.max(...told)] as const] : [];
+      });
+    const by = new Map(factors);
+    const next = await called(
+      "factor-again",
+      html(texts.map(([, size], k) => size * (by.get(k) ?? 1))),
+    );
+    assert.deepEqual(
+      next.rows,
+      texts.map(() => ""),
+      `${first.said}\n${next.said}`,
+    );
   });
 
   /** Letters cut out of, or laid on, a box or a simple shape, which its copy must keep. */

@@ -509,17 +509,37 @@ function floorNamed(format: Format): string {
 /** The most cap a line can have: its measured cap, or the top of its allowed range. */
 const upperCap = (l: TextLine) => l.capPx ?? l.capRange?.[1] ?? 0;
 
+/** Whether a page's words hold capitals or digits and no lowercase, so that they set the cap. */
+const allCapitals = (words: string) => /[\p{Lu}\p{N}]/u.test(words) && !/\p{Ll}/u.test(words);
+
+/**
+ * How many times larger a line must be to reach `floor`, from the height measured on it and the cap
+ * that height stands for, rounded up so that the first correction is large enough. A very small
+ * height is measured a pixel more or less of what it is, so it is counted a pixel short.
+ */
+const timesLarger = (floor: number, px: number, capPerPx = 1) =>
+  Math.ceil((floor / ((px < floor / 2 ? px - 1 : px) * capPerPx)) * 10 - 1e-9) / 10;
+
+/** What a line under the floor needs; `words` are its page's, when it gave them. */
+function needed(l: TextLine, floor: number, words: string): string {
+  if (l.capPx !== undefined) return `, must be ${timesLarger(floor, l.capPx)} times larger`;
+  const x = l.xPx ?? 0;
+  const capitals = timesLarger(floor, x);
+  // With no capital known on screen the height measured is the x-height; else it may be the cap.
+  if (allCapitals(words)) return `, must be ${capitals} times larger`;
+  const lowercase = timesLarger(floor, x, CAP_PER_X.max);
+  return `, must be ${lowercase} times larger, ${capitals} if these are capitals or digits`;
+}
+
 /** A line as the report names it, with its headroom over the floor. */
-function described(l: TextLine, floor: number, passed = false): string {
+function described(l: TextLine, floor: number, passed = false, words = ""): string {
   const where = `at ${l.x},${l.y} (${l.w}x${l.h}, ${l.glyphs} glyph${l.glyphs === 1 ? "" : "s"})`;
   // A pass within the raster tolerance has no headroom, not a negative one.
   const cap = upperCap(l);
   if (cap === 0) return `size not measured ${where}`;
   const headroom = Math.max(round(cap - floor), passed ? 0 : -Infinity);
   const sign = headroom >= 0 ? "+" : "";
-  // Rounded up, so that the first correction is large enough.
-  const times = Math.ceil((floor / cap) * 10 - 1e-9) / 10;
-  const needs = headroom < 0 ? `, must be ${times} times larger` : "";
+  const needs = headroom < 0 ? needed(l, floor, words) : "";
   if (l.capPx !== undefined) return `${l.capPx} px cap ${where}, ${sign}${headroom} px${needs}`;
   const [low, high] = l.capRange ?? [0, 0];
   return `no cap on screen ${where}: x-height ${l.xPx} px allows a cap of ${low}-${high} px, ${sign}${headroom} px at most${needs}`;
@@ -1243,7 +1263,8 @@ export async function checkFloors(
     const failed = (s: Sighting) => {
       const said = says.get(s);
       const words = said?.is === "text" && said.words ? `${JSON.stringify(said.words)}: ` : "";
-      return `${words}${described(s.worst, floor)}${seenOn(s)}`;
+      const read = said?.is === "text" ? said.words : "";
+      return `${words}${described(s.worst, floor, false, read)}${seenOn(s)}`;
     };
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, time));
