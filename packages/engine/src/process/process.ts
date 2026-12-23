@@ -338,8 +338,9 @@ export function openProcess({
   };
   /**
    * The first approval before the current stage whose inputs are no longer those recorded, opened
-   * again. With none, the approval of the step `named`, when it recorded no hashes: nothing else
-   * can say whether it still holds, so the agent that names it is taken at its word.
+   * again. With none, the film step's approval when it is `named` and recorded no hashes: nothing
+   * else can say whether it still holds, and after it no other command reopens a step. An earlier
+   * one is not opened by its name, so that an old command said twice costs no approval.
    */
   const reopenStale = (named: string) => {
     const all = views();
@@ -353,7 +354,7 @@ export function openProcess({
       reopen(v, `its inputs changed: ${listed(changed)}`);
       return { stage: v.stage.id, gate: v.gate.slug, changed };
     }
-    const own = earlier.find((v) => v.stage.id === named);
+    const own = named === "film" ? earlier.find((v) => v.stage.id === named) : undefined;
     if (own && inputsNow && changedSince(own) === undefined) {
       reopen(own, "no hashes were recorded at its approval, and its step was named");
     }

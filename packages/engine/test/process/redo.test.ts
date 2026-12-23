@@ -347,6 +347,27 @@ describe("a submit after an approval's inputs changed", () => {
       assert.equal(now.next()?.step, "package");
     }, false));
 
+  test("opens no earlier approval by its name: an old command costs none", () =>
+    withRedo((f) => {
+      f.through("film");
+      const now = openProcess({
+        journal: f.rig.journal,
+        film: FILM,
+        dir: f.rig.dir,
+        definition: { mode: "film", stages },
+        inputsNow: (step) => Object.fromEntries((OF[step] ?? []).map((n) => [n, "1"])),
+      });
+      for (const step of ORDER.slice(0, -2)) {
+        const body = refusal(() => now.submit(step));
+        assert.match(body.message ?? "", /the current step is package/, step);
+      }
+      for (const step of ORDER.slice(0, -1)) assert.equal(f.state(step), "approve", step);
+      // Naming the film twice opens it once.
+      now.submit("film");
+      now.decide(`${FILM}.film`, "approve");
+      assert.match(refusal(() => now.submit("film")).message ?? "", /the current step is package/);
+    }, false));
+
   test("says nothing about an approval that recorded no hashes", () =>
     withRedo((f) => {
       f.through("styleframes");
