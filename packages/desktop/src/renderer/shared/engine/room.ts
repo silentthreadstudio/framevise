@@ -8,6 +8,7 @@ import {
   type RoomFilmSummary,
   RoomFilmsResponse,
   type RoomNoteRequest,
+  RoomTimelineResponse,
 } from "@framevise/spec";
 import type { RoomHandover } from "../../../preload/bridge.ts";
 
@@ -38,6 +39,8 @@ export interface RoomClient {
     revision?: string,
     range?: readonly [number, number],
   ): Promise<Uint8Array>;
+  /** The lanes of a video of the film: `making` until the engine has made them, so ask again. */
+  timeline(film: string, path: string): Promise<RoomTimelineResponse>;
   decide(gateId: string, request: RoomDecideRequest): Promise<GateDecideResponse>;
   note(request: RoomNoteRequest): Promise<Note>;
   eventsUrl(): string;
@@ -95,8 +98,10 @@ export function createRoomClient(
     };
     return (await ask(at(path), init)).json();
   };
+  const filePath = (film: string, path: string) =>
+    `${encodeURIComponent(film)}/${path.split("/").map(encodeURIComponent).join("/")}`;
   const mediaUrl = (film: string, path: string, revision = "0") =>
-    `${at(`media/${encodeURIComponent(film)}/${path.split("/").map(encodeURIComponent).join("/")}`)}&rev=${encodeURIComponent(revision)}`;
+    `${at(`media/${filePath(film, path)}`)}&rev=${encodeURIComponent(revision)}`;
 
   return {
     films: async () => RoomFilmsResponse.parse(await get("films")).films,
@@ -115,6 +120,8 @@ export function createRoomClient(
         cut: bytes.byteLength > TEXT_BYTES_MAX,
       };
     },
+    timeline: async (film, path) =>
+      RoomTimelineResponse.parse(await get(`timeline/${filePath(film, path)}`)),
     decide: async (gateId, request) =>
       GateDecideResponse.parse(await post(`gates/${encodeURIComponent(gateId)}/decide`, request)),
     note: async (request) => Note.parse(await post("notes", request)),

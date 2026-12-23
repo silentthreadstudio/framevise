@@ -8,6 +8,7 @@ import {
   RoomFilmSummary,
   RoomNoteRequest,
   RoomSubmission,
+  RoomTimelineResponse,
 } from "../../src/index.ts";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
@@ -82,6 +83,25 @@ describe("a listed film", () => {
       { ...film, approvals: { ...film.approvals, now: "Not A Slug" } },
     ]) {
       assert.equal(ok(RoomFilmSummary, bad), false, JSON.stringify(bad));
+    }
+  });
+});
+
+describe("a timeline", () => {
+  const answer = { seconds: 2, lanes: [{ part: "voice", peaks: [0, 1] }] };
+
+  test("is being made, or is the video's length and lanes", () => {
+    assert.ok(ok(RoomTimelineResponse, "making"));
+    assert.ok(ok(RoomTimelineResponse, answer));
+    assert.ok(ok(RoomTimelineResponse, { ...answer, lanes: [] }));
+    for (const bad of [
+      "made",
+      { ...answer, seconds: 0 },
+      { ...answer, lanes: [{ part: "mix", peaks: [] }] },
+      { ...answer, lanes: [{ part: "sound", peaks: [1.1] }] },
+      { ...answer, lanes: [{ part: "sound", peaks: Array(4001).fill(0) }] },
+    ]) {
+      assert.equal(ok(RoomTimelineResponse, bad), false, JSON.stringify(bad).slice(0, 80));
     }
   });
 });

@@ -96,3 +96,16 @@ describe("a read that never answers", () => {
     await expect(client.text("f", "a.md")).rejects.toThrow("did not answer");
   });
 });
+
+describe("a timeline", () => {
+  test("is asked for by the video's path, encoded", async () => {
+    const urls: string[] = [];
+    const fetcher = async (url: string) => {
+      urls.push(url);
+      return Response.json("making");
+    };
+    const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" }, fetcher);
+    expect(await client.timeline("toy", "film/a b.mp4")).toBe("making");
+    expect(urls).toEqual(["http://127.0.0.1:1/room/v0/timeline/toy/film/a%20b.mp4?token=t"]);
+  });
+});

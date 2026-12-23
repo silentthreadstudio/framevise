@@ -37,6 +37,7 @@ import type { Handler } from "../transport/index.ts";
 import type { Events } from "./events.ts";
 import { serveMedia } from "./media.ts";
 import { readSubmissions } from "./submission.ts";
+import { createTimeline } from "./timeline.ts";
 
 export { createEvents, type Events, publishing } from "./events.ts";
 
@@ -59,6 +60,7 @@ export interface RoomOptions {
 export function createRoom(options: RoomOptions): Handler {
   const { journal, films, events, home, token, port, maxBody, log } = options;
   const allowed = tokenCheck(token);
+  const timeline = createTimeline({ home, journal, log });
 
   /** A film by its slug; the registry resolves films by gate id, whose gate part plays no part. */
   const bySlug = (slug: string) => {
@@ -178,6 +180,10 @@ export function createRoom(options: RoomOptions): Handler {
         const found = serveMedia(bySlug(decoded(slug)).dir, file.join("/"), request);
         if (!found) throw notFound("no such file in the film");
         return found;
+      }
+      if (head === "timeline" && rest.length > 1) {
+        const [slug, ...file] = rest;
+        return timeline.serve(bySlug(decoded(slug)), file.join("/"));
       }
     }
     if (request.method === "POST") {

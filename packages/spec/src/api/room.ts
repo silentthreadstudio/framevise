@@ -192,6 +192,35 @@ export const RoomNoteRequest = z
   });
 export type RoomNoteRequest = z.infer<typeof RoomNoteRequest>;
 
+/** The most peaks one lane of the timeline holds. */
+export const PEAKS_MAX = 4000;
+
+export const RoomLane = z.strictObject({
+  /** A part of the film's sound, or `sound`: all of the video's own track. */
+  part: z.enum(["voice", "music", "effects", "sound"]),
+  /**
+   * The loudest sample of each of as many equal slices of the video, from 0 to 1. All lanes of an
+   * answer share one scale: 1 is the loudest sample among them.
+   */
+  peaks: z.array(z.number().min(0).max(1)).max(PEAKS_MAX),
+});
+export type RoomLane = z.infer<typeof RoomLane>;
+
+/** The timeline of one version of a video. */
+export const RoomTimeline = z.strictObject({
+  seconds: z.number().positive(),
+  /** A silent part has no lane; a video with no sound has none. */
+  lanes: z.array(RoomLane).max(3),
+});
+export type RoomTimeline = z.infer<typeof RoomTimeline>;
+
+/**
+ * `GET /room/v0/timeline/<film>/<path of an mp4>`: `making` while the engine makes it, so ask
+ * again; a refusal's sentence when it cannot be made.
+ */
+export const RoomTimelineResponse = z.union([z.literal("making"), RoomTimeline]);
+export type RoomTimelineResponse = z.infer<typeof RoomTimelineResponse>;
+
 const [GateEvent, JobEvent, NoteEvent] = EngineEvent.options;
 
 /**
