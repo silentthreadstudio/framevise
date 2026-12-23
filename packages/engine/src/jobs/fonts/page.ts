@@ -6,101 +6,22 @@
  * wide: what the family lacks measures exactly that.
  */
 
-/** A table of `length` bytes, filled by `write` in big-endian 16 and 32 bit numbers. */
-function table(
-  length: number,
-  write: (put: { u16(...v: number[]): void; u32(...v: number[]): void }) => void,
-): Buffer {
-  const bytes = Buffer.alloc(length);
-  let at = 0;
-  write({
-    u16: (...values) => {
-      for (const v of values) at = bytes.writeUInt16BE(v & 0xffff, at);
-    },
-    u32: (...values) => {
-      for (const v of values) at = bytes.writeUInt32BE(v >>> 0, at);
-    },
-  });
-  return bytes;
-}
-
-const padded = (b: Buffer) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
-
-/** A font of one empty glyph, 3 em wide, for every code point (cmap format 13). */
-export function blankFont(name = "fv-none"): Buffer {
-  const EM = 1000;
-  const ADVANCE = 3000;
-  const text = Buffer.from(name, "utf16le").swap16();
-  const names = table(6 + 12 * 4, (w) => {
-    w.u16(0, 4, 54);
-    for (const id of [1, 2, 4, 6]) w.u16(3, 1, 0x409, id, text.length, 0);
-  });
-  const tables: Record<string, Buffer> = {
-    "OS/2": table(78, (w) => {
-      w.u16(0, ADVANCE, 400, 5, 0);
-      w.u16(...Array<number>(11).fill(0));
-      w.u32(0, 0, 0, 0, 0, 0);
-      w.u16(0);
-      w.u32(0x20202020);
-      w.u16(0x40, 0, 0xffff, 800, -200, 0, 800, 200);
-    }),
-    cmap: table(12 + 28, (w) => {
-      w.u16(0, 1, 3, 10);
-      w.u32(12);
-      w.u16(13, 0);
-      w.u32(28, 0, 1, 0, 0x10ffff, 1);
-    }),
-    glyf: table(4, (w) => w.u32(0)),
-    head: table(54, (w) => {
-      w.u32(0x10000, 0x10000, 0, 0x5f0f3cf5);
-      w.u16(0, EM);
-      w.u32(0, 0, 0, 0);
-      w.u16(0, 0, 0, 0, 0, 8, 2, 0, 0);
-    }),
-    hhea: table(36, (w) => {
-      w.u32(0x10000);
-      w.u16(800, -200, 0, ADVANCE, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1);
-    }),
-    hmtx: table(6, (w) => w.u16(ADVANCE, 0, 0)),
-    loca: table(6, (w) => w.u16(0, 0, 0)),
-    maxp: table(32, (w) => {
-      w.u32(0x10000);
-      w.u16(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0);
-    }),
-    name: Buffer.concat([names, text]),
-    post: table(32, (w) => {
-      w.u32(0x30000, 0);
-      w.u16(0, 0);
-      w.u32(0, 0, 0, 0, 0);
-    }),
-  };
-  const tags = Object.keys(tables);
-  const sum = (b: Buffer) => {
-    const whole = padded(b);
-    let total = 0;
-    for (let i = 0; i < whole.length; i += 4) total = (total + whole.readUInt32BE(i)) >>> 0;
-    return total;
-  };
-  let at = 12 + 16 * tags.length;
-  const index: Buffer[] = [];
-  const body: Buffer[] = [];
-  for (const tag of tags) {
-    const b = tables[tag] as Buffer;
-    const entry = Buffer.alloc(16);
-    entry.write(tag, 0, "latin1");
-    entry.writeUInt32BE(sum(b), 4);
-    entry.writeUInt32BE(at, 8);
-    entry.writeUInt32BE(b.length, 12);
-    index.push(entry);
-    body.push(padded(b));
-    at += padded(b).length;
-  }
-  const header = table(12, (w) => {
-    w.u32(0x10000);
-    w.u16(tags.length, 128, 3, tags.length * 16 - 128);
-  });
-  return Buffer.concat([header, ...index, ...body]);
-}
+/**
+ * `fv-none`: a TrueType font of one empty glyph, 3 em wide, mapped from every code point (a `cmap`
+ * of format 13), with just the tables a browser asks for.
+ */
+const BLANK_FONT = [
+  "AAEAAAAKAIAAAwAgT1MvMiWaLnQAAACsAAAATmNtYXAAIQA0AAAA/AAAAChnbHlmAAAAAAAAASQA",
+  "AAAEaGVhZF8TQOUAAAEoAAAANmhoZWEDIgryAAABYAAAACRobXR4C7gAAAAAAYQAAAAGbG9jYQAA",
+  "AAAAAAGMAAAABm1heHAAAwACAAABlAAAACBuYW1lAZkR0wAAAbQAAABEcG9zdAADAAAAAAH4AAAA",
+  "IAAAC7gBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAgICAgAEAAAP//AyD/OAAAAyAAyAAAAAAAAQADAAoAAAAMAA0AAAAAABwAAAAAAAAAAQAAAAAA",
+  "EP//AAAAAQAAAAAAAQAAAAEAAAAAAABfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAgAAgAAAAAAAAABAAADIP84AAALuAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQu4AAAAAAAAAAAA",
+  "AAAAAAAAAQAAAAIAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABAA4AAAAD",
+  "AAEECQACAA4AAAADAAEECQAEAA4AAAADAAEECQAGAA4AAABmAHYALQBuAG8AbgBlAAMAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+].join("");
 
 /** A shown text, as the page tells it. */
 export interface Said {
@@ -254,4 +175,4 @@ const SCRIPT = String.raw`
 `;
 
 /** The script for `Page.addScriptToEvaluateOnNewDocument`. */
-export const pageScript = () => SCRIPT.replace("@@FONT@@", blankFont().toString("base64"));
+export const pageScript = () => SCRIPT.replace("@@FONT@@", BLANK_FONT);
