@@ -31,7 +31,8 @@
  *
  * Where framevise draws the frame itself, a line under the floor is looked up in its page: the frame
  * is drawn again with every text unpainted, and if the line's place changes it is text and fails,
- * with its words. If it does not, it is drawn again with boxes and simple shapes unpainted: what
+ * with its words; where the copy differs elsewhere as well, it is held against a plain copy of the
+ * page instead of the frame, if that one is the frame. If it does not change, it is drawn again with boxes and simple shapes unpainted: what
  * goes then (a circle, ellipse, rect, line, border or box that nothing clips, masks or fills with a
  * picture) is a drawing and no finding. Anything else (a path, a polygon, a canvas, a picture, a
  * video), and a copy that cannot be made or does not match the frame, is "could not tell", never a
@@ -62,6 +63,8 @@
  *   Arial Black) can go unfound;
  * - lettering built of plain rects or boxes (a pixel face, a logo made of rectangles) passes the
  *   page lookup as drawn;
+ * - a stencil passes it too: a path or a background picture with letter holes, in the ground's
+ *   colour, laid over a plain box;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;
  * - text partly hidden by a mask is measured by the part that shows where no other frame is read (a
  *   still) or where it stays hidden that way for a second on each side.
