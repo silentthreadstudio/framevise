@@ -1,8 +1,8 @@
 /**
  * The inputs of an approval: what the step it approves was made from, and what it showed. They are
- * hashed at the approval (`hashes.ts`) and compared with the files as they are later, so an approval
- * stands through a redo exactly when nothing it rests on changed (D32, D66). This table is the one
- * list.
+ * hashed when the step is submitted (`hashes.ts`), recorded with the approval, and compared with the
+ * files as they are later, so an approval stands through a redo exactly when nothing it rests on
+ * changed (D32, D66). This table is the one list.
  */
 import type { Journal } from "../journal/index.ts";
 
@@ -11,7 +11,9 @@ export type Inputs = Record<string, string>;
 
 export type Input =
   | "idea.md"
-  | "concept.json"
+  /** The concept as written down: all the concept step leaves but the notes in `concepts.md`. */
+  | "the concept"
+  | "concept outputs"
   /** The files a step leaves: what its stage `expects`; of `film.json` only what the look writes. */
   | "research outputs"
   | "look outputs"
@@ -30,9 +32,9 @@ export type Input =
  */
 export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
   research: ["idea.md", "research outputs"],
-  concept: ["research outputs", "concept.json"],
-  script: ["concept.json", "source list", "source files", "music"],
-  look: ["concept.json", "look outputs"],
+  concept: ["research outputs", "concept outputs"],
+  script: ["the concept", "source list", "source files", "music"],
+  look: ["the concept", "look outputs"],
   styleframes: ["look outputs", "styleframes outputs"],
   beat: ["look outputs", "styleframes outputs", "beat videos"],
   film: ["look outputs", "film videos"],
@@ -41,7 +43,8 @@ export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
 /** The step whose own work an input is: while it is asked again, what rests on it is too. */
 const MADE_BY: Partial<Record<Input, string>> = {
   "research outputs": "research",
-  "concept.json": "concept",
+  "the concept": "concept",
+  "concept outputs": "concept",
   "look outputs": "look",
   "styleframes outputs": "styleframes",
 };
@@ -53,9 +56,18 @@ export const restsOn = (step: string): string[] =>
     return made === undefined || made === step ? [] : [made];
   });
 
-/** The recorded names whose thing is not byte for byte as it was, or is gone. */
+/** The engine's method a hash was made by, written before it; none for a file's own bytes. */
+const method = (hash: string) => hash.slice(0, hash.indexOf(":") + 1);
+
+/**
+ * The recorded names whose thing is not byte for byte as it was, or is gone. A hash made by another
+ * method than today's cannot be compared, and says nothing of the thing.
+ */
 export function changedInputs(recorded: Inputs, now: Inputs): string[] {
-  return Object.keys(recorded).filter((name) => now[name] !== recorded[name]);
+  return Object.entries(recorded).flatMap(([name, was]) => {
+    const is = now[name];
+    return is === was || (is !== undefined && method(is) !== method(was)) ? [] : [name];
+  });
 }
 
 /** Where a gate of a film stands in the journal's records about its approvals. */
@@ -65,16 +77,19 @@ export function approvalsOf(journal: Journal, film: string, gateId: string) {
     .filter((d) => d.gate_id === gateId && d.decision.verdict === "approve");
   const approvedAt = approvals.at(-1)?.seq ?? 0;
   let recorded: Inputs | undefined;
+  /** What the step's latest submission was made from and showed, with its seq. */
+  let submitted: { seq: number; inputs: Inputs } | undefined;
   /** The seq of the latest reopening that asks for the step again, 0 when there is none. */
   let resendAt = 0;
   for (const { seq, record } of journal.approvals(film)) {
     if (record.gate_id !== gateId) continue;
     // A record older than the latest approval was of an earlier one.
     if (record.what === "recorded" && seq > approvedAt) recorded = record.inputs;
+    if (record.what === "submitted") submitted = { seq, inputs: record.inputs };
     if (record.what === "reopened" && record.resend) resendAt = seq;
   }
   /** `earlierAt`: the approval before the latest one. */
-  return { recorded, resendAt, earlierAt: approvals.at(-2)?.seq ?? 0 };
+  return { recorded, submitted, resendAt, earlierAt: approvals.at(-2)?.seq ?? 0 };
 }
 
 /** What was recorded at the gate's latest approval; undefined when nothing was. */

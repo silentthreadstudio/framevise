@@ -19,12 +19,12 @@ export interface DecisionEntry {
 }
 
 /**
- * What the engine knows of an approval beyond the owner's decision: the hashes of its inputs as they
- * were then, that it was kept through a redo, or that it was opened again. `resend` also asks for
+ * What the engine knows of an approval beyond the owner's decision: the hashes of its inputs as its
+ * step was submitted and as it was approved with them, that it was kept through a redo, or that it was opened again. `resend` also asks for
  * the step to be submitted again.
  */
 export type ApprovalRecord = { gate_id: GateId } & (
-  | { what: "recorded"; inputs: Record<string, string> }
+  | { what: "submitted" | "recorded"; inputs: Record<string, string> }
   | { what: "kept"; reason: string }
   | { what: "reopened"; reason: string; resend: boolean }
 );

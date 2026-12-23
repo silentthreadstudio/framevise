@@ -26,6 +26,13 @@ const canonical = (value: unknown): string =>
       : v,
   );
 
+/**
+ * The methods behind the hashes that are not of a file's own bytes: raise one when `pictureOf` or
+ * `soundOf` comes to hash the same film differently, and no approval is asked again for that alone.
+ */
+export const PICTURE_METHOD = "picture-1";
+export const SOUND_METHOD = "sound-1";
+
 /** The hashes of sound files, kept beside each caller's `digests` and dropped with them. */
 const soundDigests = new WeakMap<Digests, Map<string, string>>();
 
@@ -86,7 +93,10 @@ async function collect(
       // What may not be read is as good as missing.
     }
   };
-  /** A folder's files, and the list of them, so one added is a change too. */
+  /**
+   * A folder's files, and the list of them, so one added is a change too. Not of the measurements:
+   * one added backs a new number and changes nothing that was approved.
+   */
   const folder = async (path: string) => {
     const names: string[] = [];
     const seen = new Set<string>();
@@ -104,7 +114,7 @@ async function collect(
     };
     walk(path.replace(/\/$/, ""));
     if (!seen.size) return;
-    inputs[path] = sha(canonical(names));
+    if (path !== "research/measurements/") inputs[path] = sha(canonical(names));
     for (const name of names) await file(name);
   };
   const path = (at: string) => (at.endsWith("/") ? folder(at) : file(at));
@@ -177,20 +187,14 @@ async function collect(
       const own = readFilm(dir);
       for (const part of parts(own.film)) {
         const beat = "beats" in own.film ? part.id : undefined;
-        inputs[`beat ${part.id} as drawn in ${format}`] = await pictureOf(
-          journal,
-          film,
-          own.film,
-          format,
-          beat,
-          digests,
-        );
+        const picture = await pictureOf(journal, film, own.film, format, beat, digests);
+        inputs[`beat ${part.id} as drawn in ${format}`] = `${PICTURE_METHOD}:${picture}`;
         if (beat === undefined) break;
       }
       const known = soundDigests.get(digests) ?? new Map<string, string>();
       soundDigests.set(digests, known);
       const sound = await soundOf(own, undefined, format, known);
-      inputs[`the film's sound in ${format}`] = sound.hash;
+      inputs[`the film's sound in ${format}`] = `${SOUND_METHOD}:${sound.hash}`;
     } catch (e) {
       // A film that cannot be drawn leaves these out, which reads as changed.
       const unreadable = typeof (e as { code?: unknown }).code === "string";
@@ -200,7 +204,12 @@ async function collect(
 
   const read: Record<Input, () => Promise<unknown> | unknown> = {
     "idea.md": () => file("idea.md"),
-    "concept.json": () => file("concept.json"),
+    "the concept": async () => {
+      for (const at of outputs("concept")) if (at !== "concepts.md") await path(at);
+    },
+    "concept outputs": async () => {
+      for (const at of outputs("concept")) await path(at);
+    },
     "research outputs": async () => {
       for (const at of outputs("research")) await path(at);
     },
