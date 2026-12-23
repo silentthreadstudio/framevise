@@ -525,6 +525,22 @@ def refusal(keys: dict[str, str], words: dict[str, str], hint: str | None) -> Jo
     return JobError(f"{reasons}: {hint}" if hint else reasons)
 
 
+def takes_form(word: str) -> bool:
+    """Whether a key of input.spoken can name the word: not one of punctuation alone, or broken."""
+    return not film({word: ""})[1]
+
+
+def word_hint(words: dict[str, bool], either: str, written: str) -> str:
+    """What to do about the refused words, each with whether input.spoken can give it a form: `either` offers
+    a form or the script, `written` the script alone."""
+    closed = [word for word, takes in words.items() if not takes]
+    if not closed:
+        return either
+    if len(closed) == len(words):
+        return written
+    return f"for {', '.join(map(repr, closed))}, {written}; for any other word, {either}"
+
+
 def broken(text: str) -> bool:
     """Half of a surrogate pair: JSON can carry one, and no file or library takes it."""
     return any("\ud800" <= c <= "\udfff" for c in text)

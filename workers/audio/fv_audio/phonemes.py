@@ -17,7 +17,8 @@ STRESS = "ˈˌ"
 SILENT = frozenset(".,;:!?…—–-_/\"'“”‘’()[]{}`")
 SENTENCE_END = frozenset(".!?…")
 
-HINT = "give its spoken form in input.spoken, or write it in the script as it is said"
+WRITE_HINT = "write it in the script as it is said"
+HINT = f"give its spoken form in input.spoken, or {WRITE_HINT}"
 # What misaki reads wrongly without a word: each gets no error from it, so the script word is looked at.
 FRACTION = re.compile(r"\d/\d")  # 1/2 is read "one two"
 INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W_])")  # e.g. U.S. Ph.D.
@@ -212,7 +213,8 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
     is wrong with its keys (spoken.film), `vocab` the sounds the voice reads. Everything that cannot be
     said is named in one JobError: the keys, then each word and amount once, in script order."""
     film = film or {}
-    out, bad, plain_word, amount = [], {}, False, False
+    out, bad, amount = [], {}, False
+    refused: dict[str, bool] = {}  # each word, with whether input.spoken can give it a form
     for line in lines:
         words = line.split()
         for missing, after in spoken.unformed(words, spoken.units(words, film)):
@@ -224,10 +226,13 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
                 said_line.append((text, said))
             elif spoken.nfc(text) not in bad:
                 bad[spoken.nfc(text)] = why
-                plain_word |= why.startswith("the word")
+                if why.startswith("the word"):
+                    too_long = sum(c.isdigit() for c in text) > DIGITS
+                    refused[text] = spoken.takes_form(text) and not too_long
         out.append(said_line)
     if keys or bad:
-        hints = [hint for hint, wanted in ((HINT, plain_word), (spoken.AMOUNT_HINT, amount)) if wanted]
+        hints = [spoken.word_hint(refused, HINT, WRITE_HINT)] if refused else []
+        hints += [spoken.AMOUNT_HINT] if amount else []
         raise spoken.refusal(keys or {}, bad, "; ".join(hints) or None)
     if all(word in spoken.MARKS for line in out for word, _ in line):
         raise JobError("the script is only punctuation: there is nothing to say")

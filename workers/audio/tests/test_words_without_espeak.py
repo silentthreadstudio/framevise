@@ -76,7 +76,9 @@ def test_a_word_that_would_be_silent_or_partly_said_fails_by_name(english, line,
     with pytest.raises(JobError) as e:
         phonemes.words(english, line)
     assert repr(word) in str(e.value)
-    assert "input.spoken" in str(e.value) and "spoken.json" not in str(e.value)
+    # A word of punctuation alone takes no key, so only the script is offered for it.
+    assert ("input.spoken" in str(e.value)) == (word not in ("?!", "[]"))
+    assert "write it in the script as it is said" in str(e.value) and "spoken.json" not in str(e.value)
 
 
 @pytest.mark.parametrize("line", ["useState() returns [a, b];", 'She said "yes" (twice)...', "Use `map` and/or a snake_case name."])

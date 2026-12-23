@@ -85,7 +85,8 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
     every word with nothing to hear is named in one JobError; a mark standing alone has none and is
     allowed."""
     split = tokenizer()
-    stretches, bad, plain_word, amount = [], {}, False, False
+    stretches, bad, amount = [], {}, False
+    refused: dict[str, bool] = {}  # each word, with whether input.spoken can give it a form
     for line in lines:
         words = line.split()
         line_units = spoken.units(words, film)
@@ -113,11 +114,14 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
                     why = f"the spoken form {own!r} of {text!r} has no sound to align: change it in input.spoken"
             if why and spoken.nfc(text) not in bad:
                 bad[spoken.nfc(text)] = why
-                plain_word |= why.startswith("the word")
+                if why.startswith("the word"):
+                    refused[text] = spoken.takes_form(text)
             stretches.append((words[start:end], said, n))
     if keys or bad:
-        word_hint = "give its spoken words in input.spoken, or write it as it is said"
-        hints = [hint for hint, wanted in ((word_hint, plain_word), (spoken.AMOUNT_HINT, amount)) if wanted]
+        written = "write it as it is said"
+        either = f"give its spoken words in input.spoken, or {written}"
+        hints = [spoken.word_hint(refused, either, written)] if refused else []
+        hints += [spoken.AMOUNT_HINT] if amount else []
         raise spoken.refusal(keys, bad, "; ".join(hints) or None)
     if not any(n for _, _, n in stretches):
         raise JobError("the script is only punctuation: there is nothing to align")
