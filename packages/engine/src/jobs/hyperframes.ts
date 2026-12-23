@@ -22,7 +22,6 @@
  * stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
  */
 import { execFile } from "node:child_process";
-
 import {
   constants,
   copyFileSync,
@@ -32,13 +31,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
-  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -50,7 +50,7 @@ import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./f
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import { childEnv } from "./proc/port.ts";
-import type { RunContext, Runner } from "./runner.ts";
+import type { RunContext, Runner, RunResult } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
 /**
@@ -98,10 +98,76 @@ const DISK_FULL = "the disk filled up during this render: free some space and re
 const SAYS_DISK_FULL =
   /ENOSPC|EDQUOT|no space left on device|disk quota exceeded|disk filled up|low disk space/i;
 
-export function freeGb(dir: string): number {
-  const s = statfsSync(dir);
-  return (s.bavail * s.bsize) / 1e9;
+/** The free space, in GB, on the volume of a folder; NaN from a volume that reports nonsense. */
+export async function freeGb(dir: string): Promise<number> {
+  const s = await statfs(dir);
+  return s.blocks > 0 && s.bavail >= 0 ? (s.bavail * s.bsize) / 1e9 : Number.NaN;
 }
+
+export type FreeDisk = (dir: string) => number | Promise<number>;
+
+/** How long a volume has to say how much room it has; a network drive may never. */
+const ANSWER_MS = 5_000;
+
+/**
+ * Asks `read` without ever waiting on a volume that does not answer: undefined where it cannot be
+ * read, answers nonsense, or has not answered in time.
+ */
+export function diskSpace(read: FreeDisk = freeGb) {
+  const asking = new Map<string, Promise<number | undefined>>();
+  return async (dir: string): Promise<number | undefined> => {
+    // A volume that never answers is asked once: each question holds a thread until it does.
+    let question = asking.get(dir);
+    if (!question) {
+      question = (async () => read(dir))()
+        .then(
+          (gb) => (Number.isFinite(gb) && gb >= 0 ? gb : undefined),
+          () => undefined,
+        )
+        .finally(() => asking.delete(dir));
+      asking.set(dir, question);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((done) => {
+      timer = setTimeout(() => done(undefined), ANSWER_MS);
+    });
+    return Promise.race([question, late]).finally(() => clearTimeout(timer));
+  };
+}
+
+/** A disk mounted beside the startup one, by the name its path gives. */
+const MOUNTED = /^\/Volumes\/([^/]+)/;
+
+/**
+ * The disk a folder is on, as Finder names it: the one mounted under `/Volumes`, else the startup
+ * disk. Where neither is known (no Mac), the folder says it.
+ */
+export function diskOf(dir: string): string {
+  let name = MOUNTED.exec(dir)?.[1];
+  try {
+    // The startup disk's entry is a link to the root; the others are never looked into.
+    name ??= readdirSync("/Volumes", { withFileTypes: true }).find(
+      (e) => e.isSymbolicLink() && readlinkSync(`/Volumes/${e.name}`) === "/",
+    )?.name;
+  } catch {}
+  return name === undefined ? `the volume of ${dir}` : `the disk ${name}`;
+}
+
+/** What to say when the folder `at`, which a render works in, is no longer there. */
+export function goneDuringRender(at: string): string {
+  const mounted = MOUNTED.exec(at);
+  return mounted && !existsSync(mounted[0])
+    ? `the disk ${mounted[1]} was disconnected during this render: connect it and render again`
+    : `${at} went away during this render: connect its disk, or put the folder back, and render again`;
+}
+
+/** The free GB to the tenth a sentence shows, never more than there is. */
+const tenth = (gb: number) => (Math.floor(gb * 10) / 10).toFixed(1);
+
+/** A volume reporting none at all may be wrong, so its owner is not sent to free space. */
+const NONE_FREE =
+  "reports no free space: if Finder shows room there, it is not telling how much, so keep the " +
+  "film on another disk";
 
 /** The file, named to the CLI's process, that `FONT_HOOK` writes to. */
 const FONT_LOG = "FRAMEVISE_FONT_LOG";
@@ -234,7 +300,7 @@ export interface HyperframesOptions {
   /** How a judged frame moves into the frame folder; `renameSync` by default. */
   rename?: (from: string, to: string) => void;
   /** The free space, in GB, on the volume of a folder; read from the system by default. */
-  freeDiskGb?: (dir: string) => number;
+  freeDiskGb?: FreeDisk;
   /** How often a drawing job reads it, in milliseconds; 2000 by default. */
   watchMs?: number;
 }
@@ -252,15 +318,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const base = options.scratch ?? tmpdir();
   pageScratch = options.scratch ?? pageScratch;
   const move = options.rename ?? renameSync;
-  const readFree = options.freeDiskGb ?? freeGb;
-  /** The free disk to the tenth a sentence shows, or undefined where it cannot be read. */
-  const free = (dir: string): number | undefined => {
-    try {
-      return Math.floor(readFree(dir) * 10) / 10;
-    } catch {
-      return undefined;
-    }
-  };
+  const free = diskSpace(options.freeDiskGb);
   discardDeadCaches();
   return {
     kind: HYPERFRAMES_KIND,
@@ -270,114 +328,121 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     },
     async run(raw, ctx) {
       const input = parseInput(raw);
-      const version = input.runners.hyperframes;
-      const folder = frameFolder(resolve(input.frames), input.film);
-      const own: Own = (name, options) => inFrames(folder, name, input.film, options);
-      claim(own, folder, input, await ffmpegVersion());
-      // Left in the frame folder by an engine killed before it could clear them.
-      for (const entry of readdirSync(folder)) {
-        if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));
-      }
-      const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
-      const undrawn = list
-        .filter((chunk) => !rendered(folder, chunk))
-        .reduce((frames, chunk) => frames + chunk.end - chunk.start, 0);
-      // The cache, the chunks and the finished frames may each be on a volume of their own.
-      const volumes = [tmpdir(), base, folder];
-      if (undrawn > 0) {
-        mkdirSync(base, { recursive: true, mode: 0o700 });
-        askRoom(free, volumes, undrawn);
-      }
-      const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
-      const inherited = childEnv();
-      const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_HOOK)}`;
-      const env = {
-        ...inherited,
-        NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
-        ...NO_TELEMETRY,
-        HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
-        HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
-      };
-      /** Aborts, with the reason, once a volume the job writes to is short of the margin. */
-      const short = new AbortController();
-      const look = () => {
-        for (const dir of volumes) {
-          const has = free(dir);
-          if (has === undefined || has >= DISK_MARGIN_GB) continue;
-          short.abort(
-            new Error(
-              `this render was stopped with ${has.toFixed(1)} GB of free disk left on the volume ` +
-                `of ${dir}: the clip or the film needs more, so free some space and render again`,
-            ),
-          );
-          return;
-        }
-      };
-      let watch: ReturnType<typeof setInterval> | undefined;
-      const exec: RunContext["exec"] = (argv, spawned) =>
-        ctx.exec(argv, { ...spawned, signal: short.signal });
-      /**
-       * Refuses a link that has arrived on the way to the frames or the project, and starts the
-       * watch when the job's first turn comes: a job still waiting writes nothing.
-       */
-      const beforeStart = () => {
-        own("");
-        askProject(input);
-        if (watch !== undefined) return;
-        look();
-        watch = setInterval(look, options.watchMs ?? WATCH_MS);
-        watch.unref();
-      };
-      const renderIn = async (out: string, chunk: Chunk) => {
-        const stdout: string[] = [];
-        const fonts = join(dirname(out), "fonts-lost");
-        const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
-          env: { ...env, [FONT_LOG]: fonts },
-          beforeStart,
-          onLine: (line) => stdout.push(line),
-        });
-        // A stopped process says nothing of why, and may even have exited 0.
-        short.signal.throwIfAborted();
-        askFonts(fonts);
-        if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
-        const files = written(out, chunk);
-        const why = await blank(out, files, input, chunk, exec);
-        short.signal.throwIfAborted();
-        if (why === undefined) place(own, move, out, files, chunk);
-        return why;
-      };
-      const render = async (chunk: Chunk) => {
-        mkdirSync(base, { recursive: true, mode: 0o700 });
-        const scratch = mkdtempSync(join(base, "fv-chunk-"));
-        try {
-          return await renderIn(join(scratch, `.chunk-${chunk.start}`), chunk);
-        } finally {
-          rmSync(scratch, { recursive: true, force: true });
-        }
-      };
       try {
-        for (const [i, chunk] of list.entries()) {
-          if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
-            const again = await render(chunk);
-            if (again !== undefined) {
-              throw new Error(
-                `frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`,
-              );
-            }
-          }
-          ctx.progress((i + 1) / list.length);
-        }
+        return await draw(input, ctx);
       } catch (e) {
-        const { code } = e as NodeJS.ErrnoException;
-        throw code === "ENOSPC" || code === "EDQUOT" ? new Error(DISK_FULL) : e;
-      } finally {
-        clearInterval(watch);
-        discard(cache);
+        const at = input.film ?? dirname(resolve(input.frames));
+        throw existsSync(at) ? e : new Error(goneDuringRender(at));
       }
-      const output: HyperframesOutput = { folder, frames: input.to - input.from };
-      return { credits: 0, output };
     },
   };
+
+  async function draw(input: HyperframesInput, ctx: RunContext): Promise<RunResult> {
+    const version = input.runners.hyperframes;
+    const folder = frameFolder(resolve(input.frames), input.film);
+    const own: Own = (name, options) => inFrames(folder, name, input.film, options);
+    claim(own, folder, input, await ffmpegVersion());
+    // Left in the frame folder by an engine killed before it could clear them.
+    for (const entry of readdirSync(folder)) {
+      if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));
+    }
+    const list = chunks(input.from, input.to, input.chunkFrames ?? MAX_CHUNK_FRAMES);
+    const undrawn = list
+      .filter((chunk) => !rendered(folder, chunk))
+      .reduce((frames, chunk) => frames + chunk.end - chunk.start, 0);
+    // The cache, the chunks and the finished frames may each be on a volume of their own.
+    const volumes = [tmpdir(), base, folder];
+    if (undrawn > 0) {
+      mkdirSync(base, { recursive: true, mode: 0o700 });
+      await askRoom(free, volumes, undrawn);
+    }
+    const cache = mkdtempSync(join(tmpdir(), `${CACHE_PREFIX}${process.pid}-`));
+    const inherited = childEnv();
+    const hook = `--import=data:text/javascript,${encodeURIComponent(FONT_HOOK)}`;
+    const env = {
+      ...inherited,
+      NODE_OPTIONS: [inherited.NODE_OPTIONS, hook].filter(Boolean).join(" "),
+      ...NO_TELEMETRY,
+      HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
+      HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
+    };
+    /** Aborts, with the reason, once a volume the job writes to is short of the margin. */
+    const short = new AbortController();
+    const look = async () => {
+      for (const dir of volumes) {
+        const has = await free(dir);
+        if (has === undefined || has >= DISK_MARGIN_GB) continue;
+        const why =
+          has === 0
+            ? `this render was stopped: ${diskOf(dir)} ${NONE_FREE}`
+            : `this render was stopped with ${tenth(has)} GB of free disk left on ${diskOf(dir)}: ` +
+              "the clip or the film needs more, so free some space and render again";
+        short.abort(new Error(why));
+        return;
+      }
+    };
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const exec: RunContext["exec"] = (argv, spawned) =>
+      ctx.exec(argv, { ...spawned, signal: short.signal });
+    /**
+     * Refuses a link that has arrived on the way to the frames or the project, and starts the
+     * watch when the job's first turn comes: a job still waiting writes nothing.
+     */
+    const beforeStart = () => {
+      own("");
+      askProject(input);
+      if (watch !== undefined) return;
+      void look();
+      watch = setInterval(look, options.watchMs ?? WATCH_MS);
+      watch.unref();
+    };
+    const renderIn = async (out: string, chunk: Chunk) => {
+      const stdout: string[] = [];
+      const fonts = join(dirname(out), "fonts-lost");
+      const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
+        env: { ...env, [FONT_LOG]: fonts },
+        beforeStart,
+        onLine: (line) => stdout.push(line),
+      });
+      // A stopped process says nothing of why, and may even have exited 0.
+      short.signal.throwIfAborted();
+      askFonts(fonts);
+      if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
+      const files = written(out, chunk);
+      const why = await blank(out, files, input, chunk, exec);
+      short.signal.throwIfAborted();
+      if (why === undefined) place(own, move, out, files, chunk);
+      return why;
+    };
+    const render = async (chunk: Chunk) => {
+      mkdirSync(base, { recursive: true, mode: 0o700 });
+      const scratch = mkdtempSync(join(base, "fv-chunk-"));
+      try {
+        return await renderIn(join(scratch, `.chunk-${chunk.start}`), chunk);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    };
+    try {
+      for (const [i, chunk] of list.entries()) {
+        if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
+          const again = await render(chunk);
+          if (again !== undefined) {
+            throw new Error(`frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`);
+          }
+        }
+        ctx.progress((i + 1) / list.length);
+      }
+    } catch (e) {
+      const { code } = e as NodeJS.ErrnoException;
+      throw code === "ENOSPC" || code === "EDQUOT" ? new Error(DISK_FULL) : e;
+    } finally {
+      clearInterval(watch);
+      discard(cache);
+    }
+    const output: HyperframesOutput = { folder, frames: input.to - input.from };
+    return { credits: 0, output };
+  }
 }
 
 function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[] {
@@ -414,16 +479,21 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
 }
 
 /** Refuses a job whose frames cannot fit on one of the volumes of `dirs`, before it draws. */
-function askRoom(free: (dir: string) => number | undefined, dirs: string[], frames: number): void {
+async function askRoom(
+  free: (dir: string) => Promise<number | undefined>,
+  dirs: string[],
+  frames: number,
+): Promise<void> {
   // To the tenth the sentence shows, so what it says is there is never what it says is needed.
   const needs = Math.ceil((DISK_MARGIN_GB + (frames * LEAST_FRAME_BYTES) / 1e9) * 10) / 10;
   for (const dir of dirs) {
-    const has = free(dir);
+    const has = await free(dir);
     if (has === undefined || has >= needs) continue;
-    throw new Error(
-      `this render needs at least ${needs.toFixed(1)} GB of free disk and there is ` +
-        `${has.toFixed(1)} GB on the volume of ${dir}: free some space and render again`,
-    );
+    const found =
+      has === 0
+        ? `${diskOf(dir)} ${NONE_FREE}`
+        : `there is ${tenth(has)} GB on ${diskOf(dir)}: free some space and render again`;
+    throw new Error(`this render needs at least ${needs.toFixed(1)} GB of free disk and ${found}`);
   }
 }
 

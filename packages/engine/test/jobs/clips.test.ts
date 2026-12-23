@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,6 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
+import { diskOf } from "../../src/jobs/hyperframes.ts";
 import {
   createScheduler,
   DEFAULT_HYPERFRAMES_VERSION,
@@ -201,8 +203,8 @@ describe("a job and its disk", () => {
         assert.equal(status, "failed");
         assert.equal(
           reason,
-          "this render needs at least 2.1 GB of free disk and there is 2.0 GB on the volume of " +
-            `${short}: free some space and render again`,
+          "this render needs at least 2.1 GB of free disk and there is 2.0 GB on " +
+            `${diskOf(short)}: free some space and render again`,
         );
         assert.deepEqual(draws(ran), []);
       });
@@ -218,6 +220,54 @@ describe("a job and its disk", () => {
     await withRunner({ ...fake, freeDiskGb: () => 0 }, async (render) => {
       const { status, reason } = await render({ project: at, frames });
       assert.equal(status, "done", reason);
+    });
+  });
+
+  test("never tells a volume that reports none or nonsense to free space", async () => {
+    await withRunner({ ...fake, freeDiskGb: () => 0 }, async (render, ran) => {
+      const { status, reason } = await render({ project: at });
+      assert.equal(status, "failed");
+      assert.match(reason, /reports no free space/);
+      assert.doesNotMatch(reason, /free some space/);
+      assert.deepEqual(draws(ran), []);
+    });
+    for (const nonsense of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await withRunner({ ...fake, freeDiskGb: () => nonsense }, async (render) => {
+        const { status, reason } = await render({ project: at });
+        assert.equal(status, "done", reason);
+      });
+    }
+  });
+
+  test("goes on beside a volume that never answers how much room it has", async () => {
+    let asked = 0;
+    const freeDiskGb = () => {
+      asked++;
+      return new Promise<number>(() => {});
+    };
+    await withRunner({ ...fake, freeDiskGb, watchMs: 5 }, async (render) => {
+      const { status, reason } = await render({ project: at });
+      assert.equal(status, "done", reason);
+    });
+    // The cache's volume and the frames'; the watch asks nothing again while they are asked.
+    assert.ok(asked <= 3, `${asked} questions`);
+  });
+
+  test("fails in one sentence when the film's folder goes away while it draws", async () => {
+    const film = folder();
+    cpSync(at, join(film, "p"), { recursive: true });
+    const stub = standIn(
+      `fs.rmSync(${JSON.stringify(film)}, { recursive: true }); process.exit(1);`,
+    );
+    await withRunner({ cli: stub.cli }, async (render) => {
+      const input = { project: join(film, "p"), frames: join(film, "16x9"), film };
+      const { status, reason } = await render(input);
+      assert.equal(status, "failed");
+      assert.equal(
+        reason,
+        `${film} went away during this render: connect its disk, or put the folder back, ` +
+          "and render again",
+      );
     });
   });
 
@@ -289,7 +339,7 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args],
       assert.equal(status, "failed");
       assert.equal(
         reason,
-        `this render was stopped with 1.4 GB of free disk left on the volume of ${tmpdir()}: ` +
+        `this render was stopped with 1.4 GB of free disk left on ${diskOf(tmpdir())}: ` +
           "the clip or the film needs more, so free some space and render again",
       );
     });
@@ -319,15 +369,15 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args],
     assert.deepEqual(held(stub.at).filter(existsSync), []);
   });
 
-  test("starts no process when the disk has run short by the time its turn comes", async () => {
+  test("is stopped at once when the disk has run short by the time its turn comes", async () => {
     let reads = 0;
     // The three reads before drawing find room, those at its turn none.
     const freeDiskGb = () => (++reads > 3 ? 1 : 50);
-    await withRunner({ ...fake, freeDiskGb }, async (render, ran) => {
-      const { status, reason } = await render({ project: at });
+    await withRunner({ ...fake, freeDiskGb }, async (render) => {
+      const { status, reason, frames } = await render({ project: at });
       assert.equal(status, "failed");
       assert.match(reason, /^this render was stopped with 1\.0 GB /);
-      assert.deepEqual(ran, []);
+      assert.deepEqual(drawn(frames), []);
     });
   });
 

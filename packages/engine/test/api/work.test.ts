@@ -1659,7 +1659,7 @@ describe("the engine's chunk folder", () => {
     });
     await assert.rejects(
       doer.render(film, request(film, "all")),
-      refused("budget", /there is 9\.0 GB on the volume of .*chunks\.noindex/),
+      refused("budget", /there is 9\.0 GB on (the disk |the volume of .*chunks\.noindex)/),
     );
     assert.deepEqual(renders(), []);
   });

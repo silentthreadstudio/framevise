@@ -22,6 +22,7 @@ import {
   type BigIntStats,
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   mkdirSync,
   openSync,
@@ -78,8 +79,11 @@ import { readFilm, readFilmJson } from "../film/read.ts";
 import { assembleRunner } from "../jobs/assemble.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
+  diskOf,
+  diskSpace,
+  type FreeDisk,
   frameFile,
-  freeGb,
+  goneDuringRender,
   HYPERFRAMES_KIND,
   type HyperframesInput,
   type HyperframesOptions,
@@ -112,7 +116,7 @@ export interface WorkOptions {
   /** The machine's memory, GB; measured when absent. */
   totalMemGb?: number;
   /** Free disk on the volume holding `dir`, GB; measured when absent. */
-  freeDiskGb?: (dir: string) => number;
+  freeDiskGb?: FreeDisk;
   /** How the audio worker is run; its own folder and `uv` when absent. */
   mix?: MixRunnerOptions & { searchPath?: string };
   /** Told after each listing of a folder a render hashes; a test moves the film there. */
@@ -166,7 +170,7 @@ export function createWork({
 }: WorkOptions & { journal: Journal; log: (message: string) => void }): Work {
   const totalGb = options.totalMemGb ?? totalmem() / 2 ** 30;
   const budgetGb = totalGb - OWNER_RESERVE_GB;
-  const freeDiskGb = options.freeDiskGb ?? freeGb;
+  const freeDiskGb = diskSpace(options.freeDiskGb);
   const scheduler = createScheduler({
     journal,
     log,
@@ -199,7 +203,7 @@ export function createWork({
     ...(options.mix ? { mix: options.mix } : {}),
   });
 
-  const ensureFits = (dir: string) => {
+  const ensureFits = async (dir: string) => {
     const needs = PEAKS.hyperframes.memGb;
     if (budgetGb < needs) {
       throw refuse(
@@ -212,11 +216,11 @@ export function createWork({
     const drawn = options.hyperframes?.scratch ?? tmpdir();
     mkdirSync(drawn, { recursive: true, mode: 0o700 });
     for (const at of [dir, drawn]) {
-      const free = freeDiskGb(at);
-      if (free < MIN_FREE_DISK_GB) {
+      const free = await freeDiskGb(at);
+      if (free !== undefined && free < MIN_FREE_DISK_GB) {
         throw refuse(
           `a render needs ${MIN_FREE_DISK_GB} GB of free disk and there is ${free.toFixed(1)} GB ` +
-            `on the volume of ${at}`,
+            `on ${diskOf(at)}`,
           "budget",
         );
       }
@@ -351,7 +355,8 @@ export function createWork({
         }
       } catch (e) {
         // A job that failed ends the render: the ones after it would fail the same way.
-        render.misses.push({ message: messageOf(e) });
+        const message = existsSync(film.dir) ? messageOf(e) : goneDuringRender(film.dir);
+        render.misses.push({ message });
       } finally {
         render.settled = true;
       }
@@ -403,9 +408,10 @@ export function createWork({
         request.format ?? null,
         units.map((u) => [u.moment, u.from, pictures.get(u)]),
       ]);
+      // Asked before the look-up, so the same request made twice still starts one render.
+      if (!renders.has(key)) await ensureFits(film.dir);
       let render = renders.get(key);
       if (!render) {
-        ensureFits(film.dir);
         for (const [other, r] of renders) {
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
