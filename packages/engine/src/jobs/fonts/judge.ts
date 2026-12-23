@@ -63,8 +63,10 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
       standIns.add(skipping(first));
       continue;
     }
-    // The renderer's own faces of a family it could not complete: Inter for Helvetica 600.
-    if (own && !among(served, first) && failed.length > 0 && (!exact || past(1) !== "")) {
+    // The renderer's own faces of a family it could not complete: Inter for Helvetica 600. An
+    // arrow or a tick they lack is drawn by another font online too.
+    const short = !exact || past(1).replace(/[\p{Sm}\p{So}]/gu, "") !== "";
+    if (own && !among(served, first) && failed.length > 0 && short) {
       standIns.add(notFetched(face(first)));
       continue;
     }

@@ -386,6 +386,7 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
       "online",
       /Icons is on neither/,
     ],
+    ["Inter with an arrow and a tick", page("Inter, sans-serif", { body: " → ✓" }), "offline"],
     ["Inter 400", page("Inter, sans-serif"), "offline"],
     ["Helvetica", page("Helvetica, sans-serif"), "offline"],
     ["Georgia", page("Georgia, serif"), "offline"],

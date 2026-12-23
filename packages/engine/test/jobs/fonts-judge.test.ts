@@ -68,6 +68,11 @@ const TABLE: [string, Heard, RegExp[]][] = [
     [/Zz 400 could not be fetched/],
   ],
   [
+    "an arrow or a tick the renderer's faces lack, offline",
+    heard(said("Inter", { ...bundled, by: { Inter: "Go", "": "→✓" } }), "", "Inter"),
+    [],
+  ],
+  [
     "a font its file lets the browser skip",
     heard(said("Own", { by: { "": "Ag" }, skipped: true })),
     [/^Own was not drawn.*font-display: optional.*font-display: block/],
