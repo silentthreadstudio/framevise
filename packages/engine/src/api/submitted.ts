@@ -19,6 +19,7 @@ import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { SILENT, soundFolder, soundOf } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
+import { isVideo } from "./room/submission.ts";
 
 /** A step whose submit judges videos: one that may make them. */
 export const judgesMade = (stage: Stage) => stage.allowedJobs.includes(ASSEMBLE_KIND);
@@ -30,9 +31,6 @@ interface Video {
   beat?: string;
 }
 
-const VIDEO = /\.(?:mp4|m4v|mov|webm|mkv|avi|ogv|mpe?g|gif)$/i;
-/** What `assemble` writes beside a video while it encodes; never shown as one. */
-const TEMPORARY = /^\..+\.[0-9a-f-]{36}\.tmp\.mp4$/;
 /** The fewest frames a second a video may show, unless the film's own rate is lower. */
 const LEAST_FPS = 30;
 
@@ -108,10 +106,7 @@ function videosUnder(dir: string, folder: string, keep: (path: string) => boolea
     }
     if (!inside(root, real)) return;
     if (!statSync(real).isDirectory()) {
-      const name = posix.basename(at);
-      if (VIDEO.test(name) && !name.startsWith("._") && !TEMPORARY.test(name) && keep(at)) {
-        found.push(at);
-      }
+      if (isVideo(posix.basename(at)) && keep(at)) found.push(at);
       return;
     }
     if (seen.has(real)) return;
@@ -168,19 +163,16 @@ async function judge(
       )
     : [];
   const known = new Map([...wholes, ...own].map((v) => [v.path.toLowerCase(), v]));
-  const rendered = (path: string) => path.split("/").includes("renders");
   const shown = [
     ...new Set([
       ...(whole ? videosUnder(film.dir, whole, () => true) : []),
-      ...(beats ? videosUnder(film.dir, "beats", rendered) : []),
-      // A beat may keep its folder outside `beats/`: its videos are judged and counted all the same.
-      ...own.flatMap((v) =>
-        videosUnder(
-          film.dir,
-          posix.dirname(v.path),
-          (p) => p.toLowerCase() === v.path.toLowerCase(),
-        ),
-      ),
+      // Only a beat's own `renders/` is framevise's: the rest of its folder is the person's.
+      ...(beats ? spec.beats : []).flatMap((ref) => {
+        const renders = posix.join(ref.dir, "renders");
+        // No gate lists a beat kept outside `beats/`: of one, only the videos the film names.
+        const listed = renders.toLowerCase().startsWith("beats/");
+        return videosUnder(film.dir, renders, (p) => listed || known.has(p.toLowerCase()));
+      }),
     ]),
   ];
 
@@ -236,18 +228,20 @@ async function judge(
   async function fault(path: string, video: Video | undefined): Promise<string | undefined> {
     const file = join(film.dir, path);
     const sized = await sizeFault(file, path, spec as BeatFilm, video);
+    const sha256 = await fileDigest(file, identity(statSync(file, { bigint: true })));
+    onRead();
+    const made = recordOf(madeRecord(journal, film.slug), video?.path ?? path, sha256);
+    // Only a file framevise recorded making is said to be one to delete.
+    const away = made ? `delete ${path}` : "move it elsewhere";
+    const keep = made ? "" : "move it elsewhere to keep it, then ";
     if (sized !== undefined) {
-      return `${sized}: ${video ? `run ${await make(video, true)}` : `delete ${path}`}`;
+      return `${sized}: ${video ? `${keep}run ${await make(video, true)}` : away}`;
     }
     if (!video) {
-      return `${path} is no video of the film as it is now, which framevise makes under its own names: delete ${path}`;
+      return `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`;
     }
-    const stat = statSync(file, { bigint: true });
-    const sha256 = await fileDigest(file, identity(stat));
-    onRead();
-    const made = recordOf(madeRecord(journal, film.slug), video.path, sha256);
     if (!made) {
-      return `framevise did not make ${path}, or it was changed since: run ${await make(video, true)}, or delete ${path}`;
+      return `framevise did not make ${path}, or it was changed since: ${keep}run ${await make(video, true)}`;
     }
     const why = await stale(folder, video, made.from, sha256);
     // A beat's own video is not asked for: one that is out of date may simply go.

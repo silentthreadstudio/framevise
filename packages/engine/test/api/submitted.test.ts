@@ -12,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -216,12 +217,9 @@ describe("the videos a step shows", () => {
     const all = await r.said();
     assert.match(
       all,
-      /framevise did not make film\/renders\/demo-9x16\.mp4, or it was changed since: run .*framevise assemble/,
+      /framevise did not make film\/renders\/demo-9x16\.mp4, or it was changed since: move it elsewhere to keep it, then run .*framevise assemble/,
     );
-    assert.match(
-      all,
-      /film\/renders\/mine\.mp4 is no video of the film .*delete film\/renders\/mine\.mp4/,
-    );
+    assert.match(all, /film\/renders\/mine\.mp4 is no video of the film .*move it elsewhere/);
     rmSync(join(r.dir, "film/renders/mine.mp4"));
     await r.make(DELIVERABLE);
     assert.deepEqual(await r.misses(), []);
@@ -316,7 +314,7 @@ describe("the videos a step shows", () => {
     assert.match(await r.said(), /no beat has a video in every format/);
     await r.make("beats/b2/renders/b2-16x9.mp4", undefined, "b2");
     copyFileSync(video(64, 96), join(r.dir, "beats/b2/renders/hand.mp4"));
-    assert.match(await r.said(), /delete beats\/b2\/renders\/hand\.mp4/);
+    assert.match(await r.said(), /beats\/b2\/renders\/hand\.mp4 is no video.*move it elsewhere/);
     rmSync(join(r.dir, "beats/b2/renders/hand.mp4"));
     await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
     writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>edited</html>");
@@ -341,6 +339,66 @@ describe("the videos a step shows", () => {
     await r.make("scenes/b1/renders/b1-9x16.mp4", undefined, "b1");
     await r.make("scenes/b1/renders/b1-16x9.mp4", undefined, "b1");
     assert.deepEqual(await r.misses(), []);
+  });
+
+  test("never tells anyone to delete a file framevise did not make", async () => {
+    const r = await rig();
+    await r.deliverables();
+    copyFileSync(video(64, 96, 25, "green"), join(r.dir, DELIVERABLE));
+    copyFileSync(video(96, 64, 12), join(r.dir, "film/renders/demo-16x9.mp4"));
+    copyFileSync(video(64, 96), join(r.dir, "film/renders/mine.mp4"));
+    copyFileSync(video(32, 32), join(r.dir, "film/renders/small-9x16.mp4"));
+    const all = await r.misses();
+    assert.equal(all.length, 4);
+    for (const { path, message } of all) {
+      assert.doesNotMatch(message, /delete/, path);
+      assert.match(message, /move it elsewhere/, path);
+    }
+  });
+
+  test("says delete for a video framevise made under a name the film has not", async () => {
+    const r = await rig();
+    await r.deliverables();
+    await r.make("film/renders/demo-old-9x16.mp4");
+    assert.match(await r.said(), /delete film\/renders\/demo-old-9x16\.mp4/);
+  });
+
+  test("leaves a clip a page draws from alone, at any depth", async () => {
+    const r = await rig({ at: "beat" });
+    await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
+    await r.make("beats/b1/renders/b1-16x9.mp4", undefined, "b1");
+    mkdirSync(join(r.dir, "beats/b2/assets/renders"), { recursive: true });
+    copyFileSync(video(32, 32, 10), join(r.dir, "beats/b2/assets/renders/phone.mp4"));
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("asks nothing about the file an engine killed mid-assemble left", async () => {
+    const r = await rig();
+    await r.deliverables();
+    const left = ".demo-9x16.01234567-89ab-cdef-0123-456789abcdef.tmp.mp4";
+    writeFileSync(join(r.dir, "film/renders", left), "half a video");
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("does not follow a link that leaves the film", async () => {
+    const r = await rig();
+    await r.deliverables();
+    symlinkSync(video(32, 48), join(r.dir, "film/renders/out.mp4"));
+    assert.deepEqual(await r.misses(), []);
+  });
+
+  test("refuses the film while a beat it draws from a video is out of date", async () => {
+    const r = await rig();
+    await r.make("beats/b1/renders/b1-9x16.mp4", undefined, "b1");
+    symlinkSync("../b1/renders/b1-9x16.mp4", join(r.dir, "beats/b2/rewind.mp4"));
+    writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    // Made after the edit, from the same old beat video: its own picture is as it is now.
+    await r.deliverables();
+    assert.match(
+      await r.said(),
+      /beat b2 draws beats\/b1\/renders\/b1-9x16\.mp4, which is not made/,
+    );
+    assert.equal(r.submitted(), 0);
   });
 
   test("leaves a source clip of a beat alone", async () => {
