@@ -102,7 +102,8 @@ and the first frame that shows it, with `t` that frame's time.
 Requests that leave on one frame, and a frame's ends (after its other events), are listed by method,
 address, outcome and status: the order they were sent in within a frame is not recorded, save that a
 request stays on its own side of a `navigate` event. An `open` line stands before the first
-request of its frame that the page sent after it. A request
+request of its frame that the page sent after it. So the lines of one frame stand in a listed
+order, the same every time, and not always in the order they were sent in. A request
 may so be listed before the key or click that sent it: match it to its cause by `t`, not by position.
 
 A request's `t`, like an end's, is its frame's time. After the last frame no answer is given, so a

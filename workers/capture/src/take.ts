@@ -75,6 +75,42 @@ function pageState() {
   };
 }
 
+/**
+ * An `open` is read from the page and a request is announced: which reaches the recorder first says
+ * nothing. So on its frame, and its side of a `navigate`, each `open` goes before the first listed
+ * request the page sent after it, opens among themselves by the page's count. Only requests are
+ * looked at, so every order of arrival gives the same lines.
+ */
+function placeOpens(
+  lines: TakeEvent[],
+  sent: ReadonlyMap<TakeEvent, number | undefined>,
+): TakeEvent[] {
+  const count = (line: TakeEvent) => sent.get(line) ?? 0;
+  let pages = 0;
+  const opens: { open: TakeEvent; page: number }[] = [];
+  const placed = lines.filter((line) => {
+    if (line.kind === "navigate") pages++;
+    if (line.kind === "open") opens.push({ open: line, page: pages });
+    return line.kind !== "open";
+  });
+  opens.sort((a, b) => count(a.open) - count(b.open));
+  for (const [i, { open, page }] of opens.entries()) {
+    let passed = 0;
+    let at = 0;
+    for (; at < placed.length; at++) {
+      const line = placed[at] as TakeEvent;
+      if (line.frame === open.frame) {
+        if (line.kind === "end") break;
+        if (passed === page && line.kind === "navigate") break;
+        if (passed === page && line.kind === "request" && count(line) > count(open)) break;
+      } else if (line.frame > open.frame) break;
+      if (line.kind === "navigate") passed++;
+    }
+    placed.splice(at, 0, { ...open, id: `open-${i + 1}` });
+  }
+  return placed;
+}
+
 export class Take implements Film {
   /** Virtual milliseconds since the first frame. */
   now = 0;
@@ -311,19 +347,7 @@ export class Take implements Film {
     });
     // A stable sort: a frame's ends stay in their order, after its other events.
     const lines = [...events, ...ends].sort((a, b) => a.frame - b.frame);
-    // An `open` is read from the page and a request is announced: which reaches us first says
-    // nothing. On its frame, it goes before the first request the page sent after it.
-    for (const open of lines.filter((line) => line.kind === "open")) {
-      const beside = (line?: TakeEvent) =>
-        line?.frame === open.frame && line.kind !== "navigate" && line.kind !== "end";
-      let at = lines.indexOf(open);
-      lines.splice(at, 1);
-      while (beside(lines[at - 1])) at--;
-      const after = (line: TakeEvent) => (sent.get(line) ?? 0) > (sent.get(open) ?? 0);
-      while (beside(lines[at]) && !after(lines[at] as TakeEvent)) at++;
-      lines.splice(at, 0, open);
-    }
-    return lines;
+    return placeOpens(lines, sent);
   }
 
   /**
