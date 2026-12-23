@@ -65,6 +65,8 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
     ...(submission?.critics || submission?.criticsUnreadable
       ? [submission.critics ?? "unreadable"]
       : []),
+    // What counts and is not listed; an engine that says none reads as before.
+    ...(submission?.material ? [{ material: submission.material }] : []),
   ]);
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;

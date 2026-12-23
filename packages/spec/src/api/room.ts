@@ -111,6 +111,11 @@ export const RoomSubmission = z.strictObject({
   /** Set where the stage expects `concept.json` and it does not parse. */
   criticsUnreadable: z.literal(true).optional(),
   /**
+   * A digest of what counts in the approval and is not listed, the material under `beats/`: a
+   * change in it means the page is out of date. Absent when there is none.
+   */
+  material: z.string().optional(),
+  /**
    * "the plan could not be read: …", when there is a plan and it cannot be shown; with no plan at
    * all, both this and `moments` are absent.
    */

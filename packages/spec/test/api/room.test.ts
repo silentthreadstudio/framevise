@@ -7,6 +7,7 @@ import {
   RoomEvent,
   RoomFilmSummary,
   RoomNoteRequest,
+  RoomSubmission,
 } from "../../src/index.ts";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
@@ -40,6 +41,13 @@ describe("room API", () => {
   test("a decision is named by its URL, so its body holds no gate id", () => {
     assert.ok(ok(RoomDecideRequest, { verdict: "changes", note: "no", pick: "a" }));
     assert.equal(ok(RoomDecideRequest, { gate_id: "toy.look", verdict: "approve" }), false);
+  });
+
+  test("a submission may carry a digest of what it does not list, or none", () => {
+    const listed = { files: [], truncated: false };
+    assert.ok(ok(RoomSubmission, listed));
+    assert.ok(ok(RoomSubmission, { ...listed, material: "a1" }));
+    assert.equal(ok(RoomSubmission, { ...listed, material: 1 }), false);
   });
 
   test("an event names its film", () => {

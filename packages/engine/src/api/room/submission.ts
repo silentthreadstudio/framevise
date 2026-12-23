@@ -4,10 +4,15 @@
  * nothing here records what was there at submit (DEBT-89). A downloaded film may be hostile and
  * other requests wait while this runs, so it gives way between slices, and the walk, the plan and
  * its moments are bounded.
+ *
+ * Under `beats/` only what the owner is asked to open is listed: the videos in a beat's own
+ * `renders/` and the documents. The rest of the folder is material: it is counted in a digest,
+ * so a change to it is noticed, and never read.
  */
-import { closeSync, lstatSync, readSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { type BigIntStats, closeSync, lstatSync, readSync, realpathSync, statSync } from "node:fs";
 import { opendir } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, extname, join, posix } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
   Concept,
@@ -22,6 +27,7 @@ import {
 import { printable, SAID_MAX } from "../../client/registry.ts";
 import { inside } from "../../film/confine.ts";
 import { readFilmJson } from "../../film/index.ts";
+import { identity } from "../../film/picture.ts";
 import { whyNotFound, withoutPath } from "../../film/read.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile } from "./media.ts";
@@ -138,6 +144,16 @@ const KINDS: Record<string, RoomFile["kind"]> = {
   ".webm": "video",
 };
 
+const VIDEO = /\.(?:mp4|m4v|mov|webm|mkv|avi|ogv|mpe?g|gif)$/i;
+/** What `assemble` writes beside a video while it encodes; one is left when the engine is killed. */
+const TEMPORARY = /^\..+\.[0-9a-f-]{36}\.tmp\.mp4$/;
+/** The metadata macOS writes beside a file on a disk that cannot hold it: not the film's. */
+const isSidecar = (name: string) => name.startsWith("._");
+/** A file that is neither listed nor judged, by its name. */
+const isScratch = (name: string) => isSidecar(name) || TEMPORARY.test(name);
+/** A video a submit judges: whatever of these a gate can list. */
+export const isVideo = (name: string) => VIDEO.test(name) && !isScratch(name);
+
 type Submissions = ReadonlyMap<string, RoomSubmission>;
 
 /** The reads that wait their turn, by the folder and stages they will read. */
@@ -242,8 +258,11 @@ async function listFiles(
   root: string,
   expects: readonly string[],
   time: Time,
-): Promise<{ files: RoomFile[]; truncated: boolean }> {
+): Promise<Pick<RoomSubmission, "files" | "truncated" | "material">> {
   const found = new Map<string, RoomFile>();
+  const material = createHash("sha256");
+  let counted = false;
+  const dirs = expects.some((p) => p.startsWith("beats")) ? beatDirs(root) : undefined;
   let looked = 0;
   let truncated = false;
   const full = () => found.size > SUBMISSION_FILES_MAX || looked > WALK_MAX || time.late();
@@ -258,19 +277,26 @@ async function listFiles(
     }
     looked++;
     let real: string;
-    let folder: boolean;
+    let stat: BigIntStats;
     try {
       real = realpathSync.native(join(root, path));
-      folder = statSync(real).isDirectory();
+      stat = statSync(real, { bigint: true });
     } catch {
       return;
     }
-    if (folder) {
+    if (stat.isDirectory()) {
       if (above.has(real) || !(real === root || inside(root, real))) return;
       const within = new Set(above).add(real);
       const { names, all } = await namesIn(real, time);
       if (!all) truncated = true;
       for (const name of names) await visit(join(path, name.replace(/\/$/, "")), within);
+      return;
+    }
+    if (path.toLowerCase().startsWith("beats/") && !asked(path, dirs)) {
+      if (!stat.isFile() || !inside(root, real)) return;
+      // Stats alone, as the stills' check tells one file from another: footage is not read.
+      material.update(`${JSON.stringify([path, identity(stat)])}\n`);
+      counted = true;
       return;
     }
     // The media route's own open: what it would not serve is not listed.
@@ -282,7 +308,7 @@ async function listFiles(
   };
 
   for (const path of expects.map((p) => p.replace(/\/$/, "")).sort()) {
-    if (isSidecar(basename(path))) continue;
+    if (isScratch(basename(path))) continue;
     try {
       await visit(path, new Set());
     } catch {
@@ -294,7 +320,44 @@ async function listFiles(
   return {
     files: files.slice(0, SUBMISSION_FILES_MAX),
     truncated: truncated || found.size > SUBMISSION_FILES_MAX,
+    ...(counted ? { material: material.digest("base64url") } : {}),
   };
+}
+
+/** The beats' folders as `film.json` names them, lower case; undefined when it names none. */
+function beatDirs(root: string): ReadonlySet<string> | undefined {
+  let raw: unknown;
+  try {
+    raw = readFilmJson(root, "film.json");
+  } catch {
+    return undefined;
+  }
+  const beats = (raw as { beats?: unknown } | null)?.beats;
+  const dirs = (Array.isArray(beats) ? beats : []).flatMap((beat) => {
+    const dir = (beat as { dir?: unknown } | null)?.dir;
+    return typeof dir === "string" ? [posix.join(dir, ".").toLowerCase()] : [];
+  });
+  return dirs.length > 0 ? new Set(dirs) : undefined;
+}
+
+/**
+ * Whether the owner is asked to open a file under `beats/`: a video at any depth of a beat's own
+ * `renders/`, or a document lying in `beats/` or in a beat's folder. Without `dirs`, each folder
+ * of `beats/` is taken for a beat's.
+ */
+function asked(path: string, dirs: ReadonlySet<string> | undefined): boolean {
+  const lower = path.toLowerCase();
+  const beat = (folder: string) => (dirs ? dirs.has(folder) : /^beats\/[^./][^/]*$/.test(folder));
+  if (isVideo(basename(path))) {
+    const names = lower.split("/");
+    return names.some((name, i) => name === "renders" && beat(names.slice(0, i).join("/")));
+  }
+  const folder = posix.dirname(lower);
+  return (
+    KINDS[extname(lower)] === "document" &&
+    !basename(lower).startsWith(".") &&
+    (folder === "beats" || /^beats\/[^./][^/]*$/.test(folder) || beat(folder))
+  );
 }
 
 /**
@@ -327,9 +390,6 @@ function conceptEntries(raw: unknown): number {
   }, 0);
 }
 
-/** The metadata macOS writes beside a file on a disk that cannot hold it: not the film's. */
-const isSidecar = (name: string) => name.startsWith("._");
-
 /**
  * The names in `folder`, sorted, a folder's with the `/` its files' paths carry. `all` is false
  * when there were too many, or the time ran out: then the read is left to stop at its next name,
@@ -345,7 +405,7 @@ async function namesIn(folder: string, time: Time): Promise<{ names: string[]; a
       if (left || time.late()) return;
       await time.giveWay();
       if (left) return;
-      if (isSidecar(entry.name)) continue;
+      if (isScratch(entry.name)) continue;
       if (names.length === WALK_MAX) return;
       names.push(entry.isDirectory() ? `${entry.name}/` : entry.name);
     }

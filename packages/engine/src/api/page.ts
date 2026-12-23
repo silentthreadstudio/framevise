@@ -169,7 +169,9 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         if (form.get("seen") !== view.stamp || factsOf(journal, film, id) !== view.facts) {
           // A pick and words belong to what was on screen when they were made.
           said = note ? { earlier: note } : {};
-          throw new RefusalError({ error: "out_of_order", message: CHANGED });
+          const behind = form.get("seen")?.split(".")[0] === view.stamp.split(".")[0];
+          const message = behind && factsOf(journal, film, id) === view.facts ? BEHIND : CHANGED;
+          throw new RefusalError({ error: "out_of_order", message });
         }
         const why =
           choice.verdict === "changes"
@@ -199,6 +201,9 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
 
 // The words the desktop's gate board says for the same things.
 const CHANGED = "What was submitted changed since it was shown. Look again, then decide.";
+const BEHIND =
+  "Something behind the pictures changed since they were shown. Load the page again, look, " +
+  "then decide.";
 const NEEDS_PICK = "Pick an option to approve.";
 const NEEDS_NOTE = "To ask for changes, write what to change.";
 const TICK_DUE = "Look at what cannot be checked or shown here, then tick the box above.";
@@ -366,7 +371,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     holds.push(`${faults.size - HOLDS_NAMED} more files are not all there.`);
   }
 
-  const stamp = createHash("sha256")
+  const seen = createHash("sha256")
     .update(
       JSON.stringify([
         facts,
@@ -379,6 +384,8 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
       ]),
     )
     .digest("base64url");
+  // What counts and is not shown goes after a dot, so a change to it alone is told apart.
+  const stamp = submission.material ? `${seen}.${submission.material}` : seen;
 
   return {
     film,

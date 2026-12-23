@@ -62,6 +62,16 @@ describe("the stamp of what is on screen", () => {
     expect(stampOf(gate("Cut paper"), "f.concept")).toBe(first);
   });
 
+  test("changes with what counts behind the pictures, and reads as before without it", () => {
+    const behind = (material: string) => {
+      const detail = gate("Cut paper");
+      const submission = detail.gates[0]?.submission;
+      if (submission) submission.material = material;
+      return stampOf(detail, "f.concept");
+    };
+    expect(new Set([first, behind("a"), behind("b")]).size).toBe(3);
+  });
+
   test("changes with what the critic said, at the same file size", () => {
     const said = (by: "author" | "critic", why: string) => {
       const detail = gate("Cut paper");

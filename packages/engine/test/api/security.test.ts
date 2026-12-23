@@ -734,6 +734,28 @@ describe("the gate page's submission", () => {
       },
     ));
 
+  test("a change behind the pictures refuses a decision, and says to load the page again", () =>
+    withPage(
+      "beat",
+      ["beats/"],
+      (film) => {
+        put(film, "beats/b1/beat.json", "{}");
+        put(film, "beats/b1/assets/plate.png", "first");
+      },
+      async ({ film, client, read, post }) => {
+        const first = await read();
+        assert.equal(unescaped(first.text).includes("plate.png"), false);
+        const seen = seenOn(first.text);
+        writeFileSync(join(film, "beats/b1/assets/plate.png"), "other");
+        const late = await post({ seen, verdict: "approve", note: "good as it was" });
+        assert.equal(late.status, 409);
+        assert.match(late.text, /Something behind the pictures changed.*Load the page again/);
+        assert.equal(await gateStatus(client, film), "pending");
+        const again = await post({ seen: seenOn(late.text), verdict: "approve" });
+        assert.equal(again.status, 200);
+      },
+    ));
+
   test("a film gate shows the finished film in every format and can be approved", () =>
     withPage(
       "film",

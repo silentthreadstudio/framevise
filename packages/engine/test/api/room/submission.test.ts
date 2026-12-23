@@ -543,3 +543,75 @@ test("every gate of a new film shows files, and none lists the sound's parts", (
     assert.ok((await shown("script")).includes("film/animatic/demo-9x16.mp4"));
     assert.deepEqual(await shown("film"), ["film/renders/demo-9x16.mp4"]);
   }));
+
+const LEFTOVER = ".demo-9x16.01234567-89ab-cdef-0123-456789abcdef.tmp.mp4";
+
+/** A film of one beat with what a render leaves in its folder and what a person keeps there. */
+function beatFolder(film: string) {
+  put(film, "film.json", JSON.stringify({ beats: [{ id: "b1", dur: 1, dir: "beats/b1" }] }));
+  for (const path of [
+    "beats/b1/beat.json",
+    "beats/b1/notes.md",
+    "beats/b1/renders/b1-9x16.mp4",
+    "beats/b1/index.html",
+    "beats/b1/preview.mp4",
+    "beats/b1/assets/renders/phone.mp4",
+    "beats/b1/assets/lottie.json",
+    "beats/b1/.hyperframes/video-state.json.bak",
+    "beats/b1/.hyperframes/studio-motion.json",
+  ]) {
+    put(film, path, "1234");
+  }
+}
+
+test("under beats/ lists the made films and the documents, not the material", () =>
+  withFolder(async (film) => {
+    beatFolder(film);
+    const { files } = await read(film, stage("beat", "beats/"));
+    assert.deepEqual(
+      files.map((f) => f.path),
+      ["beats/b1/beat.json", "beats/b1/notes.md", "beats/b1/renders/b1-9x16.mp4"],
+    );
+  }));
+
+test("counts what it does not list in a digest, so a change there is noticed", () =>
+  withFolder(async (film) => {
+    beatFolder(film);
+    const of = stage("beat", "beats/");
+    const digest = async () => RoomSubmission.parse(await read(film, of)).material;
+    const first = await digest();
+    assert.ok(first);
+    assert.equal(await digest(), first);
+    const seen: (string | undefined)[] = [first];
+    // The same size, written again.
+    put(film, "beats/b1/assets/renders/phone.mp4", "4321");
+    seen.push(await digest());
+    put(film, "beats/b1/assets/new.png");
+    seen.push(await digest());
+    rmSync(join(film, "beats/b1/.hyperframes"), { recursive: true });
+    seen.push(await digest());
+    assert.equal(new Set(seen).size, seen.length);
+    assert.equal((await read(film, stage("look", "film.json"))).material, undefined);
+  }));
+
+test("lists a beat's renders when film.json cannot be read", () =>
+  withFolder(async (film) => {
+    beatFolder(film);
+    put(film, "film.json", "{");
+    const { files } = await read(film, stage("beat", "beats/"));
+    assert.ok(files.some((f) => f.path === "beats/b1/renders/b1-9x16.mp4"));
+    assert.ok(!files.some((f) => f.path === "beats/b1/assets/renders/phone.mp4"));
+  }));
+
+test("never lists or counts a video named as assemble's temporary file", () =>
+  withFolder(async (film) => {
+    put(film, "film/animatic/demo-9x16.mp4");
+    put(film, `film/animatic/${LEFTOVER}`);
+    const of = stage("script", "film/animatic/");
+    const { files, material } = await read(film, of);
+    assert.deepEqual(
+      files.map((f) => f.path),
+      ["film/animatic/demo-9x16.mp4"],
+    );
+    assert.equal(material, undefined);
+  }));
