@@ -118,8 +118,8 @@ export function prepareEndings(): void {
     // A sandboxed frame or another origin: the recorder cannot reach it.
   }
 
-  // What a page does on hearing that something ended can send it elsewhere. Which frame shows the
-  // new page is not certain then, so the take refuses it; this is how it is told.
+  // What a page does on hearing that something ended can send it elsewhere. The take is told where,
+  // so that it films the page that is leaving first, and sees pages that go round in a loop.
   const { navigation } = window as unknown as { navigation?: EventTarget };
   if (screen && window.parent === window.top && navigation) {
     const joined = screen;
