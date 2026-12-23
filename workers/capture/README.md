@@ -36,6 +36,10 @@ lines; exit 0 with a result, 1 with a failed result, 2 when the job file cannot 
 Nothing waits and nothing is guessed: a missing element, a line out of view or a step past `limitMs`
 (300 s of real time when absent) fails the job and names the step.
 
+The first frame has the code in its final colours, those of a language inside another too (CSS and
+JavaScript in HTML, a Markdown fence), and so does a language typed into the file during a take. The
+recorder waits for the editor to load it, and after 30 s fails, naming the file.
+
 ## How long an answer takes
 
 By default the page has every answer at once: it lands on the first frame that shows its request.

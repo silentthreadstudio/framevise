@@ -24,10 +24,10 @@ import { chromium } from "playwright-core";
 import type { Tape } from "../../../packages/spec/src/workers/capture.ts";
 import type { CaptureResult } from "../../../packages/spec/src/workers/workers.ts";
 import { INSTALL_HINT } from "../src/capture.ts";
+import { openEditor } from "../src/editor.ts";
 import { openGate } from "../src/gate.ts";
 import { tree } from "../src/measure.ts";
 import { ORIGIN, serve } from "../src/site.ts";
-import type { Rig } from "../src/take.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 const DEBOUNCE = join(import.meta.dirname, "fixtures", "debounce");
@@ -1265,7 +1265,7 @@ test("brackets are not coloured, matched or not", { skip }, async (t) => {
   });
   const tab = await context.newPage();
   await tab.goto(`${ORIGIN}/_rig/screen.html`);
-  await tab.evaluate(() => (window as unknown as { rig: Rig }).rig.open("main.js", 29));
+  await openEditor(tab, "main.js", 29);
   await tab.waitForSelector(".view-line span");
   const coloured = await tab
     .locator('.view-line [class*="bracket-highlighting"], .view-line [class*="unexpected"]')

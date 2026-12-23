@@ -8,7 +8,10 @@
   const host = document.getElementById("code");
   const page = document.getElementById("page");
   let editor;
+  let model;
   let name;
+  /** The model's version whose languages are all in. */
+  let inked;
 
   const theme = {
     base: "vs-dark",
@@ -99,7 +102,7 @@
 
   window.rig = {
     saving: undefined,
-    /** Loads the file and the fonts, and returns the height of a capital letter in CSS pixels. */
+    /** Loads the file and the fonts. `show` puts it on screen, once it is `coloured`. */
     async open(file, fontSize) {
       require.config({ paths: { vs: "monaco/vs" } });
       await new Promise((done) => require(["vs/editor/editor.main"], done));
@@ -115,7 +118,7 @@
       if (!response.ok) throw new Error(`the editor's file ${file} answered ${response.status}`);
       const source = await response.text();
       monaco.editor.defineTheme("rig", theme);
-      const model = monaco.editor.createModel(source, undefined, monaco.Uri.file(file));
+      model = monaco.editor.createModel(source, undefined, monaco.Uri.file(file));
       model.updateOptions({
         tabSize: 2,
         insertSpaces: true,
@@ -123,6 +126,23 @@
         // The editor's own option does not reach a model that already exists.
         bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
       });
+    },
+    /**
+     * Whether every language in the text is loaded; asked again until it is. Colouring the text
+     * loads what it holds, another language inside one too, and resolves when that is in.
+     */
+    async coloured() {
+      const version = model.getVersionId();
+      if (version === inked) return true;
+      const language = model.getLanguageId();
+      await monaco.editor.colorize(model.getValue(), language, {});
+      // JSON's colouring comes with its language service instead, which says nothing of itself.
+      if (language === "json" && !monaco.editor.tokenize("{}", language)[0][0].type) return false;
+      inked = version;
+      return true;
+    },
+    /** Creates the editor, and returns the height of a capital letter in CSS pixels. */
+    show(fontSize) {
       const lineHeight = Math.round(fontSize * 1.4);
       host.style.height = `${Math.floor((pane.clientHeight - 24) / lineHeight) * lineHeight}px`;
       editor = monaco.editor.create(host, {
@@ -132,7 +152,7 @@
         lineHeight,
       });
       monaco.editor.remeasureFonts();
-      document.getElementById("name").textContent = file.split("/").pop();
+      document.getElementById("name").textContent = name.split("/").pop();
       model.onDidChangeContent(() => tab.classList.add("changed"));
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
         window.rig.saving = save();

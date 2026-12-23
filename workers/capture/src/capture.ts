@@ -8,6 +8,7 @@ import {
   Tape,
   TapeStep,
 } from "../../../packages/spec/src/workers/capture.ts";
+import { openEditor } from "./editor.ts";
 import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
@@ -245,10 +246,7 @@ export async function capture(
       await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
-      const capHeight = await page.evaluate(
-        ([file, size]) => (window as unknown as { rig: Rig }).rig.open(file, size),
-        [tape.editor.file, tape.editor.fontSize] as const,
-      );
+      const capHeight = await openEditor(page, tape.editor.file, tape.editor.fontSize);
       const capPx = round((capHeight * 1080) / tape.viewport.width);
       if (capPx < MIN_CAP_PX) {
         throw new Error(
@@ -283,6 +281,7 @@ export async function capture(
       loaded.mouse,
       tape.answerMs,
       navigation,
+      tape.editor.file,
     );
     take = t;
     if (navigation) navigation.film = t;

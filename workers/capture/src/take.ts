@@ -7,6 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { coloured } from "./editor.ts";
 import type { RecorderWindow } from "./init.ts";
 import { sha256 } from "./measure.ts";
 import type { Film, Leave, Navigation } from "./navigation.ts";
@@ -136,6 +137,8 @@ export class Take implements Film {
   /** The tape's `answerMs`: film time by path and query. */
   readonly answerMs: Readonly<Record<string, number>>;
   readonly navigation: Navigation | undefined;
+  /** The file the editor shows. */
+  readonly file: string;
 
   constructor(
     page: Page,
@@ -145,7 +148,9 @@ export class Take implements Film {
     mouse: Point,
     answerMs: Readonly<Record<string, number>> = {},
     navigation?: Navigation,
+    file = "",
   ) {
+    this.file = file;
     this.navigation = navigation;
     this.answerMs = answerMs;
     this.page = page;
@@ -355,6 +360,8 @@ export class Take implements Film {
    * the clock stands on the next frame's time, where a timed answer lands.
    */
   async settle(onFrame = false): Promise<void> {
+    // What was typed may hold a language not loaded yet: the editor paints it on the clock's time.
+    await coloured(this.page, this.file);
     for (;;) {
       // A few turns of the event loop, on a channel the fake clock does not hold.
       const busy = await this.app.evaluate(async () => {
@@ -475,7 +482,9 @@ export class Take implements Film {
 /** What `rig/rig.js` puts on `window`. */
 export interface Rig {
   saving: Promise<void> | undefined;
-  open(file: string, fontSize: number): Promise<number>;
+  open(file: string, fontSize: number): Promise<void>;
+  coloured(): Promise<boolean>;
+  show(fontSize: number): number;
   load(): Promise<void>;
   lines(): number;
   point(line: number, column?: number): Caret;
