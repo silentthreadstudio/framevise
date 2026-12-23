@@ -270,8 +270,12 @@ async function call(
   }
   const cost = costOf(response);
   const refused = response.status >= 400 && response.status < 500;
-  if (cost !== null) bill?.spend(cost);
-  else if (refused && !response.headers.get("character-cost")) bill?.spend(0);
+  try {
+    if (cost !== null) bill?.spend(cost);
+    else if (refused && !response.headers.get("character-cost")) bill?.spend(0);
+  } catch {
+    // The estimate is journaled already, and what was paid for must still be read and kept.
+  }
   if (!response.ok) {
     await response.body?.cancel();
     const hint =

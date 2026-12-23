@@ -649,6 +649,25 @@ describe("voice-elevenlabs credits", () => {
     assert.deepEqual(charge((await handle.done).job), [21, false]);
   });
 
+  test("still keeps the take when the figure cannot be journaled", async (t) => {
+    const s = await setup(t);
+    const env = { ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: VOICE };
+    const input = { lines: LINES, model: "eleven_v4", film: join(s.dir, "film"), out: s.out };
+    const result = await elevenLabsRunner({ api: s.api, env }).run(input, {
+      job: "j1",
+      film: FILM,
+      signal: new AbortController().signal,
+      exec: () => Promise.reject(new Error("no process")),
+      port: () => Promise.reject(new Error("no port")),
+      progress: () => {},
+      spend: (_, estimated) => {
+        if (!estimated) throw new Error("the disk is full");
+      },
+    });
+    assert.equal(result.credits, 21);
+    assert.deepEqual(readFileSync(join(s.out, "take.mp3")), AUDIO);
+  });
+
   test("two requests at once cannot pass the cap together", async (t) => {
     const asked = signal();
     let answer = () => {};
