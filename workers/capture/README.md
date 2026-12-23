@@ -190,12 +190,12 @@ animations are there and before its picture, in one pass for each paint a screen
 have made: two at 30 frames a second, in one task, so only what the second left is seen. In the
 first of the two, `performance.now()` and `Date` read its earlier time, or the latest the page has
 read since if that is later, and what the page awaits goes on before the second. A callback runs in
-the first pass after the moment it was asked for, so one asked for by a timer or an answer on a frame
-runs after that frame. A page that comes in as a frame is taken is photographed before its callbacks
-run. A timer of the page reads an animation where it is at that moment, and one it begins while
-another is running starts then; any other code that runs between two frames reads it where it was on
-the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end a
-frame after the browser's.
+the first pass after the moment it was asked for, so one asked for on a frame, by a timer, an answer
+or an ending's handler, runs after that frame. A page that comes in as a frame is taken is
+photographed before its callbacks run. A timer of the page reads an animation where it is at that
+moment, and one it begins while another is running starts then; any other code that runs between two
+frames reads it where it was on the last one. A transition taken back half way, as by a menu or a
+hover, is followed, and may end a frame after the browser's.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
 `playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
