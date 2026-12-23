@@ -229,7 +229,7 @@ Every other word that joins digits with a dash is refused by name: `9-5`, `24-7`
 date, a phone number, `5k-10k`, `1st-3rd`, `1990s-2000s`, `-5-10`, `5-10m`, `3.8-3.11`. So are two numbers with
 letters on them (`H1-H2`, `A1-A5`, `v2-v4`, `B12-B14`), a time joined to a word (`5pm-late`), `noon`,
 `midnight` or an hour joined to `late`, `close`, `end`, `dusk`, `dawn`, `midday`, `sunset` or `sundown`
-(`9-close`), `noon` or `midnight` joined to `evening`, `noon`, `midnight`, `Q` or `FY` joined to a number in any other way, a comma between digits that does not group
+(`9-close`), `noon` or `midnight` joined to `morning`, `afternoon`, `evening` or `night`, `noon`, `midnight`, `Q` or `FY` joined to a number in any other way, a comma between digits that does not group
 thousands (`2,5`), a doubled hyphen on a number (`--10`), an underscore between digits, units of time joined to numbers (`3m2s`), an `am` joined to
 a number in any other way (`9am-ish`) and a word of more than 100 digits. Clock times with a colon (`9:30`),
 versions with a dot (`v2.1`) and `250ms` are refused as before. In a phone number after its country code, a

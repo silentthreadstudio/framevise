@@ -436,3 +436,19 @@ def test_no_pause_is_advised_where_a_space_would_not_give_one(english, word):
 def test_one_of_a_unit_is_offered_in_the_singular(english, word, offer):
     assert spoken.said_in_words(word) == f"write {word!r} as '{offer}'"
     assert phonemes.words(english, f"At {offer} then.")
+
+
+@pytest.mark.parametrize(
+    "word",
+    [f"{a}-{b}" for part in ("morning", "afternoon", "evening", "night") for noon in ("noon", "midnight") for a, b in ((noon, part), (part, noon))]
+    + ["Noon\u2013Night"],
+)
+def test_noon_beside_a_part_of_the_day_is_refused(english, word):
+    with pytest.raises(JobError, match="is no range") as e:
+        phonemes.words(english, f"Open {word}, daily.")
+    assert f"the word {word + ','!r}" in str(e.value)
+
+
+@pytest.mark.parametrize("word", ["morning-night", "noon-nightfall", "noon-night-shift", "mid-morning-noonday", "fortnight-noon"])
+def test_a_part_of_the_day_elsewhere_is_still_read(english, word):
+    assert phonemes.words(english, f"At {word}, then.")
