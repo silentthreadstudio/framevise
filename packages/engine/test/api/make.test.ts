@@ -373,6 +373,19 @@ describe("assemble", () => {
     );
   });
 
+  test("says what to do about a folder named like the finished film's file", async () => {
+    const f = await newFilm("folder");
+    await f.render();
+    mkdirSync(join(f.dir, "film/renders/folder-9x16.mp4"), { recursive: true });
+    await assert.rejects(
+      f.assemble(),
+      refused(
+        "validation",
+        /film\/renders\/folder-9x16\.mp4 is a folder.*move it elsewhere, then run framevise assemble/,
+      ),
+    );
+  });
+
   test("writes nothing through a renders folder that is a link", async () => {
     const f = await newFilm("linked");
     await f.render();

@@ -214,6 +214,10 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const misses: Miss[] = [];
     const unmixed: Miss[] = [];
     for (const { format, path } of videos) {
+      if (lstatSync(filmPath(film.dir, path), { throwIfNoEntry: false })?.isDirectory()) {
+        const then = `move it elsewhere, then run framevise assemble${onlyBeat(beat)}`;
+        throw refuse(`${path} is a folder, and assemble saves a video under that name: ${then}`);
+      }
       const missed = await unrendered(film, spec, format, beat);
       const picture = await pictureOf(journal, film, spec, format, beat, digests).catch((e) => {
         // A beat with no page to draw is one of the misses.
