@@ -423,6 +423,22 @@ describe("checkMotion", () => {
     assert.match(long?.message ?? "", /^nearly still from 1\.000 s to 3\.533 s \(2\.53 s;/);
   });
 
+  // A short rest is a warning with or without a declaration, and says one that covers only part.
+  test("says of a warned rest that a declared span covers only part of it", {
+    timeout: 60_000,
+  }, async () => {
+    const hold = await openingHold(at("warn-part.mp4"), { ...MOVING, holdSeconds: 2, seconds: 2 });
+    const film = { intendedStill: [{ from: 0, to: 1, reason: "title" }] };
+    const files = { "16x9": hold };
+    for (const r of [await stretches({ files, film }), await checkFreeze({ files, film })]) {
+      assert.equal(r.findings[0]?.ok, true);
+      assert.match(
+        r.findings[0]?.message ?? "",
+        /a warning.*; the intended still from 0 s to 1 s covers only part of it$/,
+      );
+    }
+  });
+
   test("passes moving picture", { timeout: 60_000 }, async () => {
     const moving = await video(at("m-moving.mp4"), { ...MOVING, frames: 90 });
     const r = await stretches({ files: { "16x9": moving } });

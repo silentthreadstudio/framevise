@@ -300,10 +300,14 @@ const partly = (spans: readonly StillSpan[]) =>
 /** Whether a stretch lasts longer than `seconds`, past float noise. */
 const longer = (s: Still, seconds: number) => s.end - s.start > seconds + 1e-3;
 
-/** A rest to look at: it passes, and says so. */
-const warned = (s: Still, message: string): Pick<Finding, "ok" | "message" | "note"> => ({
+/** A rest to look at: it passes, and says so, naming spans that cover only part of it. */
+const warned = (
+  s: Still,
+  message: string,
+  spans: readonly StillSpan[],
+): Pick<Finding, "ok" | "message" | "note"> => ({
   ok: true,
-  message: `${message} (${fixed(s.end - s.start)} s): over ${REST_WARN_SECONDS} s, a warning; over ${MAX_STILL_SECONDS} s fails`,
+  message: `${message} (${fixed(s.end - s.start)} s): over ${REST_WARN_SECONDS} s, a warning; over ${MAX_STILL_SECONDS} s fails${partly(spans)}`,
   note: `a rest of ${fixed(s.end - s.start)} s`,
 });
 
@@ -347,8 +351,8 @@ export async function checkFreeze(
     findings.push(
       ...open
         .filter((j) => !found.includes(j))
-        .map(({ s }) => ({
-          ...warned(s, `holds still from ${stretch(s)}`),
+        .map(({ s, spans }) => ({
+          ...warned(s, `holds still from ${stretch(s)}`, spans),
           subject: file,
           format,
         })),
@@ -452,8 +456,8 @@ export async function checkMotion(
     findings.push(
       ...loose
         .filter((j) => j.over && !found.includes(j))
-        .map(({ s }) => ({
-          ...warned(s, `nearly still from ${stretch(s)}`),
+        .map(({ s, spans }) => ({
+          ...warned(s, `nearly still from ${stretch(s)}`, spans),
           subject: file,
           format,
         })),
