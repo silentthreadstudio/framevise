@@ -6,11 +6,13 @@
  * once with each approval resting on its step's file and the one before it, files changing and put
  * back along the way. After every action:
  *   B1 a refusal is a RefusalError whose body parses as ApiError, and it writes nothing, but for a
- *      submit refused over changed inputs, which opens that approval again;
+ *      submit or an approval refused over changed inputs, which asks for that step again;
  *   B2 a decision goes only to a pending gate, and in film mode only to the current stage's;
  *   B3 approving a redo (the gate's previous decision was `changes`) leaves no later gate approved
  *      (D32) unless its inputs are as recorded (D66), a first approval reopens nothing, and no
- *      approval leaves one approved as `kept` whose inputs differ;
+ *      approval leaves one approved as `kept` whose inputs differ; one whose inputs are as recorded,
+ *      with nothing it rests on asked again, stays approved; and an approval records inputs the
+ *      files still hold;
  *   B4 promotion never journals `skipped: lab` over a gate a redo reopened;
  * and when a run finishes:
  *   B5 film: every gate is approved, each after the last redo approval of every gate before it or
@@ -25,7 +27,7 @@ import { describe, test } from "node:test";
 import { ApiError, type Verdict } from "@framevise/spec";
 import { project } from "../../src/gates/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
-import { changedInputs, recordedInputs } from "../../src/process/inputs.ts";
+import { changedInputs, recordedInputs, restsOn } from "../../src/process/inputs.ts";
 import { FILM, projection, type Rig, snapshot, toy, withFilm } from "./toy.ts";
 
 const WALKS_PER_GRAPH = 100;
@@ -88,7 +90,8 @@ const see = (w: Walk, what: string) => {
   w.seen[what] = (w.seen[what] ?? 0) + 1;
 };
 
-const stale = (body: ApiError) => / changed since .* was approved/.test(body.message ?? "");
+const stale = (body: ApiError) =>
+  / changed since .* was (approved|submitted)/.test(body.message ?? "");
 
 /** Runs one action and logs it; a refusal must hold B1. */
 function act(w: Walk, label: string, fn: () => unknown): Outcome {
@@ -103,7 +106,8 @@ function act(w: Walk, label: string, fn: () => unknown): Outcome {
     assert.ok(ApiError.safeParse(e.body).success, why(w, `B1 ${label}: not an ApiError`));
     const now = snapshot(w.rig);
     if (stale(e.body)) {
-      see(w, "submit refused over changed inputs");
+      const submitted = / was submitted/.test(e.body.message ?? "");
+      see(w, `${submitted ? "approval" : "submit"} refused over changed inputs`);
       assert.deepEqual(now.decisions, before.decisions, why(w, `B1 ${label}: decided`));
       assert.deepEqual(now.stages, before.stages, why(w, `B1 ${label}: submitted`));
     } else assert.deepEqual(now, before, why(w, `B1 ${label}: the refusal wrote`));
@@ -130,16 +134,33 @@ function decide(w: Walk, mode: Mode, slug: string, verdict: Verdict): Outcome {
     assert.equal(current, slug, why(w, `B2 film decided ${slug} while ${current} was current`));
   }
   if (verdict !== "approve") return res;
+  const idOf = (g: string) => w.stages.find((s) => s.gate === g)?.id as string;
+  /** The inputs `g`'s approval recorded that the files no longer hold; undefined with none. */
+  const changedOf = (g: string) => {
+    const recorded = recordedInputs(w.rig.journal, FILM, gid(g));
+    return recorded && changedInputs(recorded, inputsOf(w.stages, w.files ?? {}, idOf(g)));
+  };
+  if (w.files) {
+    assert.deepEqual(changedOf(slug) ?? [], [], why(w, `B3 ${slug} approved over changed inputs`));
+  }
+  const asked = new Set<string>();
   const redo = prior.at(-1) === "changes";
   if (redo) see(w, "redo approved");
   for (const later of w.gated.slice(w.gated.indexOf(slug) + 1)) {
     const now = stateOf(w.rig, later);
+    if (before.get(later) === "approve" && now !== "approve") {
+      if (w.files && changedOf(later)?.length === 0) {
+        const from = restsOn(idOf(later)).some((id) => asked.has(id));
+        assert.ok(from, why(w, `B3 ${later} asked again though nothing it rests on changed`));
+      }
+      asked.add(idOf(later));
+    }
     if (before.get(later) !== "approve") {
       if (redo) assert.notEqual(now, "approve", why(w, `B3 ${later} approved by ${slug}'s redo`));
       continue;
     }
     if (w.files && prior.length > 0 && now === "approve") {
-      const id = w.stages.find((s) => s.gate === later)?.id as string;
+      const id = idOf(later);
       const recorded = recordedInputs(w.rig.journal, FILM, gid(later)) ?? {};
       const changed = changedInputs(recorded, inputsOf(w.stages, w.files, id));
       if (redo || Object.keys(recorded).length > 0) {
@@ -369,7 +390,13 @@ for (const [name, stages, hashes] of Object.entries(GRAPHS).flatMap(([name, stag
           assert.deepEqual(projection(rig.dir), bytes, why(w, "B7 the projection did not rebuild"));
         });
       }
-      const reached = hashes ? ["later approval kept", "submit refused over changed inputs"] : [];
+      const reached = hashes
+        ? [
+            "later approval kept",
+            "submit refused over changed inputs",
+            "approval refused over changed inputs",
+          ]
+        : [];
       for (const what of [
         "redo approved",
         "later approval reopened",

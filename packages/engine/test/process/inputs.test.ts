@@ -1,18 +1,27 @@
 /**
  * What each approval was made from and showed (`APPROVAL_INPUTS`), row by row: nothing changed
- * names nothing, and an input changed or missing is named. A new film on disk, its videos and
- * sources stand-in bytes.
+ * names nothing, and an input changed or missing is named. Then what comes back to the owner after
+ * each kind of change. A new film on disk, its videos and sources stand-in bytes.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
-import { stageGraph } from "../../src/film/stages.ts";
-import { openJournal } from "../../src/journal/index.ts";
+import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
-import { approvalInputs } from "../../src/process/hashes.ts";
+import { approvalInputs, PICTURE_METHOD, SOUND_METHOD } from "../../src/process/hashes.ts";
+import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 import { APPROVAL_INPUTS, changedInputs } from "../../src/process/inputs.ts";
 
 const STAGES = stageGraph().stages;
@@ -21,7 +30,8 @@ type Json = Record<string, unknown>;
 
 interface Fixture {
   dir: string;
-  inputs(stage: string): Promise<Record<string, string>>;
+  journal: Journal;
+  inputs(stage: string, stages?: typeof STAGES): Promise<Record<string, string>>;
   write(path: string, text: string): void;
   remove(path: string): void;
   film(change: (film: Json) => void): void;
@@ -99,7 +109,9 @@ async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
   try {
     await fn({
       dir,
-      inputs: (stage) => approvalInputs(journal, { slug: "demo", dir }, STAGES, stage, digests),
+      journal,
+      inputs: (stage, stages = STAGES) =>
+        approvalInputs(journal, { slug: "demo", dir }, stages, stage, digests),
       write,
       remove: (path) => rmSync(join(dir, path), { recursive: true }),
       film: (change) => {
@@ -123,6 +135,7 @@ const FILES: Record<string, [path: string, named: string][]> = {
   ],
   concept: [
     ["research/audience.md", "research/audience.md"],
+    ["concepts.md", "concepts.md"],
     ["concept.json", "concept.json"],
   ],
   script: [
@@ -234,6 +247,66 @@ describe("the inputs of each approval", () => {
     });
   });
 
+  test("an imported film's concept is research/concepts.md", async () => {
+    await withFixture(async (f) => {
+      const { stages } = importedDefinition();
+      f.write("research/concepts.md", "one");
+      const rows = ["concept", "script", "look"];
+      const recorded = await Promise.all(rows.map((s) => f.inputs(s, stages)));
+      f.write("research/concepts.md", "two");
+      for (const [i, stage] of rows.entries()) {
+        const changed = changedInputs(
+          recorded[i] as Record<string, string>,
+          await f.inputs(stage, stages),
+        );
+        assert.deepEqual(changed, ["research/concepts.md"], stage);
+      }
+    });
+  });
+
+  test("a measurement added is no change", async () => {
+    await withFixture(async (f) => {
+      const recorded = await f.inputs("research");
+      f.write("research/measurements/two.md", "new");
+      assert.deepEqual(changedInputs(recorded, await f.inputs("research")), []);
+    });
+  });
+
+  /**
+   * A change to how a picture or a sound is hashed must raise its method, or every approval that
+   * holds one is asked again. When this fails, raise the method and pin the new hashes.
+   */
+  test("the hashes of the picture and the sound are pinned to their methods", async () => {
+    await withFixture(async (f) => {
+      const film = await f.inputs("film");
+      assert.equal(
+        film["beat b1 as drawn in 9x16"],
+        `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
+      );
+      assert.equal(
+        film["the film's sound in 9x16"],
+        `${SOUND_METHOD}:b04872798dbd3003a6cee0936346e22f7754a2d40ba3905e0f962cc0d9a4c8d6`,
+      );
+    });
+  });
+
+  test("a change of hashing method alone names nothing", async () => {
+    await withFixture(async (f) => {
+      const recorded = await f.inputs("film");
+      const older = Object.fromEntries(
+        Object.entries(recorded).map(([name, hash]) => [
+          name,
+          hash.replace(/^(picture|sound)-.*/, "$1-0:other"),
+        ]),
+      );
+      assert.notDeepEqual(older, recorded);
+      assert.deepEqual(changedInputs(older, recorded), []);
+      // What can no longer be drawn or mixed is missing all the same.
+      f.remove("beats/b1/a.html");
+      assert.ok(changedInputs(older, await f.inputs("film")).includes("beat b1 as drawn in 9x16"));
+    });
+  });
+
   test("a new still and a file added to a folder are named", async () => {
     await withFixture(async (f) => {
       const recorded = await f.inputs("styleframes");
@@ -241,4 +314,142 @@ describe("the inputs of each approval", () => {
       assert.deepEqual(changedInputs(recorded, await f.inputs("styleframes")), ["styleframes/"]);
     });
   });
+});
+
+/**
+ * The film approved through, then each change, and only the engine's own words followed to the
+ * package step again: which approvals the owner is asked for.
+ */
+const ALL = ["research", "concept", "animatic", "look", "styleframes", "beat", "film"];
+const FROM_CONCEPT = ALL.slice(1);
+const FROM_LOOK = ALL.slice(3);
+
+const beatJson = (f: Fixture, cues: Json) => {
+  const beat = JSON.parse(readFileSync(join(f.dir, "beats/b1/beat.json"), "utf8")) as Json;
+  f.write("beats/b1/beat.json", JSON.stringify({ ...beat, cues }));
+};
+const append = (f: Fixture, path: string) => appendFileSync(join(f.dir, path), " more");
+
+const COMES_BACK: [change: string, asked: string[], make: (f: Fixture) => void][] = [
+  ["nothing", [], () => {}],
+  [
+    "film.json saved with its keys in another order",
+    [],
+    (f) =>
+      f.film((film) => {
+        for (const [key, value] of Object.entries(film).reverse()) {
+          delete film[key];
+          film[key] = value;
+        }
+      }),
+  ],
+  ["a new title", [], (f) => f.film((film) => Object.assign(film, { title: "new" }))],
+  ["file times", [], (f) => utimesSync(join(f.dir, "assets/tape.json"), 0, 0)],
+  [
+    "the recording replaced and put back",
+    [],
+    (f) => {
+      f.write("assets/tape.json", "another");
+      f.write("assets/tape.json", "assets/tape.json");
+    },
+  ],
+  ["a measurement added", [], (f) => f.write("research/measurements/two.md", "new")],
+  ["a fact row", [], (f) => f.write("research/facts.json", "[]")],
+  [
+    "the film's video made again, the same bytes",
+    [],
+    (f) => f.write("film/renders/demo-9x16.mp4", "film/renders/demo-9x16.mp4"),
+  ],
+  ["a measurement altered", ALL, (f) => append(f, "research/measurements/one.md")],
+  ["a measurement removed", ALL, (f) => f.remove("research/measurements/one.md")],
+  ["a line added to the research", ALL, (f) => append(f, "research/subject.md")],
+  ["a new concept", FROM_CONCEPT, (f) => append(f, "concept.json")],
+  ["the concept's notes", ["concept"], (f) => append(f, "concepts.md")],
+  [
+    "one colour",
+    FROM_LOOK,
+    (f) => f.film((film) => Object.assign(film.world as Json, { tokens: { ink: "#202020" } })),
+  ],
+  ["the recording replaced", ["animatic"], (f) => append(f, "assets/tape.json")],
+  ["the music changed", ["animatic", "film"], (f) => append(f, "sound/song.wav")],
+  ["a cue moved", ["film"], (f) => beatJson(f, { hit: { t: 0.2 } })],
+  [
+    "a beat trimmed",
+    ["film"],
+    (f) => f.film((film) => Object.assign((film.beats as Json[])[0] as Json, { dur: 0.52 })),
+  ],
+  ["the hardest scene's page edited, not rendered", ["film"], (f) => append(f, "beats/b1/a.html")],
+  ["a still redrawn", ["styleframes", "beat"], (f) => append(f, "styleframes/hook/9x16.png")],
+  ["the film's video, other bytes", ["film"], (f) => append(f, "film/renders/demo-9x16.mp4")],
+];
+
+/** The process over the fixture, its inputs hashed before each call as the engine's films do. */
+function machine(f: Fixture) {
+  let now = new Map<string, Record<string, string>>();
+  const p = openProcess({
+    journal: f.journal,
+    film: "demo",
+    dir: f.dir,
+    definition: stageGraph(),
+    inputsNow: (id) => now.get(id),
+  });
+  return async <T>(call: (p: Process) => T): Promise<T> => {
+    now = new Map();
+    for (const { id, gate } of STAGES) if (gate) now.set(id, await f.inputs(id));
+    return call(p);
+  };
+}
+
+/** Does each step the engine asks for, up to the package step, and lists what was approved. */
+async function follow(call: ReturnType<typeof machine>): Promise<string[]> {
+  const approved: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    const step = (await call((p) => p.next()))?.step as string;
+    let sent: ReturnType<Process["submit"]>;
+    try {
+      sent = await call((p) => p.submit(step));
+    } catch (e) {
+      assert.ok(e instanceof RefusalError && / changed since /.test(e.body.message ?? ""), `${e}`);
+      continue;
+    }
+    if (step === "package") return approved;
+    assert.ok(sent.ok);
+    if (!sent.gate) continue;
+    await call((p) => {
+      p.openGate(step);
+      p.decide(`demo.${sent.gate}`, "approve");
+    });
+    approved.push(sent.gate);
+  }
+  assert.fail("no way to the package step");
+}
+
+describe("what comes back to the owner", () => {
+  for (const [change, asked, make] of COMES_BACK) {
+    test(`${change}: ${asked.join(", ") || "nothing"}`, async () => {
+      await withFixture(async (f) => {
+        const call = machine(f);
+        // Up to the package step, which stays to be submitted.
+        for (;;) {
+          const step = (await call((p) => p.next()))?.step as string;
+          if (step === "package") break;
+          const sent = await call((p) => p.submit(step));
+          if (!sent.ok || !sent.gate) continue;
+          await call((p) => {
+            p.openGate(step);
+            p.decide(`demo.${sent.gate}`, "approve");
+          });
+        }
+        make(f);
+        try {
+          await call((p) => p.submit("package"));
+          assert.deepEqual(asked, [], "package was sent over a change");
+          return;
+        } catch (e) {
+          assert.ok(e instanceof RefusalError, String(e));
+        }
+        assert.deepEqual(await follow(call), asked);
+      });
+    });
+  }
 });

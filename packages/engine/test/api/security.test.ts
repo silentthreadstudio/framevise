@@ -740,8 +740,12 @@ describe("the gate page's submission", () => {
         assert.match(late.text, /changed since it was shown/);
         assert.match(late.text, /earlier version, not sent<\/h3><p class="pre">good as it was/);
         assert.equal(await gateStatus(client, film), "pending");
+        // Looking again does not make it what was submitted: the step is asked again.
         const again = await post({ seen: seenOn(late.text), verdict: "approve" });
-        assert.equal(again.status, 200);
+        assert.equal(again.status, 409);
+        assert.match(again.text, /research\/subject\.md changed since research was submitted/);
+        assert.match(again.text, /being made again/);
+        assert.equal(await gateStatus(client, film), "pending");
       },
     ));
 

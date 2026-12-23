@@ -193,6 +193,43 @@ describe("approving a redo", () => {
       assert.equal(f.state("research"), "approve");
     }));
 
+  test("an approval that comes back asks its step again before it can be approved", () =>
+    withRedo((f) => {
+      f.through("film");
+      reopen(f, "look");
+      f.redo("look", () => {
+        f.files.style = "2";
+      });
+      assert.equal(f.p.next()?.step, "styleframes");
+      assert.equal(f.p.awaitsSubmission(`${FILM}.styleframes`), true);
+      assert.match(refusal(() => f.decide("styleframes", "approve")).hint ?? "", /submit/);
+      f.p.submit("styleframes");
+      assert.equal(f.p.awaitsSubmission(`${FILM}.styleframes`), false);
+      f.decide("styleframes", "approve");
+      assert.equal(f.p.next()?.step, "beat");
+      f.p.checkJob("render");
+    }));
+
+  test("asks an approval that recorded no hashes for its step again", () =>
+    withRedo((f) => {
+      f.through("film");
+      // The same film under an engine that records hashes.
+      const now = openProcess({
+        journal: f.rig.journal,
+        film: FILM,
+        dir: f.rig.dir,
+        definition: { mode: "film", stages },
+        inputsNow: (step) => Object.fromEntries((OF[step] ?? []).map((n) => [n, "1"])),
+      });
+      reopen(f, "look");
+      now.decide(`${FILM}.look`, "changes");
+      now.submit("look");
+      now.openGate("look");
+      now.decide(`${FILM}.look`, "approve");
+      assert.equal(now.next()?.step, "styleframes");
+      assert.equal(now.awaitsSubmission(`${FILM}.film`), true);
+    }, false));
+
   test("reopens an approval that recorded no hashes, and says so", () =>
     withRedo((f) => {
       f.through("film");
@@ -201,6 +238,39 @@ describe("approving a redo", () => {
       assert.equal(f.state("film"), "pending");
       assert.match(f.records("film").at(-1)?.reason ?? "", /no hashes were recorded/);
     }, false));
+});
+
+describe("an approval of work submitted before a change", () => {
+  test("is refused, names the change and asks for the step again", () =>
+    withRedo((f) => {
+      f.through("look");
+      f.p.submit("styleframes");
+      f.p.openGate("styleframes");
+      f.files.style = "2";
+      const body = refusal(() => f.decide("styleframes", "approve"));
+      assert.equal(body.error, "out_of_order");
+      assert.match(body.message ?? "", /style changed since styleframes was submitted/);
+      assert.match(body.hint ?? "", /framevise submit styleframes$/);
+      assert.equal(f.p.next()?.step, "styleframes");
+      assert.equal(f.state("styleframes"), "pending");
+      assert.equal(recordedInputs(f.rig.journal, FILM, `${FILM}.styleframes`), undefined);
+      // The look was made before the change too.
+      assert.match(refusal(() => f.p.submit("styleframes")).message ?? "", /submit look/);
+    }));
+
+  test("records what was submitted", () =>
+    withRedo((f) => {
+      f.through("concept");
+      f.p.submit("script");
+      f.p.openGate("script");
+      f.files.take = "2";
+      f.files.take = "1";
+      f.decide("script", "approve");
+      assert.deepEqual(recordedInputs(f.rig.journal, FILM, `${FILM}.script`), {
+        concept: "1",
+        take: "1",
+      });
+    }));
 });
 
 describe("a submit after an approval's inputs changed", () => {
@@ -258,6 +328,24 @@ describe("a submit after an approval's inputs changed", () => {
       assert.deepEqual(f.p.submit("film"), { ok: true, gate: "film" });
       assert.equal(f.state("film"), "pending");
     }));
+
+  test("opens an approval that recorded no hashes when its own step is named", () =>
+    withRedo((f) => {
+      f.through("film");
+      // The same film under an engine that records hashes.
+      const now = openProcess({
+        journal: f.rig.journal,
+        film: FILM,
+        dir: f.rig.dir,
+        definition: { mode: "film", stages },
+        inputsNow: (step) => Object.fromEntries((OF[step] ?? []).map((n) => [n, "1"])),
+      });
+      assert.deepEqual(now.submit("film"), { ok: true, gate: "film" });
+      assert.equal(f.state("film"), "pending");
+      assert.equal(f.state("beat"), "approve");
+      now.decide(`${FILM}.film`, "approve");
+      assert.equal(now.next()?.step, "package");
+    }, false));
 
   test("says nothing about an approval that recorded no hashes", () =>
     withRedo((f) => {
