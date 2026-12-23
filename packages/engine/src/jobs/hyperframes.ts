@@ -23,6 +23,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -728,15 +729,31 @@ export function pageCopies(
   };
 }
 
+/** The most a copy takes through the links of a project: each file at its size, 4 kB at least. */
+const LINKED_MAX_BYTES = 512 * 2 ** 20;
+
 /**
  * Copies `from` to `to` with no link in it: what a link points to is copied in its place, so that
  * nothing written in the copy can reach the film. Throws for a link that leads nowhere or back to a
- * folder that holds it (`open`, real paths), and for anything that is no file or folder.
+ * folder that holds it (`open`, real paths), for anything that is no file or folder, and for links
+ * that lead to more than `LINKED_MAX_BYTES`; `linked` is what they have left, inside one.
  */
-function copyPlain(from: string, to: string, open: readonly string[]): void {
+function copyPlain(
+  from: string,
+  to: string,
+  open: readonly string[],
+  room = { left: LINKED_MAX_BYTES },
+  linked = false,
+): void {
+  const through = linked || lstatSync(from).isSymbolicLink();
   const real = realpathSync.native(from);
   const stat = statSync(real);
   if (stat.isFile()) {
+    if (through) room.left -= Math.max(stat.size, 4096);
+    if (room.left < 0) {
+      const most = LINKED_MAX_BYTES / 2 ** 20;
+      throw new Error(`${from} is reached through a link, and links lead to more than ${most} MB`);
+    }
     copyFileSync(real, to, constants.COPYFILE_FICLONE);
     return;
   }
@@ -748,7 +765,7 @@ function copyPlain(from: string, to: string, open: readonly string[]): void {
   for (const name of readdirSync(real)) {
     // The renderer's own output, which the drawing does not read.
     if (name === "renders" || (open.length === 1 && name === ".hyperframes")) continue;
-    copyPlain(join(real, name), join(to, name), [...open, real]);
+    copyPlain(join(real, name), join(to, name), [...open, real], room, through);
   }
 }
 
