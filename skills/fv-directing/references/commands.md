@@ -147,12 +147,14 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   longer the one added. Tell the owner.
 - A `submit` keeps the hashes of what the step was made from and shows, and its approval keeps the same. A file
   changed while the gate waits refuses the approval, and the step is the current one again: redo what the change
-  needs, `submit` it and open its gate. When the owner sends an earlier step back and approves it again, each later
-  approval stays if its files are byte for byte the same, and otherwise its step is asked again. A `submit` that
-  finds an earlier approval's inputs changed exits 3, names them and asks for that step again. After the film's
-  approval, a changed beat goes back the same way: `{{profile.cli.name}} submit film`, then render and assemble,
-  submit it again and open the gate. A film approved before hashes were kept opens with the same command. A cue
-  moved or a beat trimmed does not bring the grey film's approval back, and a measurement added brings none back.
+  needs, `submit` it and open its gate. `script.md` is compared only until the grey film is approved. When the owner
+  sends an earlier step back and approves it again, each later approval stays if its files are byte for byte the
+  same, and otherwise its step is asked again. A `submit` that finds an earlier approval's inputs changed exits 3,
+  names them and asks for that step again. After the film's approval, a beat changed, added, taken out or put in
+  another order, or a new format, goes back the same way: `{{profile.cli.name}} submit film`, then render and
+  assemble, submit it again and open the gate. A film approved before hashes were kept opens with the same command.
+  A cue moved or a beat trimmed does not bring the grey film's approval back, and a measurement added brings none
+  back.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, link, status: "pending"}`. `link` opens the gate in the desktop app, `url` in a browser; give
   `url` to the owner only.
