@@ -1155,6 +1155,21 @@ describe("scheduler credit caps", () => {
     }
   });
 
+  test("names the runner of local work that reports credits", async () => {
+    const odd: Runner = { ...FAKES.light, kind: "fake.odd", run: async () => ({ credits: 5 }) };
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [odd] });
+    try {
+      const { job } = await s.scheduler.submit(req("fake.odd", { label: "a", ms: 1 })).done;
+      assert.match(
+        job.reason ?? "",
+        /^the fake\.odd runner reported 5 credits, more than 20 times/,
+      );
+      assert.doesNotMatch(job.reason ?? "", /undefined|budget/);
+    } finally {
+      await s.teardown();
+    }
+  });
+
   test("counts the credits done jobs reported, even past their estimate", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [cloud], creditCaps: caps });
     try {

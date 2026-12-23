@@ -159,10 +159,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const credits = job.spent?.credits ?? 0;
     const estimate = job.resources.credits ?? 0;
     if (!(credits > FAR_ABOVE_ESTIMATE * estimate) || reason?.includes(FAR_ABOVE)) return undefined;
-    const said =
-      `${job.provider} reported ${credits} credits, ${FAR_ABOVE} the ${estimate} this job was ` +
-      `estimated at: all of it counts against the film's cap. Check your ${job.provider} usage ` +
-      `page; to go on, remove budget.credits.${job.provider} from the film or raise it above the count`;
+    const { provider, kind } = job;
+    const reported =
+      `${provider ?? `the ${kind} runner`} reported ${credits} credits, ${FAR_ABOVE} the ` +
+      `${estimate} this job was estimated at`;
+    // Local work has no account: no cap counts what it reports.
+    const said = provider
+      ? `${reported}: all of it counts against the film's cap. Check your ${provider} usage ` +
+        `page; to go on, remove budget.credits.${provider} from the film or raise it above the count`
+      : reported;
     return reason ? `${reason}; ${said}` : said;
   };
 
