@@ -504,8 +504,10 @@ def match_again(voice: Track, job: MixJob, takes: dict[Path, Signal], ceil: floa
                 top = max(top, true_peak(part))
         if heard.lufs() > SILENT:
             loud[file], peaks[file] = heard.lufs(), top
+    first = job.clips[0].file
+    gains = closing_gains(loud, peaks, first, ceil)
     for file, a, b in where:
-        db = closing_gains(loud, peaks, job.clips[0].file, ceil).get(file, 0.0)
+        db = gains.get(file, gains.get(first, 0.0))  # a take too short to measure goes with the first
         for i, j in blocks(a, max(a, b)):
             voice.write(i, voice.read(i, j) * 10 ** (db / 20))
     return voice

@@ -2,12 +2,15 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from conftest import speechy, write_job
 
+from fv_audio import mix
 from fv_audio.audio_io import SR, load, write_wav
+from fv_audio.follow import Signal, Track
 from fv_audio.loudness import lufs
 from fv_audio.mix import closing_gains, main
 
@@ -94,3 +97,15 @@ def test_no_take_is_lifted_over_the_peak_limit():
 def test_takes_that_already_agree_are_left_as_they_are():
     assert closing_gains({"a": -20.0, "b": -20.5}, {"a": -12.0, "b": -12.0}, first="a", ceil=-9.0) == {}
     assert closing_gains({"a": -20.0}, {"a": -12.0}, first="a", ceil=-9.0) == {}
+
+
+def test_a_take_too_short_to_measure_comes_down_with_the_first_one(monkeypatch):
+    lengths = {"first": 2.0, "second": 2.0, "brief": 0.2}
+    takes = {f: Signal(int(s * SR), lambda i, j: speechy(2.0, 1)[i:j] * 0.1) for f, s in lengths.items()}
+    at = {"first": 0.0, "second": 2.5, "brief": 5.0}
+    clips = [SimpleNamespace(file=f, at=at[f], start=0.0, end=s) for f, s in lengths.items()]
+    voice = Track(6 * SR)
+    voice.write(0, np.ones((voice.n, 2)))
+    monkeypatch.setattr(mix, "closing_gains", lambda *_: {"first": -6.0, "second": -4.0})
+    out = mix.match_again(voice, SimpleNamespace(clips=clips), takes, 0.0)
+    assert 20 * np.log10(out.read(5 * SR, 5 * SR + 1)[0, 0]) == pytest.approx(-6.0)
