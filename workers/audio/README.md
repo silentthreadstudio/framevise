@@ -69,6 +69,8 @@ verdict. The two JSON examples below are checked against those types by
   than 0.7 s apart form one voiced span, and the music ducks under each span.
 - `music` starts at film second 0. `effects` defaults to none; an effect's `dur` of `null`
   plays the file to its end. Every voice take and effect file is peak-normalised before its gain.
+- With more than one take, each is then brought to the loudness of the first clip's take, measured over
+  what the film plays of it: a take with one knock in it would otherwise end quieter than the rest.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
 - `holds` are deliberate silences: voice and music are zero there; effects ring through.

@@ -1,7 +1,7 @@
 """The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
 
 A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of the
-takes, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
+takes, matched by loudness where there is more than one, a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
 bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
 voice's, then a transient limit 12 dB over the voice loudness); the music ducked 4 dB under every voiced
 span, set 9 LU under the voice and never closer than 8.5 LU in any one section; then one master gain to the
@@ -422,14 +422,36 @@ def voice_clip(take: Signal, c: Clip) -> Signal:
     return Signal(n, lambda i, j: panned(faded(take.read(a + i, a + j), i, n, 0.01, 0.03), 0.0))
 
 
+def take_matches(takes: dict[Path, Signal], clips: list[Clip]) -> dict[Path, float]:
+    """The gain that brings each take to the loudness of the first one. A take is measured over what the film
+    plays of it, or over all of it where that is too short to measure; one with no loudness keeps gain 1, as
+    does a film with one take."""
+    if len(takes) == 1:
+        return dict.fromkeys(takes, 1.0)
+    loud = {}
+    for file, take in takes.items():
+        heard = Meter()
+        for c in clips:
+            if c.file == file:
+                a, b = (min(take.n, int(round(t * SR))) for t in (c.start, c.end))
+                for i, j in blocks(a, b):
+                    heard.add(np.repeat(take.read(i, j)[:, None], 2, 1))
+        loud[file] = heard.lufs()
+        if loud[file] <= SILENT:
+            loud[file] = lufs(Signal(take.n, lambda i, j, t=take: np.repeat(t.read(i, j)[:, None], 2, 1)))
+    first = loud[clips[0].file]
+    return {f: 10 ** ((first - x) / 20) if min(first, x) > SILENT else 1.0 for f, x in loud.items()}
+
+
 def build_voice(job: MixJob, n: int) -> Track:
     """The clips, compressed and peak-limited; silence when the film has no voice."""
     vbus = Track(n)
     if not job.clips:
         return vbus
     takes = {f: load_take(f) for f in dict.fromkeys(c.file for c in job.clips)}
+    match = take_matches(takes, job.clips)
     for c in job.clips:
-        place(vbus, voice_clip(takes[c.file], c), c.at)
+        place(vbus, scaled(voice_clip(takes[c.file], c), match[c.file]), c.at)
     loud = lufs(vbus)
     if loud <= -70:
         raise JobError("the voice clips are silent")
