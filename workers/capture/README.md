@@ -187,10 +187,13 @@ frames at 30 a second. A paused one waits, and an endless one goes on. What the 
 running when it has loaded starts on the first frame; on a later page it starts as the page loads.
 From the first frame on, the page's `requestAnimationFrame` callbacks run on each frame, after its
 animations are there and before its picture, in one pass for each paint a screen at 60 a second would
-have made: two at 30 frames a second, in one task, so only what the second left is seen. A timer of
-the page reads an animation where it is at that moment, and one it begins while another is running
-starts then; any other code that runs between two frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
-a frame after the browser's.
+have made: two at 30 frames a second, in one task, so only what the second left is seen. In the
+first of the two, `performance.now()` and `Date` read its earlier time, and what the page awaits goes
+on before the second. A page that comes in as a frame is taken is photographed before its callbacks
+run. A timer of the page reads an animation where it is at that moment, and one it begins while
+another is running starts then; any other code that runs between two frames reads it where it was on
+the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end a
+frame after the browser's.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
 `playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
