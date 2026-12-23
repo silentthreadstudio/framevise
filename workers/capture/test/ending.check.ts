@@ -89,19 +89,6 @@ describe("animations and transitions", { skip }, () => {
     assert.deepEqual(said, ["arrived"]);
   });
 
-  test("a page may go on when an animation ends", async () => {
-    const { navigations } = await take(
-      {
-        "index.html": html(
-          `${STYLE}<p class="in" id="entry">splash</p><script>
-        entry.onanimationend = () => { location.href = "two.html"; };</script>`,
-        ),
-      },
-      [hold(600)],
-    );
-    assert.deepEqual(navigations, [["GET", "/two.html"]]);
-  });
-
   test("a view transition calls back, and is finished on a frame", async () => {
     const { said, errors } = await take({
       "index.html": html(
@@ -242,18 +229,37 @@ onanimationend = () => { parent.fetch("/r?%22gone%22"); parent.document.getEleme
   });
 });
 
-test("two pages that go to each other when an animation ends go on, one a frame", {
-  skip,
-}, async () => {
-  const to = (next: string) =>
-    html(
-      `${STYLE}<p class="in" id="p">x</p><script>p.onanimationend = () => { location.href = "${next}"; };</script>`,
+describe("a page that goes elsewhere on hearing of an ending", { skip }, () => {
+  const handlers = [
+    ["its animation's end", `p.onanimationend = () => { location.href = "two.html"; };`],
+    ["a finished animation", `p.getAnimations()[0].finished.then(() => location.reload());`],
+    ["a form sent then", `p.onanimationend = () => f.requestSubmit();`],
+  ] as const;
+  for (const [name, script] of handlers) {
+    test(`is refused: ${name}`, async () => {
+      const page = `${STYLE}<p class="in" id="p">x</p><form id="f" action="two.html"></form>`;
+      await assert.rejects(
+        take({ "index.html": html(`${page}<script>${script}</script>`) }, [hold(300)]),
+        /the page goes to \/[^ ]* as soon as an animation or transition ends/,
+      );
+    });
+  }
+
+  test("may route within its document, or go from a timer", async () => {
+    const { navigations } = await take(
+      {
+        "index.html": html(`${STYLE}<p class="in" id="p">x</p><script>
+navigation.addEventListener("navigate", (e) => { if (e.destination.url.endsWith("/in")) e.intercept(); });
+p.onanimationend = () => {
+  navigation.navigate("/in");
+  history.pushState(1, "", "#on");
+  setTimeout(() => { location.href = "two.html"; }, 100);
+};</script>`),
+      },
+      [hold(600)],
     );
-  const { navigations } = await take(
-    { "index.html": html(link("a.html")), "a.html": to("b.html"), "b.html": to("a.html") },
-    [...click("#go"), hold(300)],
-  );
-  assert.ok(navigations.length > 3 && navigations.length < 25, String(navigations.length));
+    assert.deepEqual(navigations, [["GET", "/two.html"]]);
+  });
 });
 
 describe("a window named page", { skip }, () => {

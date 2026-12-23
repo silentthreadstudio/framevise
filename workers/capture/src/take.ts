@@ -404,11 +404,17 @@ export class Take implements Film {
           continue;
         }
         if (!onFrame) return;
-        const ended = await this.page.evaluate(
-          (end) => (window as unknown as EndingsWindow).__ends?.round(end),
-          end,
-        );
+        const { ended, left } = await this.page.evaluate(async (end) => {
+          const screen = (window as unknown as EndingsWindow).__ends;
+          return { ended: await screen?.round(end), left: screen?.left() };
+        }, end);
         end = false;
+        if (left !== undefined) {
+          throw new Error(
+            `the page goes to ${left} as soon as an animation or transition ends, which in a ` +
+              "take is at once; go there from a timer instead",
+          );
+        }
         // What the page did on hearing of it is waited for like anything else.
         if (!ended) return;
         endedSome = true;
