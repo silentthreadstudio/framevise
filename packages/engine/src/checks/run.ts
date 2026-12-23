@@ -161,7 +161,7 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "1c1c184141f8bf6b";
+export const FLOORS_SOURCE = "670ae473df2ff712";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 8;

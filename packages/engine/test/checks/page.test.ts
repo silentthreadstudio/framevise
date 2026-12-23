@@ -195,6 +195,23 @@ describe("checkFloors with the page of its frames", () => {
     }
   });
 
+  test("lets no share of a long line's ink hide a mark the picture drew", async () => {
+    const file = await video("one-mark", still(two));
+    const canvas = { kind: "media", tag: "canvas", label: null, box: [0, 0, 1, 1] };
+    // One small mark more on each line, under a twentieth of its ink and over half its height.
+    const more = two.slice();
+    for (const top of [40, 150])
+      for (let y = top + 4; y < top + 10; y++) more.fill(30, (y * W + 53) * 3, (y * W + 56) * 3);
+    const copies: PageCopies = async (unpaint, frames) =>
+      frames.map(() => {
+        const rgb = unpaint === "shapes" ? picture([]) : unpaint === "pictures" ? more : two;
+        return { rgb, w: W, h: H, elements: unpaint === "pictures" ? [] : [canvas] };
+      });
+    const pages = { "16x9": copies };
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+    assert.equal(r.findings[0]?.ok, null, r.findings[0]?.message);
+  });
+
   test("gives a factor rounded up, and both where the line may be capitals", async () => {
     const size = await video("factor36", still(picture([40], 36)));
     const r = await checkFloors({ film: spec, files: { "16x9": size } });

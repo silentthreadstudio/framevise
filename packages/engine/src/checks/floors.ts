@@ -1057,9 +1057,8 @@ function judged(line: TextLine, page: Page): Says | Unpaint {
   if (!bare) return "pictures";
   if ("why" in bare) return unseen(bare.why);
   const hidden = !listedOn(bare, frame, line).some(isPicture);
-  return hidden && sameMarks(against, bare, line, limit(ink, line))
-    ? { is: "drawn" }
-    : standing(picture);
+  // A pixel's leeway is already given, so no share of a long line's ink: half its height at most.
+  return hidden && sameMarks(against, bare, line, line.h / 2) ? { is: "drawn" } : standing(picture);
 }
 
 /**
