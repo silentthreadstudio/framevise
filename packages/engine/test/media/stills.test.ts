@@ -89,6 +89,13 @@ describe("saveStill", () => {
     assert.match(saved.doubt ?? "", /^could not tell whether this is text: /);
   });
 
+  test("does not pass a still whose page was not seen", async () => {
+    const page: PageCopies = async (_, asked) => asked.map(() => ({ why: "no page" }));
+    const saved = await saveStill({ ...still("unseen", await png("unseen.png", 20)), page });
+    assert.equal(saved.ok, false, saved.message);
+    assert.match(saved.doubt ?? "", /no page/);
+  });
+
   test("writes nothing through a symlink that leaves the film", async () => {
     const frame = await png("linked.png", 48);
     const outside = join(tmp.dir, "outside");

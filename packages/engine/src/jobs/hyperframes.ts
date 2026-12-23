@@ -609,7 +609,8 @@ const TEXT_STYLE =
   "*,*::before,*::after{-webkit-text-fill-color:transparent!important;" +
   "-webkit-text-stroke-color:transparent!important;text-shadow:none!important;" +
   "text-decoration-color:transparent!important;text-emphasis-color:transparent!important;" +
-  "caret-color:transparent!important}::marker{color:transparent!important}" +
+  "caret-color:transparent!important;transition:none!important}" +
+  "::marker{color:transparent!important}" +
   "text,text *{fill:transparent!important;stroke:transparent!important}";
 
 /*
@@ -624,6 +625,7 @@ const TEXT_STYLE =
  * The marks are taken off and set again each frame, as what a film clips may change.
  */
 const BARE_STYLE =
+  "[data-fv-bare]{transition:none!important}" +
   '[data-fv-bare~="edge"]{border-color:transparent!important;outline-color:transparent!important}' +
   '[data-fv-bare~="box"]{background-color:transparent!important;box-shadow:none!important}' +
   '[data-fv-bare~="shape"]{fill:transparent!important;stroke:transparent!important}';
@@ -642,7 +644,22 @@ const ground = (e) => {
   const r = e.getBoundingClientRect();
   return r.width * r.height >= innerWidth * innerHeight / 4;
 };
+// Pictures the CLI's element list leaves out, so nothing can ask whether one was hidden: what lies
+// under one is not unpainted, and a line that it may draw stays in the copy.
+const UNLISTED = "image,iframe,object,embed," +
+  ":is([data-composition-id=captions],.caption-layer,#caption-stage) :is(canvas,img,video)";
+const shadowed = (root) => [...root.querySelectorAll("*")].flatMap((e) => e.shadowRoot
+  ? [...e.shadowRoot.querySelectorAll("canvas,img,video,image"), ...shadowed(e.shadowRoot)]
+  : []);
 const run = () => {
+  const unlisted = [...document.querySelectorAll(UNLISTED), ...shadowed(document)]
+    .filter((e) => getComputedStyle(e).visibility !== "hidden")
+    .map((e) => e.getBoundingClientRect());
+  const under = (e) => {
+    const r = e.getBoundingClientRect();
+    return unlisted.some((p) =>
+      p.left < r.right && r.left < p.right && p.top < r.bottom && r.top < p.bottom);
+  };
   const all = [...document.querySelectorAll("body *")]
     .filter((e) => e.localName !== "script" && e.localName !== "style" && e.style);
   for (const e of all) e.removeAttribute("data-fv-bare");
@@ -660,6 +677,7 @@ const run = () => {
     return true;
   };
   const marks = all.map((e) => {
+    if (under(e)) return false;
     if (e instanceof HTMLElement) return plain(e) && (ground(e) ? "edge" : "edge box");
     const shape = /^(circle|ellipse|rect|line)$/.test(e.localName) &&
       !e.closest("defs,symbol,clipPath,mask,pattern,marker") && !used(e);
@@ -668,19 +686,21 @@ const run = () => {
   for (const [i, e] of all.entries()) if (marks[i]) e.setAttribute("data-fv-bare", marks[i]);
 };`;
 
-// Hidden, not removed, so that nothing moves; set each frame, over whatever the film sets.
+// Hidden, not removed, so that nothing moves; said in the sheet and again each frame on the element.
+// A film can still write over both after this runs, so the reader does not take it on trust: it asks
+// the copy's element list whether a canvas, picture or video stayed.
+const PICTURE_STYLE = "canvas,img,video{visibility:hidden!important;transition:none!important}";
+
 const PICTURES_RUN = `const run = () => {
   for (const e of document.querySelectorAll("canvas,img,video")) {
     e.style.setProperty("visibility", "hidden", "important");
   }
 };`;
 
-// Text painted by its background is text: that background goes with it. `data-layout-ignore` goes
-// too: the CLI's element list leaves out what carries it, and its words would not be listed.
+// Text painted by its background is text: that background goes with it.
 const TEXT_RUN = `const run = () => {
   for (const e of document.querySelectorAll("body *")) {
     if (e.localName === "script" || e.localName === "style" || !e.style) continue;
-    e.removeAttribute("data-layout-ignore");
     const s = getComputedStyle(e);
     if (String(s.backgroundClip || s.webkitBackgroundClip).includes("text")) {
       e.style.setProperty("background", "none", "important");
@@ -693,7 +713,7 @@ function unpainting(unpaint: Exclude<Unpaint, "none">): string {
   const [style, run] = {
     text: [TEXT_STYLE, TEXT_RUN],
     shapes: [BARE_STYLE, SHAPES_RUN],
-    pictures: ["", PICTURES_RUN],
+    pictures: [PICTURE_STYLE, PICTURES_RUN],
   }[unpaint];
   return `<style>${style}</style><script>(() => {
 const used = (e) => [...document.querySelectorAll("use")].some((u) => {
@@ -701,8 +721,18 @@ const used = (e) => [...document.querySelectorAll("use")].some((u) => {
   return id && e.closest("[id='" + CSS.escape(id) + "']");
 });
 ${run}
-const again = () => { run(); requestAnimationFrame(again); };
-addEventListener("DOMContentLoaded", run);
+// The element list leaves out what carries either mark, and what it leaves out cannot be asked about.
+const listed = () => {
+  for (const e of document.querySelectorAll("[data-layout-ignore]")) {
+    e.removeAttribute("data-layout-ignore");
+  }
+  for (const e of document.querySelectorAll("[data-layout-check='ignore']")) {
+    e.removeAttribute("data-layout-check");
+  }
+};
+const each = () => { listed(); run(); };
+const again = () => { each(); requestAnimationFrame(again); };
+addEventListener("DOMContentLoaded", each);
 again();
 })();</script>`;
 }

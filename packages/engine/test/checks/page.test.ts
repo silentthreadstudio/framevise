@@ -85,7 +85,9 @@ function page(
   const copies: PageCopies = async (unpaint, frames) => {
     asked.push(`${unpaint} ${frames.length}`);
     const rgb = { text, shapes, none: plain, pictures: bare }[unpaint];
-    return frames.map(() => ({ rgb, w: W, h: H, elements }));
+    // Hidden pictures are not listed.
+    const list = unpaint === "pictures" ? elements.filter((e) => e.kind !== "media") : elements;
+    return frames.map(() => ({ rgb, w: W, h: H, elements: list }));
   };
   return { pages: { "16x9": copies }, asked };
 }
@@ -145,6 +147,29 @@ describe("checkFloors with the page of its frames", () => {
     assert.equal(kept.ok, null, kept.said);
     assert.match(kept.said, /: a canvas stands there\./);
     assert.deepEqual(kept.asked, ["text 1", "shapes 1"]);
+  });
+
+  test("could not tell when the copy without pictures still shows one, or cannot be drawn", async () => {
+    const file = await video("unhidden", still(two));
+    const canvas = { kind: "media", tag: "canvas", label: null, box: [0, 0, 1, 1] };
+    const cleared = picture([]);
+    const hidden = async (bare: PageCopy | { why: string }) => {
+      const copies: PageCopies = async (unpaint, frames) =>
+        frames.map(() => {
+          if (unpaint === "pictures") return bare;
+          const rgb = unpaint === "shapes" ? cleared : two;
+          return { rgb, w: W, h: H, elements: [canvas] };
+        });
+      const pages = { "16x9": copies };
+      return (await checkFloors({ film: spec, files: { "16x9": file }, pages })).findings[0];
+    };
+    // Nothing changed, but the canvas is still listed: it was not hidden, so it says nothing.
+    const kept = await hidden({ rgb: two, w: W, h: H, elements: [canvas] });
+    assert.equal(kept?.ok, null, kept?.message);
+    assert.match(kept?.message ?? "", /: a canvas stands there\./);
+    const none = await hidden({ why: "no copy of the pictures" });
+    assert.equal(none?.ok, null, none?.message);
+    assert.match(none?.message ?? "", /no copy of the pictures/);
   });
 
   test("names every place of a doubt up to ten, then counts the rest", async () => {
@@ -649,6 +674,112 @@ describe("copies drawn by the real CLI", {
         project.cleanup();
       }
     }
+  });
+
+  /** Judges one page of 300x60 rows, `gap` apart; says what each row was called. */
+  async function called(name: string, htmls: string[]): Promise<{ rows: string[]; said: string }> {
+    const project = scratch(`fv-page-${name}-`);
+    const rows = htmls.map(
+      (html, k) =>
+        `<div style="position:absolute;left:40px;top:${top(k) - 10 * k}px;width:300px;height:60px">${html}</div>`,
+    );
+    writeFileSync(
+      join(project.dir, "index.html"),
+      `<!doctype html><html><body style="margin:0;background:#101010;color:#fff"><div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="1" data-width="1080" data-height="1080" style="position:absolute;width:1080px;height:1080px;overflow:hidden">${rows.join("")}</div></body></html>`,
+    );
+    try {
+      const copies = pageCopies(
+        () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+        { version: VERSION, fps: 30 },
+      );
+      execFileSync("bunx", [
+        `hyperframes@${VERSION}`,
+        "snapshot",
+        project.dir,
+        ...["--at", "0", "--no-end", "--no-browser-gpu", "--output", join(project.dir, "shot")],
+      ]);
+      const file = join(tmp.dir, `${name}.png`);
+      copyFileSync(join(project.dir, "shot", "frame-00-at-0s.png"), file);
+      const format = { ...smallFormat(1080, 1080), floors: { textPx: 50, labelCapPx: 50 } };
+      const r = await checkFloors({
+        film: beatFilm({ a: 1 }, { "1x1": format }),
+        files: { "1x1": file },
+        every: 1,
+        pages: { "1x1": copies },
+      });
+      const found = htmls.map((_, k) =>
+        r.findings
+          .filter((f) => f.ok !== true)
+          .flatMap((f) =>
+            [...f.message.matchAll(/ at \d+,(\d+) \(/g)]
+              .filter((m) => Math.floor((Number(m[1]) - 10) / 100) === k)
+              .map(() => (f.ok === false ? "fails" : "untold")),
+          )
+          .join(),
+      );
+      return { rows: found, said: JSON.stringify(r.findings, null, 1) };
+    } finally {
+      project.cleanup();
+    }
+  }
+
+  const PUNCH =
+    'g.fillStyle="#101010";g.fillRect(0,0,300,60);g.globalCompositeOperation="destination-out";g.fillText("canvas words",12,42)';
+  const PANE = '<div style="width:300px;height:60px;background:#fff"></div>';
+  const HOLES = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='60'><defs><mask id='m'><rect width='300' height='60' fill='#fff'/><text x='12' y='42' font-family='Arial' font-weight='bold' font-size='34' fill='#000'>canvas words</text></mask></defs><rect width='300' height='60' fill='#101010' mask='url(#m)'/></svg>`)}`;
+  const cut = (id: string, style = "", attr = "") =>
+    painted(id, 300, 60, PUNCH).replace(
+      'style="position:absolute;left:0;top:0"',
+      `${attr} style="position:absolute;left:0;top:0;${style}"`,
+    );
+  /** Small letters cut out of a canvas or a picture over a box, held on to in one way or another. */
+  const HELD: [string, string][] = [
+    ["a transition", cut("a", "visibility:visible;transition:all 5s")],
+    [
+      "an animation",
+      `<style>@keyframes k{from{visibility:visible}to{visibility:visible}}</style>${cut("b", "animation:k 1s both")}`,
+    ],
+    [
+      "a style written each frame",
+      `${cut("c")}<script>(()=>{const c=document.getElementById("c");const f=()=>{c.style.cssText="position:absolute;left:0;top:0;visibility:visible";requestAnimationFrame(f)};f();addEventListener("load",f)})()</script>`,
+    ],
+    [
+      "an important style written each frame",
+      `${cut("d")}<script>(()=>{const c=document.getElementById("d");const f=()=>{c.style.setProperty("visibility","visible","important");requestAnimationFrame(f)};f();addEventListener("load",f)})()</script>`,
+    ],
+    ["data-layout-check", cut("e", "", 'data-layout-check="ignore"')],
+    ["a caption stage", `<div class="caption-layer">${cut("f")}</div>`],
+    [
+      "a shadow root",
+      `<div id="h" style="position:absolute;left:0;top:0"></div><script>{const r=document.getElementById("h").attachShadow({mode:"open"});const c=document.createElement("canvas");c.width=300;c.height=60;r.append(c);const g=c.getContext("2d");g.font="${BIG.slice(5)}";${PUNCH}}</script>`,
+    ],
+    [
+      "an svg image",
+      `<svg width="300" height="60" style="position:absolute;left:0;top:0"><image width="300" height="60" href="${HOLES}"/></svg>`,
+    ],
+    [
+      "a picture with a transition",
+      `<img style="position:absolute;left:0;top:0;visibility:visible;transition:visibility 60s" src="${HOLES}">`,
+    ],
+  ];
+
+  test("letters cut out of a canvas or a picture never pass, however it is held", {
+    timeout: 240_000,
+  }, async () => {
+    const { rows, said } = await called(
+      "held",
+      HELD.map(([, html]) => PANE + html),
+    );
+    for (const [k, [name]] of HELD.entries()) assert.equal(rows[k], "untold", `${name}: ${said}`);
+  });
+
+  test("text whose paint takes its time still fails", {
+    timeout: 240_000,
+  }, async () => {
+    const { rows, said } = await called("slow", [
+      `<div style="${BIG};-webkit-text-fill-color:#fff;transition:-webkit-text-fill-color 5s">SLOW WORDS</div>`,
+    ]);
+    assert.deepEqual(rows, ["fails"], said);
   });
 
   /** Letters cut out of, or laid on, a box or a simple shape, which its copy must keep. */

@@ -34,9 +34,11 @@
  * its words. Where that copy differs elsewhere as well, it is held against a plain copy of the page
  * instead of the frame, if that one is the frame. If the line does not change, the frame is drawn
  * again with boxes and simple shapes unpainted. What goes then (a circle, ellipse, rect, line,
- * border or box that nothing clips, masks or fills with a picture) is a drawing and no finding,
- * unless a canvas, a picture or a video stands there and also draws on the line: with those hidden
- * the line's place must not change. What stays (a path, a polygon, a canvas, a picture, a video)
+ * border or box that nothing clips, masks or fills with a picture) is a drawing and no finding.
+ * Where a canvas, a picture or a video stands there, they are hidden in a third copy, and the line
+ * is a drawing only if the page then lists none of them there and the line's place did not change. A copy says
+ * something about a line by what changed there; where nothing did, it says nothing unless the page
+ * lists none of what the copy was to take away. What stays (a path, a polygon, a canvas, a picture, a video)
  * is "could not tell", never a pass, as is a copy that cannot be made or does not match the frame:
  * one finding for the lines of a frame with one reason, naming their places. With no page the
  * pixels judge alone.
@@ -68,6 +70,8 @@
  *   page lookup as drawn;
  * - a stencil passes it too: a path or a background picture with letter holes, in the ground's
  *   colour, laid over a plain box;
+ * - a canvas or picture in a closed shadow root is not listed by the page and cannot be reached, so
+ *   letters it cuts over a box pass as drawn;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;
  * - text partly hidden by a mask is measured by the part that shows where no other frame is read (a
  *   still) or where it stays hidden that way for a second on each side.
@@ -924,6 +928,12 @@ const standing = ({ tag, box }: PageCopy["elements"][number]): Says => ({
   of: box.join(),
 });
 
+/** The elements a copy's page lists where a line stands. */
+const listedOn = (copy: PageCopy, frame: Picture, line: Box) =>
+  copy.elements.filter((e) => meets(pixels(e.box, frame), line));
+
+const isPicture = ({ tag }: PageCopy["elements"][number]) => /^(canvas|img|video)$/.test(tag);
+
 /** One frame under judgement, and the copies of its page drawn so far. */
 interface Page {
   frame: Picture;
@@ -962,7 +972,7 @@ function judged(line: TextLine, page: Page): Says | Unpaint {
   if (!against) return unseen(NOT_ALIKE);
   const { ink } = inkOf(frame, line);
   const gone = (copy: Picture) => ink.filter((i) => changed(against, copy, i)).length;
-  const meeting = text.elements.filter((e) => meets(pixels(e.box, frame), line));
+  const meeting = listedOn(text, frame, line);
   const listed = meeting.some((e) => e.kind === "text");
   // Ink beside the line that was not there is a halo's art where the page lists text.
   const fresh = appeared(against, text, line);
@@ -970,7 +980,7 @@ function judged(line: TextLine, page: Page): Says | Unpaint {
     return { is: "text", words: wordsAt(frame, text, line) };
   }
   if (fresh) return unseen(NOT_ALIKE);
-  const picture = meeting.find((e) => /^(canvas|img|video)$/.test(e.tag));
+  const picture = meeting.find(isPicture);
   if (!picture && listed) {
     return { is: "untold", why: "the page has text there that would not unpaint" };
   }
@@ -986,7 +996,10 @@ function judged(line: TextLine, page: Page): Says | Unpaint {
   const bare = copies.pictures;
   if (!bare) return "pictures";
   if ("why" in bare) return unseen(bare.why);
-  return draws(against, bare, line, limit(ink, line)) ? standing(picture) : { is: "drawn" };
+  const hidden = !listedOn(bare, frame, line).some(isPicture);
+  return hidden && !draws(against, bare, line, limit(ink, line))
+    ? { is: "drawn" }
+    : standing(picture);
 }
 
 /** Whether more than `most` pixels of a line's box differ with every canvas and picture hidden. */
