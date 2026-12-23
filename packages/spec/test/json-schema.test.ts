@@ -86,6 +86,7 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
         withCue({ t: 1, formats: JSON.parse('{"__proto__": {"t": 2}}') }),
         false,
       ],
+      ["a 4:5 time", withCue({ t: 1, formats: { "4x5": { t: 2 } } }), true],
       ["a map on a trigger", { ...base, triggers: { x: typeSum } }, false],
       ["a map on an effect", { ...base, sfx: [{ ...base.sfx[0], at: typeSum }] }, false],
     ];

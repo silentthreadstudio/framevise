@@ -27,7 +27,7 @@ describe("room API", () => {
       { ...note, text: " \n" },
       { ...note, time: -1 },
       { ...note, range: [2, 1] },
-      { ...note, format: "4x5" },
+      { ...note, format: "4x3" },
       { ...note, id: "n1" },
       { ...note, kind: "text" },
       { ...note, text: "a".repeat(ROOM_TEXT_MAX + 1) },

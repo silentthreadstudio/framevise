@@ -125,6 +125,48 @@ describe("the styleframes board", () => {
   });
 });
 
+describe("a 4:5 still", () => {
+  const still = (format: "4x5" | "16x9", width: number, height: number) => ({
+    format,
+    path: `styleframes/m1/${format}.png`,
+    width,
+    height,
+  });
+  const boardOf = (stills: RoomMoment["stills"]) => {
+    const [row] = detail.gates;
+    const submission = row?.submission;
+    if (!row || !submission) throw new Error("no fixture");
+    const moment = { id: "m1", beat: "b1", t: 1, why: "w", stills };
+    return renderToStaticMarkup(
+      <BoardView
+        gateId="tide.styleframes"
+        detail={{
+          ...detail,
+          gates: [{ ...row, submission: { ...submission, moments: [moment] } }],
+        }}
+        client={client}
+        online
+        shape="loading"
+        version="1"
+      />,
+    );
+  };
+
+  test("is shown at its own shape when it is the film's only format", () => {
+    const html = boardOf([still("4x5", 1080, 1350)]);
+    expect(html).toContain('alt="m1 still, 4x5"');
+    expect(html).toContain("--ratio:0.8;--w:1080px");
+    expect(html).toContain("1 moment × 1 format");
+  });
+
+  test("is shown beside the other formats", () => {
+    const html = boardOf([still("16x9", 1920, 1080), still("4x5", 1080, 1350)]);
+    expect(html).toContain('alt="m1 still, 16x9"');
+    expect(html).toContain('alt="m1 still, 4x5"');
+    expect(html).toContain("1 moment × 2 formats");
+  });
+});
+
 describe("plain words", () => {
   test("counts one moment as one", () => {
     const [row] = detail.gates;

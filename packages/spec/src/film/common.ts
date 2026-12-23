@@ -66,8 +66,8 @@ export type Version = z.infer<typeof Version>;
 export const AssetId = z.string().min(1);
 export type AssetId = z.infer<typeof AssetId>;
 
-/** The three formats a film is designed in, never cropped from one another. */
-export const FormatId = z.enum(["16x9", "9x16", "1x1"]);
+/** The formats a film is designed in, never cropped from one another. This is their one list. */
+export const FormatId = z.enum(["16x9", "9x16", "1x1", "4x5"]);
 export type FormatId = z.infer<typeof FormatId>;
 
 /** A language tag such as `en` or `es-MX`. */

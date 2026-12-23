@@ -113,8 +113,11 @@ const REQUIRED = [
   "manifest.jsonl",
 ];
 
+/** The formats the lab made. */
+type LabFormat = Extract<FormatId, "16x9" | "9x16" | "1x1">;
+
 /** Each format's HyperFrames root in a lab beat folder. */
-const ROOTS: Record<FormatId, string> = {
+const ROOTS: Record<LabFormat, string> = {
   "16x9": "index.html",
   "9x16": "vertical.html",
   "1x1": "square.html",
@@ -218,7 +221,7 @@ function format(w: number, h: number, floor: number, minScale: number, below?: n
  * 1:1 (`stylesheet.md`, "The readable floor"); the camera solver's minimum scales and the 9:16
  * decoration band below 1330 px (plan § 3.2).
  */
-const FORMATS: Record<FormatId, Format> = {
+const FORMATS: Record<LabFormat, Format> = {
   "16x9": format(1920, 1080, 40, 0.55),
   "9x16": format(1080, 1920, 54, 0.62, 1330),
   "1x1": format(1080, 1080, 50, 0.5),
