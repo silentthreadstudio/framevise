@@ -25,18 +25,21 @@ End `script.md` with this, one line per scene:
 
 ```
 ## Plan
-- hook · leads: the beat itself · stays: the dough; it swells and carries on · next: carried
-- answer · leads: the beat itself · stays: the dough; gas lifts it · next: end
+- hook · leads: the beat itself · stays: the dough · change: it spills over the tin, near the middle · until then: it climbs · next: carried
+- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: gas rises and stays under its top · next: end
 Riskiest: the join hook into answer: the dough must not jump.
 Rests: the end of answer, so the last line can be read.
 Glance: none.
 ```
 
-- **No digits anywhere in these lines**: each digit would need a fact. Name scenes with words
-  (`hook`, `answer`); times live in `film.json` and `beat.json`.
+- **No digits in these lines** (each would need a fact): name scenes with words.
 - `leads` is what sets the scene's timing: `a word`, `a bar`, `an event in a recording or clip`, or
   `the beat itself`.
-- `stays` is what stays on screen and what changes it. A scene that cuts says why instead.
+- `change` is the one thing the viewer waits for in this scene, and when it comes, in words: early,
+  near the middle, near the end. `until then` is what visibly moves towards it. A bob, a drift or a
+  text appearing is not a change. If you cannot name one, join this scene to the next. A scene quiet
+  on purpose writes `change: none, quiet because …`. Nothing moves only to fill time.
+- `stays` is what stays on screen. `next` is `carried`, `end`, or why it cuts.
 - `Riskiest` is one scene or one join, and why it could fail.
 - `Rests` names every place the picture holds still, the ending included, or `none`.
 - `Glance` names each text shown but not meant to be read, and why, or `none`.
@@ -58,7 +61,9 @@ format only if the owner asks: each needs its own page. For each scene:
 
 Then in `film.json`, when the film needs them:
 
-- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s.
+- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s. A move
+  that slows into place looks still before it ends: start `from` about 0.8 s before the last move's
+  end.
 - `intendedBlack`: `[{"from", "to"}]`, film seconds, where the picture is meant to be black, such as a
   build from darkness. Declare it now, not after a render fails.
 
@@ -73,9 +78,11 @@ Then in `film.json`, when the film needs them:
 
 ## 4. Grey
 
-A scene's folder:
+Read the three basics in `fv-techniques` first. The picture shows the change before the words explain
+it. A text arrives from the thing it names, or on its cue with a short move; it does not just switch
+on, unless you mean a cut.
 
-Write each file yourself, in the scene's folder: no script that generates them.
+A scene's folder:
 
 | File | Holds |
 |---|---|
@@ -84,6 +91,8 @@ Write each file yourself, in the scene's folder: no script that generates them.
 | `times.js` | written by `{{profile.cli.name}} cues build`. Never write it |
 | `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
 | `look/look.js` | empty for grey: the look draws inside the boxes there |
+
+Write each file yourself, in the scene's folder: no script that generates them.
 
 - The grey set, and no other: background `#16181d`; greys `#3a3f47`, `#8b929c`, `#eceef1` (text);
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
@@ -95,22 +104,20 @@ Write each file yourself, in the scene's folder: no script that generates them.
 - `move.js` uses `t` alone: no clock, no `Math.random()`, no CSS animation, no timer.
 - A page reads only its own folder. A file outside it is left out without failing the render.
 
-**To show an earlier scene again** (a rewind): make its video
-(`render hook`, `mix --beat hook` if it has sound, `assemble --beat hook`), then **copy**
+**To show an earlier scene again** (a rewind): make its video (`render hook`, `assemble --beat hook`),
+then **copy**
 `beats/hook/renders/hook-9x16.mp4` into this scene's folder and draw it with
 `<video class="clip" id="again" src="hook-9x16.mp4" data-start="0" data-duration="2" data-track-index="1" muted>`.
-A link or a `../` path renders as nothing. Copy it again whenever that scene changes: nothing warns
-you.
+Copy it again whenever that scene changes: nothing warns you.
 
 ## 5. Sound
 
 Cue times follow the voice, so a voice must be in before the owner approves.
 
-- This build has no command that makes or adds a voice or a sound. Use what `film.json` `sources` and
-  `manifest.jsonl` already hold, and never invent an asset id.
-- A voice there may be a stand-in: a free local voice or the owner's rough recording. Say so at the
-  gate, and offer the real takes before the owner approves. A new voice later brings the grey film
-  back once.
+- No command here makes or adds a voice or a sound: use what `film.json` `sources` and
+  `manifest.jsonl` hold, and never invent an asset id.
+- A stand-in voice (free local, or the owner's rough take): say so at the gate and offer the real
+  takes before the owner approves.
 - With no voice, the scenes time themselves. Tell the owner the grey film is silent.
 
 ## 6. Make it, look at it, submit
@@ -122,8 +129,8 @@ Each command with `--json`. Fix a failure before the next one.
 3. `{{profile.cli.name}} render all`, again while `pending`.
 4. `{{profile.cli.name}} mix` when the film has sound, then `{{profile.cli.name}} assemble`: the video is in
    `film/animatic/`.
-5. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`, at least the first, middle and last
-   of each scene. Is every box there, is every word inside the frame, does the join hold?
+5. Look at the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle and last of each
+   scene. Is every word inside the frame, does the change show, does the join hold?
 6. `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`: the step's name, not
    the gate's. Change nothing in `film/animatic/` by hand.
 

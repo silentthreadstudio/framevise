@@ -1,5 +1,6 @@
 /** The `cues/build` route: what it writes into the film folder, and what it refuses. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   linkSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import type { Beat, BeatFilm } from "@framevise/spec";
 import { buildCueFile, timesMisses } from "../../src/api/cues.ts";
 import { checkContinuity } from "../../src/checks/continuity.ts";
 import { checkReadingTime } from "../../src/checks/reading.ts";
+import { checkFreeze, checkMotion } from "../../src/checks/renders.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
@@ -25,6 +27,7 @@ import { RefusalError } from "../../src/process/index.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
+import { runMs } from "../helpers/spawning.ts";
 import { type Home, reach, withHome } from "./helpers.ts";
 
 const ROOTS = { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" };
@@ -465,6 +468,103 @@ describe("a submit's times.js", () => {
     }));
 });
 
+/** A box of an example page: its class and the style the page and `move.js` give it. */
+type Box = { kind: string; style: Record<string, string> };
+
+const STAND_IN = { w: 270, h: 480, scale: 4 };
+/** The grey levels of the example's look.css: the ground, a box, its border and the gas. */
+const GREY = { ground: 23, box: 62, line: 145, gas: 170 };
+
+/** One scene's frames as its `move.js` places the boxes, each drawn flat at a quarter size. */
+function sceneFrames(dir: string, beatDir: string, frames: number, fps: number): Buffer[] {
+  const read = (file: string) => readFileSync(join(dir, beatDir, file), "utf8");
+  const boxes = new Map<string, Box>();
+  const page = read("9x16.html");
+  const tags = page.matchAll(/<div id="(\w+)" [^>]*?class="(\w+)"\s+style="([^"]*)"/g);
+  for (const [, id = "", kind = "", css = ""] of tags) {
+    const style = Object.fromEntries(css.split(";").map((d) => d.split(":").map((v) => v.trim())));
+    boxes.set(id, { kind, style });
+  }
+  let seek: (e: { detail: { time: number } }) => void = () => {};
+  const window = {
+    addEventListener: (_: string, listener: typeof seek) => {
+      seek = listener;
+    },
+  };
+  const document = {
+    getElementById: (id: string) =>
+      id === "root"
+        ? { dataset: { format: "9x16" } }
+        : (boxes.get(id) ?? (page.includes(`id="${id}"`) ? { style: {} } : null)),
+  };
+  new Function("window", read("times.js"))(window);
+  new Function("window", "document", read("move.js"))(window, document);
+  return Array.from({ length: frames }, (_, n) => {
+    seek({ detail: { time: n / fps } });
+    return draw([...boxes.values()]);
+  });
+}
+
+/** The boxes on the ground. Words are left out, which only makes the picture stiller. */
+function draw(boxes: readonly Box[]): Buffer {
+  const picture = Buffer.alloc(STAND_IN.w * STAND_IN.h, GREY.ground);
+  /** Paints where `cover` says how much of a pixel is in the shape. */
+  const paint = (level: number, cover: (x: number, y: number) => number) => {
+    for (let y = 0; y < STAND_IN.h; y += 1) {
+      for (let x = 0; x < STAND_IN.w; x += 1) {
+        const part = Math.min(1, Math.max(0, cover(x, y)));
+        const at = y * STAND_IN.w + x;
+        if (part > 0) picture[at] = Math.round((picture[at] ?? 0) * (1 - part) + level * part);
+      }
+    }
+  };
+  const within = (from: number, to: number, at: number) =>
+    Math.max(0, Math.min(to, at + 1) - Math.max(from, at));
+  const rect = (level: number, l: number, t: number, w: number, h: number) =>
+    paint(level, (x, y) => within(l, l + w, x) * within(t, t + h, y));
+  for (const { kind, style } of boxes) {
+    if (kind === "words" || String(style.opacity) === "0") continue;
+    const px = (name: string) => Number.parseFloat(style[name] ?? "0") / STAND_IN.scale;
+    const moved = /^(?:translateY\((-?[\d.e-]+)px\))? ?(?:scale\(([\d.]+)\))?$/.exec(
+      style.transform ?? "",
+    );
+    assert.ok(moved, `the stand-in cannot draw "${style.transform}"`);
+    const [w, h] = [px("width"), px("height")].map((v) => v * Number(moved[2] ?? 1));
+    assert.ok(w !== undefined && h !== undefined);
+    const l = px("left") + (px("width") - w) / 2;
+    const top = px("top") + (px("height") - h) / 2 + Number(moved[1] ?? 0) / STAND_IN.scale;
+    const line = 6 / STAND_IN.scale;
+    if (kind === "gas") {
+      const [cx, cy, r] = [l + w / 2, top + h / 2, w / 2];
+      paint(GREY.gas, (x, y) => r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+    } else if (kind === "box") {
+      rect(GREY.line, l, top, w, h);
+      rect(GREY.box, l + line, top + line, w - 2 * line, h - 2 * line);
+    } else {
+      rect(GREY.line, l, top, line, h);
+      rect(GREY.line, l + w - line, top, line, h);
+      rect(GREY.line, l, top + h - line, w, line);
+    }
+  }
+  return picture;
+}
+
+/** The film's stand-in video, from each scene's page, `move.js` and `times.js`. */
+function standIn(dir: string): string {
+  const { film } = readFilm(dir) as { film: BeatFilm };
+  const frames = film.beats.flatMap((b) => sceneFrames(dir, b.dir, b.dur * film.fps, film.fps));
+  const out = join(dir, "stand-in.mp4");
+  const size = `${STAND_IN.w}x${STAND_IN.h}`;
+  const input = ["-f", "rawvideo", "-pix_fmt", "gray", "-s", size, "-r", String(film.fps)];
+  const made = spawnSync(
+    "ffmpeg",
+    ["-v", "error", ...input, "-i", "-", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", out],
+    { input: Buffer.concat(frames), timeout: runMs(), killSignal: "SIGKILL" },
+  );
+  assert.equal(made.status, 0, String(made.stderr));
+  return out;
+}
+
 /** The files of the script skill's example, by path: each `## \`path\`` heading and its block. */
 function example(): [string, string][] {
   const at = join(import.meta.dirname, "../../../../skills/fv-beat-plan/references/example.md");
@@ -495,7 +595,14 @@ describe("the script skill's example", () => {
       assert.deepEqual(timesMisses(h.film, script), []);
       assert.deepEqual(checkOutputs(h.film, script), []);
       const folder = readFilm(h.film);
-      for (const report of [checkContinuity(folder), checkReadingTime(folder)]) {
+      // What `check all` asks of the pictures from the beat step on, on stand-in pictures.
+      const files9x16 = { files: { "9x16": standIn(h.film) }, film: folder.film };
+      for (const report of [
+        checkContinuity(folder),
+        checkReadingTime(folder),
+        await checkMotion(files9x16),
+        await checkFreeze(files9x16),
+      ]) {
         assert.deepEqual(
           report.findings.filter((f) => f.ok !== true),
           [],

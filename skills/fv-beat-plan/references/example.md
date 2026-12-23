@@ -45,13 +45,13 @@ Delete that key and `vertical.html` is not needed.
   "beats": [
     {
       "id": "hook",
-      "dur": 2,
+      "dur": 4,
       "dir": "beats/hook",
-      "carries": [{ "element": "dough", "how": "it keeps its place and size, then swells more" }]
+      "carries": [{ "element": "dough", "how": "it stays spilled over the tin, then domes up" }]
     },
     { "id": "answer", "dur": 4, "dir": "beats/answer" }
   ],
-  "intendedStill": [{ "from": 5, "to": 6, "reason": "the last line is held to be read" }],
+  "intendedStill": [{ "from": 6.1, "to": 8, "reason": "the risen loaf is held so the answer can be read" }],
   "sound": {
     "mix": { "targetLufs": { "film": -16, "share": -16, "short": -14 }, "maxDbtp": -2, "bed": false }
   }
@@ -64,11 +64,11 @@ Delete that key and `vertical.html` is not needed.
 {
   "id": "hook",
   "triggers": {},
-  "cues": { "in": { "t": 0 }, "ask": { "t": 0.2 } },
+  "cues": { "over": { "t": 1.8 } },
   "sfx": [],
   "text": [
-    { "id": "question", "on": { "mark": "beat:hook.cue:ask" }, "off": { "t": 2 } },
-    { "id": "dough-name", "on": { "t": 0 }, "off": { "t": 2 } }
+    { "id": "question", "on": { "mark": "beat:hook.cue:over" }, "off": { "t": 4 } },
+    { "id": "dough-name", "on": { "t": 0 }, "off": { "t": 4 } }
   ],
   "roots": { "9x16": "beats/hook/9x16.html" }
 }
@@ -86,10 +86,12 @@ Delete that key and `vertical.html` is not needed.
   </head>
   <body>
     <div id="root" data-composition-id="main" data-no-timeline data-format="9x16"
-         data-start="0" data-duration="2" data-width="1080" data-height="1920"
+         data-start="0" data-duration="4" data-width="1080" data-height="1920"
          style="position: relative; width: 1080px; height: 1920px; overflow: hidden">
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 240px; top: 760px; width: 600px; height: 400px"><span id="name">dough</span></div>
+           style="position: absolute; left: 260px; top: 1110px; width: 560px; height: 220px"><span>dough</span></div>
+      <div id="tin" data-k="tin" class="tin"
+           style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
       <div id="question" data-k="question" class="words"
            style="position: absolute; left: 90px; top: 280px; width: 900px">Why does bread rise?</div>
     </div>
@@ -109,18 +111,27 @@ const el = (id) => document.getElementById(id);
 const clamp = (v) => Math.min(1, Math.max(0, v));
 /** From 0 at `from` to 1 at `to`, slowing as it arrives. */
 const arrive = (t, from, to) => 1 - (1 - clamp((t - from) / (to - from))) ** 3;
-/** Shows `node` while the text `id` of beat.json is on. */
-const show = (node, id, t) => {
-  node.style.opacity = T.text[id].some((s) => t >= s.on && t < s.off) ? 1 : 0;
+/** Shows `node` while the text `id` of beat.json is on, rising into place from `below` px. */
+const enter = (node, id, t, below) => {
+  const on = T.text[id].find((s) => t >= s.on && t < s.off);
+  node.style.opacity = on ? 1 : 0;
+  if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
+};
+/** The dough stands on the floor of the tin, `w` wide and `h` high. */
+const dough = (w, h) => {
+  const s = el("dough").style;
+  s.left = `${540 - w / 2}px`;
+  s.width = `${w}px`;
+  s.top = `${1330 - h}px`;
+  s.height = `${h}px`;
 };
 
 function renderAt(t) {
-  const up = arrive(t, T.cues.in, T.cues.in + 1);
-  // Ends at 1.1: where the next scene starts it.
-  const swell = 1 + 0.1 * clamp((t - 1) / (T.dur - 1));
-  el("dough").style.transform = `translateY(${(1 - up) * 800}px) scale(${swell})`;
-  show(el("name"), "dough-name", t);
-  show(el("question"), "question", t);
+  // It climbs all the way; at `over` it is as high as the tin and spills wider than it.
+  const spill = arrive(t, T.cues.over, T.cues.over + 0.4);
+  dough(560 + 200 * spill, 220 + 100 * t);
+  // The question comes up out of the dough.
+  enter(el("question"), "question", t, 500);
 }
 window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
 renderAt(0);
@@ -132,10 +143,10 @@ renderAt(0);
 {
   "id": "answer",
   "triggers": {},
-  "cues": { "gas": { "t": 0.5 }, "rest": { "t": 3 } },
+  "cues": { "gas": { "t": 0.2 }, "say": { "t": 1.2 }, "dome": { "t": 2.4 } },
   "sfx": [],
   "text": [
-    { "id": "answer", "on": { "mark": "beat:answer.cue:gas" }, "off": { "t": 4 } },
+    { "id": "answer", "on": { "mark": "beat:answer.cue:say" }, "off": { "t": 4 } },
     { "id": "dough-name", "on": { "t": 0 }, "off": { "t": 4 } }
   ],
   "roots": { "9x16": "beats/answer/9x16.html" }
@@ -157,13 +168,15 @@ renderAt(0);
          data-start="0" data-duration="4" data-width="1080" data-height="1920"
          style="position: relative; width: 1080px; height: 1920px; overflow: hidden">
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 240px; top: 760px; width: 600px; height: 400px"><span id="name">dough</span></div>
+           style="position: absolute; left: 160px; top: 710px; width: 760px; height: 620px"><span>dough</span></div>
+      <div id="tin" data-k="tin" class="tin"
+           style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
       <div id="gas1" data-k="gas1" class="gas"
-           style="position: absolute; left: 280px; top: 1040px; width: 90px; height: 90px"></div>
+           style="position: absolute; left: 250px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="gas2" data-k="gas2" class="gas"
-           style="position: absolute; left: 720px; top: 1040px; width: 90px; height: 90px"></div>
+           style="position: absolute; left: 690px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="gas3" data-k="gas3" class="gas"
-           style="position: absolute; left: 810px; top: 1040px; width: 90px; height: 90px"></div>
+           style="position: absolute; left: 800px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="answer" data-k="answer" class="words"
            style="position: absolute; left: 90px; top: 280px; width: 900px">Yeast makes gas. The dough traps it.</div>
     </div>
@@ -183,22 +196,35 @@ const el = (id) => document.getElementById(id);
 const clamp = (v) => Math.min(1, Math.max(0, v));
 /** From 0 at `from` to 1 at `to`, slowing as it arrives. */
 const arrive = (t, from, to) => 1 - (1 - clamp((t - from) / (to - from))) ** 3;
-/** Shows `node` while the text `id` of beat.json is on. */
-const show = (node, id, t) => {
-  node.style.opacity = T.text[id].some((s) => t >= s.on && t < s.off) ? 1 : 0;
+/** Shows `node` while the text `id` of beat.json is on, rising into place from `below` px. */
+const enter = (node, id, t, below) => {
+  const on = T.text[id].find((s) => t >= s.on && t < s.off);
+  node.style.opacity = on ? 1 : 0;
+  if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
+};
+/** The dough stands on the floor of the tin, `w` wide and `h` high. */
+const dough = (w, h) => {
+  const s = el("dough").style;
+  s.left = `${540 - w / 2}px`;
+  s.width = `${w}px`;
+  s.top = `${1330 - h}px`;
+  s.height = `${h}px`;
 };
 
 function renderAt(t) {
-  const swell = 1.1 + 0.4 * arrive(t, 0, T.cues.rest);
-  el("dough").style.transform = `scale(${swell})`;
-  ["gas1", "gas2", "gas3"].forEach((id, i) => {
-    const from = T.cues.gas + i * 0.4;
-    const risen = arrive(t, from, T.cues.rest);
-    el(id).style.opacity = t >= from ? 1 : 0;
-    el(id).style.transform = `translateY(${-220 * risen}px) scale(${0.4 + 0.6 * risen})`;
+  // Three bubbles of gas rise from the bottom and stay under the top, which gives way a little.
+  const lands = [0, 1, 2].map((i) => T.cues.gas + 0.6 * i + 1);
+  const pushed = lands.reduce((sum, at) => sum + 30 * arrive(t, at, at + 0.2), 0);
+  const dome = arrive(t, T.cues.dome, T.cues.dome + 0.5);
+  const high = 620 + pushed + 100 * dome;
+  dough(760 + 80 * dome, high);
+  lands.forEach((at, i) => {
+    const risen = arrive(t, at - 1, at);
+    const under = 1330 - high + 40;
+    el(`gas${i + 1}`).style.opacity = t >= at - 1 ? 1 : 0;
+    el(`gas${i + 1}`).style.transform = `translateY(${(under - 1200) * risen}px)`;
   });
-  show(el("name"), "dough-name", t);
-  show(el("answer"), "answer", t);
+  enter(el("answer"), "answer", t, 80);
 }
 window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
 renderAt(0);
@@ -210,8 +236,9 @@ renderAt(0);
 /* Grey film: paint only. Places, sizes and movement are in the page and in move.js. */
 body { margin: 0; }
 #root { background: #16181d; color: #eceef1; font: 84px/1.25 Helvetica, Arial, sans-serif; }
-.box { background: #3a3f47; border: 6px solid #8b929c; border-radius: 200px; box-sizing: border-box;
-  display: grid; place-items: center; }
+.tin { border: 6px dashed #8b929c; border-top: 0; box-sizing: border-box; }
+.box { background: #3a3f47; border: 6px solid #8b929c; border-radius: 120px 120px 30px 30px;
+  box-sizing: border-box; display: grid; place-items: center; }
 .words { text-align: center; }
 .gas { background: #e8a33d; border-radius: 50%; }
 ```
@@ -229,8 +256,8 @@ Why does bread rise?
 Yeast makes gas. The dough traps it.
 
 ## Plan
-- hook · leads: the beat itself · stays: the dough; it swells · next: carried
-- answer · leads: the beat itself · stays: the dough; gas lifts it · next: end
+- hook · leads: the beat itself · stays: the dough and its tin · change: the dough spills over the tin, near the middle · until then: it climbs · next: carried
+- answer · leads: the beat itself · stays: the dough · change: the loaf domes up, near the end · until then: gas rises and stays under its top · next: end
 Riskiest: the join hook into answer: the dough must not jump.
 Rests: the end of answer, so the last line can be read.
 Glance: none.
