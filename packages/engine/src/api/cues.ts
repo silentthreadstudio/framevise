@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { lstatSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import {
   type BeatFilm,
   type CuesBuildResponse,
@@ -101,7 +101,7 @@ export function timesMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs"
     });
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
-    // A cue that resolves to nothing: the command names it.
+    // A cue that resolves to nothing, or a folder two scenes share: the command names it.
     const unresolvable = (e.body.misses ?? []).filter((m) => UNRESOLVED.test(m.message));
     return unresolvable.map((m) => ({ ...m, message: `${m.message}; fix it, then ${then}` }));
   }
@@ -120,9 +120,28 @@ function resolveFilm(dir: string) {
         `list beats in film.json instead of composition, ${AGAIN}`,
     );
   }
+  oneFolderEach(film.beats);
   const { table, issues } = buildCues({ film, beats, words });
   if (issues.length > 0) throw unresolved(issues);
   return { film, root, table, scenes: sceneTimes(film, beats, table) };
+}
+
+/** Two scenes in one folder would write one `times.js` over the other. */
+function oneFolderEach(scenes: BeatFilm["beats"]): void {
+  const taken = new Map<string, string>();
+  const misses = scenes.flatMap((ref) => {
+    const file = normalize(beatFile(ref));
+    const other = taken.get(file);
+    taken.set(file, ref.id);
+    if (other === undefined) return [];
+    const why =
+      `the scenes "${other}" and "${ref.id}" both use this folder: ` +
+      "give each its own dir in film.json";
+    return [{ message: `${file} (shared-dir): ${why}` }];
+  });
+  if (misses.length === 0) return;
+  const message = `two scenes use one folder: fix each miss, ${AGAIN}`;
+  throw new RefusalError({ error: "validation", message, misses });
 }
 
 const markOf = (cue: CueTable["cues"][number]) => `beat:${cue.beat}.cue:${cue.name}`;
