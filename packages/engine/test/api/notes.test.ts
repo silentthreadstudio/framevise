@@ -1,6 +1,6 @@
 /** A note handed back by the agent: from open to ready, and no further. */
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { Note } from "@framevise/spec";
@@ -73,6 +73,20 @@ describe("note/ready", () => {
       );
     }));
 
+  test("refuses a fix that goes through a link", () =>
+    withNotes([note("n-1")], async (client, { root, film }) => {
+      writeFileSync(join(root, "outside.html"), "outside");
+      symlinkSync(join(root, "outside.html"), join(film, "linked.html"));
+      symlinkSync(root, join(film, "linked"));
+      for (const fix of ["linked.html", "linked/outside.html"]) {
+        const refused = await refusal(
+          client.noteReady({ film, note_id: "n-1", fix, say: "done" }),
+        );
+        assert.equal(refused.body.error, "validation", fix);
+      }
+      assert.equal((await client.status({ film })).notes[0]?.state, "open");
+    }));
+
   test("has no route that closes a note", () =>
     withNotes([note("n-1", "ready")], async (client, { film }) => {
       const reply = await send(client.paths.socket, "POST", "/v0/note/close", {
@@ -99,5 +113,20 @@ describe("gate/link", () => {
       assert.deepEqual(await client.gateLink({ gate_id: opened.gate_id }), places);
       const unknown = await refusal(client.gateLink({ gate_id: `${SLUG}.concept` }));
       assert.equal(unknown.body.error, "not_found");
+    }));
+
+  test("takes a film's waiting gate, never one already decided", () =>
+    withHome(async ({ home, film }) => {
+      const client = await connect({ home });
+      await client.submit({ film, step: "research" });
+      const { gate_id } = await client.gateOpen({ film, stage: "research" });
+      await client.gateDecide({ gate_id, verdict: "approve" });
+      assert.equal((await refusal(client.gateLink({ film }))).body.error, "out_of_order");
+      // By name it is still read: the page shows what was decided.
+      assert.equal((await client.gateLink({ gate_id })).gate_id, gate_id);
+
+      await client.submit({ film, step: "concept" });
+      await client.gateOpen({ film, stage: "concept" });
+      assert.equal((await client.gateLink({ film })).gate_id, `${SLUG}.concept`);
     }));
 });
