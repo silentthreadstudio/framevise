@@ -65,18 +65,20 @@ const still = (rgb: Uint8Array) => Array.from({ length: 30 }, () => rgb);
 
 /**
  * A page whose copies are the frames `text` and `shapes` give, listing `elements`. Its plain copy is
- * `plain`; by default it is the text copy, as of a page that draws otherwise each time.
+ * `plain`; by default it is the text copy, as of a page that draws otherwise each time. `bare` is its
+ * copy with no canvas, picture or video.
  */
 function page(
   text: Uint8Array,
   shapes: Uint8Array = text,
   elements: PageCopy["elements"] = [],
   plain: Uint8Array = text,
+  bare: Uint8Array = text,
 ): { pages: { "16x9": PageCopies }; asked: string[] } {
   const asked: string[] = [];
   const copies: PageCopies = async (unpaint, frames) => {
     asked.push(`${unpaint} ${frames.length}`);
-    const rgb = unpaint === "text" ? text : unpaint === "shapes" ? shapes : plain;
+    const rgb = { text, shapes, none: plain, pictures: bare }[unpaint];
     return frames.map(() => ({ rgb, w: W, h: H, elements }));
   };
   return { pages: { "16x9": copies }, asked };
@@ -110,6 +112,31 @@ describe("checkFloors with the page of its frames", () => {
       r.findings[0]?.message ?? "",
       /could not tell at 0:00 whether these 2 lines are text: .* the worst 20 px cap at 40,40 /,
     );
+  });
+
+  test("names a picture only for what survives the shapes copy, and only if it draws there", async () => {
+    const file = await video("over", still(two));
+    const canvas = { kind: "media", tag: "canvas", label: null, box: [0, 0, 1, 1] };
+    const cleared = picture([]);
+    const judge = async (shapes: Uint8Array, bare: Uint8Array) => {
+      const { pages, asked } = page(two, shapes, [canvas], two, bare);
+      const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+      return { asked, said: r.findings.map((f) => f.message).join("\n"), ok: r.findings[0]?.ok };
+    };
+    // The canvas draws nothing on the lines: they are drawings.
+    const drawn = await judge(cleared, two);
+    assert.equal(drawn.ok, true, drawn.said);
+    assert.match(drawn.said, /2 under the floor drawn, not text/);
+    assert.deepEqual(drawn.asked, ["text 1", "shapes 1", "pictures 1"]);
+    // They go with the shapes under it, and the canvas draws there too: letters cut out of it.
+    const cut = await judge(cleared, cleared);
+    assert.equal(cut.ok, null, cut.said);
+    assert.match(cut.said, /: a canvas stands there\./);
+    // They survive the shapes copy: the canvas may draw them.
+    const kept = await judge(two, two);
+    assert.equal(kept.ok, null, kept.said);
+    assert.match(kept.said, /: a canvas stands there\./);
+    assert.deepEqual(kept.asked, ["text 1", "shapes 1"]);
   });
 
   test("could not tell when the copy differs elsewhere, or cannot be drawn", async () => {
@@ -442,6 +469,87 @@ describe("copies drawn by the real CLI", {
       assert.deepEqual(rowsOf(null), expected("untold"), JSON.stringify(r.findings, null, 1));
     } finally {
       project.cleanup();
+    }
+  });
+
+  /** A canvas of `w` by `h` at the top left of its row, painted by `js`. */
+  const painted = (id: string, w: number, h: number, js: string) =>
+    `<canvas id="${id}" width="${w}" height="${h}" style="position:absolute;left:0;top:0"></canvas><script>{const g=document.getElementById("${id}").getContext("2d");g.font="${BIG.slice(5)}";${js}}</script>`;
+  const RINGS = `<svg width="200" height="40" fill="none" stroke="#fff" stroke-width="5"><circle cx="14" cy="20" r="11"/><circle cx="50" cy="20" r="11"/><circle cx="86" cy="20" r="11"/></svg>`;
+  const OVER: [string, "drawn" | "untold", string][] = [
+    ["rings under an empty canvas", "drawn", `${RINGS}${painted("a", 300, 60, "")}`],
+    [
+      "rings over a plain picture",
+      "drawn",
+      `<img src="data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9' fill='#101010'/></svg>")}" style="position:absolute;width:300px;height:60px">${RINGS.replace("<svg ", '<svg style="position:relative" ')}`,
+    ],
+    [
+      "letters a canvas cuts over a box",
+      "untold",
+      `<div style="width:300px;height:60px;background:#fff"></div>${painted("b", 300, 60, 'g.fillStyle="#101010";g.fillRect(0,0,300,60);g.globalCompositeOperation="destination-out";g.fillText("canvas words",12,42)')}`,
+    ],
+    [
+      "marks a canvas draws",
+      "untold",
+      painted("c", 300, 60, 'g.fillStyle="#fff";g.fillText("canvas words",12,42)'),
+    ],
+    [
+      // The box is most of the frame, so what is painted on it reads as ink.
+      "letters a canvas paints in the ground's colour over a box",
+      "untold",
+      `<div style="margin-left:-40px;width:1080px;height:700px;background:#fff"></div>${painted("d", 300, 60, 'g.fillStyle="#101010";g.fillText("canvas words",52,42)')}`,
+    ],
+  ];
+
+  test("a canvas or picture is a doubt only where it draws the line", {
+    timeout: 240_000,
+  }, async () => {
+    const format = { ...smallFormat(1080, 1080), floors: { textPx: 50, labelCapPx: 50 } };
+    // The last case changes what the frame's ground is, so it has a page of its own.
+    for (const cases of [OVER.slice(0, 4), OVER.slice(4)]) {
+      const project = scratch("fv-page-over-");
+      const rows = cases.map(
+        ([, , html], k) =>
+          `<div style="position:absolute;left:40px;top:${top(k)}px;width:300px;height:60px">${html}</div>`,
+      );
+      writeFileSync(
+        join(project.dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#101010;color:#fff"><div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="1" data-width="1080" data-height="1080" style="position:absolute;width:1080px;height:1080px;overflow:hidden">${rows.join("")}</div></body></html>`,
+      );
+      try {
+        const copies = pageCopies(
+          () => ({ project: project.dir, composition: "index.html", frame: 0 }),
+          { version: VERSION, fps: 30 },
+        );
+        const [plain] = await copies("none", [0]);
+        assert.ok(plain && "rgb" in plain, JSON.stringify(plain));
+        const file = join(tmp.dir, "over.png");
+        execFileSync("bunx", [
+          `hyperframes@${VERSION}`,
+          "snapshot",
+          project.dir,
+          ...["--at", "0", "--no-end", "--no-browser-gpu", "--output", join(project.dir, "shot")],
+        ]);
+        copyFileSync(join(project.dir, "shot", "frame-00-at-0s.png"), file);
+        const r = await checkFloors({
+          film: beatFilm({ a: 1 }, { "1x1": format }),
+          files: { "1x1": file },
+          every: 1,
+          pages: { "1x1": copies },
+        });
+        const said = JSON.stringify(r.findings, null, 1);
+        for (const [k, [name, what]] of cases.entries()) {
+          const inRow = (ok: boolean | null) =>
+            r.findings
+              .filter((f) => f.ok === ok)
+              .flatMap((f) => [...f.message.matchAll(/ at \d+,(\d+) \(/g)].map((m) => Number(m[1])))
+              .some((y) => y >= top(k) - 10 && y < top(k) + 90);
+          assert.equal(inRow(false), false, `${name} fails: ${said}`);
+          assert.equal(inRow(null), what === "untold", `${name}: ${said}`);
+        }
+      } finally {
+        project.cleanup();
+      }
     }
   });
 

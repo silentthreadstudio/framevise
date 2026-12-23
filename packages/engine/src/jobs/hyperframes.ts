@@ -577,8 +577,11 @@ export interface PageCopy {
   elements: { kind: string; tag: string; label: string | null; box: number[] }[];
 }
 
-/** What a copy leaves unpainted; `none` draws the page as it is. */
-export type Unpaint = "text" | "shapes" | "none";
+/**
+ * What a copy leaves unpainted; `pictures` hides every canvas, picture and video, and `none` draws
+ * the page as it is.
+ */
+export type Unpaint = "text" | "shapes" | "pictures" | "none";
 
 /**
  * Draws the pages of `frames` again, numbered as the judged file numbers them; for each, the copy,
@@ -641,10 +644,7 @@ const ground = (e) => {
 const run = () => {
   const all = [...document.querySelectorAll("body *")]
     .filter((e) => e.localName !== "script" && e.localName !== "style" && e.style);
-  for (const e of all) {
-    e.removeAttribute("data-layout-ignore");
-    e.removeAttribute("data-fv-bare");
-  }
+  for (const e of all) e.removeAttribute("data-fv-bare");
   const around = new Set();
   for (const e of all) {
     if (!cuts(getComputedStyle(e)) && !pseudo(e, cuts)) continue;
@@ -667,7 +667,15 @@ const run = () => {
   for (const [i, e] of all.entries()) if (marks[i]) e.setAttribute("data-fv-bare", marks[i]);
 };`;
 
-// Text painted by its background is text: that background goes with it.
+// Hidden, not removed, so that nothing moves; set each frame, over whatever the film sets.
+const PICTURES_RUN = `const run = () => {
+  for (const e of document.querySelectorAll("canvas,img,video")) {
+    e.style.setProperty("visibility", "hidden", "important");
+  }
+};`;
+
+// Text painted by its background is text: that background goes with it. `data-layout-ignore` goes
+// too: the CLI's element list leaves out what carries it, and its words would not be listed.
 const TEXT_RUN = `const run = () => {
   for (const e of document.querySelectorAll("body *")) {
     if (e.localName === "script" || e.localName === "style" || !e.style) continue;
@@ -681,7 +689,11 @@ const TEXT_RUN = `const run = () => {
 
 /** What is added to a copy of a page: it runs again each frame, after whatever the film sets. */
 function unpainting(unpaint: Exclude<Unpaint, "none">): string {
-  const [style, run] = unpaint === "text" ? [TEXT_STYLE, TEXT_RUN] : [BARE_STYLE, SHAPES_RUN];
+  const [style, run] = {
+    text: [TEXT_STYLE, TEXT_RUN],
+    shapes: [BARE_STYLE, SHAPES_RUN],
+    pictures: ["", PICTURES_RUN],
+  }[unpaint];
   return `<style>${style}</style><script>(() => {
 const used = (e) => [...document.querySelectorAll("use")].some((u) => {
   const id = (u.getAttribute("href") || u.getAttribute("xlink:href") || "").slice(1);

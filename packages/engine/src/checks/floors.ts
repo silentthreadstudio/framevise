@@ -29,14 +29,17 @@
  * A line under the floor that stays in one place with the same ink is reported once, at its smallest
  * sighting, with the frames it was seen on.
  *
- * Where framevise draws the frame itself, a line under the floor is looked up in its page: the frame
- * is drawn again with every text unpainted, and if the line's place changes it is text and fails,
- * with its words; where the copy differs elsewhere as well, it is held against a plain copy of the
- * page instead of the frame, if that one is the frame. If it does not change, it is drawn again with boxes and simple shapes unpainted: what
- * goes then (a circle, ellipse, rect, line, border or box that nothing clips, masks or fills with a
- * picture) is a drawing and no finding. Anything else (a path, a polygon, a canvas, a picture, a
- * video), and a copy that cannot be made or does not match the frame, is "could not tell", never a
- * pass: one finding for the lines of a frame with one reason. With no page the pixels judge alone.
+ * Where framevise draws the frame itself, a line under the floor is looked up in its page. The frame
+ * is drawn again with every text unpainted: if the line's place changes it is text and fails, with
+ * its words. Where that copy differs elsewhere as well, it is held against a plain copy of the page
+ * instead of the frame, if that one is the frame. If the line does not change, the frame is drawn
+ * again with boxes and simple shapes unpainted. What goes then (a circle, ellipse, rect, line,
+ * border or box that nothing clips, masks or fills with a picture) is a drawing and no finding,
+ * unless a canvas, a picture or a video stands there and also draws on the line: with those hidden
+ * the line's place must not change. What stays (a path, a polygon, a canvas, a picture, a video)
+ * is "could not tell", never a pass, as is a copy that cannot be made or does not match the frame:
+ * one finding for the lines of a frame with one reason, naming their places. With no page the
+ * pixels judge alone.
  *
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
@@ -70,7 +73,7 @@
  *   still) or where it stays hidden that way for a second on each side.
  */
 import type { Film, Format, FormatId } from "@framevise/spec";
-import type { PageCopies, PageCopy } from "../jobs/hyperframes.ts";
+import type { PageCopies, PageCopy, Unpaint } from "../jobs/hyperframes.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { frames as decode, probe } from "../media/measure.ts";
 import { capitalShape, type Glyph } from "./capitals.ts";
@@ -903,12 +906,96 @@ function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
   return words.length > 60 ? `${words.slice(0, 59)}…` : words;
 }
 
+type Copy = PageCopy | { why: string };
+
+const unseen = (why: string): Says => ({ is: "untold", why, unseen: true });
+
+const SURVIVES = "it may be a path, a picture or a canvas, which could hold letters";
+
+/** A doubt that names the canvas, picture or video standing on a line. */
+const standing = ({ tag, box }: PageCopy["elements"][number]): Says => ({
+  is: "untold",
+  why: `a ${tag} stands there`,
+  of: box.join(),
+});
+
+/** One frame under judgement, and the copies of its page drawn so far. */
+interface Page {
+  frame: Picture;
+  /** The lines under the floor on it. */
+  lines: TextLine[];
+  copies: Partial<Record<Unpaint, Copy>>;
+  /** Whether the text copy differs elsewhere, or has ink beside a line where there was none. */
+  unlike?: boolean;
+  /** What the text copy is then held against: the plain copy, if it is the frame. */
+  held?: Picture | null;
+}
+
 /**
- * What each line under the floor is, by its frame's page; the lines of one frame share its copies.
- *
- * The text copy is held against the frame. Where something else differs too (text the page does not
- * list, art a halo covered), a plain copy of the frame's page is drawn, and if that is the frame the
- * text copy is held against it: what differs between those two is the unpainting alone.
+ * What a line under the floor is, by its frame's page, in one order: the text copy, then the shapes
+ * copy, then, for what that one cleared, the canvas or picture over it. Or the copy still needed to
+ * say.
+ */
+function judged(line: TextLine, page: Page): Says | Unpaint {
+  const { frame, lines, copies } = page;
+  const sized = (c: Copy): Says | undefined => {
+    if ("why" in c) return unseen(c.why);
+    return c.w !== frame.w || c.h !== frame.h ? unseen(NOT_ALIKE) : undefined;
+  };
+  const text = copies.text;
+  if (!text) return "text";
+  const noText = sized(text);
+  if (noText || "why" in text) return noText as Says;
+  page.unlike ??= lines.some((l) => appeared(frame, text, l)) || otherwiseDrawn(frame, text, lines);
+  // Nothing is called text or drawing on a copy that drew otherwise than what it is held to.
+  if (page.unlike && page.held === undefined) {
+    const plain = copies.none;
+    if (!plain) return "none";
+    page.held = !("why" in plain) && sameFrame(frame, plain, lines) ? plain : null;
+  }
+  const against = page.unlike ? page.held : frame;
+  if (!against) return unseen(NOT_ALIKE);
+  const { ink } = inkOf(frame, line);
+  const gone = (copy: Picture) => ink.filter((i) => changed(against, copy, i)).length;
+  const meeting = text.elements.filter((e) => meets(pixels(e.box, frame), line));
+  const listed = meeting.some((e) => e.kind === "text");
+  // Ink beside the line that was not there is a halo's art where the page lists text.
+  const fresh = appeared(against, text, line);
+  if (gone(text) > TEXT_SHARE * ink.length && (!fresh || listed)) {
+    return { is: "text", words: wordsAt(frame, text, line) };
+  }
+  if (fresh) return unseen(NOT_ALIKE);
+  const picture = meeting.find((e) => /^(canvas|img|video)$/.test(e.tag));
+  if (!picture && listed) {
+    return { is: "untold", why: "the page has text there that would not unpaint" };
+  }
+  const shapes = copies.shapes;
+  if (!shapes) return "shapes";
+  if ("why" in shapes) return unseen(shapes.why);
+  const flat = inkOf(shapes, line).range <= INK_CONTRAST;
+  if (!flat || gone(shapes) < GONE_SHARE * ink.length || listed) {
+    return picture ? standing(picture) : { is: "untold", why: SURVIVES };
+  }
+  if (!picture) return { is: "drawn" };
+  // Letters a canvas leaves or cuts over a box go with the box: it must draw nothing on the line.
+  const bare = copies.pictures;
+  if (!bare) return "pictures";
+  if ("why" in bare) return unseen(bare.why);
+  return draws(against, bare, line, limit(ink, line)) ? standing(picture) : { is: "drawn" };
+}
+
+/** Whether more than `most` pixels of a line's box differ with every canvas and picture hidden. */
+function draws(frame: Picture, bare: Picture, line: Box, most: number): boolean {
+  let differs = 0;
+  for (let y = line.y; y < line.y + line.h; y++)
+    for (let x = line.x; x < line.x + line.w; x++)
+      if (changed(frame, bare, y * frame.w + x)) differs++;
+  return differs > most;
+}
+
+/**
+ * What each line under the floor is, by its frame's page; the lines of one frame share its copies,
+ * and a copy is drawn once for all the frames that need it.
  */
 async function lookedUp(
   seen: readonly Sighting[],
@@ -917,88 +1004,31 @@ async function lookedUp(
   exec: Exec,
 ): Promise<Map<Sighting, Says>> {
   const says = new Map<Sighting, Says>();
-  const frames = [...new Set(seen.map((s) => s.at))];
-  const pictures = new Map(frames.map((f) => [f, read(f)]));
-  const linesAt = (at: number) => seen.filter((o) => o.at === at).map((o) => o.worst);
-  const unread = await page("text", frames, exec);
-  const copies = new Map(frames.map((f, i) => [f, unread[i] ?? { why: "no frame was drawn" }]));
-  /** The frames whose text copy differs elsewhere, or has ink beside a line where they had none. */
-  const unlike = new Set<number>();
-  for (const s of seen) {
-    const frame = pictures.get(s.at) as Picture;
-    const copy = copies.get(s.at) as PageCopy | { why: string };
-    if ("why" in copy || copy.w !== frame.w || copy.h !== frame.h) continue;
-    if (appeared(frame, copy, s.worst)) unlike.add(s.at);
+  const pages = new Map<number, Page>();
+  for (const { at, worst } of seen) {
+    const known = pages.get(at) ?? { frame: read(at), lines: [], copies: {} };
+    known.lines.push(worst);
+    pages.set(at, known);
   }
-  for (const f of frames) {
-    const frame = pictures.get(f) as Picture;
-    const copy = copies.get(f) as PageCopy | { why: string };
-    if ("why" in copy || copy.w !== frame.w || copy.h !== frame.h) continue;
-    if (otherwiseDrawn(frame, copy, linesAt(f))) unlike.add(f);
-  }
-  const asked = [...unlike];
-  const drawn = asked.length > 0 ? await page("none", asked, exec) : [];
-  /** What each unlike frame's text copy is held against: its plain copy, when that is the frame. */
-  const plain = new Map<number, Picture>();
-  for (const [i, f] of asked.entries()) {
-    const copy = drawn[i];
-    if (!copy || "why" in copy) continue;
-    if (sameFrame(pictures.get(f) as Picture, copy, linesAt(f))) plain.set(f, copy);
-  }
-  const rest: Sighting[] = [];
-  for (const s of seen) {
-    const frame = pictures.get(s.at) as Picture;
-    const copy = copies.get(s.at) as PageCopy | { why: string };
-    if ("why" in copy) says.set(s, { is: "untold", why: copy.why, unseen: true });
-    else if (copy.w !== frame.w || copy.h !== frame.h) {
-      says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
-    } else {
-      // Nothing is called text or drawing on a copy that drew otherwise than what it is held to.
-      const against = unlike.has(s.at) ? plain.get(s.at) : frame;
-      if (!against) {
-        says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
-        continue;
+  let open = [...seen];
+  while (open.length > 0) {
+    const wanted = new Map<Unpaint, Set<number>>();
+    open = open.filter((s) => {
+      const said = judged(s.worst, pages.get(s.at) as Page);
+      if (typeof said !== "string") {
+        says.set(s, said);
+        return false;
       }
-      const { ink } = inkOf(frame, s.worst);
-      const gone = ink.filter((i) => changed(against, copy, i)).length;
-      const listed = copy.elements.some(
-        (e) => e.kind === "text" && meets(pixels(e.box, frame), s.worst),
-      );
-      // Ink beside the line that was not there is a halo's art where the page lists text.
-      const fresh = appeared(against, copy, s.worst);
-      if (gone > TEXT_SHARE * ink.length && (!fresh || listed)) {
-        says.set(s, { is: "text", words: wordsAt(frame, copy, s.worst) });
-        continue;
+      wanted.set(said, (wanted.get(said) ?? new Set()).add(s.at));
+      return true;
+    });
+    for (const [unpaint, asked] of wanted) {
+      const frames = [...asked];
+      const drawn = await page(unpaint, frames, exec);
+      for (const [i, f] of frames.entries()) {
+        (pages.get(f) as Page).copies[unpaint] = drawn[i] ?? { why: "no frame was drawn" };
       }
-      if (fresh) {
-        says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
-        continue;
-      }
-      const held = copy.elements.filter((e) => meets(pixels(e.box, frame), s.worst));
-      const picture = held.find((e) => /^(canvas|img|video)$/.test(e.tag));
-      if (picture) {
-        const why = `a ${picture.tag} stands there`;
-        says.set(s, { is: "untold", why, of: picture.box.join() });
-      } else if (held.some((e) => e.kind === "text")) {
-        says.set(s, { is: "untold", why: "the page has text there that would not unpaint" });
-      } else rest.push(s);
     }
-  }
-  const again = [...new Set(rest.map((s) => s.at))];
-  const bare = again.length > 0 ? await page("shapes", again, exec) : [];
-  for (const s of rest) {
-    const frame = pictures.get(s.at) as Picture;
-    const copy = bare[again.indexOf(s.at)] ?? { why: "no frame was drawn" };
-    if ("why" in copy) {
-      says.set(s, { is: "untold", why: copy.why, unseen: true });
-      continue;
-    }
-    const { ink } = inkOf(frame, s.worst);
-    const against = plain.get(s.at) ?? frame;
-    const gone = ink.filter((i) => changed(against, copy, i)).length;
-    const flat = inkOf(copy, s.worst).range <= INK_CONTRAST;
-    const why = "it may be a path, a picture or a canvas, which could hold letters";
-    says.set(s, flat && gone >= GONE_SHARE * ink.length ? { is: "drawn" } : { is: "untold", why });
   }
   return says;
 }
