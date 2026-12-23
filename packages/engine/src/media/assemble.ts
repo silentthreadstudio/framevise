@@ -1,8 +1,8 @@
 /**
  * Assembly (plan § 2.2, stage 8): each format's beat renders joined on straight cuts, in film
- * order, with the mix muxed in, or a silent track. A render must hold exactly its beat's frames:
- * the beats were built so the last frame of one meets the first of the next, and nothing is
- * trimmed to make them fit. A transition lies inside the incoming beat, so its picture is that
+ * order, with the mix muxed in, or a silent track. Each beat covers its share of the film's clock
+ * (`beatSpans`); a render one frame longer drops its last frame, one a frame shorter holds it, and
+ * one further off is refused. A transition lies inside the incoming beat, so its picture is that
  * beat's own and every beat enters on a straight cut. A full picture comes at least every half
  * second, so a player finds any time at once.
  *
@@ -41,10 +41,31 @@ export interface Assembled {
   frames: number;
 }
 
+/**
+ * The frames of the film each beat covers. The film's clock is in seconds, which voice, cues and
+ * sound keep, so a beat runs from the frame nearest its start to the one before the frame nearest
+ * its end, both the unrounded sums: the film holds `toFrame` of its length, and no cut is more
+ * than half a frame from its time. A beat's own render holds `toFrame(dur)` frames, at most one
+ * more or less than its share.
+ */
+export function beatSpans(
+  beats: readonly { dur: number }[],
+  fps: number,
+): { from: number; count: number }[] {
+  let end = 0;
+  return beats.map(({ dur }) => {
+    const from = toFrame(end, fps);
+    end += dur;
+    return { from, count: toFrame(end, fps) - from };
+  });
+}
+
 /** The output encode, as the hash map's masters were made (`film/build.py`). */
 const ENCODE = [
   ["-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p"],
   ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"],
+  // The options above do not reach the stream's primaries and transfer; this writes all three.
+  ["-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"],
 ].flat();
 
 export async function assemble(
@@ -84,29 +105,36 @@ export async function assembleFormat(
   const size = film.formats[format];
   if (!size) throw new Error(`the film declares no ${format} format`);
   const args: string[] = [];
+  const chains: string[] = [];
+  const spans = beatSpans(film.beats, film.fps);
   let total = 0;
-  let seconds = 0;
-  for (const ref of film.beats) {
+  for (const [i, ref] of film.beats.entries()) {
     const render = Object.hasOwn(renders, ref.id) ? renders[ref.id] : undefined;
     if (!render) throw new Error(`${format}: beat ${ref.id} has no render`);
-    const frames = toFrame(ref.dur, film.fps);
-    await checkRender(render, frames, size, `${format}: beat ${ref.id}`, exec);
+    const share = spans[i]?.count ?? 0;
+    const own = toFrame(ref.dur, film.fps);
+    const held = await checkRender(render, own, share, size, `${format}: beat ${ref.id}`, exec);
+    total += share;
+    if (share === 0) continue;
+    const k = chains.length;
+    const steps = [
+      `setpts=PTS-STARTPTS,fps=${film.fps}`,
+      `trim=end_frame=${Math.min(held, share)}`,
+      ...(held < share ? [`tpad=stop_mode=clone:stop=${share - held}`] : []),
+    ];
+    chains.push(`[${k}:v]${steps.join(",")}[v${k}]`);
     args.push(
       ...("video" in render
         ? ["-i", render.video]
         : [
             ["-framerate", String(film.fps), "-start_number", String(render.start)],
-            ["-i", join(render.frames, "frame_%06d.png")],
+            // ffmpeg reads `%` in the path as part of the pattern; `%%` is the sign itself.
+            ["-i", join(render.frames.replaceAll("%", "%%"), "frame_%06d.png")],
           ].flat()),
     );
-    total += frames;
-    seconds += ref.dur;
   }
-  const n = film.beats.length;
-  const graph = [
-    ...film.beats.map((_, k) => `[${k}:v]setpts=PTS-STARTPTS,fps=${film.fps}[v${k}]`),
-    `${film.beats.map((_, k) => `[v${k}]`).join("")}concat=n=${n}:v=1:a=0[v]`,
-  ].join(";");
+  const n = chains.length;
+  const graph = [...chains, `${chains.map((_, k) => `[v${k}]`).join("")}concat=n=${n}:v=1:a=0[v]`];
   const source = mix
     ? ["-i", mix]
     : silent
@@ -120,7 +148,7 @@ export async function assembleFormat(
     ...args,
     ...source,
     "-filter_complex",
-    graph,
+    graph.join(";"),
     "-map",
     "[v]",
     ...(source.length > 0
@@ -132,7 +160,7 @@ export async function assembleFormat(
     "-r",
     String(film.fps),
     "-t",
-    String(seconds),
+    String(total / film.fps),
     "-movflags",
     "+faststart",
     file,
@@ -142,27 +170,34 @@ export async function assembleFormat(
   return { format, file, frames: total };
 }
 
-/** A render holds exactly the beat's frames, at the format's size. */
+/**
+ * The frames a beat's render holds, at the format's size: `own`, what its length renders to, and
+ * at most one more or less than `share`, what the film's clock gives it.
+ */
 async function checkRender(
   render: BeatRender,
-  frames: number,
+  own: number,
+  share: number,
   size: { w: number; h: number },
   what: string,
   exec: Exec,
-): Promise<void> {
+): Promise<number> {
   if ("frames" in render) {
-    for (let f = render.start; f < render.start + frames; f++) {
+    if (own === 0 && share > 0) throw new Error(`${what}: the beat is shorter than one frame`);
+    for (let f = render.start; f < render.start + Math.min(own, share); f++) {
       if (!existsSync(join(render.frames, frameFile(f)))) {
         throw new Error(`${what}: frame ${f} is missing from ${render.frames}`);
       }
     }
-    return;
+    return own;
   }
   const v = (await probe(render.video, exec)).video;
   if (!v) throw new Error(`${what}: ${render.video} has no picture`);
-  if (v.frames !== frames)
-    throw new Error(`${what}: the render has ${v.frames} frames, the beat ${frames}`);
+  if (Math.abs(v.frames - share) > 1) {
+    throw new Error(`${what}: the render has ${v.frames} frames, its share of the film is ${share}`);
+  }
   if (v.w !== size.w || v.h !== size.h) {
     throw new Error(`${what}: the render is ${v.w}x${v.h}, the format ${size.w}x${size.h}`);
   }
+  return v.frames;
 }

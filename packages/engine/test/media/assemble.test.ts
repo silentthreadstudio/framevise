@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
+import { crc32, deflateSync } from "node:zlib";
 import { buildCues } from "../../src/cues/index.ts";
-import { assemble, assembleFormat } from "../../src/media/assemble.ts";
+import { assemble, assembleFormat, beatSpans } from "../../src/media/assemble.ts";
 import { localExec, run } from "../../src/media/exec.ts";
 import { joins, probe, spanPeak } from "../../src/media/measure.ts";
 import { beat } from "../cues/film.ts";
@@ -89,14 +90,14 @@ describe("assemble", () => {
         film,
         renders: {
           "16x9": {
-            open: { video: await video(at("short.mp4"), { ...SMALL, frames: 29 }) },
+            open: { video: await video(at("short.mp4"), { ...SMALL, frames: 28 }) },
             turn: { video: await video(at("t3.mp4"), { ...SMALL, frames: 15 }) },
           },
         },
         cues: table,
         out: at("bad"),
       }),
-      /16x9: beat open: the render has 29 frames, the beat 30/,
+      /16x9: beat open: the render has 28 frames, its share of the film is 30/,
     );
   });
 
@@ -213,5 +214,131 @@ describe("assemble", () => {
       assemble({ film, renders: { "1x1": { open } }, cues: table, out: at("bad5") }),
       /declares no 1x1 format/,
     );
+  });
+});
+
+/** A grey PNG, its left half `left` and its right half `right`. */
+function png(left: number, right: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const [w, h] = [64, 36];
+  const row = Buffer.alloc(1 + w, left);
+  row[0] = 0;
+  row.fill(right, 1 + w / 2);
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** The nearest whole number of frames of `ms` milliseconds, ties going up, in whole numbers. */
+const nearest = (ms: number, fps: number) => Math.floor((ms * fps + 500) / 1000);
+
+/**
+ * Assembles beats of `ms` milliseconds from frames that say their beat and number, in `folder`,
+ * and returns what every frame of the video says beside what the film's clock asks of it.
+ */
+async function numbered(folder: string, ms: readonly number[], fps: number) {
+  const ids = ms.map((_, i) => `b${i}`);
+  const film = beatFilm(Object.fromEntries(ms.map((d, i) => [`b${i}`, d / 1000])), {
+    "16x9": smallFormat(64, 36),
+  });
+  film.fps = fps as typeof film.fps;
+  const renders: Record<string, { frames: string; start: number }> = {};
+  ms.forEach((d, i) => {
+    const frames = join(folder, `${ids[i]}.noindex`);
+    mkdirSync(frames, { recursive: true });
+    for (let k = 0; k < nearest(d, fps); k++) {
+      const name = `frame_${String(k).padStart(6, "0")}.png`;
+      writeFileSync(join(frames, name), png(i * 6, (k % 64) * 4));
+    }
+    renders[ids[i] as string] = { frames, start: 0 };
+  });
+  const file = join(folder, "film.mp4");
+  const made = await assembleFormat(film, "16x9", renders, { file, silent: true });
+  const raw = join(folder, "film.gray");
+  await ffmpeg(["-i", file, "-f", "rawvideo", "-pix_fmt", "gray", raw]);
+  const pixels = readFileSync(raw);
+  const got = Array.from({ length: pixels.length / (64 * 36) }, (_, n) => {
+    const at = n * 64 * 36 + 18 * 64;
+    return `${Math.round((pixels[at + 16] ?? 0) / 6)}:${Math.round((pixels[at + 48] ?? 0) / 4)}`;
+  });
+  // Each beat from the frame nearest its start to the one before the next, its last frame held
+  // when its own render is one short.
+  const want: string[] = [];
+  let start = 0;
+  ms.forEach((d, i) => {
+    const count = nearest(start + d, fps) - nearest(start, fps);
+    for (let k = 0; k < count; k++) want.push(`${i}:${Math.min(k, nearest(d, fps) - 1) % 64}`);
+    start += d;
+  });
+  return { file, frames: made.frames, got, want, total: nearest(start, fps) };
+}
+
+describe("beat lengths off the frame grid", () => {
+  const odd: [number, number[]][] = [
+    [30, [1250, 1250]],
+    [25, [2500, 2500]],
+    [25, [500, 500]],
+    [25, [500]],
+    [24, [900, 900, 900]],
+    [30, [217, 350, 417]],
+    [25, [1290, 1290, 1290]],
+    [30, [1210, 1210, 1210]],
+    [60, [1007, 1007, 1007]],
+    ...[24, 25, 30, 60].map((fps): [number, number[]] => [fps, Array(40).fill(1210)]),
+  ];
+  for (const [fps, ms] of odd) {
+    test(`${ms.length} beats of ${ms[0]} ms at ${fps} fps keep the film's clock`, async () => {
+      const r = await numbered(at(`odd-${fps}-${ms.length}-${ms[0]}`), ms, fps);
+      assert.equal(r.frames, r.total);
+      assert.equal(r.want.length, r.total);
+      assert.deepEqual(r.got, r.want);
+      const p = await probe(r.file);
+      const { lines } = await run(localExec, [
+        ...["ffprobe", "-v", "error", "-select_streams", "a:0"],
+        ...["-show_entries", "stream=duration", "-of", "csv=p=0", r.file],
+      ]);
+      assert.equal(p.video?.frames, r.total);
+      const gap = Math.abs(Number(lines[0]) - r.total / fps);
+      assert.ok(gap <= 1 / fps, `sound and picture end ${gap} s apart`);
+    });
+  }
+
+  test("gives the same spans every time, a half frame going up", () => {
+    const beats = [{ dur: 0.1 }, { dur: 0.2 }];
+    const want = [
+      { from: 0, count: 1 },
+      { from: 1, count: 1 },
+    ];
+    assert.deepEqual(beatSpans(beats, 5), want);
+    assert.deepEqual(beatSpans(beats, 5), want);
+  });
+});
+
+describe("assembled files", () => {
+  test("assembles from a folder whose name has %, quotes, spaces and accents", async () => {
+    const r = await numbered(at(`100% "films" d'été %d`), [200, 200], 25);
+    assert.deepEqual(r.got, r.want);
+  });
+
+  test("carries its colour tags", async () => {
+    const r = await numbered(at("tags"), [200], 25);
+    const { lines } = await run(localExec, [
+      ...["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries"],
+      ...["stream=color_primaries,color_transfer,color_space", "-of", "compact=p=0", r.file],
+    ]);
+    assert.equal(lines[0], "color_space=bt709|color_transfer=bt709|color_primaries=bt709");
   });
 });
