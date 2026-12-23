@@ -67,6 +67,18 @@ def test_out_dir_may_not_be_a_file(tmp_path):
         assert "input.outDir is a file" in call(tmp_path, task, job(task))[1]["error"]
 
 
+@pytest.mark.parametrize("task", TASKS)
+def test_a_line_over_10000_characters_is_refused_at_once(tmp_path, monkeypatch, task):
+    installed(monkeypatch)
+    _, result = call(tmp_path, task, job(task, lines=["a short line", "a" * 10_001]))
+    assert result["error"] == (
+        "input.lines[1] is 10,001 characters and one line may be 10,000 at most: split it into sentences, "
+        "one line each"
+    )
+    _, result = call(tmp_path, task, job(task, lines=["a" * 10_000]))
+    assert "install group" in result["error"]
+
+
 def test_a_job_that_cannot_be_read_exits_2_with_no_result(tmp_path):
     out = tmp_path / "result.json"
     assert fv_audio.speak.main(["--in", str(tmp_path / "none.json"), "--out", str(out)]) == 2

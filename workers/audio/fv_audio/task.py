@@ -14,11 +14,18 @@ from pathlib import Path
 
 from .mix import JOB_FIELDS, JobError, _list, _obj
 
+LONGEST_LINE = 10_000  # characters of one line of a script
+
 
 def lines(o: dict) -> list[str]:
-    """input.lines: the script, one string per line, none blank."""
+    """input.lines: the script, one string per line, none blank and none over LONGEST_LINE."""
     v = _list(o, "lines", "input", required=True)
     for i, line in enumerate(v):
+        if isinstance(line, str) and len(line) > LONGEST_LINE:
+            raise JobError(
+                f"input.lines[{i}] is {len(line):,} characters and one line may be {LONGEST_LINE:,} at most: "
+                "split it into sentences, one line each"
+            )
         if not isinstance(line, str) or not re.search(r"\S", line):
             raise JobError(f"input.lines[{i}] must be a line of text")
     return v
