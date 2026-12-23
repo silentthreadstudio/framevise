@@ -12,8 +12,8 @@
   /** The same text, never shown: tokenizing it changes nothing on the screen. */
   let shadow;
   let name;
-  /** The model's version whose languages are all in. */
-  let inked;
+  /** The model's version and the last line on show whose languages are all in. */
+  let inked = { version: undefined, last: 0 };
 
   const theme = {
     base: "vs-dark",
@@ -139,10 +139,11 @@
      */
     async coloured() {
       const version = model.getVersionId();
-      if (version === inked) return true;
-      const language = model.getLanguageId();
       const shown = editor?.getVisibleRanges().at(-1)?.endLineNumber;
       const last = Math.min(model.getLineCount(), shown ?? model.getLineCount());
+      // An edit may bring a language into lines further down, met when a scroll gets there.
+      if (version === inked.version && last <= inked.last) return true;
+      const language = model.getLanguageId();
       // A language inside another inside a third is met only once the one around it is in.
       for (let depth = 0; depth < 3; depth++) {
         await monaco.editor.colorize("", language, {});
@@ -150,7 +151,7 @@
       }
       // JSON's colouring comes with its language service instead, which says nothing of itself.
       if (language === "json" && !monaco.editor.tokenize("{}", language)[0][0].type) return false;
-      inked = version;
+      inked = { version, last };
       return true;
     },
     /** Past Monaco's own size limit no text is coloured. */

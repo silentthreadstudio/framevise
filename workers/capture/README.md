@@ -37,7 +37,8 @@ Nothing waits and nothing is guessed: a missing element, a line out of view or a
 (300 s of real time when absent) fails the job and names the step.
 
 The first frame has the code in its final colours, those of a language inside another too (CSS and
-JavaScript in HTML, a Markdown fence), and so does a language typed into the file during a take. The
+JavaScript in HTML, a Markdown fence), and so does a language typed into the file during a take, or one an
+edit brings into lines that a scroll shows later. The
 recorder waits for the editor to load it, and after 30 s fails, naming the file. A file too large for the
 editor to colour (over 300,000 lines or 20 MB) is recorded plain, and the worker says so.
 

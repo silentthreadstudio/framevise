@@ -1,5 +1,6 @@
 /** What each step of a tape does: real mouse and keyboard input, spread over the take's frames. */
 import type { TapeStep, TapeTarget } from "../../../packages/spec/src/workers/capture.ts";
+import { coloured } from "./editor.ts";
 import { along, easeScroll, keyGap, type Point, type Random } from "./rhythm.ts";
 import { type Rig, roundBox, type Take } from "./take.ts";
 
@@ -144,12 +145,14 @@ export async function runStep(context: StepContext, step: TapeStep): Promise<voi
       const n = frames(take, step.ms ?? 400);
       for (let i = 1; i <= n; i++) {
         const top = from + (to - from) * easeScroll(i / n);
-        await take.act(() =>
-          take.page.evaluate(
+        await take.act(async () => {
+          await take.page.evaluate(
             (top) => (window as unknown as { rig: Rig }).rig.setScrollTop(top),
             top,
-          ),
-        );
+          );
+          // Before the clock moves: the editor paints what came into view on the film's time.
+          await coloured(take.page, take.file);
+        });
         await take.nextFrame();
       }
       return;

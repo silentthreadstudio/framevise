@@ -120,6 +120,29 @@ describe("the editor's colours", { skip }, () => {
     assert.ok(spans.includes("def=rgb(199, 146, 234)"), spans.join(" "));
   });
 
+  test("a language an edit brings in below the screen is coloured once scrolled to", async () => {
+    // The comment holds the style until it is opened no more.
+    const text = `<!--\n${"text\n".repeat(400)}<style>\n  p { color: red }\n</style>\n`;
+    const page = await open("a.html", text, 500);
+    await page.locator(".view-line").first().click();
+    await page.keyboard.press("End");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+    await coloured(page, "a.html");
+    await page.evaluate(() => {
+      const rig = (window as unknown as { rig: Rig }).rig;
+      rig.setScrollTop(rig.topOfLine(402));
+    });
+    await coloured(page, "a.html");
+    await page.clock.runFor(100);
+    const spans = (await colours(page)).flatMap((line) => line.spans);
+    // One grey span until the language of the style is in.
+    assert.ok(!spans.some((span) => /p\s\{\scolor/.test(span)), spans.join(" "));
+    assert.ok(
+      spans.some((span) => span.startsWith("red=")),
+      spans.join(" "),
+    );
+  });
+
   /** The rig with the language files answered by `how`, before the editor is asked for `a.ts`. */
   async function broken(how: (route: Route) => unknown) {
     const app = mkdtempSync(join(scratch, "app-"));
