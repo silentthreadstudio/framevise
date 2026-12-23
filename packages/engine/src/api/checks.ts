@@ -41,6 +41,7 @@ import {
 } from "../checks/run.ts";
 import { filmPath } from "../film/confine.ts";
 import {
+  CHECKS_REPORT,
   type FilmState,
   FilmTooLarge,
   fileDigest,
@@ -52,7 +53,7 @@ import { readFilm } from "../film/read.ts";
 import { withSignal } from "../media/exec.ts";
 import { RefusalError } from "../process/index.ts";
 
-export const CHECKS_REPORT = "critique/checks.json";
+export { CHECKS_REPORT };
 /** How long a run waits for someone to ask after it before it is stopped. */
 export const CHECK_ABANDON_MS = 30_000;
 /** The most of a stored report that is read, and so the most one is written with. */

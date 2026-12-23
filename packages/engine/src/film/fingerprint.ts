@@ -26,6 +26,7 @@ import {
 import { join, posix } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { RECORD_MAX_BYTES } from "../client/registry.ts";
+import { MANIFEST } from "../manifest/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { inside } from "./confine.ts";
 
@@ -88,9 +89,13 @@ export const DELIVERABLE_RENDERS = "film/renders";
 export const ANIMATIC = "film/animatic";
 /** Whether a path of the film is in one of `places`, the folders framevise saves videos in. */
 export const inPlaces = (path: string, places: readonly string[]) =>
-  places.some((place) => path.startsWith(`${place}/`));
+  places.some((place) => path.toLowerCase().startsWith(`${place.toLowerCase()}/`));
+/** Where a check's report lies. */
+export const CHECKS_REPORT = "critique/checks.json";
+/** The files the engine writes under a fixed name: each writer takes its path from here. */
+export const ENGINE_WRITES: readonly string[] = [MANIFEST, CHECKS_REPORT];
 /** Version control's record of the film. It counts only as far as a file of the film names it. */
-const GIT = /(^|\/)\.git(\/|$)/;
+const GIT = /(^|\/)\.git(\/|$)/i;
 /**
  * What a text must say to name a file of `.git`, the folder and the path in it; undefined for any
  * other file. Its own names, such as `HEAD` and `config`, are words of every page.
@@ -104,13 +109,12 @@ export function gitName(path: string): string | undefined {
 const FINDERS = /^(\.DS_Store$|\._)/;
 /** What does not count, by its path in the folder; so neither do the places of renders. */
 const LEFT_OUT = [
-  /^critique\/checks\.json$/, // the report itself
-  /^critique\/\.checks\.json\.[^/]*\.tmp$/, // and it while it is written
-  /^manifest\.jsonl$/, // the engine's record of the files, which count where they are
-  /^decisions\/[^/]+\.json$/, // the engine's record of the gates
-  /^notes\/[^/]+\.json$/, // the engine's record of the notes
-  /^\.fv$/, // the frames of renders
-  /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/, // an editor's swap files, which have dot names
+  /^critique\/\.checks\.json\.[^/]*\.tmp$/i, // the report while it is written
+  /^\.cues\.json\.[^/]*\.tmp$/i, // and the cue table, left behind by an engine that was stopped
+  /^decisions\/[^/]+\.json$/i, // the engine's record of the gates
+  /^notes\/[^/]+\.json$/i, // the engine's record of the notes
+  /^\.fv$/i, // the frames of renders
+  /(^|\/)(\.[^/]*\.sw[a-p]|\.#[^/]*|\.[^/]*~)$/i, // an editor's swap files, which have dot names
   // HyperFrames' own state, but the files the pinned CLI lets a composition draw or play.
   /(^|\/)\.hyperframes\/(?!studio-(motion|manual-edits)\.json$|requests(\/|$)|prepared-assets(?!\/downloads)(\/|$))/i,
 ];
@@ -122,7 +126,8 @@ const BACKUP = /(^|\/)(#[^/]*#|[^/]*~)$/;
 /** Files that are no input of a render, so never what makes one out of date. */
 const MADE = new Set(["cues.json", "sound/stems/voice.wav"]);
 /** Folders the same holds for, and dot files and folders but HyperFrames' served state. */
-const NOT_AN_INPUT = /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/;
+const NOT_AN_INPUT =
+  /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;
 /** A file whose text can have a picture drawn. */
 export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
 const STYLEFRAMES = /^styleframes(\/|$)/i;
@@ -151,6 +156,9 @@ export interface FilmState {
 }
 
 const identity = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+
+/** Whether a path is a file the engine writes under a fixed name, in any letter case. */
+const isEngines = (path: string) => ENGINE_WRITES.includes(path.toLowerCase());
 
 /** Whether a file call failed because the engine may not read what is there. */
 export function unreadable(e: unknown): boolean {
@@ -232,12 +240,13 @@ function renderPlaces(root: string): Set<string> {
       ({ beats } = JSON.parse(textOf(file, RECORD_MAX_BYTES) ?? "null"));
     }
   } catch {}
-  const places = new Set([DELIVERABLE_RENDERS]);
+  const places = new Set([DELIVERABLE_RENDERS, ANIMATIC]);
   for (const ref of Array.isArray(beats) ? beats : []) {
     const dir = (ref as { dir?: unknown } | null)?.dir;
     if (typeof dir === "string") places.add(posix.join(dir, "renders"));
   }
-  return places;
+  // A volume that ignores letter case has one folder under every spelling.
+  return new Set([...places].map((place) => place.toLowerCase()));
 }
 
 /** Whether a file's text names something under `folder/`; one that cannot be searched may. */
@@ -365,7 +374,7 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
   const gits: string[] = [];
   const aged = (path: string, s: BigIntStats) => {
     if (STYLEFRAMES.test(path)) stills.push([path, s]);
-    else if (!NOT_AN_INPUT.test(path) && !MADE.has(path)) {
+    else if (!NOT_AN_INPUT.test(path) && !MADE.has(path.toLowerCase())) {
       newer(path, s);
       if (s.isFile() && DRAWS.test(path)) drawing.push(path);
     }
@@ -394,8 +403,8 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
       await giveWay(signal);
       if (FINDERS.test(name)) continue;
       const path = folder ? `${folder}/${name}` : name;
-      const renders = made || places.has(path);
-      if (!renders && LEFT_OUT.some((out) => out.test(path))) continue;
+      const renders = made || places.has(path.toLowerCase());
+      if (!renders && (LEFT_OUT.some((out) => out.test(path)) || isEngines(path))) continue;
       if (!renders && GIT.test(path)) {
         gits.push(path);
         continue;

@@ -18,13 +18,14 @@ import type { Film as FilmSpec, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { CLIP_FRAME_FORMAT } from "../jobs/hyperframes.ts";
 import type { Journal } from "../journal/index.ts";
-import { MANIFEST, readManifest } from "../manifest/index.ts";
+import { readManifest } from "../manifest/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { filmPath, inside } from "./confine.ts";
 import {
   ANIMATIC,
   DELIVERABLE_RENDERS,
   DRAWS,
+  ENGINE_WRITES,
   gitName,
   inPlaces,
   namedBackups,
@@ -115,9 +116,6 @@ export function blackFrames(spec: FilmSpec, offset: number): { from: number; to:
   });
 }
 
-/** The files the engine writes under a fixed name: each writer takes its path from here. */
-export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json"];
-
 /**
  * In a film that is one composition the project folder is the whole film. These files in it are
  * never drawn, by folder and type: the mixed sound and its parts, notes, decisions, the moments
@@ -142,12 +140,14 @@ export const ENGINE_WRITES: readonly string[] = [MANIFEST, "critique/checks.json
 const NEVER_DRAWN =
   /^(?:sound\/.*\.(?:aac|aiff?|flac|m4a|mp3|ogg|opus|wav)|(?:notes|decisions)\/.*\.(?:json|md)|styleframes\/plan\.json)$/i;
 const DS_STORE = /(?:^|\/)\.DS_Store$/i;
+/** What an engine stopped while writing the cue table leaves behind. */
+const LEFT_BEHIND = /^\.cues\.json\.[^/]*\.tmp$/i;
 /** The folders that hold such files, walked through a link to them as any other folder. */
 const HOLDS_NEVER_DRAWN = /^(?:sound|notes|decisions)(?:\/|$)/i;
 
 /** Whether a file, by its path in the film, is one no composition is meant to draw. */
 export function neverDrawn(path: string, wholeFilm: boolean): boolean {
-  if (DS_STORE.test(path)) return true;
+  if (DS_STORE.test(path) || (wholeFilm && LEFT_BEHIND.test(path))) return true;
   return wholeFilm && (NEVER_DRAWN.test(path) || ENGINE_WRITES.includes(path.toLowerCase()));
 }
 
@@ -322,7 +322,7 @@ function projectEntries(
           walk(path);
         }
       } else if (entry?.isDirectory()) {
-        if (path !== FRAMES) walk(path);
+        if (path.toLowerCase() !== FRAMES) walk(path);
       } else if (entry?.isFile()) {
         if (neverDrawn(path, wholeFilm)) left?.push(path);
         else file(path, full, entry);

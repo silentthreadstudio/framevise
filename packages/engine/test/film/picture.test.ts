@@ -198,12 +198,18 @@ describe("a video framevise saves in a renders folder", () => {
     ["film", "9x16.html", "film/renders/film-9x16.mp4"],
     ["beat", "9x16.html", "beats/b1/renders/b1-9x16.mp4"],
     ["rough", "9x16.html", "film/animatic/rough-9x16.mp4"],
+    ["cased", "9x16.html", "Film/Renders/film-9x16.mp4"],
   ] as const) {
     test(`redraws no frame: ${video} under ${root}`, async () => {
       const film = await newFilm(id, root);
       assert.equal(await redraws(film, () => put(film.dir, video, "a video")), false);
     });
   }
+
+  test("redraws nothing for a temporary file the engine left behind", async () => {
+    const film = await newFilm("leftover", "9x16.html");
+    assert.equal(await redraws(film, () => put(film.dir, ".cues.json.0e9a.tmp", "half")), false);
+  });
 
   test("counts once a page names it, so a change to it redraws", async () => {
     const film = await newFilm("named");

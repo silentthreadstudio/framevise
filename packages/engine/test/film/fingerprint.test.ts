@@ -87,6 +87,29 @@ describe("the film's fingerprint", () => {
     }
   });
 
+  test("reads a folder that differs only in letter case as the same folder", async () => {
+    for (const path of [
+      "Critique/checks.json",
+      "Film/Renders/a-16x9.mp4",
+      "beats/b1/RENDERS/b1-16x9.mp4",
+      "Film/Animatic/a-16x9.mp4",
+      ".FV/frames/b1/1.png",
+      "Decisions/concept.json",
+    ]) {
+      const dir = folder(`case-${path.replaceAll("/", "-")}`);
+      const before = await print(dir);
+      put(dir, path, "made");
+      assert.equal(await print(dir), before, path);
+    }
+  });
+
+  test("never counts a temporary file the engine left behind", async () => {
+    const dir = folder("leftover");
+    const before = await print(dir);
+    put(dir, ".cues.json.0e9a.tmp", "half a table");
+    assert.equal(await print(dir), before);
+  });
+
   test("never counts version control, swap files or review notes the film does not draw", async () => {
     const dir = folder("quiet");
     const before = await print(dir);

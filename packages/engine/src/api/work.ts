@@ -32,12 +32,12 @@ import {
 import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
+import { ENGINE_WRITES } from "../film/fingerprint.ts";
 import {
   ANY_STILL,
   beatRoots,
   blackFrames,
   type Digests,
-  ENGINE_WRITES,
   engineWritten,
   fileDigest,
   hashInputs,
