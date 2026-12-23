@@ -629,6 +629,28 @@ describe("a submit's times.js", () => {
       }));
   }
 
+  test("leaves a times.js it did not write, and every other file, as they are", () =>
+    withHome(async (h) => {
+      authored(h.film, {}, twoFormats());
+      // The second scene's: the first must not be written before this one is refused.
+      const own = "window.MY_TIMES = [1, 2];\n";
+      writeFileSync(join(h.film, "beats/b2/times.js"), own);
+      assert.throws(
+        () => buildCueFile(h.film),
+        (e) => {
+          assert.ok(e instanceof RefusalError);
+          const [miss, ...rest] = e.body.misses ?? [];
+          assert.deepEqual(rest, []);
+          assert.equal(miss?.path, "beats/b2/times.js");
+          assert.match(miss?.message ?? "", /did not write.*give yours another name/);
+          return true;
+        },
+      );
+      assert.equal(readFileSync(join(h.film, "beats/b2/times.js"), "utf8"), own);
+      assert.equal(existsSync(join(h.film, "beats/b1/times.js")), false);
+      assert.equal(existsSync(join(h.film, "cues.json")), false);
+    }));
+
   test("names a cue that resolves to nothing", () =>
     withHome(async (h) => {
       authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } });

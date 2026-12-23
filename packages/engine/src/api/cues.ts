@@ -42,8 +42,10 @@ import { RefusalError } from "../process/index.ts";
 
 const CUES = "cues.json";
 const TIMES = "times.js";
+/** How a `times.js` of ours starts; `cues build` replaces no other. */
+const OURS = "// Written by `framevise cues build`";
 const TIMES_HEADER =
-  "// Written by `framevise cues build`: never edit it. Change beat.json or film.json, then run it again.\n" +
+  `${OURS}: never edit it. Change beat.json or film.json, then run it again.\n` +
   "// Seconds from the start of this scene, for each format.\n";
 /** The most the beat files and the words may hold together. The hash map's hold under 200 kB. */
 const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
@@ -64,6 +66,10 @@ export function buildCueFile(dir: string): CuesBuildResponse {
       `the cue table is larger than 4 MiB, the most a check reads: use fewer cues, ${AGAIN}`,
     );
   }
+  authorsOwn(
+    root,
+    scenes.map((s) => s.path),
+  );
   replace(root, CUES, text);
   // A file written again is drawn again, so one whose bytes stay is left alone.
   for (const scene of scenes) {
@@ -75,6 +81,19 @@ export function buildCueFile(dir: string): CuesBuildResponse {
     marks: Object.keys(table.marks).length,
     cues: table.cues.length,
   };
+}
+
+/** A scene's own file under the name `cues build` writes is refused before anything is written. */
+function authorsOwn(root: string, paths: readonly string[]): void {
+  const misses = paths.flatMap((path) => {
+    if (kept(root, path)?.startsWith(OURS) !== false) return [];
+    const why = "cues build did not write this file, so it is left as it is";
+    const fix = "give yours another name, in the page that loads it too";
+    return [{ path, message: `${path} (own-file): ${why}: ${fix}` }];
+  });
+  if (misses.length === 0) return;
+  const message = `${TIMES} is the name framevise writes: fix each miss, ${AGAIN}`;
+  throw new RefusalError({ error: "validation", message, misses });
 }
 
 /**
