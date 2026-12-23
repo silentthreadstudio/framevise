@@ -604,8 +604,8 @@ describe("each render job's own folders", () => {
     const seen = (): [string, string][] =>
       existsSync(join(at, "seen"))
         ? readFileSync(join(at, "seen"), "utf8")
-            .trim()
             .split("\n")
+            .slice(0, -1)
             .map((line) => JSON.parse(line))
         : [];
     const teardown = async () => {
