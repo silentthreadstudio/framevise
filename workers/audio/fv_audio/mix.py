@@ -59,6 +59,7 @@ MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced 
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
 MUSIC_CLEAR = 10.5  # LU (10 asked, and room for measuring): music that plays under less than PART of the voiced time stays this far under it
 PART = 0.5
+SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
 AUDIBLE = 1e-4  # -80 dBFS: the music plays where it passes this ...
 REST_S = 1.0  # ... and through a rest shorter than this
@@ -626,7 +627,7 @@ def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[
             shared.add(under.read(i, j)[meet])
     whole = lufs(mb)
     own = None if whole <= SILENT else (voice - MUSIC_UNDER) - (whole - job.duck.db)
-    if met >= PART * voiced:
+    if met >= max(PART * voiced, SHORTEST * SR):  # under SHORTEST nothing has a loudness to set a bed by
         g = (voice - MUSIC_UNDER) - shared.lufs(gated=False)
         return (g if own is None else min(g, own + MUSIC_LIFT)), True
     g = 0.0 if own is None else own
@@ -668,12 +669,16 @@ def build_music(job: MixJob, vbus: Track) -> Track:
     voice = level(vbus)
     if voice is None:
         raise JobError("no voice word falls inside the film")
+    if voice <= SILENT:  # too little voiced time to measure: the voice is as loud as its whole part
+        voice = lufs(vbus)
     g, bed = music_gain(job, vbus, mb, ducked(flat), spans, voice, both)
     md = ducked(flat, 10 ** (g / 20))
     extra = [] if bed else flat
     for sec in job.sections if bed else []:
         here = level(md, sec.start, sec.end, gated=False, where=on)
-        deepen = 0.0 if here is None else (here - level(vbus, sec.start, sec.end, where=on)) + MUSIC_CAP
+        # Music that only brushes a section, too briefly to measure there, is not ducked deeper for it.
+        brushes = here is None or (here <= SILENT < level(md, sec.start, sec.end, gated=False))
+        deepen = 0.0 if brushes else (here - level(vbus, sec.start, sec.end, where=on)) + MUSIC_CAP
         extra.append(round(max(0.0, deepen), 2))
     out = ducked(extra, 10 ** (g / 20))
     return keep(Signal(n, lambda i, j: zeroed(out.read(i, j), i, job.holds)))

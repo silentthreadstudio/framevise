@@ -84,3 +84,21 @@ def test_music_that_stops_early_in_the_voice_is_not_lifted(tmp_path):
     voice, music = parts(tmp_path, film(tmp_path, bed_from(0.0, 1.0)))
     said = lufs(voice[int(0.5 * SR) : int(VOICE_END * SR)])
     assert said - level(music, 0.5, 1.0) >= 10.0
+
+
+@pytest.mark.parametrize("word,bed", [(0.3, 0.0), (0.6, 0.75), (0.3, 0.75)])
+def test_music_under_a_very_short_voice_is_neither_lost_nor_raised_without_end(tmp_path, word, bed):
+    """Under 0.4 s of anything has no loudness: the little that meets must not set the level."""
+    job = film(tmp_path, bed_from(bed))
+    job["input"]["voice"]["clips"][0] = {"from": 0, "to": word, "at": 0.5}
+    job["input"]["voice"]["words"] = [{"start": 0.5, "end": 0.5 + word}]
+    voice, music = parts(tmp_path, job)
+    assert np.abs(voice).max() > 0.05
+    assert -3.0 < lufs(voice) - level(music, 3.0, 14.0) < 15.0
+
+
+def test_a_section_the_music_barely_reaches_is_not_ducked_deeper(tmp_path):
+    job = film(tmp_path, bed_from(2.8))
+    job["input"]["sections"] = [{"from": 0, "to": 3.0}, {"from": 3.0, "to": 14}]
+    _, music = parts(tmp_path, job)
+    assert abs(level(music, 2.85, 2.95) - level(music, 4.0, 5.0)) < 2.0
