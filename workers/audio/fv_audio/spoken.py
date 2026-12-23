@@ -253,12 +253,14 @@ def signed(core: str) -> re.Match | None:
     return found if found and _WRITTEN.fullmatch(found[2]) and found[3] in _SAID_ON else None
 
 
-def said_in_words(core: str) -> str:
-    """What to do about a number the voice would leave out: it with its sign in words, when it can be."""
+def said_in_words(core: str, written: str | None = None) -> str:
+    """What to do about a number the voice would leave out: it with its sign in words, when it can be.
+    `written` is what those words replace, where it is more than `core`."""
+    written = written or core
     if not (found := signed(core)):
-        return f"write {core!r} out as it should be said"
+        return f"write {written!r} out as it should be said"
     said = " ".join(part for part in (_SIGNS[found[1]], _number(found[2]), _SAID_ON[found[3]]) if part)
-    return f"write {core!r} as '{said}'"
+    return f"write {written!r} as '{said}'"
 
 
 def _meant(word: str) -> tuple[list[tuple[str, str]], bool]:

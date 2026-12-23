@@ -55,23 +55,23 @@ def test_the_tables_form_keeps_the_words_punctuation_and_ignores_case(english):
     assert said[2][1].endswith('"?')
 
 
-@pytest.mark.parametrize(
-    "line, word",
-    [
-        ("Open tmux now", "tmux"),
-        ("It is useReducerzz here", "useReducerzz"),
-        ("Then a => b", "=>"),
-        ("Then ?! again", "?!"),
-        ("Set x=1 here", "x=1"),
-        ("Write C# today", "C#"),
-        ("Run it with --force", "--force"),
-        ("Look in ~/docs today", "~/docs"),
-        ("Ask Müller", "Müller"),
-        ("Ship it 🚀", "🚀"),
-        ("An empty [] list", "[]"),
-        ("[kubectl](/kjˈub/) now", "[kubectl](/kjˈub/)"),
-    ],
-)
+UNSAYABLE = [
+    ("Open tmux now", "tmux"),
+    ("It is useReducerzz here", "useReducerzz"),
+    ("Then a => b", "=>"),
+    ("Then ?! again", "?!"),
+    ("Set x=1 here", "x=1"),
+    ("Write C# today", "C#"),
+    ("Run it with --force", "--force"),
+    ("Look in ~/docs today", "~/docs"),
+    ("Ask Müller", "Müller"),
+    ("Ship it 🚀", "🚀"),
+    ("An empty [] list", "[]"),
+    ("[kubectl](/kjˈub/) now", "[kubectl](/kjˈub/)"),
+]
+
+
+@pytest.mark.parametrize("line, word", UNSAYABLE)
 def test_a_word_that_would_be_silent_or_partly_said_fails_by_name(english, line, word):
     with pytest.raises(JobError) as e:
         phonemes.words(english, line)

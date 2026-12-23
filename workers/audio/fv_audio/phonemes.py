@@ -32,6 +32,10 @@ UNDERSCORE = re.compile(r"\d_\d")
 DURATION = re.compile(r"\d[hm]\d+[ms](?![^\W\d_])", re.IGNORECASE)  # 3m2s is read "three emtwoess"
 # A doubled hyphen on a number is heard as nothing: no pause and no minus.
 DOUBLED_HYPHEN = re.compile(r"--[$(+~.#]*\d|\d[^\W\d_]*[%°)]*--")
+# What is still read when a space parts it from a doubled hyphen: a number or a word, in its punctuation.
+STANDS_ALONE = re.compile(
+    r"""[(\["'“‘]*(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[^\W\d_]+)[%°)\]"'”’.,;:!?]*"""
+)
 JOINED_AM = re.compile(r"\dam(?![^\W\d_])", re.IGNORECASE)  # 9am-ish: "um"
 
 
@@ -50,8 +54,19 @@ def sounds(phonemes: str) -> bool:
     return any(c.isalpha() and c not in STRESS for c in phonemes)
 
 
-def _misread(word: str, tokens: list) -> str | None:
+def _pause(text: str) -> str:
+    """The advice that makes a pause of a word's doubled hyphens, where the spaces it asks for do."""
+    pieces = re.split(r"(--+)", text.translate(spoken.HYPHENS))
+    words, runs = pieces[::2], pieces[1::2]
+    if any(run != "--" for run in runs) or not all(STANDS_ALONE.fullmatch(word) for word in words if word):
+        return ""
+    sides = [side for side, held in (("before", words[:-1]), ("after", words[1:])) if any(held)]
+    return f", or put a space {' and '.join(sides)} it for a pause"
+
+
+def _misread(text: str, tokens: list) -> str | None:
     """Why misaki's reading of a word cannot be used, or None: silent, said only in part, or wrongly."""
+    word = spoken.nfc(text.strip("[]{}`")).translate(spoken.HYPHENS)
     out = "".join(t.phonemes or "" for t in tokens)
     core = spoken.split(word)[1]
     partly = "would be silent or only partly said"
@@ -80,8 +95,8 @@ def _misread(word: str, tokens: list) -> str | None:
     if JOINED_AM.search(word):
         return "would have its am said as um"
     if DOUBLED_HYPHEN.search(word):
-        hint = spoken.said_in_words(core.removeprefix("-"))
-        return f"has a doubled hyphen on a number, which is not heard: {hint}, or put a space after it for a pause"
+        hint = spoken.said_in_words(core.removeprefix("-"), core)
+        return f"has a doubled hyphen on a number, which is not heard: {hint}{_pause(text)}"
     # A token with a number that got only the sound of a mark: the number would not be said.
     if any(spoken._numbered(t.text) and not sounds(t.phonemes or "") for t in tokens):
         return f"would lose its number: {spoken.said_in_words(core)}"
@@ -162,7 +177,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
         elif start in lost:
             fault = "is part of a phone number and would lose its leading zero: write it digit by digit"
             why = f"the word {text!r} {fault}"
-        elif reason := _misread(spoken.nfc(text.strip("[]{}`")).translate(spoken.HYPHENS), groups[start]):
+        elif reason := _misread(text, groups[start]):
             why = f"the word {text!r} {reason}"
         else:
             said = "".join(t.phonemes or "" for t in groups[start])

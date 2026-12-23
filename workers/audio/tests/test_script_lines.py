@@ -162,16 +162,16 @@ def test_a_form_for_the_whole_stretch_is_what_is_listed():
     assert spoken.said_lines(["Seats 5 - 10."], film, spoken.dashed) == [{"line": "Seats 5 - 10.", "said": "Seats five to ten."}]
 
 
-@pytest.mark.parametrize(
-    "line, word, offer",
-    [
-        ("At -10C degrees", "-10C", "minus ten C"),
-        ("Gain of -10dB here.", "-10dB", "minus ten dB"),
-        ("At ~10C degrees", "~10C", "about ten C"),
-        ("At \u00b15% here.", "\u00b15%", "plus or minus five percent"),
-        ('"id": "job-2",', '"job-2",', None),
-    ],
-)
+LOST = [
+    ("At -10C degrees", "-10C", "minus ten C"),
+    ("Gain of -10dB here.", "-10dB", "minus ten dB"),
+    ("At ~10C degrees", "~10C", "about ten C"),
+    ("At \u00b15% here.", "\u00b15%", "plus or minus five percent"),
+    ('"id": "job-2",', '"job-2",', None),
+]
+
+
+@pytest.mark.parametrize("line, word, offer", LOST)
 def test_a_number_that_would_not_be_heard_is_refused_with_a_wording(english, line, word, offer):
     with pytest.raises(JobError) as e:
         phonemes.words(english, line)
@@ -197,10 +197,10 @@ def test_a_signed_number_that_is_heard_is_still_read(english):
     assert phonemes.words(english, "At -10C degrees", film)
 
 
-@pytest.mark.parametrize(
-    "word, offer",
-    [("--10", "minus ten"), ("--1,000", "minus one thousand"), ("\u2010\u201110", "minus ten"), ("10--", None)],
-)
+DOUBLED = [("--10", "minus ten"), ("--1,000", "minus one thousand"), ("\u2010\u201110", "minus ten"), ("10--", None)]
+
+
+@pytest.mark.parametrize("word, offer", DOUBLED)
 def test_a_doubled_hyphen_on_a_number_is_refused(english, word, offer):
     with pytest.raises(JobError, match="doubled hyphen") as e:
         phonemes.words(english, f"It is 5 {word}.")
@@ -261,11 +261,13 @@ def test_a_hint_offers_only_what_may_be_meant(english, word, offers):
         assert phonemes.words(english, f"At {offer} then.")
 
 
-@pytest.mark.parametrize(
-    "word",
+NO_RANGE = (
     "M1-M3 A1-A5 B12-B14 M25-M1 v2-v4 p.1-p.3 Q1-FY24 5pm-late 10am-late noon-late dawn-5pm 9am-midday 5'-6' #1-#3".split()
-    + ["3.8-3.11", "3.9-3.12", "1.5-1.25", "2.0-1.10", "3.2\u20133.10", "100-12.5", "3.8-2024", "5.0-4.99", "v3.8-3.11"],
+    + ["3.8-3.11", "3.9-3.12", "1.5-1.25", "2.0-1.10", "3.2\u20133.10", "100-12.5", "3.8-2024", "5.0-4.99", "v3.8-3.11"]
 )
+
+
+@pytest.mark.parametrize("word", NO_RANGE)
 def test_no_range_is_read_without_its_to(english, word):
     with pytest.raises(JobError) as e:
         phonemes.words(english, f"At {word}, then.")
@@ -278,12 +280,14 @@ def test_a_number_too_long_to_say_is_refused(english, line):
         phonemes.words(english, line)
 
 
-@pytest.mark.parametrize(
-    "word",
+OPEN_ENDED = (
     "noon-close 9-late 9-close midnight-close 9-dusk dawn-noon noon-late 9-end 3-end 9-dawn 11-midday 5-sunset".split()
     + "noon-evening noon-sundown midnight-evening evening-noon sundown-midnight 9-sundown".split()
-    + ["dusk-midnight", "17-late", "9pm-close", "noon\u2013Close", "9\u2011late"],
+    + ["dusk-midnight", "17-late", "9pm-close", "noon\u2013Close", "9\u2011late"]
 )
+
+
+@pytest.mark.parametrize("word", OPEN_ENDED)
 def test_an_open_ended_time_is_refused(english, word):
     with pytest.raises(JobError) as e:
         phonemes.words(english, f"Open {word}, daily.")
@@ -356,9 +360,10 @@ def test_a_plus_that_is_no_phone_number_is_read_as_before(english, line):
     assert phonemes.words(english, line)
 
 
-@pytest.mark.parametrize(
-    "line", ["Call +44 020 now.", "Call +44 (0) 020 now.", "Call (+44) 07700 900077 now.", "Call +1 800 055 0100 now."]
-)
+LOST_ZEROS = ["Call +44 020 now.", "Call +44 (0) 020 now.", "Call (+44) 07700 900077 now.", "Call +1 800 055 0100 now."]
+
+
+@pytest.mark.parametrize("line", LOST_ZEROS)
 def test_a_phone_number_that_would_lose_a_zero_is_refused(english, line):
     with pytest.raises(JobError, match="leading zero"):
         phonemes.words(english, line)
@@ -386,3 +391,20 @@ def test_no_mix_of_digits_and_marks_does_anything_but_read_or_refuse(english):
             pass
         except Exception as e:  # named, so that the failing mix is in the report
             raise AssertionError(f"{mix[:80]!r} raised {type(e).__name__}: {str(e)[:200]}") from e
+
+
+@pytest.mark.parametrize(
+    "word, side",
+    [("10--", "before"), ("5%--", "before"), ("--10", "after"), ("10--and", "before and after"), ("ten--2", "before and after")],
+)
+def test_the_doubled_hyphens_advice_says_where_the_space_goes(english, word, side):
+    with pytest.raises(JobError) as e:
+        phonemes.words(english, f"It is 5 {word} now.")
+    assert f"or put a space {side} it for a pause" in str(e.value)
+
+
+@pytest.mark.parametrize("word", ["(--10)", "10--)"])
+def test_no_pause_is_advised_where_a_space_would_not_give_one(english, word):
+    with pytest.raises(JobError, match="doubled hyphen") as e:
+        phonemes.words(english, f"It is 5 {word} now.")
+    assert "for a pause" not in str(e.value)
