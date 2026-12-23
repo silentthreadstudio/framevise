@@ -3,8 +3,10 @@
  * the HyperFrames CLI that draws each frame as the PNG kept beside the composition.
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,14 +22,15 @@ import { after, describe } from "node:test";
 import { type AssembleResponse, DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
+import { serve } from "../../src/api/index.ts";
 import { clearCueLeftovers } from "../../src/api/make.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
-import { writeRegistry } from "../../src/client/index.ts";
+import { enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { madeRecord, pictureOf, recordOf } from "../../src/film/made.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
-import { openJournal } from "../../src/journal/index.ts";
+import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { localExec, run } from "../../src/media/exec.ts";
 import { probe } from "../../src/media/measure.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -64,9 +67,8 @@ const json = (file: string, value: unknown) => {
   writeFileSync(file, JSON.stringify(value));
 };
 
-/** A registered film of beats b1 (10 frames) and b2 (25) in two formats, its step `at`. */
-async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp } = {}) {
-  const dir = join(parent, id);
+/** Writes a film of beats b1 (10 frames) and b2 (25) in two formats, and its stand-in renderer. */
+async function writeFilm(dir: string, id: string, durs = [0.4, 1]) {
   const format = ([w, h]: readonly [number, number]) => ({
     w,
     h,
@@ -112,6 +114,32 @@ async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp 
     }
   }
   writeFileSync(join(tmp, `${id}.mjs`), FAKE);
+}
+
+/** How the engine renders here: the film's stand-in, on a machine with room. */
+const standIn = (id: string) => ({
+  hyperframes: { cli: () => [process.execPath, join(tmp, `${id}.mjs`)] },
+  headroom: { read: async () => ({ load: 0, freePct: 100 }) },
+  totalMemGb: 16,
+  freeDiskGb: () => 100,
+});
+
+/** Journals the stages before `at` as submitted, their gates approved. */
+function reach(journal: Journal, id: string, at: string) {
+  for (const stage of stageGraph().stages) {
+    if (stage.id === at) break;
+    journal.appendStage(id, stage);
+    if (!stage.gate) continue;
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate = { gate_id: `${id}.${stage.gate}`, stage: stage.id };
+    journal.appendGate(id, { ...gate, status: "decided", decision });
+  }
+}
+
+/** A registered film as `writeFilm` makes it, its step `at`. */
+async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp } = {}) {
+  const dir = join(parent, id);
+  await writeFilm(dir, id, durs);
   const journal = openJournal(join(tmp, `${id}.db`));
   const home = join(tmp, `home-${id}`);
   writeRegistry([{ dir, definition: stageGraph() }], home);
@@ -122,21 +150,11 @@ async function newFilm(id: string, at = "beat", { durs = [0.4, 1], parent = tmp 
     log: () => {},
   });
   const film = films.byDir(dir);
-  for (const stage of film.definition.stages) {
-    if (stage.id === at) break;
-    journal.appendStage(id, stage);
-    if (!stage.gate) continue;
-    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
-    const gate = { gate_id: `${id}.${stage.gate}`, stage: stage.id };
-    journal.appendGate(id, { ...gate, status: "decided", decision });
-  }
+  reach(journal, id, at);
   const work = createWork({
     journal,
     log: () => {},
-    hyperframes: { cli: () => [process.execPath, join(tmp, `${id}.mjs`)] },
-    headroom: { read: async () => ({ load: 0, freePct: 100 }) },
-    totalMemGb: 16,
-    freeDiskGb: () => 100,
+    ...standIn(id),
   });
   open.push(work);
   const render = async (target = "all") => {
@@ -439,4 +457,198 @@ describe("what check says of the videos", () => {
       lines.join("\n"),
     );
   });
+});
+
+const MAIN = join(import.meta.dirname, "../../../cli/src/main.ts");
+
+interface Told {
+  code: number;
+  out: Record<string, unknown>;
+}
+
+/** The commands a refusal or a finding tells its reader to run. */
+const TOLD =
+  /framevise (next|render [a-z0-9-]+|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
+const told = (out: unknown) => [...JSON.stringify(out).matchAll(TOLD)].map((m) => m[1] as string);
+
+/**
+ * A film of two beats at the step `at`, the engine serving it with the stand-in renderer, and the
+ * real CLI to drive it with: nothing but the CLI touches the engine.
+ */
+async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
+  const root = mkdtempSync(join(tmpdir(), "fv-walk-"));
+  const dir = join(root, id);
+  const home = join(root, "home");
+  await writeFilm(dir, id);
+  const spec = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+  delete spec.formats["16x9"];
+  json(join(dir, "film.json"), spec);
+  mkdirSync(home, { recursive: true });
+  writeRegistry([{ dir, definition: stageGraph() }], home);
+  const journal = openJournal(enginePaths(home).journal);
+  reach(journal, id, at);
+  journal.close();
+  const engine = await serve({ home, log: () => {}, work: standIn(id) });
+
+  const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
+  delete env.FRAMEVISE_ENGINE;
+  const once = (args: string) =>
+    new Promise<Told>((resolve) => {
+      const argv = [MAIN, ...args.split(" "), "--json"];
+      execFile(process.execPath, argv, { cwd: dir, env }, (error, stdout) => {
+        const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0;
+        resolve({ code, out: JSON.parse(stdout) });
+      });
+    });
+  const fv = async (args: string): Promise<Told> => {
+    for (;;) {
+      const run = await once(args);
+      if (run.out.status !== "pending" || args.startsWith("gate")) return run;
+    }
+  };
+
+  /** Runs a command; refused, does what the refusal names, then runs it again. */
+  const obey = async (args: string, depth = 0): Promise<void> => {
+    // A step's own work, which `submit` asks for by the path that is missing.
+    if (args === "submit critique") json(join(dir, "critique/notes.json"), {});
+    const first = await fv(args);
+    if (first.code === 0) return;
+    const named = told(first.out).filter((c) => c !== args);
+    const what = `${args}: ${JSON.stringify(first.out)}`;
+    assert.ok(named.length > 0 && depth < 6, `no way out of ${what}`);
+    for (const command of named) await obey(command, depth + 1);
+    const again = await fv(args);
+    assert.equal(again.code, 0, `${args}, after ${named.join("; ")}: ${JSON.stringify(again.out)}`);
+  };
+
+  /** What `check length` says of each video it judges. */
+  const judge = async () => {
+    const { out } = await fv("check length");
+    type Finding = { ok: boolean | null; message: string };
+    assert.ok(out.reports, JSON.stringify(out));
+    const reports = out.reports as { findings: Finding[] }[];
+    return reports.flatMap((r) => r.findings);
+  };
+
+  /** Follows what `check` says until every video it judges is current. */
+  const current = async () => {
+    for (const command of (await judge()).flatMap((f) => told(f.message))) await obey(command);
+    const after = await judge();
+    // Where only some beats have a video, the film's is not judged, which is no beat out of date.
+    const off = after.filter(
+      (f) => f.ok !== true && !/have no render of their own/.test(f.message),
+    );
+    assert.ok(after.length > off.length && off.length === 0, JSON.stringify(after));
+  };
+
+  const edit = (beat: string) =>
+    writeFileSync(join(dir, `beats/${beat}/9x16.html`), `<html>${Math.random()}</html>`);
+  const beats = (change: (list: { id: string }[]) => unknown[]) => {
+    const now = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+    json(join(dir, "film.json"), { ...now, beats: change(now.beats) });
+  };
+  const add = (id: string) => {
+    cpSync(join(dir, "beats/b2"), join(dir, "beats", id), { recursive: true });
+    const beat = JSON.parse(readFileSync(join(dir, `beats/${id}/beat.json`), "utf8"));
+    const roots = { "9x16": `beats/${id}/9x16.html`, "16x9": `beats/${id}/16x9.html` };
+    json(join(dir, `beats/${id}/beat.json`), { ...beat, id, roots });
+    rmSync(join(dir, `beats/${id}/renders`), { recursive: true, force: true });
+    beats((list) => [...list, { id, dur: 0.4, dir: `beats/${id}` }]);
+  };
+  const remove = (id: string) => beats((list) => list.filter((b) => b.id !== id));
+
+  try {
+    await fn({ dir, fv, obey, current, edit, add, remove });
+  } finally {
+    await engine.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+interface Walker {
+  dir: string;
+  fv: (args: string) => Promise<Told>;
+  obey: (args: string) => Promise<void>;
+  current: () => Promise<void>;
+  edit: (beat: string) => void;
+  add: (beat: string) => void;
+  remove: (beat: string) => void;
+}
+
+/** Long enough for a dozen or so starts of `framevise` on a busy machine. */
+const WALK = { timeout: 180_000 };
+
+describe("following only the messages ends in a current film", () => {
+  test("a beat changed after submit build, before any video", WALK, () =>
+    walk("changed", "build", async (w) => {
+      await w.obey("render all");
+      await w.obey("submit build");
+      w.edit("b2");
+      await w.obey("assemble");
+      await w.current();
+    }),
+  );
+
+  test("beats never rendered", WALK, () =>
+    walk("never", "build", async (w) => {
+      await w.obey("submit build");
+      await w.obey("assemble");
+      await w.current();
+    }),
+  );
+
+  test("beats added and removed, before any video and after one", WALK, () =>
+    walk("recast", "build", async (w) => {
+      await w.obey("render all");
+      await w.obey("submit build");
+      w.add("b3");
+      await w.obey("assemble");
+      await w.current();
+      w.remove("b1");
+      await w.current();
+      w.add("b4");
+      w.edit("b3");
+      await w.current();
+    }),
+  );
+
+  test("a beat removed before the first video", WALK, () =>
+    walk("dropped", "build", async (w) => {
+      await w.obey("render all");
+      await w.obey("submit build");
+      w.remove("b1");
+      await w.obey("assemble");
+      await w.current();
+    }),
+  );
+
+  test("a beat's old video at the build step, which assembles nothing", WALK, () =>
+    walk("early", "beat", async (w) => {
+      await w.obey("render b1");
+      await w.obey("assemble --beat b1");
+      await w.obey("submit beat");
+      await w.obey("gate open beat");
+      await w.obey("gate decide early.beat approve");
+      w.edit("b1");
+      await w.current();
+    }),
+  );
+
+  test("a beat changed at critique, then while the film's gate is open", WALK, () =>
+    walk("late", "assemble", async (w) => {
+      await w.obey("assemble");
+      await w.obey("submit assemble");
+      w.edit("b2");
+      await w.current();
+      await w.obey("submit film");
+      await w.obey("gate open film");
+      w.edit("b2");
+      // The owner holds the film: the way on is their answer, which the messages lead to.
+      const held = await w.fv("render b2");
+      assert.equal(held.code, 3, JSON.stringify(held.out));
+      assert.deepEqual(told(held.out), ["gate wait late.film"]);
+      await w.obey("gate decide late.film changes");
+      await w.current();
+    }),
+  );
 });

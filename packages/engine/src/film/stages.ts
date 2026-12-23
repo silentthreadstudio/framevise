@@ -66,7 +66,8 @@ const STAGES: Record<StageId, Omit<Stage, "id" | "refs">> = {
     agent: "editor",
     skill: "assemble",
     expects: ["film/"],
-    allowedJobs: [ASSEMBLE_KIND],
+    // A beat changed or never rendered is rendered here: no step before this one opens again.
+    allowedJobs: [HYPERFRAMES_KIND, ASSEMBLE_KIND],
   },
   critique: { agent: "critic", skill: "critique", expects: ["critique/"], allowedJobs: [] },
   // Fix rounds render and assemble again.

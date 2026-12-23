@@ -42,8 +42,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
 - `{{profile.cli.name}} render <beat|all|styleframes> [--format <id>] --json`: renders from the film's own
-  compositions, one format after the other (`--format` picks one). Only the styleframes, beat and build steps
-  allow it. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
+  compositions, one format after the other (`--format` picks one). Only the styleframes, beat, build, assemble and
+  film steps allow it. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
   same command again until `status` changes, and tell the owner how far it is. The same command waits on the same
   render; it starts no second one. `done` returns `outputs[]`; `failed` exits 4 with `misses[]`.
   - `<beat>` is a beat id, or a window id in a one-composition film. `all` renders every one. Frames go to
@@ -70,8 +70,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
 - `{{profile.cli.name}} assemble [--beat <id>] [--format <id>] --json`: makes the video from rendered frames: the
   whole film at `film/renders/<film>-<format>.mp4`, or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
-  format unless `--format` names one. Only the beat, assemble and film steps allow it; the film step also allows
-  `render`, for fix rounds. It uses only frames rendered from today's picture: any other beat exits 4 with
+  format unless `--format` names one. Only the beat, assemble and film steps allow it; the last two also allow
+  `render`, so a beat changed or added after the build is rendered there. It uses only frames rendered from today's picture: any other beat exits 4 with
   `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
   command again. `done` returns `outputs[]` and a `note` about the sound: the track is silent for now, so tell the
   owner. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a

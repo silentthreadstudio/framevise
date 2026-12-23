@@ -74,10 +74,11 @@ describe("stageGraph", () => {
     assert.deepEqual(paths.script, ["script.md"]);
   });
 
-  test("allows assemble at the beat, assemble and film steps, and render again at film", () => {
+  test("allows assemble at the beat, assemble and film steps, and render again in the last two", () => {
     const allowed = Object.fromEntries(stageGraph().stages.map((s) => [s.id, s.allowedJobs]));
     const assembling = Object.keys(allowed).filter((id) => allowed[id]?.includes("assemble"));
     assert.deepEqual(assembling, ["beat", "assemble", "film"]);
+    assert.deepEqual(allowed.assemble, ["hyperframes", "assemble"]);
     assert.deepEqual(allowed.film, ["hyperframes", "assemble"]);
   });
 
