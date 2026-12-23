@@ -1,7 +1,8 @@
 /**
  * The timeline of a film's video (`/room/v0/timeline/<film>/<path of an mp4>`). It is made once for
  * each version of the file, one video at a time and outside the job scheduler, so it takes no
- * render's place; until then the answer is `making`. A version is the file, its kept sound parts
+ * render's place; the answer is `making` until the lanes are ready, and the small pictures join
+ * them when made. A version is the file, its kept sound parts
  * and the jobs that recorded it, so what was made for another is never answered.
  *
  * It is kept in the engine home, `timeline/<video>/`, never in the film: one entry a video, which
@@ -29,7 +30,13 @@ import { identity } from "../../film/picture.ts";
 import type { Journal } from "../../journal/index.ts";
 import { type Exec, localExec, withSignal } from "../../media/exec.ts";
 import { soundFolder } from "../../media/sound.ts";
-import { lanesOf, picturesOf, type SoundSource, videoInfo } from "../../media/timeline.ts";
+import {
+  lanesOf,
+  NoPictures,
+  picturesOf,
+  type SoundSource,
+  videoInfo,
+} from "../../media/timeline.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile, serveMedia } from "./media.ts";
 
@@ -42,13 +49,16 @@ const WAITING_MAX = 16;
 /** The longest one video may take, and the longest video drawn. */
 const MAKE_MS = 5 * 60_000;
 const SECONDS_MAX = 3600;
-/** How long a failure that may pass on its own is answered before it is tried again. */
+/** How long a failure is answered before it is tried again: one that may soon pass, and another. */
 const RETRY_MS = 30_000;
+const LATER_MS = 10 * 60_000;
 
 const PARTS = ["voice", "music", "effects"] as const;
 /** As `ROOM_PREFIX` of `index.ts`, which imports this module. */
 const AT = "/room/v0/timeline/";
 const NO_PICTURES = "no small pictures could be made of this video; the lanes and video still show";
+const UNREAD = "the timeline of this video could not be read; the video still plays";
+const NO_PICTURE = "this file has no picture, so there are no small pictures";
 
 export interface TimelineOptions {
   /** The engine home. */
@@ -88,24 +98,29 @@ interface Version {
 /** A version's sheet of small pictures, by its name in the video's entry. */
 const sheetName = (key: string) => `sheet-${key}.jpg`;
 
-/** A sentence for the owner, and whether trying again later may go better. */
+/** A sentence for the owner, and how long until trying again may go better. */
 class Unmade extends Error {
-  readonly passes: boolean;
-  constructor(sentence: string, passes = false) {
+  readonly retry: number;
+  constructor(sentence: string, retry: number) {
     super(sentence);
-    this.passes = passes;
+    this.retry = retry;
   }
+}
+
+/** The lanes of a version whose small pictures are not made. */
+interface Known {
+  key: string;
+  answer: RoomTimeline;
+  picture: { w: number; h: number };
 }
 
 export function createTimeline(options: TimelineOptions) {
   const { home, journal, log, exec = localExec, now = Date.now } = options;
   const kept = join(home, "timeline");
   const waiting = new Set<string>();
-  /** Each video's last failure; `answer` holds the lanes when only its pictures failed. */
-  const failed = new Map<
-    string,
-    { key: string; sentence: string; until: number; answer?: RoomTimeline }
-  >();
+  /** Each video's last failure, and the lanes known before its pictures are. */
+  const failed = new Map<string, { key: string; sentence: string; until: number }>();
+  const known = new Map<string, Known>();
   let queue: Promise<void> = Promise.resolve();
 
   // What an engine stopped halfway left: the journal is this engine's, so no other is making.
@@ -161,6 +176,50 @@ export function createTimeline(options: TimelineOptions) {
     return sources;
   };
 
+  /** The lanes, which are answered from here on while the small pictures are made. */
+  const lanesFor = async (version: Version, folder: string): Promise<Known | undefined> => {
+    const info = await videoInfo(version.video.path, exec);
+    if (info.seconds > SECONDS_MAX) {
+      const sentence = "the video is longer than an hour, which the timeline does not draw";
+      throw new Unmade(sentence, Number.POSITIVE_INFINITY);
+    }
+    const sources =
+      (await partSources(version)) ??
+      (info.sound
+        ? [{ part: "sound" as const, file: version.video.path, format: "mov" as const }]
+        : []);
+    const lanes = await lanesOf(sources, info.seconds, exec);
+    if (!still(version)) return undefined;
+    const answer: RoomTimeline = { seconds: info.seconds, lanes };
+    if (!info.picture) {
+      publish(version, { ...answer, why: NO_PICTURE }, folder);
+      return undefined;
+    }
+    const found = { key: version.key, answer, picture: info.picture };
+    remember(known, version.entry, found);
+    return found;
+  };
+
+  const picturesFor = async (version: Version, { answer, picture }: Known, folder: string) => {
+    let made: RoomTimeline;
+    try {
+      const sheet = join(folder, sheetName(version.key));
+      const pictures = await picturesOf(version.video.path, picture, sheet, exec);
+      made = { ...answer, pictures: { url: `${version.url}?sheet=${version.key}`, ...pictures } };
+    } catch (e) {
+      // The lanes are answered all the same, with the sentence beside them.
+      if (!(e instanceof NoPictures)) {
+        if (!still(version)) return;
+        const { message, retry } = unmade(e, NO_PICTURES);
+        log(`no small pictures of ${version.path}: ${e instanceof Error ? e.message : e}`);
+        fail(version, message, retry);
+        return;
+      }
+      made = { ...answer, why: e.message };
+    }
+    if (still(version)) publish(version, made, folder);
+  };
+
   const make = async (version: Version): Promise<void> => {
     if (!still(version)) return;
     let scratch: string | undefined;
@@ -169,58 +228,23 @@ export function createTimeline(options: TimelineOptions) {
       const folder = mkdtempSync(join(kept, "tmp-"));
       scratch = folder;
       await withSignal(AbortSignal.timeout(MAKE_MS), async () => {
-        const info = await videoInfo(version.video.path, exec);
-        if (info.seconds > SECONDS_MAX) {
-          throw new Unmade("the video is longer than an hour, which the timeline does not draw");
-        }
-        const sources =
-          (await partSources(version)) ??
-          (info.sound
-            ? [{ part: "sound" as const, file: version.video.path, format: "mov" as const }]
-            : []);
-        const lanes = await lanesOf(sources, info.seconds, exec);
-        const answer: RoomTimeline = { seconds: info.seconds, lanes };
-        let passing: Unmade | undefined;
-        if (info.picture) {
-          try {
-            const sheet = join(folder, sheetName(version.key));
-            const made = await picturesOf(version.video.path, info.picture, sheet, exec);
-            answer.pictures = { url: `${version.url}?sheet=${version.key}`, ...made };
-          } catch (e) {
-            // The lanes are answered all the same, with the sentence beside them.
-            const why = unmade(e);
-            log(`no small pictures of ${version.path}: ${e instanceof Error ? e.message : e}`);
-            answer.why = why.passes ? why.message : NO_PICTURES;
-            if (why.passes) passing = why;
-          }
-        }
-        if (!still(version)) return;
-        if (passing) fail(version, passing.message, true, answer);
-        else publish(version, answer, folder);
+        const before = known.get(version.entry);
+        const lanes = before?.key === version.key ? before : await lanesFor(version, folder);
+        if (lanes) await picturesFor(version, lanes, folder);
       });
     } catch (e) {
       // A file that changed underneath is no failure: the next ask finds the new one.
       if (!still(version)) return;
-      const { message, passes } = e instanceof Unmade ? e : unmade(e);
+      const { message, retry } = e instanceof Unmade ? e : unmade(e, UNREAD);
       log(`the timeline of ${version.path} was not made: ${e instanceof Error ? e.message : e}`);
-      fail(version, message, passes);
+      fail(version, message, retry);
     } finally {
       if (scratch) rmSync(scratch, { recursive: true, force: true });
     }
   };
 
-  const fail = (
-    { entry, key }: Version,
-    sentence: string,
-    passes: boolean,
-    answer?: RoomTimeline,
-  ) => {
-    const until = passes ? now() + RETRY_MS : Number.POSITIVE_INFINITY;
-    failed.delete(entry);
-    failed.set(entry, { key, sentence, until, ...(answer ? { answer } : {}) });
-    const [oldest] = failed.keys();
-    if (failed.size > KEPT_MAX && oldest !== undefined) failed.delete(oldest);
-  };
+  const fail = ({ entry, key }: Version, sentence: string, retry: number) =>
+    remember(failed, entry, { key, sentence, until: now() + retry });
 
   /** Puts the answer in the video's entry, in place of what an older version left. */
   const publish = ({ entry, key }: Version, answer: RoomTimeline, scratch: string) => {
@@ -237,6 +261,7 @@ export function createTimeline(options: TimelineOptions) {
     writeFileSync(record, JSON.stringify({ key, answer }));
     renameSync(record, join(folder, "timeline.json"));
     failed.delete(entry);
+    known.delete(entry);
     evict(kept, entry);
   };
 
@@ -277,9 +302,10 @@ export function createTimeline(options: TimelineOptions) {
         throw new RefusalError({ error: "not_found", message: "no such picture of this video" });
       }
       if (answer) return reply(answer);
+      const lanes = known.get(entry)?.key === key ? known.get(entry)?.answer : undefined;
       const failure = failed.get(entry);
       if (failure?.key === key && now() < failure.until) {
-        if (failure.answer) return reply(failure.answer);
+        if (lanes) return reply({ ...lanes, why: failure.sentence });
         throw new RefusalError({ error: "validation", message: failure.sentence });
       }
       if (!waiting.has(entry) && waiting.size < WAITING_MAX) {
@@ -289,11 +315,19 @@ export function createTimeline(options: TimelineOptions) {
           .catch((e) => log(`the timeline failed: ${e instanceof Error ? e.message : e}`))
           .finally(() => waiting.delete(entry));
       }
-      return reply("making");
+      return reply(lanes ?? "making");
     },
     /** Resolves once nothing is being made. */
     idle: () => queue,
   };
+}
+
+/** Sets the entry as the newest, and drops the oldest past `KEPT_MAX`. */
+function remember<T>(map: Map<string, T>, entry: string, value: T): void {
+  map.delete(entry);
+  map.set(entry, value);
+  const [oldest] = map.keys();
+  if (map.size > KEPT_MAX && oldest !== undefined) map.delete(oldest);
 }
 
 /** The file at `path` of the film, under the media route's confinement. */
@@ -340,25 +374,33 @@ function evict(kept: string, just: string): void {
   }
 }
 
-/** What to tell the owner of an error that says nothing to them. */
-function unmade(e: unknown): Unmade {
+/**
+ * What to tell the owner of an error that says nothing to them, `other` when it is of no known
+ * kind. Even that may be chance, a program killed once, so it too is tried again in time.
+ */
+function unmade(e: unknown, other: string): Unmade {
   const said = e instanceof Error ? e.message : String(e);
   if (/exit 127|ENOENT.*(ffmpeg|ffprobe|nice)|spawn (ffmpeg|ffprobe|nice)/.test(said)) {
     return new Unmade(
       "ffmpeg is not installed where the engine can find it: install it, then open the film again",
-      true,
+      RETRY_MS,
     );
   }
   if (/ENOSPC|No space left/.test(said)) {
     return new Unmade(
       "there is no space left on the disk for the timeline: free some, then open the film again",
-      true,
+      RETRY_MS,
     );
   }
   if (/stopped, |timed out/.test(said)) {
-    return new Unmade("the timeline took too long to make: open the film again to retry", true);
+    return new Unmade("the timeline took too long to make: open the film again to retry", RETRY_MS);
   }
-  return new Unmade("the timeline of this video could not be read; the video still plays");
+  if (/exceeds specified max pixel count/.test(said)) {
+    // The same file has the same picture, so this is not tried again.
+    const sentence = "the picture is too large for the timeline; the video still plays";
+    return new Unmade(sentence, Number.POSITIVE_INFINITY);
+  }
+  return new Unmade(other, LATER_MS);
 }
 
 function reply(body: RoomTimelineResponse): Response {

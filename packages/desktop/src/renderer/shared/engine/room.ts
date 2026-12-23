@@ -40,8 +40,9 @@ export interface RoomClient {
     range?: readonly [number, number],
   ): Promise<Uint8Array>;
   /**
-   * The lanes and small pictures of a video of the film: `making` until the engine has made them,
-   * so ask again. The sheet's `url` can be loaded as it is.
+   * The lanes and small pictures of a video of the film: `making` until there are lanes, and with
+   * neither `pictures` nor `why` the pictures are on their way; ask again for both. The sheet's
+   * `url` can be loaded as it is.
    */
   timeline(film: string, path: string): Promise<RoomTimelineResponse>;
   decide(gateId: string, request: RoomDecideRequest): Promise<GateDecideResponse>;

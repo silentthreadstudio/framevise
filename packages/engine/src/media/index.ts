@@ -67,6 +67,7 @@ export {
 } from "./synth.ts";
 export {
   lanesOf,
+  NoPictures,
   PEAKS_MAX,
   PICTURES_MAX,
   picturesOf,

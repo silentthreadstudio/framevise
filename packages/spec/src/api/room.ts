@@ -228,15 +228,19 @@ export const RoomTimeline = z.strictObject({
   seconds: z.number().positive(),
   /** A silent part has no lane; a video with no sound has none. */
   lanes: z.array(RoomLane).max(3),
+  /**
+   * The small pictures follow the lanes: with neither these nor `why` they are still being made,
+   * so ask again.
+   */
   pictures: RoomPictures.optional(),
-  /** One sentence on why there are no small pictures, when making them failed. */
+  /** One sentence on why there are no small pictures. */
   why: z.string().optional(),
 });
 export type RoomTimeline = z.infer<typeof RoomTimeline>;
 
 /**
- * `GET /room/v0/timeline/<film>/<path of an mp4>`: `making` while the engine makes it, so ask
- * again; a refusal's sentence when it cannot be made.
+ * `GET /room/v0/timeline/<film>/<path of an mp4>`: `making` while the engine makes the lanes, so
+ * ask again; a refusal's sentence when they cannot be made.
  */
 export const RoomTimelineResponse = z.union([z.literal("making"), RoomTimeline]);
 export type RoomTimelineResponse = z.infer<typeof RoomTimelineResponse>;

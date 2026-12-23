@@ -236,16 +236,99 @@ describe("room timeline", () => {
       assert.equal(b.runs.length, 0);
     }));
 
-  test("says one sentence for a file that is no video, and does not try it again", () =>
+  test("says one sentence for a file that is no video, and tries it again only after a while", () =>
     bench(async (b) => {
       writeFileSync(join(b.film, "bad.mp4"), "#EXTM3U\n/etc/hosts\n");
       await b.ask("bad.mp4");
       await b.timeline.idle();
       const runs = b.runs.length;
-      b.now += 3_600_000;
+      b.now += 60_000;
       await assert.rejects(b.ask("bad.mp4"), refused(/could not be read; the video still plays/));
       assert.equal(b.runs.length, runs);
       assert.ok(b.logs.length === 1 && !b.logs[0]?.includes("token"));
+      b.now += 3_600_000;
+      assert.equal(await (await b.ask("bad.mp4")).json(), "making");
+    }));
+
+  test("tries again what was killed once, without a restart", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      b.exec = async () => ({ code: null, signal: "SIGKILL", stderr: "" });
+      await b.ask();
+      await b.timeline.idle();
+      b.exec = localExec;
+      await assert.rejects(b.ask(), refused(/could not be read/));
+      b.now += 3_600_000;
+      assert.deepEqual(names(await b.made()), ["sound"]);
+    }));
+
+  test("answers the lanes as soon as they are made, and the pictures when they follow", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      let release = () => {};
+      let reached = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const drawing = new Promise<void>((r) => {
+        reached = r;
+      });
+      b.exec = async (argv, options) => {
+        if (argv.includes("-skip_frame")) {
+          reached();
+          await held;
+        }
+        return localExec(argv, options);
+      };
+      await b.ask();
+      await drawing;
+      const first = (await (await b.ask()).json()) as RoomTimeline;
+      release();
+      await b.timeline.idle();
+      assert.deepEqual(names(first), ["sound"]);
+      assert.equal(first.pictures, undefined);
+      assert.equal(first.why, undefined);
+      assert.ok(((await (await b.ask()).json()) as RoomTimeline).pictures);
+    }));
+
+  test("never hides lanes it knows while the pictures are tried again", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      b.exec = async (argv, options) =>
+        argv.includes("-skip_frame")
+          ? { code: null, signal: null, stderr: "", error: "stopped, The operation timed out." }
+          : localExec(argv, options);
+      assert.match((await b.made()).why ?? "", /took too long/);
+      b.now += 60_000;
+      b.exec = localExec;
+      const again = (await (await b.ask()).json()) as RoomTimeline;
+      assert.deepEqual(names(again), ["sound"]);
+      assert.equal(again.why, undefined);
+      await b.timeline.idle();
+      assert.ok(((await (await b.ask()).json()) as RoomTimeline).pictures);
+      // The lanes were decoded once: only the pictures were made again.
+      assert.equal(b.runs.filter((r) => r.includes(" -af ")).length, 1);
+    }));
+
+  test("says why a file with no picture has no small pictures", () =>
+    bench(async (b) => {
+      await ffmpeg(["-f", "lavfi", "-i", tone(0.5), "-c:a", "aac", join(b.film, "only.mp4")]);
+      const answer = await b.made("only.mp4");
+      assert.deepEqual(names(answer), ["sound"]);
+      assert.match(answer.why ?? "", /has no picture/);
+    }));
+
+  test("refuses a picture too large to decode", () =>
+    bench(async (b) => {
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "color=gray:s=6400x6400:r=1:d=1"],
+        ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"],
+        join(b.film, "big.mp4"),
+      ]);
+      await b.ask("big.mp4");
+      await b.timeline.idle();
+      b.now += 3_600_000;
+      await assert.rejects(b.ask("big.mp4"), refused(/picture is too large/));
     }));
 
   test("says when ffmpeg is gone or the disk is full, and tries again later", () =>
@@ -304,7 +387,8 @@ for (const { name, listen } of LISTENS) {
         assert.equal(first.headers["cache-control"], "no-store");
         let answer: unknown = "making";
         const deadline = Date.now() + 30_000;
-        while (answer === "making" && Date.now() < deadline) {
+        const whole = () => answer !== "making" && Boolean((answer as RoomTimeline).pictures);
+        while (!whole() && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 50));
           answer = (await room.ask({ path: at })).json();
         }

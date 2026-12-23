@@ -21,9 +21,13 @@ const COLUMNS = 11;
 /** A picture longer than this many times its other side would make a sheet without bound. */
 const SHAPE_MAX = 8;
 
+/** The most pixels a picture may have to be decoded, a little over 8K, so memory stays bounded. */
+const MAX_PIXELS = 36_000_000;
+
 const QUIETLY = ["nice", "-n", "10"];
 
 const input = (format: "mov" | "wav" | "mjpeg", file: string) => [
+  ...(format === "mov" ? ["-max_pixels", String(MAX_PIXELS)] : []),
   ...["-protocol_whitelist", "file", "-f", format, "-i", file],
 ];
 
@@ -169,6 +173,9 @@ async function fullPictures(file: string, exec: Exec): Promise<number[]> {
     .sort((a, b) => a - b);
 }
 
+/** Why a video can have no small pictures, however often it is asked: its `message` says it. */
+export class NoPictures extends Error {}
+
 /** The terms added in pairs: ffmpeg refuses a sum of 120 written in a row. */
 function sum(terms: readonly string[]): string {
   if (terms.length === 1) return terms[0] as string;
@@ -187,12 +194,12 @@ export async function picturesOf(
   exec: Exec = localExec,
 ): Promise<Omit<RoomPictures, "url">> {
   if (Math.max(picture.w, picture.h) > SHAPE_MAX * Math.min(picture.w, picture.h)) {
-    throw new Error("the picture is too narrow to make small pictures of");
+    throw new NoPictures("the picture is too narrow to make small pictures of");
   }
   const full = await fullPictures(file, exec);
   const count = Math.min(PICTURES_MAX, full.length);
   if (count === 0) {
-    throw new Error("the video has no full picture to make small pictures of");
+    throw new NoPictures("the video has no full picture to make small pictures of");
   }
   const chosen = Array.from({ length: count }, (_, i) =>
     count === full.length ? i : Math.round((i * (full.length - 1)) / (count - 1)),
