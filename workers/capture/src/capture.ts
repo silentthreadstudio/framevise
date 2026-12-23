@@ -19,6 +19,7 @@ import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
 import { type Mark, runStep, type StepContext } from "./steps.ts";
 import { type Rig, round, Take } from "./take.ts";
+import { prepareTransitions } from "./transitions.ts";
 
 const version = (name: string): string =>
   JSON.parse(readFileSync(join(PACKAGES, name, "package.json"), "utf8")).version;
@@ -279,6 +280,7 @@ export async function capture(
       await page.clock.runFor(CLOCK_START_MS);
       await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
+      await context.addInitScript(prepareTransitions);
       await context.addInitScript(prepareEndings);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await openEditor(page, tape.editor.file, tape.editor.fontSize);
