@@ -9,7 +9,7 @@ import { type Connection, useConnection, useResource } from "../shared/engine/in
 import { Bar } from "./Bar.tsx";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
-import { useStart } from "./use-start.ts";
+import { useSilent, useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
 
 export function App({
@@ -30,8 +30,11 @@ export function App({
     () => true,
   );
   const screened = gateId === null ? undefined : screenedGate(gateId);
-  const offline = state.status === "offline";
   const start = useStart(state.status === "online", () => bridge.startEngine());
+  // Two ways to learn that framevise is there and says nothing: the first connection, and a start.
+  const late = useSilent(state.status);
+  const silent = state.status !== "online" && (late || start.held);
+  const offline = state.status === "offline" || silent;
   // The menu offers only what would do something.
   const allFilms = !offline && gateId !== null;
   const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
@@ -58,7 +61,12 @@ export function App({
 
   return (
     <div className="shell">
-      <Bar status={state.status} films={films} gateId={gateId} onFilms={() => route.open(null)} />
+      <Bar
+        status={silent ? "silent" : state.status}
+        films={films}
+        gateId={gateId}
+        onFilms={() => route.open(null)}
+      />
       <div className="screens" inert={offline}>
         {gateId === null ? (
           <Films connection={connection} onOpen={route.open} />
@@ -75,7 +83,12 @@ export function App({
         )}
       </div>
       {offline && (
-        <NotRunning stopped={state.client !== undefined} asked={start.state} onStart={start.ask} />
+        <NotRunning
+          stopped={state.status === "offline" && state.client !== undefined}
+          silent={silent}
+          asked={start.state}
+          onStart={start.ask}
+        />
       )}
     </div>
   );

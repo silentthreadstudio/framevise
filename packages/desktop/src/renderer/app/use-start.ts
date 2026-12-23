@@ -1,21 +1,50 @@
 /**
  * One press of Start framevise, followed past the screen it was made on: that screen goes as soon
  * as an engine is found, and an engine that answers and then dies must still be said to have failed.
+ * And the first connection's end: a framevise that never answers it is said too.
  */
 import { useEffect, useRef, useState } from "react";
+import type { StartResult } from "../../preload/bridge.ts";
+import type { ConnectionState } from "../shared/engine/index.ts";
 
-/** `answered`: main says an engine did, and this window has yet to find it. */
-export type Start = "no" | "starting" | "answered" | "failed";
+/** How long the first connection has before the window says that framevise does not answer. */
+const SILENT_MS = 20_000;
+
+/**
+ * True once the first connection has had its time and is still looking: something holds
+ * framevise's place and says nothing. The connection goes on, so a late answer is still taken.
+ */
+export function useSilent(status: ConnectionState["status"]): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (status !== "looking") return;
+    const timer = setTimeout(() => setLate(true), SILENT_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+  return late && status === "looking";
+}
+
+/**
+ * `answered`: main says an engine did, and this window has yet to find it. `silent`: one is there
+ * and does not answer, so nothing was started.
+ */
+export type Start = "no" | "starting" | StartResult;
 
 /** How long an engine that answered has to be found by this window. */
 const FOUND_MS = 8_000;
 /** How long it has to stay before the start counts as done. */
 const STEADY_MS = 10_000;
 
-export function useStart(online: boolean, start: () => Promise<boolean>) {
+export function useStart(online: boolean, start: () => Promise<StartResult>) {
   const [state, setState] = useState<Start>("no");
+  /** The last start to end found one that does not answer. Kept through the next press. */
+  const [held, setHeld] = useState(false);
   /** It was found since the press. */
   const found = useRef(false);
+
+  useEffect(() => {
+    if (online) setHeld(false);
+  }, [online]);
 
   useEffect(() => {
     if (state === "no") return;
@@ -35,8 +64,9 @@ export function useStart(online: boolean, start: () => Promise<boolean>) {
   const ask = async () => {
     found.current = false;
     setState("starting");
-    const answered = await start().catch(() => false);
-    setState((now) => (now !== "starting" ? now : answered ? "answered" : "failed"));
+    const result = await start().catch((): StartResult => "failed");
+    setHeld(result === "silent");
+    setState((now) => (now === "starting" ? result : now));
   };
-  return { state, ask };
+  return { state, held, ask };
 }

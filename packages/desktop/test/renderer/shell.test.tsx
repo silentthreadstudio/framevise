@@ -22,7 +22,7 @@ function harness(hash = "") {
     room: async () => null,
     onCommand: () => () => {},
     setMenu: () => {},
-    startEngine: async () => false,
+    startEngine: async () => "failed" as const,
   };
   return { page, bridge, send: (gateId: string) => listener(gateId) };
 }

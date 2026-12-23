@@ -146,6 +146,16 @@ module.exports = async ({ app, win }) => {
     await expect(fits, `the bar fits at ${width}`);
     await shot(`title-${width}`, width);
   }
+  // A right-to-left title runs its own way, and stays over the line under it.
+  await size(420);
+  const hebrew = "שעון הגאות של עיר הנמל הקטנה ".repeat(3);
+  await reread(titled(hebrew), `${box}.textContent.startsWith('שעון')`);
+  await expect(
+    `getComputedStyle(${box}.firstElementChild).direction === 'rtl' &&
+    getComputedStyle(${box}.firstElementChild).textAlign === 'left' && ${fits}`,
+    "a right-to-left title",
+  );
+  await shot("title-rtl", 420);
   await size(1440);
   await reread(titled("Kite"), `${box}.textContent.startsWith('Kite')`);
   await expect(`Math.round(${box}.getBoundingClientRect().width) === 180`, "a short title");

@@ -142,6 +142,24 @@ describe("the not-running screen", () => {
   const screen = (stopped: boolean) =>
     renderToStaticMarkup(<NotRunning stopped={stopped} asked="no" onStart={() => {}} />);
 
+  test("says plainly that framevise does not answer, with the command at once", () => {
+    const html = renderToStaticMarkup(
+      <NotRunning stopped={false} silent asked="no" onStart={() => {}} />,
+    );
+    expect(html).toContain("framevise is not answering");
+    expect(html).toContain("framevise status");
+    expect(html).not.toContain('role="alert"');
+    const after = renderToStaticMarkup(
+      <NotRunning stopped={false} silent asked="silent" onStart={() => {}} />,
+    );
+    expect(after).toContain('role="alert"');
+    expect(after).toContain("Nothing new was started.");
+  });
+
+  test("keeps a title's own direction", () => {
+    expect(bar([film("kite", 4)], "kite.beat")).toContain('<p dir="auto" title="The kite">');
+  });
+
   test("has one button, and says whether it ran", () => {
     expect(screen(false)).toContain("framevise is not running");
     expect(screen(false)).not.toContain("rendering has stopped");

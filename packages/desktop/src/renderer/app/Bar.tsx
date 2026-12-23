@@ -3,9 +3,15 @@
  * it waits for, its approvals, and one line about the agent.
  */
 import type { RoomApprovals, RoomFilmSummary } from "@framevise/spec";
-import type { ConnectionState } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
-import { type AgentLine, agentLine, approvalName, filmLine, filmsLine } from "./words.ts";
+import {
+  type AgentLine,
+  agentLine,
+  approvalName,
+  filmLine,
+  filmsLine,
+  type Status,
+} from "./words.ts";
 
 export function Bar({
   status,
@@ -13,26 +19,26 @@ export function Bar({
   gateId,
   onFilms,
 }: {
-  status: ConnectionState["status"];
+  status: Status;
   films: readonly RoomFilmSummary[] | undefined;
   /** The gate on screen, or null on the films. */
   gateId: string | null;
   onFilms: () => void;
 }) {
   // With no engine there is no film to speak of: the screen under the bar says why.
-  const slug = status === "offline" || gateId === null ? undefined : gateId.split(".")[0];
+  const gone = status === "offline" || status === "silent";
+  const slug = gone || gateId === null ? undefined : gateId.split(".")[0];
   const film = films?.find((f) => f.film === slug);
   const onScreen = slug === undefined ? (films ?? []) : film ? [film] : [];
   const waiting = films?.filter((f) => f.gate).length ?? 0;
   const title = slug === undefined ? "Films" : (film?.title ?? slug);
-  const line =
-    status === "offline"
-      ? "Not connected"
-      : slug === undefined
-        ? filmsLine(films)
-        : film
-          ? filmLine(film)
-          : "";
+  const line = gone
+    ? "Not connected"
+    : slug === undefined
+      ? filmsLine(films)
+      : film
+        ? filmLine(film)
+        : "";
 
   return (
     <header className="bar" data-part="bar" data-engine={status}>
@@ -48,7 +54,10 @@ export function Bar({
         </Button>
       )}
       <div className="bar-title">
-        <p title={title}>{title}</p>
+        {/* A right-to-left title is cut at its own end. */}
+        <p dir="auto" title={title}>
+          {title}
+        </p>
         <p>{line}</p>
       </div>
       <div className="bar-middle">

@@ -1,5 +1,9 @@
 /** The window's title bar and the one start: what main does for the bar and the not-running screen. */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { engineFor, engineStarter, startHandler } from "../../src/main/room/start.ts";
 import { menuStateHandler } from "../../src/main/window/menu.ts";
 import { buttonPosition, zoomStep } from "../../src/main/window/title-bar.ts";
@@ -77,8 +81,9 @@ describe("starting", () => {
     };
     const start = engineStarter({ ...checkout, env: env() }, connected);
     const both = Promise.all([start(), start()]);
+    while (asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
     answer();
-    expect(await both).toEqual([true, true]);
+    expect(await both).toEqual(["answered", "answered"]);
     expect(asked).toEqual([{ home: "/h", engine: ["/opt/fv", "serve"], startTimeoutMs: 15_000 }]);
   });
 
@@ -91,9 +96,9 @@ describe("starting", () => {
         throw new Error("the engine did not answer");
       },
     );
-    expect(await start()).toBe(false);
+    expect(await start()).toBe("failed");
     expect(asked).toEqual([{ home: "/h", autostart: false, startTimeoutMs: 15_000 }]);
-    expect(await start()).toBe(false);
+    expect(await start()).toBe("failed");
     expect(asked).toHaveLength(2);
   });
 
@@ -102,14 +107,56 @@ describe("starting", () => {
     const mainFrame = {} as never;
     const handle = startHandler({ mainFrame }, async () => {
       started++;
-      return true;
+      return "answered";
     });
-    expect(await handle({ senderFrame: {} as never })).toBe(false);
-    expect(await handle({ senderFrame: null })).toBe(false);
+    expect(await handle({ senderFrame: {} as never })).toBe("failed");
+    expect(await handle({ senderFrame: null })).toBe("failed");
     expect(started).toBe(0);
-    expect(await handle({ senderFrame: mainFrame })).toBe(true);
+    expect(await handle({ senderFrame: mainFrame })).toBe("answered");
     expect(started).toBe(1);
   });
+});
+
+describe("a start always ends", () => {
+  const limits = { request: 150, start: 300 };
+
+  /** A start beside a socket that answers after `after` ms, or never. */
+  async function besideSocket(after: number | undefined) {
+    const home = mkdtempSync(join(tmpdir(), "fv-s-"));
+    const server = createServer((_, response) => {
+      if (after !== undefined) setTimeout(() => response.end("{}"), after);
+    });
+    await new Promise<void>((resolve) => server.listen(join(home, "engine.sock"), resolve));
+    let connects = 0;
+    const env = { FRAMEVISE_HOME: home, FRAMEVISE_ENGINE: "/opt/fv" };
+    const connected = async () => {
+      connects++;
+      return undefined as never;
+    };
+    try {
+      const result = await engineStarter({ ...checkout, env }, connected, limits)();
+      return { result, connects };
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  test("starts nothing beside one that takes the connection and says nothing", async () => {
+    expect(await besideSocket(undefined)).toEqual({ result: "silent", connects: 0 });
+  }, 3_000);
+
+  test("waits for one that is only slow", async () => {
+    expect(await besideSocket(60)).toEqual({ result: "answered", connects: 1 });
+  }, 3_000);
+
+  test("fails when what it started never answers", async () => {
+    const env = { FRAMEVISE_HOME: "/nowhere", FRAMEVISE_ENGINE: "/opt/fv" };
+    const never = () => new Promise<never>(() => {});
+    const start = engineStarter({ ...checkout, env }, never, limits);
+    expect(await start()).toBe("failed");
+  }, 3_000);
 });
 
 describe("the menu's two choices", () => {

@@ -52,7 +52,8 @@ Mac, keeps and renders them. The app:
   `framevise` command does: never a second one, detached, in the engine home, and without your provider keys in
   its environment. It runs the program `FRAMEVISE_ENGINE` names, else an engine inside the app, else, in a
   source checkout, the engine's source on Bun. The engine it starts also looks for programs in
-  `/opt/homebrew/bin` and `/usr/local/bin`;
+  `/opt/homebrew/bin` and `/usr/local/bin`. If an engine is there and does not answer, the app starts nothing
+  and stops nothing;
 - **may post notifications** about a gate waiting for you. macOS asks your permission first;
 - **may show a badge in the menu bar.** This is off by default;
 - **reads the path of a file you drop on its window.** It reads only the path, not the file;

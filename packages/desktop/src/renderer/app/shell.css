@@ -61,8 +61,10 @@
   white-space: nowrap;
 }
 
+/* Left in either direction, so that a title stays over the line under it. */
 .bar-title p:first-child {
   font-weight: 600;
+  text-align: left;
 }
 
 .bar-title p:last-child {

@@ -15,6 +15,12 @@ export const COMMAND_CHANNEL = "fv:command";
 /** The renderer asks main on this channel to start the engine. The message carries nothing. */
 export const START_CHANNEL = "fv:start";
 
+/**
+ * How a start ended: an engine answered, none did, or one is there and does not answer, so
+ * nothing was started.
+ */
+export type StartResult = "answered" | "failed" | "silent";
+
 /** What the menu can ask of the page. */
 export const COMMANDS = ["all-films", "next-waiting"] as const;
 export type MenuCommand = (typeof COMMANDS)[number];
@@ -46,5 +52,5 @@ export interface FrameviseBridge {
   /** Turns the menu's two choices on or off. */
   setMenu(state: MenuState): void;
   /** Starts the engine as the command does, unless one already answers; false when it did not start. */
-  startEngine(): Promise<boolean>;
+  startEngine(): Promise<StartResult>;
 }

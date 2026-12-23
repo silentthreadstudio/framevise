@@ -39,6 +39,8 @@ test.skipIf(!runnable).each([
   ["keeps the good video on screen beside one it cannot decode", "broken.cjs"],
   ["draws every button state, findable and still on request", "keys.cjs"],
   ["keeps the bar, the menu and a failed start honest", "window.cjs"],
+  ["ends a start beside an engine that says nothing", "hung.cjs"],
+  ["says a frozen engine does not answer, and takes a late answer", "frozen.cjs"],
 ])(
   "the built app %s (needs macOS and ffmpeg)",
   async (_, scenario) => {

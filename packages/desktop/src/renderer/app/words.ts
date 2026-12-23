@@ -2,6 +2,9 @@
 import type { Job, RoomFilmSummary } from "@framevise/spec";
 import type { ConnectionState } from "../shared/engine/index.ts";
 
+/** The connection's state, or `silent`: framevise is there and does not answer. */
+export type Status = ConnectionState["status"] | "silent";
+
 /** Each gate's name, as the bar says it. A film may have others, said by their own id. */
 const APPROVALS: Record<string, string> = {
   research: "Research",
@@ -66,11 +69,12 @@ function jobLine({ kind, status, progress }: Job): AgentLine {
  * on screen it is that film's; on the films it is any film's. Undefined when there is nothing to say.
  */
 export function agentLine(
-  status: ConnectionState["status"],
+  status: Status,
   films: readonly RoomFilmSummary[],
 ): AgentLine | undefined {
   if (status === "looking") return { words: "Connecting", tone: "still" };
   if (status === "offline") return { words: "framevise is not running", tone: "still" };
+  if (status === "silent") return { words: "framevise is not answering", tone: "still" };
   const jobs = films.flatMap((film) => film.job ?? []);
   const job = jobs.find((j) => j.status === "running") ?? jobs[0];
   if (job) return jobLine(job);
