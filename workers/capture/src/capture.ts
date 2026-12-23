@@ -16,8 +16,10 @@ import { MARK, prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
 import { prepareMotion } from "./motion.ts";
 import { Navigation } from "./navigation.ts";
+import { watchParts } from "./parts.ts";
 import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
+import { prepareSmil } from "./smil.ts";
 import { type Mark, runStep, type StepContext } from "./steps.ts";
 import { type Rig, round, Take } from "./take.ts";
 import { prepareTransitions } from "./transitions.ts";
@@ -294,6 +296,7 @@ export async function capture(
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await context.addInitScript(prepareTransitions, APART_TRANSITION);
       if (onFilmClock) await context.addInitScript(prepareMotion);
+      await context.addInitScript(prepareSmil);
       await context.addInitScript(prepareEndings);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await openEditor(page, tape.editor.file, tape.editor.fontSize);
@@ -314,13 +317,14 @@ export async function capture(
         };
       });
       navigation = await Navigation.watch(page, road.blocked);
+      const parts = await watchParts(page);
       // A page that sends the visitor on at once is followed to where it stops.
       await navigation.arrive(page.evaluate(() => (window as unknown as { rig: Rig }).rig.load()));
       await navigation.run(() => page.clock.runFor(500));
       await navigation.arrive();
       const mouse: [number, number] = [tape.viewport.width * 0.8, tape.viewport.height * 0.9];
       await page.mouse.move(...mouse);
-      return { page, mouse, capPx };
+      return { page, mouse, capPx, parts };
     });
 
     const t = new Take(
@@ -333,6 +337,7 @@ export async function capture(
       navigation,
       tape.editor.file,
       onFilmClock,
+      loaded.parts,
     );
     take = t;
     if (navigation) navigation.film = t;

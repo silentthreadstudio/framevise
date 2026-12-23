@@ -14,6 +14,7 @@
  */
 import type { RecorderWindow } from "./init.ts";
 import type { MotionWindow } from "./motion.ts";
+import type { SmilWindow } from "./smil.ts";
 
 /** One document of the film's page. */
 export interface DocumentEndings {
@@ -24,6 +25,8 @@ export interface DocumentEndings {
   end(): boolean;
   /** Holds at its start what has begun since, and returns whether there was any. */
   hold(): boolean;
+  /** The elements whose hidden shadow roots have not been asked for yet (`parts.ts`). */
+  unseen(): Element[];
   /** Whether the document has been taken away: the screen then lets go of it. */
   gone(): boolean;
 }
@@ -46,6 +49,8 @@ export interface ScreenEndings {
    * is started by then is held. Returns whether anything moved or ended.
    */
   round(end: boolean): Promise<boolean>;
+  /** Every document's `unseen`, in one. */
+  unseen(): Element[];
 }
 
 /** A `NavigateEvent`, which the recorder marks when the page takes it on itself. */
@@ -58,10 +63,12 @@ export interface EndingsWindow {
   __ends?: ScreenEndings;
   __paint?: typeof requestAnimationFrame;
   /**
-   * In a document the recorder cannot reach, on the film's clock: ends what is running there and
-   * returns how much that was. The worker calls it from outside.
+   * In a document the recorder cannot reach: ends what is running there and returns how much that
+   * was on the film's clock. The worker calls it from outside.
    */
   __apart?: () => number;
+  /** Given each shadow root of this document that no script reaches (`parts.ts`). */
+  __root?: (root: ShadowRoot) => void;
 }
 
 /** The browser's own `requestAnimationFrame`: events of an ended animation come before it. */
@@ -77,11 +84,14 @@ export function prepareEndings(): void {
   // There only when the take runs animations on the film's clock.
   const { __motion: motion } = window as unknown as MotionWindow;
   delete (window as unknown as MotionWindow).__motion;
+  const { __smil: smil } = window as unknown as Required<SmilWindow>;
+  delete (window as unknown as SmilWindow).__smil;
 
   if (window === window.top) {
     const documents: DocumentEndings[] = [];
     const screen: ScreenEndings = {
       join: (document) => documents.push(document),
+      unseen: () => documents.filter((d) => !d.gone()).flatMap((d) => d.unseen()),
       transitioned: false,
       rolling: false,
       delivering: false,
@@ -166,24 +176,34 @@ export function prepareEndings(): void {
     }
     return roots.flatMap((root) => root.getAnimations());
   };
+  page.__root = (root) => {
+    if (!roots.includes(root)) roots.push(root);
+  };
+
+  const clocks = smil(
+    () => roots,
+    () =>
+      screen?.rolling
+        ? (window as unknown as Required<RecorderWindow>).__recorder.now()
+        : undefined,
+    motion !== undefined && screen !== undefined,
+  );
 
   if (!screen) {
     // On the film's clock the screenshot leaves animations be, so these are ended from outside.
-    // Otherwise the screenshot ends them.
-    if (motion) {
-      page.__apart = () => {
-        let count = 0;
-        for (const animation of listed(true)) {
-          const { playState, effect, timeline } = animation;
-          if (!effect || !(timeline instanceof DocumentTimeline)) continue;
-          if (playState === "finished" || playState === "idle") continue;
-          if (Number.isFinite(effect.getComputedTiming().endTime)) animation.finish();
-          else animation.cancel();
-          count++;
-        }
-        return count;
-      };
-    }
+    // Otherwise the screenshot ends them, all but SVG's own.
+    page.__apart = () => {
+      let count = clocks() && motion ? 1 : 0;
+      for (const animation of motion ? listed(true) : []) {
+        const { playState, effect, timeline } = animation;
+        if (!effect || !(timeline instanceof DocumentTimeline)) continue;
+        if (playState === "finished" || playState === "idle") continue;
+        if (Number.isFinite(effect.getComputedTiming().endTime)) animation.finish();
+        else animation.cancel();
+        count++;
+      }
+      return count;
+    };
     return;
   }
 
@@ -194,26 +214,63 @@ export function prepareEndings(): void {
     return root;
   };
 
+  /** What has a shadow root of the browser's own, and what brings a document of its own. */
+  const HOSTS = "audio,details,iframe,input,meter,progress,textarea,video";
+  const seen = new WeakSet<Element>();
+  const hosts = () =>
+    roots
+      .flatMap((root) => Array.from(root.querySelectorAll(HOSTS)))
+      .filter((host) => !seen.has(host) && seen.add(host));
+  /** Set once all of the document has been asked for, loaded whole. */
+  let whole = false;
+  const unseen = () => {
+    if (whole) return hosts();
+    whole = document.readyState === "complete";
+    hosts();
+    return [document.documentElement];
+  };
+  // A frame that has loaded has a new document to look through.
+  document.addEventListener("load", (event) => seen.delete(event.target as Element), true);
+  // Markup set this way may declare a closed shadow root.
+  for (const { prototype } of [Element, ShadowRoot]) {
+    const owner = prototype as unknown as { setHTMLUnsafe?: (...args: unknown[]) => void };
+    const set = owner.setHTMLUnsafe;
+    if (!set) continue;
+    owner.setHTMLUnsafe = function (this: unknown, ...args) {
+      whole = false;
+      set.apply(this, args);
+    };
+  }
+
+  /** One document's endings, and its SVG clocks with them. */
+  const join = (document: Omit<DocumentEndings, "unseen">) =>
+    screen.join({
+      ...document,
+      end() {
+        const moved = document.end();
+        return clocks() || moved;
+      },
+      unseen,
+    });
+
   if (motion) {
-    screen.join(motion(screen, listed));
+    join(motion(screen, listed));
     return;
   }
 
   /** The playback rate each held animation had. Nothing, a screenshot included, moves a held one. */
   const held = new Map<Animation, number>();
   const running = () =>
-    roots
-      .flatMap((root) => root.getAnimations())
-      .filter(
-        (animation) =>
-          animation.effect &&
-          animation.timeline instanceof DocumentTimeline &&
-          animation.playState !== "finished" &&
-          animation.playState !== "idle" &&
-          (animation.playbackRate !== 0 || held.has(animation)),
-      );
+    listed(false).filter(
+      (animation) =>
+        animation.effect &&
+        animation.timeline instanceof DocumentTimeline &&
+        animation.playState !== "finished" &&
+        animation.playState !== "idle" &&
+        (animation.playbackRate !== 0 || held.has(animation)),
+    );
 
-  screen.join({
+  join({
     gone: () => document.defaultView === null,
     end() {
       let ended = false;

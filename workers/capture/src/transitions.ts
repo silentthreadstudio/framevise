@@ -30,6 +30,7 @@ export function prepareTransitions(notice: string): void {
       return ended;
     },
     hold: () => false,
+    unseen: () => [],
   });
 
   const Channel = window.MessageChannel;

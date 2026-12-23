@@ -207,6 +207,87 @@ onanimationend="location.reload()">wait</p>`,
   });
 });
 
+describe("a transition in one of the browser's own parts of an element", { skip }, () => {
+  const PARTS = `<style>:root{interpolate-size:allow-keywords}
+details::details-content{height:0;overflow:clip;
+transition:height .5s linear,content-visibility .5s allow-discrete}
+details[open]::details-content{height:auto}details p{height:120px;margin:0;background:#8cf}
+input::placeholder{opacity:1;transition:opacity .4s linear}input.on::placeholder{opacity:0}
+progress{appearance:none;width:400px;height:30px;display:block}
+progress::-webkit-progress-value{background:#c33;transition:width .5s linear}</style>
+<input id="words" placeholder="words"><progress id="bar" max="100" value="10"></progress>
+<details id="more"><summary>more</summary><p>inside</p></details>`;
+  const ON = `more.open = true; words.className = "on"; bar.value = 90;
+    const read = (ms) => at(ms, () => [Math.round(more.getBoundingClientRect().height),
+      Number(getComputedStyle(words, "::placeholder").opacity)]);
+    read(200); read(800);`;
+
+  test("runs on the film's clock as any other", async () => {
+    const { told } = await take(PARTS, ON, 1100);
+    const [half, opacity] = told.get(200) as [number, number];
+    const [full, gone] = told.get(800) as [number, number];
+    near(half - (full - 120), 48, (240 * FRAME) / 1000, "the accordion on its way");
+    near(opacity, 0.5, (FRAME / 400) * 1, "the placeholder on its way");
+    assert.ok(full > 120, `open: ${full}`);
+    assert.equal(gone, 0);
+  });
+
+  test("is at its end on the next frame under instant", async () => {
+    const { told } = await take(PARTS, ON, 1100, "instant");
+    assert.deepEqual(told.get(200), told.get(800));
+    assert.ok(Number((told.get(200) as number[])[0]) > 120, `open: ${told.get(200)}`);
+    assert.equal((told.get(200) as number[])[1], 0);
+  });
+});
+
+describe("what only the browser hands over, or keeps by a clock of its own", { skip }, () => {
+  test("a closed shadow root the markup declares is filmed as an open one", async () => {
+    const root = (mode: string) =>
+      html(`<div><template shadowrootmode="${mode}"><style>@keyframes f{from{opacity:0}}
+p{animation:f .4s linear;background:#c33;height:80px}</style><p>words</p></template></div>`);
+    for (const motion of [undefined, "instant"] as const) {
+      const film = async (mode: string) =>
+        (await same({ "index.html": root(mode) }, [hold(700)], motion ? { motion } : {}, TAKES))
+          .hashes.frames;
+      assert.equal(await film("closed"), await film("open"), motion ?? "film");
+    }
+  });
+
+  const SVG = `<svg width="500" height="100"><rect id="box" width="40" height="40" fill="#c33">
+<animate attributeName="x" from="0" to="400" dur="1s" fill="freeze"/></rect></svg>`;
+  const WHERE = "at(500, () => Math.round(box.x.animVal.value));";
+
+  test("an SVG animate runs on the film's clock", async () => {
+    // Beside a CSS animation of the same length, started on the same first frame.
+    const css = `<style>@keyframes s{from{width:0}to{width:400px}}
+#beside{height:12px;background:#36c;animation:s 1s linear forwards}</style><div id="beside"></div>`;
+    const { told } = await take(
+      SVG + css,
+      "at(300, () => [Math.round(box.x.animVal.value), W(beside)]);",
+      700,
+    );
+    const [svg, beside] = told.get(300) as [number, number];
+    assert.ok(beside > 100 && beside < 390, `on its way: ${beside}`);
+    near(svg, beside, (400 * FRAME) / 1000, "beside it");
+  });
+
+  test("an SVG animate is at its end under instant", async () => {
+    const { told } = await take(SVG, WHERE, 700, "instant");
+    assert.equal(told.get(500), 400);
+  });
+
+  test("an animation given its start time ends when that says", async () => {
+    const { told } = await take(
+      `<div class="bar" id="made"></div>`,
+      `const a = made.animate({ width: ["40px", "300px"] }, { duration: 1000, fill: "both" });
+       a.startTime = document.timeline.currentTime - 600;
+       a.finished.then(() => L("done"));`,
+      900,
+    );
+    near(told.get("done"), 400, FRAME, "done");
+  });
+});
+
 describe("a page that slides by transform", { skip }, () => {
   // Eight takes even in the gate: what the moving edge is drawn from was chance.
   test("is filmed the same each time", async () => {

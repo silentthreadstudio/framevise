@@ -15,7 +15,7 @@ import type { RecorderWindow } from "./init.ts";
 export type Motion = (
   screen: ScreenEndings,
   listed: (deep: boolean) => Animation[],
-) => DocumentEndings;
+) => Omit<DocumentEndings, "unseen">;
 
 export interface MotionWindow {
   __motion?: Motion;
@@ -36,10 +36,11 @@ export function prepareMotion(): void {
 
   const motion: Motion = (screen, listed) => {
     const prototype = Animation.prototype;
-    const own = (name: "playbackRate" | "currentTime") =>
+    const own = (name: "playbackRate" | "currentTime" | "startTime") =>
       Object.getOwnPropertyDescriptor(prototype, name) as Required<PropertyDescriptor>;
     const rate = own("playbackRate");
     const current = own("currentTime");
+    const start = own("startTime");
     const { play, pause, reverse, cancel, finish, updatePlaybackRate } = prototype;
     const timeOf = (a: Animation) => Number(current.get.call(a) ?? 0);
     const setTime = (a: Animation, time: number) => current.set.call(a, time);
@@ -215,6 +216,23 @@ export function prepareMotion(): void {
         current.set.call(this, time);
         const after = held ?? adopt(this);
         if (after && typeof time === "number") put(this, after, time);
+      },
+    });
+    // The timeline stands still, so a start time says how far in the animation is, and no more.
+    Object.defineProperty(prototype, "startTime", {
+      configurable: true,
+      get: start.get,
+      set(this: Animation, to: CSSNumberish | null) {
+        const held = adopt(this);
+        if (!held || typeof to !== "number") {
+          start.set.call(this, to);
+          return;
+        }
+        advance(this, held);
+        // As in the browser, one that was paused runs from here.
+        play.call(this);
+        held.state = "running";
+        put(this, held, (Number(this.timeline?.currentTime ?? 0) - to) * held.rate);
       },
     });
     wrap("updatePlaybackRate", function (this: Animation, to: number) {

@@ -193,17 +193,26 @@ a frame after the browser's.
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
 `playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
 `currentTime`, `play()`, `pause()`, `finish()`, `cancel()` and `await animation.finished` do what
-they do in a browser. Not so: setting `startTime` has no effect, `new Animation(...)` is not held
-until the page plays it, `animation.overallProgress` and `ready` are the browser's own, and SVG's
-`<animate>` elements are not timed at all.
+they do in a browser, and so does setting `startTime`. Not so: `new Animation(...)` is not held
+until the page plays it, and `animation.overallProgress`, `ready` and reading `startTime` are the
+browser's own.
+
+Timed with them are the browser's own parts of an element (`::details-content`, `::placeholder`, the
+bar of a `progress`), shadow roots that the page's markup declares, closed ones too, and SVG's
+`<animate>`, whose `pauseAnimations()`, `unpauseAnimations()` and `setCurrentTime()` do what they do
+in a browser.
 
 `"motion": "instant"` in the tape ends them instead, which suits a quick demo: each frame first ends
 those there are, a finite one finished and an endless one cancelled, whatever their length or delay,
 so none is seen moving, the events reach the page on the first frame after the start, and an endless
-animation is not in `getAnimations()` after.
+animation is not in `getAnimations()` after. SVG's are shown as an hour after they began. A take of a
+page that draws on `animationstart` or `transitionrun` may differ from one made before this recorder
+could time animations: they now always come.
 
 Some cannot be timed and are ended at once on either clock: those in a sandboxed frame or a frame of
-another origin, and every view transition (below). `meta.json` names what was not shown (`notShown`).
+another origin, and every view transition (below). `meta.json` names what was not shown (`notShown`). A scroll that
+the page makes smooth (`scrollTo({ behavior: "smooth" })`, `scroll-behavior`) is the browser's own
+and runs in real time (below).
 
 A page may go to another one, or reload, from the handler of an ending, as a splash screen does. On
 the film's clock that is time passing like any other. Only the same step made 10 times over by
@@ -242,9 +251,9 @@ Not repeatable, and not detected:
   `animationcancel` or `transitionend` may come in one take and not another. The same holds for
   `animationstart` and `transitionrun`, which the browser sends on its own clock.
 - An animation or transition in a sandboxed frame or a frame of another origin is ended before a
-  frame is taken, and one in a declarative shadow root with `instant` too: what the page does on
-  hearing of it may land a frame apart. A closed declarative shadow root is not reached at all, so
-  on the film's clock its animations stay at their start.
+  frame is taken: what the page does on hearing of it may land a frame apart.
+- A smooth scroll runs in real time, so a frame may catch it anywhere on its way: scroll at once, or
+  by `requestAnimationFrame`.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once

@@ -12,6 +12,7 @@ import type { EndingsWindow } from "./endings.ts";
 import type { RecorderWindow } from "./init.ts";
 import { sha256 } from "./measure.ts";
 import type { Film, Leave, Navigation } from "./navigation.ts";
+import type { Parts } from "./parts.ts";
 import type { Point } from "./rhythm.ts";
 import { type Held, ORIGIN, type PageEnd, type Site } from "./site.ts";
 
@@ -153,6 +154,7 @@ export class Take implements Film {
   readonly file: string;
   /** Whether page animations run on the film's clock, not each to its end at once. */
   readonly onFilmClock: boolean;
+  readonly parts: Parts;
 
   constructor(
     page: Page,
@@ -164,7 +166,9 @@ export class Take implements Film {
     navigation?: Navigation,
     file = "",
     onFilmClock = true,
+    parts: Parts = async () => {},
   ) {
+    this.parts = parts;
     this.file = file;
     this.onFilmClock = onFilmClock;
     this.navigation = navigation;
@@ -445,13 +449,14 @@ export class Take implements Film {
         (h) => h.mark?.startsWith("sent-") && h.request.frame() === app,
       ).length;
       if (busy <= inPage && this.site.pending() === held.length) {
-        if (end && this.onFilmClock) await this.#endApart();
+        if (end) await this.#endApart();
         const next = this.#due(onFrame);
         if (next) {
           next.release();
           continue;
         }
         if (!onFrame) return;
+        if (end) await this.parts();
         const { ended, left } = await this.page.evaluate(async (end) => {
           const screen = (window as unknown as EndingsWindow).__ends;
           return { ended: await screen?.round(end), left: screen?.left() };
@@ -466,6 +471,8 @@ export class Take implements Film {
         }
         // What the page did on hearing of it is waited for like anything else.
         if (!ended) return;
+        // What that began in a part no script lists starts on this frame too.
+        await this.#hold();
         endedSome = true;
         continue;
       }
@@ -591,8 +598,14 @@ export class Take implements Film {
     await this.arrive();
     // What the input started begins here, not on the next frame: a paint of the browser's own
     // might tell the page of it in between, or might not.
-    await this.page.evaluate(() => (window as unknown as EndingsWindow).__ends?.round(false));
+    await this.#hold();
     await this.arrive();
+  }
+
+  /** Holds at its start what has begun, what no script lists included. */
+  async #hold(): Promise<void> {
+    await this.parts();
+    await this.page.evaluate(() => (window as unknown as EndingsWindow).__ends?.round(false));
   }
 }
 
