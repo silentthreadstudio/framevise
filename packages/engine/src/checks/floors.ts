@@ -509,11 +509,16 @@ const upperCap = (l: TextLine) => l.capPx ?? l.capRange?.[1] ?? 0;
 function described(l: TextLine, floor: number, passed = false): string {
   const where = `at ${l.x},${l.y} (${l.w}x${l.h}, ${l.glyphs} glyph${l.glyphs === 1 ? "" : "s"})`;
   // A pass within the raster tolerance has no headroom, not a negative one.
-  const headroom = Math.max(round(upperCap(l) - floor), passed ? 0 : -Infinity);
+  const cap = upperCap(l);
+  if (cap === 0) return `size not measured ${where}`;
+  const headroom = Math.max(round(cap - floor), passed ? 0 : -Infinity);
   const sign = headroom >= 0 ? "+" : "";
-  if (l.capPx !== undefined) return `${l.capPx} px cap ${where}, ${sign}${headroom} px`;
+  // Rounded up, so that the first correction is large enough.
+  const times = Math.ceil((floor / cap) * 10 - 1e-9) / 10;
+  const needs = headroom < 0 ? `, must be ${times} times larger` : "";
+  if (l.capPx !== undefined) return `${l.capPx} px cap ${where}, ${sign}${headroom} px${needs}`;
   const [low, high] = l.capRange ?? [0, 0];
-  return `no cap on screen ${where}: x-height ${l.xPx} px allows a cap of ${low}-${high} px, ${sign}${headroom} px at most`;
+  return `no cap on screen ${where}: x-height ${l.xPx} px allows a cap of ${low}-${high} px, ${sign}${headroom} px at most${needs}`;
 }
 
 /** A line's box as ink and ground, `PRINT_ROWS` rows high. */
@@ -1033,16 +1038,20 @@ async function lookedUp(
   return says;
 }
 
+/** The most places a doubt names before it counts the rest. */
+const NAMED_PLACES = 10;
+
 /**
  * What the page could not tell from text: one finding for the lines of a frame with one reason (and
- * one picture), with their count and the smallest of them.
+ * one picture), naming their places, the smallest first and those with no size last. A still has no
+ * time to name.
  */
 function untold(
   seen: readonly Sighting[],
   says: ReadonlyMap<Sighting, Says>,
   format: FormatId,
   floor: number,
-  fps: number,
+  time: Time,
 ): Finding[] {
   const groups = new Map<string, Sighting[]>();
   for (const s of seen) {
@@ -1051,18 +1060,25 @@ function untold(
     const key = [s.at, said.why, said.of].join("\0");
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
+  const size = (s: Sighting) => upperCap(s.worst) || Number.POSITIVE_INFINITY;
   return [...groups.values()].map((group) => {
-    const s = group.reduce((a, b) => (upperCap(b.worst) < upperCap(a.worst) ? b : a));
+    const s = group[0] as Sighting;
     const said = says.get(s) as Extract<Says, { is: "untold" }>;
     const many = group.length > 1;
+    const places = [...group]
+      .sort((a, b) => size(a) - size(b))
+      .slice(0, NAMED_PLACES)
+      .map((o) => `${described(o.worst, floor)}${seenOn(o)}`);
+    const more = group.length - places.length;
+    if (more > 0) places.push(`and ${more} more line${more === 1 ? "" : "s"}`);
+    const at = time(s.at);
     const message =
-      `could not tell at ${clock(s.at / fps)} whether ` +
+      `could not tell${at ? ` at ${at}` : ""} whether ` +
       `${many ? `these ${group.length} lines are` : "this is"} text: ${said.why}. ` +
       `If ${many ? "they are, they are" : "it is, it is"} too small: ` +
-      `${many ? "the worst " : ""}${described(s.worst, floor)}${seenOn(s)}; ` +
-      `the floor is ${floor} px cap`;
-    const unseen = group.some((o) => (says.get(o) as typeof said).unseen);
-    const note = unseen ? { note: PAGE_UNSEEN } : {};
+      `${places.join("; ")}; the floor is ${floor} px cap`;
+    const unread = group.some((o) => (says.get(o) as typeof said).unseen);
+    const note = unread ? { note: PAGE_UNSEEN } : {};
     return { ok: null, subject: `frame ${s.at}`, format, message, ...note };
   });
 }
@@ -1070,25 +1086,29 @@ function untold(
 /** The most doubtful lines whose times the warning names. */
 const WARNED_TIMES = 10;
 
+/** The time a person looks for a frame at; a still has none. */
+type Time = (frame: number) => string | undefined;
+
 /** One warning for the lines that are under the floor only if they are all capitals. */
 function warning(
   doubtful: readonly Sighting[],
   format: FormatId,
   floor: number,
-  fps: number,
+  time: Time,
 ): Finding[] {
   const [first] = doubtful;
   if (!first) return [];
   const { x, y, capPx } = first.worst;
   const others = doubtful.length - 1;
-  const times = doubtful.slice(1, WARNED_TIMES).map((s) => clock(s.at / fps));
+  const start = time(first.at);
+  const times = doubtful.slice(1, WARNED_TIMES).flatMap((s) => time(s.at) ?? []);
   const unnamed = others - times.length;
-  const more = others
-    ? ` (and ${others} more such line${others === 1 ? "" : "s"}, at ${times.join(", ")}` +
-      `${unnamed > 0 ? ` and ${unnamed} other times` : ""})`
+  const at = times.length
+    ? `, at ${times.join(", ")}${unnamed > 0 ? ` and ${unnamed} other times` : ""}`
     : "";
+  const more = others ? ` (and ${others} more such line${others === 1 ? "" : "s"}${at})` : "";
   const message =
-    `at ${clock(first.at / fps)} a line at ${x},${y} may be under the ${floor} px floor, if it ` +
+    `${start ? `at ${start} ` : ""}a line at ${x},${y} may be under the ${floor} px floor, if it ` +
     `is all capitals: ${capPx} px${more}. Russian and Greek lowercase often reads this way`;
   return [{ ok: true, subject: `frame ${first.at}`, format, message, note: "not certain" }];
 }
@@ -1174,7 +1194,8 @@ export async function checkFloors(
       }
     }
     const named = floorNamed(spec);
-    const doubts = untold(small, says, format, floor, v.fps);
+    const time: Time = (frame) => (v.frames > 1 ? clock(frame / v.fps) : undefined);
+    const doubts = untold(small, says, format, floor, time);
     const drawn = small.filter((s) => says.get(s)?.is === "drawn").length;
     small = small.filter((s) => (says.get(s)?.is ?? "text") === "text");
     const failed = (s: Sighting) => {
@@ -1183,7 +1204,7 @@ export async function checkFloors(
       return `${words}${described(s.worst, floor)}${seenOn(s)}`;
     };
     const failures = byFrame(small, format, failed, named);
-    findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, v.fps));
+    findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, time));
     if (failures.length > 0 || doubts.length > 0) continue;
     const measured = least
       ? `the least headroom ${described(least, floor, true)}`

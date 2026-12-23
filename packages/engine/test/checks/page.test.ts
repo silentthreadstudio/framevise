@@ -110,7 +110,7 @@ describe("checkFloors with the page of its frames", () => {
     );
     assert.match(
       r.findings[0]?.message ?? "",
-      /could not tell at 0:00 whether these 2 lines are text: .* the worst 20 px cap at 40,40 /,
+      /could not tell at 0:00 whether these 2 lines are text: .*: 20 px cap at 40,40 .*; 20 px cap at 40,150 /,
     );
   });
 
@@ -137,6 +137,49 @@ describe("checkFloors with the page of its frames", () => {
     assert.equal(kept.ok, null, kept.said);
     assert.match(kept.said, /: a canvas stands there\./);
     assert.deepEqual(kept.asked, ["text 1", "shapes 1"]);
+  });
+
+  test("names every place of a doubt up to ten, then counts the rest", async () => {
+    const rows = picture(Array.from({ length: 12 }, (_, k) => 4 + 22 * k));
+    const file = await video("many", still(rows));
+    const { pages } = page(rows);
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, pages });
+    const said = r.findings[0]?.message ?? "";
+    assert.equal(said.match(/ at 40,\d+ \(/g)?.length, 10, said);
+    assert.match(said, /; and 2 more lines; the floor is 40 px cap$/);
+  });
+
+  test("puts a line with no size last, and gives a still no time", async () => {
+    const rgb = picture([150]);
+    // Four marks that share no baseline: their cap cannot be measured.
+    for (const [k, top] of [40, 48, 48, 40].entries()) {
+      for (let y = top; y < top + 20; y++)
+        for (let x = 0; x < 12; x++)
+          if (x < 3 || y < top + 3)
+            rgb.fill(30, (y * W + 300 + 20 * k + x) * 3, (y * W + 301 + 20 * k + x) * 3);
+    }
+    const file = join(tmp.dir, "unsized.png");
+    await ffmpeg([
+      ...["-f", "lavfi", "-i", `color=c=black:s=${W}x${H}`, "-frames:v", "1", "-y", file],
+    ]);
+    const raw = join(tmp.dir, "unsized.rgb");
+    writeFileSync(raw, rgb);
+    await ffmpeg([
+      ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-i", raw],
+      ...["-frames:v", "1", "-y", file],
+    ]);
+    const { pages } = page(rgb);
+    const r = await checkFloors({ film: spec, files: { "16x9": file }, every: 1, pages });
+    const said = r.findings[0]?.message ?? "";
+    assert.match(said, /^could not tell whether these 2 lines are text: /);
+    assert.match(said, /: 20 px cap at 40,150 .*; size not measured at 300,40 /);
+    assert.doesNotMatch(said, / 0 px cap|0:00/);
+  });
+
+  test("says how many times larger a small line must be", async () => {
+    const file = await video("factor", still(picture([40], 31)));
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.match(r.findings[0]?.message ?? "", /^31 px cap .*, -9 px, must be 1\.3 times larger/);
   });
 
   test("could not tell when the copy differs elsewhere, or cannot be drawn", async () => {

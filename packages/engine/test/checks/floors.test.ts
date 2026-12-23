@@ -224,7 +224,12 @@ describe("checkFloors", () => {
     assert.equal(r.ok, false);
     assert.deepEqual(
       r.findings.map((f) => [f.subject, f.message]),
-      [["frame 15", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"]],
+      [
+        [
+          "frame 15",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, must be 2 times larger; the floor is 40 px cap",
+        ],
+      ],
     );
   });
 
@@ -235,7 +240,10 @@ describe("checkFloors", () => {
     });
     const r = await checkFloors({ film: spec, files: { "16x9": file } });
     assert.equal(r.ok, false);
-    assert.match(r.findings[0]?.message ?? "", /^24 px cap at 200,76 \(34x24, 2 glyphs\), -16 px;/);
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^24 px cap at 200,76 \(34x24, 2 glyphs\), -16 px, must be 1\.7 times larger;/,
+    );
   });
 
   test("allows a pixel of rasterisation under the floor and reports the headroom", async () => {
@@ -283,9 +291,12 @@ describe("checkFloors", () => {
       [
         [
           "frame 15",
-          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, seen on 3 frames from frame 15 to frame 75; the floor is 40 px cap",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, must be 2 times larger, seen on 3 frames from frame 15 to frame 75; the floor is 40 px cap",
         ],
-        ["frame 45", "20 px cap at 300,40 (63x20, 4 glyphs), -20 px; the floor is 40 px cap"],
+        [
+          "frame 45",
+          "20 px cap at 300,40 (63x20, 4 glyphs), -20 px, must be 2 times larger; the floor is 40 px cap",
+        ],
       ],
     );
   });
@@ -301,8 +312,14 @@ describe("checkFloors", () => {
     assert.deepEqual(
       r.findings.map((f) => [f.subject, f.message]),
       [
-        ["frame 15", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"],
-        ["frame 45", "20 px cap at 20,150 (80x20, 5 glyphs), -20 px; the floor is 40 px cap"],
+        [
+          "frame 15",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, must be 2 times larger; the floor is 40 px cap",
+        ],
+        [
+          "frame 45",
+          "20 px cap at 20,150 (80x20, 5 glyphs), -20 px, must be 2 times larger; the floor is 40 px cap",
+        ],
       ],
     );
   });
@@ -315,7 +332,7 @@ describe("checkFloors", () => {
     assert.equal(r.findings[0]?.subject, "frame 75");
     assert.match(
       r.findings[0]?.message ?? "",
-      /^24 px cap at 28,146 \(\d+x24, 5 glyphs\), -16 px, seen on 3 frames from frame 15 to frame 75;/,
+      /^24 px cap at 28,146 \(\d+x24, 5 glyphs\), -16 px, must be 1\.7 times larger, seen on 3 frames from frame 15 to frame 75;/,
     );
   });
 
