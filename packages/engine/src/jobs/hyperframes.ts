@@ -459,8 +459,9 @@ async function askRoom(
 ): Promise<void> {
   // To the tenth the sentence shows, so what it says is there is never what it says is needed.
   const needs = Math.ceil((DISK_MARGIN_GB + (frames * LEAST_FRAME_BYTES) / 1e9) * 10) / 10;
-  for (const dir of dirs) {
-    const has = await free(dir);
+  const room = await Promise.all(dirs.map(free));
+  for (const [i, dir] of dirs.entries()) {
+    const has = room[i];
     if (has === undefined || has >= needs) continue;
     const found =
       has === 0

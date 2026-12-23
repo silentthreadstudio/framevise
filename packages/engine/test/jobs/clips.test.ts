@@ -239,7 +239,10 @@ describe("a job and its disk", () => {
     }
   });
 
-  test("goes on beside a volume that never answers how much room it has", async () => {
+  // The volumes are asked at once: one wait of 5 s, not one for each.
+  test("goes on beside a volume that never answers how much room it has", {
+    timeout: 12_000,
+  }, async () => {
     let asked = 0;
     const freeDiskGb = () => {
       asked++;
