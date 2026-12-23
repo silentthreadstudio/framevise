@@ -18,7 +18,7 @@ import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { checkOutputs } from "../process/outputs.ts";
 import { keepRecord } from "./room/submission.ts";
-import { judgesMade, withMadeMisses } from "./submitted.ts";
+import { judgesMade, showsVideo, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -31,13 +31,16 @@ export interface Film {
 }
 
 /**
- * A film's process. Its `submit` answers at once, but for a new film's stills and videos: those
- * are hashed first, so it answers with a promise.
+ * A film's process. Its `submit` and `decide` answer at once, but where a new film's stills or
+ * videos are hashed first: then with a promise.
  */
-export type FilmProcess = Omit<Process, "submit"> & {
+export type FilmProcess = Omit<Process, "submit" | "decide"> & {
   submit(
     ...args: Parameters<Process["submit"]>
   ): ReturnType<Process["submit"]> | Promise<ReturnType<Process["submit"]>>;
+  decide(
+    ...args: Parameters<Process["decide"]>
+  ): ReturnType<Process["decide"]> | Promise<ReturnType<Process["decide"]>>;
 };
 
 /** A new film's stills are the engine's own renders; an imported film's are the lab's. */
@@ -162,9 +165,47 @@ export function openFilms(options: FilmsOptions): Films {
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
+    /**
+     * An approval of a gate that shows videos is judged as their submit was, and recorded with
+     * nothing between the last look and the journal. Asking for changes needs no video.
+     */
+    const decide: FilmProcess["decide"] = (id, verdict, note, pick) => {
+      const record = () => process.decide(id, verdict, note, pick);
+      const gate = journal.gates(slug).find((g) => g.gate_id === id);
+      const stage = parsed.stages.find((s) => s.id === gate?.stage);
+      const waits = gate?.status === "pending" && stage && showsVideo(stage);
+      if (verdict !== "approve" || process.mode === "lab" || !waits) return record();
+      // The round the owner answers: how often it was sent back, and what was submitted.
+      const round = () =>
+        JSON.stringify([
+          journal.decisions(slug).filter((d) => d.gate_id === id).length,
+          journal.submissions(slug).findLast((s) => s.stage.id === stage.id)?.seq,
+        ]);
+      const began = round();
+      return withMadeMisses(
+        journal,
+        film,
+        stage,
+        (misses) => {
+          if (round() !== began) {
+            const message = `${id} changed while its videos were checked: look again, then decide`;
+            throw new RefusalError({ error: "out_of_order", message });
+          }
+          if (misses.length > 0) {
+            const message =
+              `${id} cannot be approved: ${misses.map((m) => m.message).join("; ")}. ` +
+              "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
+              "for changes, and the agent then runs that and submits again";
+            throw new RefusalError({ error: "validation", message });
+          }
+          return record();
+        },
+        onStillRead,
+      );
+    };
     // The gate's page lists by the same record the submit judges by; a lab film's is not judged.
     keepRecord(dir, () => (process.mode === "lab" ? undefined : madeRecord(journal, slug)));
-    const film: Film = { slug, dir, definition: parsed, process: { ...process, submit } };
+    const film: Film = { slug, dir, definition: parsed, process: { ...process, submit, decide } };
     byDir.set(dir, film);
     bySlug.set(slug, film);
     slugs.delete(dir);

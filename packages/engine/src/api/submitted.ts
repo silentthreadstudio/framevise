@@ -34,6 +34,12 @@ interface Video {
 /** The fewest frames a second a video may show, unless the film's own rate is lower. */
 const LEAST_FPS = 30;
 
+/** A step whose gate shows videos framevise makes: its approval asks for them again. */
+export const showsVideo = (stage: Stage) => {
+  const { whole, beats } = places(stage);
+  return judgesMade(stage) && (whole !== undefined || beats);
+};
+
 /** Calls `then` with what keeps the step's videos from being submitted. */
 export async function withMadeMisses<T>(
   journal: Journal,

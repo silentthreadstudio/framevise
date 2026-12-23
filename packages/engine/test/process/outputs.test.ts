@@ -65,7 +65,7 @@ interface Rig {
   misses(step: string, options?: GateOption[] | null): Miss[];
   /** Submits `step`, which must pass, and decides its gate: approve, unless told otherwise. */
   pass(step: string, verdict?: Verdict): void;
-  /** Passes `step` without its checks: its outputs are renders these tests do not make. */
+  /** Passes a gated `step` without its checks: its outputs are renders these tests do not make. */
   journalled(step: string): void;
 }
 
@@ -127,7 +127,10 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       journalled: (step) => {
         const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
         journal.appendStage("demo", stage);
-        decide(step);
+        // Its approval asks for those renders too, so it is written as already given.
+        const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+        const gate = { gate_id: `demo.${stage.gate}`, stage: stage.id };
+        journal.appendGate("demo", { ...gate, status: "decided", decision });
       },
     });
   } finally {

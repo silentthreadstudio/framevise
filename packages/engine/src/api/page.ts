@@ -183,7 +183,7 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
               (view.toLook.length > 0 && !form.has("looked") ? TICK_DUE : undefined));
         if (why) throw new RefusalError({ error: "validation", message: why });
       }
-      film.process.decide(id, choice.verdict, note || undefined, choice.pick);
+      await film.process.decide(id, choice.verdict, note || undefined, choice.pick);
       said = {};
       return await show(200);
     } catch (e) {

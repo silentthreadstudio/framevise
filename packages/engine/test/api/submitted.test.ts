@@ -26,7 +26,10 @@ import {
   type SubmitResponse,
 } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
+import { createPage } from "../../src/api/page.ts";
+import { createRoom } from "../../src/api/room/index.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
+import { createApi } from "../../src/api/server.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { pictureOf } from "../../src/film/made.ts";
@@ -110,13 +113,14 @@ async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
     const gate = { gate_id: `demo.${stage.gate}`, stage: stage.id };
     journal.appendGate("demo", { ...gate, status: "decided", decision });
   }
-  const film = openFilms({
+  const opened = openFilms({
     journal,
     registry: join(home, "films.json"),
     onProjectionError: (e) => assert.fail(String(e)),
     log: (m) => assert.fail(m),
     ...(onRead ? { onStillRead: onRead } : {}),
-  }).byDir(dir);
+  });
+  const film = opened.byDir(dir);
 
   let jobs = 0;
   /** Puts `from` at `path` and journals it as a job's own, of the film as it is now. */
@@ -139,7 +143,19 @@ async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
   };
   const said = async (step = at) => (await misses(step)).map((m) => m.message).join("\n");
   const submitted = () => journal.submissions("demo").filter((s) => s.stage.id === at).length;
-  return { dir, journal, film, make, deliverables, submit, misses, said, submitted };
+  return {
+    dir,
+    home,
+    journal,
+    films: opened,
+    film,
+    make,
+    deliverables,
+    submit,
+    misses,
+    said,
+    submitted,
+  };
 }
 
 const videoFor = (path: string) => {
@@ -512,4 +528,148 @@ describe("a folder framevise saves videos in", () => {
       assert.equal(r.submitted(), 0);
     });
   }
+});
+
+/** The three ways a gate is decided, each through its own handler. */
+function ways(r: Awaited<ReturnType<typeof rig>>, gate: string) {
+  const { journal, films, home } = r;
+  const token = "t";
+  const port = () => 1;
+  const host = { host: "127.0.0.1:1" };
+  const log = (m: string) => assert.fail(m);
+  const maxBody = 100_000;
+  const page = createPage({ journal, films, token, port, maxBody });
+  const room = createRoom({ journal, films, events: {} as never, home, token, port, maxBody, log });
+  const info = {} as never;
+  const api = createApi({ info, journal, films, home, page: { origin: "", token }, log });
+  const answer = async (response: Response | Promise<Response>) => {
+    const got = await response;
+    return { status: got.status, text: (await got.text()).replace(/&#47;/g, "/") };
+  };
+  const post = (url: string, body: string, headers: Record<string, string> = host) =>
+    new Request(url, { method: "POST", headers, body });
+  const link = `http://127.0.0.1:1/gate/${gate}`;
+  return {
+    socket: (verdict: string) =>
+      answer(
+        api(post("http://x/v0/gate/decide", JSON.stringify({ gate_id: gate, verdict, note: "n" }))),
+      ),
+    app: (verdict: string) =>
+      answer(
+        room(
+          post(
+            `http://127.0.0.1:1/room/v0/gates/${gate}/decide?token=t`,
+            JSON.stringify({ verdict, note: "n" }),
+          ),
+        ),
+      ),
+    browser: async (verdict: string) => {
+      const shown = await answer(page(new Request(`${link}?token=t`, { headers: host })));
+      const seen = /name="seen" value="([^"]+)"/.exec(shown.text)?.[1] ?? "";
+      const form = new URLSearchParams({ seen, verdict, note: "n", looked: "on" });
+      return answer(page(post(`${link}/decide?token=t`, form.toString())));
+    },
+  };
+}
+
+describe("an approval of a gate that shows videos", () => {
+  const SWAPPED = "film/animatic/demo-9x16.mp4";
+  const GATE = "demo.animatic";
+
+  async function waiting(options: Options = {}) {
+    const r = await rig({ at: "script", ...options });
+    await r.deliverables("film/animatic");
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("script");
+    const path = join(r.dir, SWAPPED);
+    const kept = readFileSync(path);
+    const approved = () =>
+      r.journal
+        .decisions("demo")
+        .some((d) => d.gate_id === GATE && d.decision.verdict === "approve");
+    return { ...r, path, kept, approved, ...ways(r, GATE) };
+  }
+
+  for (const way of ["socket", "app", "browser"] as const) {
+    test(`is refused from the ${way} while a video is replaced, then taken`, async () => {
+      const w = await waiting();
+      writeFileSync(w.path, readFileSync(video(64, 96, 25, "green")));
+      const refused = await w[way]("approve");
+      assert.equal(refused.status, 422, refused.text);
+      assert.match(refused.text, /demo\.animatic cannot be approved/);
+      assert.match(refused.text, /did not make film\/animatic\/demo-9x16\.mp4.*framevise assemble/);
+      assert.match(refused.text, /ask for changes/);
+      assert.equal(w.approved(), false);
+      writeFileSync(w.path, w.kept);
+      assert.equal((await w[way]("approve")).status, 200);
+      assert.equal(w.approved(), true);
+    });
+  }
+
+  test("is refused while a video is missing or out of date, naming what to run", async () => {
+    const w = await waiting();
+    rmSync(w.path);
+    assert.match((await w.socket("approve")).text, /no video in 9x16.*framevise assemble/);
+    writeFileSync(w.path, w.kept);
+    writeFileSync(join(w.dir, "beats/b1/9x16.html"), "<html>edited</html>");
+    assert.match(
+      (await w.socket("approve")).text,
+      /made from an older picture: run framevise render/,
+    );
+    assert.equal(w.approved(), false);
+  });
+
+  test("still takes a request for changes, after which the video is made again", async () => {
+    const w = await waiting();
+    rmSync(w.path);
+    assert.throws(() => w.film.process.checkJob("assemble"));
+    assert.equal((await w.browser("changes")).status, 200);
+    w.film.process.checkJob("assemble");
+    await w.make(SWAPPED);
+    assert.deepEqual(await w.misses(), []);
+    w.film.process.openGate("script");
+    assert.equal((await w.app("approve")).status, 200);
+  });
+
+  test("is refused when a video is swapped while it is checked", async () => {
+    let swap = () => {};
+    const w = await waiting({ onRead: () => swap() });
+    swap = () => {
+      swap = () => {};
+      writeFileSync(w.path, readFileSync(video(64, 96, 25, "green")));
+    };
+    assert.equal((await w.socket("approve")).status, 422);
+    assert.equal(w.approved(), false);
+  });
+
+  test("is refused when the gate was sent back and reopened while it was checked", async () => {
+    let turn = () => {};
+    const w = await waiting({ onRead: () => turn() });
+    turn = () => {
+      turn = () => {};
+      w.film.process.decide(GATE, "changes", "again");
+      w.film.process.submit("script");
+    };
+    const late = await w.socket("approve");
+    assert.match(late.text, /changed while/);
+    assert.equal(w.approved(), false);
+  });
+
+  test("of a gate that shows no video is recorded at once, as before", async () => {
+    const r = await rig({ at: "research" });
+    const stage = stageGraph().stages.find((s) => s.id === "research");
+    assert.ok(stage);
+    r.journal.appendStage("demo", stage);
+    r.film.process.openGate("research");
+    const answer = r.film.process.decide("demo.research", "approve");
+    assert.ok(!(answer instanceof Promise));
+    assert.equal(answer.status, "decided");
+  });
+
+  test("of an imported film is taken as before", async () => {
+    const r = await rig({ at: "script", mode: "lab" });
+    await r.submit();
+    r.film.process.openGate("script");
+    assert.equal((await ways(r, GATE).socket("approve")).status, 200);
+  });
 });

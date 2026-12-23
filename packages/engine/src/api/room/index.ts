@@ -141,7 +141,7 @@ export function createRoom(options: RoomOptions): Handler {
     };
   };
 
-  const decide = (gateId: string, body: unknown): GateDecideResponse => {
+  const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
     const { verdict, note, pick } = parseRecord(RoomDecideRequest, body, "decision");
     return films.byGate(gateId).process.decide(gateId, verdict, note?.trim() || undefined, pick);
   };
@@ -184,7 +184,7 @@ export function createRoom(options: RoomOptions): Handler {
       if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
         const body = await readBody(request, maxBody);
         if (body === undefined) return tooLarge(maxBody);
-        return json(200, decide(decoded(rest[0]), parseJson(body)));
+        return json(200, await decide(decoded(rest[0]), parseJson(body)));
       }
       if (head === "notes" && rest.length === 0) {
         const body = await readBody(request, maxBody);
