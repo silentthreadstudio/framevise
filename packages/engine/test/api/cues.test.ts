@@ -369,32 +369,32 @@ describe("a scene's times.js", () => {
       });
     }));
 
-  test("takes time that grows with the showings and the cues, not with their square", () =>
+  test("builds a long list of showings and cues in little more than the film takes to read", () =>
     withHome(async (h) => {
-      const built = (n: number) => {
-        const spec = twoFormats();
-        spec.world.text = { title: { en: "Hi" } };
-        const showing = { id: "title", on: { t: 0 }, off: { t: 1 } };
-        authored(
-          h.film,
-          {
-            cues: { ticks: Array.from({ length: n / 4 }, () => ({ t: 0 })) },
-            text: Array.from({ length: n }, () => showing),
-          },
-          spec,
+      const spec = twoFormats();
+      spec.world.text = { title: { en: "Hi" } };
+      const showing = { id: "title", on: { t: 0 }, off: { t: 1 } };
+      authored(
+        h.film,
+        {
+          cues: { ticks: Array.from({ length: 10_000 }, () => ({ t: 0 })) },
+          text: Array.from({ length: 40_000 }, () => showing),
+        },
+        spec,
+      );
+      // The fastest of three: a busy machine only ever adds time.
+      const fastest = (run: () => unknown) =>
+        Math.min(
+          ...[0, 1, 2].map(() => {
+            const began = performance.now();
+            run();
+            return performance.now() - began;
+          }),
         );
-        // The fastest of three: a busy machine only ever adds time.
-        const took = [0, 1, 2].map(() => {
-          const began = performance.now();
-          buildCueFile(h.film);
-          return performance.now() - began;
-        });
-        return Math.min(...took);
-      };
-      const few = built(10_000);
-      const many = built(40_000);
-      // Four times as many takes about four times as long; copying the lists took over twenty.
-      assert.ok(many < 10 * Math.max(few, 50), `${few} ms for 10,000, ${many} ms for 40,000`);
+      const read = fastest(() => readFilm(h.film));
+      const built = fastest(() => buildCueFile(h.film));
+      // Reading grows with the film, as building does. Copying the lists took tens of readings.
+      assert.ok(built < 6 * read, `${built} ms to build, ${read} ms to read`);
     }));
 
   test("is left alone while its bytes stay, so its scene is not drawn again", () =>
