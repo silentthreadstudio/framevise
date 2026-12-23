@@ -167,21 +167,26 @@ export function prepareEndings(): void {
 
   // `document.getAnimations()` does not look inside a shadow root.
   const roots: (Document | ShadowRoot)[] = [document];
+  /**
+   * Those handed over (`parts.ts`): one to every `input` alone, so they are asked at frames only,
+   * not at each of the page's timers. What was found in one is followed from then on.
+   */
+  const hidden = new Set<ShadowRoot>();
   /** With `deep`, a shadow root the page's markup declares is found too. */
-  const listed = (deep: boolean) => {
+  const listed = (deep: boolean, all = deep) => {
     for (let i = 0; deep && i < roots.length; i++) {
       for (const { shadowRoot } of (roots[i] as Document).querySelectorAll("*")) {
         if (shadowRoot && !roots.includes(shadowRoot)) roots.push(shadowRoot);
       }
     }
-    return roots.flatMap((root) => root.getAnimations());
+    return [...roots, ...(all ? hidden : [])].flatMap((root) => root.getAnimations());
   };
   page.__root = (root) => {
-    if (!roots.includes(root)) roots.push(root);
+    if (!roots.includes(root)) hidden.add(root);
   };
 
   const clocks = smil(
-    () => roots,
+    () => [...roots, ...hidden],
     () =>
       screen?.rolling
         ? (window as unknown as Required<RecorderWindow>).__recorder.now()
@@ -261,7 +266,7 @@ export function prepareEndings(): void {
   /** The playback rate each held animation had. Nothing, a screenshot included, moves a held one. */
   const held = new Map<Animation, number>();
   const running = () =>
-    listed(false).filter(
+    listed(false, true).filter(
       (animation) =>
         animation.effect &&
         animation.timeline instanceof DocumentTimeline &&
