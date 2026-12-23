@@ -46,7 +46,7 @@ import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
-import { allAsked } from "./fonts/heard.ts";
+import { allAsked, withFileNames } from "./fonts/heard.ts";
 import { judge } from "./fonts/judge.ts";
 import { FONT_PRELOAD } from "./fonts/preload.ts";
 import { FONT_RECORD, recordDrawn } from "./fonts/record.ts";
@@ -405,7 +405,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       short.signal.throwIfAborted();
       // Before its frames are placed, so none is there without what it was drawn with.
       if (why === undefined && fonts) {
-        const verdict = judge({ ...fonts.asked(), ...fonts.use() });
+        const asked = fonts.asked();
+        const said = withFileNames(asked.said, input.project);
+        const verdict = judge({ ...asked, said, ...fonts.use() });
         for (const family of verdict.broken) fonts.drop(family);
         for (const sentence of verdict.standIns) standIns.add(sentence);
         for (const sentence of verdict.notes) notes.add(sentence);

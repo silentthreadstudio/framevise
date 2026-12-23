@@ -87,7 +87,8 @@ describe("a web font, with the real CLI", {
     asked.push(url.href);
     response.setHeader("access-control-allow-origin", "*");
     if (!url.pathname.startsWith("/fonts.googleapis.com/")) {
-      if (!source.junk) return response.end(font);
+      // "Zz Two" has a bold file that is rubbish inside.
+      if (!source.junk && !url.pathname.endsWith("/bold.woff2")) return response.end(font);
       // A file with a true woff2 header and rubbish inside.
       const junk = Buffer.from(font);
       junk.fill(7, 48);
@@ -95,12 +96,11 @@ describe("a web font, with the real CLI", {
     }
     const family = url.searchParams.get("family")?.split(":")[0] ?? "";
     if (family.includes("Nowhere")) response.statusCode = 400;
-    return response.end(
-      "@font-face { font-family: '" +
-        family +
-        "'; font-style: normal; font-weight: 400; " +
-        "src: url(https://fonts.gstatic.com/s/zzfv/v1/a.woff2) format('woff2'); }",
-    );
+    const face = (weight: number, file: string) =>
+      `@font-face { font-family: '${family}'; font-style: normal; font-weight: ${weight}; ` +
+      `src: url(https://fonts.gstatic.com/s/zzfv/v1/${file}.woff2) format('woff2'); }`;
+    const two = family === "Zz Two" ? face(700, "bold") : "";
+    return response.end(face(400, "a") + two);
   });
   const here = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const fontFetch = async (url: string) => {
@@ -384,7 +384,7 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
         body: "<i></i>",
       }),
       "online",
-      /Icons is on neither/,
+      /Icons 400 italic could not be read from fonts\/none\.ttf/,
     ],
     ["Inter with an arrow and a tick", page("Inter, sans-serif", { body: " → ✓" }), "offline"],
     ["Inter 400", page("Inter, sans-serif"), "offline"],
@@ -406,6 +406,69 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
       assert.match(job.standIns.join("\n"), sentence);
     });
   }
+
+  // A family with one good file and one bad one is there, and still draws some text in another.
+  const faces = (...given: [src: string, more?: string][]) =>
+    given.map(([src, more = ""]) => `@font-face{font-family:Own;src:${src};${more}}`).join("");
+  const GOOD = 'url("fonts/own.ttf")';
+  const LOST = 'url("fonts/none.ttf")';
+  const bold = faces([GOOD, "font-weight:400"], [LOST, "font-weight:700"]);
+  const BROKEN: [string, string, string, RegExp | undefined][] = [
+    ["a bold file that is not there", bold, " <b>Bold</b>", /Own 700.*fonts\/none\.ttf/],
+    [
+      "a bold file that is rubbish",
+      faces([GOOD, "font-weight:400"], ['url("fonts/junk.ttf")', "font-weight:700"]),
+      " <b>Bold</b>",
+      /Own 700.*fonts\/junk\.ttf/,
+    ],
+    [
+      "an italic file that is not there",
+      faces([GOOD], [LOST, "font-style:italic"]),
+      " <i>It</i>",
+      /Own 400 italic.*fonts\/none\.ttf/,
+    ],
+    [
+      "one of two unicode-range files that is not there",
+      faces([GOOD, "unicode-range:U+41-5A,U+61-7A"], [LOST, "unicode-range:U+30-39"]),
+      " 2026",
+      /Own 400.*fonts\/none\.ttf/,
+    ],
+    ["a lost bold file no text needs", bold, "", undefined],
+    [
+      "a lost unicode-range file no text needs",
+      faces([GOOD, "unicode-range:U+41-5A,U+61-7A"], [LOST, "unicode-range:U+30-39"]),
+      "",
+      undefined,
+    ],
+    [
+      "a lost bold file and an arrow no file holds",
+      faces([GOOD, "font-weight:400"], [LOST, "font-weight:700"]),
+      " \u{e000}",
+      undefined,
+    ],
+    ["a lost first source with a good second", faces([`${LOST},${GOOD}`]), "", undefined],
+  ];
+  for (const [name, css, body, sentence] of BROKEN) {
+    test(`${sentence ? "names" : "passes"}: ${name}`, { timeout: 120_000 }, async () => {
+      const f = film(page("Own, serif", { css, body }), {
+        "fonts/own.ttf": readFileSync("/System/Library/Fonts/Supplemental/Courier New.ttf"),
+        "fonts/junk.ttf": "not a font",
+      });
+      const job = await f.render();
+      assert.equal(job.status, "done", job.reason);
+      if (!sentence) return assert.deepEqual(job.standIns, []);
+      assert.match(job.standIns.join("\n"), sentence);
+      assert.deepEqual(job.notes, []);
+    });
+  }
+
+  test("names a web family one of whose files cannot be read", { timeout: 120_000 }, async () => {
+    const f = film(page("'Zz Two', serif", { body: " <b>Bold</b>" }));
+    const job = await f.render();
+    assert.equal(job.status, "done", job.reason);
+    assert.match(job.standIns.join(), /Zz Two 700 could not be fetched/);
+    assert.equal(existsSync(join(f.at, KEPT_FONTS, "zz-two")), false);
+  });
 
   test("names a font the browser cannot read, and fetches it again next time", {
     timeout: 120_000,

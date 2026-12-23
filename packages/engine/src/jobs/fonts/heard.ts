@@ -5,7 +5,8 @@
  * about, or it is not kept as done.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { Said } from "./page.ts";
 
 /** What the page said of the pictures taken since `begin`. */
@@ -17,6 +18,9 @@ export interface Asked {
   /** The other web hosts it asked for a font. */
   web: string[];
 }
+
+/** The largest font file looked at. */
+const FONT_MAX = 8 * 2 ** 20;
 
 export function hearing() {
   const shots = new Set<string>();
@@ -50,3 +54,30 @@ export function hearing() {
 /** Whether each of these files is, byte for byte, a picture the page was asked about. */
 export const allAsked = (files: readonly string[], { shots }: Asked): boolean =>
   files.every((file) => shots.has(createHash("sha1").update(readFileSync(file)).digest("hex")));
+
+/** A font file's name, as the renderer may write it into the page: the bytes themselves. */
+const INLINED = /^data#(\d+)#(.*)$/;
+
+/**
+ * The texts with each face in error named by its file. The renderer writes a file it could read
+ * into the page as its bytes, so the page tells their length and end, and the file that holds them
+ * is looked up in the project.
+ */
+export function withFileNames(said: readonly Said[], project: string): Said[] {
+  let fonts: { name: string; bytes: string }[] | undefined;
+  const nameOf = (file: string) => {
+    const [, length, end] = INLINED.exec(file) ?? [];
+    if (end === undefined) return file;
+    fonts ??= readdirSync(project, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.(ttf|otf|woff2?)$/i.test(name))
+      .flatMap((name) => {
+        const path = join(project, name);
+        const stat = statSync(path, { throwIfNoEntry: false });
+        if (!stat?.isFile() || stat.size > FONT_MAX) return [];
+        return [{ name, bytes: readFileSync(path).toString("base64") }];
+      });
+    const found = fonts.find((f) => f.bytes.length === Number(length) && f.bytes.endsWith(end));
+    return found?.name ?? "a font file its @font-face names";
+  };
+  return said.map((t) => (t.broken ? { ...t, broken: t.broken.map(nameOf) } : t));
+}

@@ -32,6 +32,9 @@ const notThere = (family: string) =>
   `${family} is on neither this Mac nor in the film, so its text was drawn in another font: name ` +
   "it in a <style> of the page, with the exact spelling and capitals its source uses, and " +
   "framevise fetches it, or put its file in fonts/ beside the page with @font-face";
+const unreadable = (font: string, files: string[]) =>
+  `${font} could not be read from ${files.join(" or ") || "its @font-face src"}, so its text was ` +
+  "drawn in another font: put a whole font file there, or take that @font-face out";
 const skipping = (family: string) =>
   `${family} was not drawn: its @font-face says font-display: optional, which lets the browser ` +
   "skip a font that is not there at once: write font-display: block";
@@ -42,7 +45,7 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
   const broken = new Set<string>();
   const among = (list: readonly string[], family: string) =>
     list.some((f) => f.toLowerCase() === family.toLowerCase());
-  for (const { named, weight, style, there, exact, own, skipped, by } of said) {
+  for (const { named, weight, style, there, exact, own, skipped, by, ...text } of said) {
     const [first] = named;
     if (first === undefined) continue;
     const face = (family: string) =>
@@ -53,6 +56,13 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
         .filter(([family]) => !named.slice(0, n).includes(family))
         .map(([, letters]) => letters)
         .join("");
+    if (text.broken) {
+      // A family the server gave is dropped, so the next render fetches it again.
+      if (among(served, first)) broken.add(first);
+      const fetched = among(served, first) || among(failed, first);
+      standIns.add(fetched ? notFetched(face(first)) : unreadable(face(first), text.broken));
+      continue;
+    }
     if (!there) {
       if (among(served, first)) broken.add(first);
       const asked = among(served, first) || among(failed, first);

@@ -8,6 +8,7 @@
  * Asked about: every text node shown in the frame, in the page, its shadow roots and its frames;
  * `::before`, `::after`, `::first-letter`, `::first-line`, `::marker`; what a form control, a
  * `details` without a summary and a broken picture's `alt` write; and `fillText` on a canvas.
+ * A face in error that would have drawn one of the letters is told with its file.
  *
  * Known limits, what the browser can paint that is not asked about, so a stand-in there passes:
  * - a closed shadow root written in the HTML (no script can reach it);
@@ -47,6 +48,8 @@ export interface Said {
   there: boolean;
   /** Whether a loaded face has this weight and style; true of a font of the Mac. */
   exact: boolean;
+  /** The files of the first's faces in error that would have drawn letters it lacks. */
+  broken?: string[];
   /** Whether it is there and the browser left it out: `font-display: optional`. */
   skipped: boolean;
   /** Whether its faces are the ones the renderer put in the page. */
@@ -87,6 +90,41 @@ const SCRIPT = String.raw`
   const OURS = "style[data-hyperframes-deterministic-fonts]";
   const renderers = (family) => [...document.querySelectorAll(OURS)].some((s) =>
     [...(s.sheet?.cssRules ?? [])].some((r) => same(r.style?.getPropertyValue("font-family") ?? "", family)));
+  /** Every rule of a sheet, those of its imports and groups among them; undefined if unreadable. */
+  const rulesOf = (sheet) => {
+    const all = (rules) => [...rules].flatMap((r) => [r, ...(r.styleSheet ? rulesOf(r.styleSheet) ?? [] : []),
+      ...(r.cssRules ? all(r.cssRules) : [])]);
+    try { return all(sheet.cssRules); } catch {}
+  };
+  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets];
+  const weights = (w) => w.replace(/normal/g, "400").replace(/bold/g, "700").split(" ").map(Number);
+  /** How far a face is from a weight and style in CSS's order of choice: the lower is taken. */
+  const far = (f, w, upright) => {
+    const [a, b = a] = weights(f.weight);
+    const d = w >= a && w <= b ? 0
+      : w >= 400 && w <= 500 ? (a > w && a <= 500 ? a - w : b < w ? 1000 + w - b : 2000 + a)
+      : w < 400 ? (b < w ? w - b : 1000 + a - w) : (a > w ? a - w : 1000 + w - b);
+    return ((f.style === "normal") === upright ? 0 : 1e4) + d;
+  };
+  const covers = (f, code) => f.unicodeRange.split(",").some((part) => {
+    const [a, b = a.replaceAll("?", "F")] = part.trim().slice(2).split("-");
+    return code >= parseInt(a.replaceAll("?", "0"), 16) && code <= parseInt(b, 16);
+  });
+  const described = (weight, style, range) =>
+    [weights(weight || "400"), style || "normal", (range || "U+0-10FFFF").toUpperCase().replace(/\s/g, "")].join("|");
+  /** The files the rules of these faces name, as written. */
+  const filesOf = (family, faces) => {
+    const wanted = new Set(faces.map((f) => described(f.weight, f.style, f.unicodeRange)));
+    const rules = [document, ...shadows].flatMap(sheetsOf).flatMap((s) => rulesOf(s) ?? []);
+    return [...new Set(rules.flatMap((r) => {
+      if (!(r instanceof CSSFontFaceRule)) return [];
+      const get = (p) => r.style.getPropertyValue(p);
+      if (!same(get("font-family"), family) ||
+        !wanted.has(described(get("font-weight"), get("font-style"), get("unicode-range")))) return [];
+      return [...get("src").matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)].map(([, at]) =>
+        at.startsWith("data:") ? "data#" + (at.length - at.indexOf(",") - 1) + "#" + at.slice(Math.max(at.indexOf(",") + 1, at.length - 60)) : at.slice(0, 120));
+    }))];
+  };
   const good = new Set();
   let bad = new Map();
   const shadows = new Set();
@@ -122,7 +160,16 @@ const SCRIPT = String.raw`
     const skipped = loaded.length > 0 && loaded.every((f) => f.display === "optional") &&
       ![...chars, "A", "a"].some((c) => has(named[0], weight, style, c));
     const said = { named: named.map(plain), weight, style, there, exact, skipped, own: faces.length > 0 && renderers(named[0]), by };
-    if (there && exact && !skipped && !by[""]) good.add(key);
+    if (faces.some((f) => f.status === "error")) {
+      // Of each letter the family does not draw: was the face the browser would take one in error?
+      const lost = new Set(chars.filter((c) => !has(named[0], weight, style, c)).flatMap((c) => {
+        const able = faces.filter((f) => covers(f, c.codePointAt(0)));
+        const best = Math.min(...able.map((f) => far(f, w, style === "normal")));
+        return able.filter((f) => f.status === "error" && far(f, w, style === "normal") === best);
+      }));
+      if (lost.size) said.broken = filesOf(named[0], [...lost]);
+    }
+    if (there && exact && !skipped && !by[""] && !said.broken) good.add(key);
     bad.set(key, said);
   };
   for (const P of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
@@ -177,11 +224,7 @@ const SCRIPT = String.raw`
   const SHAPES = /^(none|disc|circle|square|disclosure-open|disclosure-closed)$/;
   // Asking every element its first letter and line costs, so only where a rule of its tree names
   // one. A sheet that cannot be read may.
-  const names = (rules) => [...rules].some((r) =>
-    r.selectorText?.includes(":first-l") || (r.styleSheet && firsts(r.styleSheet)) || (r.cssRules && names(r.cssRules)));
-  const firsts = (sheet) => {
-    try { return names(sheet.cssRules); } catch { return true; }
-  };
+  const firsts = (sheet) => rulesOf(sheet)?.some((r) => r.selectorText?.includes(":first-l")) ?? true;
   const pseudos = (n, s, lettered) => {
     for (const p of ["::before", "::after"]) {
       const g = getComputedStyle(n, p);
@@ -232,7 +275,7 @@ const SCRIPT = String.raw`
   };
   const walk = (root) => {
     const walker = document.createTreeWalker(root, 5);
-    const lettered = [...root.styleSheets, ...root.adoptedStyleSheets].some(firsts);
+    const lettered = sheetsOf(root).some(firsts);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.nodeType === 3) {
         const e = above(n);
