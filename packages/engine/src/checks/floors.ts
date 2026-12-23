@@ -876,6 +876,21 @@ type Says =
   /** `of` tells apart two pictures that give the same reason. */
   | { is: "untold"; why: string; of?: string; unseen?: true };
 
+/** Whether a plain copy of a frame's page is that frame, over all of it and on each line. */
+function sameFrame(frame: Picture, plain: PageCopy, lines: readonly Box[]): boolean {
+  if (plain.w !== frame.w || plain.h !== frame.h) return false;
+  let other = 0;
+  for (let i = 0; i < frame.w * frame.h; i++) if (changed(frame, plain, i)) other++;
+  return (
+    other <= REST_SHARE * frame.w * frame.h &&
+    lines.every((line) => {
+      const { ink } = inkOf(frame, line);
+      const gone = ink.filter((i) => changed(frame, plain, i)).length;
+      return gone <= limit(ink, line) && !appeared(frame, plain, line);
+    })
+  );
+}
+
 const NOT_ALIKE = "the page drawn again does not match the frame";
 
 /** The words the page lists where a line stands. */
@@ -887,6 +902,10 @@ function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
 
 /**
  * What each line under the floor is, by its frame's page; the lines of one frame share its copies.
+ *
+ * The text copy is held against the frame. Where something else differs too (text the page does not
+ * list, art a halo covered), a plain copy of the frame's page is drawn, and if that is the frame the
+ * text copy is held against it: what differs between those two is the unpainting alone.
  */
 async function lookedUp(
   seen: readonly Sighting[],
@@ -897,28 +916,59 @@ async function lookedUp(
   const says = new Map<Sighting, Says>();
   const frames = [...new Set(seen.map((s) => s.at))];
   const pictures = new Map(frames.map((f) => [f, read(f)]));
-  const matches = new Map<number, boolean>();
+  const linesAt = (at: number) => seen.filter((o) => o.at === at).map((o) => o.worst);
   const unread = await page("text", frames, exec);
+  const copies = new Map(frames.map((f, i) => [f, unread[i] ?? { why: "no frame was drawn" }]));
+  /** The frames whose text copy differs elsewhere, or has ink beside a line where they had none. */
+  const unlike = new Set<number>();
+  for (const s of seen) {
+    const frame = pictures.get(s.at) as Picture;
+    const copy = copies.get(s.at) as PageCopy | { why: string };
+    if ("why" in copy || copy.w !== frame.w || copy.h !== frame.h) continue;
+    if (appeared(frame, copy, s.worst)) unlike.add(s.at);
+  }
+  for (const f of frames) {
+    const frame = pictures.get(f) as Picture;
+    const copy = copies.get(f) as PageCopy | { why: string };
+    if ("why" in copy || copy.w !== frame.w || copy.h !== frame.h) continue;
+    if (otherwiseDrawn(frame, copy, linesAt(f))) unlike.add(f);
+  }
+  const asked = [...unlike];
+  const drawn = asked.length > 0 ? await page("none", asked, exec) : [];
+  /** What each unlike frame's text copy is held against: its plain copy, when that is the frame. */
+  const plain = new Map<number, Picture>();
+  for (const [i, f] of asked.entries()) {
+    const copy = drawn[i];
+    if (!copy || "why" in copy) continue;
+    if (sameFrame(pictures.get(f) as Picture, copy, linesAt(f))) plain.set(f, copy);
+  }
   const rest: Sighting[] = [];
   for (const s of seen) {
     const frame = pictures.get(s.at) as Picture;
-    const copy = unread[frames.indexOf(s.at)] ?? { why: "no frame was drawn" };
+    const copy = copies.get(s.at) as PageCopy | { why: string };
     if ("why" in copy) says.set(s, { is: "untold", why: copy.why, unseen: true });
     else if (copy.w !== frame.w || copy.h !== frame.h) {
       says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
     } else {
-      // The match comes first: nothing is called text or drawing on a copy that drew otherwise.
-      const lines = seen.filter((o) => o.at === s.at).map((o) => o.worst);
-      const match = matches.get(s.at) ?? !otherwiseDrawn(frame, copy, lines);
-      matches.set(s.at, match);
-      if (!match || appeared(frame, copy, s.worst)) {
+      // Nothing is called text or drawing on a copy that drew otherwise than what it is held to.
+      const against = unlike.has(s.at) ? plain.get(s.at) : frame;
+      if (!against) {
         says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
         continue;
       }
       const { ink } = inkOf(frame, s.worst);
-      const gone = ink.filter((i) => changed(frame, copy, i)).length;
-      if (gone > TEXT_SHARE * ink.length) {
+      const gone = ink.filter((i) => changed(against, copy, i)).length;
+      const listed = copy.elements.some(
+        (e) => e.kind === "text" && meets(pixels(e.box, frame), s.worst),
+      );
+      // Ink beside the line that was not there is a halo's art where the page lists text.
+      const fresh = appeared(against, copy, s.worst);
+      if (gone > TEXT_SHARE * ink.length && (!fresh || listed)) {
         says.set(s, { is: "text", words: wordsAt(frame, copy, s.worst) });
+        continue;
+      }
+      if (fresh) {
+        says.set(s, { is: "untold", why: NOT_ALIKE, unseen: true });
         continue;
       }
       const held = copy.elements.filter((e) => meets(pixels(e.box, frame), s.worst));
@@ -941,7 +991,8 @@ async function lookedUp(
       continue;
     }
     const { ink } = inkOf(frame, s.worst);
-    const gone = ink.filter((i) => changed(frame, copy, i)).length;
+    const against = plain.get(s.at) ?? frame;
+    const gone = ink.filter((i) => changed(against, copy, i)).length;
     const flat = inkOf(copy, s.worst).range <= INK_CONTRAST;
     const why = "it may be a path, a picture or a canvas, which could hold letters";
     says.set(s, flat && gone >= GONE_SHARE * ink.length ? { is: "drawn" } : { is: "untold", why });

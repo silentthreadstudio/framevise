@@ -576,7 +576,8 @@ export interface PageCopy {
   elements: { kind: string; tag: string; label: string | null; box: number[] }[];
 }
 
-export type Unpaint = "text" | "shapes";
+/** What a copy leaves unpainted; `none` draws the page as it is. */
+export type Unpaint = "text" | "shapes" | "none";
 
 /**
  * Draws the pages of `frames` again, numbered as the judged file numbers them; for each, the copy,
@@ -678,7 +679,7 @@ const TEXT_RUN = `const run = () => {
 };`;
 
 /** What is added to a copy of a page: it runs again each frame, after whatever the film sets. */
-function unpainting(unpaint: Unpaint): string {
+function unpainting(unpaint: Exclude<Unpaint, "none">): string {
   const [style, run] = unpaint === "text" ? [TEXT_STYLE, TEXT_RUN] : [BARE_STYLE, SHAPES_RUN];
   return `<style>${style}</style><script>(() => {
 const used = (e) => [...document.querySelectorAll("use")].some((u) => {
@@ -770,10 +771,12 @@ async function drawCopy(
     if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
       throw new Error(`${composition} is not inside the project`);
     }
-    const html = readFileSync(file, "utf8");
-    const added = unpainting(unpaint);
-    const end = html.lastIndexOf("</body>");
-    writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
+    if (unpaint !== "none") {
+      const html = readFileSync(file, "utf8");
+      const added = unpainting(unpaint);
+      const end = html.lastIndexOf("</body>");
+      writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
+    }
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
