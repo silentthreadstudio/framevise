@@ -9,6 +9,7 @@ from . import spoken
 from .mix import JobError
 
 UNKNOWN = "❓"  # misaki's mark for what neither its lexicon nor its rules can say
+DIGITS = 100  # the most digits of one word: misaki raises on a number of a few hundred
 CHUNK = 400  # the most phonemes read at once: Kokoro takes 510, which peaks over 4 GB
 PACK = 200  # sentences share a chunk up to this; the model's memory grows fast with a chunk's length
 STRESS = "ˈˌ"
@@ -23,15 +24,8 @@ INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W
 INNER_DOT = re.compile(r"(?<!\.)\.(?=[^\W_])")  # a single dot before a digit or a letter
 SAID_DOT = re.compile(r"pˈ?Ynt|dˈ?[ɑɒ]t")  # "point", "dot"
 # Refused when spoken.rule() does not read it and nothing gives it a form: each is read with no error.
-# A digit, what may be joined to it, a dash of any kind and, past a sign or a bracket, a digit again.
-JOINED = re.compile(r"\d(?:[^\W\d_]|[%°.)])*[-‐‑‒–—―−]+[+~($]*\d")
-# The same with a word where a number would be: each is read with no "to", so the range is lost.
-JOINED_NAMED = re.compile(
-    r"(?:noon|midnight)[-‒–—―−]+\d|\d(?:[ap]\.?m\.?)?[-‒–—―−]+(?:noon|midnight)|(?:Q|FY)\d+[-‒–—―−]+(?:Q|FY)\d",
-    re.IGNORECASE,
-)
 # A phone number written in words of its own after its country code: misaki drops a leading 0.
-COUNTRY_CODE = re.compile(r"\+\d{1,3}")
+COUNTRY_CODE = re.compile(r"\(?\+(\d{1,3})\)?")
 DASH_NAMES = frozenset(("x86-32", "x86-64"))  # names with such a dash that are read right
 ONE_NUMBER = re.compile(r"\d,(?!\d{3}(?!\d))\d")  # 2,5 is read "twenty five"
 UNDERSCORE = re.compile(r"\d_\d")
@@ -67,7 +61,7 @@ def _misread(word: str, tokens: list) -> str | None:
     if FRACTION.search(word):
         return "has a fraction or a slash between digits, which is read as two numbers"
     core = spoken.split(word)[1]
-    if (JOINED.search(word) or JOINED_NAMED.search(word)) and core.lower() not in DASH_NAMES:
+    if spoken.dashed(word) and core.lower() not in DASH_NAMES:
         return f"joins numbers with a dash and is no range that is read here: {spoken.written_out(core)}"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
@@ -84,14 +78,19 @@ def _misread(word: str, tokens: list) -> str | None:
 
 
 def _lost_zeros(words: list[str]) -> set[int]:
-    """The words of a phone number, after its country code, that start with a 0: it would not be said."""
-    lost, phone = set(), False
+    """The words of a phone number, after its country code, that start with a 0: it would not be said. It
+    has the shape of one with a code of two digits or more, seven digits after the code, or a "(0)"; "+3
+    007" has none of these."""
+    lost = set()
     for i, word in enumerate(words):
-        if COUNTRY_CODE.fullmatch(spoken.split(word)[1]):
-            phone = True
-        elif phone := phone and re.fullmatch(r"[\d().,;:-]+", word) is not None:
-            if re.match(r"\(?0\)?\d", word):
-                lost.add(i)
+        if not (code := COUNTRY_CODE.fullmatch(word)):
+            continue
+        end = i + 1
+        while end < len(words) and re.fullmatch(r"[\d().,;:-]+", words[end]):
+            end += 1
+        rest = words[i + 1 : end]
+        if len(code[1]) > 1 or sum(c.isdigit() for c in "".join(rest)) >= 7 or any("(0)" in w for w in rest):
+            lost |= {j for j in range(i + 1, end) if re.match(r"\(?0\)?\d", words[j])}
     return lost
 
 
@@ -106,6 +105,9 @@ def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[lis
     for i, word in enumerate(script):
         if not plain[i] or spoken.broken(word):
             why[i] = "holds a broken character" if spoken.broken(word) else "has no sound"
+            plain[i] = "x"
+        elif sum(c.isdigit() for c in word) > DIGITS:
+            why[i] = "holds a number too long to say"
             plain[i] = "x"
     while True:
         groups: list[list] = [[]]

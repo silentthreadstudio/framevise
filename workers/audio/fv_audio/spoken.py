@@ -68,8 +68,23 @@ _HOURS = re.compile(rf"{_HOUR_END}[-–]{_HOUR_END}", re.IGNORECASE)
 _QUARTERS = re.compile(r"(Q)([1-4])[-–]Q([1-4])", re.IGNORECASE)
 _FISCAL = re.compile(r"(FY)(\d\d|20\d\d)[-–]FY(\d\d|20\d\d)", re.IGNORECASE)
 _NAMED = frozenset(("7-11", "9-11"))  # names that go up like a range
-# A number as the hint writes it out.
-_WRITTEN = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+# A dashed number: a digit, what may be joined to it, a dash of any kind and, past a sign or a bracket, a
+# digit again. Refused when rule() does not read it and nothing gives it a form: misaki says it with no "to"
+# and no error.
+_DASH = r"[-‐‑‒–—―−]+"
+_JOINED = re.compile(rf"\d(?:[^\W\d_]|[%°.)'\"’”′″])*{_DASH}[+~($#]*\d")
+# The same with a word where a number would be: noon or midnight, two numbers with letters on them (H1-H2,
+# v2-v4), and a time with a word (5pm-late, dawn-5pm).
+_WORDED = re.compile(
+    rf"(?:noon|midnight){_DASH}(?:\d|late\b)|\d(?:[ap]\.?m\.?)?{_DASH}(?:noon|midnight)"
+    rf"|[^\W\d_]\.?\d+{_DASH}#?[^\W\d_]+\.?\d"
+    rf"|\d[ap]\.?m\.?{_DASH}[^\W\d_]|[^\W\d_]{_DASH}\d+(?::\d\d)?[ap]\.?m(?![^\W\d_])",
+    re.IGNORECASE,
+)
+# A number as a hint writes it out. A longer one is left to the person.
+_WRITTEN = re.compile(r"(?:\d{1,3}(?:,\d{3}){1,4}|\d{1,12})(?:\.\d{1,4})?")
+_DATE = re.compile(r"(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d")
+_MONTHS = "January February March April May June July August September October November December".split()
 AMOUNT_HINT = (
     "in input.spoken, give the whole amount as the script writes it, with its scale, range and unit, and the "
     'words to say, such as {"$2.5 million": "two point five million dollars"}'
@@ -159,34 +174,116 @@ def _noon(unit: str | None) -> str:
     return f" {unit[0].lower()}.m." if unit else ""
 
 
+def dashed(word: str) -> bool:
+    """Whether a word holds numbers joined by a dash, or a range with a word for one of them."""
+    plain = word.translate(HYPHENS)
+    return bool(_JOINED.search(plain) or _WORDED.search(plain))
+
+
 def written_out(core: str) -> str:
-    """What to do about numbers joined by a dash that are not read: the word itself written out, each way it
-    can be meant. It is a hint, so it is shown and never said."""
-    plain = core.translate(HYPHENS).replace("–", "-").replace("(", "").replace(")", "")
+    """What to do about a dashed number that is not read: the word itself written out, in each way that may
+    be meant, and in none when no way is sure. It is a hint, so it is shown and never said."""
+    offers, unsure = _meant(core.translate(HYPHENS).replace("–", "-"))
+    if not offers:
+        return f"write {core!r} out as it should be said"
+    hint = f"write {core!r} " + ", or ".join(f"as '{said}'{f' {when}' if when else ''}" for said, when in offers)
+    return f"{hint}, or else out as it should be said" if unsure else hint
+
+
+def _meant(word: str) -> tuple[list[tuple[str, str]], bool]:
+    """The wordings a dashed number may stand for, each with when it is the one, and whether there may be
+    another."""
+    plain = word.replace("(", "").replace(")", "")
     sign = "plus " if plain.startswith("+") else ""
     parts = plain.removeprefix("+").split("-")
+    if len(parts) == 2 and _lettered_or_late(*parts):
+        return [(f"{parts[0]} to {parts[1]}", "if it is a range")], True
     if len(parts) < 2 or not all(map(_WRITTEN.fullmatch, parts)):
-        return f"write {core!r} out as it is said"
-    first, second = parts[0], parts[1]
-    number = (
-        sign
-        or len(parts) > 2
-        or any(p[0] == "0" and p[1:2].isdigit() for p in parts)
-        or (len(second) == 4 and len(first) == 3)
-        or (first == "1" and len(second) == 3)
-    )
-    if number:
-        hint = f"write {core!r} as '{sign}{', '.join(map(_digits, parts))}'"
-        # 500-1000 has the shape of a phone number, and may still be meant as a range.
-        shape = not sign and len(parts) == 2 and (len(first), len(second)) == (3, 4) and first[0] != "0"
-        if shape and int(first) < int(second):
-            hint += f", or as '{_number(first)} to {_number(second)}' if it is a range"
-        return hint
-    low, high = map(_number, parts)
-    hint = f"write {core!r} as '{low} to {high}'"
-    if plain in _NAMED or Decimal(first.replace(",", "")) >= Decimal(second.replace(",", "")):
-        hint += f", or as '{low} {high}' if it is not a range"
-    return hint
+        return [], True
+    digits = ", ".join(map(_digits, parts))
+    if sign:
+        return [(sign + digits, "")], False
+    if len(parts) > 2:
+        if _DATE.fullmatch(plain):
+            return [], True
+        if any(len(p) > 2 for p in parts):
+            return [(digits, "")], False
+        return [(digits, "if it is said digit by digit")], True
+    return _pair(*parts)
+
+
+def _lettered_or_late(first: str, second: str) -> bool:
+    """A rising pair with the same letters, or a time and "late": either may be a range."""
+    a, b = (re.fullmatch(r"([^\W\d_]+)(\d{1,4})", part) for part in (first, second))
+    if a and b:
+        return a[1] == b[1] and int(a[2]) < int(b[2])
+    return second.lower() == "late" and bool(re.fullmatch(r"\d\d?[ap]m|noon|midnight", first, re.IGNORECASE))
+
+
+def _pair(first: str, second: str) -> tuple[list[tuple[str, str]], bool]:
+    """The wordings of two numbers with a dash between them."""
+    if offers := _years(first, second):
+        return offers, False
+    zero = any(p[0] == "0" and p[1:2].isdigit() for p in (first, second))
+    whole = first.isdigit() and second.isdigit()
+    toll_free = (first == "1" and len(second) == 3) or (first, second) == ("8", "800")
+    # A phone number, a zip code or a part number, read digit by digit.
+    phone = len(second) == 4 and len(first) in (3, 4)
+    shaped = whole and (zero or toll_free or phone or max(len(first), len(second)) > 4)
+    digits = f"{_digits(first)}, {_digits(second)}"
+    values = [Decimal(p.replace(",", "")) for p in (first, second)]
+    # No "to" for a falling pair, and none for what has a leading 0 or too many decimals to be a number.
+    rising = values[0] < values[1] and not zero and all(len(p.partition(".")[2]) < 3 for p in (first, second))
+    times = [re.fullmatch(r"([1-9]|1\d|2[0-4])\.([0-5]\d)", p) for p in (first, second)]
+    if rising and any(times) and all(t or p.isdigit() for t, p in zip(times, (first, second))):
+        clock = " to ".join(_clock(t) if t else _number(p) for t, p in zip(times, (first, second)))
+        return [(clock, "if these are times"), (f"{_number(first)} to {_number(second)}", "if numbers")], True
+    offers = [(digits, "")] if shaped else []
+    # Five digits or more are no amount of anything, as a rule: a zip code or a phone number.
+    if rising and max(len(first), len(second)) < 5:
+        offers.append((f"{_number(first)} to {_number(second)}", "if it is a range" if shaped or toll_free else ""))
+        if (first, second) in (("7", "11"), ("9", "11")):
+            offers.append((f"{_number(first)} {_number(second)}", "if it is a name"))
+    if not offers and whole and len(first) <= 2 and len(second) <= 2:
+        return [(f"{_number(first)} {_number(second)}", "if it is said as two numbers")], True
+    return offers, not offers
+
+
+def _years(first: str, second: str) -> list[tuple[str, str]]:
+    """The wordings of a pair that starts with a year, as years are said; none when it is no such pair."""
+    if not re.fullmatch(r"1\d\d\d|20\d\d", first) or not re.fullmatch(r"\d\d|1\d\d\d|20\d\d", second):
+        return []
+    year, end = int(first), int(second)
+    if len(second) == 4:
+        if end <= year:
+            return []
+        offers = [(f"{_year(year)} to {_year(end)}", "if these are years")]
+        # Before 1500 they look as much like any two numbers.
+        if year < 1500:
+            offers.append((f"{_number(first)} to {_number(second)}", "if numbers"))
+        return offers
+    following = end == (year + 1) % 100
+    offers = []
+    if following or end > year % 100:
+        last = year + (end - year % 100) % 100
+        said = _year(last) if end == 0 else ("oh " if end < 10 else "") + _number(str(end))
+        offers.append((f"{_year(year)} to {said}", "if these are years"))
+    if 1 <= end <= 12:
+        offers.append((f"{_MONTHS[end - 1]} {_year(year)}", "if it is a month"))
+    return offers
+
+
+def _year(year: int) -> str:
+    from num2words import num2words
+
+    return num2words(year, to="year").replace(",", "").replace("-", " ")
+
+
+def _clock(time: re.Match) -> str:
+    hour, minutes = _number(time[1]), int(time[2])
+    if not minutes:
+        return hour
+    return f"{hour} {'oh ' if minutes < 10 else ''}{_number(str(minutes))}"
 
 
 def _digits(number: str) -> str:
@@ -302,13 +399,13 @@ def around(written: str, said: str) -> str:
     return "".join(c for c in lead if c in keep) + said + "".join(c for c in tail if c in keep)
 
 
-def said_lines(lines: list[str], film: dict[str, str]) -> list[dict[str, str]]:
-    """Each line that holds an amount, as written and as it is said: where a form that stops short of its
-    amount shows."""
+def said_lines(lines: list[str], film: dict[str, str], wanted=money) -> list[dict[str, str]]:
+    """Each line that holds a wanted word, an amount or a dashed number, as written and as it is said: where
+    a form that stops short of its amount shows, and a part number read as a range."""
     out = []
     for line in lines:
         words = line.split()
-        if not any(map(money, words)):
+        if not any(map(wanted, words)):
             continue
         said = []
         for start, end, form in units(words, film):

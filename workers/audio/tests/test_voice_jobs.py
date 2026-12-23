@@ -149,7 +149,8 @@ def test_zod_and_the_worker_agree(tmp_path, monkeypatch, zod_verdicts, case):
 
 def test_zod_takes_the_results_that_list_amounts():
     amounts = spoken.said_lines(["It raised $5 million.", "No money."], {"$5": "five dollars"})
-    pinned = {"model": "org/model", "revision": "a" * 40, "amounts": amounts}
+    numbers = spoken.said_lines(["Pages 5-10."], {}, spoken.dashed)
+    pinned = {"model": "org/model", "revision": "a" * 40, "amounts": amounts, "numbers": numbers}
     results = [
         ["SpeakResult", {"take": "/abs/take.wav", **pinned}],
         ["AlignResult", {"words": "/abs/words.json", "count": 6, **pinned}],

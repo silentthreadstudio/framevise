@@ -225,17 +225,31 @@ Some words fit a shape and are refused all the same, since they may be something
 four or more digits needs its commas: `500-1000` has the shape of a phone number, `500-1,000` is read. A
 year and a month look like `2011-12`, so that is refused too.
 
-Every other word that joins digits with a dash is refused by name, and the error writes that word out as it
-may be said: `9-5`, `24-7`, a score such as `3-1`, a date, a phone number, `5k-10k`, `1st-3rd`,
-`1990s-2000s`, `-5-10`, `5-10m`. So are `noon`, `midnight`, `Q` or `FY` joined to a number in any other way, a
-comma between digits that does not group thousands (`2,5`), an underscore between digits, units of time joined
-to numbers (`3m2s`), and an `am` joined to a number in any other way (`9am-ish`). After a country code such as
-`+44`, a part of the number that starts with 0 is refused, since the voice would drop the 0: write it digit by
-digit. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are refused as before.
+Every other word that joins digits with a dash is refused by name: `9-5`, `24-7`, a score such as `3-1`, a
+date, a phone number, `5k-10k`, `1st-3rd`, `1990s-2000s`, `-5-10`, `5-10m`, `3.8-3.11`. So are two numbers with
+letters on them (`H1-H2`, `A1-A5`, `v2-v4`, `B12-B14`), a time joined to a word (`5pm-late`), `noon`,
+`midnight`, `Q` or `FY` joined to a number in any other way, a comma between digits that does not group
+thousands (`2,5`), an underscore between digits, units of time joined to numbers (`3m2s`), an `am` joined to
+a number in any other way (`9am-ish`) and a word of more than 100 digits. Clock times with a colon (`9:30`),
+versions with a dot (`v2.1`) and `250ms` are refused as before. In a phone number after its country code, a
+part that starts with 0 is refused, since the voice would drop the 0: write it digit by digit. It is taken
+for a phone number when the code has two digits or more, seven digits or more follow it, or a `(0)` does.
 
-A score that goes up, such as `3-5` or `101-105`, looks like a range and is read as one, and so does a part
-number such as `123-456`: write those out. `tests/test_times.py` holds these and what each is read as in both
-accents.
+For a dashed number the error offers the wordings it may stand for, each with when it is the one: digits one
+by one for the shape of a phone number or a zip code, years as years are said, and no "to" for a pair that
+falls. When none is sure, it says to write the word out as it should be said.
+
+**Read the result's `numbers` before the take is used.** A score that goes up (`3-5`, `0-2`) or a part number
+(`737-800`, `123-456`) looks like a range and is read as one; nothing in the text tells them apart. `speak`
+and `align` list each line that holds a dashed number that is read, as written and as said:
+
+```json
+{ "numbers": [{ "line": "Pages 101-105 cover it.", "said": "Pages 101 to 105 cover it." }] }
+```
+
+Where the reading is wrong, write the word out or give it a form in `spoken`. `align` also lists a dashed
+number it has no words for, as written. `tests/test_times.py` and `tests/test_script_lines.py` hold what is
+read, in both accents, and what is refused.
 
 ### Currency amounts
 

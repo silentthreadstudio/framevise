@@ -110,6 +110,18 @@ describe("the results", () => {
     }
   });
 
+  test("both may list the lines with dashed numbers as they are said", () => {
+    const numbers = [{ line: "Pages 5-10.", said: "Pages 5 to 10." }];
+    for (const [schema, emittedSchema, output] of [
+      [SpeakResult, speakResult, spoken],
+      [AlignResult, alignResult, aligned],
+    ] as const) {
+      agree(schema, emittedSchema, done({ ...output, numbers }), true);
+      agree(schema, emittedSchema, done({ ...output, numbers: [] }), true);
+      agree(schema, emittedSchema, done({ ...output, numbers: [{ line: "5-10" }] }), false);
+    }
+  });
+
   test("a model revision is a full commit hash", () => {
     agree(AlignResult, alignResult, done({ ...aligned, revision: "main" }), false);
   });

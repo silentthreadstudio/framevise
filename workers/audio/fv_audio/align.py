@@ -225,6 +225,8 @@ def run(job: AlignJob) -> dict:
     out = {"words": str(path), "count": len(words), "model": models.ALIGNER.repo, "revision": models.ALIGNER.revision}
     if amounts := spoken.said_lines(job.lines, film):
         out["amounts"] = amounts
+    if numbers := spoken.said_lines(job.lines, film, spoken.dashed):
+        out["numbers"] = numbers
     return out
 
 

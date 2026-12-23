@@ -93,6 +93,8 @@ def run(job: SpeakJob) -> dict:
     out = {"take": str(take), "model": models.KOKORO.repo, "revision": models.KOKORO.revision}
     if amounts := spoken.said_lines(job.lines, film):
         out["amounts"] = amounts
+    if numbers := spoken.said_lines(job.lines, film, spoken.dashed):
+        out["numbers"] = numbers
     return out
 
 

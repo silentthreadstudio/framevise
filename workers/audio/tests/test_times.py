@@ -158,6 +158,8 @@ TABLE = [
     ("9:30-noon", None),
     ("5-midnight", "five to midnight"),
     ("Q4-Q1", None),
+    ("FY2023-FY2025", "FY twenty twenty three to FY twenty twenty five"),
+    ("B12-B14", None),
     ("Q1\u2014Q4", None),
     ("FY25-FY23", None),
 ]
@@ -199,15 +201,15 @@ def test_it_is_refused_by_name(english, written):
 @pytest.mark.parametrize(
     "written, hint",
     [
-        ("3-1", "write '3-1' as 'three to one', or as 'three one' if it is not a range"),
-        ("24-7", "write '24-7' as 'twenty four to seven', or as 'twenty four seven' if it is not a range"),
+        ("3-1", "write '3-1' as 'three one' if it is said as two numbers, or else out as it should be said"),
+        ("24-7", "write '24-7' as 'twenty four seven' if it is said as two numbers, or else out as it should be said"),
         ("555-1234", "write '555-1234' as 'five five five, one two three four'"),
-        ("1-800", "write '1-800' as 'one, eight zero zero'"),
+        ("1-800", "write '1-800' as 'one, eight zero zero', or as 'one to eight hundred' if it is a range"),
         ("+1-800-555-0100", "write '+1-800-555-0100' as 'plus one, eight zero zero, five five five, zero one zero zero'"),
-        ("4-4-2", "write '4-4-2' as 'four, four, two'"),
+        ("4-4-2", "write '4-4-2' as 'four, four, two' if it is said digit by digit, or else out as it should be said"),
         ("500-1000", "or as 'five hundred to one thousand' if it is a range"),
-        ("9.30-10.30", "write '9.30-10.30' as 'nine point three zero to ten point three zero'"),
-        ("5k-10k", "write '5k-10k' out as it is said"),
+        ("9.30-10.30", "write '9.30-10.30' as 'nine thirty to ten thirty' if these are times, or as"),
+        ("5k-10k", "write '5k-10k' out as it should be said"),
     ],
 )
 def test_the_hint_writes_out_the_persons_own_word(english, written, hint):
@@ -222,7 +224,7 @@ def test_the_hint_writes_out_the_persons_own_word(english, written, hint):
     [
         ("Call +44 20 7946 0958 now.", "0958"),
         ("Call +44 (0)20 now.", "(0)20"),
-        ("Call +353 01 now.", "01"),
+        ("Call +353 01 555 now.", "01"),
     ],
 )
 def test_a_phone_number_after_its_country_code_keeps_its_zeros_or_is_refused(english, line, lost):
@@ -263,7 +265,7 @@ def test_the_rule_leaves_any_other_word_alone(word):
 
 
 @needs_misaki
-@pytest.mark.parametrize("word", ["x86-64", "x86-32", "B12-B14", "1-on-1", "COVID-19", "24-hour", "1,000", "2,000,000", "1920x1080"])
+@pytest.mark.parametrize("word", ["x86-64", "x86-32", "1-on-1", "COVID-19", "24-hour", "1,000", "2,000,000", "1920x1080"])
 def test_what_read_right_before_is_still_read(english, word):
     assert phonemes.words(english, f"At {word}, then.")
 
