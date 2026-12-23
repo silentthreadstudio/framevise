@@ -62,14 +62,14 @@ interface Rig {
   put(path: string, text: string): void;
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
-  misses(step: string, options?: GateOption[] | null): Miss[];
+  misses(step: string, options?: GateOption[] | null): Promise<Miss[]>;
   /** Submits `step`, which must pass, and decides its gate: approve, unless told otherwise. */
-  pass(step: string, verdict?: Verdict): void;
+  pass(step: string, verdict?: Verdict): Promise<void>;
   /** Passes a gated `step` without its checks: its outputs are renders these tests do not make. */
   journalled(step: string): void;
 }
 
-function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
+async function withFilm(mode: ProcessMode, fn: (rig: Rig) => void | Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-outputs-")));
   const dir = join(root, "demo");
   const home = join(root, "home");
@@ -103,26 +103,26 @@ function withFilm(mode: ProcessMode, fn: (rig: Rig) => void): void {
       }
       return offers.size > 0 ? [...offers].map(([id, line]) => ({ id, line })) : undefined;
     };
-    const misses = (
+    const misses = async (
       step: string,
       options: GateOption[] | null | undefined = step === "concept" ? asWritten() : undefined,
     ) => {
-      // None of these steps is a new film's stills, so the answer is there at once.
-      const answer = process.submit(step, options ?? undefined) as SubmitResponse;
+      // Once a film has approvals, their inputs are hashed before a submit answers.
+      const answer: SubmitResponse = await process.submit(step, options ?? undefined);
       return answer.ok ? [] : answer.misses;
     };
-    const decide = (step: string, verdict: Verdict = "approve") => {
+    const decide = async (step: string, verdict: Verdict = "approve") => {
       const gate = process.openGate(step).gate_id;
-      process.decide(gate, verdict, "as told");
+      await process.decide(gate, verdict, "as told");
     };
-    fn({
+    await fn({
       process,
       put,
       remove: (path) => rmSync(join(dir, path), { recursive: true }),
       misses,
-      pass: (step, verdict) => {
-        assert.deepEqual(misses(step), [], step);
-        decide(step, verdict);
+      pass: async (step, verdict) => {
+        assert.deepEqual(await misses(step), [], step);
+        await decide(step, verdict);
       },
       journalled: (step) => {
         const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
@@ -164,9 +164,9 @@ const research = ({ put }: Rig) => {
 };
 
 /** Takes the film to its concept step. */
-const toConcept = (rig: Rig) => {
+const toConcept = async (rig: Rig) => {
   research(rig);
-  rig.pass("research");
+  await rig.pass("research");
   rig.put("concepts.md", "One option.");
 };
 const concept = (rig: Rig, ...options: object[]) =>
@@ -174,9 +174,9 @@ const concept = (rig: Rig, ...options: object[]) =>
 
 describe("submit on a new film", () => {
   test("answers the missing paths and records nothing", () =>
-    withFilm("film", (rig) => {
+    withFilm("film", async (rig) => {
       assert.deepEqual(
-        rig.misses("research").map((m) => m.path),
+        (await rig.misses("research")).map((m) => m.path),
         [
           "research/inspiration.md",
           "research/subject.md",
@@ -188,24 +188,24 @@ describe("submit on a new film", () => {
     }));
 
   test("refuses research on an idea.md with no visible text", () =>
-    withFilm("film", (rig) => {
+    withFilm("film", async (rig) => {
       research(rig);
       rig.put("idea.md", " \n\u200b\n");
       assert.deepEqual(
-        rig.misses("research").map((m) => m.path),
+        (await rig.misses("research")).map((m) => m.path),
         ["idea.md"],
       );
       rig.remove("idea.md");
-      assert.match(rig.misses("research")[0]?.message ?? "", /no file idea\.md/);
+      assert.match((await rig.misses("research"))[0]?.message ?? "", /no file idea\.md/);
     }));
 
   test("names the option and field of a concept.json that falls short", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { bar: _, ...noBar } = option;
       concept(rig, { ...noBar, limits: " " });
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message.replace(/: must.*$/, "")),
+        (await rig.misses("concept")).map((m) => m.message.replace(/: must.*$/, "")),
         [
           "concept.json option cold-open, field bar: is missing",
           "concept.json option cold-open, field limits",
@@ -214,15 +214,15 @@ describe("submit on a new film", () => {
     }));
 
   test("names a blank-id option by position, an unknown key by name, a field once", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const material = [{ what: "a still", url: "https://example.org", note: "x" }];
       rig.put(
         "concept.json",
         JSON.stringify({ options: [{ ...option, id: "", bar: "", mood: "x", material }], v: 1 }),
       );
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message.replace(/: must.*|: Invalid.*/, "")),
+        (await rig.misses("concept")).map((m) => m.message.replace(/: must.*|: Invalid.*/, "")),
         [
           "concept.json option #1, field id",
           "concept.json option #1, field material/0/note: is not a field",
@@ -234,21 +234,21 @@ describe("submit on a new film", () => {
     }));
 
   test("refuses two options with one id", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       concept(rig, option, { ...option, sentence: "Another." });
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message),
+        (await rig.misses("concept")).map((m) => m.message),
         ["concept.json option cold-open, field id: another option has this id"],
       );
     }));
 
   test("refuses each option with no critic, saying what to add", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { critic: _, ...unjudged } = option;
       concept(rig, unjudged, { ...unjudged, id: "warm-open" });
-      const messages = rig.misses("concept").map((m) => m.message);
+      const messages = (await rig.misses("concept")).map((m) => m.message);
       assert.equal(messages.length, 2);
       for (const [i, id] of ["cold-open", "warm-open"].entries()) {
         const start = `concept.json option ${id}, field critic: is missing: add {"by": "critic"`;
@@ -257,7 +257,7 @@ describe("submit on a new film", () => {
       }
       const failed = [{ question: "bar", why: "nothing makes the light" }];
       concept(rig, { ...option, critic: { by: "author", failed } });
-      assert.deepEqual(rig.misses("concept"), []);
+      assert.deepEqual(await rig.misses("concept"), []);
     }));
 
   const flagged = { by: "critic", failed: [{ question: "tension", why: "both can be had" }] };
@@ -293,11 +293,11 @@ describe("submit on a new film", () => {
 
   for (const [name, offered, wrong] of OFFERS) {
     test(`refuses an offer with ${name}, giving the whole list`, () =>
-      withFilm("film", (rig) => {
-        toConcept(rig);
+      withFilm("film", async (rig) => {
+        await toConcept(rig);
         concept(rig, option, paper);
         // `null` stands for no offer: an argument left out would be filled from the file.
-        const messages = rig.misses("concept", offered ?? null).map((m) => m.message);
+        const messages = (await rig.misses("concept", offered ?? null)).map((m) => m.message);
         assert.deepEqual(messages, [
           "--option: offer every option of concept.json once, by its id and sentence " +
             `(${wrong}). If you take an option out of concept.json, name it to the owner with ` +
@@ -308,38 +308,38 @@ describe("submit on a new film", () => {
   }
 
   test("takes the file's options in any order, however their accents and ends are typed", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       concept(rig, option, { ...paper, sentence: "Cafe\u0301 by the quay. " });
       assert.deepEqual(
-        rig.misses("concept", [{ id: paper.id, line: " Caf\u00e9 by the quay." }, own]),
+        await rig.misses("concept", [{ id: paper.id, line: " Caf\u00e9 by the quay." }, own]),
         [],
       );
     }));
 
   test("checks the offer again after the owner asks for changes", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       concept(rig, option, paper);
-      rig.pass("concept", "changes");
-      assert.match(rig.misses("concept", [own])[0]?.message ?? "", /left out: cut-paper/);
-      assert.deepEqual(rig.misses("concept", [own, other]), []);
+      await rig.pass("concept", "changes");
+      assert.match((await rig.misses("concept", [own]))[0]?.message ?? "", /left out: cut-paper/);
+      assert.deepEqual(await rig.misses("concept", [own, other]), []);
     }));
 
   test("suggests nothing for an option with no id, and names it by its place", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { id: _, ...nameless } = paper;
       concept(rig, option, nameless);
-      const messages = rig.misses("concept", null).map((m) => m.message);
+      const messages = (await rig.misses("concept", null)).map((m) => m.message);
       assert.equal(messages[0], "concept.json option #2, field id: is missing");
       assert.ok(messages[1]?.endsWith(` Offer: ${said(option)}`), messages[1]);
       assert.doesNotMatch(messages.join(), /undefined/);
     }));
 
   test("approves a concept submitted before critics and offers were asked for", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { critic: _, feeling: __, ...old } = option;
       concept(rig, old);
       rig.journalled("concept");
@@ -347,8 +347,8 @@ describe("submit on a new film", () => {
     }));
 
   test("names every option's faults at once, each with the shape to write", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { critic: _, ...unjudged } = option;
       const long = { by: "critic", failed: [{ question: "real", why: "w".repeat(301) }] };
       concept(
@@ -357,7 +357,9 @@ describe("submit on a new film", () => {
         { ...option, id: "b", critic: "passed" },
         { ...option, id: "c", critic: long, material: [{ what: "x", path: "no.png" }] },
       );
-      const messages = rig.misses("concept", [{ id: "ghost", line: "G" }]).map((m) => m.message);
+      const messages = (await rig.misses("concept", [{ id: "ghost", line: "G" }])).map(
+        (m) => m.message,
+      );
       const starts = [
         "concept.json option b, field critic: ",
         "concept.json option c, field critic/failed/0/why: must be at most 300 characters",
@@ -375,47 +377,50 @@ describe("submit on a new film", () => {
     }));
 
   test("asks each submitted option for its feeling, and says what to write", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { feeling: _, ...without } = option;
       concept(rig, without);
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message),
+        (await rig.misses("concept")).map((m) => m.message),
         [
           'concept.json option cold-open, field feeling: is missing: add "feeling": one plain ' +
             "sentence, on one line, on what the viewer should feel",
         ],
       );
       concept(rig, { ...option, feeling: " " });
-      assert.match(rig.misses("concept")[0]?.message ?? "", /field feeling: must have a visible/);
+      assert.match(
+        (await rig.misses("concept"))[0]?.message ?? "",
+        /field feeling: must have a visible/,
+      );
       concept(rig, option);
-      assert.deepEqual(rig.misses("concept"), []);
+      assert.deepEqual(await rig.misses("concept"), []);
     }));
 
   test("takes an option its critic flagged for the feeling", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const failed = [{ question: "feeling", why: "the tour of the logs; cut it first" }];
       concept(rig, { ...option, critic: { by: "critic", failed } });
-      assert.deepEqual(rig.misses("concept"), []);
+      assert.deepEqual(await rig.misses("concept"), []);
     }));
 
   test("takes an empty material list, not a missing one", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { material: _, ...without } = option;
       concept(rig, without);
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message),
+        (await rig.misses("concept")).map((m) => m.message),
         ["concept.json option cold-open, field material: is missing"],
       );
       concept(rig, { ...option, material: [] });
-      assert.deepEqual(rig.misses("concept"), []);
+      assert.deepEqual(await rig.misses("concept"), []);
     }));
 
   test("refuses the film's own working files as material", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       rig.put("concept.json", "{}");
       rig.put("research/references.md", "A note.");
       const notes = [
@@ -428,14 +433,14 @@ describe("submit on a new film", () => {
       for (const path of notes) {
         concept(rig, { ...option, material: [{ what: "a note", path }] });
         assert.match(
-          rig.misses("concept")[0]?.message ?? "",
+          (await rig.misses("concept"))[0]?.message ?? "",
           /is the film's own working file/,
           path,
         );
       }
       concept(rig, { ...option, material: [{ what: "a note", path: "research/subject.md" }] });
       assert.deepEqual(
-        rig.misses("concept").map((m) => m.message),
+        (await rig.misses("concept")).map((m) => m.message),
         [
           "concept.json option cold-open, field material/0/path: research/subject.md is the film's " +
             "own working file, not material it will show",
@@ -444,25 +449,25 @@ describe("submit on a new film", () => {
     }));
 
   test("refuses a material path that is not a file of the film folder", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       for (const path of ["no/such.png", "research"]) {
         concept(rig, { ...option, material: [{ what: "a still", path }] });
-        const [miss] = rig.misses("concept");
+        const [miss] = await rig.misses("concept");
         assert.match(miss?.message ?? "", /option cold-open, field material\/0\/path/, path);
       }
       rig.put("concept.json", "{");
-      assert.match(rig.misses("concept")[0]?.message ?? "", /is not JSON/);
+      assert.match((await rig.misses("concept"))[0]?.message ?? "", /is not JSON/);
     }));
 
   test("fact-checks the script, then parses film.json at look", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       concept(rig, option);
-      rig.pass("concept");
+      await rig.pass("concept");
       writeBeats(rig.put);
       rig.put("script.md", "It is 41% faster.");
-      assert.deepEqual(rig.misses("script"), [
+      assert.deepEqual(await rig.misses("script"), [
         { path: "script.md", message: 'script.md:1: "41" has no source or valid measurement' },
       ]);
       const source = { url: "https://example.org", title: "A page", retrieved: "2026-12-20" };
@@ -472,23 +477,23 @@ describe("submit on a new film", () => {
       rig.journalled("script");
       rig.put("stylesheet.md", "x");
       rig.put("film.json", JSON.stringify({ ...FILM, fps: 29 }));
-      assert.match(rig.misses("look")[0]?.message ?? "", /^film\.json \/fps:/);
+      assert.match((await rig.misses("look"))[0]?.message ?? "", /^film\.json \/fps:/);
       rig.put("film.json", JSON.stringify(FILM));
-      assert.deepEqual(rig.misses("look"), []);
+      assert.deepEqual(await rig.misses("look"), []);
     }));
 
   test("next carries the current stage's brief and no other", () =>
-    withFilm("film", (rig) => {
-      toConcept(rig);
+    withFilm("film", async (rig) => {
+      await toConcept(rig);
       const { brief } = rig.process.next() ?? {};
       assert.match(brief?.join("\n") ?? "", /concept\.json/);
       assert.doesNotMatch(brief?.join("\n") ?? "", /measurement\.json|stylesheet|facts\.json/);
     }));
 
   test("lab mode checks no output and sends no brief", () =>
-    withFilm("lab", (rig) => {
+    withFilm("lab", async (rig) => {
       assert.equal(Object.hasOwn(rig.process.next() ?? {}, "brief"), false);
-      assert.deepEqual(rig.misses("research"), []);
+      assert.deepEqual(await rig.misses("research"), []);
     }));
 });
 
