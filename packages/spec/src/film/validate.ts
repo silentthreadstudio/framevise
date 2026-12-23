@@ -49,17 +49,87 @@ export interface FilmInput {
   marks?: Iterable<string>;
 }
 
+/*
+ * A film may come from a stranger, so nothing a message repeats of it grows with it: a name is cut
+ * and a list is counted. `validateFilm` and `framevise cues build` share these limits.
+ */
+
+/** The longest a beat id, a trigger or cue name, or an effect id may be and be repeated whole. */
+export const NAME_MAX = 200;
+/** The most a mark is repeated whole: `beat:<id>.cue:<name>` with both at `NAME_MAX`, and room. */
+export const MARK_MAX = 2 * NAME_MAX + 20;
+/** The most issues or misses one answer lists, before it says how many more there are. */
+export const MISSES_MAX = 100;
+/** The most names one message lists, before it says how many more there are. */
+const NAMES_MAX = 10;
+
+/** `name` as a message repeats it: whole up to `max` characters, else its start and `…`. */
+export function shortName(name: string, max: number = NAME_MAX): string {
+  return name.length <= max ? name : `${name.slice(0, 40)}…`;
+}
+
+/** A JSON Pointer (RFC 6901), each name in it cut as `shortName` cuts it. */
+export const jsonPointer = (path: readonly PropertyKey[]) =>
+  path.map((p) => `/${shortName(String(p)).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+/**
+ * The issues or misses of one answer: the first `MISSES_MAX`, then one that counts the rest. When
+ * some are left out, the first of each rule leads, so no kind of fault hides behind another.
+ */
+export class Misses<T extends { rule: string; file: string; path: string; message: string }> {
+  private readonly kept: T[] = [];
+  /** The first of each rule that came after the kept ones were full. */
+  private readonly late: T[] = [];
+  private readonly rules = new Set<string>();
+  private total = 0;
+
+  add(...misses: readonly T[]): void {
+    for (const miss of misses) {
+      this.total++;
+      const fresh = !this.rules.has(miss.rule);
+      this.rules.add(miss.rule);
+      if (this.kept.length < MISSES_MAX) this.kept.push(miss);
+      else if (fresh) this.late.push(miss);
+    }
+  }
+
+  list(): T[] {
+    if (this.total <= MISSES_MAX) return this.kept;
+    const seen = new Set<string>();
+    const firsts: T[] = [];
+    const others: T[] = [];
+    for (const miss of [...this.kept, ...this.late]) {
+      (seen.has(miss.rule) ? others : firsts).push(miss);
+      seen.add(miss.rule);
+    }
+    const shown = [...firsts, ...others].slice(0, MISSES_MAX);
+    // The count takes the rule of a fault in film.json's own shape when one is listed, so that a
+    // caller which keeps only those keeps the count too.
+    const like = shown.find((m) => m.rule === "shape" || m.rule === "source") ?? (shown[0] as T);
+    const message = `and ${this.total - shown.length} more are not listed: fix these first`;
+    return [...shown, { ...like, path: "", message }];
+  }
+}
+
 const FILM = "film.json";
-const beatFile = (id: string) => `beats/${id}/beat.json`;
-const pointer = (path: readonly PropertyKey[]) =>
-  path.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+const beatFile = (id: string) => `beats/${shortName(id)}/beat.json`;
+
+/** Zod's message, but for unknown keys too many or too long to repeat. */
+function shapeMessage(issue: z.core.$ZodIssue): string {
+  if (issue.code !== "unrecognized_keys") return issue.message;
+  const { keys } = issue;
+  if (keys.length <= NAMES_MAX && keys.every((k) => k.length <= NAME_MAX)) return issue.message;
+  const named = keys.slice(0, NAMES_MAX).map((k) => `"${shortName(k)}"`);
+  const more = keys.length > NAMES_MAX ? ` and ${keys.length - NAMES_MAX} more` : "";
+  return `Unrecognized key${keys.length > 1 ? "s" : ""}: ${named.join(", ")}${more}`;
+}
 
 function shapeIssues(file: string, error: z.ZodError): Issue[] {
   return error.issues.map((i) => ({
     rule: "shape",
     file,
-    path: pointer(i.path),
-    message: i.message,
+    path: jsonPointer(i.path),
+    message: shapeMessage(i),
   }));
 }
 
@@ -85,52 +155,60 @@ function parseFilm(raw: unknown): { data: Film; issues?: never } | { issues: Iss
   return film.success ? { data: film.data } : { issues: shapeIssues(FILM, film.error) };
 }
 
-/** Returns every issue found; an empty list means the film is valid. */
+/**
+ * Returns the issues found; an empty list means the film is valid. At most `MISSES_MAX` are listed,
+ * and then one more says how many were left out.
+ */
 export function validateFilm(input: FilmInput): Issue[] {
+  const issues = new Misses<Issue>();
   const film = parseFilm(input.film);
-  if (film.issues) return film.issues;
+  if (film.issues) {
+    for (const issue of film.issues) issues.add(issue);
+    return issues.list();
+  }
+  /** One at a time: a file of bad items holds more issues than a call takes arguments. */
+  const add = (found: readonly Issue[]) => {
+    for (const issue of found) issues.add(issue);
+  };
 
   const declared = Object.keys(film.data.formats) as FormatId[];
   const black = blackIssues(film.data.intendedBlack ?? []);
   if ("composition" in film.data) {
     const end = Math.max(...film.data.composition.windows.map((w) => w.to));
-    return [
-      ...missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared),
-      ...windowIssues(film.data.composition.windows),
-      ...black,
-      ...sourceIssues(film.data),
-      ...stillIssues(film.data.intendedStill ?? [], end),
-    ];
+    add(missingRoots(FILM, "/composition/roots", film.data.composition.roots, declared));
+    add(windowIssues(film.data.composition.windows));
+    add(black);
+    add(sourceIssues(film.data));
+    add(stillIssues(film.data.intendedStill ?? [], end));
+    return issues.list();
   }
 
   const end = film.data.beats.reduce((t, b) => t + b.dur, 0);
-  const issues: Issue[] = [
-    ...black,
-    ...stillIssues(film.data.intendedStill ?? [], end),
-    ...sourceIssues(film.data),
-  ];
+  add(black);
+  add(stillIssues(film.data.intendedStill ?? [], end));
+  add(sourceIssues(film.data));
   const declaredBeats = new Set<string>();
   const beats = new Map<string, Beat>();
   film.data.beats.forEach((ref, i) => {
     if (declaredBeats.has(ref.id)) {
-      issues.push(dup(FILM, `/beats/${i}/id`, "beat", ref.id));
+      issues.add(dup(FILM, `/beats/${i}/id`, "beat", ref.id));
       return;
     }
     declaredBeats.add(ref.id);
     // Own keys only: a beat id such as `constructor` must not find Object.prototype.
     const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {
-      issues.push({
+      issues.add({
         rule: "missing-beat",
         file: beatFile(ref.id),
         path: "",
-        message: `beat "${ref.id}" is declared in film.json but has no beat.json`,
+        message: `beat "${shortName(ref.id)}" is declared in film.json but has no beat.json`,
       });
       return;
     }
     const beat = Beat.safeParse(raw);
     if (beat.success) beats.set(ref.id, beat.data);
-    else issues.push(...shapeIssues(beatFile(ref.id), beat.error));
+    else add(shapeIssues(beatFile(ref.id), beat.error));
   });
 
   const known = new Set(input.marks ?? []);
@@ -147,25 +225,26 @@ export function validateFilm(input: FilmInput): Issue[] {
   /** What may start a mark: each source's id, a beat's cues and data series. */
   const prefixes = new Set(["beat", "data", ...filmSources(film.data).map((s) => s.id)]);
   for (const [id, beat] of beats) {
-    issues.push(...missingRoots(beatFile(id), "/roots", beat.roots, declared));
-    issues.push(...undeclaredFormats(beatFile(id), beat, declared));
-    issues.push(...unknownText(beatFile(id), beat, film.data.world.text));
+    add(missingRoots(beatFile(id), "/roots", beat.roots, declared));
+    add(undeclaredFormats(beatFile(id), beat, declared));
+    add(unknownText(beatFile(id), beat, film.data.world.text));
     for (const [path, time] of cueTimes(beat, declared)) {
       if ("mark" in time && !known.has(time.mark) && !unreadable(time.mark)) {
         const prefix = time.mark.slice(0, time.mark.indexOf(":"));
         const sourced = prefixes.has(prefix);
-        issues.push({
+        const mark = shortName(time.mark, MARK_MAX);
+        issues.add({
           rule: sourced ? "unknown-mark" : "unknown-source",
           file: beatFile(id),
           path,
           message: sourced
-            ? `"${time.mark}" names a mark the sources and the beats do not emit`
-            : `"${time.mark}" starts with "${prefix}", which is no source of this film`,
+            ? `"${mark}" names a mark the sources and the beats do not emit`
+            : `"${mark}" starts with "${shortName(prefix)}", which is no source of this film`,
         });
       }
     }
   }
-  return issues;
+  return issues.list();
 }
 
 function missingRoots(
@@ -204,12 +283,12 @@ function sourceIssues({ timeline, sources }: Film): Issue[] {
   (sources ?? []).forEach(({ id, kind }, i) => {
     const path = `/sources/${i}/id`;
     if (id === "beat" || id === "data") issue(path, `"${id}" is reserved, so no source takes it`);
-    if (seen.has(id)) issue(path, `source id "${id}" is used twice`);
+    if (seen.has(id)) issue(path, `source id "${shortName(id)}" is used twice`);
     seen.add(id);
     if (kind !== "voice") return;
     const one = "one voice is supported today, with the id voice";
     if (voiced) issue(`/sources/${i}`, `this is a second voice: ${one}`);
-    else if (id !== "voice") issue(path, `a voice named "${id}": ${one}`);
+    else if (id !== "voice") issue(path, `a voice named "${shortName(id)}": ${one}`);
     voiced = true;
   });
   return issues;
@@ -225,8 +304,8 @@ function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId
       issues.push({
         rule: "undeclared-format",
         file,
-        path: pointer(["cues", name, "formats", f]),
-        message: `cue "${name}" has a time for format ${f}, which the film does not declare`,
+        path: jsonPointer(["cues", name, "formats", f]),
+        message: `cue "${shortName(name)}" has a time for format ${f}, which the film does not declare`,
       });
     }
   }
@@ -239,20 +318,22 @@ function undeclaredFormats(file: string, beat: Beat, declared: readonly FormatId
  */
 function cueTimes(beat: Beat, declared: readonly FormatId[]): [string, CueTime][] {
   const out: [string, CueTime][] = [];
-  for (const [name, t] of Object.entries(beat.triggers)) out.push([pointer(["triggers", name]), t]);
+  for (const [name, t] of Object.entries(beat.triggers))
+    out.push([jsonPointer(["triggers", name]), t]);
   for (const [name, t] of Object.entries(beat.cues)) {
     if (Array.isArray(t)) {
-      for (const [i, x] of t.entries()) out.push([pointer(["cues", name, i]), x]);
+      for (const [i, x] of t.entries()) out.push([jsonPointer(["cues", name, i]), x]);
       continue;
     }
-    out.push([pointer(["cues", name]), t]);
+    out.push([jsonPointer(["cues", name]), t]);
     for (const [f, x] of Object.entries(t.formats ?? {})) {
-      if (declared.includes(f as FormatId)) out.push([pointer(["cues", name, "formats", f]), x]);
+      if (declared.includes(f as FormatId))
+        out.push([jsonPointer(["cues", name, "formats", f]), x]);
     }
   }
-  for (const [i, s] of beat.sfx.entries()) out.push([pointer(["sfx", i, "at"]), s.at]);
+  for (const [i, s] of beat.sfx.entries()) out.push([jsonPointer(["sfx", i, "at"]), s.at]);
   for (const [i, x] of (beat.text ?? []).entries()) {
-    out.push([pointer(["text", i, "on"]), x.on], [pointer(["text", i, "off"]), x.off]);
+    out.push([jsonPointer(["text", i, "on"]), x.on], [jsonPointer(["text", i, "off"]), x.off]);
   }
   return out;
 }
@@ -267,7 +348,7 @@ function unknownText(file: string, beat: Beat, text: Film["world"]["text"]): Iss
             rule: "unknown-text" as const,
             file,
             path: `/text/${i}/id`,
-            message: `"${id}" is not a key of world.text in film.json`,
+            message: `"${shortName(id)}" is not a key of world.text in film.json`,
           },
         ],
   );
@@ -285,7 +366,7 @@ function windowIssues(windows: readonly Window[]): Issue[] {
         rule: "window-range",
         file: FILM,
         path: `/composition/windows/${i}`,
-        message: `window "${w.id}" ends at ${w.to}, not after its start at ${w.from}`,
+        message: `window "${shortName(w.id)}" ends at ${w.to}, not after its start at ${w.from}`,
       });
     }
   });
@@ -298,7 +379,7 @@ function windowIssues(windows: readonly Window[]): Issue[] {
         rule: "window-overlap",
         file: FILM,
         path: `/composition/windows/${i}`,
-        message: `window "${w.id}" starts at ${w.from}, inside window "${reach.id}" (${reach.from}-${reach.to})`,
+        message: `window "${shortName(w.id)}" starts at ${w.from}, inside window "${shortName(reach.id)}" (${reach.from}-${reach.to})`,
       });
     }
     if (!reach || w.to > reach.to) reach = w;
@@ -347,5 +428,10 @@ function stillIssues(spans: readonly StillSpan[], end: number): Issue[] {
 }
 
 function dup(file: string, path: string, what: string, id: string): Issue {
-  return { rule: "duplicate-id", file, path, message: `${what} id "${id}" is used twice` };
+  return {
+    rule: "duplicate-id",
+    file,
+    path,
+    message: `${what} id "${shortName(id)}" is used twice`,
+  };
 }
