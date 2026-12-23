@@ -145,7 +145,7 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
 ```
 
 The mix runs a block at a time, its buses in temporary files that the system removes, so its memory does not
-grow with the film: 0.5 GB for 3 minutes, 0.7 GB for 15 (macOS "peak memory footprint"). Those files take a
+grow with the film: 0.3 GB for 3 minutes and for 15, with a voice or without (macOS "peak memory footprint"). Those files take a
 few GB of disk for a 15 minute film. On a full disk the job says so, and no half-written WAV is left.
 
 `lufs` and `dbtp` are measured on the 24-bit samples written to `mix.wav`. `flags` names what the mix could
