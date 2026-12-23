@@ -256,7 +256,10 @@ Not repeatable, and not detected:
 - An animation or transition in a sandboxed frame or a frame of another origin is ended before a
   frame is taken: what the page does on hearing of it may land a frame apart.
 - An element that moves and fades at once under a transition may differ by a few levels of a colour
-  at its edge, too little to see.
+  at its edge, in a few frames: the film looks the same, its hashes do not.
+- A slide under a transition beside a box moved by `requestAnimationFrame` may, in a take now and
+  then, draw an edge differently for a few frames: faint, and again the hashes differ.
+  A film that needs equal takes of either page can ask for `"motion": "instant"`.
 - A card revealed on scroll by an `IntersectionObserver` may start a frame later in one take.
 - A scroll-driven animation may differ while its box is scrolled a step at a time.
 - `will-change` put on an element as it moves may draw its edge differently.
