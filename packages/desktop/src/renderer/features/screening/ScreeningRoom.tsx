@@ -27,6 +27,7 @@ import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/rel
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
+import { stepTitle } from "../../shared/words.ts";
 import { Controls } from "./Controls.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
@@ -105,7 +106,7 @@ export function ScreeningRoom(props: ScreeningProps) {
     return (
       <Waiting
         film={film}
-        title={gone ? "Nothing to review here" : `Review ${gate}`}
+        title={gone ? "Nothing to review here" : stepTitle(gate)}
         named={!gone}
         onOpen={props.onOpen}
         {...(silent ? { again: { busy: trying, onPress: () => setTries((n) => n + 1) } } : {})}
@@ -445,7 +446,7 @@ export function Room(props: RoomProps) {
         : submission;
   const declared = format ? shape?.formats[format] : undefined;
   const picture = file ? seen.get(file.path)?.size : undefined;
-  const title = gate === "animatic" ? "rough cut" : gate;
+  const title = stepTitle(gate);
 
   return (
     <div className="board screening">
@@ -472,7 +473,7 @@ export function Room(props: RoomProps) {
             {detail.mode === "lab" && " · lab"}
           </p>
           <h1 ref={heading} tabIndex={-1}>
-            Review {title}
+            {title}
           </h1>
           <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
             Go to the decision

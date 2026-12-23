@@ -53,12 +53,13 @@ describe("the app shell", () => {
     // The reloaded page has a new bridge listener and the same address.
     const html = shell(harness(first.page.location.hash));
     expect(html).toContain("tide-clock");
-    expect(html).toContain("Review styleframes</h1>");
+    expect(html).toContain("Approve the stills</h1>");
   });
 
   test("names the screen in the window's title", () => {
     expect(titleOf(null)).toBe("Films · framevise");
-    expect(titleOf("tide-clock.styleframes")).toBe("Review styleframes · tide-clock · framevise");
+    expect(titleOf("tide-clock.styleframes")).toBe("Approve the stills · Tide clock · framevise");
+    expect(titleOf("tide-clock.animatic", "Tide")).toBe("Approve the grey film · Tide · framevise");
   });
 
   test("tells subscribers about each routed gate until they leave", () => {

@@ -6,6 +6,7 @@ import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
+import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
@@ -39,9 +40,10 @@ export function App({
   const allFilms = !offline && gateId !== null;
   const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
   useEffect(() => bridge.setMenu({ allFilms, nextWaiting: next }), [bridge, allFilms, next]);
+  const name = films?.find((f) => f.film === gateId?.split(".")[0])?.title;
   useEffect(() => {
-    document.title = titleOf(gateId);
-  }, [gateId]);
+    document.title = titleOf(gateId, name);
+  }, [gateId, name]);
 
   /** What a menu choice is carried out on, as it is when the choice is made. */
   const latest = useRef({ films, offline });
@@ -95,9 +97,8 @@ export function App({
 }
 
 /** Which screen is up, for the window and for who switches between windows. */
-export function titleOf(gateId: string | null): string {
+export function titleOf(gateId: string | null, filmTitle?: string): string {
   if (gateId === null) return "Films · framevise";
-  const [film, ...stage] = gateId.split(".");
-  const name = stage.join(".") === "animatic" ? "rough cut" : stage.join(".");
-  return `Review ${name} · ${film} · framevise`;
+  const [film = "", ...stage] = gateId.split(".");
+  return `${stepTitle(stage.join("."))} · ${filmTitle ?? words(film)} · framevise`;
 }

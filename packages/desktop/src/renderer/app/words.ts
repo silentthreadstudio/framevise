@@ -1,40 +1,20 @@
 /** What the bar says about a film, its approvals and the agent. */
 import type { Job, RoomFilmSummary } from "@framevise/spec";
 import type { ConnectionState } from "../shared/engine/index.ts";
+import { stepTitle } from "../shared/words.ts";
+
+/** Each approval's name, as the bar says it. */
+export { stepName as approvalName } from "../shared/words.ts";
 
 /** The connection's state, or `silent`: framevise is there and does not answer. */
 export type Status = ConnectionState["status"] | "silent";
-
-/** Each gate's name, as the bar says it. A film may have others, said by their own id. */
-const APPROVALS: Record<string, string> = {
-  research: "Research",
-  concept: "Concept",
-  look: "Look",
-  styleframes: "Stills",
-  voice: "Voice",
-  animatic: "Rough cut",
-  beat: "Hardest scene",
-  film: "Film",
-  package: "Package",
-  publish: "Publish",
-};
-
-export function approvalName(gate: string): string {
-  const known = APPROVALS[gate];
-  if (known) return known;
-  const words = gate.replaceAll("-", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 /** The gate's own id in `<film>.<gate>`. */
 const gateOf = (gateId: string) => gateId.slice(gateId.indexOf(".") + 1);
 
 /** The line under a film's title: what the film waits for. */
 export function filmLine({ gate, approvals }: RoomFilmSummary): string {
-  if (gate) {
-    const id = gateOf(gate.gate_id);
-    return `${id === "film" ? "Finished film" : approvalName(id)}, waiting for you`;
-  }
+  if (gate) return stepTitle(gateOf(gate.gate_id));
   const all = approvals.of > 0 && approvals.done === approvals.of;
   return all ? "All approved" : "Nothing waits for you";
 }
