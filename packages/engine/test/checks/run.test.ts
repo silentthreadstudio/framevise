@@ -664,11 +664,8 @@ describe("runChecks over a film folder", () => {
     assert.equal(scored?.ok, false, scored?.message);
   });
 
-  /** A film with one cue name of 440,000 units and `marks` marks no source emits, read alone. */
-  const readHostile = (called: string, name: string, marks: number) => {
-    const bad = Array.from({ length: marks }, () => ({ mark: "nope:x" }));
-    const long = { ...BEATS(), b1: beat("b1", { cues: { [name]: bad } }) };
-    const dir = folder(called, theFilm(), long);
+  /** Reads the film at `dir` alone, and holds the refusal to its size and the memory to 300 MB. */
+  const readAlone = (dir: string) => {
     // A child of its own, so that what the other tests hold is not counted.
     const read = join(import.meta.dirname, "../../src/film/index.ts");
     const code = `
@@ -691,6 +688,13 @@ describe("runChecks over a film folder", () => {
     return ms as number;
   };
 
+  /** A film with one cue name of 440,000 units and `marks` marks no source emits, read alone. */
+  const readHostile = (called: string, name: string, marks: number) => {
+    const bad = Array.from({ length: marks }, () => ({ mark: "nope:x" }));
+    const long = { ...BEATS(), b1: beat("b1", { cues: { [name]: bad } }) };
+    return readAlone(folder(called, theFilm(), long));
+  };
+
   test("refuses a 450 kB film with one very long cue name in under 300 MB", () => {
     readHostile("long-name", "n".repeat(440_000), 600);
   });
@@ -698,6 +702,16 @@ describe("runChecks over a film folder", () => {
   test("refuses one whose long name is all flags in under 2 s", () => {
     const ms = readHostile("flag-name", "\u{1F1E8}\u{1F1F4}".repeat(110_000), 2000);
     assert.ok(ms < 2000, `took ${ms} ms`);
+  });
+
+  test("refuses a beat id of 440,000 characters beside 5,000 cues in under 300 MB", () => {
+    const f = theFilm((x) => {
+      x.beats = [{ id: "s".repeat(440_000), dur: DUR, dir: "x" }];
+    });
+    const dir = folder("long-beat-id", f, {});
+    const cues = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`c${i}`, { t: 0 }]));
+    put(dir, "x/beat.json", beat("b1", { cues }));
+    readAlone(dir);
   });
 
   test("holds the judging code to what CHECKS_VERSION was made for", () => {

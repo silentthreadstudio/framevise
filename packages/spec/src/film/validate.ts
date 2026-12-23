@@ -268,6 +268,16 @@ export function validateFilm(input: FilmInput): Issue[] {
       return;
     }
     declaredBeats.add(ref.id);
+    // Refused unread, as `cues build` refuses it: every cue's mark below would repeat the id.
+    if (ref.id.length > NAME_MAX) {
+      issues.add("shape", () => ({
+        rule: "shape",
+        file: FILM,
+        path: `/beats/${i}/id`,
+        message: `this name is longer than ${NAME_MAX} characters: shorten it`,
+      }));
+      return;
+    }
     // Own keys only: a beat id such as `constructor` must not find Object.prototype.
     const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {

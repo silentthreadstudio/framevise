@@ -257,3 +257,33 @@ describe("a cut name", () => {
     assert.ok(twice.some((i) => i.message === `source id ${said} is used twice`));
   });
 });
+
+describe("a beat id longer than 200 characters", () => {
+  const ref = (id: string) => ({ id, dur: 1, dir: "x" });
+  const read = (id: string) => {
+    const film = {
+      ...(structuredClone(loadFixture("valid/beat-film").film) as Json),
+      beats: [ref(id)],
+    };
+    return validateFilm({
+      film,
+      beats: { [id]: { id, triggers: {}, cues: {}, sfx: [], roots: {} } },
+    });
+  };
+
+  test("is refused in film.json, and its beat is not read", () => {
+    const issues = read("s".repeat(NAME_MAX + 1));
+    assert.deepEqual(
+      issues.filter((i) => i.path !== "" && i.file !== "film.json"),
+      [],
+    );
+    assert.deepEqual(
+      issues.filter((i) => i.path === "/beats/0/id").map((i) => [i.rule, i.file, i.message]),
+      [["shape", "film.json", "this name is longer than 200 characters: shorten it"]],
+    );
+  });
+
+  test("of 200 characters is taken", () => {
+    assert.ok(read("s".repeat(NAME_MAX)).every((i) => i.path !== "/beats/0/id"));
+  });
+});

@@ -191,7 +191,7 @@ describe("the cues build route", () => {
     refused(
       (h) => authored(h.film, { cues: { ["n".repeat(100_000)]: [{ t: 0 }, { t: 0 }] } }),
       (e) => {
-        assert.match(said(e), /beats\/b2\/beat\.json\/cues\/n{40}… \(long-name\)/);
+        assert.match(said(e), /beats\/b2\/beat\.json\/cues\/n{24}…n{15} \(long-name\)/);
         assert.ok(said(e).length < 1000, `${said(e).length} characters`);
       },
     ));
