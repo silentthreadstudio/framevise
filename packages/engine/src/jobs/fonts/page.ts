@@ -175,10 +175,19 @@ const SCRIPT = String.raw`
   };
   // Symbol markers are drawn as shapes, by no font.
   const SHAPES = /^(none|disc|circle|square|disclosure-open|disclosure-closed)$/;
-  const pseudos = (n, s) => {
+  // Asking every element its first letter and line costs, so only where a rule of its tree names
+  // one. A sheet that cannot be read may.
+  const names = (rules) => [...rules].some((r) =>
+    r.selectorText?.includes(":first-l") || (r.styleSheet && firsts(r.styleSheet)) || (r.cssRules && names(r.cssRules)));
+  const firsts = (sheet) => {
+    try { return names(sheet.cssRules); } catch { return true; }
+  };
+  const pseudos = (n, s, lettered) => {
     for (const p of ["::before", "::after"]) {
       const g = getComputedStyle(n, p);
-      if (g.display !== "none" && shown(n, g)) styled(g, written(g.content));
+      const text = written(g.content);
+      // Most have none, and whether it is seen costs more than what it writes.
+      if (text && g.display !== "none" && shown(n, g)) styled(g, text);
     }
     if (s.display.includes("list-item")) {
       const m = getComputedStyle(n, "::marker");
@@ -188,7 +197,7 @@ const SCRIPT = String.raw`
         : /^["']/.test(type) ? type.slice(1, -1) : "0123456789.";
       if (shown(n, m)) styled(m, own);
     }
-    if (s.display !== "inline" && s.display !== "contents") {
+    if (lettered && s.display !== "inline" && s.display !== "contents") {
       for (const p of ["::first-letter", "::first-line"]) {
         const f = getComputedStyle(n, p);
         const other = f.fontFamily !== s.fontFamily || f.fontWeight !== s.fontWeight || f.fontStyle !== s.fontStyle;
@@ -223,6 +232,7 @@ const SCRIPT = String.raw`
   };
   const walk = (root) => {
     const walker = document.createTreeWalker(root, 5);
+    const lettered = [...root.styleSheets, ...root.adoptedStyleSheets].some(firsts);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.nodeType === 3) {
         const e = above(n);
@@ -251,7 +261,7 @@ const SCRIPT = String.raw`
       if (/^(head|script|style|meta|link|title|template|noscript|br|hr)$/.test(n.localName)) continue;
       const s = getComputedStyle(n);
       widget(n, s);
-      if (!/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s);
+      if (!/^(img|input|textarea|select|video|canvas|iframe|frame)$/.test(n.localName)) pseudos(n, s, lettered);
     }
   };
   window.__fvFonts = () => {
