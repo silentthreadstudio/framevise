@@ -230,8 +230,8 @@ Not repeatable, and not detected:
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
   such work is done may do so a frame later in one take than in another.
 - `server.mjs` sees the real clock and an unseeded `Math.random`. Answer from the request alone.
-- `document.timeline.currentTime` runs on the real clock. To draw from time, use `performance.now()`
-  or the `requestAnimationFrame` timestamp.
+- `document.timeline.currentTime` stands still. To draw from time, use `performance.now()` or the
+  `requestAnimationFrame` timestamp.
 - A web worker in the page runs on the real clock (`performance.now()` and `Date` too), with its own
   unseeded `Math.random`.
 - Requests due together that the [order of answers](#how-long-an-answer-takes) cannot tell apart land

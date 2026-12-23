@@ -175,6 +175,9 @@ export class Navigation {
     const session = await page.context().newCDPSession(page);
     await session.send("Page.enable");
     await session.send("Network.enable");
+    // CSS animations stand still in a document made after this only when the last session attached
+    // said so: the one `capture.ts` sent no longer counts once this one is there.
+    await session.send("Animation.setPlaybackRate", { playbackRate: 0 });
     // The page's first document has nothing before it, as in a new tab: without this, a step back
     // there would take the rig's screen away.
     await session.send("Page.resetNavigationHistory");

@@ -198,6 +198,32 @@ go.onclick = () => {
   });
 });
 
+describe("the browser's clock for animations", { skip }, () => {
+  test("stands still in the film's page and in the pages it goes to", async () => {
+    const read = `<script>setTimeout(() => {
+  const then = document.timeline.currentTime;
+  setTimeout(() => ${say("document.timeline.currentTime - then")}, 300);
+}, 700);</script>`;
+    const { said } = await take(
+      { "index.html": html(`${link("two.html")}${read}`), "two.html": html(read, "#000") },
+      [hold(600), ...click("#go"), hold(1000)],
+    );
+    assert.deepEqual(said, [0, 0]);
+  });
+
+  // Work takes real time and no film time: a transition must not run out during it. The recorder
+  // ends it on frame 1; one that ran out by itself would have sent the page on in frame 0.
+  test("so a page busy as a transition starts is filmed like any other", async () => {
+    const busy = html(`<p id="p" style="transition:color .2s">splash</p><script>
+p.ontransitionend = () => { location.href = "two.html"; };
+getComputedStyle(p).color; p.style.color = "red"; getComputedStyle(p).color;
+for (let i = 0; i < 6e8; i++) Math.imul(i, i);</script>`);
+    const { events } = await take({ "index.html": busy }, [hold(600)]);
+    const gone = events.find((e) => e.kind === "navigate");
+    assert.equal(gone?.frame, 1);
+  });
+});
+
 const SPIN = `<style>@keyframes x{to{transform:rotate(1turn)}}i{display:block;width:40px;height:40px;
 background:#f70;animation:x 1s linear infinite}</style><i></i>`;
 
