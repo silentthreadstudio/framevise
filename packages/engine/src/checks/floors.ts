@@ -660,7 +660,7 @@ function sight(
   s.samples.push({ at: frame, line });
 }
 
-const again = (s: Sighting) =>
+const seenOn = (s: Sighting) =>
   s.frames > 1 ? `, seen on ${s.frames} frames from frame ${s.first} to frame ${s.last}` : "";
 
 /** One finding for each frame on which something is at its smallest. */
@@ -772,8 +772,8 @@ const CHANGED = 32;
 const TEXT_SHARE = 0.05;
 /** A drawing is gone when this share of its ink changes with the shapes unpainted. */
 const GONE_SHARE = 0.9;
-/** A copy matches its frame when no more than this share of the rest of it changed. */
-const REST_SHARE = 0.0005;
+/** A copy matches its frame when no more than this share of what lies elsewhere changed. */
+const ELSEWHERE_SHARE = 0.0005;
 
 type Box = Pick<TextLine, "x" | "y" | "w" | "h">;
 
@@ -863,7 +863,7 @@ function otherwiseDrawn(frame: Picture, copy: PageCopy, lines: readonly Box[]): 
   }
   let other = 0;
   for (let i = 0; i < known.length; i++) if (!known[i] && changed(frame, copy, i)) other++;
-  return other > REST_SHARE * known.length;
+  return other > ELSEWHERE_SHARE * known.length;
 }
 
 /**
@@ -885,7 +885,7 @@ function sameFrame(frame: Picture, plain: PageCopy, lines: readonly Box[]): bool
   let other = 0;
   for (let i = 0; i < frame.w * frame.h; i++) if (changed(frame, plain, i)) other++;
   return (
-    other <= REST_SHARE * frame.w * frame.h &&
+    other <= ELSEWHERE_SHARE * frame.w * frame.h &&
     lines.every((line) => {
       const { ink } = inkOf(frame, line);
       const gone = ink.filter((i) => changed(frame, plain, i)).length;
@@ -1029,7 +1029,7 @@ function untold(
       `could not tell at ${clock(s.at / fps)} whether ` +
       `${many ? `these ${group.length} lines are` : "this is"} text: ${said.why}. ` +
       `If ${many ? "they are, they are" : "it is, it is"} too small: ` +
-      `${many ? "the worst " : ""}${described(s.worst, floor)}${again(s)}; ` +
+      `${many ? "the worst " : ""}${described(s.worst, floor)}${seenOn(s)}; ` +
       `the floor is ${floor} px cap`;
     const unseen = group.some((o) => (says.get(o) as typeof said).unseen);
     const note = unseen ? { note: PAGE_UNSEEN } : {};
@@ -1098,7 +1098,7 @@ export async function checkFloors(
     let small: Sighting[] = [];
     let says = new Map<Sighting, Says>();
     const doubtful: Sighting[] = [];
-    const measure = (l: TextLine) => {
+    const tally = (l: TextLine) => {
       if (l.capPx === undefined) {
         if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
       } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
@@ -1110,7 +1110,7 @@ export async function checkFloors(
         for (const l of textLines(rgb, decoded.w, decoded.h)) {
           if (under(l)) sight(small, l, frame, rgb, decoded.w);
           else {
-            measure(l);
+            tally(l);
             if ((l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
               sight(doubtful, { ...l, capPx: l.asCapsPx as number }, frame, rgb, decoded.w);
             }
@@ -1121,7 +1121,7 @@ export async function checkFloors(
       }
       if (small.length > 0) {
         const rested = await atRest(small, file, v.frames, v.fps, under, exec);
-        for (const s of rested) if (!under(s.worst)) measure(s.worst);
+        for (const s of rested) if (!under(s.worst)) tally(s.worst);
         small = rested.filter((s) => under(s.worst));
       }
     } finally {
@@ -1150,7 +1150,7 @@ export async function checkFloors(
     const failed = (s: Sighting) => {
       const said = says.get(s);
       const words = said?.is === "text" && said.words ? `${JSON.stringify(said.words)}: ` : "";
-      return `${words}${described(s.worst, floor)}${again(s)}`;
+      return `${words}${described(s.worst, floor)}${seenOn(s)}`;
     };
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, v.fps));
