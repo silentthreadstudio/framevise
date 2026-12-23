@@ -127,8 +127,8 @@ export const BACKUP = /(^|\/)(#[^/]*#|[^/]*~)$/;
 /** Folders whose files draw nothing, and dot files and folders but HyperFrames' served state. */
 const NOT_AN_INPUT =
   /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;
-/** A file whose text can have a picture drawn. */
-export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json)$/i;
+/** A file whose text can have a picture drawn: pages, styles, scripts, drawings, data, playlists. */
+export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json|gltf|m3u8|ffconcat)$/i;
 /** A reviewer's written note: it counts only when the film names the folder. */
 const REVIEW = /^critique\/.*\.(md|txt)$/i;
 export interface FilmState {

@@ -76,7 +76,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   command again. `done` returns `outputs[]` and a `note` about the sound: the track is silent for now, so tell the
   owner. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
   beat drops its last frame or holds it for one more. A beat that draws another beat's video exits 4 while that video
-  is old. A film that is one composition has no beats to assemble: put `beats` in place of `composition` in
+  is old. The video is watched by its name, written out in a page, style, script, data file or list (`.m3u8`,
+  `.ffconcat`, `.gltf`); a name built in script cannot be seen. A film that is one composition has no beats to assemble: put `beats` in place of `composition` in
   `film.json`, each with a `beat.json` and a page. The engine
   records what each video was made from in its own journal, not in the film folder.
 - `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,

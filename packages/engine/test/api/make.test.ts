@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
   appendFileSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -61,6 +62,7 @@ for (let k = 1; k <= count; k++) {
 `;
 
 const SIZES = { "9x16": [64, 96], "16x9": [96, 64] } as const;
+const rootPages = { "9x16": "b2-9x16.html", "16x9": "b2-16x9.html" };
 
 const json = (file: string, value: unknown) => {
   mkdirSync(dirname(file), { recursive: true });
@@ -292,6 +294,32 @@ describe("assemble", () => {
     done(await f.assemble());
     assert.deepEqual(old(await judged(f)), []);
   });
+
+  for (const list of ["m3u8", "ffconcat", "gltf"]) {
+    test(`refuses an old video that a beat draws through a .${list} file`, async () => {
+      const f = await newFilm(`listed-${list}`);
+      // b2's page lies at the film root, so it may draw b1's video; it names it in the list only.
+      const beat = JSON.parse(readFileSync(join(f.dir, "beats/b2/beat.json"), "utf8"));
+      json(join(f.dir, "beats/b2/beat.json"), { ...beat, roots: rootPages });
+      for (const name of Object.values(rootPages)) {
+        writeFileSync(join(f.dir, name), `<video src="l.${list}">`);
+        const png = `beats/b2/${name.replace("b2-", "")}.png`;
+        copyFileSync(join(f.dir, png), join(f.dir, `${name}.png`));
+      }
+      writeFileSync(join(f.dir, `l.${list}`), "beats/b1/renders/b1-9x16.mp4\n");
+      await f.render("b1");
+      done(await f.assemble({ beat: "b1" }));
+      await f.render();
+      done(await f.assemble());
+      writeFileSync(join(f.dir, "beats/b1/9x16.html"), "<html>rewound</html>");
+      await f.render();
+      const remake = /beat b2 draws .*run framevise render b1, then framevise assemble --beat b1/;
+      await assert.rejects(f.assemble(), refused("validation", remake));
+      done(await f.assemble({ beat: "b1" }));
+      await f.render();
+      done(await f.assemble());
+    });
+  }
 
   test("takes no editor's leftover for a change to the film", async () => {
     const f = await newFilm("editing");

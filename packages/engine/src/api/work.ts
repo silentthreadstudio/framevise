@@ -52,7 +52,7 @@ import {
 import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
-import { ENGINE_WRITES } from "../film/fingerprint.ts";
+import { DRAWS, ENGINE_WRITES } from "../film/fingerprint.ts";
 import {
   ANY_STILL,
   beatRoots,
@@ -743,10 +743,8 @@ const DATA_URL = /\bdata:[\w.+/;=-]*,[^\s"'`()<>]*/gi;
 /** What ends a word, and what ends a quoted or bracketed span, which may hold a space. */
 const WORD_BREAK = /[\s"'`()<>=,;|{}[\]?#]+/;
 const SPAN_BREAK = /["'`()<>?#\r\n]+/;
-/** The files that name others: pages, styles, scripts, drawings, data and playlists. */
-const NAMES_OTHERS = /\.(?:html?|css|[cm]?js|svg|json|gltf|m3u8|ffconcat)$/i;
 /**
- * The endings of a name worth looking up: a file that names others, one never drawn, or a picture,
+ * The endings of a name worth looking up: a file that names others (`DRAWS`), one never drawn, or a picture,
  * which a link may lead to a still.
  */
 const WORTH_LOOKING_UP =
@@ -878,7 +876,7 @@ async function refuseNeverDrawn(dir: string, unit: Unit, named: Named): Promise<
         }
         if (IN_STILLS.test(to)) throw refuseStill(name, to);
         // `film.json` is the film's own description: it names the sound it mixes.
-        if (seen.has(found) || to === "film.json" || !NAMES_OTHERS.test(found)) continue;
+        if (seen.has(found) || to === "film.json" || !DRAWS.test(found)) continue;
         seen.add(found);
         queue.push(found);
       }
