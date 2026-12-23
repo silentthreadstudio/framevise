@@ -266,7 +266,8 @@ export function checkContinuity(
           } else if (page.uncounted.has(name)) {
             why =
               `"${name}" in ${path} is only on what is never drawn or a composition's own ` +
-              "element: carry the name of a holder";
+              "element: carry the name of a holder, or, where that composition is written " +
+              `inline and is the holder, list "${name}" in its data-k`;
           } else if (page.loads) {
             ok = null;
             why =
