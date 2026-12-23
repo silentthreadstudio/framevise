@@ -496,6 +496,20 @@ def effect_sound(source: Signal, e: Effect, voiced: bool) -> Signal:
     return Signal(n, read)
 
 
+def ends_with_film(x: Signal, t: float, n: int) -> Signal:
+    """An effect placed at film second `t`: where it still rings at the film's last frame, sample n - 1, it
+    fades out over the FADE_S before it."""
+    i, nf = int(round(t * SR)), int(FADE_S * SR)
+    if i + x.n <= n:
+        return x
+
+    def read(a: int, b: int) -> np.ndarray:
+        left = n - 1 - (i + np.arange(a, b))  # samples from the last one
+        return x.read(a, b) * np.clip(left / nf, 0, 1)[:, None]
+
+    return Signal(x.n, read)
+
+
 def normalised(path: Path, voiced: bool, where: str) -> Signal:
     """An effect's file peak-normalised to 1, as the builders' loaders did."""
     a = decode(path)
@@ -524,7 +538,7 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
         if peaks is not None:
             peaks.append(true_peak(x))  # dBTP
         if not job.clips:
-            place(sbus, x, e.at)
+            place(sbus, ends_with_film(x, e.at, sbus.n), e.at)
             continue
         own = Meter()
         own.add(np.zeros((int(0.4 * SR), 2)))
@@ -537,7 +551,7 @@ def build_effects(job: MixJob, vbus: Track, peaks: list[float] | None = None) ->
         wv = (tv >= e.at) & (tv <= e.at + span)
         lv = lv_all[wv].max() if wv.any() else -200
         trim = min(0.0, (lv - EFFECTS_UNDER) - ls[w].max()) if (lv > v_floor and w.any()) else 0.0
-        place(sbus, x, e.at, trim)
+        place(sbus, ends_with_film(x, e.at, sbus.n), e.at, trim)
     if not job.clips:
         return sbus
     curve = limit(sbus, v_loud + EFFECTS_PLR)

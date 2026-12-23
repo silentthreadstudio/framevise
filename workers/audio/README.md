@@ -77,6 +77,7 @@ verdict. The two JSON examples below are checked against those types by
   where they meet. A very quiet stretch under the voice raises the music 6 dB over its own level at most.
 - `sections` are the film's beat windows: where the music sits closer than 8.5 LU under the voice inside one,
   its duck deepens there.
+- An effect still ringing at the film's last frame fades out over the last 10 ms.
 - `holds` are deliberate silences: voice and music are zero there; effects ring through.
 - Bounds: `duration` up to 900 s; `voiceBus.ratio` from 1 to 20, `attackMs` from 0.01 to 2000 and
   `releaseMs` from 0.01 to 9000 (the ranges ffmpeg's compressor accepts); the `duck` fields 0 or more; an
