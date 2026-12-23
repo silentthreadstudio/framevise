@@ -5,6 +5,7 @@ import {
   ROOM_TEXT_MAX,
   RoomDecideRequest,
   RoomEvent,
+  RoomFilmSummary,
   RoomNoteRequest,
 } from "../../src/index.ts";
 
@@ -45,5 +46,32 @@ describe("room API", () => {
     const job = { id: "j", kind: "render", status: "done" };
     assert.ok(ok(RoomEvent, { type: "job", seq: 1, film: "toy", job }));
     assert.equal(ok(RoomEvent, { type: "job", seq: 1, job }), false);
+  });
+});
+
+describe("a listed film", () => {
+  const film = {
+    film: "toy",
+    title: "The toy",
+    mode: "film",
+    stage: "research",
+    gate: null,
+    job: null,
+    approvals: { done: 0, of: 1, now: "research", steps: [{ id: "research", approved: false }] },
+  };
+
+  test("says its title and its approvals", () => {
+    assert.ok(ok(RoomFilmSummary, film));
+    assert.ok(ok(RoomFilmSummary, { ...film, approvals: { done: 0, of: 0, now: null, steps: [] } }));
+    for (const bad of [
+      { ...film, title: "" },
+      { ...film, title: undefined },
+      { ...film, approvals: undefined },
+      { ...film, approvals: { ...film.approvals, done: -1 } },
+      { ...film, approvals: { ...film.approvals, of: 1.5 } },
+      { ...film, approvals: { ...film.approvals, now: "Not A Slug" } },
+    ]) {
+      assert.equal(ok(RoomFilmSummary, bad), false, JSON.stringify(bad));
+    }
   });
 });

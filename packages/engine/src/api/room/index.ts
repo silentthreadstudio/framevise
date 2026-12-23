@@ -10,10 +10,13 @@ import { basename } from "node:path";
 import {
   type ApiError,
   Film as FilmSpec,
+  type Gate,
   type GateDecideResponse,
   type Job,
   type Note,
   ROOM_ORIGIN,
+  ROOM_TITLE_MAX,
+  type RoomApprovals,
   RoomDecideRequest,
   type RoomFilmResponse,
   type RoomFilmSummary,
@@ -74,12 +77,17 @@ export function createRoom(options: RoomOptions): Handler {
         const film = films.byDir(dir);
         const jobs = journal.jobs(film.slug);
         const job = (status: Job["status"]) => jobs.find((j) => j.status === status);
+        const gates = journal.gates(film.slug);
+        const gate = gates.find((g) => g.status === "pending") ?? null;
+        const stage = currentStage(film);
         found.push({
           film: film.slug,
+          title: titleOf(film),
           mode: film.process.mode,
-          stage: currentStage(film),
-          gate: journal.gates(film.slug).find((g) => g.status === "pending") ?? null,
+          stage,
+          gate,
           job: job("running") ?? job("queued") ?? null,
+          approvals: approvalsOf(film, gates, stage, gate),
         });
         told.delete(dir);
       } catch (e) {
@@ -234,6 +242,46 @@ export function createRoom(options: RoomOptions): Handler {
       headers.set("access-control-expose-headers", "accept-ranges, content-length, content-range");
     }
     return response;
+  };
+}
+
+/** `film.json`'s title, or the slug: the file may be half written, or not say one. */
+function titleOf(film: Film): string {
+  try {
+    const { title } = readFilmJson(film.dir, "film.json") as { title?: unknown };
+    const said = typeof title === "string" ? printable(title.trim()).slice(0, ROOM_TITLE_MAX) : "";
+    return said || film.slug;
+  } catch {
+    return film.slug;
+  }
+}
+
+/** The film's approvals, one for each of its steps that has a gate. */
+function approvalsOf(
+  film: Film,
+  gates: readonly Gate[],
+  stage: string | null,
+  pending: Gate | null,
+): RoomApprovals {
+  const { stages } = film.definition;
+  const approved = new Set(
+    gates.flatMap((g) =>
+      g.status === "decided" && g.decision.verdict === "approve" ? [g.gate_id] : [],
+    ),
+  );
+  const steps = stages.flatMap((s) =>
+    s.gate ? [{ id: s.gate, approved: approved.has(`${film.slug}.${s.gate}`) }] : [],
+  );
+  // The current step's own gate, or the first one after it: not every step has one.
+  const from = stage === null ? stages.length : stages.findIndex((s) => s.id === stage);
+  const next = stages
+    .slice(from)
+    .find((s) => s.gate && !approved.has(`${film.slug}.${s.gate}`))?.gate;
+  return {
+    done: steps.filter((s) => s.approved).length,
+    of: steps.length,
+    now: pending ? pending.gate_id.slice(film.slug.length + 1) : (next ?? null),
+    steps,
   };
 }
 

@@ -63,10 +63,20 @@ for (const { name, listen } of LISTENS) {
         assert.deepEqual(RoomFilmsResponse.parse(list.json()).films, [
           {
             film: "toy",
+            title: "toy",
             mode: "film",
             stage: "research",
             gate: { gate_id: "toy.research", stage: "research", status: "pending" },
             job: null,
+            approvals: {
+              done: 0,
+              of: 2,
+              now: "research",
+              steps: [
+                { id: "research", approved: false },
+                { id: "concept", approved: false },
+              ],
+            },
           },
         ]);
         const one = RoomFilmResponse.parse((await room.ask({ path: "/room/v0/films/toy" })).json());

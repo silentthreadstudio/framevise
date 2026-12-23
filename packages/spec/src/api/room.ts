@@ -14,9 +14,28 @@ import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE
 /** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
 export const ROOM_ORIGIN = "framevise-room://app";
 
+/** The longest film title the room is told, in characters. */
+export const ROOM_TITLE_MAX = 200;
+
+/**
+ * The approvals of a film, counted from the gates its own steps have, so a film with other gates
+ * shows its own number. `steps` names them in the order they come.
+ */
+export const RoomApprovals = z.strictObject({
+  /** How many are approved now; `of` is how many there are. */
+  done: z.int().nonnegative(),
+  of: z.int().nonnegative(),
+  /** The gate waiting, else the next one not approved; null when none is left. */
+  now: Slug.nullable(),
+  steps: z.array(z.strictObject({ id: Slug, approved: z.boolean() })),
+});
+export type RoomApprovals = z.infer<typeof RoomApprovals>;
+
 /** A registered film as the room lists it. */
 export const RoomFilmSummary = z.strictObject({
   film: Slug,
+  /** `film.json`'s title, or the slug when it has none to read. */
+  title: z.string().min(1).max(ROOM_TITLE_MAX),
   mode: ProcessMode,
   /** The stage the film is on, or null once every stage is done. */
   stage: Slug.nullable(),
@@ -24,6 +43,7 @@ export const RoomFilmSummary = z.strictObject({
   gate: Gate.nullable(),
   /** The job running, else the one queued, if any. */
   job: Job.nullable(),
+  approvals: RoomApprovals,
 });
 export type RoomFilmSummary = z.infer<typeof RoomFilmSummary>;
 
