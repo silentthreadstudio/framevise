@@ -121,6 +121,10 @@ on a thread of its own, so a call that never returns still meets the step limit.
 
 ## Going to another page
 
+A take stops, naming the address, when the browser cannot show a page and would put up its own: a
+redirect loop, or a page whose `X-Frame-Options` or `frame-ancestors` keeps it out of a frame. A page
+of `app/` that answers 404 or 500 with a body of its own is filmed like any other.
+
 A page the film's page goes to is on the first frame taken after it asks to go, and no frame before
 shows anything of it. The recorder holds the new document back, lets the film's clock stand and waits for
 it to load as for the first one, so neither the server's speed nor the machine's moves that frame.

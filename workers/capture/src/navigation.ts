@@ -103,6 +103,23 @@ const path = (url: string) => {
   return pathname + search;
 };
 
+/**
+ * Why the browser put a page of its own in place of the one at `url`. The headless one leaves that
+ * page blank, so nothing on a frame would say it.
+ */
+function unshown(url: string, error: string): string {
+  const [what, todo] =
+    error === "net::ERR_TOO_MANY_REDIRECTS"
+      ? ["it redirected too many times", "make its redirects end at a page"]
+      : error === "net::ERR_BLOCKED_BY_RESPONSE"
+        ? [
+            "it does not allow itself to be shown in a frame, and a take shows the page in one",
+            "remove X-Frame-Options and frame-ancestors from its answer",
+          ]
+        : [`it failed with ${error}`, "open it in a browser and fix what app/ answers there"];
+  return `the browser could not show ${path(url)}: ${what}; ${todo}`;
+}
+
 export class Navigation {
   /** Set once the take runs. Until then a navigation is brought in and not told of. */
   film: Film | undefined;
@@ -123,6 +140,8 @@ export class Navigation {
   readonly #replaced: string[] = [];
   /** The status of the last document the frame was answered with. */
   #status = 0;
+  /** The last request for a document of the frame, and how the browser said it failed. */
+  #asked: { id: string; error?: string } | undefined;
   #refusal: string | undefined;
   /** How many of the rig's own loads of the page have had their document. */
   #loads = 0;
@@ -188,6 +207,12 @@ export class Navigation {
     session.on("Page.frameStoppedLoading", ({ frameId }) => {
       if (frameId === film) navigation.#leaving = undefined;
     });
+    session.on("Network.requestWillBeSent", ({ frameId, type, requestId }) => {
+      if (frameId === film && type === "Document") navigation.#asked = { id: requestId };
+    });
+    session.on("Network.loadingFailed", ({ requestId, errorText }) => {
+      if (navigation.#asked?.id === requestId) navigation.#asked.error = errorText;
+    });
     session.on("Network.responseReceived", ({ frameId, type, response }) => {
       if (frameId === film && type === "Document") navigation.#status = response.status;
     });
@@ -195,6 +220,11 @@ export class Navigation {
       if (frame.id !== film) return;
       navigation.#leaving = { committed: true };
       if (navigation.#gone) navigation.#gone.committed = true;
+      // A page of the browser's own. One for another site is refused already, as a blocked request.
+      if (frame.unreachableUrl && !navigation.#blocked()) {
+        const error = navigation.#asked?.error ?? "an unknown error";
+        navigation.#refusal ??= unshown(frame.unreachableUrl, error);
+      }
       // Nothing was held for one of these. The rest of a `blob:` address differs in every take, and
       // of a `data:` one is the whole document.
       const [scheme] = /^(blob|data|about):/.exec(frame.url) ?? [];
@@ -353,6 +383,8 @@ export class Navigation {
         await this.#turns();
         continue;
       }
+      // The browser may have spoken since it was last heard.
+      if (this.#refusal) throw new Error(this.#refusal);
       this.#stall = undefined;
       return went;
     }
