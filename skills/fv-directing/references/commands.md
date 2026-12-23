@@ -68,6 +68,20 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
     `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
+- `{{profile.cli.name}} asset add <file> --id <id> --capability <c> [--provider <p>] [--licence <id>]
+  [--licence-url <url>] [--source <url>] [--author <name>] --json`: the way a sound, a song, a picture, a clip or a
+  font enters the film, at any step from research on. It copies the file into `sound/`, `fonts/` or `assets/` and
+  writes one row of `manifest.jsonl`; the source file is left as it is. Returns `{film, asset}`: a beat names the
+  sound by `asset.id`, and a page draws the file at `asset.files[0].path` (a beat's page draws only files in its own
+  folder, so copy a picture there). `<c>` is one of `image`, `image-edit`, `video`, `model3d`, `music`, `voice`,
+  `sfx`, `capture`, `render` or `font`, and must fit what the file's ending says it is, which its first bytes must
+  bear out. A video may hold 4 GiB and any other file 512 MiB. `<id>` is lowercase words joined by `-`, new to the
+  film. `--author` is who made it, `--source` where it was found, `--licence` the licence as stated there and
+  `--licence-url` where you read it; give all you know, since a row is never edited. An unstated licence is recorded
+  as `unknown`, the day is recorded, and framevise judges none of it. A used id, a link, a folder or a file too large
+  exits 4.
+- `{{profile.cli.name}} asset add --synth tick|knock|swish [--id <id>] --json`: adds one of framevise's own effects
+  as `synth-<name>`, or `<id>`. Each film gets its own version of each.
 - `{{profile.cli.name}} mix [--beat <id>] [--format <id>] --json`: mixes the film's sound, or one beat's: the
   voice, music and effects it has, any of them alone, in every format unless `--format` names one. It writes sound
   only, to `.fv/sound/<video path without .mp4>/` (`voice.wav`, `music.wav`, `effects.wav`, `mix.wav`); `assemble`
@@ -112,7 +126,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   runs: it is refused. A video is judged by the record of what `assemble` made it from, never by file times. A video
   framevise did not make is not judged in a new film; in an imported one it is judged, with a `note` saying so. The
   record is in the engine's journal, so a film folder copied to another machine keeps its videos and loses their
-  records: assemble them again.
+  records: assemble them again. The answer may hold `warnings[]`, which `critique/checks.json` does not and which
+  fail nothing: a sound that is also in another registered film, naming both, or an added file that is missing or no
+  longer the one added. Tell the owner.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, link, status: "pending"}`. `link` opens the gate in the desktop app, `url` in a browser; give
   `url` to the owner only.
