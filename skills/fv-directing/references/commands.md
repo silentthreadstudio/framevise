@@ -68,13 +68,22 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     from the start of that beat or window. Each still goes to `styleframes/<moment>/<format>.png` with a row in
     `manifest.jsonl`. A still with text under the format's floor fails, naming the moment and format; no floor is
     ever under 40 px of cap height on a 1080 px short side, whatever `film.json` declares.
+- `{{profile.cli.name}} mix [--beat <id>] [--format <id>] --json`: mixes the film's sound, or one beat's: the
+  voice, music and effects it has, any of them alone, in every format unless `--format` names one. It writes sound
+  only, to `.fv/sound/<video path without .mp4>/` (`voice.wav`, `music.wav`, `effects.wav`, `mix.wav`); `assemble`
+  puts it on the picture. The beat, assemble and film steps allow it. It needs `uv` on the engine's PATH and the
+  engine run from a framevise checkout. It answers within 45 seconds; while `status` is `pending`, run the same
+  command again. `done` returns `outputs[]`, each with its `lufs` and `dbtp`, and a `note`: tell the owner what it
+  says about a sound that could not reach its loudness, such as an effect too loud for the music. A film or beat
+  with no sound needs no mix. `failed` and a refusal exit 4 with the reason.
 - `{{profile.cli.name}} assemble [--beat <id>] [--format <id>] --json`: makes the video from rendered frames: the
   whole film at `film/renders/<film>-<format>.mp4`, or one beat at `beats/<id>/renders/<id>-<format>.mp4`, in every
   format unless `--format` names one. Only the beat, assemble and film steps allow it; the last two also allow
   `render`, so a beat changed or added after the build is rendered there. It uses only frames rendered from today's picture: any other beat exits 4 with
   `misses[]` saying to run `render` for it. It answers within 45 seconds; while `status` is `pending`, run the same
-  command again. `done` returns `outputs[]` and a `note` about the sound: the track is silent for now, so tell the
-  owner. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
+  command again. `done` returns `outputs[]` and a `note` about the sound. The video takes the mix of the sound the
+  film has now: with none it exits 4 saying to run `mix`, and a film with no sound gets a silent track. When the
+  frames are gone but the video there holds today's picture, that picture is kept and only the sound replaced. Every beat enters on a straight cut. Beat lengths need not be whole frames: the film follows the seconds, so a
   beat drops its last frame or holds it for one more. A beat that draws another beat's video exits 4 while that video
   is old. The video is watched by its name, written out in a page, style, script, data file or list (`.m3u8`,
   `.ffconcat`, `.gltf`); a name built in script cannot be seen. A film that is one composition has no beats to assemble: put `beats` in place of `composition` in
@@ -94,8 +103,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `not judged`. A run replaces the reports it was asked for and keeps the rest; one made before the film or a file it
   judged changed, or by another version of the checks, reads as `not judged`. The top `verdict` is `passed` only when every kind and format was judged on
   the film as it is and passed; `missing` lists the rest. Exit 4 when a finding in the report failed, else 0. A
-  `not judged` finding is not a pass: it names what was missing, such as a video made from an older picture (render
-  and assemble it again), or what this command does not judge, so say so to the owner. Do not edit the film while it
+  `not judged` finding is not a pass (one that says `does not apply` is about something the film does not have): it names what was missing, such as a video made from an older picture (render
+  and assemble it again) or a sound that is not in the video (mix and assemble), or what this command does not
+  judge, so say so to the owner. Do not edit the film while it
   runs: it is refused. A video is judged by the record of what `assemble` made it from, never by file times. A video
   framevise did not make is not judged in a new film; in an imported one it is judged, with a `note` saying so. The
   record is in the engine's journal, so a film folder copied to another machine keeps its videos and loses their

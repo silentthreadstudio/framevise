@@ -43,6 +43,7 @@ export const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   hook: () => import("./commands/hook/index.ts"),
   import: () => import("./commands/import/index.ts"),
   install: () => import("./commands/install/index.ts"),
+  mix: () => import("./commands/mix/index.ts"),
   new: () => import("./commands/new/index.ts"),
   next: () => import("./commands/next/index.ts"),
   render: () => import("./commands/render/index.ts"),
