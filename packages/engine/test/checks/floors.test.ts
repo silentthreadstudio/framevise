@@ -81,8 +81,20 @@ function canvas() {
     rect(x, y, s, side);
     rect(x + side - s, y, s, side);
   };
-  return { rgb, rect, cap, low, asc, zero, caps, lows, box };
+  /** A straight stroke `s` wide from one point to another, as a thread or a stitch. */
+  const stroke2 = (x0: number, y0: number, x1: number, y1: number, s = 3) => {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i <= n; i++) rect(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, s, s);
+  };
+  /** `n` upright threads 24 tall in even steps; returns the right edge. */
+  const warp = (x: number, y: number, n: number) => {
+    for (let k = 0; k < n; k++) rect(x + 10 * k, y, 3, 24);
+    return x + 10 * n;
+  };
+  return { rgb, rect, cap, low, asc, zero, caps, lows, box, stroke2, warp };
 }
+
+const unsure = (c: ReturnType<typeof canvas>) => textLines(c.rgb, W, H).map((l) => !!l.unsure);
 
 describe("textLines", () => {
   test("finds a line of capitals and measures its cap height", () => {
@@ -170,6 +182,31 @@ describe("textLines", () => {
     c.box(300, 120, 20, 3); // a lone ring: a counter, but round like an o
     for (let k = 0; k < 4; k++) c.rect(20 + 80 * k, 180, 4, 24); // fence posts, far apart
     assert.deepEqual(textLines(c.rgb, W, H), []);
+  });
+
+  test("cannot tell thread, slanted hatching, stitches or a ruled grid from text", () => {
+    const c = canvas();
+    c.warp(20, 10, 20);
+    for (let k = 0; k < 16; k++) c.stroke2(20 + 14 * k, 84, 30 + 14 * k, 60);
+    for (let k = 0; k < 14; k++) {
+      c.stroke2(20 + 24 * k, 110, 32 + 24 * k, 130);
+      c.stroke2(32 + 24 * k, 110, 20 + 24 * k, 130);
+    }
+    for (let k = 0; k < 15; k++) c.box(20 + 28 * k, 160, 20, 2);
+    assert.deepEqual(unsure(c), [true, true, true, true]);
+  });
+
+  test("still reads a run of one shape that is short, uneven or holds other marks", () => {
+    const c = canvas();
+    c.warp(20, 10, 11); // one short of a pattern
+    let at = c.warp(20, 60, 14) + 2;
+    at = c.caps(at, 84, 24, 3); // a word beside thread does not hide in it
+    let x = 20;
+    for (let k = 0; k < 16; k++) {
+      x += k % 3 === 0 ? 20 : 9; // uneven
+      c.rect(x, 120, 3, 24);
+    }
+    assert.deepEqual(unsure(c), [false, false, false]);
   });
 
   test("finds no text on blank paper", () => {
@@ -267,6 +304,36 @@ describe("checkFloors", () => {
     assert.match(
       r.findings[0]?.message ?? "",
       /no cap on screen at .*: x-height 16 px allows a cap of 20-25\.6 px, -14\.4 px at most/,
+    );
+  });
+
+  test("does not judge a small pattern: no failure, and its place", async () => {
+    const file = await film("pattern", (c) => {
+      c.caps(20, 78, 48, 4);
+      c.warp(20, 150, 20);
+    });
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+    assert.deepEqual(
+      r.findings.map((f) => [f.ok, f.subject]),
+      [[null, "frame 15"]],
+    );
+    assert.match(
+      r.findings[0]?.message ?? "",
+      /^could not tell if this is text: 20 marks of one shape in even steps at 20,150 \(193x24\); the floor is 40 px cap\. Else: 1 text lines on 1 frames, the least headroom 48 px cap/,
+    );
+  });
+
+  test("keeps failing a small line beside a pattern it does not judge", async () => {
+    const file = await film("both", (c) => {
+      c.warp(20, 40, 20);
+      c.caps(20, 170, 20, 5);
+    });
+    const r = await checkFloors({ film: spec, files: { "16x9": file } });
+    assert.equal(r.ok, false);
+    assert.deepEqual(
+      r.findings.map((f) => f.ok),
+      [false, null],
     );
   });
 
