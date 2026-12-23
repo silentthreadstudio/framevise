@@ -80,7 +80,10 @@ export function createRoom(options: RoomOptions): Handler {
         const jobs = journal.jobs(film.slug);
         const job = (status: Job["status"]) => jobs.find((j) => j.status === status);
         const gates = journal.gates(film.slug);
-        const gate = gates.find((g) => g.status === "pending") ?? null;
+        // A gate whose step is being made again has nothing for the owner yet.
+        const gate =
+          gates.find((g) => g.status === "pending" && !film.process.awaitsSubmission(g.gate_id)) ??
+          null;
         const stage = currentStage(film);
         found.push({
           film: film.slug,
@@ -112,8 +115,10 @@ export function createRoom(options: RoomOptions): Handler {
     // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
     const gates = journal.gates(film.slug).map((gate) => {
-      const latest = submissions.findLast((s) => s.stage.id === gate.stage)?.stage;
-      const options = gate.status === "decided" ? gate.decision.options : latest?.options;
+      const submitted = submissions.findLast((s) => s.stage.id === gate.stage)?.stage;
+      const options = gate.status === "decided" ? gate.decision.options : submitted?.options;
+      // What was made before the change is not shown for approval.
+      const latest = film.process.awaitsSubmission(gate.gate_id) ? undefined : submitted;
       return { gate, latest, options };
     });
     const answer = {

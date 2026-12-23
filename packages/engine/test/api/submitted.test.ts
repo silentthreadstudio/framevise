@@ -660,9 +660,25 @@ describe("an approval of a gate that shows videos", () => {
 
   test("of a gate that shows no video records its inputs with the decision", async () => {
     const r = await rig({ at: "research" });
-    const stage = stageGraph().stages.find((s) => s.id === "research");
-    assert.ok(stage);
-    r.journal.appendStage("demo", stage);
+    for (const name of ["idea", "research/inspiration", "research/subject", "research/audience"]) {
+      mkdirSync(dirname(join(r.dir, `${name}.md`)), { recursive: true });
+      writeFileSync(join(r.dir, `${name}.md`), name);
+    }
+    for (const [file, text] of [
+      ["run.py", "print(1)"],
+      ["out.txt", "1"],
+    ]) {
+      mkdirSync(join(r.dir, "research/measurements/one"), { recursive: true });
+      writeFileSync(join(r.dir, "research/measurements/one", file as string), text as string);
+    }
+    json(join(r.dir, "research/measurements/one/measurement.json"), {
+      command: "run.py",
+      script: "run.py",
+      output: "out.txt",
+      date: "2026-12-23",
+      machine: "a mac",
+    });
+    assert.deepEqual(await r.misses("research"), []);
     r.film.process.openGate("research");
     assert.equal((await r.film.process.decide("demo.research", "approve")).status, "decided");
     assert.ok(recordedInputs(r.journal, "demo", "demo.research")?.["idea.md"]);
@@ -743,6 +759,50 @@ describe("an approval whose inputs changed", () => {
     assert.match(both.map((b) => b.message).join(), /changed since film was approved/);
     assert.equal(r.journal.submissions("demo").length, stages);
     assert.equal(r.journal.approvals("demo").filter((a) => a.record.what === "reopened").length, 1);
+  });
+
+  test("a source replaced while the grey film waits refuses its approval", async () => {
+    const r = await rig({ at: "script" });
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...film, sources: [{ id: "screen", kind: "recording", tape: "tape.json" }] });
+    writeFileSync(join(r.dir, "tape.json"), "take one");
+    await r.deliverables("film/animatic");
+    assert.equal((await r.submit("script")).ok, true);
+    r.film.process.openGate("script");
+    writeFileSync(join(r.dir, "tape.json"), "take two");
+    const body = await refused(() => r.film.process.decide("demo.animatic", "approve"));
+    assert.match(body.message ?? "", /tape\.json changed since script was submitted/);
+    assert.equal(r.film.process.awaitsSubmission("demo.animatic"), true);
+    // The step is the current one again: it renders, and is sent before he can approve.
+    assert.equal(r.film.process.next()?.step, "script");
+    r.film.process.checkJob("hyperframes");
+    assert.match(
+      (await refused(() => r.film.process.decide("demo.animatic", "approve"))).hint ?? "",
+      /submit script$/,
+    );
+    await approve(r, "script", "animatic");
+    assert.equal(r.film.process.next()?.step, "look");
+  });
+
+  test("a submit of work already refused is not offered for approval by page or room", async () => {
+    const r = await finished();
+    edit(r);
+    await refused(() => r.submit("package"));
+    const { journal, films, home } = r;
+    const shared = { journal, films, token: "t", port: () => 1, maxBody: 100_000 };
+    const page = createPage(shared);
+    const log = (m: string) => assert.fail(m);
+    const room = createRoom({ ...shared, events: {} as never, home, log });
+    const headers = { host: "127.0.0.1:1" };
+    const get = async (answer: typeof page, path: string) =>
+      (await answer(new Request(`http://127.0.0.1:1${path}?token=t`, { headers }))).text();
+    const [listed] = JSON.parse(await get(room, "/room/v0/films")).films;
+    assert.equal(listed.gate, null);
+    const { gates } = JSON.parse(await get(room, "/room/v0/films/demo"));
+    const film = gates.find((g: { gate: { gate_id: string } }) => g.gate.gate_id === "demo.film");
+    assert.equal(film.submission, undefined);
+    assert.match(await get(page, "/gate/demo.film"), /being made again/);
   });
 
   test("a replaced source of the grey film is named at the next submit", async () => {

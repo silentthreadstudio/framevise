@@ -168,6 +168,15 @@ export function openFilms(options: FilmsOptions): Films {
         taken = undefined;
       }
     };
+    /**
+     * How often the owner sent `stage` back: a call belongs to the round it began in, and one the
+     * owner has since sent back is over.
+     */
+    const sentBack = (stage: Stage) =>
+      journal
+        .decisions(slug)
+        .filter((d) => d.gate_id === `${slug}.${stage.gate}` && d.decision.verdict === "changes")
+        .length;
     /** The stages whose approval recorded hashes, which a change could open again. */
     const recorded = () =>
       journal.gates(slug).flatMap((gate) => {
@@ -176,26 +185,24 @@ export function openFilms(options: FilmsOptions): Films {
         return approved && stage && recordedInputs(journal, slug, gate.gate_id) ? [stage] : [];
       });
     const submit: FilmProcess["submit"] = (step, options) => {
+      const stage = parsed.stages.find((s) => s.id === step);
+      // A gated step records what it was submitted with; earlier approvals are compared too.
       const approved = process.mode === "lab" ? [] : recorded();
-      if (approved.length === 0) return submitWith(undefined, step, options);
-      return inputsOf(approved).then((now) => submitWith(now, step, options));
+      const hashing = [...new Set([...(stage?.gate ? [stage] : []), ...approved])];
+      const began = stage ? sentBack(stage) : 0;
+      if (hashing.length === 0) return submitWith(undefined, began, step, options);
+      return inputsOf(hashing).then((now) => submitWith(now, began, step, options));
     };
     const submitWith = (
       now: typeof taken,
+      began: number,
       ...[step, options]: Parameters<Process["submit"]>
     ): ReturnType<FilmProcess["submit"]> => {
       const submitNow = () => withInputs(now, () => process.submit(step, options));
       const stage = parsed.stages.find((s) => s.id === step);
       if (process.mode === "lab" || !stage || !hashed(stage)) return submitNow();
-      // A submit belongs to the round it began in: one the owner has since sent back is over.
-      const gate = `${slug}.${stage.gate}`;
-      const sentBack = () =>
-        journal
-          .decisions(slug)
-          .filter((d) => d.gate_id === gate && d.decision.verdict === "changes").length;
-      const began = sentBack();
       const judge = (misses: Miss[]) => {
-        found = sentBack() === began ? misses : [{ message: SENT_BACK }];
+        found = sentBack(stage) === began ? misses : [{ message: SENT_BACK }];
         return submitNow();
       };
       // What an output lacks is said at once, and nothing is hashed for it.
@@ -234,6 +241,8 @@ export function openFilms(options: FilmsOptions): Films {
           return record();
         }
         moved("its files were read");
+        // Said before the videos are judged: this asks for the step again, so it may render.
+        withInputs(now, () => process.askAgainIfChanged(id));
         if (process.mode === "lab" || !showsVideo(stage)) return record(now);
         return withMadeMisses(
           journal,

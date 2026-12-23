@@ -212,6 +212,9 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
 
 // The words the desktop's gate board says for the same things.
 const CHANGED = "What was submitted changed since it was shown. Look again, then decide.";
+const BEING_MADE =
+  "This step is being made again, so there is nothing to approve yet. Its agent submits it when " +
+  "that is done.";
 const BEHIND =
   "Something behind the pictures changed since they were shown. Load the page again, look, " +
   "then decide.";
@@ -364,6 +367,8 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
       if (!listed.has(path)) missing += 1;
     }
   }
+  // First, so a POST is refused with it: these files were made before a change.
+  if (film.process.awaitsSubmission(id)) holds.unshift(BEING_MADE);
   if (submission.files.length === 0) holds.push("There are no submitted files to approve.");
   if (submission.truncated) {
     holds.push("The list of submitted files is cut short, so some are not shown here.");
