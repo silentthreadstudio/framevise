@@ -29,7 +29,8 @@ describe("stage briefs", () => {
 
   test("script gives the fact's shape and the limits, and leaves the how to its skill", () => {
     const script = briefFor("script").join("\n");
-    assert.match(script, /facts\.json: \{claim, where, source/);
+    assert.match(script, /^Load fv-beat-plan first/);
+    assert.match(script, /facts\.json is a list of \{claim, where, source/);
     assert.match(script, new RegExp(`under ${MIN_TEXT_CAP_PX} px`));
     assert.match(script, new RegExp(`over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill`));
     assert.match(script, new RegExp(`at most ${MAX_STILL_SHARE * 100} %`));
