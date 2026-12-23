@@ -9,6 +9,7 @@ import {
   TapeStep,
 } from "../../../packages/spec/src/workers/capture.ts";
 import { openEditor } from "./editor.ts";
+import { keepPaint, prepareEndings } from "./endings.ts";
 import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
@@ -260,6 +261,10 @@ export async function capture(
       });
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
+      // CSS animations and transitions stand still; the take ends them (`endings.ts`).
+      const animations = await context.newCDPSession(page);
+      await animations.send("Animation.setPlaybackRate", { playbackRate: 0 });
+      await context.addInitScript(keepPaint);
       // Never `clock.install`: it lets the clock run on real time until it is paused, and every
       // document made later adds that real time to its `performance.now()`. Paused by its first
       // call, the clock moves only when told to. The first pause sets `performance.timeOrigin`;
@@ -268,6 +273,7 @@ export async function capture(
       await page.clock.runFor(CLOCK_START_MS);
       await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
+      await context.addInitScript(prepareEndings);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await openEditor(page, tape.editor.file, tape.editor.fontSize);
       const capPx = round((capHeight * 1080) / tape.viewport.width);

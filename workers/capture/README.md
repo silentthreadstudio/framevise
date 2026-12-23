@@ -175,8 +175,17 @@ move only with that clock. Inner frames read the same clock whenever they are ma
 again after a save goes on from where it was, not from 1000. `performance.timeOrigin` is 12:00 UTC on
 1 January 2026, and adding `performance.now()` to it gives 599 s less than `Date.now()`.
 
-CSS animations and transitions are not on that clock, so each screenshot finishes them: animate from a
-timer or `requestAnimationFrame` if it must be seen.
+CSS animations and transitions, and those of `element.animate()`, are never seen moving: animate from a
+timer or `requestAnimationFrame` if it must be seen. The browser's clock for them stands still, and each
+frame first ends those there are: a finite one is finished, an endless one cancelled, whatever their
+length or delay. So `animationend`, `animationcancel`, `transitionend`, `finished` and `onfinish` reach
+the page for the first frame after the start. One started by the page on hearing that is shown at its
+start on that frame, and ends on the next.
+
+`document.startViewTransition` is the recorder's own, not the browser's: it calls the update as soon as
+the script that asked has run, and is `finished` on the next frame. A callback may wait for a timer or
+an answer; the frames meanwhile show the page as it is, not the old one held. No `::view-transition`
+element is made, and a name used twice does not abort it.
 
 The film's page's IndexedDB work is waited for after each input and before each frame, since it
 answers in real time and a page often goes on once it has. A page that asks it again and again with no
@@ -192,8 +201,11 @@ Not supported, as before this recorder could change pages:
 
 Not repeatable, and not detected:
 
-- A view transition ends on the browser's own clock: what the page does once it has `finished` may land
-  a frame apart.
+- A transition or animation started and taken back between two frames may or may not have begun, so its
+  `animationcancel` or `transitionend` may come in one take and not another. The same holds for
+  `animationstart` and `transitionrun`, which the browser sends on its own clock.
+- One in a sandboxed frame or a frame of another origin is finished by the screenshot, and one in a
+  declarative shadow root too: what the page does on hearing of it may land a frame apart.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
