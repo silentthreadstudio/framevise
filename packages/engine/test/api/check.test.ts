@@ -140,6 +140,19 @@ async function done(checks: Checks, dir: string, first: CheckResponse): Promise<
   return summary;
 }
 
+/**
+ * Starts a run and answers once it has judged a cell and has more to judge: it has read the film's
+ * state by then, and reads it again only after the last cell, so a change made now is under it.
+ */
+async function underway(checks: Checks, dir: string): Promise<CheckResponse> {
+  let response = await checks.check(dir, { film: dir, maxMs: 1 });
+  while (response.status === "pending" && response.done === 0) {
+    response = await checks.check(dir, { film: dir, run: response.run, maxMs: 1 });
+  }
+  assert.ok(response.status === "pending" && response.done < response.total, response.status);
+  return response;
+}
+
 describe("the check report and its queue", () => {
   const tmp = scratch("fv-check-");
   after(tmp.cleanup);
@@ -439,8 +452,7 @@ describe("the check report and its queue", () => {
     const dir = made("changed");
     await slow(dir);
     const checks = createChecks();
-    const first = await checks.check(dir, { film: dir, maxMs: 1 });
-    assert.equal(first.status, "pending");
+    const first = await underway(checks, dir);
     writeFileSync(join(dir, "note.txt"), "a new file");
     await assert.rejects(done(checks, dir, first), /changed while it was checked \(note\.txt\)/);
     assert.equal(existsSync(join(dir, "critique/checks.json")), false);
@@ -450,8 +462,7 @@ describe("the check report and its queue", () => {
     const dir = made("rerendered");
     await slow(dir);
     const checks = createChecks();
-    const first = await checks.check(dir, { film: dir, maxMs: 1 });
-    assert.equal(first.status, "pending");
+    const first = await underway(checks, dir);
     writeFileSync(join(dir, "film/renders/toy-16x9.mp4"), "rendered again");
     await assert.rejects(done(checks, dir, first), /toy-16x9\.mp4/);
   });
