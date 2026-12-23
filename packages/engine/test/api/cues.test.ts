@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -447,18 +448,22 @@ describe("a submit's times.js", () => {
       assert.deepEqual(paths(h.film), ["beats/b1/times.js"]);
     }));
 
-  test("names two scenes that share a folder, which cues build refuses", () =>
-    withHome(async (h) => {
-      const spec = twoFormats();
-      spec.beats[1] = { id: "b2", dur: 2, dir: "beats/b1" };
-      authored(h.film, {}, spec);
-      const shared = /the scenes "b1" and "b2" both use this folder/;
-      assert.match(timesMisses(h.film, stage)[0]?.message ?? "", shared);
-      assert.throws(
-        () => buildCueFile(h.film),
-        (e) => e instanceof RefusalError && shared.test(e.body.misses?.[0]?.message ?? ""),
-      );
-    }));
+  for (const dir of ["beats/b1", "beats/B1"]) {
+    test(`names two scenes that share a folder as ${dir}, which cues build refuses`, (t) =>
+      withHome(async (h) => {
+        const spec = twoFormats();
+        spec.beats[1] = { id: "b2", dur: 2, dir };
+        authored(h.film, {}, spec);
+        // A disk that tells the cases apart has two folders here.
+        if (!existsSync(join(h.film, dir))) return t.skip("this disk tells the cases apart");
+        const shared = /the scenes "b1" and "b2" both use this folder/;
+        assert.match(timesMisses(h.film, stage)[0]?.message ?? "", shared);
+        assert.throws(
+          () => buildCueFile(h.film),
+          (e) => e instanceof RefusalError && shared.test(e.body.misses?.[0]?.message ?? ""),
+        );
+      }));
+  }
 
   test("names a cue that resolves to nothing", () =>
     withHome(async (h) => {

@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { lstatSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, normalize } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import {
   type BeatFilm,
   type CuesBuildResponse,
@@ -120,19 +120,21 @@ function resolveFilm(dir: string) {
         `list beats in film.json instead of composition, ${AGAIN}`,
     );
   }
-  oneFolderEach(film.beats);
+  oneFolderEach(root, film.beats);
   const { table, issues } = buildCues({ film, beats, words });
   if (issues.length > 0) throw unresolved(issues);
   return { film, root, table, scenes: sceneTimes(film, beats, table) };
 }
 
 /** Two scenes in one folder would write one `times.js` over the other. */
-function oneFolderEach(scenes: BeatFilm["beats"]): void {
+function oneFolderEach(root: string, scenes: BeatFilm["beats"]): void {
   const taken = new Map<string, string>();
   const misses = scenes.flatMap((ref) => {
     const file = normalize(beatFile(ref));
-    const other = taken.get(file);
-    taken.set(file, ref.id);
+    // By the folder on disk: a disk that ignores case takes `beats/x` and `beats/X` for one.
+    const { dev, ino } = statSync(join(root, dirname(file)), { bigint: true });
+    const other = taken.get(`${dev}:${ino}`);
+    taken.set(`${dev}:${ino}`, ref.id);
     if (other === undefined) return [];
     const why =
       `the scenes "${other}" and "${ref.id}" both use this folder: ` +
