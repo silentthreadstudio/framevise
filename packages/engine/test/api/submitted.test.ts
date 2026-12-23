@@ -27,6 +27,7 @@ import {
 } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createPage } from "../../src/api/page.ts";
+import { publishing } from "../../src/api/room/events.ts";
 import { createRoom } from "../../src/api/room/index.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
 import { createApi } from "../../src/api/server.ts";
@@ -159,6 +160,28 @@ async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
     said,
     submitted,
   };
+}
+
+/** What the research step's submit asks to find. */
+function outputsOfResearch(dir: string): void {
+  for (const name of ["idea", "research/inspiration", "research/subject", "research/audience"]) {
+    mkdirSync(dirname(join(dir, `${name}.md`)), { recursive: true });
+    writeFileSync(join(dir, `${name}.md`), name);
+  }
+  for (const [file, text] of [
+    ["run.py", "print(1)"],
+    ["out.txt", "1"],
+  ]) {
+    mkdirSync(join(dir, "research/measurements/one"), { recursive: true });
+    writeFileSync(join(dir, "research/measurements/one", file as string), text as string);
+  }
+  json(join(dir, "research/measurements/one/measurement.json"), {
+    command: "run.py",
+    script: "run.py",
+    output: "out.txt",
+    date: "2026-12-23",
+    machine: "a mac",
+  });
 }
 
 const videoFor = (path: string) => {
@@ -660,24 +683,7 @@ describe("an approval of a gate that shows videos", () => {
 
   test("of a gate that shows no video records its inputs with the decision", async () => {
     const r = await rig({ at: "research" });
-    for (const name of ["idea", "research/inspiration", "research/subject", "research/audience"]) {
-      mkdirSync(dirname(join(r.dir, `${name}.md`)), { recursive: true });
-      writeFileSync(join(r.dir, `${name}.md`), name);
-    }
-    for (const [file, text] of [
-      ["run.py", "print(1)"],
-      ["out.txt", "1"],
-    ]) {
-      mkdirSync(join(r.dir, "research/measurements/one"), { recursive: true });
-      writeFileSync(join(r.dir, "research/measurements/one", file as string), text as string);
-    }
-    json(join(r.dir, "research/measurements/one/measurement.json"), {
-      command: "run.py",
-      script: "run.py",
-      output: "out.txt",
-      date: "2026-12-23",
-      machine: "a mac",
-    });
+    outputsOfResearch(r.dir);
     assert.deepEqual(await r.misses("research"), []);
     r.film.process.openGate("research");
     assert.equal((await r.film.process.decide("demo.research", "approve")).status, "decided");
@@ -803,6 +809,29 @@ describe("an approval whose inputs changed", () => {
     const film = gates.find((g: { gate: { gate_id: string } }) => g.gate.gate_id === "demo.film");
     assert.equal(film.submission, undefined);
     assert.match(await get(page, "/gate/demo.film"), /being made again/);
+  });
+
+  test("an open window hears of the refusal, the new submit and the gate's opening", async () => {
+    const r = await rig({ at: "research" });
+    const heard: string[] = [];
+    const told = publishing(r.journal, (event) => {
+      if (event.type === "gate") heard.push(`${event.gate.gate_id} ${event.gate.status}`);
+    });
+    const registry = join(r.home, "films.json");
+    const onProjectionError = (e: unknown) => assert.fail(String(e));
+    const log = (m: string) => assert.fail(m);
+    const film = openFilms({ journal: told, registry, onProjectionError, log }).byDir(r.dir);
+    outputsOfResearch(r.dir);
+    await film.process.submit("research");
+    film.process.openGate("research");
+    assert.deepEqual(heard.splice(0), ["demo.research pending"]);
+    writeFileSync(join(r.dir, "idea.md"), "two");
+    await refused(() => film.process.decide("demo.research", "approve"));
+    assert.deepEqual(heard.splice(0), ["demo.research pending"], "the refusal");
+    await film.process.submit("research");
+    assert.deepEqual(heard.splice(0), ["demo.research pending"], "the new submit");
+    film.process.openGate("research");
+    assert.deepEqual(heard.splice(0), ["demo.research pending"], "the gate's opening");
   });
 
   test("a replaced source of the grey film is named at the next submit", async () => {

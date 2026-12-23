@@ -37,7 +37,7 @@ import {
   type SubmitResponse,
   type Verdict,
 } from "@framevise/spec";
-import { gateId, openGates, SKIPPED_HINT } from "../gates/index.ts";
+import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { approvalsOf, changedInputs, type Inputs, restsOn } from "./inputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
@@ -83,6 +83,11 @@ export interface Process {
   /** Whether the gate waits on a step that is asked again, so there is nothing to approve yet. */
   awaitsSubmission(gateId: string): boolean;
   /**
+   * The sentence that says the current step is asked again, why, and the command that answers it;
+   * undefined when it is not.
+   */
+  askedAgain(): string | undefined;
+  /**
    * Refuses the approval of a pending gate whose inputs are not those its step was submitted with,
    * naming them, and asks for the step again. `decide` does this too.
    */
@@ -126,6 +131,9 @@ const reportProjectionError = (error: unknown) => {
 };
 
 /** Loads the definition and the film's journal state; refuses a definition that cannot run. */
+/** How often a wait looks whether the gate it holds can still be decided. */
+const LOOK_MS = 500;
+
 export function openProcess({
   journal,
   film,
@@ -212,6 +220,39 @@ export function openProcess({
     const submitSeq = journal.submissions(film).findLast((s) => s.stage.id === v.stage.id)?.seq;
     const submitted = v.gate && approvalsOf(journal, film, v.gate.id).submitted;
     return submitted && submitted.seq > (submitSeq ?? 0) ? submitted.inputs : undefined;
+  };
+  /** Why `v` is asked again and how to answer: one sentence, wherever it is told. */
+  const again = (v: View | undefined) => {
+    if (v?.gate?.state !== "pending" || v.submitted) return undefined;
+    const { why } = approvalsOf(journal, film, v.gate.id);
+    if (why === undefined) return undefined;
+    const answer = `redo what the change needs, then framevise submit ${v.stage.id}`;
+    return {
+      error: "out_of_order" as const,
+      message:
+        `${why}, so ${v.stage.id} is asked again: redo what the change needs, then run ` +
+        `framevise submit ${v.stage.id}`,
+      expected: { gate: v.gate.slug, status: "unsubmitted" },
+      hint: answer,
+    };
+  };
+  /**
+   * Why no decision can come of a pending gate now, so that nothing waits for one: its step is asked
+   * again, or, in film mode, an earlier step is the current one.
+   */
+  const heldBack = (id: string): ApiError | undefined => {
+    const all = views();
+    const v = all.find((x) => x.gate?.id === id);
+    if (v?.gate?.state !== "pending") return undefined;
+    const cur = current(all);
+    if (lab || cur === v || !cur) return again(v);
+    const told = outOfOrder(cur);
+    return (
+      again(cur) ?? {
+        ...told,
+        message: `gate ${id} cannot be decided now: ${told.message}; ${told.hint}`,
+      }
+    );
   };
   const askAgainIfChanged = (id: string) => {
     const v = views().find((x) => x.gate?.id === id);
@@ -367,7 +408,9 @@ export function openProcess({
     return v;
   };
   const brief = (v: View) => {
-    const lines = lab ? [] : (briefFor?.(v.stage.id) ?? []);
+    const rules = lab ? [] : (briefFor?.(v.stage.id) ?? []);
+    const asked = again(v)?.message;
+    const lines = asked === undefined ? rules : [asked, ...rules];
     return lines.length > 0 ? { brief: [...lines] } : {};
   };
   const step = (v: View): Step => ({
@@ -445,7 +488,14 @@ export function openProcess({
       if (!v.gate) {
         throw new RefusalError({ error: "bad_request", message: `stage ${id} has no gate` });
       }
-      if (v.gate.state === "pending") return { gate_id: v.gate.id, status: "pending" };
+      if (v.gate.state === "pending") {
+        // Submitted again: the row is written once more, so that a window open on it reads it.
+        if (v.submitted && approvalsOf(journal, film, v.gate.id).resendAt > 0) {
+          gates.append({ gate_id: v.gate.id, stage: v.stage.id, status: "pending" });
+          gates.changed([v.gate.id]);
+        }
+        return { gate_id: v.gate.id, status: "pending" };
+      }
       const cur = current();
       const allowed =
         v.submitted &&
@@ -461,6 +511,7 @@ export function openProcess({
       return v?.gate?.state === "pending" && !v.submitted;
     },
     askAgainIfChanged,
+    askedAgain: () => again(current())?.message,
     decide: (id, verdict, note, pick) => {
       if (!lab) {
         checkCurrentGate(id);
@@ -474,7 +525,19 @@ export function openProcess({
       const follow = verdict === "approve" ? afterApproval(id) : undefined;
       return gates.decide(id, { verdict, note, pick }, follow);
     },
-    wait: (id, maxMs) => gates.wait(id, maxMs),
+    wait: async (id, maxMs = MAX_WAIT_MS) => {
+      // `gates.wait` says what is wrong with such a number.
+      if (!Number.isInteger(maxMs) || maxMs <= 0) return gates.wait(id, maxMs);
+      const until = Date.now() + Math.min(maxMs, MAX_WAIT_MS);
+      for (;;) {
+        const held = heldBack(id);
+        if (held) throw new RefusalError(held);
+        const left = until - Date.now();
+        // A decision ends this at once; only a gate held back is found by looking.
+        const answer = await gates.wait(id, Math.max(1, Math.min(LOOK_MS, left)));
+        if (answer.status !== "pending" || left <= LOOK_MS) return answer;
+      }
+    },
     putNote: (note) => gates.putNote(note),
     checkJob: (kind) => {
       const all = views();

@@ -157,7 +157,10 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `{gate_id, url, link, status: "pending"}`. `link` opens the gate in the desktop app, `url` in a browser; give
   `url` to the owner only.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: waits at most 45 seconds. Returns
-  `{status: "pending", polled_at}` or `{status: "decided", decision, notes[]}`.
+  `{status: "pending", polled_at}` or `{status: "decided", decision, notes[]}`. When no decision
+  can come, because a step is asked again, it exits 3 with the reason and the command to run; do that. `next` then
+  says the same in the step's `brief`, and `status` in a note of the engine's own, `asked-again`, which takes no
+  `note ready`.
 - `{{profile.cli.name}} gate decide <gate_id> <approve|changes> [--note <text>] [--pick <id>]`: the owner's command
   for deciding in the terminal; `--pick` names the option they chose. Never run it for the owner. The decision
   `gate wait` returns carries the `options` offered and the owner's `pick`, when there was one.

@@ -142,13 +142,18 @@ export function createApi(options: ApiOptions): Handler {
     status: (body): StatusResponse => {
       const { film } = parseRecord(StatusRequest, body, "request");
       const f = films.byDir(film);
+      // The gate says only `pending`: a step asked again is told as a note of the engine's own.
+      const asked = f.process.askedAgain();
+      const own: Note[] = asked
+        ? [{ id: "asked-again", kind: "text", where: {}, text: asked, state: "open" }]
+        : [];
       return {
         film: f.slug,
         mode: f.process.mode,
         stage: currentStage(f),
         gates: journal.gates(f.slug),
         jobs: journal.jobs(f.slug),
-        notes: journal.notes(f.slug),
+        notes: [...journal.notes(f.slug), ...own],
       };
     },
   };

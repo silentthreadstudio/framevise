@@ -81,15 +81,20 @@ export function approvalsOf(journal: Journal, film: string, gateId: string) {
   let submitted: { seq: number; inputs: Inputs } | undefined;
   /** The seq of the latest reopening that asks for the step again, 0 when there is none. */
   let resendAt = 0;
+  /** Why it asked. */
+  let why: string | undefined;
   for (const { seq, record } of journal.approvals(film)) {
     if (record.gate_id !== gateId) continue;
     // A record older than the latest approval was of an earlier one.
     if (record.what === "recorded" && seq > approvedAt) recorded = record.inputs;
     if (record.what === "submitted") submitted = { seq, inputs: record.inputs };
-    if (record.what === "reopened" && record.resend) resendAt = seq;
+    if (record.what === "reopened" && record.resend) {
+      resendAt = seq;
+      why = record.reason;
+    }
   }
   /** `earlierAt`: the approval before the latest one. */
-  return { recorded, submitted, resendAt, earlierAt: approvals.at(-2)?.seq ?? 0 };
+  return { recorded, submitted, resendAt, why, earlierAt: approvals.at(-2)?.seq ?? 0 };
 }
 
 /** What was recorded at the gate's latest approval; undefined when nothing was. */

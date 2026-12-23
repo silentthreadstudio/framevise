@@ -70,7 +70,11 @@ export function createEvents(): Events {
   };
 }
 
-/** `journal`, publishing each gate, note and job row once it is committed. */
+/**
+ * `journal`, publishing each gate, note and job row once it is committed. An approval record that
+ * changes what a waiting gate shows, its step asked again or submitted, is published as that gate's
+ * row, which itself does not change.
+ */
 export function publishing(journal: Journal, publish: (event: RoomEvent) => void): Journal {
   /** The open transaction's events, sent when it commits. */
   let held: RoomEvent[] | undefined;
@@ -83,6 +87,15 @@ export function publishing(journal: Journal, publish: (event: RoomEvent) => void
     appendGate: (film, gate) => {
       const seq = journal.appendGate(film, gate);
       emit({ type: "gate", film, seq, gate });
+      return seq;
+    },
+    appendApproval: (film, record) => {
+      const seq = journal.appendApproval(film, record);
+      if (record.what === "submitted" || (record.what === "reopened" && record.resend)) {
+        const gate = journal.gates(film).find((g) => g.gate_id === record.gate_id);
+        // A gate being reopened from a decision sends its new row itself.
+        if (gate?.status === "pending") emit({ type: "gate", film, seq, gate });
+      }
       return seq;
     },
     appendNote: (film, note) => {
