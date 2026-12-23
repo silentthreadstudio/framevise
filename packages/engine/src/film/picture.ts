@@ -158,7 +158,7 @@ const APPLE_DOUBLE = /(^|\/)\._[^/]*$/;
 
 /** The engine's frame cache, never walked: what is in it comes and goes during a render. */
 export const FRAMES = ".fv/frames";
-/** The fonts a render keeps with the film: `fonts.ts` says when they change a frame. */
+/** The fonts a render keeps with the film: `jobs/fonts/` says when they change a frame. */
 const FETCHED = "fonts/kept";
 /** Among the frames, so writing it is no change to the film; no beat's id starts with a dot. */
 export const STILLS = `${FRAMES}/.stills`;
