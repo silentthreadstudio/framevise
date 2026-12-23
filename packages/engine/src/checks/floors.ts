@@ -497,9 +497,10 @@ function floorNamed(format: Format): string {
 const upperCap = (l: TextLine) => l.capPx ?? l.capRange?.[1] ?? 0;
 
 /** A line as the report names it, with its headroom over the floor. */
-function described(l: TextLine, floor: number): string {
+function described(l: TextLine, floor: number, passed = false): string {
   const where = `at ${l.x},${l.y} (${l.w}x${l.h}, ${l.glyphs} glyph${l.glyphs === 1 ? "" : "s"})`;
-  const headroom = round(upperCap(l) - floor);
+  // A pass within the raster tolerance has no headroom, not a negative one.
+  const headroom = Math.max(round(upperCap(l) - floor), passed ? 0 : -Infinity);
   const sign = headroom >= 0 ? "+" : "";
   if (l.capPx !== undefined) return `${l.capPx} px cap ${where}, ${sign}${headroom} px`;
   const [low, high] = l.capRange ?? [0, 0];
@@ -523,6 +524,8 @@ interface Sighting {
   first: number;
   last: number;
   frames: number;
+  /** Every sighting on the frames read, any of which may be where it rests. */
+  samples: { at: number; line: TextLine }[];
 }
 
 /** The share of their union two boxes have in common. */
@@ -636,6 +639,7 @@ function sight(
       first: frame,
       last: frame,
       frames: 1,
+      samples: [{ at: frame, line }],
     });
     return;
   }
@@ -647,6 +651,7 @@ function sight(
   s.ink = ink;
   s.last = frame;
   s.frames++;
+  s.samples.push({ at: frame, line });
 }
 
 const again = (s: Sighting) =>
@@ -694,13 +699,15 @@ function sameLine(a: TextLine, b: TextLine): boolean {
 /**
  * The lines judged at rest: each takes the fullest height it grows to within a second on either
  * side. Only a line that is growing a moment away is followed further, so a line at rest costs two
- * frames.
+ * frames. One that grows large enough and settles too small (an overshoot) is judged where it
+ * rests: on the first sighting that is `under` the floor and as high a moment before and after.
  */
 async function atRest(
   seen: readonly Sighting[],
   file: string,
   count: number,
   fps: number,
+  under: (l: TextLine) => boolean,
   exec: Exec,
 ): Promise<Sighting[]> {
   const step = Math.max(1, Math.round(fps * REST_STEP));
@@ -733,6 +740,20 @@ async function atRest(
       }
       return [{ ...f, line: next }];
     });
+  }
+  const cleared = seen.filter((s) => !under(s.worst));
+  const low = cleared.flatMap((s) => s.samples.filter((p) => under(p.line)));
+  await read(low.flatMap((p) => [p.at - step, p.at + step]));
+  const rests = ({ at, line }: { at: number; line: TextLine }) =>
+    [at - step, at + step]
+      .filter((f) => f >= 0 && f < count)
+      .every((f) => lines.get(f)?.some((l) => sameLine(line, l) && Math.abs(l.h - line.h) <= 1));
+  for (const s of cleared) {
+    const rest = s.samples.find((p) => under(p.line) && rests(p));
+    if (rest) {
+      s.worst = rest.line;
+      s.at = rest.at;
+    }
   }
   // Two sightings of one line, one of them caught half shown, now stand as one.
   const rested = new Map(seen.map((s) => [`${s.at} ${s.worst.x} ${s.worst.y} ${s.worst.w}`, s]));
@@ -996,24 +1017,31 @@ export async function checkFloors(
     let small: Sighting[] = [];
     let says = new Map<Sighting, Says>();
     const doubtful: Sighting[] = [];
+    const measure = (l: TextLine) => {
+      if (l.capPx === undefined) {
+        if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
+      } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
+    };
+    const under = (l: TextLine) => upperCap(l) < floor - RASTER_TOLERANCE_PX;
     try {
       for (const frame of sample) {
         const rgb = decoded.read(frame);
         for (const l of textLines(rgb, decoded.w, decoded.h)) {
-          if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame, rgb, decoded.w);
-          else if ((l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
-            sight(doubtful, { ...l, capPx: l.asCapsPx as number }, frame, rgb, decoded.w);
+          if (under(l)) sight(small, l, frame, rgb, decoded.w);
+          else {
+            measure(l);
+            if ((l.asCapsPx ?? floor) < floor - RASTER_TOLERANCE_PX) {
+              sight(doubtful, { ...l, capPx: l.asCapsPx as number }, frame, rgb, decoded.w);
+            }
           }
           lines++;
-          if (l.capPx === undefined) {
-            noCap++;
-            if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
-          } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
+          if (l.capPx === undefined) noCap++;
         }
       }
       if (small.length > 0) {
-        small = await atRest(small, file, v.frames, v.fps, exec);
-        small = small.filter((s) => upperCap(s.worst) < floor - RASTER_TOLERANCE_PX);
+        const rested = await atRest(small, file, v.frames, v.fps, under, exec);
+        for (const s of rested) if (!under(s.worst)) measure(s.worst);
+        small = rested.filter((s) => under(s.worst));
       }
       // The page is asked only for what is under the floor: a clean file costs nothing more.
       const page = input.pages?.[format];
@@ -1036,8 +1064,10 @@ export async function checkFloors(
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, v.fps));
     if (failures.length > 0 || doubts.length > 0) continue;
-    const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
-    const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";
+    const measured = least
+      ? `the least headroom ${described(least, floor, true)}`
+      : "no cap measured";
+    const unmeasured = leastX ? `, the least ${described(leastX, floor, true)}` : "";
     const shapes = drawn > 0 ? `; ${drawn} under the floor drawn, not text` : "";
     const message = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}${shapes}; ${named}`;
     findings.push({ ok: true, subject: file, format, message });
