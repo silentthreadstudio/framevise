@@ -15,10 +15,7 @@
  * - a label of one or two glyphs counts when it reads as a capital or numeral, has clear ground
  *   round it, and is framed or holds a counter;
  * - solid round marks are dots (punctuation, a dotted path), never measured, and a line of dots
- *   is not text;
- * - a long run of marks of one shape in even steps (thread, stitching, a ruled grid) may be a
- *   pattern or a string of one character: under the floor it is "could not tell", with its place,
- *   never a failure.
+ *   is not text.
  *
  * A line under the floor that stays in one place is reported once, with the frames it was seen on.
  *
@@ -26,9 +23,6 @@
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
  *
  * Known limits (measured on real faces, none on the hash map's masters):
- * - a few small drawn shapes (eyes, fingers, a fence's posts, hatching along a coast) measure as
- *   letters do and still fail: no shape measure tried separates them from small text;
- * - a real line of 12 or more of one character ("000000000000") is not judged, only placed;
  * - narrow monospaced lowercase with no taller glyph ("sums", "a = n % m") stands as tall against
  *   its width as capitals do, so it is measured as capitals and can fail at a passing size;
  * - a lowercase-only line is held only to the upper ratio, so it can pass up to about 20 % under
@@ -60,8 +54,6 @@ export interface TextLine {
   xPx?: number;
   /** For a line with no cap on screen, the cap its x-height allows at the declared ratios. */
   capRange?: [number, number];
-  /** Why this may be a pattern and not text; under the floor such a line is not judged. */
-  unsure?: string;
 }
 
 /**
@@ -103,19 +95,6 @@ const STEM_STROKES = 1.6;
  * a lone stroke of a drawing looks like a 1, an l or a bracket.
  */
 const LABEL_CLEARANCE = 0.15;
-/**
- * A pattern: at least `REPEAT_MIN` marks, all but `REPEAT_STRAYS` of one shape, in even steps. Of
- * the lab frames' real lines of 12 or more glyphs, at most 0.58 were of one shape; thread, stitches
- * and grids drawn in code measure 1. A word cannot hide in one: its letters are strays.
- */
-const REPEAT_MIN = 12;
-const REPEAT_STRAYS = 2;
-/** Two marks have one shape when their ink, averaged to 8 by 8 cells, differs by this at most. */
-const SHAPE_TOLERANCE = 0.15;
-/** And when their widths and heights differ by this share at most, plus a pixel. */
-const SIZE_TOLERANCE = 0.2;
-/** A step from one mark to the next is even within this share of the median step, plus a pixel. */
-const STEP_TOLERANCE = 0.25;
 /**
  * Boxes of two frames that share this much of their union are one thing standing in one place. A
  * merged finding still names that place, so a wrong merge hides none.
@@ -192,50 +171,9 @@ export function textLines(rgb: Uint8Array, w: number, h: number): TextLine[] {
       h: Math.max(...group.map((m) => m.y1)) - y + 1,
       glyphs: glyphs.length,
       ...measure(ink, glyphs),
-      ...(repeats(ink, glyphs) ? { unsure: "marks of one shape in even steps" } : {}),
     });
   }
   return lines.sort((p, q) => p.y - q.y || p.x - q.x);
-}
-
-/** Whether the marks are one shape over and over in even steps, but for a stray or two. */
-function repeats(ink: Ink, glyphs: readonly Mark[]): boolean {
-  if (glyphs.length < REPEAT_MIN) return false;
-  const cx = glyphs.map((m) => (m.x0 + m.x1) / 2).sort((p, q) => p - q);
-  const steps = cx.slice(1).map((x, i) => x - (cx[i] as number));
-  const step = median(steps);
-  const uneven = steps.filter((v) => Math.abs(v - step) > STEP_TOLERANCE * step + 1);
-  if (uneven.length > REPEAT_STRAYS) return false;
-  const shapes = glyphs.map((m) => shape(ink, m));
-  const close = (a: number, b: number) => Math.abs(a - b) <= SIZE_TOLERANCE * a + 1;
-  return shapes.some((a, i) => {
-    const m = glyphs[i] as Mark;
-    let strays = 0;
-    for (const [j, b] of shapes.entries()) {
-      const o = glyphs[j] as Mark;
-      const off = a.reduce((sum, v, k) => sum + Math.abs(v - (b[k] ?? 0)), 0) / a.length;
-      const alike = close(width(m), width(o)) && close(height(m), height(o));
-      if (!alike || off > SHAPE_TOLERANCE) strays++;
-      if (strays > REPEAT_STRAYS) return false;
-    }
-    return true;
-  });
-}
-
-/**
- * A mark's share of ink in each cell of an 8 by 8 grid over its box, from 4 by 4 points a cell, so
- * a mark a few pixels wide fills the grid as a large one does.
- */
-function shape(ink: Ink, m: Mark): Float64Array {
-  const cells = new Float64Array(64);
-  for (let j = 0; j < 32; j++)
-    for (let i = 0; i < 32; i++) {
-      const x = m.x0 + Math.floor(((i + 0.5) * width(m)) / 32);
-      const y = m.y0 + Math.floor(((j + 0.5) * height(m)) / 32);
-      const k = 8 * (j >> 2) + (i >> 2);
-      if (ink.owner[y * ink.w + x] === m.id) cells[k] = (cells[k] ?? 0) + 1 / 16;
-    }
-  return cells;
 }
 
 /**
@@ -538,12 +476,11 @@ const again = (s: Sighting) =>
 function firstSeen(
   seen: readonly Sighting[],
   format: FormatId,
-  ok: false | null,
   said: (s: Sighting) => string,
   floor: string,
 ): Finding[] {
   return [...new Set(seen.map((s) => s.first))].map((frame) => ({
-    ok,
+    ok: false,
     subject: `frame ${frame}`,
     format,
     message: `${seen
@@ -556,9 +493,7 @@ function firstSeen(
 /**
  * Each format's text against its lowest floor, on one frame every `every` frames (one a second by
  * default, starting half a second in, away from the cuts). A line fails when its cap (or, with no
- * cap on screen, the most cap its x-height allows) is more than the tolerance under the floor;
- * one that may be a pattern is not judged. With nothing failed and something not judged, every
- * finding is not judged, so the report holds no failure.
+ * cap on screen, the most cap its x-height allows) is more than the tolerance under the floor.
  */
 export async function checkFloors(
   input: { film: Pick<Film, "formats">; files: FormatFiles; every?: number },
@@ -582,14 +517,11 @@ export async function checkFloors(
     let leastX: TextLine | undefined;
     let noCap = 0;
     const small: Sighting[] = [];
-    const doubtful: Sighting[] = [];
     try {
       for (const frame of sample) {
         const found = textLines(decoded.read(frame), decoded.w, decoded.h);
         for (const l of found) {
-          const under = upperCap(l) < floor - RASTER_TOLERANCE_PX;
-          if (under) sight(l.unsure ? doubtful : small, l, frame);
-          if (l.unsure) continue;
+          if (upperCap(l) < floor - RASTER_TOLERANCE_PX) sight(small, l, frame);
           lines++;
           if (l.capPx === undefined) {
             noCap++;
@@ -602,18 +534,13 @@ export async function checkFloors(
     }
     const named = floorNamed(spec);
     const failed = (s: Sighting) => `${described(s.worst, floor)}${again(s)}`;
-    const unjudged = (s: Sighting) =>
-      `could not tell if this is text: ${s.worst.glyphs} ${s.worst.unsure} at ${s.worst.x},${s.worst.y} (${s.worst.w}x${s.worst.h})${again(s)}`;
-    const failures = firstSeen(small, format, false, failed, named);
-    const doubts = firstSeen(doubtful, format, null, unjudged, named);
-    findings.push(...failures, ...doubts);
+    const failures = firstSeen(small, format, failed, named);
+    findings.push(...failures);
     if (failures.length > 0) continue;
     const measured = least ? `the least headroom ${described(least, floor)}` : "no cap measured";
     const unmeasured = leastX ? `, the least ${described(leastX, floor)}` : "";
-    const summary = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${named}`;
-    const doubt = doubts[0];
-    if (doubt) doubt.message = `${doubt.message}. Else: ${summary}`;
-    else findings.push({ ok: true, subject: file, format, message: summary });
+    const message = `${lines} text lines on ${sample.length} frames, ${measured}; ${noCap} with no cap on screen${unmeasured}; ${named}`;
+    findings.push({ ok: true, subject: file, format, message });
   }
   return report("floors", findings);
 }
