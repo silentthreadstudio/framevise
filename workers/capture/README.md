@@ -268,7 +268,7 @@ Not repeatable, and not detected:
 - `will-change` put on an element as it moves may draw its edge differently.
 - An animated SVG shown by an `<img>` runs in real time.
 - A layer moved by a `setTimeout` or `setInterval` callback, between two frames, may keep a picture
-  made there: move it by `requestAnimationFrame`.
+  made there, at its edge: move it by `requestAnimationFrame`, or ask for `"motion": "instant"`.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once
