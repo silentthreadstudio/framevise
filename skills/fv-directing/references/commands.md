@@ -37,7 +37,9 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     its working files;
   - `idea.md` has words in it, before research;
   - every number in `script.md` and `world.text` has a source, a measurement or a `notAClaim` reason in
-    `research/facts.json`.
+    `research/facts.json`;
+  - on a step that may render, each beat's `times.js` is what `cues build` would write now; a beat with a cue,
+    trigger, effect or text and no `times.js` is a miss too.
 - `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
@@ -108,10 +110,13 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   `film.json`, each with a `beat.json` and a page. The engine
   records what each video was made from in its own journal, not in the film folder.
 - `{{profile.cli.name}} cues build --json`: writes `cues.json`, every time the beats' triggers, cues and sfx name,
-  in film seconds and frames for each format, from the beats and the film's voice if it has one. Returns
-  `{film, written, marks, cues}`. Run it after a beat's times, a length or the voice changes: the `sync`,
-  `cue-range` and `onsets` checks judge nothing without it. It takes no step or gate. A cue that does not resolve
-  exits 4 with `misses[]` naming the file and field, and the old `cues.json` stays. A film that is one
+  in film seconds and frames for each format, from the beats and the film's voice if it has one. It also writes
+  `times.js` into each beat's folder, which the beat's pages load: that beat's triggers, cues, sfx and texts in
+  seconds from the beat's start, for each format. Never edit it. Returns
+  `{film, written, marks, cues}`. Run it after a beat's times, a length or the voice changes, and before you
+  render: the `sync`, `cue-range` and `onsets` checks judge nothing without it. It takes no step or gate. A cue
+  or a text's time that does not resolve
+  exits 4 with `misses[]` naming the file and field, and the old files stay. A film that is one
   composition has no beats to build cues from.
 - `{{profile.cli.name}} check [kind|all] [--format <id>] --json`: runs the mechanical checks over what is in the
   film folder (`all` by default; an unknown kind exits 2 and lists the kinds). It waits until they are done, which
