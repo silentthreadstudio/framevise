@@ -61,12 +61,12 @@ VOICE_PLR, EFFECTS_PLR = 11.0, 12.0  # bus peak ceilings, dB over the voice's lo
 EFFECTS_UNDER = 6.0  # inside the voice, an effect's momentary peak sits at least this far under the voice's
 MUSIC_UNDER = 9.0  # ducked music under the voice, LU, measured over the voiced spans
 MUSIC_CAP = 8.5  # ... and never closer than this in any one section (the duck deepens there)
-MUSIC_CLEAR = 10.5  # LU, 10 asked: what music that is no bed stays under the voice
+MUSIC_CLEAR = 10.5  # LU, 10 asked: what music that is no bed stays under the voice's whole loudness
 # The share of the voiced time the music plays under, from none of a bed to all of one (bed_share): for a voice
 # of SHORT s or less, and for one of LONG s or more. A voice in between is between the two.
 SHORT_VOICE, LONG_VOICE = 1.5, 2.5  # s
 SHORT_SHARE, LONG_SHARE = (0.8, 0.98), (0.5, 0.6)
-DIP = 1.0  # LU: the most a pause in the voice lowers what music entering late is held under
+DIP = 1.0  # LU: the most a pause or a soft word lowers what music entering late is held under
 AGREE = 0.5  # LU: takes this close after the compressor and limiter are not corrected
 SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
@@ -678,7 +678,8 @@ def stretches(x: Signal) -> list[list[int]]:
 def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> float:
     """The most gain, in dB, that leaves `under` MUSIC_CLEAR LU under the voice wherever both play: in
     stretches of 0.4 s at most, each against the voice as loud as it is over the 0.4 s that end with it, or as
-    its whole if that is quieter, but DIP LU under its whole at most: a pause is not the voice."""
+    its whole if that is quieter, but DIP LU under its whole at most: a pause is not the voice. A softly spoken
+    last word is held as a pause is, so the music can sit much closer to it than MUSIC_CLEAR."""
     window, warm = int(0.4 * SR), int(0.1 * SR)
 
     def level(x: Signal, a: int, b: int) -> float:
@@ -713,8 +714,8 @@ def music_gain(job: MixJob, vbus: Track, mb: Signal, under: Signal, spans: list[
                both: Signal, sounds: Signal) -> tuple[float, float]:
     """(The music's gain in dB, how far it is the voice's bed: bed_share). A bed is set MUSIC_UNDER the voice
     over the time both play. Music that is none keeps its own level, as if that had played under the voice,
-    and MUSIC_CLEAR under it where they meet; in between, the gain is between the two. The level a bed's
-    quiet stretch asks for is never over its own by more than MUSIC_LIFT.
+    and under the voice where they meet (clear_of_voice); in between, the gain is between the two. The level a
+    bed's quiet stretch asks for is never over its own by more than MUSIC_LIFT.
 
     A long voice measures a bed with its rests, as part of its level. A short one measures only what sounds:
     one rest is much of so short a time, and would move the music by itself."""

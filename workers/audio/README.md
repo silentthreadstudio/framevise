@@ -76,8 +76,10 @@ verdict. The two JSON examples below are checked against those types by
   quieter one has no room, the others come down to it.
 - The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
   playing). Music that is not really under the voice, such as a track that enters as it ends or is silent
-  under it, keeps its own level instead, and stays 10 LU or more under the voice where they meet. A very
-  quiet stretch under the voice raises the music 6 dB over its own level at most.
+  under it, keeps its own level instead, and where they meet stays 10 LU or more under the voice's whole
+  loudness. A last word softer than the rest is not covered by that: music that enters under it can sit
+  closer to it, about 5 LU under the voice's last 0.4 s in the worst line measured. A very quiet stretch
+  under the voice raises the music 6 dB over its own level at most.
 - Which of the two it is goes by the share of the voiced time the music plays under, on a ramp, so that
   nothing small decides it: with 2.5 s of voice or more, under half is not under the voice and 60 % or more
   is; with 1.5 s or less, 80 % and 98 %; in between, in between. On the ramp the music's level is in between
