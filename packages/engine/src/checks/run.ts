@@ -74,6 +74,7 @@ import {
 } from "../media/measure.ts";
 import { beatStarts, filmSeconds, type MixPlan, placeEffects } from "../media/mix.ts";
 import { RefusalError } from "../process/index.ts";
+import { checkContinuity } from "./continuity.ts";
 import { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
 import {
   BOX_CELL,
@@ -778,6 +779,12 @@ function onStem(run: (film: BeatFilm, stem: string, c: Context) => Promise<Check
   };
 }
 
+const continuity: Check = async ({ folder, formats, judged: used }) => {
+  const { findings, files = [] } = checkContinuity(folder, { formats });
+  for (const path of files) used.add(path);
+  return findings;
+};
+
 const notHere =
   (why: string): Check =>
   async ({ folder }) => [unjudged(folder.film.id, why)];
@@ -808,6 +815,7 @@ const CHECKS: Record<CheckKind, Check> = {
     checkWordCuts({ film, words: folder.words, stem }, exec),
   ),
   determinism: notHere("determinism renders the compositions, which check does not do yet"),
+  continuity,
 };
 
 export const CHECK_KINDS = Object.keys(CHECKS) as CheckKind[];
@@ -822,6 +830,7 @@ export const FORMAT_KINDS: ReadonlySet<CheckKind> = new Set([
   "floors",
   "fade-boxes",
   "onsets",
+  "continuity",
 ]);
 
 /** What to do when a program could not read a file. */

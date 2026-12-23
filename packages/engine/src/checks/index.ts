@@ -1,4 +1,5 @@
 /** engine/checks: the mechanical critics, each returning its findings (plan § 2.2, AC5, A7). */
+export { checkContinuity, type PageNames, pageNames } from "./continuity.ts";
 export { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
 export {
   checkDeterminism,

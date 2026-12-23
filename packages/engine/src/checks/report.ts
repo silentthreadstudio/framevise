@@ -23,7 +23,9 @@ export type CheckKind =
   /** A voice slice point inside a word of the aligner's, or a voice stem silent under one. */
   | "word-cuts"
   /** A region that turns into a flat dark or light box during a transition (lab round 7 § 5). */
-  | "fade-boxes";
+  | "fade-boxes"
+  /** A beat change where nothing carries and no hard cut is declared, or a carry is broken (D64). */
+  | "continuity";
 
 export interface Finding {
   /** Passed, failed, or null: not judged (nothing on file to judge it against). */
