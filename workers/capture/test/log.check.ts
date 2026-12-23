@@ -72,3 +72,12 @@ test("an open stays on its own side of a navigate, in every order of arrival", (
     "open-3 /r",
   ]);
 });
+
+test("two identical requests with an open between give one log in either order", () => {
+  const sent: Asked[] = [
+    ["request", "/t", 1],
+    ["open", "/o", 2],
+    ["request", "/t", 3],
+  ];
+  assert.deepEqual(listed(sent), ["request-1 /t", "open-1 /o", "request-2 /t"]);
+});

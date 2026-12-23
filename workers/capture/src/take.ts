@@ -322,13 +322,14 @@ export class Take implements Film {
         const { frame, end } = known ?? { frame: this.frame, end: { outcome: "open" } };
         const status = "status" in end ? end.status : 0;
         const key = [String(event.method), String(event.url), end.outcome, status];
-        return { event, page, frame, end, key };
+        return { event, page, frame, end, key, count: this.#sent.get(event.id) ?? 0 };
       })
-      // Where the four match, the frame of the end still tells two requests apart.
+      // Where the four match, the frame of the end still tells two requests apart, and then the
+      // page's count, so that an `open` between two of them falls the same way in every take.
       .sort((a, b) =>
         byKey(
-          [a.event.frame, a.page, ...a.key, a.frame],
-          [b.event.frame, b.page, ...b.key, b.frame],
+          [a.event.frame, a.page, ...a.key, a.frame, a.count],
+          [b.event.frame, b.page, ...b.key, b.frame, b.count],
         ),
       );
     const ends = requests
