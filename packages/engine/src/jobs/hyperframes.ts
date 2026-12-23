@@ -402,6 +402,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       ...NO_TELEMETRY,
       HYPERFRAMES_EXTRACT_CACHE_DIR: cache,
       HYPERFRAMES_EXTRACT_CACHE_MAX_MB: NO_CACHE_LIMIT_MB,
+      // The CLI else keeps a history of what it draws in the person's own cache.
+      HYPERFRAMES_HISTORY_ROOT: join(cache, "history"),
     };
     const standIns = new Set<string>();
     const notes = new Set<string>();
@@ -1079,7 +1081,11 @@ async function drawCopy(
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
-    const env = { ...childEnv(), ...NO_TELEMETRY };
+    const env = {
+      ...childEnv(),
+      ...NO_TELEMETRY,
+      HYPERFRAMES_HISTORY_ROOT: join(scratch, "history"),
+    };
     const exit = await exec(
       [
         ...cli(version),

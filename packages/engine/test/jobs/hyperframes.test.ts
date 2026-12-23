@@ -617,6 +617,8 @@ import { appendFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const cache = process.env.HYPERFRAMES_EXTRACT_CACHE_DIR;
 writeFileSync(cache + "/extracted", "1");
+// Its history lies in the job's own folder too, not in the person's cache.
+if (!process.env.HYPERFRAMES_HISTORY_ROOT?.startsWith(cache)) process.exit(1);
 const out = args[args.indexOf("--output") + 1];
 appendFileSync(import.meta.dirname + "/seen", JSON.stringify([cache, out]) + "\\n");
 if (args[1].endsWith("fails")) process.exit(1);
