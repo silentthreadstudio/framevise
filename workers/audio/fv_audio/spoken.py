@@ -33,12 +33,15 @@ CODES = frozenset(
 # A number with a letter on it, such as 10m or 5 bn: a form for an amount says these in words.
 SHORTENED = re.compile(r"\d[^\W\d_]|\d[\s-]*(?:k|g|m|mm|mn|b|bn|t|tn)\b", re.IGNORECASE)
 # What rule() reads: an hour with am joined to it (misaki says "um"), ES and its number ("eez" in the US
-# voice), and two numbers with a hyphen or an en dash (run together), each with what may be joined to it.
+# voice), and the three shapes of a range, joined by a hyphen or an en dash (misaki runs them together).
 _HOUR = re.compile(r"(1[0-2]|0?[1-9])am", re.IGNORECASE)
 _ES = re.compile(r"es(\d+)", re.IGNORECASE)
-_NUMBER = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
-_PHONE = re.compile(r"\d{3}[-–]\d{4}")  # goes up like a range, and is not one
-_RANGE = re.compile(_NUMBER + r"(am|pm|%)?[-–]" + _NUMBER + r"(am|pm|%|x|k)?", re.IGNORECASE)
+_SHORT = r"(0|[1-9]\d?)"  # a number of one or two digits
+_PLAIN = re.compile(rf"{_SHORT}[-–]{_SHORT}(%|x)?", re.IGNORECASE)
+_PERCENTS = re.compile(rf"{_SHORT}%[-–]{_SHORT}%")
+_YEARS = re.compile(r"((?:1[5-9]|20)\d\d)[-–]((?:1[5-9]|20)\d\d)")
+_HOURS = re.compile(r"(1[0-2]|[1-9])(am|pm)?[-–](1[0-2]|[1-9])(am|pm)", re.IGNORECASE)
+_NAMED = frozenset(("7-11", "9-11"))  # names that go up like a range
 AMOUNT_HINT = (
     "in input.spoken, give the whole amount as the script writes it, with its scale, range and unit, and the "
     'words to say, such as {"$2.5 million": "two point five million dollars"}'
@@ -71,25 +74,33 @@ def lookup(word: str, film: dict[str, str]) -> str | None:
 
 
 def rule(core: str) -> str | None:
-    """The words for a time, an ES version or a range that misaki says wrongly, or None. A range goes up
-    and no number in it starts with a 0, so a score, a date or 24-7 is not one, nor is a phone number such
-    as 555-1234; a range of times, with am or pm, may go past noon. What this leaves of them is refused
-    (phonemes.py)."""
+    """The words for a time, an ES version or a range that misaki says wrongly, or None. A range is read
+    only in the shapes above, and all but a range of hours goes up. Any other numbers joined by a dash are
+    refused (phonemes.py)."""
     if hour := _HOUR.fullmatch(core):
         return f"{hour[1]} a.m."
     if version := _ES.fullmatch(core):
         return f"E S {version[1]}"
-    if _PHONE.fullmatch(core) or not (found := _RANGE.fullmatch(core)):
+    if hours := _HOURS.fullmatch(core):
+        low, first, high, last = hours.groups()
+        return f"{low}{_noon(first)} to {high}{_noon(last)}"
+    if core in _NAMED:
         return None
-    low, low_unit, high, high_unit = found.groups()
-    units = [(unit or "").lower() for unit in (low_unit, high_unit)]
-    if any(unit in ("am", "pm") for unit in units):
-        if units[0] == "%" or units[1] in ("%", "x", "k"):
-            return None
-    elif any(re.match(r"0\d", n) for n in (low, high)) or float(low.replace(",", "")) >= float(high.replace(",", "")):
+    if found := _PLAIN.fullmatch(core):
+        low, high, unit = found.groups()
+        ends = ("", (unit or "").lower())
+    elif found := _PERCENTS.fullmatch(core):
+        (low, high), ends = found.groups(), ("%", "%")
+    elif found := _YEARS.fullmatch(core):
+        (low, high), ends = found.groups(), ("", "")
+    else:
         return None
-    ends = [f" {unit[0]}.m." if unit in ("am", "pm") else unit for unit in units]
-    return f"{low}{ends[0]} to {high}{ends[1]}"
+    return f"{low}{ends[0]} to {high}{ends[1]}" if int(low) < int(high) else None
+
+
+def _noon(unit: str | None) -> str:
+    """am or pm as it is said, after its hour."""
+    return f" {unit[0].lower()}.m." if unit else ""
 
 
 def codes(text: str) -> list[str]:

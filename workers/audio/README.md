@@ -194,19 +194,30 @@ script's words.
 
 With no entry in `spoken.json` or the job's `spoken`, which both win, a few written forms are read by rule:
 
-| Written                           | Read as                                       |
-| --------------------------------- | --------------------------------------------- |
-| `9am`, `12AM`                     | "nine a.m.", "twelve a.m."                    |
-| `ES6`, `es2015`                   | "E S six", "E S twenty fifteen"               |
-| `10-20`, `10–20`, `5-10%`, `3-4x` | "ten to twenty", and so on                    |
-| `9am-5pm`, `9-5pm`                | "nine a.m. to five p.m.", "nine to five p.m." |
+| Written                        | Read as                               |
+| ------------------------------ | ------------------------------------- |
+| `9am`, `12AM`                  | "nine a.m.", "twelve a.m."            |
+| `ES6`, `es2015`                | "E S six", "E S twenty fifteen"       |
+| `10-20`, `3-4x`, `5-10%`       | "ten to twenty", and so on            |
+| `5%-10%`                       | "five percent to ten percent"         |
+| `2020-2025`                    | "twenty twenty to twenty twenty five" |
+| `9am-5pm`, `9-5pm`, `11am-1pm` | "nine a.m. to five p.m.", and so on   |
 
-A plain range goes up, and no number in it starts with a 0. Any other numbers joined by a dash are refused by
-name (`9-5`, `24-7`, a score such as `3-1`, a date such as `2024-01-05`, and a phone number, three digits, a
-dash and four digits such as `555-1234`), and so is an `am` joined to a number in any other way (`9am-ish`).
-Write such a word out as it is said, or give it a form. Clock times with a colon (`9:30`), versions with a
-dot (`v2.1`) and `250ms` are refused as before. `tests/test_times.py` holds over 60 such words and what each
-is read as in both accents.
+Numbers joined by a dash are read in these shapes only, with a hyphen or an en dash:
+
+- two numbers of one or two digits, with no leading 0, the second larger, with nothing after them, `x` or
+  `%` after the second, or `%` after both. `7-11` and `9-11` are names and are not read;
+- two years from 1500 to 2099, four digits each, the second later;
+- two hours from 1 to 12, with `am` or `pm` after the second, and after the first or not;
+- the names `x86-32` and `x86-64`, read as they are written.
+
+Every other word that joins digits with a dash is refused by name: `9-5`, `24-7`, `0-100`, `101-105`,
+`5k-10k`, `1st-3rd`, `1990s-2000s`, `-5-10`, a score such as `3-1`, a date and a phone number. So are a comma
+between digits that does not group thousands (`2,5`), an underscore between digits, units of time joined to
+numbers (`3m2s`), and an `am` joined to a number in any other way (`9am-ish`). Write such a word out as it is
+said, or give it a form. Clock times with a colon (`9:30`), versions with a dot (`v2.1`) and `250ms` are
+refused as before. A score that goes up, such as `3-5`, is read as a range. `tests/test_times.py` holds these
+and what each is read as in both accents.
 
 ### Currency amounts
 
@@ -256,25 +267,27 @@ their accents are encoded.
 
 ### Slow speech
 
-`speak` refuses a `speed` under 0.8, and `align` moves a word past a long silence it was placed across. Both
-come from one measurement: four voices (`af_heart`, `am_michael`, `bf_emma`, `bm_george`), eight speeds and
-three scripts of four short sentences, 96 takes and 48 sentence starts a speed. A start is off when `align`
-puts the sentence's first word more than 150 ms from where the take's sound starts after the silence before it.
+`speak` refuses a `speed` under 0.8, and `align` moves a word it placed across a long pause. Both come from
+one measurement: four voices (`af_heart`, `am_michael`, `bf_emma`, `bm_george`), eight speeds and three
+scripts of four short sentences, 96 takes and 48 sentence starts a speed. A start is off when `align` puts the
+sentence's first word more than 150 ms from where the take's sound starts after the silence before it.
 
 | Speed                                  | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 | 1.0 | 1.1 | 1.2 |
 | -------------------------------------- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Starts off, of 48, as the aligner says | 8   | 6   | 2   | 0   | 1   | 0   | 0   | 0   |
 | The same with the move                 | 8   | 6   | 2   | 0   | 0   | 0   | 0   | 0   |
-| The worst one with the move, seconds   | 3.4 | 1.2 | 1.3 | .05 | .04 | .07 | .05 | .04 |
+| The worst one with the move, seconds   | 3.4 | 1.2 | 1.3 | .06 | .06 | .07 | .06 | .07 |
 
 - Under 0.8 the aligner loses its place for whole stretches, many words with no length, and nothing in its
   answer says so. No move repairs that, and cutting the pauses short before aligning did not either.
-- The move: a word starts at the end of a silence (under -50 dBFS, 0.4 s or more) that begins no more than
-  0.25 s after the word's start. It fixed the one start off at 0.9 (`bf_emma`, 1.1 s early), the one case
-  it was fitted on. At 0.8 and up it changed no other start by more than 150 ms. In a room louder than
-  -50 dBFS it does nothing.
-- Speeds over 1.2 were not measured. Neither was a slow reading of your own: `align` cannot tell how fast a
-  recording was said, so check the times of a slow one by ear.
+- The move: when the aligner starts a single word at most 0.25 s before a pause of 0.4 s or more and ends it
+  after the pause, with more sound after the pause than before, the word starts where the sound starts again.
+  It fixed the one start off at 0.9 (`bf_emma`, 1.1 s early), the case it was fitted on. Of the 96 takes it
+  moves that word and one more, at 0.7, which was wrong too.
+- A pause is 35 dB under the take's own speech level, so a quiet take has the same pauses. When the take's
+  noise floor is less than 45 dB under its speech, as in most rooms, no word is moved.
+- Speeds over 1.2 were not measured. Neither was a slow reading of your own, or a take made under 0.8 by
+  other means: `align` cannot tell how fast audio was said, so check the times of a slow one by ear.
 
 ### Limits and memory
 

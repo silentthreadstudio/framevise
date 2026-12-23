@@ -22,8 +22,13 @@ FRACTION = re.compile(r"\d/\d")  # 1/2 is read "one two"
 INITIALS = re.compile(r"(?<![^\W_])(?:(?:Ph|[^\W\d_])\.)+(?:Ph|[^\W\d_])?(?![^\W_])")  # e.g. U.S. Ph.D.
 INNER_DOT = re.compile(r"(?<!\.)\.(?=[^\W_])")  # a single dot before a digit or a letter
 SAID_DOT = re.compile(r"pˈ?Ynt|dˈ?[ɑɒ]t")  # "point", "dot"
-# Refused when spoken.rule() does not read it and nothing gives it a form.
-DASHED = re.compile(r"[\d.,:]*\d(?:am|pm|%)?[-–—]\d", re.IGNORECASE)  # 24-7, a date: run together
+# Refused when spoken.rule() does not read it and nothing gives it a form: each is read with no error.
+# A digit, what may be joined to it, a dash of any kind and, past a sign or a bracket, a digit again.
+JOINED = re.compile(r"\d(?:[^\W\d_]|[%°.)])*[-‐‑‒–—―−]+[+~($]*\d")
+DASH_NAMES = frozenset(("x86-32", "x86-64"))  # names with such a dash that are read right
+ONE_NUMBER = re.compile(r"\d,(?!\d{3}(?!\d))\d")  # 2,5 is read "twenty five"
+UNDERSCORE = re.compile(r"\d_\d")
+DURATION = re.compile(r"\d[hm]\d+[ms](?![^\W\d_])", re.IGNORECASE)  # 3m2s is read "three emtwoess"
 JOINED_AM = re.compile(r"\dam(?![^\W\d_])", re.IGNORECASE)  # 9am-ish: "um"
 
 
@@ -56,9 +61,16 @@ def _misread(word: str, tokens: list) -> str | None:
         return "has a fraction or a slash between digits, which is read as two numbers"
     if len(INNER_DOT.findall(INITIALS.sub("", word))) > len(SAID_DOT.findall(out)):
         return "would be said without its dot"
-    if DASHED.match(spoken.split(word)[1]):
+    if JOINED.search(word) and spoken.split(word)[1].lower() not in DASH_NAMES:
         examples = '"nine to five", "twenty four seven" or "five five five, one two three four"'
-        return f"has a dash between numbers that is no plain range, so they would run together: write it out, such as {examples}"
+        return f"joins numbers with a dash and is no range that is read here: write it out, such as {examples}"
+    for pattern, fault in (
+        (ONE_NUMBER, "has a comma between digits that does not group thousands"),
+        (UNDERSCORE, "has an underscore between digits"),
+        (DURATION, "joins units of time to numbers"),
+    ):
+        if pattern.search(word):
+            return f"{fault}, which would be run together: write it as it is said"
     if JOINED_AM.search(word):
         return "would have its am said as um"
     return None

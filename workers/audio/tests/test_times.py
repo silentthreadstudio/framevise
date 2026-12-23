@@ -50,10 +50,10 @@ TABLE = [
     ("10–20", "ten to twenty"),
     ("1-2", "one to two"),
     ("3-5", "three to five"),
-    ("0-100", "zero to one hundred"),
-    ("2.5-3", "two point five to three"),
-    ("100-200", "one hundred to two hundred"),
-    ("1,000-2,000", "one thousand to two thousand"),
+    ("0-10", "zero to ten"),
+    ("2.5-3", None),
+    ("100-200", None),
+    ("1,000-2,000", None),
     ("2020-2025", "twenty twenty to twenty twenty five"),
     ("5-10%", "five to ten percent"),
     ("5%-10%", "five percent to ten percent"),
@@ -73,6 +73,36 @@ TABLE = [
     ("24/7", None),
     ("9am-ish", None),
     ("555-1234", None),
+    ("0-100", None),
+    ("1-800", None),
+    ("9-11", None),
+    ("7-11", None),
+    ("-5-10", None),
+    ("+5-10%", None),
+    ("~10-20", None),
+    ("+1-800-555-0100", None),
+    ("(555)-123-4567", None),
+    ("101-105", None),
+    ("5k-10k", None),
+    ("10-20k", None),
+    ("10MB-20MB", None),
+    ("10ms-20ms", None),
+    ("2x-4x", None),
+    ("20th-25th", None),
+    ("1st-3rd", None),
+    ("1990s-2000s", None),
+    ("2023-24", None),
+    ("9001-2015", None),
+    ("4-4-2", None),
+    ("10\u201120", None),
+    ("10\u221220", None),
+    ("10\u201220", None),
+    ("UTF-8-1", None),
+    ("3D-2", None),
+    ("2,5", None),
+    ("1.000,5", None),
+    ("1_000", None),
+    ("3m2s", None),
 ]
 
 
@@ -130,6 +160,12 @@ def test_the_jobs_own_form_wins_over_the_rule(english):
 )
 def test_the_rule_leaves_any_other_word_alone(word):
     assert spoken.lookup(word, {}) is None
+
+
+@needs_misaki
+@pytest.mark.parametrize("word", ["x86-64", "x86-32", "B12-B14", "1-on-1", "COVID-19", "24-hour", "1,000", "2,000,000", "1920x1080"])
+def test_what_read_right_before_is_still_read(english, word):
+    assert phonemes.words(english, f"At {word}, then.")
 
 
 @pytest.mark.parametrize(
