@@ -173,6 +173,17 @@ describe("the mix result", () => {
     }
   });
 
+  test("notes what was mixed though it looks wrong, one sentence each", () => {
+    for (const [notes, ok] of [
+      [["input.music.from is past the file's end"], true],
+      [[""], false],
+      ["one sentence, not a list", false],
+    ] as const) {
+      const result = { id: "job-1", ok: true, output: { ...output, notes }, credits: 0 };
+      agree(MixResult, resultSchema, result, ok, JSON.stringify(notes));
+    }
+  });
+
   test("a job may say where in the track its music starts, from 0 on", () => {
     for (const [from, ok] of [
       [0, true],
