@@ -23,6 +23,9 @@
  * - solid round marks are dots (punctuation, a dotted path), never measured, and a line of dots
  *   is not text.
  *
+ * A line under the floor is judged at rest: where its height grows a moment before or after, it was
+ * caught mid-reveal (a mask, a zoom), and its fullest height is judged instead.
+ *
  * A line under the floor that stays in one place with the same ink is reported once, at its smallest
  * sighting, with the frames it was seen on.
  *
@@ -57,7 +60,8 @@
  * - letters that touch make one mark too wide for a glyph, so a line in a tight heavy face (Impact,
  *   Arial Black) can go unfound;
  * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;
- * - text partly hidden by a mask mid-reveal is measured by the part that shows.
+ * - text partly hidden by a mask is measured by the part that shows where no other frame is read (a
+ *   still) or where it stays hidden that way for a second on each side.
  */
 import type { Film, Format, FormatId } from "@framevise/spec";
 import type { PageCopies, PageCopy } from "../jobs/hyperframes.ts";
@@ -670,6 +674,71 @@ function byFrame(
 /** Seconds as `m:ss`, the time a person looks for. */
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+/** How far apart, in seconds, the frames are that say whether a line is at rest, and how many. */
+const REST_STEP = 1 / 6;
+const REST_STEPS = 6;
+/** The most frames one decoding pass holds, to spare the disk. */
+const REST_BATCH = 48;
+
+/** Whether `b`, on another frame, is the line `a` with more or less of its height showing. */
+function sameLine(a: TextLine, b: TextLine): boolean {
+  const lapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return (
+    lapY > 0 &&
+    Math.abs(a.x - b.x) <= a.h / 2 &&
+    Math.abs(a.w - b.w) <= Math.max(a.h / 2, 0.15 * a.w) &&
+    Math.abs(a.glyphs - b.glyphs) <= 1
+  );
+}
+
+/**
+ * The lines judged at rest: each takes the fullest height it grows to within a second on either
+ * side. Only a line that is growing a moment away is followed further, so a line at rest costs two
+ * frames.
+ */
+async function atRest(
+  seen: readonly Sighting[],
+  file: string,
+  count: number,
+  fps: number,
+  exec: Exec,
+): Promise<Sighting[]> {
+  const step = Math.max(1, Math.round(fps * REST_STEP));
+  const lines = new Map<number, TextLine[]>();
+  const read = async (wanted: number[]) => {
+    const list = [...new Set(wanted)].filter((f) => f >= 0 && f < count && !lines.has(f));
+    for (let i = 0; i < list.length; i += REST_BATCH) {
+      const batch = list.slice(i, i + REST_BATCH);
+      const decoded = await decode(file, batch, exec);
+      try {
+        for (const f of batch) lines.set(f, textLines(decoded.read(f), decoded.w, decoded.h));
+      } finally {
+        decoded.close();
+      }
+    }
+  };
+  let following = seen.flatMap((s) => [
+    { s, from: s.at, way: -1, line: s.worst },
+    { s, from: s.at, way: 1, line: s.worst },
+  ]);
+  for (let n = 1; n <= REST_STEPS && following.length > 0; n++) {
+    await read(following.map((f) => f.from + f.way * n * step));
+    following = following.flatMap((f) => {
+      const next = lines.get(f.from + f.way * n * step)?.find((l) => sameLine(f.line, l));
+      if (!next || next.h <= f.line.h + 1) return [];
+      // By height: a line half shown reads as lowercase, which allows a taller cap than it has.
+      if (next.h > f.s.worst.h) {
+        f.s.worst = next;
+        f.s.at = f.from + f.way * n * step;
+      }
+      return [{ ...f, line: next }];
+    });
+  }
+  // Two sightings of one line, one of them caught half shown, now stand as one.
+  const rested = new Map(seen.map((s) => [`${s.at} ${s.worst.x} ${s.worst.y} ${s.worst.w}`, s]));
+  return [...rested.values()];
+}
+
 /** A pixel whose luma moves this far between a frame and its copy has changed. */
 const CHANGED = 32;
 /** A place is text when this share of its ink changes with the text unpainted. */
@@ -898,6 +967,10 @@ export async function checkFloors(
             if (!leastX || upperCap(l) < upperCap(leastX)) leastX = l;
           } else if (!least || l.capPx < (least.capPx ?? 0)) least = l;
         }
+      }
+      if (small.length > 0) {
+        small = await atRest(small, file, v.frames, v.fps, exec);
+        small = small.filter((s) => upperCap(s.worst) < floor - RASTER_TOLERANCE_PX);
       }
       // The page is asked only for what is under the floor: a clean file costs nothing more.
       const page = input.pages?.[format];
