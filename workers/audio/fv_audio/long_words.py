@@ -9,6 +9,7 @@ get the same answers: only those whose answer is known beforehand are not asked.
 import re
 import string
 import unicodedata
+from bisect import bisect_left
 
 # The endings the lexicon takes off a word before it looks it up (en.py's stems and numbers).
 NUMBER_ENDINGS = ("", "ing", "'d", "ed", "'s", "st", "nd", "rd", "th", "s")
@@ -22,7 +23,7 @@ SUFFIX_WINDOW = 64  # longer than any suffix spaCy splits off, a run of dots asi
 
 
 def _plain(text: str) -> str:
-    """A piece as misaki's lexicon sees it (Lexicon.__call__)."""
+    """Text as misaki's lexicon sees it (Lexicon.__call__). All that is looked at here is in this form."""
     from misaki.en import Lexicon
 
     text = unicodedata.normalize("NFKC", text.replace("\u2018", "'").replace("\u2019", "'"))
@@ -33,49 +34,92 @@ class Stretches:
     """Which stretches of one word's pieces the lexicon may know: every other it answers with nothing.
 
     It knows a dictionary word, alone or with an ending, and three shapes of any length: a number,
-    letters with dots between them (U.S.) and capitals."""
+    letters with dots between them (U.S.) and capitals.
+
+    A letter and a mark after it may become one letter as the lexicon sees them, though they are two
+    pieces. Such pieces are one unit here: a stretch of whole units reads as their texts, one after
+    another. The stretches are asked about from the word's end, so where one ends inside a unit, the text
+    is cut to it and given what the pieces up to there read as."""
 
     def __init__(self, pieces: list, keys: frozenset[str], longest: int, nameable: frozenset[str]):
-        self.keys = keys
+        self.keys, self.longest, self.nameable = keys, longest, nameable
         self.raw = [p.text for p in pieces]
-        plain = [_plain(t) for t in self.raw]
-        self.text = "".join(plain)
-        # Where each piece starts in the text, and the end.
-        self.at = [0]
-        for p in plain:
-            self.at.append(self.at[-1] + len(p))
-        # Unless a mark composes across two pieces, a stretch reads as its pieces do, one after another.
-        self.joins = _plain("".join(self.raw)) == self.text
-        self.longest = longest if self.joins else 4 * longest
-        self.number, self.dotted, self.capital = [0], [0], [0]  # where each shape's run up to here starts
-        self.letter, self.digit, self.dot = [0], [0], [0]  # just past the last of each up to here
-        # Up to each place: how many digits, commas and dots; and from each, where the first is no comma.
-        self.counts = [(0, 0, 0)]
-        self.after_commas = [len(self.text)] * (len(self.text) + 1)
-        for i in range(len(self.text) - 1, -1, -1):
-            self.after_commas[i] = i if self.text[i] != "," else self.after_commas[i + 1]
-        letters = 0
-        for i, c in enumerate(self.text):
+        self.unit = []  # for each piece, the first of its unit
+        self.at = [0] * (len(self.raw) + 1)  # where each piece that starts a unit starts in the text
+        texts, first, whole, size = [], 0, "", 0
+        for i, raw in enumerate(self.raw):
+            alone = _plain(raw)
+            # A mark never starts a unit; anything else does unless it composes with what is before it.
+            if i and not unicodedata.combining(alone[0]) and _plain(joined := self._raw(first, i + 1)) == whole + alone:
+                first = i
+            elif i:
+                joined = None
+            if first == i:
+                texts.append(whole)
+                size += len(whole)
+                self.at[i], whole = size, alone
+            else:
+                whole = _plain(joined or self._raw(first, i + 1))
+            self.unit.append(first)
+        texts.append(whole)
+        # The text so far, and for each place in it what the text before that place says: where each shape's
+        # run up to there starts; just past the last letter, digit and dot; how many digits, commas and dots.
+        self.text = ""
+        self.number, self.dotted, self.capital, self.run = [0], [0], [0], [0]
+        self.letter, self.digit, self.dot, self.counts = [0], [0], [0], [(0, 0, 0)]
+        self.others: list[int] = []  # the places that hold no comma
+        self._extend("".join(texts))
+        self.at[len(self.raw)] = len(self.text)
+
+    def _raw(self, left: int, right: int) -> str:
+        return "".join(self.raw[left:right])
+
+    def _extend(self, more: str) -> None:
+        for i, c in enumerate(more, len(self.text)):
             digits, commas, dots = self.counts[i]
             self.counts.append((digits + (c in string.digits), commas + (c == ","), dots + (c == ".")))
             self.number.append(self.number[i] if c in IN_NUMBER else i + 1)
             self.capital.append(self.capital[i] if c in UPPER else i + 1)
-            named = c.isalpha() and c.upper() in nameable  # the lexicon spells no other letter
-            letters = letters + 1 if named else 0
+            named = c.isalpha() and c.upper() in self.nameable  # the lexicon spells no other letter
+            run = self.run[i] + 1 if named else 0
             start = self.dotted[i]
             if c != "." and not named:
                 start = i + 1
-            elif letters > 2:  # U.S. and Ph.D. have no longer run of letters
+            elif run > 2:  # U.S. and Ph.D. have no longer run of letters
                 start = i - 1
+            self.run.append(run)
             self.dotted.append(start)
             self.letter.append(i + 1 if named else self.letter[i])
             self.digit.append(i + 1 if c in string.digits else self.digit[i])
             self.dot.append(i + 1 if c == "." else self.dot[i])
+            if c != ",":
+                self.others.append(i)
+        self.text += more
 
-    def shape_starts(self, right: int) -> tuple[int, int, int]:
+    def _cut(self, size: int) -> None:
+        if size < len(self.text):
+            self.text = self.text[:size]
+            arrays = (self.number, self.dotted, self.capital, self.run, self.letter, self.digit, self.dot)
+            for array in (*arrays, self.counts):
+                del array[size + 1 :]
+            del self.others[bisect_left(self.others, size) :]
+
+    def _end_at(self, right: int) -> None:
+        """Makes the text end where piece `right` starts. `right` only goes down."""
+        if right == len(self.raw):
+            return
+        first = self.unit[right]
+        start = self.at[first]
+        tail = _plain(self._raw(first, right)) if first < right else ""
+        if not self.text.startswith(tail, start):
+            self._cut(start)
+            self._extend(tail)
+        self._cut(start + len(tail))
+
+    def shape_starts(self) -> tuple[int, int, int]:
         """For each shape, number, capitals and dotted letters, the first place in the text from which the
-        stretch up to piece `right` may have it; where it ends for none."""
-        text, end = self.text, self.at[right]
+        rest of it may have it; its end for none."""
+        text, end = self.text, len(self.text)
         number = capital = dotted = end
         for ending in NUMBER_ENDINGS:
             if text.endswith(ending, 0, end):
@@ -102,19 +146,19 @@ class Stretches:
                     capital = min(capital, first)
         return number, capital, dotted
 
-    def digits(self, left: int, right: int) -> tuple:
+    def digits(self, left: int) -> tuple:
         """All of a long number's stretch that its answer depends on, given where it ends: its digits,
         whether it has a comma, no, one or more dots, and what it starts with."""
-        start, end = self.at[left], self.at[right]
+        start, end = self.at[left], len(self.text)
         (digits, commas, dots), (to_digits, to_commas, to_dots) = self.counts[start], self.counts[end]
-        first = self.text[self.after_commas[start]] == "."
+        first = self.text[self.others[bisect_left(self.others, start)]] == "."
         sign = self.text[start] == "-"
         return to_digits - digits, to_commas > commas, min(to_dots - dots, 2), first, sign
 
-    def short_number(self, left: int, right: int) -> str:
+    def short_number(self, left: int) -> str:
         """A long number's stretch with what its answer does not depend on taken out: a run of commas, and
         of dots."""
-        word = self.text[self.at[left] : self.at[right]]
+        word = self.text[self.at[left] :]
         body = word.rstrip(string.ascii_lowercase + "'")
         short = re.sub(r"\.+", ".", body.replace(",", ""))
         if body.count(".") > 1 and short.count(".") < 2:
@@ -123,10 +167,7 @@ class Stretches:
 
     def known(self, left: int, right: int) -> bool:
         """Whether the stretch may be a dictionary word, with an ending or without."""
-        if self.joins:
-            word = self.text[self.at[left] : self.at[right]].lower()
-        else:
-            word = _plain("".join(self.raw[left:right])).lower()
+        word = self.text[self.at[left] :].lower()
         keys = self.keys
         if word in keys:
             return True
@@ -144,33 +185,39 @@ class Stretches:
     def lefts(self, right: int, answers):
         """The starts, first to last, of the stretches ending before piece `right` that may be known.
         `answers` says whether the lexicon knows a text that stands for the long stretch from a piece."""
-        number, capital, dotted = self.shape_starts(right)
-        shape, end = min(number, capital, dotted), self.at[right]
+        self._end_at(right)
+        number, capital, dotted = self.shape_starts()
+        shape, end = min(number, capital, dotted), len(self.text)
         reach = min(shape, end - self.longest)
         low = right - 1
-        while low and self.at[low - 1] >= reach:
+        while low and self.at[self.unit[low - 1]] >= reach:
             low -= 1
         told: dict = {}
         for left in range(low, right):
-            start = self.at[left]
             # A piece alone is always asked about: a sign or a symbol has a name.
-            if left == right - 1 or (end - start <= self.longest and (start >= shape or self.known(left, right))):
+            if left == right - 1:
                 yield left
+                continue
+            # A stretch from inside a unit starts with what composes onto a letter: no word and no shape.
+            if self.unit[left] != left:
+                continue
+            start = self.at[left]
+            if end - start <= self.longest:
+                if start >= shape or self.known(left, right):
+                    yield left
             elif start < shape:
                 continue
-            elif not self.joins:
-                yield left
             # A long stretch with a shape: a shorter text answers for it, so none is put together for nothing.
             # One accent says no -ing after some sounds, and then not one of a long run answers.
             elif start >= number:
-                key = (left == 0, *self.digits(left, right))  # only a word's first piece heads it
+                key = (left == 0, *self.digits(left))  # only a word's first piece heads it
                 if key not in told:
-                    told[key] = answers(left, self.short_number(left, right))
+                    told[key] = answers(left, self.short_number(left))
                 if told[key]:
                     yield left
             elif start >= capital:
                 # Capitals this long are spelled letter by letter: the last of them decide.
-                tail = self.text[end - self.longest - 1 : end]
+                tail = self.text[end - self.longest - 1 :]
                 key = (left == 0, tail)
                 if key not in told:
                     told[key] = answers(left, tail)
