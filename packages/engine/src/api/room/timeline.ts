@@ -178,7 +178,7 @@ export function createTimeline(options: TimelineOptions) {
           (info.sound
             ? [{ part: "sound" as const, file: version.video.path, format: "mov" as const }]
             : []);
-        const lanes = await lanesOf(sources, info.seconds, folder, exec);
+        const lanes = await lanesOf(sources, info.seconds, exec);
         const answer: RoomTimeline = { seconds: info.seconds, lanes };
         let passing: Unmade | undefined;
         if (info.picture) {

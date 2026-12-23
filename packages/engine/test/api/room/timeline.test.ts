@@ -169,7 +169,7 @@ describe("room timeline", () => {
       for (const reply of two) assert.equal(await reply.json(), "making");
       await b.timeline.idle();
       const runs = b.runs.length;
-      assert.equal(b.runs.filter((r) => r.includes("s16le")).length, 1);
+      assert.equal(b.runs.filter((r) => r.includes("-af")).length, 1);
       b.restart();
       assert.deepEqual(names((await (await b.ask()).json()) as RoomTimeline), ["sound"]);
       assert.equal(b.runs.length, runs);
@@ -182,7 +182,7 @@ describe("room timeline", () => {
       await video(join(b.film, "next.mp4"));
       b.exec = async (argv, options) => {
         const exit = await localExec(argv, options);
-        if (argv.includes("s16le")) renameSync(join(b.film, "next.mp4"), join(b.film, MP4));
+        if (argv.includes("-af")) renameSync(join(b.film, "next.mp4"), join(b.film, MP4));
         return exit;
       };
       await b.ask();
@@ -276,10 +276,9 @@ describe("room timeline", () => {
         copyFileSync(join(b.film, MP4), join(b.film, `v${i}.mp4`));
       }
       b.exec = async (argv, options) => {
-        const out = argv.at(-1) ?? "";
         if (argv.includes("ffprobe")) {
           options?.onLine?.('{"streams":[{"codec_type":"audio"}],"format":{"duration":"2"}}');
-        } else writeFileSync(out, Buffer.alloc(64_000, 1));
+        }
         return { code: 0, signal: null, stderr: "" };
       };
       for (let i = 0; i <= KEPT_MAX; i++) {

@@ -3,8 +3,6 @@
  * lanes, and a sheet of small pictures made from its full pictures alone. Every program runs at low priority on one thread, so that it gives way to a render, and
  * reads its input as the container named, so that a hostile file cannot pose as a list of others.
  */
-import { open, rm } from "node:fs/promises";
-import { join } from "node:path";
 import { PEAKS_MAX, PICTURES_MAX, type RoomLane, type RoomPictures } from "@framevise/spec";
 import { type Exec, localExec, run } from "./exec.ts";
 
@@ -12,10 +10,11 @@ export { PEAKS_MAX, PICTURES_MAX };
 
 /** Peaks a second, until a lane reaches `PEAKS_MAX`. */
 const PEAK_RATE = 30;
-/** The rate the sound is decoded at to be measured. */
-const RATE = 16_000;
-/** A lane whose loudest sample is under this is silent: -60 dB of full scale. */
-const SILENT_PEAK = 33;
+/** The rate sound is measured at, which holds all that is heard, and the samples taken together. */
+const RATE = 48_000;
+const WINDOW = 960;
+/** A lane whose loudest sample is under this part of full scale is silent: -60 dB. */
+const SILENT_PEAK = 0.001;
 /** The short side of a small picture, px, and the most of them in a row of the sheet. */
 const PICTURE_SHORT = 160;
 const COLUMNS = 11;
@@ -35,6 +34,7 @@ export interface SoundSource {
 }
 
 export interface VideoInfo {
+  /** The film's length: from the file's start to where its picture ends. */
   seconds: number;
   sound: boolean;
   /** Absent when the file has no picture. */
@@ -45,7 +45,11 @@ export async function videoInfo(file: string, exec: Exec = localExec): Promise<V
   const { lines } = await run(exec, [
     ...QUIETLY,
     ...["ffprobe", "-v", "error", "-of", "json", "-show_entries"],
-    "stream=codec_type,width,height,duration:stream_disposition=attached_pic:format=duration",
+    [
+      "stream=codec_type,width,height,start_time,duration",
+      "stream_disposition=attached_pic",
+      "format=start_time,duration",
+    ].join(":"),
     ...input("mov", file),
   ]);
   const json = JSON.parse(lines.join("\n")) as {
@@ -53,14 +57,17 @@ export async function videoInfo(file: string, exec: Exec = localExec): Promise<V
       codec_type?: string;
       width?: number;
       height?: number;
+      start_time?: string;
       duration?: string;
       disposition?: { attached_pic?: number };
     }[];
-    format?: { duration?: string };
+    format?: { start_time?: string; duration?: string };
   };
   const streams = json.streams ?? [];
   const video = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
-  const seconds = Number(video?.duration ?? json.format?.duration);
+  // A picture that starts late ends that much later on the film's clock.
+  const late = Number(video?.start_time ?? 0) - Number(json.format?.start_time ?? 0) || 0;
+  const seconds = video?.duration ? late + Number(video.duration) : Number(json.format?.duration);
   if (!(seconds > 0)) throw new Error("the file says no length");
   return {
     seconds,
@@ -69,58 +76,64 @@ export async function videoInfo(file: string, exec: Exec = localExec): Promise<V
   };
 }
 
-/** The loudest sample in each of `count` equal slices of the first `seconds` of the sound. */
+/**
+ * The loudest sample in each of `count` equal slices of the first `seconds` of the film. It is
+ * taken over every channel at `RATE`, so nothing is averaged or filtered away, and the sound is
+ * laid on the film's clock: silence stands where it starts late or has a gap.
+ */
 async function peaksOf(
   { file, format }: SoundSource,
   seconds: number,
   count: number,
-  pcm: string,
   exec: Exec,
 ): Promise<number[]> {
-  await run(exec, [
-    ...QUIETLY,
-    ...["ffmpeg", "-v", "error", "-y", "-threads", "1"],
-    ...input(format, file),
-    ...["-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-t", String(seconds)],
-    ...["-f", "s16le", pcm],
-  ]);
   const peaks = new Array<number>(count).fill(0);
-  const total = seconds * RATE;
-  const chunk = Buffer.alloc(1 << 18);
-  const handle = await open(pcm, "r");
-  try {
-    for (let at = 0; ; ) {
-      // A file is read whole up to its end, so each read holds whole samples.
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-      if (bytesRead === 0) break;
-      for (let byte = 0; byte + 1 < bytesRead; byte += 2, at++) {
-        const slice = Math.min(count - 1, Math.floor((at * count) / total));
-        const value = Math.abs(chunk.readInt16LE(byte));
-        if (value > (peaks[slice] as number)) peaks[slice] = value;
-      }
+  let at = 0;
+  const hear = (line: string) => {
+    const time = /pts_time:(-?[\d.]+)/.exec(line);
+    if (time) {
+      at = Number(time[1]);
+      return;
     }
-  } finally {
-    await handle.close();
-    await rm(pcm, { force: true });
-  }
+    const level = /Peak_level=(.+)$/.exec(line);
+    if (!level || at >= seconds) return;
+    // `-inf` for a window of nothing.
+    const value = 10 ** (Number(level[1]) / 20) || 0;
+    // By its middle, so that a window is at most half its 20 ms off.
+    const middle = at + WINDOW / 2 / RATE;
+    const slice = Math.min(count - 1, Math.floor((middle * count) / seconds));
+    if (value > (peaks[slice] as number)) peaks[slice] = value;
+  };
+  const filters = [
+    `aresample=${RATE}:async=1:first_pts=0`,
+    `asetnsamples=n=${WINDOW}:p=0`,
+    "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level",
+    "ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-",
+  ];
+  // The lines are read as they come, so that an hour of them is never held.
+  await run(
+    (argv, options) => exec(argv, { ...options, onLine: hear }),
+    [
+      ...QUIETLY,
+      ...["ffmpeg", "-v", "error", "-threads", "1"],
+      ...input(format, file),
+      ...["-map", "0:a:0", "-af", filters.join(",")],
+      ...["-t", String(seconds), "-f", "null", "-"],
+    ],
+  );
   return peaks;
 }
 
-/**
- * The lanes of the sources, all divided by the loudest sample of them all; a silent one is left
- * out. `scratch` is a folder of the caller's to decode into.
- */
+/** The lanes of the sources, all divided by the loudest sample of them all; a silent one is left out. */
 export async function lanesOf(
   sources: readonly SoundSource[],
   seconds: number,
-  scratch: string,
   exec: Exec = localExec,
 ): Promise<RoomLane[]> {
   const count = Math.min(PEAKS_MAX, Math.max(1, Math.ceil(seconds * PEAK_RATE)));
   const found: { part: RoomLane["part"]; peaks: number[]; loudest: number }[] = [];
   for (const source of sources) {
-    const pcm = join(scratch, `${source.part}.pcm`);
-    const peaks = await peaksOf(source, seconds, count, pcm, exec);
+    const peaks = await peaksOf(source, seconds, count, exec);
     const loudest = peaks.reduce((a, b) => Math.max(a, b), 0);
     if (loudest >= SILENT_PEAK) found.push({ part: source.part, peaks, loudest });
   }
@@ -131,24 +144,29 @@ export async function lanesOf(
   }));
 }
 
-/** When each full picture of the video is shown, read from its packets: nothing is decoded. */
+/**
+ * When each full picture of the video is shown, in seconds from the file's start, read from its
+ * packets: nothing is decoded.
+ */
 async function fullPictures(file: string, exec: Exec): Promise<number[]> {
   const { lines } = await run(exec, [
     ...QUIETLY,
     ...["ffprobe", "-v", "error", "-select_streams", "v:0"],
-    ...["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"],
+    ...["-show_entries", "packet=pts_time,flags:format=start_time", "-of", "compact"],
     ...input("mov", file),
   ]);
-  let start = Number.POSITIVE_INFINITY;
+  let start = 0;
   const full: number[] = [];
   for (const line of lines) {
-    const [pts, flags = ""] = line.split(",");
-    const at = Number.parseFloat(pts ?? "");
-    if (Number.isNaN(at) || flags.includes("D")) continue;
-    start = Math.min(start, at);
-    if (flags.includes("K")) full.push(at);
+    const from = /^format\|.*start_time=(-?[\d.]+)/.exec(line);
+    if (from) start = Number(from[1]);
+    const packet = /^packet\|pts_time=(-?[\d.]+)\|flags=([^|]*)/.exec(line);
+    const [, pts, flags = ""] = packet ?? [];
+    if (pts !== undefined && flags.includes("K") && !flags.includes("D")) full.push(Number(pts));
   }
-  return full.map((at) => Math.round((at - start) * 1000) / 1000).sort((a, b) => a - b);
+  return full
+    .map((at) => Math.max(0, Math.round((at - start) * 1000) / 1000))
+    .sort((a, b) => a - b);
 }
 
 /** The terms added in pairs: ffmpeg refuses a sum of 120 written in a row. */
@@ -173,7 +191,9 @@ export async function picturesOf(
   }
   const full = await fullPictures(file, exec);
   const count = Math.min(PICTURES_MAX, full.length);
-  if (count === 0) throw new Error("the video has no full picture");
+  if (count === 0) {
+    throw new Error("the video has no full picture to make small pictures of");
+  }
   const chosen = Array.from({ length: count }, (_, i) =>
     count === full.length ? i : Math.round((i * (full.length - 1)) / (count - 1)),
   );
