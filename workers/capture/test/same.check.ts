@@ -14,13 +14,38 @@ const taken = (page: string, steps: TapeStep[]) =>
   same({ "index.html": page, "server.mjs": server("") }, steps, {}, TWELVE);
 
 describe("takes of a page that moves are equal", { skip }, () => {
-  // Known to differ now and then. Before the page's animation frames ran on the film's, no more
-  // than 4 takes of 12 were alike.
-  let sliding: ReturnType<typeof record>[] | undefined;
-  const slides = () => {
-    if (sliding) return Promise.all(sliding);
-    const folder = app({
-      "index.html": html(`<style>#hov{${BOX}margin-top:20px;transition:background .4s,transform .4s}
+  // What made takes differ: a callback run between two frames, whose paint was left to chance.
+  // This asks nothing of chance, where a count of equal takes would.
+  test("every animation frame runs at a frame of the film, or a sixtieth before", async () => {
+    const run = await record(
+      app({
+        "index.html": html(`<script>
+const at = [];
+const f = () => { at.push(performance.now()); requestAnimationFrame(f); };
+requestAnimationFrame(f);
+setTimeout(() => ${say("at")}, 1300);</script>`),
+        "server.mjs": server(""),
+      }),
+      [hold(1100)],
+    );
+    // The page's clock reads 1500 on the first frame, and frame n comes n/30 s later.
+    const frames = Array.from({ length: 40 }, (_, n) => 1500 + Math.round((n * 1000) / 30));
+    const rolling = (run.said[0] as number[]).filter((time) => time > 1600);
+    assert.ok(rolling.length > 30, `${rolling.length} calls`);
+    const off = rolling.filter((time) =>
+      frames.every((frame) =>
+        [0, 1000 / 60].every((early) => Math.abs(frame - early - time) > 0.1),
+      ),
+    );
+    assert.deepEqual(off, []);
+  });
+
+  const faint =
+    "not solved: 1 of 12 takes differed in frame 21, a 16x64 px patch, by up to 40/255 levels;" +
+    " in another run 1 of 12 differed in 7 frames";
+  test("a hover slide beside a box moved by animation frames", { todo: faint }, async () => {
+    await taken(
+      html(`<style>#hov{${BOX}margin-top:20px;transition:background .4s,transform .4s}
 #hov:hover{background:#f80;transform:translateX(60px)}</style><div id="hov">hover</div>
 <div id="q" style="width:40px;height:40px;background:#c33"></div><script>
 const f = () => {
@@ -28,37 +53,8 @@ const f = () => {
   requestAnimationFrame(f);
 };
 requestAnimationFrame(f);</script>`),
-      "server.mjs": server(""),
-    });
-    const steps: TapeStep[] = [hold(200), { do: "move", to: { page: "#hov" }, ms: 200 }, hold(500)];
-    // One after another, as in `same`.
-    sliding = [];
-    let last: Promise<unknown> = Promise.resolve();
-    for (let i = 0; i < TWELVE; i++) {
-      const next: ReturnType<typeof record> = last.then(() => record(folder, steps));
-      sliding.push(next);
-      last = next;
-    }
-    return Promise.all(sliding);
-  };
-
-  test("most takes of a hover slide beside a box moved by animation frames are one", async () => {
-    const takes = await slides();
-    for (const take of takes) {
-      assert.equal(take.hashes.events, takes[0]?.hashes.events);
-      assert.deepEqual(take.errors, []);
-    }
-    const frames = takes.map((take) => take.hashes.frames);
-    const alike = frames.map((one) => frames.filter((other) => other === one).length);
-    assert.ok(Math.max(...alike) >= 9, `takes like each one: ${alike}`);
-  });
-
-  const faint =
-    "not solved: 1 of 12 takes differed in frame 21, a 16x64 px patch, by up to 40/255 levels;" +
-    " in another run 1 of 12 differed in 7 frames";
-  test("a hover slide beside a box moved by animation frames", { todo: faint }, async () => {
-    const takes = await slides();
-    for (const take of takes) assert.deepEqual(take.hashes, takes[0]?.hashes);
+      [hold(200), { do: "move", to: { page: "#hov" }, ms: 200 }, hold(500)],
+    );
   });
 
   // Known to differ: one element that moves and fades at once is drawn from tiles of which the
