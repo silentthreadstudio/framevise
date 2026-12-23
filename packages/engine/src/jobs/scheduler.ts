@@ -46,10 +46,11 @@ export interface SchedulerOptions {
   headroom?: Partial<Headroom>;
   killGraceMs?: number;
   /**
-   * The film's credit caps by provider (its `budget.credits`); no cap, no limit. `undefined` means
-   * the film has no cap, so a reader must throw for a film it cannot read: nothing is then sent.
+   * The film's credit caps by provider (its `budget.credits`); a provider it does not name has no
+   * limit, so a film with no cap is `{}`. Required when a runner has a provider. A reader throws
+   * for a film it cannot read; that, and an answer that is no record, sends nothing.
    */
-  creditCaps?: (film: string) => Readonly<Record<string, number>> | undefined;
+  creditCaps?: (film: string) => Readonly<Record<string, number>>;
   /** Where a runner's bug is reported, such as a process started after its job ended; stderr by default. */
   log?: (message: string) => void;
 }
@@ -143,6 +144,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
   const runners = new Map(options.runners.map((r) => [r.kind, r]));
+  for (const { kind, provider } of options.runners) {
+    if (provider !== undefined && !options.creditCaps) {
+      throw new Error(`${kind} spends ${provider} credits: a scheduler with it needs creditCaps`);
+    }
+  }
   const ports = portPool();
 
   const live = new Map<JobId, { job: LiveJob; done: Promise<JobResult> }>();
@@ -199,10 +205,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
 
-  /** What the owner can do about a cap that the count has reached. */
-  const advice = (provider: string | undefined) =>
+  /**
+   * What the owner can do about a cap that the count has reached; `needed` is what the cap would
+   * have to be for the job that asked.
+   */
+  const advice = (provider: string | undefined, needed?: number) =>
     `check your ${provider} usage page; to go on, remove budget.credits.${provider} from the film ` +
-    "or raise it above the count";
+    (needed === undefined
+      ? "or raise it above the count"
+      : `or raise it to ${Math.ceil(needed)} or more`);
 
   /**
    * Writes a job's last record. A journal that refuses it does not fail the job's `done`: the
@@ -302,7 +313,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (needs <= left) return undefined;
     const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
     const far = farAmong([...over, ...others.map((j) => j.record)], cap);
-    return far ? `${refusal}; ${far}; ${advice(provider)}` : refusal;
+    return far ? `${refusal}; ${far}; ${advice(provider, cap - left + needs)}` : refusal;
   };
 
   /**
@@ -327,12 +338,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     return (
       `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
       `${cap}: this job needs ${needs}, was not sent and nothing was taken for it; ` +
-      `${far ? `${far}; ` : ""}${advice(provider)}`
+      `${far ? `${far}; ` : ""}${advice(provider, charged + needs)}`
     );
   };
 
-  const capOf = ({ film, provider }: LiveJob): number | undefined =>
-    provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
+  const capOf = ({ film, provider }: LiveJob): number | undefined => {
+    if (provider === undefined) return undefined;
+    // Typed as a record, and checked all the same: taken for "no cap", it would let a job spend.
+    const caps: unknown = options.creditCaps?.(film);
+    const promise = typeof (caps as PromiseLike<unknown> | undefined)?.then === "function";
+    if (promise) void Promise.resolve(caps).catch(() => {});
+    if (promise || typeof caps !== "object" || caps === null) {
+      const answered = promise ? "a promise" : String(caps);
+      throw new Error(`the cap reader answered ${answered}, not the film's caps`);
+    }
+    return (caps as Record<string, number>)[provider];
+  };
 
   const unreadable = (e: unknown) =>
     `budget: the film's cap could not be read (${messageOf(e)}): nothing was sent`;
@@ -358,21 +379,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /**
    * What a cap's sentence says of the figure in the count that is out of proportion, if any is: one
-   * its record marks far above its estimate, or one alone above the whole cap, which is all that
-   * can be told of a row written before the mark. The largest of them is named.
+   * its record marks far above its estimate, or a provider's figure that alone is more than half
+   * the cap, of which only the size is said: a row written before the mark shows no more. The
+   * largest of them is named.
    */
   const farAmong = (records: readonly Job[], cap: number): string | undefined => {
     let worst: Job | undefined;
     for (const j of records) {
       const credits = j.credits ?? 0;
-      if (!(credits > cap || (j.farAbove && credits > 0))) continue;
-      if (credits > (worst?.credits ?? 0)) worst = j;
+      const large = !j.estimated && credits > cap / 2;
+      if ((j.farAbove || large) && credits > (worst?.credits ?? 0)) worst = j;
     }
     if (!worst) return undefined;
-    const than = worst.farAbove
-      ? `more than ${FAR_ABOVE_ESTIMATE} times its estimate`
-      : `more than the film's whole cap of ${cap}`;
-    return `${worst.credits} of the count is what job ${worst.id} reported, ${than}`;
+    const credits = worst.credits ?? 0;
+    let than = `most of the film's cap of ${cap}`;
+    if (credits > cap) than = `more than the film's whole cap of ${cap}`;
+    if (worst.farAbove) than = `more than ${FAR_ABOVE_ESTIMATE} times its estimate`;
+    return `${credits} of the count is what job ${worst.id} reported, ${than}`;
   };
 
   /** What a job that declares more than the whole budget says, from its submit to its end. */
@@ -661,10 +684,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     };
     try {
       const result = await runner.run(input, ctx);
-      const { credits, estimated } = result;
+      const { credits, estimated } = result ?? {};
       // Kept even when a cancel beat it.
       returned(job, credits, estimated);
       if (job.abort.signal.aborted) return stopped();
+      if (!result) throw new Error(`${job.kind} returned no result`);
       let made: Pick<Job, "made"> = {};
       try {
         // A copy the journal can always write: a row it cannot would leave the job running.
@@ -695,11 +719,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /**
    * Takes the charge a run returns, which never wipes or lowers a journaled figure: only `spend()`
-   * reports a lower one. An estimate does not replace a figure the provider gave.
+   * reports a lower one. An estimate does not replace a figure the provider gave. A provider's job
+   * that names no figure at all counts at its estimate, unless its request was stopped.
    */
-  const returned = (job: LiveJob, credits: number, estimated: boolean | undefined) => {
-    if (!isFigure(credits)) return unusable(job, credits);
+  const returned = (job: LiveJob, credits: unknown, estimated: boolean | undefined) => {
     const { spent, provider } = job;
+    if (!isFigure(credits)) {
+      const estimate = job.resources.credits;
+      if (provider !== undefined && !spent && !job.unsent && estimate !== undefined) {
+        job.spent = { credits: estimate, estimated: true };
+      }
+      return unusable(job, credits);
+    }
     if (spent) {
       if (credits < spent.credits || (estimated && !spent.estimated)) return;
     } else if (provider === undefined && credits === 0) return;

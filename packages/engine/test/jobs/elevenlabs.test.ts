@@ -144,7 +144,7 @@ async function setup(
     spawn: rec.spawn,
     headroom: { ...IDLE, ...(options.recheckMs ? { recheckMs: options.recheckMs } : {}) },
     log: (m) => logs.push(m),
-    ...(options.cap === undefined ? {} : { creditCaps: () => ({ elevenlabs: options.cap ?? 0 }) }),
+    creditCaps: () => (options.cap === undefined ? {} : { elevenlabs: options.cap }),
   });
   const out = join(dir, "film", "take-1");
   t.after(async () => {
@@ -1263,7 +1263,7 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
     for (const refused of results.slice(2)) {
       assert.match(
         refused.reason ?? "",
-        /usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it above the count$/,
+        /usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it to 1025 or more$/,
       );
     }
     assert.deepEqual(s.journal.jobs(FILM), results);
@@ -1303,7 +1303,7 @@ describe("voice-elevenlabs what a cap's words say", () => {
     assert.doesNotMatch(last?.reason ?? "", /times|this take/);
     assert.match(
       last?.reason ?? "",
-      /nothing was taken for it; check your elevenlabs usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it above the count$/,
+      /nothing was taken for it; 60 of the count is what job \S+ reported, most of the film's cap of 75; check your elevenlabs usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it to 145 or more$/,
     );
   });
 

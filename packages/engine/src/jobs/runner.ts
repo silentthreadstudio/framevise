@@ -57,6 +57,11 @@ export interface RunContext {
 
 /** What a run returns: its output and the credits it spent (A19; 0 for local work). */
 export interface RunResult {
+  /**
+   * What the job was charged in all. After `spend()`, a figure lower than the journaled one is
+   * ignored: only `spend()` lowers one. A provider's run that names no usable figure, and never
+   * called `spend()`, counts at its estimate.
+   */
   credits: number;
   /** `credits` is the estimate: the provider gave no figure. */
   estimated?: boolean;
