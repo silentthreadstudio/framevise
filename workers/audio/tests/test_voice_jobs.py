@@ -79,6 +79,44 @@ def test_a_line_over_10000_characters_is_refused_at_once(tmp_path, monkeypatch, 
     assert "install group" in result["error"]
 
 
+# A letter may carry 30 marks, far past what any language writes; one more is refused, naming its place. A
+# currency sign between two marks does not part them: it is taken out before the line is read.
+STACKED = {
+    "after-a-word": ("See a" + "\u0301" * 31, 5),
+    "two-orders": ("a" + "\u0301\u0323" * 4_999, 1),
+    "currency-signs-between": ("ok a" + "\u0301$" * 31, 4),
+    "half-width-voiced-marks": ("\uff76" + "\uff9e" * 31, 1),
+    "marks-and-no-letter": ("\u0300" * 31, 1),
+}
+
+
+@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.parametrize(("line", "at"), STACKED.values(), ids=STACKED)
+def test_a_letter_with_more_marks_than_any_language_writes_is_refused(tmp_path, monkeypatch, task, line, at):
+    installed(monkeypatch)
+    _, result = call(tmp_path, task, job(task, lines=["a short line", line]))
+    assert result["error"] == (
+        f"input.lines[1]: the letter at character {at} carries more than 30 accents or marks, more than any "
+        "language writes: delete the extra ones"
+    )
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_a_letter_with_30_marks_is_taken(tmp_path, monkeypatch, task):
+    installed(monkeypatch)
+    _, result = call(tmp_path, task, job(task, lines=[("a" + "\u0301" * 30 + " ") * 100]))
+    assert "install group" in result["error"]
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_a_stacked_letter_in_a_spoken_form_or_its_key_is_refused(tmp_path, monkeypatch, task):
+    installed(monkeypatch)
+    stacked = "a" + "\u0301" * 31
+    for entry, where in (({"two": stacked}, "input.spoken['two']"), ({stacked: "two"}, "a key of input.spoken")):
+        _, result = call(tmp_path, task, job(task, spoken=entry))
+        assert result["error"].startswith(f"{where}: the letter at character 1 carries more than 30")
+
+
 def test_a_job_that_cannot_be_read_exits_2_with_no_result(tmp_path):
     out = tmp_path / "result.json"
     assert fv_audio.speak.main(["--in", str(tmp_path / "none.json"), "--out", str(out)]) == 2

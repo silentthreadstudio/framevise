@@ -113,6 +113,10 @@ def repeated(unit: str, before: str = "", after: str = ""):
 
 
 LINES = {ascii(unit): repeated(unit) for unit in UNITS}
+# Every letter with as many marks as one may carry (task.py refuses more): the longest units there are.
+MOST = "a" + "\u0301\u0323" * (task.MARKS_ON_A_LETTER // 2)
+LINES["letters-with-the-most-marks"] = repeated(MOST)
+LINES["words-with-the-most-marks"] = repeated(MOST + " ")
 
 
 @pytest.mark.parametrize("line", LINES.values(), ids=LINES)

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -15,10 +16,36 @@ from pathlib import Path
 from .mix import JOB_FIELDS, JobError, _list, _obj
 
 LONGEST_LINE = 10_000  # characters of one line of a script
+# The most marks one letter may carry. Real writing stays under ten: two in Vietnamese, four in polytonic
+# Greek, about six in pointed Hebrew with its cantillation, eight in the tallest Tibetan stacks. 30 is where
+# Unicode's Stream-Safe Text Format draws the line (UAX #15). Reading a letter takes time that grows with the
+# square of its marks: thousands of them took seconds.
+MARKS_ON_A_LETTER = 30
+
+
+def _mark(c: str) -> bool:
+    """Whether it stacks on the letter before it. The half-width voiced marks are letters until NFKC."""
+    return unicodedata.category(c)[0] == "M" or unicodedata.combining(unicodedata.normalize("NFKD", c)[0]) != 0
+
+
+def _not_stacked(text: str, where: str) -> None:
+    """Refuses a letter with more than MARKS_ON_A_LETTER marks, before any step that reads it."""
+    letter, marks = 0, 0
+    for i, c in enumerate(text):
+        if _mark(c):
+            marks += 1
+            if marks > MARKS_ON_A_LETTER:
+                raise JobError(
+                    f"{where}: the letter at character {letter + 1:,} carries more than {MARKS_ON_A_LETTER} "
+                    "accents or marks, more than any language writes: delete the extra ones"
+                )
+        elif unicodedata.category(c) != "Sc":  # a currency sign is taken out before the line is read
+            letter, marks = i, 0
 
 
 def lines(o: dict) -> list[str]:
-    """input.lines: the script, one string per line, none blank and none over LONGEST_LINE."""
+    """input.lines: the script, one string per line, none blank, over LONGEST_LINE or with a letter under
+    too many marks."""
     v = _list(o, "lines", "input", required=True)
     for i, line in enumerate(v):
         if isinstance(line, str) and len(line) > LONGEST_LINE:
@@ -28,6 +55,7 @@ def lines(o: dict) -> list[str]:
             )
         if not isinstance(line, str) or not re.search(r"\S", line):
             raise JobError(f"input.lines[{i}] must be a line of text")
+        _not_stacked(line, f"input.lines[{i}]")
     return v
 
 
@@ -37,10 +65,12 @@ def spoken(o: dict) -> dict[str, str]:
     if not isinstance(v, dict):
         raise JobError("input.spoken must be an object of words and their spoken forms")
     for key, form in v.items():
+        _not_stacked(key, "a key of input.spoken")
         if not re.fullmatch(r"\S+(?: \S+)*", key) or key == "__proto__":
             raise JobError(f"input.spoken: the key {key!r} must be a word, or words with one space between them")
         if not isinstance(form, str) or not re.search(r"\S", form):
             raise JobError(f"input.spoken[{key!r}] must be words or /phonemes/")
+        _not_stacked(form, f"input.spoken[{key!r}]")
     return v
 
 

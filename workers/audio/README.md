@@ -392,6 +392,8 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
 - One line of `lines` is 10,000 characters at most, for `speak` and `align`: a longer one is refused at once.
   Split it into sentences, one line each. A refusal quotes the start of a long line or word, names the first
   five faults and says how many more there are.
+- A letter carries 30 accents or marks at most, far more than any language writes, in `lines` and `spoken`: one
+  with more is refused at once, by its place.
 - `voice` is one of Kokoro's English voices (`af_`, `am_`, `bf_` or `bm_` and a name). A job's `speed` is from 0.5
   to 2, 1 when left out, and `speak` refuses one under 0.8 (see "Slow speech").
 - `window` is optional, in file seconds, and ends after it starts. Without it the whole file is aligned.
