@@ -452,3 +452,23 @@ def test_noon_beside_a_part_of_the_day_is_refused(english, word):
 @pytest.mark.parametrize("word", ["morning-night", "noon-nightfall", "noon-night-shift", "mid-morning-noonday", "fortnight-noon"])
 def test_a_part_of_the_day_elsewhere_is_still_read(english, word):
     assert phonemes.words(english, f"At {word}, then.")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "morning-noon-and-night",
+        "A morning-noon-and-night job.",
+        "It's a morning-noon-night routine.",
+        "We work night-noon-and-morning.",
+        "afternoon-noon-ish",
+        "night-midnight-snack",
+    ],
+)
+def test_a_longer_compound_with_a_part_of_the_day_and_noon_is_still_read(english, line):
+    assert phonemes.words(english, line)
+
+
+def test_evening_and_noon_in_a_longer_compound_stay_refused(english):
+    with pytest.raises(JobError, match="is no range"):
+        phonemes.words(english, "An evening-noon-and-night job.")
