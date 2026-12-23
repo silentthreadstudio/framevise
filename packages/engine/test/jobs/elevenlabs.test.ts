@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { describe, type TestContext, test } from "node:test";
+import type { Job } from "@framevise/spec";
 import { parseWords } from "../../src/cues/index.ts";
 import { neverSent } from "../../src/jobs/elevenlabs.ts";
 import {
@@ -32,7 +33,7 @@ import {
   SECRETS_FILE,
   type Spawn,
 } from "../../src/jobs/index.ts";
-import { openJournal } from "../../src/journal/index.ts";
+import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { FAKES, IDLE, recording, SPAWNS } from "./helpers.ts";
 
@@ -91,6 +92,9 @@ async function setup(
     spawn?: Spawn;
     models?: (res: ServerResponse, server: Server) => void;
     timeoutMs?: number;
+    /** The engine's journal, wrapped so a test can make it refuse a write. */
+    wrap?: (journal: Journal) => Journal;
+    recheckMs?: number;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -127,7 +131,7 @@ async function setup(
   const logs: string[] = [];
   const rec = recording(options.spawn ?? (SPAWNS[0]?.spawn as Spawn));
   const scheduler = createScheduler({
-    journal,
+    journal: options.wrap?.(journal) ?? journal,
     runners: [
       elevenLabsRunner({
         api: `http://127.0.0.1:${port}`,
@@ -138,7 +142,7 @@ async function setup(
     ],
     machine: { memBudgetGb: 11 },
     spawn: rec.spawn,
-    headroom: IDLE,
+    headroom: { ...IDLE, ...(options.recheckMs ? { recheckMs: options.recheckMs } : {}) },
     log: (m) => logs.push(m),
     ...(options.cap === undefined ? {} : { creditCaps: () => ({ elevenlabs: options.cap ?? 0 }) }),
   });
@@ -876,4 +880,98 @@ describe("voice-elevenlabs credits", () => {
       }
     });
   }
+});
+
+/** A journal that refuses each job record `bad` picks, as a full disk would. */
+const refusing =
+  (bad: (job: Job) => boolean) =>
+  (journal: Journal): Journal => ({
+    ...journal,
+    appendJob: (film, job) => {
+      if (bad(job)) throw new Error("database or disk is full");
+      return journal.appendJob(film, job);
+    },
+  });
+
+/** Waits until `ok()` holds, up to `ms`; resolves whether it did. */
+async function until(ok: () => boolean, ms = 5_000): Promise<boolean> {
+  const end = performance.now() + ms;
+  while (!ok()) {
+    if (performance.now() > end) return false;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  return true;
+}
+
+const posts = (seen: Seen[]) => seen.filter((r) => r.method === "POST");
+
+describe("voice-elevenlabs when the journal refuses", () => {
+  test("counts nothing for an estimate the journal refused, with nothing sent", async (t) => {
+    let refusals = 0;
+    const s = await setup(t, {
+      cap: 25,
+      wrap: refusing((job) => job.credits !== undefined && refusals++ === 0),
+    });
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.equal(job.reason, "database or disk is full");
+    assert.equal(job.credits, undefined);
+    assert.equal(posts(s.seen).length, 0);
+    const next = (await s.speak().done).job;
+    assert.equal(next.status, "done", next.reason);
+  });
+
+  /** A voice job charged 40 whose record the journal refuses from the figure on. */
+  const charged = async (t: TestContext, recheckMs?: number) => {
+    const disk = { full: false, id: "" };
+    const s = await setup(t, {
+      cap: 60,
+      ...(recheckMs ? { recheckMs } : {}),
+      wrap: refusing((job) => disk.full && job.id === disk.id),
+      speak: (text, res) => {
+        disk.full = true;
+        send(
+          res,
+          200,
+          { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+          { "character-cost": "40" },
+        );
+      },
+    });
+    const handle = s.speak();
+    disk.id = handle.id;
+    const { job } = await handle.done;
+    const written = () => s.journal.jobs(FILM).find((j) => j.id === handle.id);
+    return { s, disk, job, written };
+  };
+  const another = (s: Awaited<ReturnType<typeof setup>>) =>
+    s.speak({ out: join(s.dir, "film", "take-2") }).done;
+
+  test("keeps counting the higher figure, and writes it once it can", async (t) => {
+    const { s, disk, job, written } = await charged(t);
+    assert.deepEqual([job.status, ...charge(job)], ["done", 40, false]);
+    assert.deepEqual(charge(written() ?? {}), [25, true]);
+    assert.match(s.logs.join("\n"), /journal refused .*40 elevenlabs credits/);
+    assert.match((await another(s)).job.reason ?? "", /needs 25 elevenlabs credits, 20 of 60 left/);
+    disk.full = false;
+    await another(s);
+    assert.deepEqual([written()?.status, ...charge(written() ?? {})], ["done", 40, false]);
+  });
+
+  test("writes the figure on its own once the journal takes it", async (t) => {
+    const { disk, written } = await charged(t, 20);
+    disk.full = false;
+    assert.ok(await until(() => written()?.credits === 40));
+  });
+
+  test("writes the figure at close, and says so when it cannot", async (t) => {
+    const healed = await charged(t);
+    healed.disk.full = false;
+    await healed.s.scheduler.close();
+    assert.equal(healed.written()?.credits, 40);
+
+    const lost = await charged(t);
+    await lost.s.scheduler.close();
+    assert.match(lost.s.logs.at(-1) ?? "", /not in the journal.*40 elevenlabs credits/);
+  });
 });

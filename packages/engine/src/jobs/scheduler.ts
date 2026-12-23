@@ -8,7 +8,9 @@
  * that ticket, so a job keeps its place before and between processes and the jobs behind it wait.
  * A job that spends a provider's credits is the exception: while it asks for no process it waits
  * on the network, and the jobs behind it start as they fit. Its credits are journaled as soon as
- * its runner reports them, and count toward the cap however the job ends.
+ * its runner reports them, and count toward the cap however the job ends. A record the journal
+ * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
+ * written again until the journal takes it.
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -125,6 +127,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const live = new Map<JobId, { job: LiveJob; done: Promise<JobResult> }>();
   /** Every job's ticket in submit order, running or not, until the job ends. */
   let queue: Ticket[] = [];
+  /** Ended jobs whose last record the journal refused, with what it holds still to be written. */
+  const owed = new Map<JobId, { film: string; provider: string | undefined; record: Job }>();
+  let rewrite: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
@@ -132,6 +137,48 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     job.record = { id: job.id, kind: job.kind, ...next, ...job.spent };
     journal.appendJob(job.film, job.record);
     return job.record;
+  };
+
+  /**
+   * Writes a job's last record. A journal that refuses it does not fail the job's `done`: the
+   * record is owed, its credits still counted, and written once the journal takes it.
+   */
+  const writeLast = (job: LiveJob, next: Omit<Job, "id" | "kind">): Job => {
+    try {
+      return write(job, next);
+    } catch (e) {
+      const { film, provider, record } = job;
+      owed.set(job.id, { film, provider, record });
+      const counted =
+        record.credits === undefined
+          ? "it is written once the journal takes it"
+          : `${record.credits} ${provider} credits stay counted until it is written`;
+      log(
+        `job ${job.id} (${job.kind}): the journal refused its record (${messageOf(e)}); ${counted}`,
+      );
+      retryOwed();
+      return record;
+    }
+  };
+
+  const writeOwed = () => {
+    for (const [id, { film, record }] of owed) {
+      try {
+        journal.appendJob(film, record);
+        owed.delete(id);
+      } catch {
+        // Still refused: it stays owed.
+      }
+    }
+  };
+
+  const retryOwed = () => {
+    if (rewrite || closed || owed.size === 0) return;
+    rewrite = setTimeout(() => {
+      rewrite = undefined;
+      writeOwed();
+      retryOwed();
+    }, headroom.recheckMs);
   };
 
   /**
@@ -149,17 +196,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const cap = provider === undefined ? undefined : options.creditCaps?.(film)?.[provider];
     if (cap === undefined) return undefined;
     const sameAccount = (kind: string) => runners.get(kind)?.provider === provider;
-    const spent = journal
+    // An owed record counts beside the journal's row of its job: the higher of the two figures.
+    const over = journal
       .jobs(film)
       .filter((j) => !live.has(j.id) && sameAccount(j.kind))
-      .reduce((sum, j) => sum + (j.credits ?? 0), 0);
-    const reserved = [...live.values()]
+      .map((j) => {
+        const due = owed.get(j.id)?.record;
+        return due && (due.credits ?? 0) > (j.credits ?? 0) ? due : j;
+      });
+    const spent = over.reduce((sum, j) => sum + (j.credits ?? 0), 0);
+    const underWayHere = [...live.values()]
       .map((l) => l.job)
-      .filter((j) => j.film === film && j.provider === provider)
-      .reduce((sum, { record, resources }) => {
-        const underWay = record.status === "queued" || record.status === "running";
-        return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
-      }, 0);
+      .filter((j) => j.film === film && j.provider === provider);
+    const reserved = underWayHere.reduce((sum, { record, resources }) => {
+      const underWay = record.status === "queued" || record.status === "running";
+      return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
+    }, 0);
     const left = cap - spent - reserved;
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
@@ -393,7 +445,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const reap = (proc: Proc) => proc.kill("SIGKILL");
 
   const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {
-    const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: write(job, next) });
+    const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: writeLast(job, next) });
     const stopped = () =>
       end(job.failure ? { status: "failed", reason: job.failure } : { status: "cancelled" });
     const ctx: RunContext = {
@@ -411,10 +463,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         writeRunning(job, Math.min(1, Math.max(0, fraction)));
       },
       spend: (credits, estimated) => {
+        const before = { spent: job.spent, record: job.record };
         job.spent = { credits, ...(estimated ? { estimated } : {}) };
         const { id, kind, credits: _, estimated: __, ...now } = job.record;
-        if (now.status === "queued") writeRunning(job);
-        else write(job, now);
+        try {
+          if (now.status === "queued") writeRunning(job);
+          else write(job, now);
+        } catch (e) {
+          // The first estimate is journaled before anything is sent, and this throw stops the
+          // send: nothing is counted. Any other figure may have been taken, and stays.
+          if (estimated && !before.spent) ({ spent: job.spent, record: job.record } = before);
+          throw e;
+        }
       },
     };
     try {
@@ -456,6 +516,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         lateLogged: false,
         failure: undefined,
       };
+      writeOwed();
       const refused = overBudget(job);
       if (refused) {
         const done = Promise.resolve({ job: write(job, { status: "refused", reason: refused }) });
@@ -485,8 +546,19 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       await Promise.all(all.map(({ done }) => done));
       clearTimeout(recheck);
       recheck = undefined;
+      clearTimeout(rewrite);
+      rewrite = undefined;
+      writeOwed();
+      for (const [id, { provider, record }] of owed) {
+        const lost = record.credits === undefined ? "" : `: ${record.credits} ${provider} credits`;
+        log(`job ${id} (${record.kind}): closed with its record not in the journal${lost}`);
+      }
     },
   };
+}
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function round(gb: number): number {

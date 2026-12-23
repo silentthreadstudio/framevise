@@ -44,7 +44,8 @@ export interface RunContext {
    * Journals at once what the job has been charged so far, in total: each call replaces the one
    * before, and the job keeps it however it ends, an engine kill included. A runner with a
    * `provider` calls it with its estimate, `estimated`, before anything that may be charged, and
-   * again once the provider says what it took, or once it is certain that nothing was.
+   * again once the provider says what it took, or once it is certain that nothing was. When the
+   * first estimate throws, nothing is counted: the runner must then send nothing.
    */
   spend(credits: number, estimated?: boolean): void;
 }
