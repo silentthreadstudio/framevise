@@ -655,7 +655,7 @@ describe("voice-elevenlabs credits", () => {
 
   test("still keeps the take when the figure cannot be journaled", async (t) => {
     const s = await setup(t);
-    const env = { ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: VOICE };
+    const env = { FRAMEVISE_HOME: s.home, ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: VOICE };
     const input = { lines: LINES, model: "eleven_v4", film: join(s.dir, "film"), out: s.out };
     const result = await elevenLabsRunner({ api: s.api, env }).run(input, {
       job: "j1",
@@ -863,7 +863,12 @@ describe("voice-elevenlabs credits", () => {
       const journal = openJournal(file.path);
       const scheduler = createScheduler({
         journal,
-        runners: [elevenLabsRunner({ api: s.api })],
+        runners: [
+          elevenLabsRunner({
+            api: s.api,
+            env: { FRAMEVISE_HOME: s.home, ELEVENLABS_API_KEY: KEY, ELEVENLABS_VOICE_ID: VOICE },
+          }),
+        ],
         machine: { memBudgetGb: 11 },
         headroom: IDLE,
         creditCaps: () => ({ elevenlabs: 44 }),
