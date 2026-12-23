@@ -152,9 +152,9 @@ describe("the mix result", () => {
     agree(MixResult, resultSchema, readmeResult, true, "README result");
   });
 
-  test("carries the two flags the worker raises, and no other", () => {
+  test("carries the three flags the worker raises, and no other", () => {
     for (const [flags, ok] of [
-      [["target-lufs-missed", "clipped"], true],
+      [["target-lufs-missed", "clipped", "gain-capped"], true],
       [["too-quiet"], false],
     ] as const) {
       const result = { id: "job-1", ok: true, output: { ...output, flags }, credits: 0 };

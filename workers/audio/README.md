@@ -83,17 +83,24 @@ verdict. The two JSON examples below are checked against those types by
 
 The voice is the level everything else is set against. Without one:
 
-- the music sits at its file's level, with no dip (`duck`, `sections` and `voiceBus` change nothing), and is
-  zero in `holds`;
+- the music sits at its file's level, with no dip (`duck`, `sections` and `voiceBus` change nothing). It is
+  zero in `holds`, and fades over 10 ms into and out of each and at the film's end;
 - each effect sits at its `gainDb`, neither trimmed nor limited as a bus, and rings through `holds`. So its
   level against the music is what the two files and `gainDb` say;
 - the master gain brings their sum to the target. Loudness is gated, so the silence between sparse sounds
   does not count against them, and digital silence stays silence;
+- the master gain stops at 30 dB, so that room tone never becomes loud hiss: the result then says
+  `target-lufs-missed` and `gain-capped`;
 - the master limiter takes 6 dB at most off a peak. Sounds too short and sharp to reach the target within
-  that stay quieter than it, and the result says `target-lufs-missed`.
+  that stay quieter than it, and the result says `target-lufs-missed`;
+- the limiter runs 6 rounds at most, so a long film takes minutes. A mix still off the target after them is
+  written as it is and says `target-lufs-missed`;
+- the stems take the limiter's gain curve as well as the master gain, so they add up to the mix and none
+  clips.
 
-A mix in which nothing is louder than -70 LUFS (or a film under 0.4 s) is refused: no gain makes a loudness
-of silence. A part the film does not have, or one with no sound, is written as a silent stem of full length.
+A mix that comes out silent (a beat of music only under a hold) is written as silence, at gain 0, with
+`target-lufs-missed`; so is a mix under -70 LUFS or a film under 0.4 s, which keep their own level. A part
+the film does not have, or one with no sound, is written as a silent stem of full length.
 
 `result.json` on success. Any failure, including an unexpected one, gives `ok: false` with an `error` and
 exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with no result.
@@ -123,12 +130,11 @@ exit code 1; only a job file that can't be read (no JSON, no `id`) exits 2 with 
 
 `lufs` and `dbtp` are measured on the 24-bit samples written to `mix.wav`. `flags` names what the mix could
 not deliver: `target-lufs-missed` (more than 0.1 LU from the target, e.g. a target too loud for the
-ceiling) and `clipped` (samples beyond full scale were clipped on writing). A `mix.wav` more than 0.05 dB over
-`maxDbtp` fails the job.
+ceiling), `clipped` (samples beyond full scale were clipped on writing) and `gain-capped` (see above). A
+`mix.wav` more than 0.05 dB over `maxDbtp` fails the job.
 
-The mix and the three stems are 24-bit stereo WAV, written every run. The stems carry the master gain but
-not the master limiter, so they sum to the mix wherever the limiter is idle. With no voice a stem's peak can
-pass full scale where the limiter works, and is clipped in that stem.
+The mix and the three stems are 24-bit stereo WAV, written every run. With a voice the stems carry the
+master gain but not the master limiter, so they sum to the mix wherever the limiter is idle.
 
 The test `tests/test_hashmap_lab.py` re-mixes the hash map film against its approved master. It needs the
 private lab and skips unless `FV_HASHMAP_LAB` points at its `projects/hashmap` folder.

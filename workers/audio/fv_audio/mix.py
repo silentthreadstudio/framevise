@@ -11,7 +11,8 @@ The voice, music and effects buses are written as WAV stems every run, scaled by
 
 A film with no voice has no level to set the others against: nothing is ducked, the music sits at its own
 level, each effect at its gain, neither trimmed nor limited, and the master alone brings their sum to the
-target, its limiter taking MAX_LIMITING dB at most.
+target, by MAX_MAKEUP dB of gain at most, its limiter taking MAX_LIMITING dB at most. The limiter's gain
+curve goes on the stems too, so that they add up to the mix, and a silent mix is written as silence.
 
 The job's shape is `MixJob` in packages/spec (src/workers/mix.ts). parse_job holds the same bounds by hand,
 and tests/test_parity.py runs sample jobs through both.
@@ -44,6 +45,9 @@ HOUSE_MAX_DBTP = -2.3  # on the PCM master: AAC adds up to about 0.8 dB
 MAX_DURATION = 900.0  # seconds; every bus is held in memory, and the true-peak meter oversamples it 4x
 GAIN_DB = (-120.0, 24.0)  # the range an effect's gain may take (its file is peak-normalised first)
 MAX_LIMITING = 6.0  # dB: with no voice, the most the master limiter takes off a peak to reach the target
+MAX_MAKEUP = 30.0  # dB: with no voice, the most the master raises a mix, so that room tone never turns to hiss
+MASTER_ROUNDS = 6  # with no voice; each round limits the whole film once
+FADE_S = 0.01  # with no voice, the music's fade into and out of a hold and at the film's end
 TARGET_TOLERANCE = 0.1  # LU: a delivered loudness further than this from the target is flagged
 CEILING_TOLERANCE = 0.05  # dB: a delivered true peak further than this over the ceiling fails the job
 VOICE_RATIO = (1.0, 20.0)  # the compressor ranges ffmpeg accepts: ratio,
@@ -294,6 +298,25 @@ def gate(bus: np.ndarray, holds: list[Span]) -> None:
         bus[int(h.start * SR) : int(h.end * SR)] = 0.0
 
 
+def soft_gate(bus: np.ndarray, holds: list[Span]) -> None:
+    """gate() with a FADE_S ramp down into each hold, up out of it, and down at the film's end. For music
+    that no voice covers, where a cut is heard as a click."""
+    n, nf = len(bus), int(FADE_S * SR)
+    up = np.linspace(0, 1, nf)
+    env = np.ones(n)
+    for h in holds:
+        i, j = min(int(h.start * SR), n), min(int(h.end * SR), n)
+        if j <= i:
+            continue
+        a, b = max(0, i - nf), min(n, j + nf)
+        env[a:i] = np.minimum(env[a:i], up[::-1][nf - (i - a) :])
+        env[i:j] = 0.0
+        env[j:b] = np.minimum(env[j:b], up[: b - j])
+    k = min(nf, n)
+    env[n - k :] = np.minimum(env[n - k :], up[::-1][nf - k :])
+    bus *= env[:, None]
+
+
 def voiced_spans(words: list[Span]) -> list[Span]:
     """Words joined into spans wherever the gap to the next word is under BRIDGE seconds."""
     sp: list[list[float]] = []
@@ -379,7 +402,8 @@ def build_effects(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     for e in job.effects:
         if e.file not in sources:  # every source file peak-normalised to 1, as the builders' loaders did
             a = load(e.file)
-            sources[e.file] = a / (np.abs(a).max(initial=0.0) + 1e-12)
+            peak = np.abs(a).max() if job.clips else np.abs(a).max(initial=0.0)  # empty: an error with a voice
+            sources[e.file] = a / (peak + 1e-12)
         a = sources[e.file]
         i0 = int(e.start * SR)
         x = a[i0:] if e.dur is None else a[i0 : i0 + int(e.dur * SR)]
@@ -412,7 +436,7 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
     m = load(job.music_file, 2)[:n]
     mb[: len(m)] = m
     if not job.clips:  # at its own level: there is nothing to duck under
-        gate(mb, job.holds)
+        soft_gate(mb, job.holds)
         return mb
     spans = voiced_spans(job.words)
     vm = voiced_mask(spans, n)
@@ -420,10 +444,7 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
         raise JobError("no voice word falls inside the film")
     flat = [0.0] * len(job.sections)
     md = mb * duck_env(spans, job.sections, n, flat, job.duck)[:, None]
-    under = lufs(md[vm], gated=False)
-    if under <= -70 and vm.sum() >= 0.4 * SR:  # no music under the voice to level it by: the whole bed
-        under = lufs(mb)
-    g = (lufs(vbus[vm]) - MUSIC_UNDER) - under
+    g = (lufs(vbus[vm]) - MUSIC_UNDER) - lufs(md[vm], gated=False)
     md *= 10 ** (g / 20)
     extra = []
     for sec in job.sections:
@@ -436,27 +457,66 @@ def build_music(job: MixJob, vbus: np.ndarray) -> np.ndarray:
 
 
 def master(
-    mix: np.ndarray, target: float, ceil: float, max_limiting: float | None = None
-) -> tuple[np.ndarray, float]:
+    mix: np.ndarray, target: float, ceil: float, parts_peak: np.ndarray | None = None
+) -> tuple[np.ndarray, float, np.ndarray | None]:
     """One static gain to the target, the limiter at the ceiling when the true peak passes it; the gain
-    is re-solved until the limited mix sits within 0.03 LU of the target. `max_limiting` holds the gain
-    where the limiter would take more than that many dB off the peak, short of the target.
-    Returns (mix, gain dB)."""
+    is re-solved until the limited mix sits within 0.03 LU of the target.
+
+    `parts_peak` is given when there is no voice: each sample's highest peak among the parts, which
+    `master_alone` needs. Returns (mix, gain dB, the limiter's gain curve for the parts, None with a voice)."""
+    if parts_peak is not None:
+        return master_alone(mix, parts_peak, target, ceil)
     g = target - lufs(mix)
-    top, rounds = math.inf, 8
-    if max_limiting is not None:  # the limited loudness climbs slowly on sharp sounds: more rounds
-        top, rounds = ceil - true_peak(mix) + max_limiting, 30
     out = mix
-    for _ in range(rounds):
-        g = min(g, top)
+    for _ in range(8):
         out = mix * 10 ** (g / 20)
         if true_peak(out) > ceil:
             out, _ = limit(out, ceil)
         loud = lufs(out)
-        if abs(loud - target) < 0.03 or (g == top and loud < target):
+        if abs(loud - target) < 0.03:
             break
         g += target - loud
-    return out, g
+    return out, g, None
+
+
+def limit_beside(x: np.ndarray, beside: np.ndarray, ceil: float) -> tuple[np.ndarray, np.ndarray]:
+    """limit(), returning its gain curve too. Where `beside` (a peak per sample) passes full scale it is
+    held under the ceiling as well. The curve is read off the added column, whose floor of 1e-9 is under any
+    ceiling."""
+    guard = np.where(beside > 1.0, beside, 1e-9)
+    y, _ = limit(np.column_stack([x, guard]), ceil)
+    return y[:, :2], y[:, 2] / guard
+
+
+def master_alone(
+    mix: np.ndarray, parts_peak: np.ndarray, target: float, ceil: float
+) -> tuple[np.ndarray, float, np.ndarray]:
+    """master() with no voice. The gain stops at MAX_MAKEUP dB, and where the limiter would take more than
+    MAX_LIMITING dB off the peak; a mix too quiet or too short to measure keeps gain 0. Each next gain is
+    read off the slope of the last two rounds (limited loudness climbs slowly on sharp sounds), and after
+    MASTER_ROUNDS the last one stands, flagged by the caller if it is off the target."""
+    first = lufs(mix)
+    silent = first <= SILENT
+    g = 0.0 if silent else target - first
+    top = 0.0 if silent else min(MAX_MAKEUP, ceil - true_peak(mix) + MAX_LIMITING)
+    last = None
+    for left in reversed(range(MASTER_ROUNDS)):
+        g = min(g, top)
+        gain = 10 ** (g / 20)
+        out, curve = mix * gain, np.ones(len(mix))
+        if true_peak(out) > ceil:
+            out, curve = limit_beside(out, np.zeros(len(mix)), ceil)
+        left_over = parts_peak * gain * curve
+        if left_over.max(initial=0.0) > 1.0:  # parts that cancel in the sum can each be far over it
+            out, more = limit_beside(out, left_over, ceil)
+            curve = curve * more
+        loud = lufs(out)
+        if not left or silent or abs(loud - target) < 0.03 or (g == top and loud < target):
+            break
+        slope = 1.0 if last is None else (loud - last[1]) / (g - last[0])
+        last = (g, loud)
+        g += (target - loud) / min(max(slope, 0.2), 1.0)
+    return out, g, curve
 
 
 # ---------------------------------------------------------------- the task
@@ -478,14 +538,14 @@ def run(job: MixJob) -> dict:
     mus = build_music(job, vbus)
     progress(0.5, "effects bus")
     sbus = build_effects(job, vbus)
-    total = vbus + sbus + mus
-    if lufs(total) <= SILENT:  # no gain brings silence to a target
-        raise JobError("the mix is silent, or under 0.4 s long: there is no loudness to set")
+    parts_peak = None if job.clips else np.maximum(np.abs(mus), np.abs(sbus)).max(axis=1)
     progress(0.7, "master")
-    limiting = None if job.clips else MAX_LIMITING
-    mix, g = master(total, job.target_lufs, job.max_dbtp, limiting)
+    mix, g, curve = master(vbus + sbus + mus, job.target_lufs, job.max_dbtp, parts_peak)
     gain = 10 ** (g / 20)
-    files = {"mix": mix, "voice": vbus * gain, "music": mus * gain, "effects": sbus * gain}
+    stems = {"voice": vbus * gain, "music": mus * gain, "effects": sbus * gain}
+    if curve is not None:
+        stems = {k: x * curve[:, None] for k, x in stems.items()}
+    files = {"mix": mix, **stems}
     paths = {k: job.out_dir / f"{k}.wav" for k in files}
     for k, x in files.items():
         write_wav(paths[k], x)
@@ -497,6 +557,8 @@ def run(job: MixJob) -> dict:
     flags = []
     if abs(loud - job.target_lufs) > TARGET_TOLERANCE:
         flags.append("target-lufs-missed")
+        if not job.clips and g >= MAX_MAKEUP and loud < job.target_lufs:
+            flags.append("gain-capped")
     if np.abs(mix).max() > 1.0:
         flags.append("clipped")
     return {

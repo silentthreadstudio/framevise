@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from conftest import tone, write_job
 
+import fv_audio.mix
 from fv_audio.audio_io import SR, load, write_wav
 from fv_audio.loudness import lufs, true_peak
 from fv_audio.mix import fade, main, panned, place
@@ -285,7 +286,7 @@ def test_music_alone_keeps_its_own_level_and_is_silent_in_a_hold(tmp_path):
     assert not span(music, 2.0, 2.5)[1:-1].any()
     assert not span(music, 6.0, 8.0).any()  # the 6 s bed is not looped
     bed = load(tmp_path / "bed.wav", 2)
-    heard = np.r_[0 : int(2.0 * SR), int(2.5 * SR) : len(bed)]
+    heard = np.r_[0 : int(1.99 * SR), int(2.51 * SR) : len(bed)]  # outside the hold's fades
     gain = np.abs(music[heard]).max() / np.abs(bed[heard]).max()
     np.testing.assert_allclose(music[heard], bed[heard] * gain, atol=1e-5)  # one gain: no dip anywhere
     assert stem(result, "voice").shape == stem(result, "effects").shape == (8 * SR, 2)
@@ -347,31 +348,45 @@ def test_a_part_with_no_sound_is_silence_and_the_rest_is_mixed(tmp_path):
     assert stem(result, "music").shape == (12 * SR, 2) and not stem(result, "music").any()
 
 
-def test_music_silent_under_the_voice_gets_no_endless_gain(tmp_path, job):
-    late = np.concatenate([np.zeros(int(4.0 * SR)), tone(1.0, 220.0, -20)])
-    write_wav(tmp_path / "late.wav", late)
-    job["input"]["music"]["file"] = "late.wav"
-    job["input"]["holds"] = []
+@pytest.mark.parametrize("part", ["music under a hold", "silent music", "an effect past the end"])
+def test_without_a_voice_a_silent_mix_is_written_as_silence(tmp_path, part):
+    job = four_clicks(tmp_path)
+    job["input"]["effects"] = []
+    if part == "music under a hold":
+        write_wav(tmp_path / "bed.wav", tone(12.0, 220.0, -20))
+        job["input"]["music"] = {"file": "bed.wav"}
+        job["input"]["holds"] = [{"from": 0.0, "to": 12.0}]
+    elif part == "silent music":
+        write_wav(tmp_path / "nothing.wav", np.zeros(SR))
+        job["input"]["music"] = {"file": "nothing.wav"}
+    else:
+        job["input"]["effects"] = [{"file": "tick.wav", "at": 20.0, "gainDb": 0}]
     code, result = mix(tmp_path, job)
     assert code == 0, result
-    assert rms_db(stem(result, "music")) < rms_db(stem(result, "voice"))
+    assert result["output"]["flags"] == ["target-lufs-missed"]
+    for path in [result["output"]["mix"], *result["output"]["stems"].values()]:
+        x = load(Path(path), 2)
+        assert x.shape == (12 * SR, 2) and not x.any()
 
 
-@pytest.mark.parametrize("part", ["silent music", "an effect past the end", "a film too short to measure"])
-def test_a_job_with_nothing_to_hear_is_refused_by_name(tmp_path, part):
+def test_without_a_voice_a_film_too_short_to_measure_keeps_its_own_level(tmp_path):
     job = four_clicks(tmp_path)
-    if part == "silent music":
-        write_wav(tmp_path / "nothing.wav", np.zeros(SR))
-        job["input"]["effects"] = []
-        job["input"]["music"] = {"file": "nothing.wav"}
-    elif part == "an effect past the end":
-        job["input"]["effects"] = [{"file": "tick.wav", "at": 20.0, "gainDb": 0}]
-    else:
-        job["input"]["duration"] = 0.3
-        job["input"]["effects"] = [{"file": "tick.wav", "at": 0.0, "gainDb": 0}]
+    job["input"]["duration"] = 0.3
+    job["input"]["effects"] = [{"file": "tick.wav", "at": 0.0, "gainDb": -6}]
     code, result = mix(tmp_path, job)
-    assert code == 1 and "the mix is silent" in result["error"], result
-    assert not (tmp_path / "out" / "mix.wav").exists()
+    assert code == 0 and result["output"]["flags"] == ["target-lufs-missed"], result
+    assert 0.05 < np.abs(load(Path(result["output"]["mix"]), 2)).max() < 0.5
+
+
+def test_with_a_voice_a_hold_over_the_whole_film_is_mixed_not_refused(tmp_path, job):
+    job["input"]["holds"] = [{"from": 0.0, "to": 5.0}]
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    assert result["output"]["lufs"] > -16.5  # the effect rings through the hold, and is brought up, as on main
+    job["input"]["effects"] = []
+    code, result = mix(tmp_path, job)
+    assert code == 0 and result["output"]["flags"] == ["target-lufs-missed"], result
+    assert not load(Path(result["output"]["mix"]), 2).any()
 
 
 @pytest.mark.parametrize("effects", [None, []])
@@ -408,3 +423,83 @@ def test_a_silent_take_among_two_is_named(tmp_path, job):
     job["input"]["voice"]["clips"].append({"file": "mute.wav", "from": 0.0, "to": 1.0, "at": 3.6})
     code, result = mix(tmp_path, job)
     assert code == 1 and "mute.wav" in result["error"]
+
+
+def loud_and_dense(tmp_path: Path) -> dict:
+    """A tone bed and noise bursts, sharp enough that the master limiter has to work to reach the target."""
+    rng = np.random.default_rng(7)
+    burst = rng.normal(0, 1, int(0.25 * SR)) * np.exp(-np.arange(int(0.25 * SR)) / SR * 7)
+    write_wav(tmp_path / "burst.wav", burst / np.abs(burst).max())
+    write_wav(tmp_path / "bed.wav", tone(12.0, 220.0, -20))
+    job = four_clicks(tmp_path)
+    job["input"]["music"] = {"file": "bed.wav"}
+    job["input"]["effects"] = [{"file": "burst.wav", "at": at, "gainDb": -3} for at in (1.0, 2.5, 4.0, 10.0)]
+    return job
+
+
+def parts_add_up(result: dict) -> None:
+    out = load(Path(result["output"]["mix"]), 2)
+    parts = [stem(result, name) for name in ("voice", "music", "effects")]
+    assert np.abs(sum(parts) - out).max() < 3 / 2**23
+    for x in parts:
+        assert np.abs(x).max() < 1.0 - 1 / 2**22  # not clipped on writing
+
+
+def test_without_a_voice_the_limited_parts_add_up_to_the_mix(tmp_path):
+    code, result = mix(tmp_path, loud_and_dense(tmp_path))
+    assert code == 0, result
+    at_target(result)
+    assert np.abs(load(Path(result["output"]["mix"]), 2)).max() > 0.7  # the limiter's ceiling was reached
+    parts_add_up(result)
+
+
+def test_without_a_voice_parts_that_cancel_do_not_clip(tmp_path):
+    """The effect is the music turned over, a little quieter: their sum is far under each of them."""
+    bed = tone(2.0, 220.0, 0)
+    write_wav(tmp_path / "bed.wav", bed * 0.9)
+    write_wav(tmp_path / "over.wav", -bed * 0.9)
+    job = four_clicks(tmp_path)
+    job["input"]["duration"] = 2.0
+    job["input"]["music"] = {"file": "bed.wav"}
+    job["input"]["effects"] = [{"file": "over.wav", "at": 0.0, "gainDb": 0}]
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    parts_add_up(result)
+
+
+def test_without_a_voice_room_tone_is_raised_30_db_at_most(tmp_path):
+    room = np.random.default_rng(5).normal(0, 10 ** (-62 / 20), 12 * SR)
+    write_wav(tmp_path / "room.wav", room)
+    job = four_clicks(tmp_path)
+    job["input"]["effects"] = []
+    job["input"]["music"] = {"file": "room.wav"}
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    assert result["output"]["flags"] == ["target-lufs-missed", "gain-capped"]
+    heard = load(tmp_path / "room.wav", 2)
+    raised = 20 * np.log10(span(stem(result, "music"), 1, 11).std() / span(heard, 1, 11).std())
+    assert abs(raised - 30.0) < 0.05
+
+
+def test_without_a_voice_music_fades_at_a_hold_and_at_the_end(tmp_path):
+    job = music_only(tmp_path)
+    write_wav(tmp_path / "bed.wav", tone(9.0, 100.25, -12))  # not at a zero crossing at the cuts
+    code, result = mix(tmp_path, job)
+    assert code == 0, result
+    music = stem(result, "music")[:, 0]
+    own = np.abs(np.diff(span(music, 4.0, 5.0))).max()
+    for at in (2.0, 2.5):
+        assert np.abs(np.diff(span(music, at - 0.02, at + 0.02))).max() < 1.2 * own, at
+    assert abs(music[-1]) < own
+    assert not span(music, 2.0, 2.5).any()
+    assert abs(span(music, 1.98, 1.99)).max() > 0.5 * np.abs(music).max()  # the fade is 10 ms, not more
+
+
+def test_without_a_voice_the_master_limiter_runs_six_rounds_at_most(tmp_path, monkeypatch):
+    calls = []
+    real = fv_audio.mix.limit
+    monkeypatch.setattr(fv_audio.mix, "limit", lambda x, ceil: calls.append(1) or real(x, ceil))
+    code, result = mix(tmp_path, loud_and_dense(tmp_path))
+    assert code == 0, result
+    at_target(result)
+    assert 1 <= len(calls) <= 6

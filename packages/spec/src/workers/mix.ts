@@ -86,8 +86,11 @@ export const MixInput = MixParts.refine(
 );
 export type MixInput = z.infer<typeof MixInput>;
 
-/** What the mix could not deliver: the loudness target, or samples within full scale. */
-export const MixFlag = z.enum(["target-lufs-missed", "clipped"]);
+/**
+ * What the mix could not deliver: the loudness target, or samples within full scale. `gain-capped` says why
+ * a film with no voice stayed under its target: the master raises it 30 dB at most.
+ */
+export const MixFlag = z.enum(["target-lufs-missed", "clipped", "gain-capped"]);
 export type MixFlag = z.infer<typeof MixFlag>;
 
 export const MixOutput = z.strictObject({
