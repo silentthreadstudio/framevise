@@ -22,21 +22,22 @@
 import {
   constants,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statfsSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
-import { filmPath, filmRelative } from "../film/confine.ts";
+import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
@@ -686,6 +687,30 @@ export function pageCopies(
   };
 }
 
+/**
+ * Copies `from` to `to` with no link in it: what a link points to is copied in its place, so that
+ * nothing written in the copy can reach the film. Throws for a link that leads nowhere or back to a
+ * folder that holds it (`open`, real paths), and for anything that is no file or folder.
+ */
+function copyPlain(from: string, to: string, open: readonly string[]): void {
+  const real = realpathSync.native(from);
+  const stat = statSync(real);
+  if (stat.isFile()) {
+    copyFileSync(real, to, constants.COPYFILE_FICLONE);
+    return;
+  }
+  if (!stat.isDirectory()) throw new Error(`${from} is not a file or a folder`);
+  if (open.some((o) => o === real || inside(real, o))) {
+    throw new Error(`${from} leads back to a folder that holds it`);
+  }
+  mkdirSync(to);
+  for (const name of readdirSync(real)) {
+    // The renderer's own output, which the drawing does not read.
+    if (name === "renders" || (open.length === 1 && name === ".hyperframes")) continue;
+    copyPlain(join(real, name), join(to, name), [...open, real]);
+  }
+}
+
 async function drawCopy(
   { project, composition }: PageFrame,
   frames: readonly [number, number][],
@@ -697,22 +722,18 @@ async function drawCopy(
   const scratch = mkdtempSync(join(tmpdir(), "fv-page-"));
   try {
     const copy = join(scratch, "project");
-    cpSync(project, copy, {
-      recursive: true,
-      mode: constants.COPYFILE_FICLONE,
-      filter: (from) => {
-        const top = relative(project, from);
-        return top !== ".hyperframes" && basename(from) !== "renders";
-      },
-    });
+    const held = realpathSync.native(scratch);
+    // The scratch folder is open from the start, so no link can lead the copy into itself.
+    copyPlain(project, copy, [held]);
     const file = join(copy, composition);
-    const html = readFileSync(join(project, composition), "utf8");
-    // Never written through a link the copy may hold: the name is removed, then made anew.
-    rmSync(file, { force: true });
+    // The one write into the copy goes to a real path inside the scratch folder, or not at all.
+    if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
+      throw new Error(`${composition} is not inside the project`);
+    }
+    const html = readFileSync(file, "utf8");
     const added = unpainting(unpaint);
     const end = html.lastIndexOf("</body>");
-    const marked = end < 0 ? html + added : html.slice(0, end) + added + html.slice(end);
-    writeFileSync(file, marked, { flag: "wx" });
+    writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
