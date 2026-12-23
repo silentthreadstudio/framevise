@@ -11,8 +11,9 @@
  *   ascenders, and a tall mark that rises over the x-height as a single stem (b d h k l t) is an
  *   ascender, not measured;
  * - a line of one height is capitals and digits when its glyphs stand tall and narrow, or when its
- *   shapes make that certain (an A and a T, `capitals.ts`), else lowercase. Told by shape, its cap
- *   is the middle glyph's height: round capitals overshoot it;
+ *   shapes make that certain (an A and a T, `capitals.ts`) and it touches no edge of the frame,
+ *   which may have cut it, else lowercase. Told by shape, its cap is the middle glyph's height:
+ *   round capitals overshoot it;
  * - a line read as lowercase that holds some capital shape, and would be under the floor as
  *   capitals, does not fail: it passes with a warning to look at it;
  * - a line with no capital or digit has no cap on screen: it fails only when even the upper
@@ -40,12 +41,16 @@
  *   another capital shape ("HELLO THERE") they are only warned about, and with none ("SUMS",
  *   "ZOO", "WOW", most italics, digits about as wide as capitals) they pass unsaid;
  * - Cyrillic and Greek lowercase draw like small capitals, and a shadow or a blur can make Latin
- *   lowercase do so: such good lines can be warned about. Cyrillic and Greek capitals get no more
- *   than that warning;
- * - text on a filled button is not measured: it is never found;
+ *   lowercase do so: such good lines can be warned about. Cyrillic and Greek capitals fail like
+ *   Latin ones when they hold both an A and a T shape ("ТАМ"), else are only warned about;
+ * - capital shapes are not read under 24 px. At 1080 such a line is under the floor even as
+ *   lowercase; on a 720 px frame (floor 26.7) capitals of about 17 to 23 px pass unsaid;
+ * - text on a dark or mid-grey filled button is not measured: it is never found (on a pale one
+ *   it is);
  * - letters that touch make one mark too wide for a glyph, so a line in a tight heavy face (Impact,
  *   Arial Black) can go unfound;
- * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound.
+ * - glyphs of about 10 px or less can read as solid dots, so such a line can go unfound;
+ * - text partly hidden by a mask mid-reveal is measured by the part that shows.
  */
 import type { Film, Format, FormatId } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
@@ -101,7 +106,7 @@ const DOT_FILL = 0.7;
 /**
  * A line whose glyphs all share a height is capitals and digits when they stand this much taller
  * than wide (monospaced capitals and digits do; lowercase is squarer). Proportional capitals are
- * squarer too: their shapes tell them (`capitalOnly`).
+ * squarer too: their shapes tell them (`capitalShape`).
  */
 const CAP_ASPECT = 1.4;
 /**
@@ -304,7 +309,11 @@ function measure(
     if (narrow) return { capPx: tallest };
     // Round capitals stand a little over the cap; the flat ones are most of a line.
     const shapes = new Set(base.map((m) => capitalShape(glyph(ink, m))));
-    if (shapes.has("A") && shapes.has("T")) return { capPx: median(heights) };
+    // A line cut by the frame's edge measures short, so its height is never certain.
+    const cut = glyphs.some(
+      (m) => m.x0 === 0 || m.y0 === 0 || m.x1 >= ink.w - 1 || m.y1 >= ink.h - 1,
+    );
+    if (!cut && shapes.has("A") && shapes.has("T")) return { capPx: median(heights) };
     shapes.delete(undefined);
     if (shapes.size > 0) asCapsPx = median(heights);
     xPx = median(heights);

@@ -26,8 +26,9 @@ export interface Glyph {
 }
 
 /**
- * Under this height strokes and gaps are a few pixels and lowercase can draw these shapes. Such a
- * line needs no shape: even read as lowercase it stays under the least floor.
+ * Under this height strokes and gaps are a few pixels and lowercase can draw these shapes, so none
+ * is read. At 1080 such a line is under the least floor even as lowercase; a smaller frame's floor
+ * is lower, and `floors.ts` states what then passes.
  */
 const MIN_SHAPE_PX = 24;
 /** A column inked on this share of the rows is a stem standing the glyph's full height. */

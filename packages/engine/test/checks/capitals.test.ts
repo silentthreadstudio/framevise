@@ -65,6 +65,42 @@ const SHAPES: Record<string, [number, number, number, number][]> = {
     [0, 0.95, 1.2, 6.1],
     [5.2, 0.95, 1.2, 6.1],
   ],
+  // Each breaks one thing a shape asks for: an A with no bar, an H too wide, an H whose sides are
+  // not upright, a D with a corner off its stem, an E whose bars are not open between.
+  V: [
+    [2.4, 0, 1.6, 2],
+    [1.6, 2, 1.2, 2],
+    [3.6, 2, 1.2, 2],
+    [0.8, 4, 1.2, 2],
+    [4.4, 4, 1.2, 2],
+    [0, 6, 1.2, 2],
+    [5.2, 6, 1.2, 2],
+  ],
+  W: [
+    [0, 0, 1.2, 8],
+    [9.8, 0, 1.2, 8],
+    [0, 3.5, 11, 1],
+  ],
+  K: [
+    [1, 0, 1.2, 8],
+    [5.2, 0, 1.2, 8],
+    [1, 3.5, 5.4, 1],
+    [0, 3, 1.2, 2],
+    [6.2, 3, 1.2, 2],
+  ],
+  P: [
+    [0, 0.25, 1.2, 7.75],
+    [1.2, 0, 5.2, 1.2],
+    [0, 6.8, 6.4, 1.2],
+    [5.2, 0, 1.2, 8],
+  ],
+  G: [
+    [0, 0, 1.2, 8],
+    [0, 0, 6, 1.2],
+    [4.5, 1.2, 1.5, 2.2],
+    [0, 3.4, 4, 1.2],
+    [0, 6.8, 6, 1.2],
+  ],
   // Lowercase (and what draws like it).
   n: [
     [0, 0, 1.2, 8],
@@ -95,14 +131,18 @@ const SHAPES: Record<string, [number, number, number, number][]> = {
   ],
 };
 
-/** A frame with a word of block letters `h` tall, dark on light. */
-function frame(letters: string, h: number) {
+/** A frame with a word of block letters `h` tall, dark on light, its top left at `at`, `top`. */
+function frame(letters: string, h: number, top = 100, left = 20) {
   const rgb = new Uint8Array(W * H * 3).fill(230);
   const unit = h / 8;
-  let at = 20;
+  let at = left;
   for (const letter of letters) {
     for (const [x, y, w, tall] of SHAPES[letter] ?? []) {
-      for (let yy = Math.round(100 + y * unit); yy < Math.round(100 + (y + tall) * unit); yy++)
+      for (
+        let yy = Math.round(top + y * unit);
+        yy < Math.min(H, Math.round(top + (y + tall) * unit));
+        yy++
+      )
         rgb.fill(
           30,
           3 * (yy * W + at + Math.round(x * unit)),
@@ -160,7 +200,35 @@ describe("capitals of one height", () => {
     }
   });
 
-  test("shapes too small to trust stay lowercase, which is under the floor either way", () => {
+  for (const [letter, broken] of [
+    ["V", "an A with no bar"],
+    ["W", "an H wider than any capital"],
+    ["K", "an H whose sides are not upright"],
+    ["P", "a D with a corner off its stem"],
+    ["G", "an E closed between its bars"],
+  ] as const)
+    test(`${broken} is no capital shape`, () => {
+      assert.deepEqual(taken(`oo${letter}`, 32), [undefined, undefined]);
+    });
+
+  test("an A with no bar beside a T does not make a line certain", () => {
+    assert.deepEqual(taken("oVTo", 32), [undefined, 32]);
+  });
+
+  test("a line the frame's edge cuts is never certain, whichever edge", () => {
+    for (const [name, rgb] of [
+      ["bottom", frame("TATA", 44, H - 38)],
+      ["top", frame("TATA", 44, 0)],
+      ["left", frame("TATA", 44, 100, 0)],
+      ["right", frame("TATA", 44, 100, W - 3 * 46 - 35)],
+    ] as const) {
+      const [line] = textLines(rgb, W, H);
+      assert.equal(line?.capPx, undefined, name);
+      assert.notEqual(line?.asCapsPx, undefined, name);
+    }
+  });
+
+  test("no shape is read under 24 px", () => {
     assert.deepEqual(taken("ATAT", 20), [undefined, undefined]);
   });
 });
