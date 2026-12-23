@@ -12,7 +12,8 @@ import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
-import { APPROVAL_INPUTS, approvalInputs, changedInputs } from "../../src/process/inputs.ts";
+import { approvalInputs } from "../../src/process/hashes.ts";
+import { APPROVAL_INPUTS, changedInputs } from "../../src/process/inputs.ts";
 
 const STAGES = stageGraph().stages;
 

@@ -2,14 +2,19 @@
  * Seeded random walks over the seam between lab and film mode: each walk switches mode at any
  * step, restarts the journal now and then, has the owner review gates once a lab run is through,
  * and ends by following only the refusal hints, so film mode meets the states lab mode really
- * leaves behind (and back). After every action:
- *   B1 a refusal is a RefusalError whose body parses as ApiError, and it writes nothing;
+ * leaves behind (and back). Each graph is walked twice: once recording no inputs at all, and
+ * once with each approval resting on its step's file and the one before it, files changing and put
+ * back along the way. After every action:
+ *   B1 a refusal is a RefusalError whose body parses as ApiError, and it writes nothing, but for a
+ *      submit refused over changed inputs, which opens that approval again;
  *   B2 a decision goes only to a pending gate, and in film mode only to the current stage's;
  *   B3 approving a redo (the gate's previous decision was `changes`) leaves no later gate approved
- *      (D32), and any other approval reopens nothing;
+ *      (D32) unless its inputs are as recorded (D66), a first approval reopens nothing, and no
+ *      approval leaves one approved as `kept` whose inputs differ;
  *   B4 promotion never journals `skipped: lab` over a gate a redo reopened;
  * and when a run finishes:
- *   B5 film: every gate is approved, each after the last redo approval of every gate before it;
+ *   B5 film: every gate is approved, each after the last redo approval of every gate before it or
+ *      kept at it;
  *   B6 lab: no gate that was sent back is left `changes` or `pending`;
  *   B7 following the hints always finishes, and the projection rebuilds byte for byte.
  */
@@ -20,6 +25,7 @@ import { describe, test } from "node:test";
 import { ApiError, type Verdict } from "@framevise/spec";
 import { project } from "../../src/gates/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
+import { changedInputs, recordedInputs } from "../../src/process/inputs.ts";
 import { FILM, projection, type Rig, snapshot, toy, withFilm } from "./toy.ts";
 
 const WALKS_PER_GRAPH = 100;
@@ -56,6 +62,15 @@ interface Walk {
   open(mode: Mode): Process;
   log: string[];
   seen: Record<string, number>;
+  /** What each gated stage's file holds; absent where the walk records no inputs. */
+  files?: Record<string, number>;
+}
+
+/** A stage's inputs: its own file and, as what it is made from, the gated one before it. */
+function inputsOf(stages: StageDef[], files: Record<string, number>, id: string) {
+  const gated = stages.filter((s) => s.gate).map((s) => s.id);
+  const own = gated.slice(Math.max(0, gated.indexOf(id) - 1), gated.indexOf(id) + 1);
+  return Object.fromEntries(own.map((s) => [s, String(files[s] ?? 0)]));
 }
 
 type Outcome = { ok: true; value: unknown } | { ok: false; body: ApiError };
@@ -73,6 +88,8 @@ const see = (w: Walk, what: string) => {
   w.seen[what] = (w.seen[what] ?? 0) + 1;
 };
 
+const stale = (body: ApiError) => / changed since .* was approved/.test(body.message ?? "");
+
 /** Runs one action and logs it; a refusal must hold B1. */
 function act(w: Walk, label: string, fn: () => unknown): Outcome {
   const before = snapshot(w.rig);
@@ -84,7 +101,12 @@ function act(w: Walk, label: string, fn: () => unknown): Outcome {
     w.log.push(`${label} -> refused ${e instanceof RefusalError ? JSON.stringify(e.body) : e}`);
     assert.ok(e instanceof RefusalError, why(w, `B1 ${label} threw ${e}`));
     assert.ok(ApiError.safeParse(e.body).success, why(w, `B1 ${label}: not an ApiError`));
-    assert.deepEqual(snapshot(w.rig), before, why(w, `B1 ${label}: the refusal wrote`));
+    const now = snapshot(w.rig);
+    if (stale(e.body)) {
+      see(w, "submit refused over changed inputs");
+      assert.deepEqual(now.decisions, before.decisions, why(w, `B1 ${label}: decided`));
+      assert.deepEqual(now.stages, before.stages, why(w, `B1 ${label}: submitted`));
+    } else assert.deepEqual(now, before, why(w, `B1 ${label}: the refusal wrote`));
     return { ok: false, body: e.body };
   }
 }
@@ -97,7 +119,9 @@ function decide(w: Walk, mode: Mode, slug: string, verdict: Verdict): Outcome {
   let current: string | undefined;
   if (mode === "film") {
     const peek = act(w, "film next (peek)", () => p.next());
-    current = peek.ok ? undefined : peek.body.expected?.gate;
+    // A step asked for again is `next`'s step while its approval already waits.
+    const step = peek.ok ? (peek.value as { step?: string } | null)?.step : undefined;
+    current = peek.ok ? w.stages.find((st) => st.id === step)?.gate : peek.body.expected?.gate;
   }
   const res = act(w, `${mode} decide ${slug} ${verdict}`, () => p.decide(gid(slug), verdict));
   if (!res.ok) return res;
@@ -110,10 +134,23 @@ function decide(w: Walk, mode: Mode, slug: string, verdict: Verdict): Outcome {
   if (redo) see(w, "redo approved");
   for (const later of w.gated.slice(w.gated.indexOf(slug) + 1)) {
     const now = stateOf(w.rig, later);
-    if (redo) {
-      if (before.get(later) === "approve") see(w, "later approval reopened");
+    if (before.get(later) !== "approve") {
+      if (redo) assert.notEqual(now, "approve", why(w, `B3 ${later} approved by ${slug}'s redo`));
+      continue;
+    }
+    if (w.files && prior.length > 0 && now === "approve") {
+      const id = w.stages.find((s) => s.gate === later)?.id as string;
+      const recorded = recordedInputs(w.rig.journal, FILM, gid(later)) ?? {};
+      const changed = changedInputs(recorded, inputsOf(w.stages, w.files, id));
+      if (redo || Object.keys(recorded).length > 0) {
+        assert.ok(Object.keys(recorded).length > 0, why(w, `B3 ${later} kept without hashes`));
+        assert.deepEqual(changed, [], why(w, `B3 ${later} kept over changed inputs`));
+        see(w, "later approval kept");
+      }
+    } else if (redo) {
+      see(w, "later approval reopened");
       assert.notEqual(now, "approve", why(w, `B3 ${later} still approved after ${slug}'s redo`));
-    } else if (before.get(later) === "approve") {
+    } else if (!w.files || prior.length === 0) {
       assert.equal(
         now,
         "approve",
@@ -166,7 +203,10 @@ function checkFinish(w: Walk, mode: Mode) {
   gated.forEach((slug, i) => {
     assert.equal(stateOf(rig, slug), "approve", why(w, `B5 film finished with ${slug} open`));
     for (const later of gated.slice(i + 1)) {
-      const ok = lastApproval(later) > lastRedoApproval(slug);
+      const keptAt = rig.journal
+        .approvals(FILM)
+        .findLast((a) => a.record.gate_id === gid(later) && a.record.what === "kept")?.seq;
+      const ok = Math.max(lastApproval(later), keptAt ?? 0) > lastRedoApproval(slug);
       assert.ok(ok, why(w, `B5 ${later}'s approval predates ${slug}'s redo approval`));
     }
   });
@@ -218,6 +258,12 @@ function randomStep(w: Walk, mode: Mode, r: () => number) {
   const p = w.open(mode);
   const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)] as T;
   const x = r();
+  if (w.files && r() < 0.2) {
+    // A file is replaced, or put back as it was.
+    const id = pick(w.stages.filter((st) => st.gate)).id;
+    w.files[id] = w.files[id] ? 0 : 1;
+    w.log.push(`file ${id} = ${w.files[id]}`);
+  }
   if (x < 0.15) {
     const res = act(w, `${mode} next`, () => p.next());
     if (res.ok && res.value === null) checkFinish(w, mode);
@@ -267,12 +313,16 @@ function drive(w: Walk, mode: Mode) {
         assert.ok(rows.length > 0, why(w, "B7 promote did nothing, so its hint loops"));
       }
     }
-    assert.ok(done.ok, why(w, "B7 the command the engine asked for was refused"));
+    const reopened = !done.ok && stale(done.body);
+    assert.ok(done.ok || reopened, why(w, "B7 the command the engine asked for was refused"));
   }
   assert.fail(why(w, `B7 ${mode} did not finish in 40 hinted steps`));
 }
 
-for (const [name, stages] of Object.entries(GRAPHS)) {
+for (const [name, stages, hashes] of Object.entries(GRAPHS).flatMap(([name, stages]) => [
+  [name, stages, false] as const,
+  [`${name} with inputs`, stages, true] as const,
+])) {
   describe(`seam walks on ${name}`, () => {
     // 100 walks take 2-3 s alone and 7-10 s under full-gate load: bun's 5 s default is too tight.
     test(`${WALKS_PER_GRAPH} seeded walks between lab and film hold B1-B7`, {
@@ -282,7 +332,9 @@ for (const [name, stages] of Object.entries(GRAPHS)) {
       for (let seed = 1; seed <= WALKS_PER_GRAPH; seed++) {
         await withFilm((rig) => {
           const r = rng(seed * 7919 + name.length);
+          const files: Record<string, number> | undefined = hashes ? {} : undefined;
           const w: Walk = {
+            ...(files ? { files } : {}),
             rig,
             stages,
             gated: stages.flatMap((s) => (s.gate ? [s.gate] : [])),
@@ -292,6 +344,7 @@ for (const [name, stages] of Object.entries(GRAPHS)) {
                 film: FILM,
                 dir: rig.dir,
                 definition: { mode, stages },
+                ...(files ? { inputsNow: (id) => inputsOf(stages, files, id) } : {}),
               }),
             log: [`seed ${seed} on ${name}`],
             seen,
@@ -316,7 +369,13 @@ for (const [name, stages] of Object.entries(GRAPHS)) {
           assert.deepEqual(projection(rig.dir), bytes, why(w, "B7 the projection did not rebuild"));
         });
       }
-      for (const what of ["redo approved", "later approval reopened", "lab skipped a gate"]) {
+      const reached = hashes ? ["later approval kept", "submit refused over changed inputs"] : [];
+      for (const what of [
+        "redo approved",
+        "later approval reopened",
+        "lab skipped a gate",
+        ...reached,
+      ]) {
         assert.ok((seen[what] ?? 0) > 0, `the walks never reached "${what}"`);
       }
     });

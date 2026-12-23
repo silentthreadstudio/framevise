@@ -59,6 +59,7 @@ export function snapshot(rig: Rig) {
     stages: j.stages(FILM),
     gates: j.gates(FILM),
     decisions: j.decisions(FILM),
+    approvals: j.approvals(FILM),
     notes: j.notes(FILM),
     projection: projection(rig.dir),
   };

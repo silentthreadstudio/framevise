@@ -13,8 +13,11 @@
  * mode, `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
  * ahead), and each approval opens the next one.
  *
- * When a stage sent back with changes is redone and its gate approved, every later approved gate
- * goes back to pending, whenever it was approved, so no approval stands on rejected work (D32).
+ * Each approval records the hashes of its inputs (`inputs.ts`). When a redone stage's gate is
+ * approved, a later approved gate is kept if what it rests on is byte for byte as recorded (D66);
+ * any other goes back to pending, so no approval stands on rejected work (D32). In film mode a
+ * submit that finds an earlier approval's inputs changed opens that approval again and asks for its
+ * step again.
  */
 import {
   type ApiError,
@@ -35,6 +38,7 @@ import {
 } from "@framevise/spec";
 import { gateId, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
+import { approvalsOf, changedInputs, type Inputs, restsOn } from "./inputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {
@@ -57,6 +61,11 @@ export interface ProcessOptions {
   checkOutputs?: (submission: Submission) => Miss[];
   /** The stage's rules that `next` returns with its step; none when empty. Film mode only. */
   briefFor?: (stage: string) => readonly string[];
+  /**
+   * The inputs of a stage's approval as the files are now, read before the call that asks; without
+   * it nothing is recorded, and nothing recorded can be compared.
+   */
+  inputsNow?: (stage: string) => Inputs | undefined;
 }
 
 export interface Process {
@@ -117,6 +126,7 @@ export function openProcess({
   onProjectionError = reportProjectionError,
   checkOutputs,
   briefFor,
+  inputsNow,
 }: ProcessOptions): Process {
   const def = parseRecord(ProcessDefinition, definition, "process definition");
   parseRecord(Slug, film, "film");
@@ -147,7 +157,9 @@ export function openProcess({
       const id = stage.gate ? gateId(film, stage.gate) : undefined;
       const submitSeq = lastSubmit.get(stage.id) ?? 0;
       const sentBackAt = (id && lastChanges.get(id)) || 0;
-      const view: View = { stage, index, submitted: submitSeq > sentBackAt, done: false };
+      const resendAt = id ? approvalsOf(journal, film, id).resendAt : 0;
+      const submitted = submitSeq > Math.max(sentBackAt, resendAt);
+      const view: View = { stage, index, submitted, done: false };
       if (stage.gate && id) {
         const state = stateOf(latest.get(id));
         view.gate = { id, slug: stage.gate, state, sentBackAt, verdicts: verdicts.get(id) ?? [] };
@@ -180,26 +192,97 @@ export function openProcess({
     if (lab || cur?.gate?.state !== "skipped") return [];
     return [{ gate_id: cur.gate.id, stage: cur.stage.id, status: "pending" }];
   };
+  /** The gate as the journal holds it: its recorded inputs that the files no longer match. */
+  const changedSince = (v: View & { gate: NonNullable<View["gate"]> }) => {
+    const { recorded } = approvalsOf(journal, film, v.gate.id);
+    if (!recorded || Object.keys(recorded).length === 0) return undefined;
+    const now = inputsNow?.(v.stage.id);
+    return now && changedInputs(recorded, now);
+  };
   /**
-   * The gate rows journaled with the approval of `id`, after it. When the approval answers a redo
-   * (the gate's previous decision was `changes`), every later approved gate goes back to pending,
-   * whenever it was approved (D32); then the current stage's skipped gate opens, unless a reopened
-   * gate comes first.
+   * Journaled with the approval of `id`, after it: its inputs, and, when it answers a redo or a
+   * reopening, each later approval kept or opened again. Returns the gate rows that go with them,
+   * the current stage's skipped gate among them unless a reopened gate comes first.
    */
   const afterApproval = (id: string) => (): Gate[] => {
     const all = views();
     const at = all.findIndex((v) => v.gate?.id === id);
-    const answersRedo = all[at]?.gate?.verdicts.at(-2) === "changes";
+    const approved = all[at];
+    const verdicts = approved?.gate?.verdicts ?? [];
+    const now = approved && inputsNow?.(approved.stage.id);
+    if (now) journal.appendApproval(film, { gate_id: id, what: "recorded", inputs: now });
+    const { resendAt, earlierAt } = approvalsOf(journal, film, id);
+    const redo = verdicts.at(-2) === "changes" || resendAt > earlierAt;
     const review: Gate[] = [];
+    const asked = new Set<string>();
     let first = all.length;
-    for (const v of answersRedo ? all.slice(at + 1) : []) {
-      if (v.gate?.state === "approve") {
-        review.push({ gate_id: v.gate.id, stage: v.stage.id, status: "pending" });
-        first = Math.min(first, v.index);
+    for (const v of verdicts.length > 1 ? all.slice(at + 1) : []) {
+      const gate = v.gate;
+      if (gate?.state !== "approve") continue;
+      const changed = changedSince({ ...v, gate });
+      const from = restsOn(v.stage.id).find((stage) => asked.has(stage));
+      let why: string | undefined;
+      if (changed === undefined) {
+        // Nothing to compare: only a redo asks for it again.
+        if (!redo) continue;
+        why = "no hashes were recorded at its approval";
+      } else if (changed.length > 0) why = `its inputs changed: ${listed(changed)}`;
+      else if (from !== undefined) why = `it was made from the ${from}, which is asked again`;
+      if (why === undefined) {
+        const reason = "its inputs are unchanged, byte for byte, since it was approved";
+        journal.appendApproval(film, { gate_id: gate.id, what: "kept", reason });
+        continue;
       }
+      journal.appendApproval(film, {
+        gate_id: gate.id,
+        what: "reopened",
+        reason: why,
+        resend: false,
+      });
+      review.push({ gate_id: gate.id, stage: v.stage.id, status: "pending" });
+      asked.add(v.stage.id);
+      first = Math.min(first, v.index);
     }
     const cur = current(all);
     return [...review, ...((cur?.index ?? all.length) < first ? reopenSkipped(cur) : [])];
+  };
+  /**
+   * The first approval before the current stage whose inputs are no longer those recorded, opened
+   * again: its gate pending and its step to be submitted again.
+   */
+  const reopenStale = () => {
+    const all = views();
+    const cur = current(all);
+    for (const v of all.slice(0, cur?.index ?? all.length)) {
+      const gate = v.gate;
+      if (gate?.state !== "approve") continue;
+      const changed = changedSince({ ...v, gate });
+      if (!changed || changed.length === 0) continue;
+      journal.transaction(() => {
+        journal.appendApproval(film, {
+          gate_id: gate.id,
+          what: "reopened",
+          reason: `its inputs changed: ${listed(changed)}`,
+          resend: true,
+        });
+        gates.append({ gate_id: gate.id, stage: v.stage.id, status: "pending" });
+      });
+      gates.changed([gate.id]);
+      return { stage: v.stage.id, gate: gate.slug, changed };
+    }
+    return undefined;
+  };
+  /**
+   * What to add to a refused job once an earlier approval closed the step that ran it: how to get
+   * back there. Only the last approval that allows the job is named.
+   */
+  const wayBack = (all: View[], kind: string) => {
+    const cur = current(all);
+    const last = all.findLast((v) => v.gate && v.stage.allowedJobs.includes(kind));
+    if (last?.gate?.state !== "approve" || last.index >= (cur?.index ?? all.length)) {
+      return undefined;
+    }
+    return `change the film, then run framevise submit ${last.stage.id}`;
   };
 
   const refuse = (v: View | undefined): never => {
@@ -262,6 +345,19 @@ export function openProcess({
       return cur.submitted ? refuse(cur) : step(cur);
     },
     submit: (id, options) => {
+      find(id);
+      const stale = lab ? undefined : reopenStale();
+      if (stale && stale.stage !== id) {
+        const command = `framevise submit ${stale.stage}`;
+        throw new RefusalError({
+          error: "out_of_order",
+          message:
+            `${listed(stale.changed)} changed since ${stale.gate} was approved, so that approval ` +
+            `is open again: run ${command}`,
+          expected: { gate: stale.gate, status: "unsubmitted" },
+          hint: `redo what the change needs, then ${command}`,
+        });
+      }
       const v = find(id);
       const all = views();
       const cur = current(all);
@@ -311,19 +407,35 @@ export function openProcess({
       return { gate_id: v.gate.id, status: "pending" };
     },
     decide: (id, verdict, note, pick) => {
-      if (!lab) checkCurrentGate(id);
+      if (!lab) {
+        checkCurrentGate(id);
+        const cur = current();
+        if (verdict === "approve" && cur?.gate?.id === id && !cur.submitted) {
+          // Its inputs changed: the owner would approve what was made before them.
+          refuse(cur);
+        }
+      }
       const follow = verdict === "approve" ? afterApproval(id) : undefined;
       return gates.decide(id, { verdict, note, pick }, follow);
     },
     wait: (id, maxMs) => gates.wait(id, maxMs),
     putNote: (note) => gates.putNote(note),
     checkJob: (kind) => {
-      const cur = current();
-      if (!cur || cur.submitted) return refuse(cur);
-      if (cur.stage.allowedJobs.includes(kind)) return;
+      const all = views();
+      const cur = current(all);
+      if (cur && !cur.submitted && cur.stage.allowedJobs.includes(kind)) return;
+      const hint = wayBack(all, kind);
+      if (!cur || cur.submitted) {
+        if (!hint) return refuse(cur);
+        const told = cur
+          ? outOfOrder(cur)
+          : { error: "out_of_order" as const, message: `every stage of ${film} is done` };
+        throw new RefusalError({ ...told, hint });
+      }
       throw new RefusalError({
         ...outOfOrder(cur),
         message: `step ${cur.stage.id} does not allow job kind ${kind}`,
+        ...(hint ? { hint } : {}),
       });
     },
     promote: () => {
@@ -402,6 +514,12 @@ function outOfOrder(v: View): ApiError {
     default:
       return say("approve", `gate ${gate} is approved; run framevise next`);
   }
+}
+
+/** The changed inputs in words, the first few of them. */
+function listed(names: readonly string[]): string {
+  const more = names.length - 5;
+  return more > 0 ? `${names.slice(0, 5).join(", ")} and ${more} more` : names.join(", ");
 }
 
 function checkUnique(ids: string[], what: string): void {
