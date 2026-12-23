@@ -58,7 +58,11 @@ export function Ideas(props: IdeasProps) {
         return;
       const target = event.target as HTMLElement;
       // A digit typed into a note is a digit; a screen that is shut takes no keys.
-      if (target.closest("textarea, input, select") || list.current?.closest("[inert]")) return;
+      if (
+        target.closest("textarea, input:not([type=range]), select") ||
+        list.current?.closest("[inert]")
+      )
+        return;
       event.preventDefault();
       onPick(card.id);
       // Focus goes with the pick, so the card is brought into view and read out with its doubts.

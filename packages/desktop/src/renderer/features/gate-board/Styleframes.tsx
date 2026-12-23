@@ -124,8 +124,20 @@ const stripId = (moment: string) => `strip-${moment}`;
 
 function Strip(props: StyleframesProps) {
   const { moments, formats, shape, files, selected, onSelect, seen, drafts } = props;
+  const strip = useRef<HTMLElement>(null);
+  // The picture on screen is in view along the strip, wherever it was moved from. Only the
+  // strip scrolls, never the page.
+  useEffect(() => {
+    const box = strip.current;
+    const one = selected ? document.getElementById(stripId(selected)) : null;
+    if (!box || !one) return;
+    const left = one.offsetLeft;
+    const right = left + one.offsetWidth;
+    if (left < box.scrollLeft) box.scrollLeft = left - 4;
+    else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth + 4;
+  }, [selected]);
   return (
-    <nav className="strip" aria-label="Pictures, moved with Left and Right">
+    <nav ref={strip} className="strip" aria-label="Pictures, moved with Left and Right">
       {moments.map((moment, i) => {
         const still = moment.stills.find((s) => s.format === formats[0]) ?? moment.stills[0];
         const time = filmTime(shape, moment);

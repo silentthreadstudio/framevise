@@ -54,7 +54,13 @@ export function headed(text: string, title: string): { heading: string; body: st
     : { heading: title, body: text };
 }
 
-export function SubmittedFile({ file, source }: { file: RoomFile; source: Source }) {
+export function SubmittedFile(props: {
+  file: RoomFile;
+  source: Source;
+  /** Told what heads a document's sheet, once it has been read. */
+  onHeading?: (path: string, heading: string) => void;
+}) {
+  const { file, source, onHeading } = props;
   const shown = shownAs(file);
   const { client, film, revision } = source;
   const url = client.mediaUrl(film, file.path, revision);
@@ -63,7 +69,13 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
   return (
     <section className="file" id={fileId(file.path)} tabIndex={-1} aria-label={title}>
       {paper ? (
-        <Document key={url} file={file} source={source} title={title} />
+        <Document
+          key={url}
+          file={file}
+          source={source}
+          title={title}
+          {...(onHeading ? { onHeading } : {})}
+        />
       ) : (
         <>
           <h2>{title}</h2>
@@ -76,9 +88,19 @@ export function SubmittedFile({ file, source }: { file: RoomFile; source: Source
   );
 }
 
-function Document({ file, source, title }: { file: RoomFile; source: Source; title: string }) {
+function Document(props: {
+  file: RoomFile;
+  source: Source;
+  title: string;
+  onHeading?: (path: string, heading: string) => void;
+}) {
+  const { file, source, title, onHeading } = props;
   const read = useText(file, source);
   const { heading, body } = headed(read.text ?? "", title);
+  const known = read.text !== undefined;
+  useEffect(() => {
+    if (known) onHeading?.(file.path, heading);
+  }, [known, heading, file.path, onHeading]);
   return (
     <Paper>
       <h2 dir="auto">{heading}</h2>
@@ -140,6 +162,7 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
   const [length, setLength] = useState(0);
+  const [ratio, setRatio] = useState<number>();
   const toggle = () => {
     const tag = element.current;
     if (!tag) return;
@@ -173,6 +196,9 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
                 onTimeUpdate: () => setAt(element.current?.currentTime ?? 0),
               }
             : { controls: true })}
+          {...(own && ratio
+            ? { "data-shaped": "", style: { "--ratio": ratio } as CSSProperties }
+            : {})}
           preload="auto"
           crossOrigin="anonymous"
           src={url}
@@ -182,6 +208,7 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
             const tag = event.currentTarget;
             if (tag instanceof HTMLVideoElement && !tag.videoWidth) return onFailed();
             setLength(Number.isFinite(tag.duration) ? tag.duration : 0);
+            if (tag instanceof HTMLVideoElement) setRatio(tag.videoWidth / tag.videoHeight);
             onShown();
           }}
           onError={onFailed}
@@ -213,7 +240,9 @@ function Playable(props: Shows & { video: boolean; silent: boolean }) {
               setAt(to);
             }}
           />
-          <span className="sketch-time">{clock(length)}</span>
+          <span className="sketch-time">
+            {clock(at)} / {clock(length)}
+          </span>
         </div>
       )}
     </>

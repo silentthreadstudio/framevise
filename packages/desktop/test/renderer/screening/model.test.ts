@@ -131,7 +131,7 @@ describe("when it cannot be said which file is meant", () => {
       [{ id: "paper", line: "Slow." }],
     );
     expect(loadedWhy(p)).toBe(
-      "Two files for paper 16x9: film/animatic/paper-16x9.mp4 and film/animatic/v2-paper-16x9.mp4.",
+      "Two files for paper 16:9: film/animatic/paper-16x9.mp4 and film/animatic/v2-paper-16x9.mp4.",
     );
     expect(why(p)).toBe(loadedWhy(p));
   });
@@ -199,7 +199,7 @@ describe("when Approve is possible", () => {
 
   test("a format with no file, a list cut short and no file at all hold it up", () => {
     const one = programme("film", "tide", submission(files[0] as RoomFile), formats);
-    expect(readiness(material({ programme: one })).approve).toBe("No file for 9x16.");
+    expect(readiness(material({ programme: one })).approve).toBe("No file for 9:16.");
     expect(readiness(material({ truncated: true })).approve).toContain("the whole list of files");
     const none = programme("film", "tide", submission(), formats);
     expect(readiness(material({ programme: none })).approve).toContain("no film to watch");
@@ -229,7 +229,7 @@ describe("when Approve is possible", () => {
     expect(says(material())).toEqual([]);
     expect(says(with_("unread"))).toEqual(["Shows here, but could not be checked in full:"]);
     const one = programme("film", "tide", submission(files[0] as RoomFile), formats);
-    expect(says(material({ programme: one }))).toEqual(["No file for 9x16."]);
+    expect(says(material({ programme: one }))).toEqual(["No file for 9:16."]);
     expect(says(material({ programme: one }), false)).toEqual([]);
     expect(says(material({ film: "unreadable", silent: true }))).toEqual([
       "The engine did not answer when film.json was read.",

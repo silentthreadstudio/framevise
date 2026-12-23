@@ -105,9 +105,102 @@ module.exports = async ({ app, win }) => {
   await go("papers.research", `document.querySelectorAll('.paper .prose').length === 3`);
   same(
     await js("[...document.querySelectorAll('.work h2, .work h3')].map((h) => h.textContent)"),
-    ["The subject", "Who watches", "References"],
+    ["The subject", "Who watches", "References", "Photo"],
     "the headings of the sheets",
   );
+  same(
+    await js("[...document.querySelectorAll('.side nav li')].map((li) => li.textContent)"),
+    ["The subject", "Who watches", "References", "Photo"],
+    "On this page names each sheet by its heading",
+  );
+  for (const width of [420, 1360]) {
+    await size(width);
+    same(
+      await js(`Math.round(document.querySelector('.board-head').getBoundingClientRect().left -
+        document.querySelector('.paper').getBoundingClientRect().left)`),
+      0,
+      `the title over its sheets at ${width}`,
+    );
+    same(
+      await js(`[document.querySelectorAll('.paper table th').length,
+        document.querySelectorAll('.paper table tbody tr').length,
+        document.querySelector('.paper tbody tr:last-child td:last-child').textContent,
+        document.documentElement.scrollWidth - document.documentElement.clientWidth]`),
+      [3, 2, "fallen | moss", 0],
+      `the table at ${width}`,
+    );
+  }
+
+  // A sketch keeps the film's shape, says where it is, and leaves the number keys alone.
+  await size(1440);
+  await go(
+    "three.concept",
+    `document.querySelector('.sketch-toggle:not([disabled])') && ${loaded}`,
+  );
+  same(
+    await js(`(() => {
+      const box = document.querySelector('video').closest('.well').getBoundingClientRect();
+      const video = document.querySelector('video').getBoundingClientRect();
+      return [Math.round(video.width / video.height * 100), Math.round(box.width - video.width) <= 24];
+    })()`),
+    [80, true],
+    "no bars beside a 4:5 sketch",
+  );
+  same(await js("document.querySelector('.sketch-time').textContent"), "0:00 / 0:03", "its time");
+  await js(`document.querySelector('.sketch input').focus(),
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }))`);
+  await until(
+    "document.querySelector('#pick-two-windows[aria-pressed=true]')",
+    "picked from the slider",
+  );
+
+  // The page never slides sideways, and at the window's first size the whole strip is in view.
+  for (const count of [1, 8, 30]) {
+    for (const formats of [1, 2]) {
+      const film = `many-${count}-${formats}`;
+      await go(`${film}.styleframes`, `document.querySelector('.still img') && ${loaded}`);
+      for (const [width, height] of [
+        [420, 800],
+        [900, 800],
+        [1280, 800],
+        [1360, 880],
+      ]) {
+        win().setContentSize(width, height);
+        await until(`innerWidth === ${width} && innerHeight === ${height}`, `${width}x${height}`);
+        await pause(150);
+        same(
+          await js(`(scrollTo(9999, 0), [scrollX,
+            document.documentElement.scrollWidth - document.documentElement.clientWidth])`),
+          [0, 0],
+          `${film} sideways at ${width}`,
+        );
+      }
+      if (count > 1) {
+        same(
+          await js(`(scrollTo(0, 0),
+            document.querySelector('.strip').getBoundingClientRect().bottom <= innerHeight)`),
+          true,
+          `${film}: the whole strip in view at 1360 x 880`,
+        );
+        // The current thumb comes into view when the arrows move from the page.
+        await js(`document.activeElement.blur?.(), document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+        for (let i = 2; i < count; i++) {
+          await js(`document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+          await pause(10);
+        }
+        await until(
+          `(() => {
+            const strip = document.querySelector('.strip').getBoundingClientRect();
+            const one = document.querySelector('.strip-one[aria-current]').getBoundingClientRect();
+            return one.left >= strip.left && one.right <= strip.right;
+          })()`,
+          `${film}: the last thumb in view`,
+        );
+      }
+    }
+  }
 
   // One picture at a time, moved along the strip, and each seen before Approve.
   await size(1440);

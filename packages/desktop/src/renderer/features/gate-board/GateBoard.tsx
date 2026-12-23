@@ -7,7 +7,7 @@ import type {
   RoomSubmission,
   Verdict,
 } from "@framevise/spec";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Connection,
   NO_ANSWER,
@@ -249,6 +249,11 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     ids: new Set(),
   });
   const side = useRef<HTMLElement>(null);
+  const [headings, setHeadings] = useState<ReadonlyMap<string, string>>(new Map());
+  const onHeading = useCallback(
+    (path: string, heading: string) => setHeadings((h) => new Map(h).set(path, heading)),
+    [],
+  );
   const [atDecision, setAtDecision] = useState(false);
   useEffect(() => {
     const element = side.current;
@@ -322,7 +327,14 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   // Every picture is looked at before it can be approved, as when they all stood on the page.
   const waits =
     pending && unseen.length > 0 && !ready.all && !ready.approve
-      ? { approve: `Look at each picture first. Still to see: ${unseen.join(", ")}.` }
+      ? {
+          approve: `Look at each picture first. Still to see: ${
+            // A long list of numbers says less than how many there are.
+            unseen.length > 3
+              ? `${unseen.length} of ${count(moments.length, "picture")}`
+              : unseen.join(", ")
+          }.`,
+        }
       : ready;
   const unshown = [...loads].flatMap(([path, load]) => (load === "unshown" ? [path] : []));
   /** Something that loading again may put right. */
@@ -421,7 +433,10 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     target?.focus({ preventScroll: true });
   };
   // The pictures have their strip; this lists only what stands further down the page.
-  const entries = others.map((f) => ({ id: fileId(f.path), label: fileTitle(named(f.path)) }));
+  const entries = others.map((f) => ({
+    id: fileId(f.path),
+    label: headings.get(f.path) ?? fileTitle(named(f.path)),
+  }));
   const what =
     moments.length > 0
       ? `${count(moments.length, "picture")} in ${count(formats.length, "format")}.`
@@ -511,10 +526,10 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
           cards && file.path === "concepts.md" ? (
             <details className="as-written" key={file.path}>
               <summary>The ideas in full</summary>
-              <SubmittedFile file={file} source={source} />
+              <SubmittedFile file={file} source={source} onHeading={onHeading} />
             </details>
           ) : (
-            <SubmittedFile key={file.path} file={file} source={source} />
+            <SubmittedFile key={file.path} file={file} source={source} onHeading={onHeading} />
           ),
         )}
         <div className="dock" data-away={atDecision ? "" : undefined}>

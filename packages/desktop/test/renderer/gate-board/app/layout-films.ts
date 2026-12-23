@@ -1,4 +1,5 @@
 /** Made-up films for the layout checks. Usage: bun layout-films.ts <root> */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, writeRegistry } from "@framevise/engine/client";
@@ -61,7 +62,20 @@ for (const [id, count] of Object.entries(FILMS)) {
   put(id, "concept.json", JSON.stringify({ options: IDEAS.slice(0, count).map(idea) }));
   put(id, "stylesheet.md", "# Look\n");
 }
-// One idea has a picture and the others have none.
+// One idea has a wide still, one an upright sketch, and the third has no picture.
+mkdirSync(join(dir("three"), "sketches"), { recursive: true });
+execFileSync("ffmpeg", [
+  ...["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x505050:s=360x450:r=30:d=3"],
+  ...["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+  join(dir("three"), "sketches/last-lantern.mp4"),
+]);
+put(
+  "papers",
+  "research/subject.md",
+  "# The subject\n\nA tide clock.\n\n| Stone | Where it stands | State |\n|---|:--|--:|\n| First | by the pans | upright |\n| Second | past the toll house | fallen \\| moss |\n",
+);
+put("papers", "research/audience.md", "# Who watches\n\nPeople who walk.\n");
+put("papers", "research/photo.png", png(640, 360, [60, 60, 60]));
 put("three", "sketches/warm-thread.png", png(320, 180, [20, 60, 90]));
 writeRegistry(
   Object.keys(FILMS).map((id) => ({
@@ -108,4 +122,31 @@ for (const id of ["quay", "bell"]) {
   put("stills", `styleframes/${id}/9x16.png`, png(180, 320, [90, 60, 20]));
 }
 await open("stills", "styleframes");
+// Stills in real numbers: 1, 8 and 30 pictures, in one format and in two.
+const wide = png(1920, 1080, [20, 60, 90]);
+const tall = png(1080, 1920, [90, 60, 20]);
+for (const count of [1, 8, 30]) {
+  for (const formats of [["16x9"], ["16x9", "9x16"]]) {
+    const id = `many-${count}-${formats.length}`;
+    const ids = Array.from({ length: count }, (_, i) => `m${i + 1}`);
+    const sized = Object.fromEntries(formats.map((format) => [format, film.formats[format]]));
+    mkdirSync(dir(id), { recursive: true });
+    writeFileSync(join(dir(id), "film.json"), JSON.stringify({ ...film, id, formats: sized }));
+    const plan = { moments: ids.map((m) => moment(m, `The picture called ${m}.`)) };
+    put(id, "styleframes/plan.json", JSON.stringify(plan));
+    for (const m of ids) {
+      for (const format of formats) {
+        put(id, `styleframes/${m}/${format}.png`, format === "16x9" ? wide : tall);
+      }
+    }
+    const only = {
+      mode: "film" as const,
+      stages: [
+        stage("styleframes", ["styleframes/plan.json", ...ids.map((m) => `styleframes/${m}/`)]),
+      ],
+    };
+    writeRegistry([{ dir: dir(id), definition: only }], home);
+    await open(id, "styleframes");
+  }
+}
 process.exit(0);

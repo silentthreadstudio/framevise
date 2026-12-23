@@ -18,6 +18,48 @@ function inline(text: string): ReactNode[] {
 const LIST = /^\s*([-*+]|\d+[.)])\s+/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const FENCE = /^\s*(```|~~~)/;
+/** The line under a table's headings: `|---|:--:|`. */
+const RULE = /^\s*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?)?\s*$/;
+
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+
+/** Every cell of every row is drawn: a row longer than its headings widens the table. */
+function Table({ lines }: { lines: readonly string[] }) {
+  const [head = [], , ...rows] = lines.map(cells);
+  const width = Math.max(head.length, ...rows.map((row) => row.length));
+  const columns = Array.from({ length: width }, (_, i) => i);
+  return (
+    // A scrolling region has to take focus to be read by keyboard.
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
+    <div className="doc-table" tabIndex={0}>
+      <table>
+        <thead>
+          <tr>
+            {columns.map((i) => (
+              <th key={i}>{inline(head[i] ?? "")}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, n) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of a fixed string
+            <tr key={n}>
+              {columns.map((i) => (
+                <td key={i}>{inline(row[i] ?? "")}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 const BLOCK = (line: string) =>
   HEADING.test(line) || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
 
@@ -51,7 +93,14 @@ export function Markdown({ text }: { text: string }) {
       out.push(<pre key={key}>{(opening ? [opening, ...code] : code).join("\n")}</pre>);
       if (closing && after(closing)) out.push(<p key={`${key}+`}>{inline(after(closing))}</p>);
     } else if (/^\s*\|/.test(line)) {
-      out.push(<pre key={key}>{take((l) => /^\s*\|/.test(l)).join("\n")}</pre>);
+      const rows = take((l) => /^\s*\|/.test(l));
+      out.push(
+        RULE.test(rows[1] ?? "") ? (
+          <Table key={key} lines={rows} />
+        ) : (
+          <pre key={key}>{rows.join("\n")}</pre>
+        ),
+      );
     } else if (/^\s*>/.test(line)) {
       const quote = take((l) => /^\s*>/.test(l)).map((l) => l.replace(/^\s*>\s?/, ""));
       out.push(<blockquote key={key}>{inline(quote.join("\n"))}</blockquote>);

@@ -91,7 +91,7 @@ export function programme(
     const part = parts.get(id) ?? { id, label, files: {}, ...(option ? { option } : {}) };
     const held = part.files[format];
     if (held) {
-      two(`${label} ${format}`, held, file);
+      two(`${label} ${ratio(format)}`, held, file);
       aside.push(file);
     } else part.files[format] = file;
     parts.set(id, part);
@@ -267,6 +267,9 @@ export function holding(m: Material & { pending: boolean }): Hold[] {
   return rest ? [...holds, { say: rest, files: [] }] : holds;
 }
 
+/** A format as people write it: 16:9. */
+const ratio = (format: string) => format.replace("x", ":");
+
 /** What is wrong with what was submitted, whatever its files load as. */
 function unfit({ parts, unmatched, doubts }: Programme, film: Film): string | undefined {
   if (doubts.length) return doubts.join(" ");
@@ -274,7 +277,7 @@ function unfit({ parts, unmatched, doubts }: Programme, film: Film): string | un
   const missing = parts.flatMap((part) =>
     formatsIn(film)
       .filter((f) => !part.files[f])
-      .map((f) => (parts.length > 1 ? `${part.label} ${f}` : f)),
+      .map((f) => (parts.length > 1 ? `${part.label} ${ratio(f)}` : ratio(f))),
   );
   if (missing.length) return `No file for ${missing.join(", ")}.`;
   if (unmatched.length) return `Nothing to hear or watch for ${unmatched.map(named).join(", ")}.`;
@@ -299,14 +302,14 @@ export function mismatch(format: FormatId, film: Film, seen: Seen | undefined): 
   const want = film.formats[format];
   const { size, facts } = seen ?? {};
   if (want && size && Math.abs(size.w / size.h / (want.w / want.h) - 1) > 0.01) {
-    return `The ${format} file is ${size.w} × ${size.h}, not the shape film.json declares.`;
+    return `The ${ratio(format)} file is ${size.w} × ${size.h}, not the shape film.json declares.`;
   }
   if (facts && Math.abs(facts.rate - film.fps) > 0.01) {
     const rate = Math.round(facts.rate * 100) / 100;
-    return `The ${format} file runs at ${rate} fps; film.json says ${film.fps}.`;
+    return `The ${ratio(format)} file runs at ${rate} fps; film.json says ${film.fps}.`;
   }
   if (facts && !facts.exact) {
-    return `The ${format} file does not start at zero, or an edit list cuts it, so it cannot be stepped exactly. Make it again with framevise.`;
+    return `The ${ratio(format)} file does not start at zero, or an edit list cuts it, so it cannot be stepped exactly. Make it again with framevise.`;
   }
   return undefined;
 }
@@ -315,7 +318,7 @@ export function mismatch(format: FormatId, film: Film, seen: Seen | undefined): 
 export function unread(format: FormatId, load: Load | undefined, seen: Seen | undefined) {
   if (load !== "ready" && load !== "unchecked") return undefined;
   if (seen?.size && seen.facts) return undefined;
-  return `The frames of the ${format} file could not be read, so it cannot be stepped exactly. Make it again with framevise.`;
+  return `The frames of the ${ratio(format)} file could not be read, so it cannot be stepped exactly. Make it again with framevise.`;
 }
 
 /** `00:00:01:15`: hours, minutes, seconds and the frame within the second. */

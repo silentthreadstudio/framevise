@@ -277,7 +277,7 @@ module.exports = async ({ app, win }) => {
   await go("last-film.film", `document.querySelector('.problems') && ${loaded}`);
   await atFrame(0);
   await expect(`${approve}.disabled`, "no approval with a format missing");
-  await expect("document.body.innerText.includes('No file for 9x16.')", "names it");
+  await expect("document.body.innerText.includes('No file for 9:16.')", "names it");
   await type(".field textarea", "The vertical cut is missing.");
   await until(`!${changes}.disabled`, "it can still be sent back");
   await both("film-missing");
