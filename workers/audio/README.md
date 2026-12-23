@@ -254,6 +254,28 @@ script of marks only. A line of marks alone is 0.25 s of silence.
 The words of a worded form pass the same checks as the script's, and `spoken` keys and words match however
 their accents are encoded.
 
+### Slow speech
+
+`speak` refuses a `speed` under 0.8, and `align` moves a word past a long silence it was placed across. Both
+come from one measurement: four voices (`af_heart`, `am_michael`, `bf_emma`, `bm_george`), eight speeds and
+three scripts of four short sentences, 96 takes and 48 sentence starts a speed. A start is off when `align`
+puts the sentence's first word more than 150 ms from where the take's sound starts after the silence before it.
+
+| Speed                                  | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 | 1.0 | 1.1 | 1.2 |
+| -------------------------------------- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Starts off, of 48, as the aligner says | 8   | 6   | 2   | 0   | 1   | 0   | 0   | 0   |
+| The same with the move                 | 8   | 6   | 2   | 0   | 0   | 0   | 0   | 0   |
+| The worst one with the move, seconds   | 3.4 | 1.2 | 1.3 | .05 | .04 | .07 | .05 | .04 |
+
+- Under 0.8 the aligner loses its place for whole stretches, many words with no length, and nothing in its
+  answer says so. No move repairs that, and cutting the pauses short before aligning did not either.
+- The move: a word starts at the end of a silence (under -50 dBFS, 0.4 s or more) that begins no more than
+  0.25 s after the word's start. It fixed the one start off at 0.9 (`bf_emma`, 1.1 s early), the one case
+  it was fitted on. At 0.8 and up it changed no other start by more than 150 ms. In a room louder than
+  -50 dBFS it does nothing.
+- Speeds over 1.2 were not measured. Neither was a slow reading of your own: `align` cannot tell how fast a
+  recording was said, so check the times of a slow one by ear.
+
 ### Limits and memory
 
 - One `align` job takes 120 s of audio at most. For longer audio, cut at a pause and give each part its own job,
@@ -304,8 +326,8 @@ with their inputs and outputs in [`src/workers/voice.ts`](../../packages/spec/sr
 }
 ```
 
-- `voice` is one of Kokoro's English voices (`af_`, `am_`, `bf_` or `bm_` and a name). `speed` is from 0.5 to 2,
-  1 when left out.
+- `voice` is one of Kokoro's English voices (`af_`, `am_`, `bf_` or `bm_` and a name). A job's `speed` is from 0.5
+  to 2, 1 when left out, and `speak` refuses one under 0.8 (see "Slow speech").
 - `window` is optional, in file seconds, and ends after it starts. Without it the whole file is aligned.
 - `speak` writes its take into `outDir`. `align` writes `words.json` there, in the shape the engine reads,
   with times in file seconds.

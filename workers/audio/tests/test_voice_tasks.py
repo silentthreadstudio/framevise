@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import speechy
+from conftest import speechy, tone
 
 import fv_audio.align
 import fv_audio.audio_io
@@ -428,3 +428,44 @@ def test_align_lists_each_line_with_an_amount_as_it_is_said(present, aligner):
 
 def test_a_result_with_no_amount_has_no_list(present, aligner):
     assert "amounts" not in fv_audio.align.run(align_job(present))
+
+
+@pytest.mark.parametrize("speed", [0.5, 0.79])
+def test_speak_refuses_a_speed_align_places_words_wrongly_at(present, speed):
+    with pytest.raises(JobError, match=f"input.speed {speed} is under 0.8"):
+        fv_audio.speak.run(speak_job(present, speed=speed))
+    assert not (present / "out").exists()
+
+
+def test_speak_takes_the_slowest_speed_it_allows(present):
+    with pytest.raises(JobError, match="fetch-models speaking"):  # past the speed, on to the model
+        fv_audio.speak.run(speak_job(present, speed=0.8))
+
+
+@pytest.mark.parametrize(
+    "pause, starts",
+    [
+        ((1.17, 2.28), 2.28),  # the tail of the word before, then a long pause: the word starts after it
+        ((1.6, 2.28), 1.0),  # over 0.25 s of sound before it: that is the word's own
+        ((1.17, 3.0), 1.0),  # no sound after it inside the word
+        ((0.6, 1.5), 1.5),  # the word starts inside the pause
+    ],
+)
+def test_a_word_placed_across_a_long_pause_starts_after_it(pause, starts):
+    items = [types.SimpleNamespace(start_time=s, end_time=e) for s, e in ((0.0, 1.0), (1.0, 2.56))]
+    words = fv_audio.align.timed(
+        [(["first."], "first.", 1), (["Then"], "Then", 1)], items, 4.0, 10.0, [{"from": pause[0], "to": pause[1]}]
+    )
+    assert (words[0]["start"], words[0]["end"]) == (10.0, 11.0)
+    assert (words[1]["start"], words[1]["end"]) == (round(10 + starts, 3), 12.56)
+
+
+@pytest.mark.parametrize("gap, starts", [((0.45, 0.87), 0.87), ((0.55, 0.85), 0.5)])
+def test_align_looks_for_long_pauses_in_the_sound(present, aligner, gap, starts):
+    # The stand-in places the second word at 0.5 to 0.9 s, in audio whose sound stops over `gap`.
+    # A short pause can be inside a word.
+    audio = tone(2.0, 220.0)
+    audio[int(gap[0] * 48000) : int(gap[1] * 48000)] = 0
+    write_wav(present / "gap.wav", audio)
+    out = fv_audio.align.run(align_job(present, audio="gap.wav"))
+    assert json.loads(Path(out["words"]).read_text())[1]["start"] == starts

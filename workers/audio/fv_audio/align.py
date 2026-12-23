@@ -16,6 +16,7 @@ from . import models, spoken, task
 from .audio_io import load
 from .groups import require
 from .mix import JobError, Span, _obj, _path, _span, progress
+from .transcript import _runs, levels
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,11 @@ LIMIT = 120.0
 
 SILENCE = 0.001  # -60 dBFS: audio with no sample above it holds no speech
 STEP = 0.08  # the aligner's time step; a word may end this far past the audio
+# The aligner can start a sentence's first word in the last sound of the one before, across the pause
+# between them. A pause this long, this soon after a word's start, is not inside the word.
+LONG_PAUSE = 0.4
+TAIL = 0.25
+PAUSE_DB = -50.0  # silent, not only quieter than the voice: in a room that is louder, no word is moved
 
 
 def heard(text: str, form: str | None) -> str:
@@ -112,8 +118,17 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
     return stretches
 
 
-def timed(stretches: list[tuple[list[str], str, int]], items: list, lasts: float, offset: float) -> list[dict]:
-    """words.json: the aligner's words back on the script's, in file seconds."""
+def silences(audio) -> list[dict]:
+    """The long pauses in 16 kHz audio, in seconds from its start."""
+    runs = _runs(levels(audio) < PAUSE_DB, round(LONG_PAUSE * 100))  # frames of 10 ms
+    return [{"from": a / 100, "to": b / 100} for a, b in runs]
+
+
+def timed(
+    stretches: list[tuple[list[str], str, int]], items: list, lasts: float, offset: float, pauses: list[dict]
+) -> list[dict]:
+    """words.json: the aligner's words back on the script's, in file seconds. `pauses` are the long ones
+    of the audio given (silences)."""
     spans: list[tuple[float, float] | None] = []
     at = 0
     for words, _, n in stretches:
@@ -127,6 +142,9 @@ def timed(stretches: list[tuple[list[str], str, int]], items: list, lasts: float
                 f"the word {' '.join(words)!r} was placed at {offset + end:.2f} s, after the audio given ends "
                 f"at {offset + lasts:.2f} s: the lines hold more than is said in it"
             )
+        for p in pauses:
+            if p["from"] - start <= TAIL and start < p["to"] < end:
+                start = p["to"]
         spans.append((min(start, lasts), min(end, lasts)))
     before = next(s for s in spans if s is not None)[0]  # where a mark that comes first goes
     out = []
@@ -185,7 +203,7 @@ def run(job: AlignJob) -> dict:
     count = sum(n for _, _, n in stretches)
     if len(items) != count:
         raise JobError(f"the aligner answered {len(items)} words for {count}")
-    words = timed(stretches, items, len(audio) / RATE, start)
+    words = timed(stretches, items, len(audio) / RATE, start, silences(audio))
     content = json.dumps(words, indent=2, ensure_ascii=False) + "\n"
     task.create(path, lambda part: part.write_text(content, encoding="utf-8"), "words")
     progress(1.0, "written")

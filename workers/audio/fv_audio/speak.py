@@ -16,7 +16,8 @@ from .groups import require
 from .mix import JobError, _num, _obj, _path, progress
 
 VOICE = r"[ab][fm]_[a-z]+"  # Kokoro's English voices: American or British, female or male
-SPEED = (0.5, 2.0)
+SPEED = (0.5, 2.0)  # what a job may say (the spec's bounds)
+SLOWEST = 0.8  # under it, align can put a sentence's first words seconds early (README, "Slow speech")
 RATE = 24000  # Kokoro's sample rate
 PAUSE = 0.25  # seconds of silence for a piece of marks alone, which Kokoro would answer with a noise
 
@@ -46,6 +47,11 @@ def parse_job(inp: object, base: Path) -> SpeakJob:
 
 
 def run(job: SpeakJob) -> dict:
+    if job.speed < SLOWEST:
+        raise JobError(
+            f"input.speed {job.speed:g} is under {SLOWEST:g}: that slow, align can put words seconds from where "
+            f"they are said, with no error. Give {SLOWEST:g} or more"
+        )
     require("speak", "speaking")
     take = job.out_dir / "take.wav"
     if take.exists():
