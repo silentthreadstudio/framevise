@@ -406,7 +406,7 @@ describe("the script skill's example", () => {
   test("is a film the spec, the step's submit and the checks take whole", () =>
     withHome(async (h) => {
       const files = example();
-      assert.equal(files.length, 10);
+      assert.equal(files.length, 12);
       for (const [path, text] of files) {
         mkdirSync(dirname(join(h.film, path)), { recursive: true });
         writeFileSync(join(h.film, path), text);

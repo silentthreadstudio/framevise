@@ -20,9 +20,9 @@ describe("stage briefs", () => {
     }
   });
 
-  test("beat, build, package and publish have no rules yet", () => {
+  test("package and publish have no rules yet", () => {
     const empty = DEFAULT_STAGES.filter((stage) => briefFor(stage).length === 0);
-    assert.deepEqual(empty, ["beat", "build", "package", "publish"]);
+    assert.deepEqual(empty, ["package", "publish"]);
     assert.deepEqual(briefFor("material"), []);
     assert.deepEqual(briefFor("constructor"), []);
   });
@@ -39,6 +39,16 @@ describe("stage briefs", () => {
     assert.match(script, new RegExp(`over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill`));
     assert.match(script, new RegExp(`at most ${MAX_STILL_SHARE * 100} %`));
   });
+
+  for (const stage of ["beat", "build"]) {
+    test(`${stage} opens the named techniques and reads its limits from the checks`, () => {
+      const brief = briefFor(stage).join("\n");
+      assert.match(brief, /open the entries .*techniques name in film\.json/);
+      assert.match(brief, new RegExp(`under ${MIN_TEXT_CAP_PX} px`));
+      assert.match(brief, new RegExp(`over ${MAX_NEAR_STILL_SECONDS} s without its intendedStill`));
+      assert.match(brief, new RegExp(`at most ${MAX_STILL_SHARE * 100} %`));
+    });
+  }
 
   for (const stage of ["assemble", "film"]) {
     test(`${stage} says only framevise's own videos are taken`, () => {

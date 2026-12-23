@@ -172,12 +172,15 @@ describe("the technique library", () => {
     assert.match(LIBRARY["references/point-at-one-thing.md"] ?? "", /percent opacity/);
   });
 
-  test("writes every untested timing or level as a starting value", () => {
-    const value = /\d(?: to \d[\d.]*| or \d)? ?(?:ms|s|dB|percent|frames|takes)\b/;
-    const bare = Object.entries(LIBRARY)
-      .filter(([path]) => path !== TRAPS)
-      .flatMap(([path, text]) => text.split("\n").map((line) => `${path}: ${line}`))
-      .filter((line) => value.test(line) && !/start near/i.test(line));
+  test("writes every untested number as a starting value", () => {
+    const basics = part(LIBRARY[SKILL] ?? "", "The three basics");
+    const entries = Object.entries(LIBRARY).filter(([path]) => path !== SKILL && path !== TRAPS);
+    const bare = [[SKILL, basics], ...entries].flatMap(([path, text = ""]) =>
+      text
+        .split("\n")
+        .filter((line) => /\d/.test(line) && !/start near/i.test(line))
+        .map((line) => `${path}: ${line}`),
+    );
     assert.deepEqual(bare, []);
   });
 });

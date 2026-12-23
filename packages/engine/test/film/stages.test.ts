@@ -12,8 +12,8 @@ const expects = (definition: ProcessDefinition) =>
   Object.fromEntries(definition.stages.map((s) => [s.id, s.expects]));
 
 const REPO = join(import.meta.dirname, "../../../..");
-/** Stages whose skill is not written yet: T31, T47 and T48 take theirs off this list. */
-const NO_SKILL_YET = ["beat", "build", "assemble", "critique", "film", "package", "publish"];
+/** Stages whose skill is not written yet: T47 and T48 take theirs off this list. */
+const NO_SKILL_YET = ["assemble", "critique", "film", "package", "publish"];
 const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
 
 describe("stageGraph", () => {
@@ -25,6 +25,14 @@ describe("stageGraph", () => {
       }
       assert.ok(skillShips(skill ?? ""), `${id}: no skills/${skill}`);
       assert.ok(existsSync(join(REPO, "agents", `${agent}.md`)), `${id}: no agents/${agent}.md`);
+    }
+  });
+
+  test("the beat builder preloads the techniques, and names the skill of each of its steps", () => {
+    const agent = readFileSync(join(REPO, "agents", "fv-beat-builder.md"), "utf8");
+    assert.match(agent, /^skills: \[fv-techniques\]$/m);
+    for (const { agent: name, skill } of stageGraph().stages) {
+      if (name === "fv-beat-builder") assert.ok(agent.includes(`\`${skill}\``), skill);
     }
   });
 

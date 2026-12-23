@@ -80,7 +80,8 @@ A scene's folder:
 | `<format>.html` | one box for each main thing, with `id`, `data-k` and its place and size in `style` |
 | `move.js` | where each box is at time `t`. All movement is here |
 | `times.js` | written by `{{profile.cli.name}} cues build`. Never write it |
-| `look/` | colours, type, borders only. Nothing in it places, sizes or moves a box |
+| `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
+| `look/look.js` | empty for grey: the look draws inside the boxes there |
 
 - The grey set, and no other: background `#16181d`; greys `#3a3f47`, `#8b929c`, `#eceef1` (text);
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.

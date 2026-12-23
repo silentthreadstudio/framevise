@@ -83,7 +83,7 @@ Write first: "The line that matters most is <line>; around it, <what drops out>.
 Rules
 - The mix lowers the music under the voice from the word times. Do not bake a dip into the music.
 - The film's `duck` depth is how far the music rises in pauses: start near 4 dB.
-- Its ramps set how early the dip begins and how slowly it ends: start near 150 and 400 ms.
+- Its ramps, `downMs` and `upMs`, set how early the dip begins and how slowly it ends: start near 150 and 400.
 - Short gaps between words stay dipped. That is not a setting.
 - Plan one silence that means something, between lines: start near 0.3 to 1 s. List it in `holds`.
 - No looped room noise under narration.

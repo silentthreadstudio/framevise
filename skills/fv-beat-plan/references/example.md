@@ -81,7 +81,7 @@ Delete that key and `vertical.html` is not needed.
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <link rel="stylesheet" href="look/grey.css">
+    <link rel="stylesheet" href="look/look.css">
     <script src="times.js"></script>
   </head>
   <body>
@@ -94,6 +94,7 @@ Delete that key and `vertical.html` is not needed.
            style="position: absolute; left: 90px; top: 280px; width: 900px">Why does bread rise?</div>
     </div>
     <script src="move.js"></script>
+    <script src="look/look.js"></script>
   </body>
 </html>
 ```
@@ -148,7 +149,7 @@ renderAt(0);
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <link rel="stylesheet" href="look/grey.css">
+    <link rel="stylesheet" href="look/look.css">
     <script src="times.js"></script>
   </head>
   <body>
@@ -167,6 +168,7 @@ renderAt(0);
            style="position: absolute; left: 90px; top: 280px; width: 900px">Yeast makes gas. The dough traps it.</div>
     </div>
     <script src="move.js"></script>
+    <script src="look/look.js"></script>
   </body>
 </html>
 ```
@@ -202,7 +204,7 @@ window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
 renderAt(0);
 ```
 
-## `beats/hook/look/grey.css` and `beats/answer/look/grey.css`
+## `beats/hook/look/look.css` and `beats/answer/look/look.css`
 
 ```css
 /* Grey film: paint only. Places, sizes and movement are in the page and in move.js. */
@@ -212,6 +214,12 @@ body { margin: 0; }
   display: grid; place-items: center; }
 .words { text-align: center; }
 .gas { background: #e8a33d; border-radius: 50%; }
+```
+
+## `beats/hook/look/look.js` and `beats/answer/look/look.js`
+
+```js
+// Grey film: nothing is drawn inside the boxes yet. The look writes here, never in the page.
 ```
 
 ## `script.md`

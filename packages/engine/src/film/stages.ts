@@ -151,6 +151,8 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
     skill: "fv-styleframes",
     allowedJobs: [HYPERFRAMES_KIND],
   },
+  beat: { agent: "fv-beat-builder", skill: "fv-beat" },
+  build: { agent: "fv-beat-builder", skill: "fv-build" },
   // The script step ends with the grey film: every beat as boxes, watched before its look.
   script: {
     agent: "fv-director",
