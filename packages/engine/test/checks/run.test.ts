@@ -3,7 +3,7 @@
  * with ffmpeg. What matters most: nothing that could not be judged is ever passed.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -664,6 +664,29 @@ describe("runChecks over a film folder", () => {
     assert.equal(scored?.ok, false, scored?.message);
   });
 
+  test("refuses a 450 kB film with one very long cue name in under 300 MB", () => {
+    const bad = Array.from({ length: 600 }, () => ({ mark: "nope:x" }));
+    const long = { ...BEATS(), b1: beat("b1", { cues: { ["n".repeat(440_000)]: bad } }) };
+    const dir = folder("long-name", theFilm(), long);
+    // A child of its own, so that what the other tests hold is not counted.
+    const read = join(import.meta.dirname, "../../src/film/index.ts");
+    const code = `
+      import(${JSON.stringify(read)}).then(({ readFilm }) => {
+        let answer;
+        try { readFilm(${JSON.stringify(dir)}); } catch (e) { answer = JSON.stringify(e.body); }
+        const { maxRSS } = process.resourceUsage();
+        console.log(JSON.stringify({ answer: answer?.length, maxRSS }));
+      });
+    `;
+    const child = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 30_000 });
+    assert.equal(child.status, 0, child.stderr);
+    const { answer, maxRSS } = JSON.parse(child.stdout);
+    assert.ok(answer < 100_000, `answered ${answer} characters`);
+    // Node counts kB, Bun on macOS bytes: no process here holds under 10 MB.
+    const bytes = maxRSS > 1e7 ? maxRSS : maxRSS * 1024;
+    assert.ok(bytes < 300e6, `held ${Math.round(bytes / 1e6)} MB`);
+  });
+
   test("holds the judging code to what CHECKS_VERSION was made for", () => {
     const src = join(import.meta.dirname, "../../src");
     const hash = (paths: string[]) => {
@@ -691,7 +714,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "6d3dd0df4fc3244e",
+      "e138376efe2f98c1",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

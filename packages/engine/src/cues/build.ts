@@ -7,10 +7,22 @@
  * and the sources' files, validates them (`validateFilm`), and writes the table.
  *
  * A film may come from a stranger, so what it can cost is bounded here: the length of a name, which
- * the table and the issues repeat, the cues in a chain, which is followed on a stack of the
- * resolver's own, and the size of the table while it is built.
+ * the table and the issues repeat, the issues listed, the cues in a chain, which is followed on a
+ * stack of the resolver's own, and the size of the table while it is built. The limits of names and
+ * lists are `validateFilm`'s (`@framevise/spec`).
  */
-import type { Beat, BeatFilm, CueTime, FormatCueTime, FormatId } from "@framevise/spec";
+import {
+  type Beat,
+  type BeatFilm,
+  type CueTime,
+  type FormatCueTime,
+  type FormatId,
+  jsonPointer,
+  MARK_MAX,
+  Misses,
+  NAME_MAX,
+  shortName,
+} from "@framevise/spec";
 
 export type CueRule =
   | "unknown-beat"
@@ -22,8 +34,6 @@ export type CueRule =
   | "long-chain"
   | "table-too-large";
 
-/** The longest a beat id, a trigger or cue name, or an effect id may be. */
-const NAME_MAX = 200;
 /** The most cues one time may be followed through. */
 const CHAIN_MAX = 2000;
 /** The most a table may hold, which is the most of `cues.json` a check reads. */
@@ -103,8 +113,6 @@ export function beatFile(ref: { id: string; dir?: unknown }): string {
   return `${dir.replace(/\/?$/, "/")}beat.json`;
 }
 
-const pointer = (path: readonly PropertyKey[]) =>
-  path.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 const BEAT_CUE = /^beat:([^.]+)\.cue:(.+)$/;
 
 const keysOf = (x: unknown) => (typeof x === "object" && x !== null ? Object.keys(x) : []);
@@ -117,12 +125,11 @@ export function longNames(
   refs: readonly unknown[],
   beats: Readonly<Record<string, unknown>>,
 ): CueIssue[] {
-  const issues: CueIssue[] = [];
+  const issues = new Misses<CueIssue>();
   const look = (name: unknown, file: string, path: readonly PropertyKey[]) => {
     if (typeof name !== "string" || name.length <= NAME_MAX) return;
-    const field = pointer(path.map((p) => (p === name ? `${name.slice(0, 40)}…` : p)));
     const message = `this name is longer than ${NAME_MAX} characters: shorten it`;
-    issues.push({ rule: "long-name", file, path: field, message });
+    issues.add({ rule: "long-name", file, path: jsonPointer(path), message });
   };
   const seen = new Set<string>();
   refs.forEach((ref, i) => {
@@ -140,7 +147,7 @@ export function longNames(
       look((s as { id?: unknown } | null)?.id, file, ["sfx", k, "id"]);
     });
   });
-  return issues;
+  return issues.list();
 }
 
 /** Film seconds, and the formats where a per-format cue time moves them. */
@@ -197,9 +204,9 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
     start += ref.dur;
   }
 
-  const issues: CueIssue[] = [];
+  const issues = new Misses<CueIssue>();
   const issue = (rule: CueRule, file: string, path: string, message: string) => {
-    issues.push({ rule, file, path, message });
+    issues.add({ rule, file, path, message });
     return null;
   };
   // Own keys only: a beat or cue named `constructor` must not find Object.prototype.
@@ -255,6 +262,7 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
 
     const placed = placedMarks.get(mark);
     if (placed !== undefined) return at(placed + offset);
+    const shown = shortName(mark, MARK_MAX);
 
     const ref = BEAT_CUE.exec(mark);
     if (ref?.[1] !== undefined && ref[2] !== undefined) {
@@ -262,22 +270,22 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
       const cues = beatOf(id)?.cues;
       const target = cues && Object.hasOwn(cues, name) ? cues[name] : undefined;
       if (target === undefined || !starts.has(id)) {
-        return issue("unknown-mark", file, path, `"${mark}" names a cue no beat declares`);
+        return issue("unknown-mark", file, path, `"${shown}" names a cue no beat declares`);
       }
       if (Array.isArray(target)) {
-        return issue("list-cue", file, path, `"${mark}" names a cue that lists several times`);
+        return issue("list-cue", file, path, `"${shown}" names a cue that lists several times`);
       }
       if (chain.includes(mark)) {
-        return issue("mark-cycle", file, path, `"${mark}" leads back to itself`);
+        return issue("mark-cycle", file, path, `"${shown}" leads back to itself`);
       }
       const tooLong = () => {
-        const why = `"${mark}" makes a chain of more than ${CHAIN_MAX} cues timed from one another`;
+        const why = `"${shown}" makes a chain of more than ${CHAIN_MAX} cues timed from one another`;
         return issue("long-chain", file, path, `${why}: give one of them its own time`);
       };
       if (!named.has(mark)) {
         // On the way down too, so a chain is never followed, nor copied, further than this.
         if (chain.length >= CHAIN_MAX) return tooLong();
-        const path = pointer(["cues", name]);
+        const path = jsonPointer(["cues", name]);
         named.set(mark, yield timesOf(id, target, fileOf(id), path, [...chain, mark]));
       }
       const base = named.get(mark) ?? null;
@@ -289,9 +297,9 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
 
     for (const source of sources) {
       const gap = source.missing(mark);
-      if (gap) return issue(gap.rule, file, path, `"${mark}": ${gap.why}`);
+      if (gap) return issue(gap.rule, file, path, `"${shown}": ${gap.why}`);
     }
-    return issue("unknown-mark", file, path, `"${mark}" names a mark no source of the film emits`);
+    return issue("unknown-mark", file, path, `"${shown}" names a mark no source of the film emits`);
   }
 
   const marks = Object.fromEntries([...placedMarks].map(([m, t]) => [m, resolved(at(t))]));
@@ -305,7 +313,12 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
     const beat = beatOf(ref.id);
     const file = fileOf(ref.id);
     if (!beat) {
-      issue("unknown-beat", file, "", `beat "${ref.id}" is in film.json but was not read`);
+      issue(
+        "unknown-beat",
+        file,
+        "",
+        `beat "${shortName(ref.id)}" is in film.json but was not read`,
+      );
       continue;
     }
     const add = (
@@ -316,7 +329,7 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
       index?: number,
     ) => {
       if (full) return;
-      const t = run(timeOf(ref.id, time, file, pointer(path), []));
+      const t = run(timeOf(ref.id, time, file, jsonPointer(path), []));
       if (t === null) return;
       const cue: Cue = {
         beat: ref.id,
@@ -332,7 +345,7 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
       }
       full = true;
       const message = "the cue table passes 4 MiB here, the most a check reads: use fewer cues";
-      issue("table-too-large", file, pointer(path), message);
+      issue("table-too-large", file, jsonPointer(path), message);
     };
     for (const [name, time] of Object.entries(beat.triggers)) {
       add("trigger", name, time, ["triggers", name]);
@@ -350,5 +363,5 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
     });
   }
 
-  return { table: { fps: film.fps, marks, cues }, issues };
+  return { table: { fps: film.fps, marks, cues }, issues: issues.list() };
 }

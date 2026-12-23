@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Beat, CueTime, SfxEvent } from "@framevise/spec";
-import { buildCues } from "../../src/cues/index.ts";
+import { buildCues, parseWords, placeVoice } from "../../src/cues/index.ts";
 import { beat, beatRef, film } from "./film.ts";
 
 const one = () => film([beatRef("b1", 2)], { driver: { kind: "authored" } });
@@ -87,7 +87,7 @@ describe("a chain of cues timed from one another", () => {
     test(`of 30000 is refused by file and cue, written ${order}`, () => {
       const { issues } = build({ cues: chain(30_000, order) });
       assert.ok(issues.length > 0);
-      for (const i of issues) {
+      for (const i of issues.slice(0, 100)) {
         assert.deepEqual([i.rule, i.file], ["long-chain", "beats/b1/beat.json"]);
         assert.match(i.path, /^\/cues\/c\d+$/);
         assert.match(i.message, /more than 2000 cues/);
@@ -110,5 +110,56 @@ describe("a table larger than 4 MiB", () => {
     assert.deepEqual([issues[0]?.rule, issues[0]?.file], ["table-too-large", "beats/b1/beat.json"]);
     assert.match(issues[0]?.path ?? "", /^\/cues\/a\/\d+$/);
     assert.ok(table.cues.length < 60_000, `${table.cues.length} cues built`);
+  });
+});
+
+describe("a list of misses", () => {
+  const bad = (n: number) => Array.from({ length: n }, () => ({ mark: "nope:x" }));
+
+  test("of 200,000 bad marks holds 100 and the number left out", () => {
+    const { issues } = build({ cues: { a: bad(200_000) } });
+    assert.equal(issues.length, 101);
+    assert.equal(issues.at(-1)?.message, "and 199900 more are not listed: fix these first");
+  });
+
+  test("of long names holds 100 and the number left out", () => {
+    const cues = Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [`${"n".repeat(201)}${i}`, { t: 0 }]),
+    );
+    assert.equal(build({ cues }).issues.length, 101);
+  });
+
+  test("cuts a long mark", () => {
+    const { issues } = build({ cues: { a: { mark: `voice:${"n".repeat(100_000)}` } } });
+    assert.ok((issues[0]?.message.length ?? 0) < 200, "the mark is repeated whole");
+  });
+});
+
+describe("a word that many voice slices play", () => {
+  const playing = (n: number) => {
+    const slice = { slice: [0, 10] as [number, number], at: 0 };
+    const beats = Array.from({ length: n }, (_, i) => beatRef(`b${i}`, 1, slice));
+    return placeVoice(film(beats), [{ id: "w1", text: "a", start: 1, end: 2 }]).unplaced.get("w1");
+  };
+
+  test("names both of two", () => {
+    assert.equal(playing(2), 'the voice slices of "b0" and "b1" both play it');
+  });
+
+  test("names the first two and how many more", () => {
+    assert.equal(playing(9000), 'the voice slices of "b0", "b1" and 8998 more all play it');
+  });
+});
+
+describe("a words file", () => {
+  test("is refused with a long id cut", () => {
+    const id = "n".repeat(100_000);
+    const word = { id, text: "a", start: 0, end: 1 };
+    for (const words of [[word, word], [{ ...word, end: -1 }]]) {
+      assert.throws(
+        () => parseWords(words),
+        (e: Error) => e.message.length < 200 && e.message.includes(`"${"n".repeat(40)}…"`),
+      );
+    }
   });
 });

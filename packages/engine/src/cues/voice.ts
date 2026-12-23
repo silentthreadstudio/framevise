@@ -2,7 +2,7 @@
  * The voice source (plan § 3.3): one mark per word start and end, `voice:<word id>.start|end`,
  * placed on the film through the beat whose voice slice plays that word.
  */
-import { type BeatFilm, voiceSource } from "@framevise/spec";
+import { type BeatFilm, shortName, voiceSource } from "@framevise/spec";
 import type { MarkSource } from "./build.ts";
 
 const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
@@ -32,9 +32,11 @@ export function parseWords(raw: unknown): Word[] {
       throw new Error(`word ${i} needs a non-empty string id and a string text`);
     }
     if (!Number.isFinite(start) || !Number.isFinite(end) || (end as number) < (start as number)) {
-      throw new Error(`word ${i} ("${id}") needs finite start and end, with end not before start`);
+      throw new Error(
+        `word ${i} ("${shortName(id)}") needs finite start and end, with end not before start`,
+      );
     }
-    if (seen.has(id)) throw new Error(`word id "${id}" is used twice`);
+    if (seen.has(id)) throw new Error(`word id "${shortName(id)}" is used twice`);
     seen.add(id);
     return { id, text, start: start as number, end: end as number };
   });
@@ -73,18 +75,22 @@ export function placeVoice(film: BeatFilm, words: readonly Word[]): VoicePlaceme
     );
     const [slice] = holders;
     if (!slice || holders.length > 1) {
-      unplaced.set(
-        w.id,
-        slice
-          ? `the voice slices of ${holders.map((s) => `"${s.beat}"`).join(" and ")} both play it`
-          : "no beat's voice slice plays it",
-      );
+      unplaced.set(w.id, slice ? heldBy(holders) : "no beat's voice slice plays it");
       continue;
     }
     marks.set(`voice:${w.id}.start`, slice.at + (w.start - slice.s0));
     marks.set(`voice:${w.id}.end`, slice.at + (w.end - slice.s0));
   }
   return { marks, unplaced };
+}
+
+/** Why a word that several slices play has no place: the first two beats, and how many more. */
+function heldBy(holders: readonly { beat: string }[]): string {
+  const [a, b] = holders.slice(0, 2).map((s) => `"${shortName(s.beat)}"`);
+  const more = holders.length - 2;
+  return more > 0
+    ? `the voice slices of ${a}, ${b} and ${more} more all play it`
+    : `the voice slices of ${a} and ${b} both play it`;
 }
 
 /** The voice as a mark source; a word it could not place says why. */
