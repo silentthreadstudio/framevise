@@ -65,7 +65,8 @@ describe("stage briefs", () => {
   test("look asks how things are drawn and allows the fonts folder", () => {
     const look = briefFor("look").join("\n");
     assert.match(look, /never look like/);
-    assert.match(look, /into fonts\//);
+    assert.match(look, /into fonts\/ beside the page/);
+    assert.match(look, /web family.*framevise fetches it and keeps it/);
   });
 
   test("look covers everything the film shows, places too", () => {
