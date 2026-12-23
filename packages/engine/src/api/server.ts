@@ -160,7 +160,9 @@ export function createApi(options: ApiOptions): Handler {
     const path = new URL(request.url).pathname;
     try {
       if (request.method === "GET" && path === "/v0/info") return json(200, info);
-      const route = request.method === "POST" ? routes[path.replace(/^\/v0\//, "")] : undefined;
+      const name = path.replace(/^\/v0\//, "");
+      const route =
+        request.method === "POST" && Object.hasOwn(routes, name) ? routes[name] : undefined;
       if (!path.startsWith("/v0/") || !route) {
         return json(404, { error: "not_found", message: `no route ${request.method} ${path}` });
       }

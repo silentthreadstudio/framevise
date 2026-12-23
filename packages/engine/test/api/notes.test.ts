@@ -111,6 +111,17 @@ describe("note/ready", () => {
     }));
 });
 
+describe("routes", () => {
+  test("are only the table's own names", () =>
+    withHome(async ({ home }) => {
+      const client = await connect({ home });
+      for (const name of ["constructor", "__proto__", "toString"]) {
+        const reply = await send(client.paths.socket, "POST", `/v0/${name}`, {});
+        assert.equal(reply.status, 404, name);
+      }
+    }));
+});
+
 describe("gate/link", () => {
   test("answers the app's link and the page for a named or a waiting gate", () =>
     withHome(async ({ home, film }) => {
