@@ -17,7 +17,7 @@ order.
 ## 1. The words
 
 Write `script.md`: the narration, short lines, one idea at a time, the user's words. Every number in
-it and in `world.text` needs a fact in `research/facts.json`, or submit refuses it.
+it and in `world.text` needs a fact in `research/facts.json`, or submit refuses it. No proof: cut the number.
 
 ## 2. The plan
 
@@ -52,20 +52,19 @@ Open [the whole example](references/example.md) before writing your first scene,
 In `film.json`, take out `composition` and put `beats`, in film order, at their final lengths. Add a
 format only if the owner asks: each needs its own page. For each scene:
 
-- `id` a word, `dur` in seconds, `dir` `beats/<id>`.
+- `id` a word, `dur` in seconds (2 frames or longer), `dir` `beats/<id>`.
 - Into the next scene, say one of two things. `carries` on this scene:
   `[{"element": "dough", "how": "…"}]`, a box with that `id` or `data-k` on both pages. Or on the next
   scene `"transitionIn": {"kind": "hard-cut", "reason": "…"}`.
 - `techniques`: `[{"id": "carry-the-element", "why": "…"}]`, two at most, or leave it out. Choose with
   `fv-techniques`.
-- In `world.text`, every word on screen, the labels on boxes included.
+- In `world.text`, every word the viewer reads, labels included.
 
 Then in `film.json`, when the film needs them:
 
-- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s. Set it
-  again after `move.js` is written (section 6, step 4).
+- `intendedStill`: `[{"from", "to", "reason"}]`, film seconds, for each rest longer than 1 s.
 - `intendedBlack`: `[{"from", "to"}]`, film seconds, where the picture is meant to be black, such as a
-  build from darkness. Declare it now, not after a render fails.
+  build from darkness.
 
 `beats/<id>/beat.json`:
 
@@ -86,8 +85,7 @@ Read the three basics in `fv-techniques` first.
 - One thing leads at a time: a text arrives before the change or after it has landed. It arrives from
   the thing it names, or on its cue with a short move; it does not just switch on, unless you mean a
   cut.
-- Compose each format for its own shape: one main thing, large enough to read on a phone, not a big
-  dot on a thin line. Words sit in `safe.title`, spoken captions in `safe.captions`. What must be seen
+- Compose each format for its own shape: one main thing, large enough to read on a phone. Words sit in `safe.title`, spoken captions in `safe.captions`. What must be seen
   stays above `safe.decorationBelowY` where the format has it (4x5 has none); run the ground or table
   on below, to the edge. Nothing passes over words, also while they arrive.
 
@@ -107,19 +105,19 @@ Write each file yourself: no script that generates them.
   one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
 - Text: a font size at least 1.5 times the format's `floors.textPx` in `film.json`.
 - The background goes on `#root`. A `body` background is not drawn.
-- A thing hard to draw is a box with its name, at its real size. Many small parts are not a box: see
-  below.
+- A thing hard to draw is a box at its real size, its name painted by `look.css`
+  (`#dough::after { content: "dough"; }`). That name is no word of the film: never in the page or
+  `world.text`, and the real look removes it.
 - Draw what changes **large**. A half second counts as still unless about 150 by 150 px of the picture
   changes in it: thin lines, a few small dots and arriving words do not reach that.
 - A join: a box or part has the same place, size **and speed** on both sides. What is moving at the
   cut keeps moving.
 - `move.js` uses `t` alone: no clock, no `Math.random()`, no CSS animation, no timer.
-- A page reads only its own folder. A file outside it is left out without failing the render.
+- A page reads only its own folder.
 
 ### Many small parts (grains, drops, a crowd)
 
-**`move.js` says where each part is; `look/look.js` draws them all, in grey now.** The look later
-changes only that drawing. Open [the canvas scene](references/many-parts.md) before writing one.
+**`move.js` says where each part is; `look/look.js` draws them all, in grey now.** Open [the canvas scene](references/many-parts.md) before writing one.
 
 **To show an earlier scene again**, follow [the rewind](references/rewind.md).
 
@@ -133,7 +131,7 @@ changes only that drawing. Open [the canvas scene](references/many-parts.md) bef
   `accent`. With no voice, name the contacts first and give each a cue, so its sound can land on it.
 - A stand-in voice (free local, or the owner's rough take): say so at the gate and offer the real
   takes before the owner approves.
-- With no voice, the scenes time themselves. Tell the owner the grey film is silent.
+- With no voice, tell the owner the grey film is silent.
 
 ## 6. Make it, look at it, submit
 

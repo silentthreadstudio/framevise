@@ -38,8 +38,7 @@ Delete that key and `vertical.html` is not needed.
     "tokens": {},
     "text": {
       "question": { "en": "Why does bread rise?" },
-      "answer": { "en": "Yeast makes gas. The dough traps it." },
-      "dough-name": { "en": "dough" }
+      "answer": { "en": "Yeast makes gas. The dough traps it." }
     }
   },
   "beats": [
@@ -67,8 +66,7 @@ Delete that key and `vertical.html` is not needed.
   "cues": { "over": { "t": 1.8 } },
   "sfx": [],
   "text": [
-    { "id": "question", "on": { "t": 0.2 }, "off": { "t": 4 } },
-    { "id": "dough-name", "on": { "t": 0 }, "off": { "t": 4 } }
+    { "id": "question", "on": { "t": 0.2 }, "off": { "t": 4 } }
   ],
   "roots": { "9x16": "beats/hook/9x16.html" }
 }
@@ -91,7 +89,7 @@ Delete that key and `vertical.html` is not needed.
       <div id="table" data-k="table" class="table"
            style="position: absolute; left: 0px; top: 1330px; width: 1080px; height: 590px"></div>
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 260px; top: 1110px; width: 560px; height: 220px"><span>dough</span></div>
+           style="position: absolute; left: 260px; top: 1110px; width: 560px; height: 220px"></div>
       <div id="tin" data-k="tin" class="tin"
            style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
       <div id="question" data-k="question" class="words"
@@ -154,8 +152,7 @@ renderAt(0);
   "cues": { "gas": { "t": 0.2 }, "say": { "t": 0.3 }, "dome": { "t": 2.6 } },
   "sfx": [],
   "text": [
-    { "id": "answer", "on": { "mark": "beat:answer.cue:say" }, "off": { "t": 4 } },
-    { "id": "dough-name", "on": { "t": 0 }, "off": { "t": 4 } }
+    { "id": "answer", "on": { "mark": "beat:answer.cue:say" }, "off": { "t": 4 } }
   ],
   "roots": { "9x16": "beats/answer/9x16.html" }
 }
@@ -178,13 +175,13 @@ renderAt(0);
       <div id="table" data-k="table" class="table"
            style="position: absolute; left: 0px; top: 1330px; width: 1080px; height: 590px"></div>
       <div id="dough" data-k="dough" class="box"
-           style="position: absolute; left: 160px; top: 710px; width: 760px; height: 620px"><span>dough</span></div>
+           style="position: absolute; left: 160px; top: 710px; width: 760px; height: 620px"></div>
       <div id="tin" data-k="tin" class="tin"
            style="position: absolute; left: 240px; top: 930px; width: 600px; height: 400px"></div>
       <div id="gas1" data-k="gas1" class="gas"
            style="position: absolute; left: 250px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="gas2" data-k="gas2" class="gas"
-           style="position: absolute; left: 690px; top: 1200px; width: 110px; height: 110px"></div>
+           style="position: absolute; left: 620px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="gas3" data-k="gas3" class="gas"
            style="position: absolute; left: 800px; top: 1200px; width: 110px; height: 110px"></div>
       <div id="answer" data-k="answer" class="words"
@@ -199,25 +196,20 @@ renderAt(0);
 ## `beats/answer/move.js`
 
 ```js
-// Where each box is at t seconds into this scene. Times come from times.js; nothing reads a clock.
 const root = document.getElementById("root");
 const T = window.TIMES[root.dataset.format];
 const el = (id) => document.getElementById(id);
 const clamp = (v) => Math.min(1, Math.max(0, v));
-/** From 0 at `from` to 1 at `to`, slowing as it arrives. */
 const arrive = (t, from, to) => 1 - (1 - clamp((t - from) / (to - from))) ** 3;
-/** From 0 at `from` to 1 at `to`, easing at both ends: for travel and wind-ups. */
 const travel = (t, from, to) => {
   const p = clamp((t - from) / (to - from));
   return p * p * (3 - 2 * p);
 };
-/** Shows `node` while the text `id` of beat.json is on, rising into place from `below` px. */
 const enter = (node, id, t, below) => {
   const on = T.text[id].find((s) => t >= s.on && t < s.off);
   node.style.opacity = on ? 1 : 0;
   if (on) node.style.transform = `translateY(${below * (1 - arrive(t, on.on, on.on + 0.4))}px)`;
 };
-/** The dough stands on the floor of the tin, `w` wide and `h` high. */
 const dough = (w, h) => {
   const s = el("dough").style;
   s.left = `${540 - w / 2}px`;
@@ -258,6 +250,8 @@ body { margin: 0; }
 .tin { border: 6px dashed #8b929c; border-top: 0; box-sizing: border-box; }
 .box { background: #3a3f47; border: 6px solid #8b929c; border-radius: 120px 120px 30px 30px;
   box-sizing: border-box; display: grid; place-items: center; }
+/* A box's stand-in name, not a word of the film: the real look removes this line. */
+#dough::after { content: "dough"; }
 .words { text-align: center; }
 .gas { background: #e8a33d; border-radius: 50%; }
 ```

@@ -27,14 +27,9 @@ describe("stage briefs", () => {
     assert.deepEqual(briefFor("constructor"), []);
   });
 
-  test("script asks for the grey film, its joins and the commands that make it", () => {
+  test("script gives the fact's shape and the limits, and leaves the how to its skill", () => {
     const script = briefFor("script").join("\n");
-    assert.match(script, /grey boxes/i);
-    assert.match(script, /"beats" in place of "composition"/);
-    assert.match(script, /carries across a join is the same box on both sides/);
-    assert.match(script, /framevise render all.*framevise mix.*framevise assemble/);
-    assert.match(script, /facts\.json/);
-    assert.match(script, /framevise cues build/);
+    assert.match(script, /facts\.json: \{claim, where, source/);
     assert.match(script, new RegExp(`under ${MIN_TEXT_CAP_PX} px`));
     assert.match(script, new RegExp(`over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill`));
     assert.match(script, new RegExp(`at most ${MAX_STILL_SHARE * 100} %`));

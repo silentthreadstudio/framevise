@@ -579,7 +579,42 @@ function example(): [string, string][] {
   );
 }
 
+describe("the script skill's canvas scene", () => {
+  test("moves with its cue, and draws no grain before it leaves", () => {
+    const skill = join(import.meta.dirname, "../../../../skills/fv-beat-plan");
+    const at = join(skill, "references/many-parts.md");
+    const [, move = ""] = /^```js\n([\s\S]*?)^```$/m.exec(readFileSync(at, "utf8")) ?? [];
+    type Grain = { x: number; y: number } | null;
+    const at5000 = `return (t) => Array.from({ length: GRAINS }, (_, i) => place(i, t));`;
+    const scene = (fall: number): ((t: number) => Grain[]) =>
+      new Function("T", `${move}\n${at5000}`)({ cues: { fall } });
+    assert.ok(scene(1)(0.9).every((g) => g === null));
+    assert.deepEqual(scene(1)(2.5), scene(0)(1.5));
+    // Below the words, and on the table.
+    const landed = scene(0)(3).filter((g) => g !== null);
+    assert.equal(landed.length, 5000);
+    for (const g of [...landed, ...scene(0)(1).filter((g) => g !== null)]) {
+      assert.ok(g.y >= 620 && g.y <= 1324, `${g.y}`);
+    }
+  });
+});
+
 describe("the script skill's example", () => {
+  test("paints a box's stand-in name from its look, never as a word of the film", () => {
+    const files = new Map(example());
+    const film = JSON.parse(files.get("film.json") ?? "") as BeatFilm;
+    const words = Object.values(film.world.text).map((w) => w.en);
+    assert.ok(!words.includes("dough"));
+    for (const id of ["hook", "answer"]) {
+      const body = /<body>([\s\S]*)<\/body>/.exec(files.get(`beats/${id}/9x16.html`) ?? "")?.[1];
+      const shown = (body ?? "").replace(/<[^>]*>/g, "\n").split("\n");
+      for (const line of shown.map((l) => l.trim()).filter(Boolean)) {
+        assert.ok(words.includes(line), `${id}: ${line}`);
+      }
+      assert.match(files.get(`beats/${id}/look/look.css`) ?? "", /#dough::after/);
+    }
+  });
+
   test("is a film the spec, the step's submit and the checks take whole", () =>
     withHome(async (h) => {
       const files = example();
