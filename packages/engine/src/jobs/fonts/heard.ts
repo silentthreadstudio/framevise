@@ -32,8 +32,8 @@ export function hearing() {
         answer?: { blankOk?: boolean; said?: Said[]; unseen?: string[] };
       };
       if (typeof told.web === "string") web.add(told.web);
-      if (!told.answer?.blankOk || typeof told.shot !== "string") return;
-      shots.add(told.shot);
+      if (!told.answer?.blankOk) return;
+      if (typeof told.shot === "string") shots.add(told.shot);
       for (const text of told.answer.said ?? []) said.set(JSON.stringify(text), text);
       for (const where of told.answer.unseen ?? []) unseen.add(where);
     },
