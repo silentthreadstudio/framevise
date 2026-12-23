@@ -157,3 +157,11 @@ describe("a line of the script and a spoken form", () => {
     });
   }
 });
+
+test("a long spoken form is told what fits a spoken form", () => {
+  const long = "a".repeat(SCRIPT_LINE_MAX + 1);
+  const why = (input: object) => SpeakJob.safeParse(withInput(speak, input)).error?.issues[0];
+  assert.match(why({ lines: [long] })?.message ?? "", /split it into sentences/);
+  assert.match(why({ spoken: { a: long } })?.message ?? "", /shorter spoken form/);
+  assert.doesNotMatch(why({ spoken: { a: long } })?.message ?? "", /sentences/);
+});

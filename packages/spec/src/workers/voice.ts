@@ -15,18 +15,19 @@ import { ownKeys } from "../film/common.ts";
  */
 export const SCRIPT_LINE_MAX = 10_000;
 
-/** Text with something to say, `SCRIPT_LINE_MAX` at most. */
-const Said = z
-  .string()
-  .regex(/\S/)
-  // By pattern, so Zod and JSON Schema count code points alike.
-  .regex(
-    new RegExp(`^[\\s\\S]{0,${SCRIPT_LINE_MAX}}$`, "u"),
-    `may hold ${SCRIPT_LINE_MAX} characters at most: split it into sentences`,
-  );
+/** Text with something to say, `SCRIPT_LINE_MAX` at most; `advice` says what to do with more. */
+const said = (advice: string) =>
+  z
+    .string()
+    .regex(/\S/)
+    // By pattern, so Zod and JSON Schema count code points alike.
+    .regex(
+      new RegExp(`^[\\s\\S]{0,${SCRIPT_LINE_MAX}}$`, "u"),
+      `may hold ${SCRIPT_LINE_MAX} characters at most: ${advice}`,
+    );
 
 /** The script's lines, spoken in order; none may be blank. */
-const Lines = z.array(Said).min(1);
+const Lines = z.array(said("split it into sentences")).min(1);
 
 /** A Kokoro English voice, such as `af_heart`: `a` American or `b` British, `f` or `m`. */
 export const KokoroVoice = z.string().regex(/^[ab][fm]_[a-z]+$/);
@@ -39,7 +40,9 @@ export type KokoroVoice = z.infer<typeof KokoroVoice>;
  * table, and one that no line holds is ignored. Every currency amount needs one for the whole amount.
  * `/phonemes/` are not taken for a written stretch with both a currency and a digit.
  */
-const Spoken = ownKeys(z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), Said));
+const Spoken = ownKeys(
+  z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), said("give a shorter spoken form")),
+);
 
 export const SpeakInput = z.strictObject({
   lines: Lines,
