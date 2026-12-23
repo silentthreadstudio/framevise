@@ -9,8 +9,24 @@
 import { z } from "zod";
 import { ownKeys } from "../film/common.ts";
 
+/**
+ * The most one line of a script, or one spoken form, may hold, in code points: the voice worker's
+ * limit for a line, which it refuses a longer one by.
+ */
+export const SCRIPT_LINE_MAX = 10_000;
+
+/** Text with something to say, `SCRIPT_LINE_MAX` at most. */
+const Said = z
+  .string()
+  .regex(/\S/)
+  // By pattern, so Zod and JSON Schema count code points alike.
+  .regex(
+    new RegExp(`^[\\s\\S]{0,${SCRIPT_LINE_MAX}}$`, "u"),
+    `may hold ${SCRIPT_LINE_MAX} characters at most: split it into sentences`,
+  );
+
 /** The script's lines, spoken in order; none may be blank. */
-const Lines = z.array(z.string().regex(/\S/)).min(1);
+const Lines = z.array(Said).min(1);
 
 /** A Kokoro English voice, such as `af_heart`: `a` American or `b` British, `f` or `m`. */
 export const KokoroVoice = z.string().regex(/^[ab][fm]_[a-z]+$/);
@@ -23,9 +39,7 @@ export type KokoroVoice = z.infer<typeof KokoroVoice>;
  * table, and one that no line holds is ignored. Every currency amount needs one for the whole amount.
  * `/phonemes/` are not taken for a written stretch with both a currency and a digit.
  */
-const Spoken = ownKeys(
-  z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), z.string().regex(/\S/)),
-);
+const Spoken = ownKeys(z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), Said));
 
 export const SpeakInput = z.strictObject({
   lines: Lines,

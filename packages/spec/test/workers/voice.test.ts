@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { AlignJob, AlignResult, jsonSchemas, SpeakJob, SpeakResult } from "../../src/index.ts";
+import {
+  AlignJob,
+  AlignResult,
+  jsonSchemas,
+  SCRIPT_LINE_MAX,
+  SpeakJob,
+  SpeakResult,
+} from "../../src/index.ts";
 
 /** The JSON Schema `bun run schema` writes, checked by an independent validator. */
 const emitted = jsonSchemas();
@@ -131,4 +138,22 @@ describe("the results", () => {
     agree(SpeakResult, speakResult, failed, true);
     agree(AlignResult, alignResult, failed, true);
   });
+});
+
+describe("a line of the script and a spoken form", () => {
+  // Code points, as the worker counts: each of these is two UTF-16 units.
+  const most = "\u{1F3A4}".repeat(SCRIPT_LINE_MAX);
+
+  for (const [label, job, zod, schema] of [
+    ["speak", speak, SpeakJob, speakJob],
+    ["align", align, AlignJob, alignJob],
+  ] as const) {
+    test(`${label}: hold 10,000 characters at most`, () => {
+      assert.equal(SCRIPT_LINE_MAX, 10_000);
+      agree(zod, schema, withInput(job, { lines: [most] }), true);
+      agree(zod, schema, withInput(job, { lines: ["one", `${most}a`] }), false);
+      agree(zod, schema, withInput(job, { spoken: { a: most } }), true);
+      agree(zod, schema, withInput(job, { spoken: { a: `${most}a` } }), false);
+    });
+  }
 });
