@@ -30,6 +30,8 @@ DASH_NAMES = frozenset(("x86-32", "x86-64"))  # names with such a dash that are 
 ONE_NUMBER = re.compile(r"\d,(?!\d{3}(?!\d))\d")  # 2,5 is read "twenty five"
 UNDERSCORE = re.compile(r"\d_\d")
 DURATION = re.compile(r"\d[hm]\d+[ms](?![^\W\d_])", re.IGNORECASE)  # 3m2s is read "three emtwoess"
+# A doubled hyphen on a number is heard as nothing: no pause and no minus.
+DOUBLED_HYPHEN = re.compile(r"--[$(+~.#]*\d|\d[^\W\d_]*[%°)]*--")
 JOINED_AM = re.compile(r"\dam(?![^\W\d_])", re.IGNORECASE)  # 9am-ish: "um"
 
 
@@ -77,6 +79,9 @@ def _misread(word: str, tokens: list) -> str | None:
             return f"{fault}, which would be run together: write it as it is said"
     if JOINED_AM.search(word):
         return "would have its am said as um"
+    if DOUBLED_HYPHEN.search(word):
+        hint = spoken.said_in_words(core.removeprefix("-"))
+        return f"has a doubled hyphen on a number, which is not heard: {hint}, or put a space after it for a pause"
     # A token with a number that got only the sound of a mark: the number would not be said.
     if any(spoken._numbered(t.text) and not sounds(t.phonemes or "") for t in tokens):
         return f"would lose its number: {spoken.said_in_words(core)}"

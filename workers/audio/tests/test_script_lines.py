@@ -197,6 +197,19 @@ def test_a_signed_number_that_is_heard_is_still_read(english):
     assert phonemes.words(english, "At -10C degrees", film)
 
 
+@pytest.mark.parametrize(
+    "word, offer",
+    [("--10", "minus ten"), ("--1,000", "minus one thousand"), ("\u2010\u201110", "minus ten"), ("10--", None)],
+)
+def test_a_doubled_hyphen_on_a_number_is_refused(english, word, offer):
+    with pytest.raises(JobError, match="doubled hyphen") as e:
+        phonemes.words(english, f"It is 5 {word}.")
+    if offer:
+        assert f"as '{offer}'" in str(e.value)
+        assert phonemes.words(english, f"It is 5 {offer}.")
+    assert phonemes.words(english, "It is 5 -- 10.")
+
+
 @pytest.mark.parametrize("word", ["afternoon-late", "afternoon-2", "2-afternoon", "morning-2", "evening-late"])
 def test_the_other_parts_of_the_day_are_read(english, word):
     assert phonemes.words(english, f"At {word}, then.")
