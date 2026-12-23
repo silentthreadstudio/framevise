@@ -117,6 +117,9 @@ _SAID_ON = {
     "°F": "degrees F",
     **_UNITS,
 }
+# A refusal quotes this much of a line or a word at most, and lists this many of them.
+QUOTED = 120
+LISTED = 5
 _DATE = re.compile(r"(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d")
 _MONTHS = "January February March April May June July August September October November December".split()
 AMOUNT_HINT = (
@@ -137,6 +140,17 @@ def nfc(text: str) -> str:
 
 def _key(word: str) -> str:
     return nfc(split(word)[1]).translate(HYPHENS).lower()
+
+
+def shown(text: str) -> str:
+    """A line or a word as a refusal quotes it: a long one is cut."""
+    return text if len(text) <= QUOTED else f"{text[:QUOTED]}…"
+
+
+def listed(items: list[str], between: str) -> str:
+    """The first few of them, and how many more there are."""
+    more = len(items) - LISTED
+    return between.join(items[:LISTED]) + (f"{between}and {more} more" if more > 0 else "")
 
 
 def split(word: str) -> tuple[str, str, str]:
@@ -253,8 +267,8 @@ def written_out(core: str) -> str:
     be meant, and in none when no way is sure. It is a hint, so it is shown and never said."""
     offers, unsure = _meant(core.translate(HYPHENS).replace("–", "-"))
     if not offers:
-        return f"write {core!r} out as it should be said"
-    hint = f"write {core!r} " + ", or ".join(f"as '{said}'{f' {when}' if when else ''}" for said, when in offers)
+        return f"write {shown(core)!r} out as it should be said"
+    hint = f"write {shown(core)!r} " + ", or ".join(f"as '{said}'{f' {when}' if when else ''}" for said, when in offers)
     return f"{hint}, or else out as it should be said" if unsure else hint
 
 
@@ -269,12 +283,12 @@ def said_in_words(core: str, written: str | None = None) -> str:
     `written` is what those words replace, where it is more than `core`."""
     written = written or core
     if not (found := signed(core)):
-        return f"write {written!r} out as it should be said"
+        return f"write {shown(written)!r} out as it should be said"
     on = _SAID_ON[found[3]]
     if found[2] == "1":
         on = re.sub(r"s\b", "", on)  # one kilometer, one degree C
     said = " ".join(part for part in (_SIGNS[found[1]], _number(found[2]), on) if part)
-    return f"write {written!r} as '{said}'"
+    return f"write {shown(written)!r} as '{said}'"
 
 
 def _meant(word: str) -> tuple[list[tuple[str, str]], bool]:
@@ -452,13 +466,13 @@ def _numbered(text: str) -> bool:
 
 
 def no_form(amount: str, after: str, line: str) -> str:
-    why = f"the amount {amount!r} in the line {line!r} has no spoken form"
+    why = f"the amount {shown(amount)!r} in the line {shown(line)!r} has no spoken form"
     if not _numbered(amount):
         if any(c.isalpha() for c in amount):
             why += ' (a code word such as `$PATH` needs one too: {"$PATH": "path"})'
     elif after:
         # So that the key is not made for the first word alone.
-        why += f' (if words after it belong to it, the key takes them in: "{split(f"{amount} {after}")[1]}")'
+        why += f' (if words after it belong to it, the key takes them in: "{shown(split(f"{amount} {after}")[1])}")'
     return why
 
 
@@ -518,12 +532,13 @@ def film(spoken: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
     bad: dict[str, str] = {}
     for word, form in spoken.items():
         key = _key(word)
+        quoted = repr(shown(word))
         if word in MARKS or not key:
-            bad[word] = f"the key {word!r} of input.spoken is punctuation, which is read as a pause or not at all"
+            bad[word] = f"the key {quoted} of input.spoken is punctuation, which is read as a pause or not at all"
         elif key in forms:
-            bad[word] = f"the key {word!r} of input.spoken names the same word as another key"
+            bad[word] = f"the key {quoted} of input.spoken names the same word as another key"
         elif broken(word) or broken(form):
-            bad[word] = f"the entry {word!r} of input.spoken holds a broken character"
+            bad[word] = f"the entry {quoted} of input.spoken holds a broken character"
         forms[key] = form
     return forms, bad
 
@@ -531,7 +546,7 @@ def film(spoken: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
 def refusal(keys: dict[str, str], words: dict[str, str], hint: str | None) -> JobError:
     """One error for all that cannot be used: what is wrong with input.spoken's keys, then with the words,
     then what to do about a word."""
-    reasons = "; ".join([*keys.values(), *words.values()])
+    reasons = listed([*keys.values(), *words.values()], "; ")
     return JobError(f"{reasons}: {hint}" if hint else reasons)
 
 
@@ -548,7 +563,8 @@ def word_hint(words: dict[str, bool], either: str, written: str) -> str:
         return either
     if len(closed) == len(words):
         return written
-    return f"for {', '.join(map(repr, closed))}, {written}; for any other word, {either}"
+    named = listed([repr(shown(word)) for word in closed], ", ")
+    return f"for {named}, {written}; for any other word, {either}"
 
 
 def broken(text: str) -> bool:

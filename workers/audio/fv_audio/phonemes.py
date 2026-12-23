@@ -153,7 +153,8 @@ def _grouped(model, script: list[str], film: dict[str, str] | None) -> tuple[lis
             wrong = wrong[:1] or [min(len(heard), len(plain) - 1)]
         for i in wrong:
             if plain[i] == "x":
-                raise JobError(f"could not match the sounds to the words of this line: {' '.join(script)!r}")
+                line = spoken.shown(" ".join(script))
+                raise JobError(f"could not match the sounds to the words of this line: {line!r}")
             if film is None or spoken.lookup(plain[i], film) is None:
                 why[i] = "cannot be matched to its sounds"
             plain[i] = "x"
@@ -175,16 +176,16 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
         if money and form is None and film is not None:
             continue
         if not (money and form is not None) and end == start + 1 and start in unmatched:
-            why = f"the word {text!r} {unmatched[start]}"
+            why = f"the word {spoken.shown(text)!r} {unmatched[start]}"
         elif text in spoken.MARKS:
             said = spoken.MARKS[text]
         elif form is not None:
             said, why = _form(model, text, form, vocab)
         elif start in lost:
             fault = "is part of a phone number and would lose its leading zero: write it digit by digit"
-            why = f"the word {text!r} {fault}"
+            why = f"the word {spoken.shown(text)!r} {fault}"
         elif reason := _misread(text, groups[start]):
-            why = f"the word {text!r} {reason}"
+            why = f"the word {spoken.shown(text)!r} {reason}"
         else:
             said = "".join(t.phonemes or "" for t in groups[start])
         # As mlx-audio's pipeline writes the American flap.
@@ -194,7 +195,7 @@ def _read(model, words: list[str], film: dict[str, str] | None, vocab) -> list[t
 
 def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
     """A word's or stretch's spoken form as phonemes in its own punctuation, or why it cannot be said."""
-    cannot = f"the spoken form {form!r} of {word!r} cannot be said"
+    cannot = f"the spoken form {spoken.shown(form)!r} of {spoken.shown(word)!r} cannot be said"
     if fault := spoken.form_fault(form, word):
         return None, f"{cannot}: {fault}"
     if form.startswith("/"):
@@ -205,7 +206,7 @@ def _form(model, word: str, form: str, vocab) -> tuple[str | None, str | None]:
         read = _read(model, form.split(), None, vocab)
         reasons = [why for _, _, why in read if why]
         if reasons:
-            return None, f"{cannot} ({'; '.join(reasons)})"
+            return None, f"{cannot} ({spoken.listed(reasons, '; ')})"
         said = " ".join(ps for _, ps, _ in read)
         if not sounds(said):
             return None, f"{cannot}: it holds no word"
@@ -223,8 +224,8 @@ def script(model, lines: list[str], film: dict[str, str] | None = None, vocab=No
     for line in lines:
         words = line.split()
         for missing, after in spoken.unformed(words, spoken.units(words, film)):
-            why = spoken.no_form(missing, after, line)
-            bad[why], amount = why, True
+            # Told apart by the whole line: the reason quotes only its start.
+            bad[missing, after, line], amount = spoken.no_form(missing, after, line), True
         said_line = []
         for text, said, why in _read(model, words, film, vocab):
             if why is None:
@@ -256,7 +257,7 @@ def chunks(said: list[tuple[str, str]]) -> list[str]:
     open_sentence = False
     for word, ps in said:
         if len(ps) > CHUNK:
-            raise JobError(f"the word {word!r} is too long to say")
+            raise JobError(f"the word {spoken.shown(word)!r} is too long to say")
         if open_sentence and len(sentences[-1]) + 1 + len(ps) <= CHUNK:
             sentences[-1] += " " + ps
         else:

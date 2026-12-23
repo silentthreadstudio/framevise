@@ -91,8 +91,7 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
         words = line.split()
         line_units = spoken.units(words, film)
         for missing, after in spoken.unformed(words, line_units):
-            why = spoken.no_form(missing, after, line)
-            bad[why], amount = why, True
+            bad[missing, after, line], amount = spoken.no_form(missing, after, line), True
         for start, end, own in line_units:
             text = " ".join(words[start:end])
             money = spoken.money(text)
@@ -104,14 +103,15 @@ def told(lines: list[str], film: dict[str, str], keys: dict[str, str]) -> list[t
             n = 0 if spoken.broken(said) else len(split(said))
             why = None
             if fault:
-                why = f"the spoken form {own!r} of {text!r} cannot be said: {fault}"
+                why = f"the spoken form {spoken.shown(own)!r} of {spoken.shown(text)!r} cannot be said: {fault}"
             elif n == 0 and text not in spoken.MARKS:
                 if spoken.broken(text):
-                    why = f"the word {text!r} holds a broken character"
+                    why = f"the word {spoken.shown(text)!r} holds a broken character"
                 elif own is None or own.startswith("/"):
-                    why = f"the word {text!r} has no sound to align"
+                    why = f"the word {spoken.shown(text)!r} has no sound to align"
                 else:
-                    why = f"the spoken form {own!r} of {text!r} has no sound to align: change it in input.spoken"
+                    quoted = f"{spoken.shown(own)!r} of {spoken.shown(text)!r}"
+                    why = f"the spoken form {quoted} has no sound to align: change it in input.spoken"
             if why and spoken.nfc(text) not in bad:
                 bad[spoken.nfc(text)] = why
                 if why.startswith("the word"):
@@ -155,8 +155,9 @@ def timed(
         start, end = items[at].start_time, items[at + n - 1].end_time
         at += n
         if end > lasts + STEP:
+            word = spoken.shown(" ".join(words))
             raise JobError(
-                f"the word {' '.join(words)!r} was placed at {offset + end:.2f} s, after the audio given ends "
+                f"the word {word!r} was placed at {offset + end:.2f} s, after the audio given ends "
                 f"at {offset + lasts:.2f} s: the lines hold more than is said in it"
             )
         # Only one word heard as one: a spoken form of several has pauses of its own.
