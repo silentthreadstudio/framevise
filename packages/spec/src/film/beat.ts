@@ -92,7 +92,13 @@ export const Beat = z.strictObject({
   /** The text on screen that is there to be read, judged by the reading-time check. */
   text: z.array(BeatText).optional(),
   /** Where small text is seen and not read. */
-  glanceAreas: z.array(GlanceArea).max(20).optional(),
+  glanceAreas: z
+    .array(GlanceArea)
+    .max(
+      20,
+      "a beat takes at most 20 areas: use one box around the text's whole path, or join some",
+    )
+    .optional(),
   /** One HyperFrames root per format. */
   roots: FormatRoots,
 });

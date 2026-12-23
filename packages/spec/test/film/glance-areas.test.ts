@@ -35,6 +35,16 @@ describe("beat.glanceAreas", () => {
     }
   });
 
+  test("refuses a 21st area, saying what to do", () => {
+    const one = { box: { "16x9": BOX }, glance: "a drawn editor" };
+    assert.deepEqual(validateFilm(withAreas(Array(20).fill(one))), []);
+    const [issue] = validateFilm(withAreas(Array(21).fill(one)));
+    assert.match(
+      issue?.message ?? "",
+      /at most 20 areas: use one box around the text's whole path/,
+    );
+  });
+
   test("names a format the film does not declare, and a mark nothing emits", () => {
     const issues = validateFilm(
       withAreas([{ box: { "4x5": BOX }, to: { mark: "beat:b1-open.cue:nowhere" }, glance: "ui" }]),
