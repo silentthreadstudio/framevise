@@ -1,0 +1,229 @@
+/** Page animations run on the film's clock: the page reads them, and hears of them, when it would. */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { app, BLACK, click, hold, html, record, same, say, server, skip } from "./pages.ts";
+
+/** Eight takes by hand; two in the gate. */
+const TAKES = Number(process.env.TAKES ?? 2);
+/** One frame and a little, at 30 frames a second. */
+const FRAME = 40;
+
+const STYLE = `<style>
+@keyframes w{to{width:300px}}
+.bar{width:40px;height:12px;background:#c33}
+.run{animation:w 1s linear forwards}
+#slide{width:40px;height:12px;background:#36c;transition:width 1s linear}
+#slide.open{width:300px}
+</style>`;
+
+/**
+ * A page whose button runs `on`. `at(ms, what)` says `what` that long after the click, `L` logs a
+ * name with its time since, and `W` is a width.
+ */
+const page = (body: string, on: string) =>
+  html(`${STYLE}<button id="go">go</button>${body}<script>
+let t0;
+const t = () => Math.round(performance.now() - t0);
+const said = (what) => ${say("what")};
+const L = (name) => said([name, t()]);
+const W = (el) => Math.round(el.getBoundingClientRect().width);
+const at = (ms, what) => setTimeout(() => said([ms, what()]), ms);
+go.onclick = () => { t0 = performance.now(); ${on} };</script>`);
+
+const take = async (body: string, on: string, ms: number, motion?: "instant") => {
+  const run = await same(
+    { "index.html": page(body, on), "server.mjs": server("") },
+    [...click("#go"), hold(ms)],
+    motion ? { motion } : {},
+    TAKES,
+  );
+  // By name, the first of each: an iteration is told of again and again.
+  return { ...run, told: new Map((run.said as [string | number, unknown][]).toReversed()) };
+};
+
+const near = (got: unknown, want: number, by: number, what: string) =>
+  assert.ok(Math.abs((got as number) - want) <= by, `${what}: ${got}, not ${want} ± ${by}`);
+/** A width that grows 260 px a second, one frame either way. */
+const PIXELS = (260 * FRAME) / 1000;
+
+describe("animations on the film's clock", { skip }, () => {
+  test("a keyframe, a transition and an element.animate are read where they are", async () => {
+    const { told } = await take(
+      `<div class="bar" id="key"></div><div id="slide"></div><div class="bar" id="made"></div>`,
+      `key.classList.add("run"); slide.classList.add("open");
+       made.animate({ width: ["40px", "300px"] }, { duration: 1000, fill: "forwards" });
+       at(500, () => [W(key), W(slide), W(made)]);`,
+      900,
+    );
+    for (const width of told.get(500) as number[]) near(width, 170, PIXELS, "half way");
+  });
+
+  test("each event comes when its animation ends, a chain link by link", async () => {
+    const { told } = await take(
+      `<div class="bar" id="a"></div><div class="bar" id="b"></div><div id="slide"></div>
+<style>.c{animation:w 400ms linear forwards}</style>`,
+      `a.className = "bar c"; slide.classList.add("open");
+       a.onanimationend = () => { L("first"); b.className = "bar c"; };
+       b.onanimationend = () => L("second");
+       slide.ontransitionend = () => L("slide");
+       a.animate([], 1200).finished.then(() => L("finished"));
+       const toast = document.body.appendChild(document.createElement("div"));
+       toast.className = "bar"; toast.style.animation = "w 3s linear";
+       toast.onanimationend = () => { L("toast"); toast.remove(); };`,
+      3400,
+    );
+    near(told.get("first"), 400, FRAME, "first");
+    near(told.get("second"), 800, 2 * FRAME, "second");
+    near(told.get("slide"), 1000, FRAME, "transition");
+    near(told.get("finished"), 1200, FRAME, "finished");
+    near(told.get("toast"), 3000, FRAME, "toast");
+  });
+
+  test("a paused one waits where it is, and an endless one goes on", async () => {
+    const { told } = await take(
+      `<div class="bar" id="p" style="animation:w 1s linear forwards paused"></div>
+<div class="bar" id="e"></div>`,
+      `e.style.animation = "w 400ms linear infinite";
+       e.onanimationiteration = () => L("again");
+       setTimeout(() => (p.style.animationPlayState = "running"), 200);
+       setTimeout(() => (p.style.animationPlayState = "paused"), 700);
+       at(100, () => W(p)); at(600, () => W(p)); at(900, () => W(p)); at(1300, () => W(p));
+       at(1000, () => W(e));`,
+      1500,
+    );
+    near(told.get(100), 40, 1, "before it runs");
+    near(told.get(600), 144, PIXELS, "running");
+    near(told.get(900), 170, PIXELS, "paused again");
+    assert.equal(told.get(1300), told.get(900), "it stays");
+    near(told.get(1000), 170, (260 * FRAME) / 400, "the third time round");
+    near(told.get("again"), 400, FRAME, "iteration");
+  });
+
+  test("a transition taken back half way ends when the browser's would", async () => {
+    const { told } = await take(
+      `<div id="slide"></div>`,
+      `slide.classList.add("open");
+       setTimeout(() => slide.classList.remove("open"), 500);
+       slide.ontransitionend = () => L("back");
+       at(750, () => W(slide));`,
+      1400,
+    );
+    near(told.get(750), 105, 2 * PIXELS, "half way back");
+    near(told.get("back"), 1000, 2 * FRAME, "back");
+  });
+
+  test("the page's own reverse, rates, pause, play, finish and cancel hold", async () => {
+    const bars = ["rev", "rate", "upd", "halt", "fin", "drop", "seek"];
+    const { told, errors } = await take(
+      bars.map((id) => `<div class="bar" id="${id}"></div>`).join(""),
+      `const start = (el) =>
+         el.animate({ width: ["40px", "300px"] }, { duration: 1000, fill: "forwards" });
+       const a = Object.fromEntries([rev, rate, upd, halt, fin, drop, seek].map((el) => [el.id, start(el)]));
+       a.rev.finished.then(() => L("reversed"));
+       a.rate.finished.then(() => L("doubled"));
+       said(["reads", a.rev.playbackRate]);
+       setTimeout(() => {
+         a.rev.reverse(); a.rate.playbackRate = 2; a.upd.updatePlaybackRate(0.5);
+         a.halt.pause(); a.fin.finish(); a.drop.cancel(); a.seek.currentTime = 800;
+       }, 400);
+       setTimeout(() => said(["turned", a.rev.playbackRate]), 500);
+       at(600, () => [W(rev), W(rate), W(upd), W(halt), W(fin), W(drop), W(seek)]);
+       setTimeout(() => a.halt.play(), 700);
+       at(900, () => W(halt));
+       setTimeout(async () => { await a.rev.finished; a.rev.reverse(); }, 1000);
+       at(1500, () => W(rev));`,
+      1700,
+    );
+    assert.deepEqual(errors, []);
+    assert.equal(told.get("reads"), 1);
+    assert.equal(told.get("turned"), -1);
+    const widths = told.get(600) as number[];
+    for (const [i, want] of [92, 248, 170, 144, 300, 40, 300].entries()) {
+      near(widths[i], want, 2 * PIXELS, bars[i] as string);
+    }
+    near(told.get(900), 196, 2 * PIXELS, "played on");
+    near(told.get("reversed"), 800, 2 * FRAME, "reversed");
+    near(told.get("doubled"), 700, 2 * FRAME, "doubled");
+    near(told.get(1500), 170, 2 * PIXELS, "a finished one turned back");
+  });
+
+  test("instant ends each on the frame after it starts", async () => {
+    const { told } = await take(
+      `<div class="bar" id="a"></div>`,
+      `a.classList.add("run"); a.onanimationend = () => L("ended");`,
+      400,
+      "instant",
+    );
+    near(told.get("ended"), 0, FRAME, "at once");
+  });
+});
+
+const splash = html(
+  `<style>@keyframes f{from{opacity:0}}</style><p style="animation:f 1.2s"
+onanimationend="location.href='/home.html'">logo</p>`,
+);
+const gone = (events: { kind: string; url?: string; frame: number }[], url: string) =>
+  events.find((e) => e.kind === "navigate" && e.url === url)?.frame ?? Number.NaN;
+
+describe("a splash screen on the film's clock", { skip }, () => {
+  test("is filmed for its length as a first page", async () => {
+    const run = await same({ "index.html": splash, "home.html": BLACK }, [hold(1500)], {}, TAKES);
+    near(gone(run.events, "/home.html"), 36, 2, "frames");
+  });
+
+  test("is filmed for its length after a click", async () => {
+    const files = {
+      "index.html": html(`<a id="go" href="/splash.html">go</a>`),
+      "splash.html": splash,
+      "home.html": BLACK,
+    };
+    const run = await same(files, [...click("#go"), hold(1500)], {}, TAKES);
+    near(gone(run.events, "/home.html") - gone(run.events, "/splash.html"), 36, 2, "frames");
+  });
+
+  test("that comes back again and again ends the take with a sentence", async () => {
+    const files = {
+      "index.html": html(
+        `<style>@keyframes f{from{opacity:0}}</style><p style="animation:f 100ms"
+onanimationend="location.reload()">wait</p>`,
+      ),
+    };
+    await assert.rejects(record(app(files), [hold(5000)]), {
+      message: /this page reloads itself again and again .*10 times with no step of the tape/,
+    });
+  });
+});
+
+const notShown = async (files: Record<string, string>, more: TapeStep[], motion?: "instant") => {
+  const run = await same(files, more, motion ? { motion } : {}, TAKES);
+  return run.notShown ?? [];
+};
+/** A sandboxed frame, which the recorder cannot reach, that runs `script`. */
+const sandboxed = (script: string) =>
+  html(`<iframe sandbox="allow-scripts" srcdoc="<style>@keyframes f{from{opacity:0}}</style>
+<p id=p>in</p><script>${script}</script>"></iframe>`);
+
+describe("what a take cannot time", { skip }, () => {
+  test("an animation in a sandboxed frame is ended at once and named once", async () => {
+    const said = await notShown(
+      {
+        "index.html": sandboxed(
+          "p.style.animation = 'f 1s infinite'; document.body.animate({opacity:[0,1]}, 2000)",
+        ),
+      },
+      [hold(300)],
+    );
+    assert.equal(said.length, 1, said.join(" "));
+    assert.match(said[0] as string, /sandboxed frame.*ended at once/);
+  });
+
+  test("a view transition there is named too, on either clock", async () => {
+    const files = { "index.html": sandboxed("document.startViewTransition(() => {})") };
+    for (const motion of [undefined, "instant"] as const) {
+      const said = await notShown(files, [hold(300)], motion);
+      assert.equal(said.length, 1, `${motion}: ${said.join(" ")}`);
+      assert.match(said[0] as string, /view transition is not shown/);
+    }
+  });
+});

@@ -7,7 +7,7 @@
  */
 import type { EndingsWindow, ScreenEndings } from "./endings.ts";
 
-export function prepareTransitions(): void {
+export function prepareTransitions(notice: string): void {
   if (window === window.top || !Document.prototype.startViewTransition) return;
   let screen: ScreenEndings | undefined;
   try {
@@ -68,8 +68,11 @@ export function prepareTransitions(): void {
       return this === document ? active : null;
     },
   });
+  const { debug } = console;
   Document.prototype.startViewTransition = (options) => {
     if (screen) screen.transitioned = true;
+    // The worker hears of one the recorder cannot reach on the browser's console.
+    else debug.call(console, notice);
     active?.skipTransition();
     const update = typeof options === "function" ? options : options?.update;
     const updated = promise();

@@ -15,6 +15,9 @@ import type { Film, Leave, Navigation } from "./navigation.ts";
 import type { Point } from "./rhythm.ts";
 import { type Held, ORIGIN, type PageEnd, type Site } from "./site.ts";
 
+/** How often the same hop may come round by itself on the film's clock. */
+const LOOPS = 10;
+
 export interface Caret {
   x: number;
   y: number;
@@ -125,6 +128,8 @@ export class Take implements Film {
   readonly events: TakeEvent[] = [];
   readonly frameHashes: string[] = [];
   screenshotMs = 0;
+  /** Set once something in a document the recorder cannot reach was ended at once. */
+  untimed = false;
   /** The real time the last frame was taken. */
   shotAt = 0;
   #boundary = 0;
@@ -146,6 +151,8 @@ export class Take implements Film {
   readonly navigation: Navigation | undefined;
   /** The file the editor shows. */
   readonly file: string;
+  /** Whether page animations run on the film's clock, not each to its end at once. */
+  readonly onFilmClock: boolean;
 
   constructor(
     page: Page,
@@ -156,8 +163,10 @@ export class Take implements Film {
     answerMs: Readonly<Record<string, number>> = {},
     navigation?: Navigation,
     file = "",
+    onFilmClock = true,
   ) {
     this.file = file;
+    this.onFilmClock = onFilmClock;
     this.navigation = navigation;
     this.answerMs = answerMs;
     this.page = page;
@@ -226,20 +235,25 @@ export class Take implements Film {
 
   /**
    * An ending sends the page on to `to`. Pages that did the same before, with nothing of the
-   * tape's since, would go round for ever: at once, as endings are here.
+   * tape's since, would go round for ever. With `instant` that is at once, and the first time over
+   * is refused; on the film's clock it is time passing, and only a long run of it is.
    */
   #hopping(to: string): void {
     const from = this.navigation?.page() ?? "/";
     const start = this.#chain.findIndex(([a, b]) => a === from && b === to);
-    if (start >= 0) {
+    const before = this.#chain.filter(([a, b]) => a === from && b === to).length;
+    if (before >= (this.onFilmClock ? LOOPS : 1)) {
       const pages = [...new Set(this.#chain.slice(start).map(([page]) => page))];
       const what =
         pages.length === 1
           ? "this page reloads itself"
           : `the pages of a loop, ${pages.join(", ")}, go on to each other`;
       throw new Error(
-        `${what} each time an animation or transition ends, which in a take is at once; ` +
-          `go on from a timer in ${from} instead`,
+        this.onFilmClock
+          ? `${what} again and again when an animation or transition ends, ${LOOPS} times with ` +
+              `no step of the tape in between; let ${from} stay, or go on from a click or a key`
+          : `${what} each time an animation or transition ends, which in a take is at once; ` +
+              `go on from a timer in ${from} instead`,
       );
     }
     this.#chain.push([from, to]);
@@ -431,6 +445,7 @@ export class Take implements Film {
         (h) => h.mark?.startsWith("sent-") && h.request.frame() === app,
       ).length;
       if (busy <= inPage && this.site.pending() === held.length) {
+        if (end && this.onFilmClock) await this.#endApart();
         const next = this.#due(onFrame);
         if (next) {
           next.release();
@@ -487,11 +502,40 @@ export class Take implements Film {
     };
   }
 
+  /** Ends what runs in the documents the recorder cannot reach (`endings.ts`). */
+  async #endApart(): Promise<void> {
+    const app = this.app;
+    for (const frame of this.page.frames()) {
+      if (frame === app || frame === this.page.mainFrame()) continue;
+      // The page may take the frame away at any time, and a document that is gone never answers.
+      let timer: NodeJS.Timeout | undefined;
+      const count = await Promise.race([
+        frame.evaluate(() => (window as unknown as EndingsWindow).__apart?.() ?? 0).catch(() => 0),
+        new Promise<number>((done) => {
+          timer = setTimeout(done, 2000, 0);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (count > 0) this.untimed = true;
+    }
+  }
+
   async #shoot(): Promise<void> {
     await this.settle(true);
     const state = await this.state();
     const started = performance.now();
-    const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations: "disabled" });
+    // The screenshot's "disabled" would end the page's animations: on the film's clock the rig's
+    // own screen alone is treated so.
+    if (this.onFilmClock) {
+      await this.page.evaluate(() => {
+        for (const animation of document.getAnimations()) {
+          if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
+          else animation.cancel();
+        }
+      });
+    }
+    const animations = this.onFilmClock ? "allow" : "disabled";
+    const image = await this.page.screenshot({ type: "jpeg", quality: 92, animations });
     this.screenshotMs += performance.now() - started;
     writeFileSync(join(this.folder, `f${String(this.frame).padStart(5, "0")}.jpg`), image);
     this.frameHashes.push(sha256(image));

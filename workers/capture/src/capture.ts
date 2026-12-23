@@ -14,6 +14,7 @@ import { copyApp, overlaps } from "./folders.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
+import { prepareMotion } from "./motion.ts";
 import { Navigation } from "./navigation.ts";
 import { seeded } from "./rhythm.ts";
 import { fileIn, ORIGIN, PACKAGES, type Site, serve } from "./site.ts";
@@ -35,6 +36,12 @@ const STEP_LIMIT_MS = 300_000;
 
 const NO_TRANSITION =
   "the page's view transition is not shown: a take has the page as it is before and after it";
+
+const UNTIMED =
+  "an animation or transition in a sandboxed frame or a frame of another origin is not shown: " +
+  "it was ended at once";
+/** What a document the recorder cannot reach writes on the console when it has one. */
+const APART_TRANSITION = `${MARK}view-transition`;
 
 export const INSTALL_HINT =
   "the browser is not installed; run `bun run --cwd workers/capture browser` (about 110 MB, " +
@@ -221,6 +228,8 @@ export async function capture(
   let gate: Gate | undefined;
   let navigation: Navigation | undefined;
   let take: Take | undefined;
+  const onFilmClock = tape.motion !== "instant";
+  let apartTransition = false;
   const run = <T>(name: string, work: () => Promise<T>) =>
     guarded(
       name,
@@ -268,7 +277,10 @@ export async function capture(
       });
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
-      // CSS animations and transitions stand still; the take ends them (`endings.ts`).
+      page.on("console", (message) => {
+        if (message.text() === APART_TRANSITION) apartTransition = true;
+      });
+      // CSS animations and transitions stand still; the take moves them (`endings.ts`).
       const animations = await context.newCDPSession(page);
       await animations.send("Animation.setPlaybackRate", { playbackRate: 0 });
       await context.addInitScript(keepPaint);
@@ -280,7 +292,8 @@ export async function capture(
       await page.clock.runFor(CLOCK_START_MS);
       await page.clock.pauseAt(EPOCH + 600_000);
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
-      await context.addInitScript(prepareTransitions);
+      await context.addInitScript(prepareTransitions, APART_TRANSITION);
+      if (onFilmClock) await context.addInitScript(prepareMotion);
       await context.addInitScript(prepareEndings);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
       const capHeight = await openEditor(page, tape.editor.file, tape.editor.fontSize);
@@ -319,6 +332,7 @@ export async function capture(
       tape.answerMs,
       navigation,
       tape.editor.file,
+      onFilmClock,
     );
     take = t;
     if (navigation) navigation.film = t;
@@ -346,10 +360,13 @@ export async function capture(
     writeFileSync(paths.framesLog, `${JSON.stringify(t.frames)}\n`);
     writeFileSync(paths.events, `${JSON.stringify(events, null, 1)}\n`);
     writeFileSync(paths.marks, `${JSON.stringify(marks, null, 1)}\n`);
-    const transitioned = await loaded.page.evaluate(
-      () => (window as unknown as EndingsWindow).__ends?.transitioned === true,
-    );
-    if (transitioned) process.stderr.write(`${NO_TRANSITION}\n`);
+    const transitioned =
+      apartTransition ||
+      (await loaded.page.evaluate(
+        () => (window as unknown as EndingsWindow).__ends?.transitioned === true,
+      ));
+    const notShown = [...(transitioned ? [NO_TRANSITION] : []), ...(t.untimed ? [UNTIMED] : [])];
+    for (const line of notShown) process.stderr.write(`${line}\n`);
 
     const size = {
       width: Math.round(tape.viewport.width * tape.scale),
@@ -373,7 +390,7 @@ export async function capture(
       ...size,
       capHeightPx: loaded.capPx,
       pageErrors,
-      ...(transitioned ? { notShown: [NO_TRANSITION] } : {}),
+      ...(notShown.length > 0 ? { notShown } : {}),
       hashes: {
         app: hashFolder(appSource).sha256,
         frames: sha256(t.frameHashes.join("\n")),

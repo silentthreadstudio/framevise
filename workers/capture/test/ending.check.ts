@@ -33,9 +33,10 @@ const STYLE = `<style>
 
 describe("animations and transitions", { skip }, () => {
   test("their events change the page on the same frame in every take", async () => {
-    const { said } = await take({
-      "index.html": html(
-        `${STYLE}<button id="go">go</button><p class="in" id="entry">entry</p><div id="box"></div><div class="spin" id="spin"></div>
+    const { said } = await take(
+      {
+        "index.html": html(
+          `${STYLE}<button id="go">go</button><p class="in" id="entry">entry</p><div id="box"></div><div class="spin" id="spin"></div>
         <div id="host"></div><iframe srcdoc="<style>p{animation:x 1s}@keyframes x{from{opacity:0}}</style><p>in</p>
         <script>onanimationend = () => parent.note('frame')</script>"></iframe><script>
         go.onclick = () => { document.body.classList.add("grown"); spin.remove(); };
@@ -54,8 +55,10 @@ describe("animations and transitions", { skip }, () => {
           document.body.append(next);
         };
         </script>`,
-      ),
-    });
+        ),
+      },
+      [...click("#go"), hold(2200)],
+    );
     for (const what of ["entry", "shadow", "frame", "grown", "next", "spin cancelled"]) {
       assert.ok(said.includes(what), `${what}: ${said.join(" ")}`);
     }
@@ -268,7 +271,7 @@ go.onanimationend = () => { d.innerHTML = ""; ${say('"gone"')}; };</script>`),
 onanimationend = () => { parent.fetch("/r?%22gone%22"); parent.document.getElementById("f").remove(); };
 </script>`,
       },
-      [hold(600)],
+      [hold(1300)],
     );
     assert.deepEqual(said, ["gone"]);
   });

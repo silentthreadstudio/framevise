@@ -1,7 +1,8 @@
 /**
  * CSS animations and transitions run on the browser's own clock, so what a page does when one ends
  * would land on a different frame in each take. The take freezes that clock (`capture.ts`), and
- * the recorder ends them itself: once on each frame, before its screenshot.
+ * the recorder moves them itself, once on each frame, before its screenshot: along the film's clock
+ * (`motion.ts`), or, for a tape that asks for `instant`, each straight to its end.
  *
  * The rig's screen, the top document, has the one thing to call. The film's page and the frames it
  * can reach join it as they are made. Nothing waits inside one of those: the page may take any of
@@ -12,12 +13,13 @@
  * they use nothing from outside themselves.
  */
 import type { RecorderWindow } from "./init.ts";
+import type { MotionWindow } from "./motion.ts";
 
 /** One document of the film's page. */
 export interface DocumentEndings {
   /**
-   * Ends what is running: a finite animation or transition is finished, an endless one is
-   * cancelled. Returns whether anything was ended.
+   * Moves what is running on to this frame. With `instant`, a finite animation or transition is
+   * finished and an endless one is cancelled. Returns whether anything moved or ended.
    */
   end(): boolean;
   /** Holds at its start what has begun since, and returns whether there was any. */
@@ -29,6 +31,8 @@ export interface DocumentEndings {
 /** What the rig's screen keeps. */
 export interface ScreenEndings {
   join(document: DocumentEndings): void;
+  /** Set from the first frame on. */
+  rolling: boolean;
   /** Set while the endings of a frame are being delivered to the pages. */
   delivering: boolean;
   /** The last navigation the film's page asked for while that was so. */
@@ -38,8 +42,8 @@ export interface ScreenEndings {
   /** Whether a page asked for a view transition, which a take does not show. */
   transitioned: boolean;
   /**
-   * With `end`, ends what is running in every document and lets the pages get the events. What is
-   * started by then is held. Returns whether anything was ended.
+   * With `end`, moves what is running in every document on and lets the pages get the events. What
+   * is started by then is held. Returns whether anything moved or ended.
    */
   round(end: boolean): Promise<boolean>;
 }
@@ -53,6 +57,11 @@ interface Intercepts extends Event {
 export interface EndingsWindow {
   __ends?: ScreenEndings;
   __paint?: typeof requestAnimationFrame;
+  /**
+   * In a document the recorder cannot reach, on the film's clock: ends what is running there and
+   * returns how much that was. The worker calls it from outside.
+   */
+  __apart?: () => number;
 }
 
 /** The browser's own `requestAnimationFrame`: events of an ended animation come before it. */
@@ -65,12 +74,16 @@ export function prepareEndings(): void {
   const page = window as unknown as EndingsWindow;
   const paint = page.__paint as typeof requestAnimationFrame;
   delete page.__paint;
+  // There only when the take runs animations on the film's clock.
+  const { __motion: motion } = window as unknown as MotionWindow;
+  delete (window as unknown as MotionWindow).__motion;
 
   if (window === window.top) {
     const documents: DocumentEndings[] = [];
     const screen: ScreenEndings = {
       join: (document) => documents.push(document),
       transitioned: false,
+      rolling: false,
       delivering: false,
       went: undefined,
       left() {
@@ -97,6 +110,7 @@ export function prepareEndings(): void {
           if (documents[i]?.gone()) documents.splice(i, 1);
         }
         screen.delivering = end;
+        screen.rolling ||= end;
         if (end) for (const document of documents) ended = document.end() || ended;
         // The screen's own paint: every document's events come before it, and it cannot go.
         if (ended) await new Promise((done) => paint(done));
@@ -141,17 +155,49 @@ export function prepareEndings(): void {
     });
   }
 
-  // A screenshot ends the animations of a document the recorder cannot reach.
-  if (!screen) return;
-
   // `document.getAnimations()` does not look inside a shadow root.
   const roots: (Document | ShadowRoot)[] = [document];
+  /** With `deep`, a shadow root the page's markup declares is found too. */
+  const listed = (deep: boolean) => {
+    for (let i = 0; deep && i < roots.length; i++) {
+      for (const { shadowRoot } of (roots[i] as Document).querySelectorAll("*")) {
+        if (shadowRoot && !roots.includes(shadowRoot)) roots.push(shadowRoot);
+      }
+    }
+    return roots.flatMap((root) => root.getAnimations());
+  };
+
+  if (!screen) {
+    // On the film's clock the screenshot leaves animations be, so these are ended from outside.
+    // Otherwise the screenshot ends them.
+    if (motion) {
+      page.__apart = () => {
+        let count = 0;
+        for (const animation of listed(true)) {
+          const { playState, effect, timeline } = animation;
+          if (!effect || !(timeline instanceof DocumentTimeline)) continue;
+          if (playState === "finished" || playState === "idle") continue;
+          if (Number.isFinite(effect.getComputedTiming().endTime)) animation.finish();
+          else animation.cancel();
+          count++;
+        }
+        return count;
+      };
+    }
+    return;
+  }
+
   const { attachShadow } = Element.prototype;
   Element.prototype.attachShadow = function (this: Element, init) {
     const root = attachShadow.call(this, init);
     roots.push(root);
     return root;
   };
+
+  if (motion) {
+    screen.join(motion(screen, listed));
+    return;
+  }
 
   /** The playback rate each held animation had. Nothing, a screenshot included, moves a held one. */
   const held = new Map<Animation, number>();

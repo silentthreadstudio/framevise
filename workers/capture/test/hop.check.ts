@@ -1,6 +1,7 @@
 /**
- * Pages that go on when an animation or transition ends. What a take of the same pages recorded
- * before endings were the recorder's to time, it records now: only a loop is refused.
+ * Pages that go on when an animation or transition ends, in a take that ends each at once
+ * (`motion: "instant"`). What a take of the same pages recorded before endings were the recorder's
+ * to time, it records now: only a loop is refused. On the film's clock: `motion.check.ts`.
  */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
@@ -33,7 +34,7 @@ document.body.onanimationend=()=>{location.href="/next.html"}</script>`);
 const next = doc("next");
 
 const take = (files: Record<string, string>, steps: TapeStep[]) =>
-  same({ "server.mjs": server(""), ...files }, steps, {}, TAKES);
+  same({ "server.mjs": server(""), ...files }, steps, { motion: "instant" }, TAKES);
 
 const press = (selector: string): TapeStep[] => [...click(selector), hold(500)];
 const wentTo = (navigations: unknown[][]) => navigations.map(([, url]) => url);
