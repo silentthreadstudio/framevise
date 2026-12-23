@@ -53,7 +53,8 @@ export function mixRunner({ worker = AUDIO_WORKER, command }: MixRunnerOptions =
     kind: MIX_KIND,
     resources: (input) => {
       const { plan } = input as MixJobInput;
-      const seconds = plan.film.beats.reduce((sum, b) => sum + b.dur, 0);
+      const mixed = plan.film.beats.filter((b) => plan.beat === undefined || b.id === plan.beat);
+      const seconds = mixed.reduce((sum, b) => sum + b.dur, 0);
       const memGb = PEAKS.mix.memGb + (MIX_GB_PER_MINUTE * seconds) / 60;
       return { ...declared(PEAKS.mix), memGb: Math.ceil(memGb * 10) / 10 };
     },

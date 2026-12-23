@@ -113,5 +113,10 @@ describe("the mix job", () => {
       }).memGb;
     };
     assert.ok(need(600) > need(6));
+    // One beat of a long film asks for its own length, not the film's.
+    const two = { ...of.plan.film, beats: [beatRef("b1", 6), beatRef("b2", 600)] };
+    const resources = mixRunner().resources as (i: unknown) => { memGb: number };
+    const one = resources({ ...of, plan: { ...of.plan, film: two, beat: "b1" } }).memGb;
+    assert.equal(one, need(6));
   });
 });

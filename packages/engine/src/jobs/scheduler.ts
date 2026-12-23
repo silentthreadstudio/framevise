@@ -158,6 +158,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     return `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
   };
 
+  /** What a job that declares more than the whole budget says, from its submit to its end. */
+  const oversized = ({ memGb }: Resources): string | undefined =>
+    memGb > machine.memBudgetGb
+      ? `needs ${memGb} GB of memory and ${round(machine.memBudgetGb)} GB is what framevise may use on this machine, so it runs alone and may be slow`
+      : undefined;
+
+  const writeRunning = (job: LiveJob, progress?: number): Job => {
+    const reason = oversized(job.resources);
+    return write(job, {
+      status: "running",
+      ...(progress === undefined ? {} : { progress }),
+      ...(reason ? { reason } : {}),
+    });
+  };
+
   /** Why `t` cannot be admitted beside the running tickets, or `undefined` when it fits. */
   const blockedBy = ({ job: { resources: r } }: Ticket): string | undefined => {
     const running = queue.filter((t) => t.running);
@@ -169,9 +184,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
     const used = running.reduce((sum, t) => sum + t.job.resources.memGb, 0);
     if (running.length > 0 && used + r.memGb > machine.memBudgetGb) {
-      return r.memGb > machine.memBudgetGb
-        ? `over the memory budget (${r.memGb} of ${machine.memBudgetGb} GB): waiting to run alone`
-        : `waiting for memory: needs ${r.memGb} GB, ${round(machine.memBudgetGb - used)} of ${machine.memBudgetGb} GB free`;
+      const free = Math.max(0, round(machine.memBudgetGb - used));
+      const alone = oversized(r);
+      return alone
+        ? `${alone}; waiting for the jobs that run to end`
+        : `waiting for memory: needs ${r.memGb} GB, ${free} of ${machine.memBudgetGb} GB free`;
     }
     return undefined;
   };
@@ -330,7 +347,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (proc) stop(job, proc);
     };
     try {
-      if (job.record.status === "queued") write(job, { status: "running" });
+      if (job.record.status === "queued") writeRunning(job);
       try {
         beforeStart?.();
       } catch (e) {
@@ -378,7 +395,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       },
       progress: (fraction) => {
         if (job.record.status !== "running" || job.abort.signal.aborted) return;
-        write(job, { status: "running", progress: Math.min(1, Math.max(0, fraction)) });
+        writeRunning(job, Math.min(1, Math.max(0, fraction)));
       },
     };
     try {
@@ -419,7 +436,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const done = Promise.resolve({ job: write(job, { status: "refused", reason: refused }) });
         return { id: job.id, done, cancel: () => {} };
       }
-      write(job, { status: "queued" });
+      const warning = oversized(job.resources);
+      write(job, { status: "queued", ...(warning ? { reason: warning } : {}) });
       // The job's place is its submit order, whatever its runner awaits before its first process.
       queue.push({ job, admit: undefined, running: false, leaving: false });
 

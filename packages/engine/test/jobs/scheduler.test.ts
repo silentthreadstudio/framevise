@@ -169,6 +169,30 @@ for (const { name, spawn } of SPAWNS) {
       }
     });
 
+    test("a job over the whole budget runs alone, says so before it starts, and none reads less than 0 free", async () => {
+      const s = setup(spawn, { machine: { memBudgetGb: 5 } });
+      const warning =
+        "needs 6 GB of memory and 5 GB is what framevise may use on this machine, so it runs alone and may be slow";
+      try {
+        const big = s.scheduler.submit(req("fake.big", { label: "a", ms: 300 }));
+        const before = s.latest(big.id);
+        assert.deepEqual([before?.status, before?.reason], ["queued", warning]);
+        await s.rec.started("a#1");
+        const running = s.latest(big.id);
+        assert.deepEqual([running?.status, running?.reason], ["running", warning]);
+        const behind = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 20 }));
+        await sleep(20);
+        const waiting = s.latest(behind.id);
+        assert.equal(waiting?.reason, "waiting for memory: needs 1 GB, 0 of 5 GB free");
+        assert.equal((await big.done).job.status, "done");
+        await behind.done;
+        const [a, b] = s.rec.runs;
+        assert.ok(a && b && !overlap(a, b), "a job ran beside the oversized one");
+      } finally {
+        await s.teardown();
+      }
+    });
+
     test("jobs that fit the budget run side by side: a light GPU job beside a heavy one", async () => {
       const s = setup(spawn);
       try {
