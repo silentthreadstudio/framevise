@@ -407,6 +407,7 @@ describe("a copy of a page is never written into the film", () => {
       const outside = join(tmp.dir, "outside");
       mkdirSync(join(film, "beat"), { recursive: true });
       mkdirSync(outside);
+      writeFileSync(join(film, "film.json"), "{}");
       make(film, outside);
       const before = held(tmp.dir);
       const copies = pageCopies(
@@ -435,31 +436,34 @@ describe("a copy of a page is never written into the film", () => {
     assert.match(why, /links=0 <html><body>/);
   });
 
-  test("a folder that is a link out of the film is copied as a folder", async () => {
+  test("a folder that is a link out of the film refuses the copy", async () => {
     const why = await drawn((film, outside) => {
       pageIn(outside);
       symlinkSync(outside, join(film, "beat", "comps"));
     });
-    assert.match(why, /links=0 <html><body>/);
+    assert.match(why, /\(beat\/comps is a link that leads outside the film/);
+    assert.doesNotMatch(why, /links=/);
   });
 
-  test("a link reached through a link is copied as what it points to", async () => {
+  test("a link out of the film reached through a link refuses the copy", async () => {
     const why = await drawn((film, outside) => {
       pageIn(outside);
       mkdirSync(join(film, "shared"));
       symlinkSync(join(outside, "index.html"), join(film, "shared", "index.html"));
       symlinkSync("../shared", join(film, "beat", "comps"));
     });
-    assert.match(why, /links=0 <html><body>/);
+    assert.match(why, /\(beat\/comps\/index\.html is a link that leads outside the film/);
+    assert.doesNotMatch(why, /links=/);
   });
 
   test("a link to more than a copy takes refuses it, and says so", async () => {
-    const why = await drawn((film, outside) => {
+    const why = await drawn((film) => {
       pageIn(join(film, "beat", "comps"));
       // Sparse: it takes no room on disk.
-      writeFileSync(join(outside, "big"), "");
-      truncateSync(join(outside, "big"), 600 * 2 ** 20);
-      symlinkSync(outside, join(film, "beat", "link"));
+      mkdirSync(join(film, "shared"));
+      writeFileSync(join(film, "shared", "big"), "");
+      truncateSync(join(film, "shared", "big"), 600 * 2 ** 20);
+      symlinkSync("../shared", join(film, "beat", "link"));
     });
     assert.match(why, /could not be drawn again \(.*more than 512 MB/);
     assert.doesNotMatch(why, /links=/);

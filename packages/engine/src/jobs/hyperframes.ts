@@ -25,7 +25,6 @@ import {
   constants,
   copyFileSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -34,7 +33,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { statfs } from "node:fs/promises";
@@ -43,7 +41,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
+import { readRecord } from "../checks/run.ts";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
+import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
 import { allAsked, withFileNames } from "./fonts/heard.ts";
@@ -52,6 +52,7 @@ import { FONT_PRELOAD } from "./fonts/preload.ts";
 import { FONT_RECORD, FONTS_ASKED, recordDrawn } from "./fonts/record.ts";
 import { type FontFetch, fontServer } from "./fonts/serve.ts";
 import { type Chunk, chunks, frameFolder, inFrames, MAX_CHUNK_FRAMES } from "./frames.ts";
+import { CopyRefused, copyProject } from "./page-copy.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import { childEnv } from "./proc/port.ts";
@@ -1006,7 +1007,10 @@ export function pageCopies(
         const said = e instanceof Error ? e.message : String(e);
         const why = /ENOSPC|no space left/i.test(said)
           ? "the disk is full: free some space and check again"
-          : said.split("\n")[0]?.slice(0, 200);
+          : // A refusal is said whole: its end says what to do.
+            e instanceof CopyRefused
+            ? said
+            : said.split("\n")[0]?.slice(0, 200);
         return frames.map(() => ({ why: `its page could not be drawn again (${why})` }));
       });
       for (const [k, [i]] of frames.entries()) out[i] = copies[k] ?? { why: "no frame was drawn" };
@@ -1015,44 +1019,15 @@ export function pageCopies(
   };
 }
 
-/** The most a copy takes through the links of a project: each file at its size, 4 kB at least. */
-const LINKED_MAX_BYTES = 512 * 2 ** 20;
+/** The most a page's element list may hold, bytes: room for thousands of frames of a full page. */
+const ELEMENTS_MAX_BYTES = 64 * 2 ** 20;
 
-/**
- * Copies `from` to `to` with no link in it: what a link points to is copied in its place, so that
- * nothing written in the copy can reach the film. Throws for a link that leads nowhere or back to a
- * folder that holds it (`open`, real paths), for anything that is no file or folder, and for links
- * that lead to more than `LINKED_MAX_BYTES`; `linked` is what they have left, inside one.
- */
-function copyPlain(
-  from: string,
-  to: string,
-  open: readonly string[],
-  room = { left: LINKED_MAX_BYTES },
-  linked = false,
-): void {
-  const through = linked || lstatSync(from).isSymbolicLink();
-  const real = realpathSync.native(from);
-  const stat = statSync(real);
-  if (stat.isFile()) {
-    if (through) room.left -= Math.max(stat.size, 4096);
-    if (room.left < 0) {
-      const most = LINKED_MAX_BYTES / 2 ** 20;
-      throw new Error(`${from} is reached through a link, and links lead to more than ${most} MB`);
-    }
-    copyFileSync(real, to, constants.COPYFILE_FICLONE);
-    return;
-  }
-  if (!stat.isDirectory()) throw new Error(`${from} is not a file or a folder`);
-  if (open.some((o) => o === real || inside(real, o))) {
-    throw new Error(`${from} leads back to a folder that holds it`);
-  }
-  mkdirSync(to);
-  for (const name of readdirSync(real)) {
-    // The renderer's own output and framevise's cache, which the drawing does not read.
-    if (name === "renders" || (open.length === 1 && /^\.(hyperframes|fv)$/.test(name))) continue;
-    copyPlain(join(real, name), join(to, name), [...open, real], room, through);
-  }
+/** The text of a file of the copy, or of the renderer's answer about it, read to `max` bytes. */
+function readLimited(dir: string, path: string, max: number, what: string): string {
+  const found = readRecord(dir, path, max);
+  if (!found) throw new Error(`${what} is not there`);
+  if ("why" in found) throw new Error(`${what} ${found.why}`);
+  return found.bytes.toString("utf8");
 }
 
 async function drawCopy(
@@ -1067,14 +1042,13 @@ async function drawCopy(
   try {
     const copy = join(scratch, "project");
     const held = realpathSync.native(scratch);
-    // The scratch folder is open from the start, so no link can lead the copy into itself.
-    copyPlain(project, copy, [held]);
+    copyProject(project, copy, held);
     const file = join(copy, composition);
     // The one write into the copy goes to a real path inside the scratch folder, or not at all.
     if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
       throw new Error(`${composition} is not inside the project`);
     }
-    const html = readFileSync(file, "utf8");
+    const html = readLimited(copy, composition, TEXT_MAX_BYTES, composition);
     const added = unpaint === "none" ? PLAIN_STYLE : unpainting(unpaint);
     const end = html.lastIndexOf("</body>");
     writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
@@ -1105,7 +1079,9 @@ async function drawCopy(
     if (exit.code !== 0 || exit.error) {
       throw new Error(exit.error ?? (exit.stderr.trim() || `snapshot exit ${exit.code}`));
     }
-    const list = JSON.parse(readFileSync(listed, "utf8")) as {
+    const list = JSON.parse(
+      readLimited(scratch, basename(listed), ELEMENTS_MAX_BYTES, "the element list"),
+    ) as {
       frames: { path: string; elements: PageCopy["elements"] }[];
     };
     if (list.frames.length !== times.length) throw new Error("not every frame was drawn");
