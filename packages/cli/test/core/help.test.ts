@@ -65,6 +65,8 @@ test("help says what each option in the usage does", () =>
     assert.match(made.options?.["--dir"] ?? "", /film folder/);
     const installed = (await framevise(["install", "--help", "--json"], film, home)).json as One;
     assert.match(installed.options?.["--film"] ?? "", /project/);
+    const drawn = (await framevise(["render", "--help", "--json"], film, home)).json as One;
+    assert.match(drawn.options?.["--format"] ?? "", /sketch/);
   }));
 
 test("help names each subcommand of a group, or the one asked for", () =>

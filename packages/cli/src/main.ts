@@ -164,6 +164,8 @@ const OPTIONS: Record<string, string> = {
   "--note": "your words to go with the decision",
   "--pick": "the id of the offered option you choose",
   "--format": "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's",
+  "render --format":
+    "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's, and a sketch's first",
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir": "where to make the film folder <slug>; without it, this folder",
