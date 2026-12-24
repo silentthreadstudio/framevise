@@ -90,12 +90,13 @@ export const FilmLock = z.strictObject({
     z.strictObject({
       id: z.string(),
       dur: z.number(),
-      entry: z.string(),
+      /** A hash of each field of the scene's entry in `film.json` but these two. */
+      entry: Hashes,
       cues: z.record(z.string(), z.record(z.string(), z.int())),
       files: Hashes,
     }),
   ),
-  /** What differed from the grey film at this submit, in words. */
+  /** What differed from the grey film at this submit, as the page lists it: a line each. */
   since: z.array(z.string()).optional(),
 });
 export type FilmLock = z.infer<typeof FilmLock>;

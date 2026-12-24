@@ -17,7 +17,15 @@ import {
 } from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
-import { approvedLocks, differences, GREY_GATE, greyStep, lockOf } from "../film/lock.ts";
+import {
+  approvedLocks,
+  differences,
+  GREY_GATE,
+  greyStep,
+  hashedFiles,
+  lockOf,
+  pageLines,
+} from "../film/lock.ts";
 import { madeRecord } from "../film/made.ts";
 import type { Digests } from "../film/picture.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
@@ -144,6 +152,8 @@ export function openFilms(options: FilmsOptions): Films {
     let found: Miss[] = unchecked;
     /** Each approval's inputs as hashed for the call being made; read nowhere else. */
     let taken: ReadonlyMap<string, Inputs> | undefined;
+    /** The hashes of the lock's files, taken for the submit being made; read nowhere else. */
+    let hashedNow: ReadonlyMap<string, string> = new Map();
     /** Kept while the engine runs, so a large source is hashed once until it is touched. */
     const digests: Digests = new Map();
     const grey = greyStep(parsed.stages);
@@ -175,7 +185,7 @@ export function openFilms(options: FilmsOptions): Films {
       if (!grey || (!isGrey && !approved)) return {};
       let now: FilmLock;
       try {
-        now = lockOf({ dir });
+        now = lockOf({ dir }, hashedNow);
       } catch (e) {
         return { unread: unreadable(e, stage.id) };
       }
@@ -184,7 +194,7 @@ export function openFilms(options: FilmsOptions): Films {
         if (lines.length > 0 && !(stage.gate && approved.noted(stage.gate))) {
           return { moved: movedMiss(lines, grey.id) };
         }
-        const since = differences(approved.grey, now);
+        const since = pageLines(approved.grey, now);
         if (since.length > 0) now = { ...now, since };
       }
       if (stage.gate) stage.lock = now;
@@ -202,7 +212,7 @@ export function openFilms(options: FilmsOptions): Films {
       if (!approved) return;
       let lines: string[];
       try {
-        lines = differences(approved.latest, lockOf({ dir }));
+        lines = differences(approved.latest, lockOf({ dir }, hashedNow));
       } catch (e) {
         unreadable(e, step);
         return;
@@ -250,23 +260,51 @@ export function openFilms(options: FilmsOptions): Films {
         const stage = parsed.stages.find((s) => s.id === gate.stage);
         return approved && stage && recordedInputs(journal, slug, gate.gate_id) ? [stage] : [];
       });
+    /** Whether a submit of `step` takes the film's fingerprint. */
+    const locks = (step: string) =>
+      process.mode !== "lab" &&
+      grey !== undefined &&
+      (step === grey.id || approvedLocks(journal, slug) !== undefined);
+    /** The lock's files hashed before the submit, so that a large one does not hold the engine. */
+    const hashLock = async () => {
+      try {
+        return await hashedFiles({ dir }, digests);
+      } catch (e) {
+        // The submit reads the film again and says what is wrong with it.
+        unreadable(e, "");
+        return new Map<string, string>();
+      }
+    };
     const submit: FilmProcess["submit"] = (step, options) => {
       const stage = parsed.stages.find((s) => s.id === step);
       // A gated step records what it was submitted with; earlier approvals are compared too.
       const approved = process.mode === "lab" ? [] : recorded();
       const hashing = [...new Set([...(stage?.gate ? [stage] : []), ...approved])];
       const began = stage ? sentBack(stage) : 0;
-      if (hashing.length === 0) return submitWith(undefined, began, step, options);
-      return inputsOf(hashing).then((now) => submitWith(now, began, step, options));
+      const locked = stage !== undefined && locks(step);
+      const none = new Map<string, string>();
+      if (hashing.length === 0 && !locked) {
+        return submitWith(undefined, none, began, step, options);
+      }
+      return inputsOf(hashing).then(async (now) => {
+        const files = locked ? await hashLock() : none;
+        return submitWith(now, files, began, step, options);
+      });
     };
     const submitWith = (
       now: typeof taken,
+      files: typeof hashedNow,
       began: number,
       ...[step, options]: Parameters<Process["submit"]>
     ): ReturnType<FilmProcess["submit"]> => {
       const submitNow = () => {
-        reopenGrey(step);
-        return withInputs(now, () => process.submit(step, options));
+        hashedNow = files;
+        try {
+          reopenGrey(step);
+          return withInputs(now, () => process.submit(step, options));
+        } finally {
+          hashedNow = new Map();
+        }
       };
       const stage = parsed.stages.find((s) => s.id === step);
       if (process.mode === "lab" || !stage || !hashed(stage)) return submitNow();

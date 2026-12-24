@@ -7,19 +7,34 @@
  * the picture: a style in a scene's `look/` could still push a thing, and this does not see it. The
  * sources and the music are not here: the grey film's approval hashes them (`process/inputs.ts`),
  * and a change to one opens that approval again before anything is compared here.
+ *
+ * Which files a scene has is what a render of it would be served (`pictureInputs`), for its own
+ * folder and for the folder of each page `beat.json` puts elsewhere. A clip kept there may be
+ * large, so a submit hashes the files first (`hashedFiles`) and builds the fingerprint from those
+ * hashes in one synchronous pass, which refuses a file changed or added in between.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, realpathSync, statSync } from "node:fs";
-import { posix } from "node:path";
-import type { FilmLock, Stage } from "@framevise/spec";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, posix, relative } from "node:path";
+import type { BeatFilm, FilmLock, FormatId, Stage } from "@framevise/spec";
 import { buildCues } from "../cues/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { inside } from "./confine.ts";
 import { SWAP } from "./fingerprint.ts";
-import { neverDrawn } from "./picture.ts";
-import { readFilm, readFilmFile } from "./read.ts";
+import {
+  type Digests,
+  fileDigest,
+  identity,
+  Moved,
+  neverDrawn,
+  PASSES,
+  type Part,
+  parts,
+  pictureInputs,
+} from "./picture.ts";
+import { type FilmFolder, readFilm, readFilmFile } from "./read.ts";
 
 /** The gate whose approval is the lock, on whichever step it is. */
 export const GREY_GATE = "animatic";
@@ -40,9 +55,9 @@ const FREE = new Set([
 const SOURCES = new Set(["sources", "timeline"]);
 
 /** In a scene's folder, everything is movement but these. */
-const NOT_MOVEMENT = new Set(["look", "renders", "times.js"]);
-/** What a render draws of HyperFrames' own folder that could move a thing. */
-const STUDIO = ["studio-motion.json", "studio-manual-edits.json"];
+const NOT_MOVEMENT = ["look", "renders", "times.js"];
+/** A page's folder outside its scene keeps a look apart too; a `times.js` there is not derived. */
+const NOT_MOVEMENT_ELSEWHERE = ["look", "renders"];
 
 const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
@@ -66,16 +81,176 @@ export function greyStep(stages: readonly Stage[]): Stage | undefined {
   return at >= 0 && (look < 0 || at < look) ? stages[at] : undefined;
 }
 
-/** The film's fingerprint as it is now; refuses a film that cannot be read. */
-export function lockOf({ dir }: { dir: string }): FilmLock {
-  const { dir: root, film, beats, words } = readFilm(dir);
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
+
+/** A movement file of a scene: by its path in the film, where it is and how it was found. */
+interface Found {
+  path: string;
+  /** Where its bytes are, links followed; none for a link that leads nowhere. */
+  real?: string;
+  /** Its inode, size and times as listed. */
+  id?: string;
+}
+
+/** A file's hash as known for the listing of it, or undefined for one changed or added since. */
+type Known = (key: string) => string | undefined;
+
+const keyOf = (real: string, id: string) => `${real}\0${id}`;
+
+/** The film read, with each scene's movement files listed by stats alone. */
+function listing(dir: string) {
+  const folder = readFilm(dir);
+  const { film } = folder;
   if (!("beats" in film)) {
-    throw new RefusalError({
-      error: "validation",
-      message: 'film.json is one composition now, and the grey film has scenes: put "beats" back',
-    });
+    throw refuse(
+      'film.json is one composition now, and the grey film has scenes: put "beats" back',
+    );
   }
-  const { beats: refs, formats, world, sound, ...rest } = film;
+  const files = sceneFiles({ ...folder, film });
+  return { ...folder, film, files };
+}
+
+/** The movement files of each scene, in the film's order. */
+function sceneFiles({ dir: root, film, beats }: FilmFolder & { film: BeatFilm }): Found[][] {
+  const folders = film.beats.map((ref) => posix.join(ref.dir, ".").replace(/\/$/, ""));
+  const top = film.beats.find((_, i) => folders[i] === ".");
+  if (top) throw atTop(`scene ${top.id}'s folder`);
+  const movement = (path: string, served: string) => {
+    const under = (at: string, names: string[]) =>
+      names.some((n) => path === `${at}/${n}` || path.startsWith(`${at}/${n}/`));
+    if (folders.some((f) => under(f, NOT_MOVEMENT))) return false;
+    return folders.includes(served) || !under(served, NOT_MOVEMENT_ELSEWHERE);
+  };
+
+  return parts(film).map((part, i) => {
+    const own = folders[i] as string;
+    const found = new Map<string, Found>();
+    const add = (path: string) => found.set(path, at(root, path));
+    const pages = Object.entries(beats[part.id]?.roots ?? {}) as [FormatId, string][];
+    // The scene's own folder, asked for by a file that is surely in it.
+    const [format] = pages[0] ?? [];
+    const asked: [served: string, format: FormatId, page: string][] = format
+      ? [[own, format, `${own}/beat.json`]]
+      : [];
+    for (const [format, page] of pages) {
+      if (!statSync(join(root, page), { throwIfNoEntry: false })?.isFile()) continue;
+      // A page it names counts wherever it lies, a `look/` among them.
+      add(page);
+      if (page.startsWith(`${own}/`)) continue;
+      const served = dirname(page);
+      if (served === ".") throw atTop(`${part.id}'s page ${page}`);
+      asked.push([served, format, page]);
+    }
+    for (const [served, format, page] of asked) {
+      for (const path of servedPaths(
+        root,
+        film,
+        { ...part, roots: { [format]: page } },
+        format,
+        served,
+      )) {
+        if (movement(path, served)) add(path);
+      }
+    }
+    return [...found.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+  });
+}
+
+const atTop = (what: string) =>
+  refuse(
+    `${what} is at the film's top folder, where a render is served every file of the film: ` +
+      "move it into a folder of its own under beats/",
+  );
+
+/**
+ * The paths a render of `part` would be served from its folder `folder`, as `picture.ts` lists
+ * them, each link followed to what it leads to.
+ */
+function servedPaths(
+  root: string,
+  film: BeatFilm,
+  part: Part,
+  format: FormatId,
+  folder: string,
+): string[] {
+  const { entries } = pictureInputs(root, film, part, format);
+  // Listed by where the folder really is, which a link may put elsewhere in the film.
+  const real = relative(root, realpathSync(join(root, folder)));
+  if (real === "") throw atTop(folder);
+  const named = (path: string) =>
+    path.startsWith(`${real}/`) ? `${folder}${path.slice(real.length)}` : undefined;
+  return entries.flatMap((entry) => {
+    const path = named("link" in entry ? String(entry.link[0]) : entry.path);
+    if (path === undefined) return [];
+    return "link" in entry ? through(root, path) : [path];
+  });
+}
+
+/** The files at and under a path that is a link: itself, or what its folder holds. */
+function through(root: string, path: string, above = new Set<string>()): string[] {
+  if (!statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory()) return [path];
+  const real = realpathSync(join(root, path));
+  if (above.has(real)) return [];
+  if (real !== root && !inside(root, real)) throw leadsOut(path);
+  above.add(real);
+  const found = readdirSync(real)
+    .sort()
+    .map((name) => posix.join(path, name))
+    .filter((p) => !neverDrawn(p, false) && !SWAP.test(p))
+    .flatMap((p) => through(root, p, above));
+  above.delete(real);
+  return found;
+}
+
+const leadsOut = (path: string) =>
+  refuse(`${path} leads outside the film folder; put a copy of what it holds in its place`);
+
+function at(root: string, path: string): Found {
+  if (!statSync(join(root, path), { throwIfNoEntry: false })) return { path };
+  const real = realpathSync(join(root, path));
+  if (!inside(root, real)) throw leadsOut(path);
+  const stat = statSync(real, { bigint: true });
+  if (!stat.isFile()) throw refuse(`${path} is not a file; remove it`);
+  return { path, real, id: identity(stat) };
+}
+
+/**
+ * The hash of each of the film's movement files, read in chunks while the engine goes on, by where
+ * it is and how it was found. `digests` keeps each until the file is touched.
+ */
+export async function hashedFiles(
+  { dir }: { dir: string },
+  digests: Digests,
+): Promise<ReadonlyMap<string, string>> {
+  for (let pass = 1; ; pass++) {
+    try {
+      const hashed = new Map<string, string>();
+      for (const { real, id } of listing(dir).files.flat()) {
+        if (real === undefined || id === undefined) continue;
+        const key = keyOf(real, id);
+        const digest = digests.get(key) ?? fileDigest(real, id);
+        digests.set(key, digest);
+        digest.catch(() => digests.delete(key));
+        hashed.set(key, await digest);
+      }
+      return hashed;
+    } catch (e) {
+      if (!(e instanceof Moved) || pass === PASSES) throw e;
+    }
+  }
+}
+
+/** Reads a file here and now, for a caller that has hashed none. */
+const readNow: Known = (key) => sha(readFileSync(key.slice(0, key.indexOf("\0"))));
+
+/**
+ * The film's fingerprint as it is now; refuses a film that cannot be read. With `hashed`, no file's
+ * bytes are read here but `beat.json`'s, and a file it has no hash of is `Moved`.
+ */
+export function lockOf({ dir }: { dir: string }, hashed?: ReadonlyMap<string, string>): FilmLock {
+  const { dir: root, film, beats, words, files } = listing(dir);
+  const known: Known = hashed ? (key) => hashed.get(key) : readNow;
+  const { beats: refs, formats, world, sound, fps, ...rest } = film;
   const { tokens: _, text, ...otherWorld } = world;
   const { mix: __, music: ___, ...otherSound } = sound;
   const other = Object.entries({
@@ -85,7 +260,15 @@ export function lockOf({ dir }: { dir: string }): FilmLock {
   }).filter(([name]) => !FREE.has(name) && !SOURCES.has(name));
 
   const { table } = buildCues({ film, beats, words });
-  const spans = beatSpans(refs, film.fps);
+  const spans = beatSpans(refs, fps);
+  const folders = new Set(refs.map((ref) => posix.join(ref.dir, "beat.json")));
+  const hashOfFile = ({ path, real, id }: Found): string => {
+    if (real === undefined || id === undefined) return "leads nowhere";
+    if (folders.has(path)) return withoutEffects(readFilmFile(root, path));
+    const digest = known(keyOf(real, id));
+    if (digest === undefined) throw new Moved();
+    return digest;
+  };
   const scenes = refs.map((ref, i) => {
     const { id, dur, ...entry } = ref;
     const cues: Record<string, Record<string, number>> = {};
@@ -95,74 +278,31 @@ export function lockOf({ dir }: { dir: string }): FilmLock {
       const frames = Object.entries(cue.frames).map(([f, at]) => [f, at - (spans[i]?.from ?? 0)]);
       cues[`${cue.kind} "${cue.name}"${nth}`] = Object.fromEntries(frames);
     }
-    const pages = Object.values(beats[id]?.roots ?? {});
-    return { id, dur, entry: hashOf(entry), cues, files: movementFiles(root, ref.dir, pages) };
+    return {
+      id,
+      dur,
+      entry: hashes(entry),
+      cues,
+      files: Object.fromEntries((files[i] ?? []).map((f) => [f.path, hashOfFile(f)])),
+    };
   });
 
   return {
-    fps: film.fps,
+    fps,
     formats: Object.fromEntries(
       Object.entries(formats).map(([id, { floors: _, ...format }]) => [id, hashOf(format)]),
     ),
-    text: Object.fromEntries(Object.entries(text).map(([id, said]) => [id, hashOf(said)])),
-    other: Object.fromEntries(other.map(([name, value]) => [name, hashOf(value)])),
+    text: hashes(text),
+    other: hashes(Object.fromEntries(other)),
     scenes,
   };
 }
 
+const hashes = (of: object) =>
+  Object.fromEntries(Object.entries(of).map(([name, value]) => [name, hashOf(value)]));
+
 const prefixed = (name: string, of: object) =>
   Object.fromEntries(Object.entries(of).map(([key, value]) => [`${name}.${key}`, value]));
-
-/**
- * The hash of each file of a scene's folder that is movement, and of each page it names elsewhere,
- * by its path in the film. A link counts as what it leads to.
- */
-function movementFiles(
-  root: string,
-  dir: string,
-  pages: readonly string[],
-): Record<string, string> {
-  const folder = posix.join(dir, ".").replace(/\/$/, "");
-  const files: Record<string, string> = {};
-  const add = (path: string) => {
-    const bytes = readFilmFile(root, path);
-    files[path] = path === posix.join(folder, "beat.json") ? withoutEffects(bytes) : sha(bytes);
-  };
-  /** The real folders being walked, so a link back to one of them ends there. */
-  const above = new Set<string>();
-  const walk = (at: string) => {
-    const real = realpathSync(posix.join(root, at));
-    if (above.has(real)) return;
-    if (real !== root && !inside(root, real)) {
-      throw new RefusalError({
-        error: "validation",
-        message: `${at} leads outside the film folder; put a copy of what it holds in its place`,
-      });
-    }
-    above.add(real);
-    for (const name of readdirSync(real).sort()) {
-      const path = posix.join(at, name);
-      if (at === folder && NOT_MOVEMENT.has(name)) continue;
-      if (neverDrawn(path, false) || SWAP.test(path)) continue;
-      if (name === ".hyperframes") {
-        for (const own of STUDIO) {
-          if (statSync(posix.join(root, path, own), { throwIfNoEntry: false })) {
-            add(posix.join(path, own));
-          }
-        }
-        continue;
-      }
-      const found = statSync(posix.join(root, path), { throwIfNoEntry: false });
-      if (!found) files[path] = "leads nowhere";
-      else if (found.isDirectory()) walk(path);
-      else add(path);
-    }
-    above.delete(real);
-  };
-  walk(folder);
-  for (const page of pages) if (!page.startsWith(`${folder}/`)) add(page);
-  return files;
-}
 
 /** `beat.json` without its effects, which are not timing. */
 function withoutEffects(bytes: Buffer): string {
@@ -193,54 +333,97 @@ function changes<T>(was: Record<string, T>, is: Record<string, T>): [name: strin
   );
 }
 
-/** What differs between two fingerprints, each in words that name the scene or the file. */
-export function differences(was: FilmLock, is: FilmLock): string[] {
-  const lines: string[] = [];
-  if (was.fps !== is.fps) lines.push(`the film runs at ${is.fps} fps, not ${was.fps}`);
+/** A difference in words, with the scene it is of when it is of one. */
+interface Difference {
+  scene?: number;
+  said: string;
+}
+
+function compare(was: FilmLock, is: FilmLock): Difference[] {
+  const lines: Difference[] = [];
+  const say = (said: string, scene?: number) =>
+    lines.push({ said, ...(scene === undefined ? {} : { scene }) });
+  if (was.fps !== is.fps) say(`the film runs at ${is.fps} fps, not ${was.fps}`);
   for (const [id, how] of changes(was.formats, is.formats)) {
     const said = {
       new: `a new format ${id}`,
       gone: `format ${id} was taken out`,
       changed: `the size or safe zones of format ${id} changed`,
     };
-    lines.push(said[how]);
+    say(said[how]);
   }
   for (const [id, how] of changes(was.text, is.text)) {
     const said = { new: "is new", gone: "was taken out", changed: "changed" };
-    lines.push(`the words on screen "${id}" ${said[how]}`);
+    say(`the words on screen "${id}" ${said[how]}`);
   }
-  for (const [name] of changes(was.other, is.other)) lines.push(`film.json's ${name} changed`);
+  for (const [name] of changes(was.other, is.other)) say(`film.json's ${name} changed`);
 
   const before = new Map(was.scenes.map((s) => [s.id, s]));
   const now = new Set(is.scenes.map((s) => s.id));
-  for (const { id } of was.scenes) if (!now.has(id)) lines.push(`scene "${id}" was taken out`);
+  for (const { id } of was.scenes) if (!now.has(id)) say(`scene "${id}" was taken out`);
   const order = (scenes: FilmLock["scenes"], other: { has(id: string): boolean }) =>
     JSON.stringify(scenes.map((s) => s.id).filter((id) => other.has(id)));
-  if (order(was.scenes, now) !== order(is.scenes, before)) {
-    lines.push("the scenes are in another order");
-  }
+  if (order(was.scenes, now) !== order(is.scenes, before)) say("the scenes are in another order");
+  /** A file two scenes are served is named once. */
+  const named = new Set<string>();
   is.scenes.forEach((scene, i) => {
     const name = `scene ${i + 1}`;
     const old = before.get(scene.id);
     if (!old) {
-      lines.push(`${name} ("${scene.id}") is new`);
+      say(`${name} ("${scene.id}") is new`, i);
       return;
     }
     if (old.dur !== scene.dur) {
       const by = Math.round(Math.abs(scene.dur - old.dur) * 1000) / 1000;
-      lines.push(`${name} is ${by} s ${scene.dur > old.dur ? "longer" : "shorter"}`);
+      say(`${name} is ${by} s ${scene.dur > old.dur ? "longer" : "shorter"}`, i);
     }
-    if (old.entry !== scene.entry) lines.push(`${name}'s entry in film.json changed`);
+    for (const [field, how] of changes(old.entry, scene.entry)) {
+      const said = { new: "is new", gone: "was taken out", changed: "changed" };
+      say(`${name}'s ${field} in film.json ${said[how]}`, i);
+    }
     const cued = cueDifferences(old.cues, scene.cues, name);
-    lines.push(...cued);
+    for (const said of cued) say(said, i);
     for (const [path, how] of changes(old.files, scene.files)) {
       // A cue already named says what changed in its own file.
       if (cued.length > 0 && path.endsWith("/beat.json") && how === "changed") continue;
       const said = { new: "is new", gone: "is gone", changed: "changed" };
-      lines.push(`${path} ${said[how]}`);
+      const line = `${path} ${said[how]}`;
+      if (named.has(line)) continue;
+      named.add(line);
+      say(line, i);
     }
   });
   return lines;
+}
+
+/** What differs between two fingerprints, each in words that name the scene or the file. */
+export const differences = (was: FilmLock, is: FilmLock): string[] =>
+  compare(was, is).map((d) => d.said);
+
+/** The most lines the page lists, and the most differences one line names. */
+const LINES_MAX = 20;
+const ON_LINE_MAX = 4;
+
+const capped = (all: readonly string[], most: number) =>
+  all.length > most ? [...all.slice(0, most), `and ${all.length - most} more`] : [...all];
+
+/** The differences for the page: one line for each scene, and one for each of the film's own. */
+export function pageLines(was: FilmLock, is: FilmLock): string[] {
+  const lines: string[][] = [];
+  const scenes = new Map<number, string[]>();
+  for (const { scene, said } of compare(was, is)) {
+    const line = scene === undefined ? undefined : scenes.get(scene);
+    if (line) line.push(said);
+    else {
+      const own = [said];
+      lines.push(own);
+      if (scene !== undefined) scenes.set(scene, own);
+    }
+  }
+  return capped(
+    lines.map((line) => capped(line, ON_LINE_MAX).join("; ")),
+    LINES_MAX,
+  );
 }
 
 function cueDifferences(

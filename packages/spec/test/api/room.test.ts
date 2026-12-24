@@ -68,7 +68,7 @@ describe("room API", () => {
       allowedJobs: [],
       gate: "look",
     };
-    const scene = { id: "b1", dur: 1, entry: "e", cues: { a: { "9x16": 3 } }, files: {} };
+    const scene = { id: "b1", dur: 1, entry: { dir: "h" }, cues: { a: { "9x16": 3 } }, files: {} };
     const lock = { fps: 25, formats: {}, text: {}, other: {}, scenes: [scene] };
     assert.ok(ok(Submission, stage));
     assert.ok(ok(Submission, { ...stage, lock }));

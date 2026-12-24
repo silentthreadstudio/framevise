@@ -6,9 +6,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  closeSync,
   copyFileSync,
+  ftruncateSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -16,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, DEFAULT_STAGES, type Verdict } from "@framevise/spec";
 import { buildCueFile } from "../../src/api/cues.ts";
@@ -24,7 +27,7 @@ import { openFilms } from "../../src/api/films.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
-import { lockOf, moved } from "../../src/film/lock.ts";
+import { lockOf, moved, pageLines } from "../../src/film/lock.ts";
 import { pictureOf } from "../../src/film/made.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
@@ -57,7 +60,11 @@ const floors = (px: number) => ({ textPx: px, labelCapPx: px });
 let films = 0;
 
 /** A film of scenes b1 and b2, at the step after `concept`, whose grey film is not yet sent. */
-async function rig(definition: Json = stageGraph() as unknown as Json) {
+async function rig(
+  definition: Json = stageGraph() as unknown as Json,
+  /** Changes the film before anything of it is submitted. */
+  prepare: (dir: string) => void = () => {},
+) {
   const root = join(tmp, `rig-${++films}`);
   const dir = join(root, "demo");
   const home = join(root, "home");
@@ -102,6 +109,7 @@ async function rig(definition: Json = stageGraph() as unknown as Json) {
   }
   write("idea.md", "a film");
   write("script.md", "One line.\n");
+  prepare(dir);
   writeRegistry([{ dir, definition }], home);
   const journal = openJournal(join(root, "journal.db"));
   const stages = stageGraph().stages;
@@ -531,6 +539,151 @@ describe("what is not judged", () => {
     r.write("stylesheet.md", "warm paper");
     moving(r);
     assert.equal(await r.submit("look"), "");
+  });
+});
+
+const put = (dir: string, path: string, text: string) => {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  writeFileSync(join(dir, path), text);
+};
+const repage = (dir: string, id: string, folder: string) => {
+  const file = `beats/${id}/beat.json`;
+  const beat = JSON.parse(readFileSync(join(dir, file), "utf8")) as BeatJson;
+  beat.roots = { "9x16": posix.join(folder, "9x16.html"), "16x9": posix.join(folder, "16x9.html") };
+  for (const page of Object.values(beat.roots)) put(dir, page, "<html></html>");
+  put(dir, file, JSON.stringify(beat));
+};
+
+/** b2's pages outside its folder, b1 with what the renderer serves from its own state. */
+const elsewhere = (dir: string) => {
+  repage(dir, "b2", "pages/b2");
+  put(dir, "pages/b2/move.js", "// one");
+  put(dir, "beats/b1/.hyperframes/prepared-assets/move.js", "// one");
+  put(dir, "beats/b1/.hyperframes/requests/move.js", "// one");
+};
+
+describe("movement wherever a render is served it from", () => {
+  async function approved(prepare: (dir: string) => void) {
+    const r = await rig(stageGraph() as unknown as Json, prepare);
+    await r.greyFilm();
+    r.write("stylesheet.md", "warm paper");
+    return r;
+  }
+
+  for (const path of [
+    "pages/b2/move.js",
+    "pages/b2/9x16.html",
+    "beats/b1/.hyperframes/prepared-assets/move.js",
+    "beats/b1/.hyperframes/requests/move.js",
+  ]) {
+    test(`${path} changed is named`, async () => {
+      const r = await approved(elsewhere);
+      r.write(path, "// moved");
+      const said = await r.submit("look");
+      assert.match(said, REFUSED);
+      assert.ok(said.includes(`${path} changed`), said);
+    });
+  }
+
+  test("a page beat.json puts in its scene's look/ is named", async () => {
+    const r = await approved((dir) => repage(dir, "b1", "beats/b1/look"));
+    r.write("beats/b1/look/9x16.html", "<html>moved</html>");
+    assert.match(await r.submit("look"), /beats\/b1\/look\/9x16\.html changed/);
+  });
+
+  test("an honest change of a look still passes beside all of these", async () => {
+    const r = await approved(elsewhere);
+    r.write("beats/b1/look/grey.css", "body { color: tan }");
+    r.write("beats/b2/look/paper.svg", "<svg/>");
+    r.write("pages/b2/look/paper.svg", "<svg/>");
+    r.write("beats/b1/.hyperframes/history.json", "{}");
+    assert.equal(await r.submit("look"), "");
+  });
+
+  test("a page whose folder holds other scenes leaves their looks free", async () => {
+    const r = await approved((dir) => repage(dir, "b2", "beats"));
+    r.write("beats/b1/look/grey.css", "body { color: tan }");
+    r.write("beats/b1/times.js", "// derived");
+    assert.equal(await r.submit("look"), "");
+  });
+
+  test("a page at the film's top folder is refused at the grey film", async () => {
+    const r = await rig(stageGraph() as unknown as Json, (dir) => repage(dir, "b2", "."));
+    r.through("script");
+    await r.made("film/animatic");
+    assert.match(await r.submit("script"), /b2's page .*9x16\.html is at the film's top folder/);
+  });
+});
+
+describe("what a refusal and the page say", () => {
+  test("which field of a scene's entry changed, a title among them", async () => {
+    const r = await atLook();
+    film(r, (f) => Object.assign(f.beats[0], { title: "the opening" }));
+    assert.match(await r.submit("look"), /scene 1's title in film\.json is new\./);
+  });
+
+  test("a new frame rate once", async () => {
+    const r = await rig();
+    const lock = lockOf({ dir: r.dir });
+    film(r, (f) => Object.assign(f, { fps: 30 }));
+    const said = moved(lock, { dir: r.dir }).filter((line) => /fps/.test(line));
+    assert.deepEqual(said, ["the film runs at 30 fps, not 25"]);
+  });
+
+  test("one line for each scene, and how many it leaves out", async () => {
+    const r = await rig();
+    const lock = lockOf({ dir: r.dir });
+    film(r, (f) => (f.beats[1].dur = 0.8));
+    for (const name of ["a", "b", "c", "d", "e"]) r.write(`beats/b2/${name}.js`, "1");
+    r.write("beats/b1/move.js", "// moved");
+    assert.deepEqual(pageLines(lock, lockOf({ dir: r.dir })), [
+      "beats/b1/move.js changed",
+      "scene 2 is 0.4 s longer; beats/b2/a.js is new; beats/b2/b.js is new; beats/b2/c.js is new; and 2 more",
+    ]);
+    film(r, (f) => {
+      const text = f.world.text as Record<string, { en: string }>;
+      for (let i = 0; i < 30; i++) text[`w${i}`] = { en: "x" };
+    });
+    const lines = pageLines(lock, lockOf({ dir: r.dir }));
+    assert.equal(lines.length, 21);
+    assert.equal(lines.at(-1), "and 12 more");
+  });
+});
+
+describe("a large file in a scene's folder", () => {
+  test("is hashed while the engine goes on", async () => {
+    const r = await rig();
+    await r.greyFilm();
+    r.write("stylesheet.md", "warm paper");
+    const clip = openSync(join(r.dir, "beats/b1/look/clip.mp4"), "w");
+    ftruncateSync(clip, 2 ** 20);
+    closeSync(clip);
+    const own = openSync(join(r.dir, "beats/b1/clip.mp4"), "w");
+    ftruncateSync(own, 512 * 2 ** 20);
+    closeSync(own);
+    let last = performance.now();
+    let longest = 0;
+    const beat = () => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+    };
+    const ticks = setInterval(beat, 5);
+    const began = performance.now();
+    try {
+      assert.match(await r.submit("look"), /beats\/b1\/clip\.mp4 is new/);
+      beat();
+    } finally {
+      clearInterval(ticks);
+    }
+    const whole = performance.now() - began;
+    // Hashed in one go, the longest silence is the whole submit.
+    assert.ok(longest < whole / 2, `held ${Math.round(longest)} of ${Math.round(whole)} ms`);
+  });
+
+  test("changed between the hash and the submit is not judged", async () => {
+    const r = await rig();
+    assert.throws(() => lockOf({ dir: r.dir }, new Map()), /kept changing/);
   });
 });
 
