@@ -69,6 +69,23 @@ describe("process in film mode", () => {
       assertRefused(rig, () => p.next(), { expected: { gate: "research", status: "pending" } });
     }));
 
+  test("next at a waiting gate says the owner is awaited and how to wait, not that it failed", () =>
+    withFilm((rig) => {
+      const p = rig.process();
+      p.submit("research");
+      p.openGate("research");
+      const body = assertRefused(rig, () => p.next(), {
+        error: "out_of_order",
+        expected: { gate: "research", status: "pending" },
+      });
+      assert.equal(
+        body.message,
+        `the owner's approval of research is awaited, which is not an error: run framevise ` +
+          `gate wait ${RESEARCH} again while its status is pending`,
+      );
+      assert.equal(body.hint, `run framevise gate wait ${RESEARCH}`);
+    }));
+
   test("refuses to open a gate before its stage is submitted", () =>
     withFilm((rig) => {
       const p = rig.process();

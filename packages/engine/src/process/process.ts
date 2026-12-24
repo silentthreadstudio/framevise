@@ -308,7 +308,15 @@ export function openProcess({
     next: () => {
       const cur = current();
       if (!cur) return null;
-      return cur.submitted ? refuse(cur) : step(cur);
+      if (!cur.submitted) return step(cur);
+      if (cur.gate?.state !== "pending") return refuse(cur);
+      // Waiting for the owner is the loop going right: the message says so.
+      throw new RefusalError({
+        ...outOfOrder(cur),
+        message:
+          `the owner's approval of ${cur.stage.id} is awaited, which is not an error: run ` +
+          `framevise gate wait ${cur.gate.id} again while its status is pending`,
+      });
     },
     submit: (id, options) => {
       find(id);
