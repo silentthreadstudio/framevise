@@ -387,8 +387,10 @@ async function call(
         : response.status === 404
           ? `: check ${ELEVENLABS_VOICE}`
           : "";
-    const unknown = bill && cost === null && !nothing ? "; it may already be charged" : "";
-    throw new Error(`ElevenLabs answered HTTP ${response.status}${hint}${unknown}`);
+    let charge = "";
+    if (bill && cost === null && !nothing) charge = "; it may already be charged";
+    if (bill && cost) charge = `; ElevenLabs charged ${cost} credits`;
+    throw new Error(`ElevenLabs answered HTTP ${response.status}${hint}${charge}`);
   }
   return response;
 }

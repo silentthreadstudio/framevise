@@ -1034,7 +1034,10 @@ describe("voice-elevenlabs a figure far above its estimate", () => {
       speak: (_, res) => send(res, 422, {}, { "character-cost": "501" }),
     });
     const { job } = await s.speak().done;
-    assert.match(job.reason ?? "", /^ElevenLabs answered HTTP 422; elevenlabs reported 501 /);
+    assert.match(
+      job.reason ?? "",
+      /^ElevenLabs answered HTTP 422; ElevenLabs charged 501 credits; elevenlabs reported 501 /,
+    );
     assert.equal(job.reason?.split("more than 20 times").length, 2);
   });
 });
@@ -1779,4 +1782,16 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     assert.equal((await first.done).job.status, "done");
     assert.equal((await second.done).job.status, "done");
   });
+});
+
+describe("voice-elevenlabs an error answer with a charge", () => {
+  for (const status of [422, 500]) {
+    test(`says what an HTTP ${status} charged`, async (t) => {
+      const s = await setup(t, {
+        speak: (_, res) => send(res, status, {}, { "character-cost": "12" }),
+      });
+      const { job } = await s.speak().done;
+      assert.match(job.reason ?? "", new RegExp(`HTTP ${status}; ElevenLabs charged 12 credits$`));
+    });
+  }
 });
