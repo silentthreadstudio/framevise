@@ -41,7 +41,17 @@ export async function checkWordCuts(
   const { film, words, stem } = input;
   const unjudged = (message: string) =>
     judged("word-cuts", [{ ok: null, subject: film.id, message }]);
-  if (words.length === 0) return unjudged("no word timings to judge the voice slices by");
+  const over = talkedOver(film);
+  if (words.length === 0) {
+    const [first, ...rest] = over;
+    if (!first) return unjudged("no word timings to judge the voice slices by");
+    const none = {
+      ok: null,
+      subject: film.id,
+      message: "no word timings to judge the voice slices by",
+    };
+    return judged("word-cuts", [none, first, ...rest]);
+  }
   const findings: Finding[] = [];
   // A `voice` slice is of the source `voice`, whether or not the film lists it.
   const sources = filmSources(film);
@@ -74,8 +84,51 @@ export async function checkWordCuts(
     }
   }
   if (findings.length === 0) return unjudged("no beat has a voice slice");
-  findings.push(await sounds(film, words, stem, exec));
+  findings.push(...over, await sounds(film, words, stem, exec));
   return judged("word-cuts", findings);
+}
+
+/** The most lines one report gives to voices talking over each other. */
+const TALKED_OVER_MAX = 20;
+
+/**
+ * A voice still speaking when its beat ends, over another voice of a later beat: a line each, not
+ * judged, as two may be meant to talk at once only where one beat places them both.
+ */
+function talkedOver(film: BeatFilm): Finding[] {
+  const voices = new Set(filmSources(film).flatMap((v) => (v.kind === "voice" ? [v.id] : [])));
+  let start = 0;
+  const spoken = film.beats.flatMap((beat, i) => {
+    const at = start;
+    start += beat.dur;
+    return beatPlays(beat)
+      .filter((p) => voices.has(p.source))
+      .flatMap(({ source, segments }) =>
+        segments.map((g) => ({
+          source,
+          beat,
+          i,
+          from: at + g.at,
+          to: at + g.at + (g.to - g.from),
+          end: at + beat.dur,
+        })),
+      );
+  });
+  spoken.sort((a, b) => a.from - b.from);
+  const out = new Map<string, Finding>();
+  for (const a of spoken) {
+    if (a.to <= a.end + WORD_TOLERANCE) continue;
+    for (const b of spoken) {
+      if (b.from >= a.to || out.size >= TALKED_OVER_MAX) break;
+      if (b.i <= a.i || b.source === a.source) continue;
+      const subject = `beat ${a.beat.id}: voice "${a.source}" runs into beat ${b.beat.id}`;
+      const message =
+        `"${b.source}" starts at ${s(b.from)} s while "${a.source}" is still speaking, ` +
+        `until ${s(a.to)} s: cut one short or move it, unless both should talk at once`;
+      if (!out.has(subject)) out.set(subject, { ok: null, subject, message });
+    }
+  }
+  return [...out.values()];
 }
 
 /**

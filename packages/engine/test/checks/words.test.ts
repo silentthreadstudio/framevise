@@ -39,6 +39,11 @@ const check = async (f: BeatFilm, name: string, words = WORDS) => {
   const stem = await placedStem(f, await take(`take-${name}`), at(name));
   return checkWordCuts({ film: f, words, stem });
 };
+/** A stem nothing is read from: it has no sound. */
+const silent: Exec = async (_, options) => {
+  options?.onLine?.(JSON.stringify({ streams: [], format: { duration: "1" } }));
+  return { code: 0, signal: null, stderr: "" };
+};
 const failed = (r: Awaited<ReturnType<typeof checkWordCuts>>) =>
   r.findings.filter((f) => f.ok !== true).map((f) => [f.subject, f.ok, f.message]);
 
@@ -366,5 +371,56 @@ describe("word cuts on the hash map (calibration, local-only)", () => {
       }
     }
     assert.deepEqual(wrong, []);
+  });
+});
+
+describe("two voices", () => {
+  const two = (...plays: NonNullable<BeatFilm["beats"][number]["plays"]>[]): BeatFilm => {
+    const { timeline: _, ...rest } = beatFilm({ b1: 2, b2: 2 });
+    const beats = rest.beats.map((beat, i) => ({ ...beat, plays: plays[i] ?? [] }));
+    const voice = {
+      kind: "voice" as const,
+      take: "t",
+      words: "w.json",
+      aligner: { model: "m", stepMs: 20 },
+    };
+    return {
+      ...rest,
+      beats,
+      sources: [
+        { id: "voice", ...voice },
+        { id: "host", ...voice },
+      ],
+    };
+  };
+  const plays = (source: string, from: number, to: number) => ({
+    source,
+    segments: [{ from, to, at: 0 }],
+  });
+  const HOST: Word = { id: "h0", text: "Host", start: 0.5, end: 1.5, source: "host" };
+
+  test("are each cut against their own words", async () => {
+    const f = two([plays("voice", 0, 1)]);
+    const report = await checkWordCuts(
+      { film: f, words: [...WORDS, HOST], stem: at("none.wav") },
+      silent,
+    );
+    assert.deepEqual(
+      report.findings.slice(0, 2).map((x) => x.ok),
+      [true, true],
+    );
+  });
+
+  test("talking over each other across a beat boundary get a line", async () => {
+    const f = two([plays("voice", 0, 3)], [plays("host", 0, 1)]);
+    for (const words of [[...WORDS, HOST], []]) {
+      const report = await checkWordCuts({ film: f, words, stem: at("none.wav") }, silent);
+      const line = report.findings.find(
+        (x) => x.subject === 'beat b1: voice "voice" runs into beat b2',
+      );
+      assert.equal(line?.ok, null);
+      assert.match(line?.message ?? "", /"host" starts at 2\.000 s.*until 3\.000 s/);
+      assert.equal(report.ok, false);
+    }
   });
 });
