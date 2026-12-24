@@ -121,7 +121,7 @@ first key of `film.json` `formats`.
 </html>
 ```
 
-- `data-width` and `data-height` are the format's `w` and `h`. `data-duration` is 5 to 8.
+- `data-width` and `data-height` are the format's `w` and `h`; another size is refused. `data-duration` is 5 to 8.
 - Show one thing: the option's main change (its `carrier`).
 - Plain shapes in `#3a3f47`, `#8b929c` and `#eceef1`, and one accent, `#e8a33d`. No words, pictures,
   files or sound.
@@ -133,6 +133,9 @@ Then run `{{profile.cli.name}} render sketches/<id> --json`, again while it is `
 `sketches/<id>/strip.png`, eight frames from first to last. If the change does not show, fix the
 page and render again. If it `failed`, fix what the miss says. An option whose sketch still fails is
 submitted all the same.
+
+Draw the sketch again when the option's `sentence` or `carrier` changes: the old one shows the old
+idea.
 
 A sketch is never picture of the film. The picked one's page may start its scene.
 
