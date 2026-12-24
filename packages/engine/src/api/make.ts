@@ -8,7 +8,7 @@
  * Nothing is written but by the jobs. Each video or mix is one job, after the film's renders in its
  * queue, and is answered as a render is: within 45 s, and the same request made again waits on it.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import { delimiter, join, posix } from "node:path";
 import {
   type AssembleOutput as AssembleOutputRow,
@@ -32,14 +32,13 @@ import {
   type Digests,
   engineWritten,
   framesFolder,
-  framesStamp,
+  framesStand,
+  keptFrames,
   parts,
-  pictureHash,
 } from "../film/picture.ts";
 import { readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob, type AssembleOutput } from "../jobs/assemble.ts";
-import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
-import { askedAbout, frameFile } from "../jobs/hyperframes.ts";
+import { drawnWith } from "../jobs/fonts/record.ts";
 import {
   AUDIO_WORKER,
   MIX_KIND,
@@ -141,23 +140,9 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     for (const part of parts(spec)) {
       if (beat !== undefined && part.id !== beat) continue;
       const own = { ...part, roots: beatRoots(film.dir, part) };
-      const folder = framesFolder(part.id, format);
-      const stamp = filmPath(film.dir, framesStamp(part.id, format));
-      const stamped = lstatSync(stamp, { throwIfNoEntry: false })?.isFile()
-        ? readFileSync(stamp, "utf8")
-        : undefined;
-      const frames = filmPath(film.dir, folder);
-      const whole = Array.from({ length: part.count }, (_, f) => frameFile(f)).every((file) =>
-        existsSync(join(frames, file)),
-      );
-      const hash = whole
-        ? await pictureHash(film.dir, spec, own, format, written, digests, undefined)
-        : undefined;
-      const replaced = replacedSince(film.dir, frames);
-      const { standIns } = drawnWith(frames);
-      const current = hash !== undefined && hash === stamped;
-      const asked = askedAbout(frames);
-      if (current && asked && replaced.length === 0 && standIns.length === 0) continue;
+      const kept = await keptFrames(film.dir, spec, own, format, written, digests);
+      if (framesStand(kept)) continue;
+      const { current, asked, replaced, standIns } = kept;
       const what = `beat ${part.id} in ${format}`;
       // Why, where the pages are as they were and only the fonts are not.
       const why = replaced.length > 0 ? `${replaced.join(" and ")} is now kept whole, ` : "";

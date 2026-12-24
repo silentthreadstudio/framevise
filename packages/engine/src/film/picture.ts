@@ -466,8 +466,8 @@ export const framesStand = (k: KeptFrames) =>
   k.current && k.asked && k.replaced.length === 0 && k.standIns.length === 0;
 
 /**
- * The frames kept for `part` (with its roots) in `format`, judged as `assemble` judges them before
- * it asks for a render (`api/make.ts`). A still is one frame of many, and so no render of a part.
+ * The frames kept for `part` (with its roots) in `format`. `assemble` and `submit build` both ask
+ * for a render by this. A still is one frame of many, and so no render of a part.
  */
 export async function keptFrames(
   dir: string,

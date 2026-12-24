@@ -1571,23 +1571,6 @@ async function atCritique(id: string, prepare: (dir: string) => void = () => {})
   return f;
 }
 
-/**
- * That `assemble`, at a step which takes it, and `submit build`, at build, both ask for a render.
- * What `submit build` says.
- */
-async function bothAsk(f: Made): Promise<string> {
-  await assert.rejects(f.assemble(), (e: unknown) => {
-    assert.ok(e instanceof RefusalError, String(e));
-    const said = [e.message, ...(e.body.misses ?? []).map((m) => m.message), e.body.hint];
-    assert.match(said.join("\n"), /framevise render|render it again/);
-    return true;
-  });
-  reach(f.journal, f.id, "build");
-  const said = await against(f, "build");
-  assert.match(said, /framevise render/);
-  return said;
-}
-
 const stillPlan = (dir: string) =>
   json(join(dir, "styleframes/plan.json"), {
     moments: ["b1", "b2"].map((beat) => ({ id: `m-${beat}`, beat, t: 0, why: "x" })),
@@ -1605,7 +1588,7 @@ async function built(f: Made): Promise<string> {
   return said;
 }
 
-describe("submit build asks for every frame, as assemble does", () => {
+describe("submit build asks for every frame", () => {
   const still = async (f: Made) => {
     stillPlan(f.dir);
     const response = await settled(() =>
@@ -1630,24 +1613,24 @@ describe("submit build asks for every frame, as assemble does", () => {
   });
 
   test("a scene made longer is asked for again", async () => {
-    const f = await newFilm("longer", "script");
+    const f = await newFilm("longer", "build");
     await f.render();
     const spec = JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8"));
     spec.beats[1].dur = 3;
     json(join(f.dir, "film.json"), spec);
-    assert.match(await bothAsk(f), /scene b2/);
+    assert.match(await against(f, "build"), /scene b2/);
     assert.equal(await built(f), "");
   });
 
   test("a render in a stand-in font does not count", async () => {
-    const f = await newFilm("standin", "script");
+    const f = await newFilm("standin", "build");
     await f.render();
-    done(await f.assemble());
     for (const beat of ["b1", "b2"]) {
       const folder = join(f.dir, `.fv/frames/${beat}/9x16.noindex`);
       json(join(folder, ".fonts.json"), { letters: [], standIns: ["Zz is missing"], notes: [] });
     }
-    assert.match(await bothAsk(f), /scene b1 \(9x16\) and scene b2 \(9x16\).*Zz is missing/);
+    const said = await against(f, "build");
+    assert.match(said, /scene b1 \(9x16\) and scene b2 \(9x16\).*Zz is missing/);
     assert.equal(await built(f), "");
   });
 
@@ -1665,10 +1648,10 @@ describe("submit build asks for every frame, as assemble does", () => {
   });
 
   test("deleted frames are asked for again", async () => {
-    const f = await newFilm("nofv", "script");
+    const f = await newFilm("nofv", "build");
     await f.render();
     rmSync(join(f.dir, ".fv"), { recursive: true });
-    assert.match(await bothAsk(f), /scene b1 .* and scene b2/);
+    assert.match(await against(f, "build"), /scene b1 .* and scene b2/);
     assert.equal(await built(f), "");
   });
 });
