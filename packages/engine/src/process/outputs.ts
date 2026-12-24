@@ -563,9 +563,6 @@ export function keepSketch(dir: string, id: string, round: number, format: strin
   }
 }
 
-/** The input of a concept's approval that holds what the owner is told of each idea's sketch. */
-export const SKETCHES_TOLD = `${SKETCHES}warnings`;
-
 type Told = "fine" | "stale" | "failed" | "none" | "gone";
 
 /** What the card says of an idea's sketch comes of this much of its record. */

@@ -529,7 +529,7 @@ describe("what the owner was told of a sketch, while the gate waits", () => {
     test(`${name}: refused, and the gate still tells what it did`, async () => {
       await waiting(before);
       change();
-      await assert.rejects(async () => approve(), /sketches\/warnings changed since/);
+      await assert.rejects(async () => approve(), /what was told of the sketches changed since/);
       assert.equal(toldAtTheGate(), told);
     });
   }
@@ -546,7 +546,7 @@ describe("what the owner was told of a sketch, while the gate waits", () => {
     const append = journal.appendApproval.bind(journal);
     journal.appendApproval = (slug, row) => {
       if (row.what !== "submitted") return append(slug, row);
-      const { "sketches/warnings": _, ...inputs } = row.inputs;
+      const { "what was told of the sketches": _, ...inputs } = row.inputs;
       return append(slug, { ...row, inputs });
     };
     await submit();

@@ -19,9 +19,10 @@ import {
   type Inputs,
   olderHashes,
   SKETCHES,
+  SKETCHES_TOLD,
   UNTIL_APPROVED,
 } from "./inputs.ts";
-import { SKETCHES_TOLD, sketchTold } from "./outputs.ts";
+import { sketchTold } from "./outputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");

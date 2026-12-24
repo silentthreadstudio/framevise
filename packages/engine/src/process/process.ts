@@ -39,8 +39,8 @@ import {
 import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
-import { approvalsOf, type Inputs, SKETCHES } from "./inputs.ts";
-import { SKETCHES_TOLD, sketchNotes, sketchRound, sketchTold, toldOf } from "./outputs.ts";
+import { approvalsOf, type Inputs, SKETCHES, SKETCHES_TOLD } from "./inputs.ts";
+import { sketchNotes, sketchRound, sketchTold, toldOf } from "./outputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {

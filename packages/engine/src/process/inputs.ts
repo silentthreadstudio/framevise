@@ -9,6 +9,12 @@ import type { Journal } from "../journal/index.ts";
 /** Where each idea keeps its moving sketch, `sketches/<idea>/`. */
 export const SKETCHES = "sketches/";
 
+/**
+ * The input of a concept's approval that holds what the owner is told of each idea's sketch. A
+ * refusal names it, so it reads as words.
+ */
+export const SKETCHES_TOLD = "what was told of the sketches";
+
 /** A hash by the name of each thing an approval was made from or showed. */
 export type Inputs = Record<string, string>;
 
@@ -59,7 +65,8 @@ export const recordable = (step: string, submitted: Inputs): Inputs =>
   Object.fromEntries(
     Object.entries(submitted).filter(
       ([name]) =>
-        !UNTIL_APPROVED[step]?.includes(name) && !(step === "concept" && name.startsWith(SKETCHES)),
+        !UNTIL_APPROVED[step]?.includes(name) &&
+        !(step === "concept" && (name.startsWith(SKETCHES) || name === SKETCHES_TOLD)),
     ),
   );
 
