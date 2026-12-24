@@ -28,7 +28,7 @@ function assertRecorded(base: string, root: (host: string) => string): InstallRe
 test("a fresh project gets a working Claude Code setup", () =>
   withRig(async ({ ctx, project }) => {
     const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
-    assert.equal(result.version, "2.1.353");
+    assert.equal(result.host_version, "2.1.353");
     for (const path of [
       ".claude/agents/fv-director.md",
       ".claude/skills/fv-directing/SKILL.md",

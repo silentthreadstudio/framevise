@@ -240,7 +240,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     ok: true,
     scope,
     host,
-    version,
+    host_version: version,
     cli: CLI,
     notes: notesFor(host, scope, answers),
     ...out,
