@@ -57,7 +57,7 @@ const RUN = {
     "bun unlink",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell's ${}, as the README writes it
     'pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"',
-    'ps -ww -p "$pid" -o command= | grep -qE \'(engine/src/main\\.ts|framevise-engine) serve$\' && kill "$pid"',
+    '[ -n "$pid" ] && ps -ww -p "$pid" -o command= | grep -qE \'(engine/src/main\\.ts|framevise-engine) serve$\' && kill "$pid"',
   ],
 };
 
