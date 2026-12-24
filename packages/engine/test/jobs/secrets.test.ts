@@ -33,6 +33,9 @@ const SETTINGS = [
   // How a test run is known, so it is refused the owner's home and keys.
   "NODE_ENV",
   "NODE_TEST_CONTEXT",
+  // Where the renderer keeps its temporary files, inside the job's own folder.
+  "FRAMEVISE_RENDER_TMP",
+  "TMPDIR",
 ];
 
 /** A provider's name in quotes, such as a runner would pass to `readSecrets`. */
