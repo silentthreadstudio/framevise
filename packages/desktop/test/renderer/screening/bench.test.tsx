@@ -273,6 +273,44 @@ test("a film with no sound reads so, and keeps its picture timing", () => {
   expect(rows).toContain("| tall | space to picture: median, ms | 30 |");
 });
 
+describe("rules that a test has to be able to break", () => {
+  test("no note is placed past the end of its video", () => {
+    expect(placed(note("late", { time: 20 }), 3, 8)).toBeUndefined();
+    expect(placed(note("in", { time: 10 }), 3, 8)).toEqual({ from: 7 });
+  });
+
+  test("a scene with no length takes every scene's place with it", () => {
+    const beats = [{ id: "b1", dur: 2 }, { id: "b2" }];
+    expect(scenesOf(JSON.stringify({ beats }))).toEqual([]);
+  });
+
+  test("the folded line is as loud as what plays, not as the takes that do not", () => {
+    const lane = (key: string, peaks: number[], dim = false) => ({ key, label: key, peaks, dim });
+    const html = renderToStaticMarkup(
+      <Timeline
+        transport={
+          { subscribe: () => () => {}, current: () => ({}), go: () => {} } as unknown as Transport
+        }
+        rate={30}
+        offset={0}
+        enabled={false}
+        checking={false}
+        scenes={[]}
+        sound={{ lanes: [lane("on", [0.1, 0.1]), lane("off", [1, 1], true)] }}
+        rows={2}
+        folded={true}
+        onFold={() => {}}
+        pins={[]}
+        selected={undefined}
+        onPick={() => {}}
+        onPickMany={() => {}}
+      />,
+    );
+    expect(html).toContain(bars([0.1, 0.1]).d);
+    expect(html).not.toContain(bars([1, 1]).d);
+  });
+});
+
 test("the ruler of a beat's render tells the film's time, on round numbers", () => {
   expect(ruler(4, 3).map((t) => t.label)).toContain("0:05.0");
   expect(ruler(8, 14.5)[0]).toEqual({ at: 0.5, label: "0:15" });
