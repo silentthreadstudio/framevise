@@ -232,3 +232,27 @@ describe("checkCueRange", () => {
     });
   });
 });
+
+describe("`voice ends` with a voice in two pieces", () => {
+  test("is where the last of them stops", () => {
+    const f = film([
+      {
+        ...beatRef("b1", 4),
+        plays: [
+          {
+            source: "voice",
+            segments: [
+              { from: 0, to: 1, at: 0 },
+              { from: 1, to: 2, at: 2 },
+            ],
+          },
+        ],
+      },
+    ]);
+    const beats = { b1: beat("b1", { triggers: { "voice ends": { t: 3 } } }) };
+    const { table, issues } = buildCues({ film: f, beats, words: WORDS });
+    assert.deepEqual(issues, []);
+    const r = checkSync({ film: f, table, words: WORDS });
+    assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+});
