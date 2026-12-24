@@ -35,12 +35,12 @@ import type { Journal } from "../journal/index.ts";
 import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { approvalsOf, type Inputs, recordedInputs } from "../process/inputs.ts";
-
 import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
 import {
+  cures,
   judgesMade,
   neededVideos,
   showsVideo,
@@ -416,16 +416,18 @@ export function openFilms(options: FilmsOptions): Films {
             if (misses.length === 0) return record(now);
             // One that only waits for the writing to end says that itself, and nothing more.
             const moving = misses.some((m) => unsettled.has(m));
-            let after = onlySaved
-              ? "Take it out of that folder and press approve again, or ask for changes, and the " +
-                "agent does the rest"
-              : "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
-                "for changes, and the agent then runs that and submits again";
+            // Only what a person can do while the gate waits, for what was found.
+            const inFolder = misses.every((m) => cures.get(m) === "in the folder");
+            const back = misses.some((m) => cures.get(m) === "put back");
+            let after = inFolder
+              ? "Then press approve again, or ask for changes, and the agent does the rest"
+              : "No render, mix or assemble runs while the gate waits: " +
+                `${back ? "put the file back, or " : ""}ask for changes, and the agent then runs ` +
+                "that and submits again";
             if (asked) after = `The step is asked again: then run framevise submit ${stage.id}`;
             const why = misses.map((m) => m.message).join("; ");
             const told = moving || (asked && why.includes("framevise submit"));
             const message = `${id} cannot be approved: ${why}${told ? "" : `. ${after}`}`;
-
             throw new RefusalError({ error: "validation", message });
           },
           onStillRead,
@@ -458,7 +460,6 @@ export function openFilms(options: FilmsOptions): Films {
             "and copy your scenes and research into that folder",
         );
       }
-
       return load(real, entry.definition);
     },
     byGate: (gateId) => {

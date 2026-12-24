@@ -1325,7 +1325,7 @@ describe("what a person meets at a gate that waits", () => {
       writeFileSync(note, "what if");
       const said = await approval(r, gate);
       assert.match(said, /beats\/b1\/idea\.md was saved/);
-      assert.match(said, /take it out of that folder and press approve again/i);
+      assert.match(said, /Then press approve again/);
       assert.doesNotMatch(said, /older picture/);
       rmSync(note);
       assert.match(await approval(r, gate), /"decided"/);
@@ -1611,5 +1611,53 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     assert.doesNotMatch(await approval(r, "beat"), /or delete/);
     rmSync(join(r.dir, "beats/b1/renders/b1-9x16.mp4"));
     assert.match(await approval(r, "beat"), /b1-9x16\.mp4 is missing: put it back/);
+  });
+
+  test("for a hard link, removing the other name is enough, and nothing is put back", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("film");
+    linkSync(join(r.dir, DELIVERABLE), join(r.dir, "second-name.mp4"));
+    const said = await approval(r, "film");
+    assert.match(said, /Removing the other name is enough/);
+    assert.match(said, /Then press approve again/);
+    assert.doesNotMatch(said, /put the file back/);
+    rmSync(join(r.dir, "second-name.mp4"));
+    assert.match(await approval(r, "film"), /"decided"/);
+  });
+
+  test("a hidden name asks for nothing to be put back", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("film");
+    writeFileSync(join(r.dir, "film/renders/Icon\r"), "");
+    const said = await approval(r, "film");
+    assert.match(said, /Then press approve again/);
+    assert.doesNotMatch(said, /put the file back/);
+  });
+
+  test("a grey scene asks for nothing to be put back", async () => {
+    const r = await rig({ at: "beat" });
+    for (const id of ["b1", "b2"]) await draw(r, id);
+    for (const format of Object.keys(FORMATS)) await r.make(`film/animatic/demo-${format}.mp4`);
+    const look = join(r.dir, "beats/b1/look");
+    const drawn = async () => {
+      await draw(r, "b1");
+      await videos(r, "b1");
+    };
+    mkdirSync(look, { recursive: true });
+    writeFileSync(join(look, "a.css"), "a");
+    await drawn();
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("beat");
+    // The scene is put back as the grey film had it, and its videos made again.
+    rmSync(look, { recursive: true });
+    await drawn();
+    const said = await approval(r, "beat");
+    assert.match(said, /drawn as it was in the approved grey film/);
+    assert.match(said, /ask for changes/);
+    assert.doesNotMatch(said, /put the file back/);
   });
 });

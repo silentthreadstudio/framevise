@@ -56,6 +56,15 @@ interface Video {
 
 /** The misses that taking a file away again answers: nothing has to be made for them. */
 export const takenAway = new WeakSet<Miss>();
+/**
+ * What cures a miss while its gate waits and nothing can be made: putting a file back as it was, or
+ * doing what the miss says in the folder. A miss with neither needs something made again.
+ */
+export const cures = new WeakMap<Miss, "put back" | "in the folder">();
+const cured = (miss: Miss, by: "put back" | "in the folder") => {
+  cures.set(miss, by);
+  return miss;
+};
 /** The miss of a film that was still being written: it says all there is to do. */
 export const unsettled = new WeakSet<Miss>();
 
@@ -180,9 +189,11 @@ export async function withMadeMisses<T>(
 function failed(e: unknown, stage: Stage, approving: boolean): Miss[] {
   if (!(e instanceof RefusalError) && typeof (e as { code?: unknown }).code !== "string") throw e;
   const own = e instanceof RefusalError ? e.body.misses : undefined;
-  return (own ?? [{ message: (e as Error).message }]).map(({ message }) => ({
-    message: `${message}; fix it, then ${approving ? "press approve again" : `run framevise submit ${stage.id}`}`,
-  }));
+  const then = approving ? "press approve again" : `run framevise submit ${stage.id}`;
+  return (own ?? [{ message: (e as Error).message }]).map(({ message }) => {
+    const miss = { message: `${message}; fix it, then ${then}` };
+    return approving ? cured(miss, "in the folder") : miss;
+  });
 }
 
 /** Which file each path of the film leads to and as it is now, the engine's frames left out. */
@@ -305,7 +316,7 @@ async function judge(
     if (printable(path) !== path) {
       const folder = printable(posix.dirname(path));
       const message = `a file in ${folder} has a hidden character in its name, shown here as ? in ${printable(posix.basename(path))} (a folder with its own picture gets one named Icon): rename it or move it elsewhere`;
-      misses.push({ message });
+      misses.push(cured({ message }, "in the folder"));
       continue;
     }
     const video = known.get(path.toLowerCase());
@@ -314,7 +325,7 @@ async function judge(
       good.add(path.toLowerCase());
       continue;
     }
-    const miss = typeof why === "string" ? { path, message: why } : why;
+    const miss = typeof why === "string" ? cured({ path, message: why }, "put back") : why;
     // One file saved beside a scene puts every format of its video out: it is told once.
     if (misses.some((m) => m.message === miss.message)) continue;
     misses.push(miss);
@@ -323,7 +334,7 @@ async function judge(
   for (const video of wholes) {
     if (there.has(video.path.toLowerCase())) continue;
     const message = `the film has no video in ${video.format} at ${video.path}: run ${await make(video, true)}`;
-    misses.push({ path: video.path, message });
+    misses.push(cured({ path: video.path, message }, "put back"));
   }
   // A step that shows the beats and no whole film asks for one beat, in every format.
   const complete = spec.beats
@@ -354,24 +365,31 @@ async function judge(
 
   /** Why what lies at `path` is not to be shown to the owner; undefined when it is. */
   async function fault(path: string, video: Video | undefined): Promise<string | Miss | undefined> {
+    const inFolder = (message: string) => cured({ path, message }, "in the folder");
     const file = join(film.dir, path);
     const found = await madeHere(film.dir, path, madeRecord(journal, film.slug));
     onRead();
     if (!found) {
       const what = lstatSync(file).isSymbolicLink() ? "a link" : "a folder";
       const again = video ? `, then run ${await make(video, true)}` : "";
-      return `${path} is ${what}, and framevise puts only the videos it makes there: move it elsewhere${again}`;
+      const message = `${path} is ${what}, and framevise puts only the videos it makes there: move it elsewhere${again}`;
+      // In a video's own place, that video is what is missing.
+      return video ? message : inFolder(message);
     }
     const { sha256, made } = found;
     // Only a file framevise recorded making is said to be one to delete.
     const keep = made ? "" : "move it elsewhere to keep it, then ";
     if (!video) {
       const away = made ? `delete ${path}` : "move it elsewhere";
-      return `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`;
+      return inFolder(
+        `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`,
+      );
     }
     // The gate's page does not serve such a file, so it is not sent to the owner either.
     if (lstatSync(file).nlink > 1) {
-      return `${path} is also saved somewhere else under a second name (a hard link), so framevise cannot show it: delete ${path}, then run ${await make(video, true)}`;
+      return inFolder(
+        `${path} is also saved somewhere else under a second name (a hard link), so framevise cannot show it. Removing the other name is enough; or else delete ${path}, then run ${await make(video, true)}`,
+      );
     }
     const sized = await sizeFault(file, path, spec as BeatFilm, video);
     if (sized !== undefined) return `${sized}: ${keep}run ${await make(video, true)}`;
@@ -410,7 +428,7 @@ async function judge(
       if (!saved) return `${path} was made from an older picture: run ${await make(video, true)}`;
       const [was, them] = saved.files.length > 1 ? ["were", "them"] : ["was", "it"];
       const message = `${saved.files.join(" and ")} ${was} saved in the folder of scene ${saved.beat} after the video was made, so the video no longer counts: move ${them} out of that folder, or to keep ${them} there run ${await make(video, true)}`;
-      const miss = { path, message };
+      const miss = cured({ path, message }, "in the folder");
       takenAway.add(miss);
       return miss;
     }
