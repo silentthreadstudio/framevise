@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, posix, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { Film as FilmSpec, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
@@ -464,16 +465,14 @@ function valueEnd(text: string, at: number): number {
 
 /**
  * A `beat.json` without its `glanceAreas`: that member and the comma that joined it are cut from
- * the text, and every other byte stays, so a file that names none is as it is.
+ * the text, and every other byte stays. The cut is kept only when it parses to the file without
+ * that key; else, as for a key written twice or bytes that are no UTF-8, the file stays whole.
  */
 export function withoutAreas(bytes: Buffer): Buffer {
-  let text = bytes.toString("utf8");
-  if (!text.includes('"glanceAreas"')) return bytes;
-  try {
-    if (Object.getPrototypeOf(JSON.parse(text)) !== Object.prototype) return bytes;
-  } catch {
-    return bytes;
-  }
+  const text = bytes.toString("utf8");
+  if (!text.includes('"glanceAreas"') || !Buffer.from(text).equals(bytes)) return bytes;
+  const parsed = parsedObject(text);
+  if (!parsed) return bytes;
   const past = (at: number) => {
     let i = at;
     while (/\s/.test(text[i] ?? "")) i++;
@@ -487,23 +486,31 @@ export function withoutAreas(bytes: Buffer): Buffer {
     const next = past(to);
     at = text[next] === "," ? past(next + 1) : next;
   }
-  // From the last, so the places of those before it still hold.
-  for (let i = members.length - 1; i >= 0; i--) {
-    const { from, to, areas } = members[i] as (typeof members)[number];
-    if (!areas) continue;
-    const before = members[i - 1];
-    const after = members[i + 1];
-    const [a, b] = before ? [before.to, to] : [from, after?.from ?? to];
-    text = text.slice(0, a) + text.slice(b);
-    members.splice(i, 1);
-    if (!before && after) Object.assign(after, { from: a, to: after.to - (b - a) });
+  const i = members.findIndex((m) => m.areas);
+  const own = members[i];
+  if (!own || members.findLastIndex((m) => m.areas) !== i) return bytes;
+  const before = members[i - 1];
+  const [from, to] = before ? [before.to, own.to] : [own.from, members[i + 1]?.from ?? own.to];
+  const cut = text.slice(0, from) + text.slice(to);
+  const { glanceAreas: _, ...rest } = parsed;
+  return isDeepStrictEqual(parsedObject(cut), rest) ? Buffer.from(cut) : bytes;
+}
+
+/** The object a JSON text holds; undefined for any other text. */
+function parsedObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(text);
+    return value && Object.getPrototypeOf(value) === Object.prototype ? value : undefined;
+  } catch {
+    return undefined;
   }
-  return Buffer.from(text);
 }
 
 /**
  * The `beat.json` files whose `glanceAreas` can change no pixel: all of them, unless a file of the
- * project that draws names `glanceAreas`, and so may read them.
+ * project that draws names `glanceAreas`, and so may read them. The limit: a page that reads the
+ * areas without writing that word, one that draws all of `beat.json`'s text or builds or escapes
+ * the name, is not seen, and keeps its old frames after an edit of an area.
  */
 async function areasApart(
   beatFiles: readonly string[],

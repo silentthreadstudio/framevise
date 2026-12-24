@@ -195,6 +195,9 @@ function outputsOfResearch(dir: string): void {
   });
 }
 
+/** `film.json` as far as a test here rewrites it. */
+type Film = { beats: unknown[] };
+
 const videoFor = (path: string) => {
   const [w, h] = FORMATS[path.includes("16x9") ? "16x9" : ("9x16" as Format)];
   return video(w, h);
@@ -958,12 +961,13 @@ describe("an approval and the areas a scene names as seen and not read", () => {
   }
 
   /** The film approved as an engine before this recorded it: `beat.json` whole, no areas. */
-  const approvedBefore = async () => {
+  const approvedBefore = async (method: "picture-1" | "picture-2" = "picture-2") => {
     const r = await rig();
     name(r, [AREA]);
     const spec = readFilm(r.dir).film;
-    const whole = (format: Format, beat?: string) =>
-      pictureOf(r.journal, r.film, spec, format, beat, countingBeatWhole(new Map()));
+    const whole = (format: Format, beat?: string, fonts?: "unasked") =>
+      pictureOf(r.journal, r.film, spec, format, beat, countingBeatWhole(new Map()), fonts);
+    const fonts = method === "picture-1" ? "unasked" : undefined;
     for (const format of Object.keys(FORMATS) as Format[]) {
       const path = `film/renders/demo-${format}.mp4`;
       mkdirSync(dirname(join(r.dir, path)), { recursive: true });
@@ -978,19 +982,105 @@ describe("an approval and the areas a scene names as seen and not read", () => {
     for (const [key, value] of Object.entries(now)) {
       if (key.startsWith("scene ")) continue;
       const drawn = /^(?:beat (\S+)|the film) as drawn in (\S+)$/.exec(key);
-      inputs[key] = drawn ? `picture-2:${await whole(drawn[2] as Format, drawn[1])}` : value;
+      inputs[key] = drawn ? `${method}:${await whole(drawn[2] as Format, drawn[1], fonts)}` : value;
     }
     r.journal.appendApproval("demo", { gate_id: "demo.film", what: "recorded", inputs });
     return r;
   };
 
-  test("leaves one given before this standing, until an area changes", async () => {
-    const r = await approvedBefore();
-    mkdirSync(join(r.dir, "package"));
-    assert.equal((await r.submit("package")).ok, true);
-    name(r, [{ ...AREA, glance: "another screen" }]);
-    assert.match(await refusal(() => r.submit("publish")), /as drawn in.*submit film/);
+  const page = (r: Rig, text: string) => {
+    for (const format of ["9x16", "16x9"])
+      writeFileSync(join(r.dir, `beats/b1/${format}.html`), text);
+  };
+  /** What a film may hold of areas: the list, and whether its page writes the word. */
+  const STATES: [string, object[] | undefined, boolean][] = [
+    ["none", undefined, false],
+    ["an area", [AREA], false],
+    ["an empty list", [], false],
+    ["an area a page names", [AREA], true],
+    ["a page that names them", undefined, true],
+  ];
+  const hold = (r: Rig, [, areas, named]: (typeof STATES)[number], text: string) => {
+    name(r, areas);
+    page(r, `<html>${text}${named ? "<!-- glanceAreas -->" : ""}</html>`);
+  };
+  /** The film approved and its package step current; what the next submit of it says. */
+  const sentOn = async (r: Rig) => {
+    mkdirSync(join(r.dir, "package"), { recursive: true });
+    try {
+      return (await r.submit("package")).ok ? "" : "missed";
+    } catch (e) {
+      assert.ok(e instanceof RefusalError, String(e));
+      return e.body.message ?? "";
+    }
+  };
+
+  for (const before of STATES) {
+    test(`no approval of a film with ${before[0]} outlives a changed page`, async () => {
+      for (const after of STATES) {
+        const r = await rig();
+        hold(r, before, "Ship faster");
+        await r.deliverables();
+        await approve(r, "film");
+        hold(r, after, "Ship SLOWER");
+        assert.match(await sentOn(r), /as drawn in .*submit film/, `then ${after[0]}`);
+      }
+    });
+  }
+
+  test("names the areas, and no picture, when only the areas changed", async () => {
+    const r = await rig();
+    await r.deliverables();
+    await approve(r, "film");
+    name(r, [AREA]);
+    const said = await sentOn(r);
+    assert.match(said, /^scene b1's areas, which framevise check reads, changed since/);
   });
+
+  test("asks nothing for an empty list, which names no area", async () => {
+    const r = await rig();
+    await r.deliverables();
+    await approve(r, "film");
+    name(r, []);
+    assert.equal(await sentOn(r), "");
+  });
+
+  for (const [odd, file, text] of [
+    ["beat.json holds null", "beats/b1/beat.json", () => "null"],
+    [
+      "a beat of film.json is null",
+      "film.json",
+      (f: Film) => ({ ...f, beats: [...f.beats, null] }),
+    ],
+    [
+      "a beat has no folder",
+      "film.json",
+      (f: Film) => ({ ...f, beats: [...f.beats, { id: "x" }] }),
+    ],
+    ["beats of film.json is no list", "film.json", (f: Film) => ({ ...f, beats: {} })],
+  ] as const) {
+    test(`says what changed when ${odd}`, async () => {
+      const r = await rig();
+      await r.deliverables();
+      await approve(r, "film");
+      const path = join(r.dir, file);
+      const is = text(JSON.parse(readFileSync(path, "utf8")));
+      writeFileSync(path, typeof is === "string" ? is : JSON.stringify(is));
+      assert.match(await sentOn(r), /as drawn in .*submit film/);
+    });
+  }
+
+  for (const method of ["picture-1", "picture-2"] as const) {
+    test(`leaves one given by ${method} standing, until an area or a page changes`, async () => {
+      const r = await approvedBefore(method);
+      assert.equal(await sentOn(r), "");
+      name(r, [{ ...AREA, glance: "another screen" }]);
+      assert.match(await refusal(() => r.submit("publish")), /as drawn in.*submit film/);
+      const edited = await approvedBefore(method);
+      page(edited, "<html>new <!-- glanceAreas --></html>");
+      assert.match(await sentOn(edited), /as drawn in.*submit film/);
+    });
+  }
 });
 
 describe("submit build", () => {

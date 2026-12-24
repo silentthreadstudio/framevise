@@ -56,11 +56,16 @@ const canonical = (value: unknown): string =>
 /**
  * The methods behind the hashes that are not of a file's own bytes: raise one when `pictureOf` or
  * `soundOf` comes to hash the same film differently, and no approval is asked again for that alone.
- * One recorded by the old method sees a change only if that hash is still given (`olderHashes`).
+ * Every picture method named here must have today's value given for a hash recorded by it
+ * (`olderHashes`): with none, `changedInputs` says nothing of the picture. That is what happens to
+ * a method this engine does not know, one a later engine recorded: only a thing gone is a change.
+ *
+ * `picture-1` asked nothing about fonts and `picture-2` counted the areas; `picture-3` does not,
+ * since an approval now records them on a line of their own.
  */
-export const PICTURE_METHOD = "picture-2";
-/** `pictureOf` without the areas, where that differs from `picture-2`, which counted them. */
-const APART_METHOD = "picture-3";
+export const PICTURE_METHOD = "picture-3";
+const AREAS_COUNTED = "picture-2";
+const FONTS_UNASKED = "picture-1";
 export const SOUND_METHOD = "sound-1";
 
 /** The hashes of sound files, kept beside each caller's `digests` and dropped with them. */
@@ -96,10 +101,20 @@ async function collect(
 ): Promise<Inputs> {
   const { dir } = film;
   const inputs: Inputs = {};
-  /** The drawn ones as `picture-1` gave them, before `pictureOf` said the fonts were asked about. */
+  /** The drawn ones as the method that recorded each gave them, where that is an earlier one. */
   const older: Inputs = {};
   olderHashes.set(inputs, older);
   const outputs = (id: string) => stages.find((s) => s.id === id)?.expects ?? [];
+  /**
+   * What these inputs will be compared with: what the gate that waits was submitted with, else
+   * what its approval recorded.
+   */
+  const gate = `${film.slug}.${stages.find((s) => s.id === stage)?.gate}`;
+  const { recorded, submitted } = approvalsOf(journal, film.slug, gate);
+  const waiting = journal
+    .gates(film.slug)
+    .some((g) => g.gate_id === gate && g.status === "pending");
+  const record = waiting ? submitted?.inputs : recorded;
 
   /** The file at a path of the film, when it is one and lies in the film. */
   const real = (path: string) => {
@@ -225,13 +240,14 @@ async function collect(
       const drawn = async (name: string, beat?: string) => {
         const hash = (read = digests, fonts?: "unasked") =>
           pictureOf(journal, film, own.film, format, beat, read, fonts);
-        const now = await hash();
-        const whole = await hash(countingBeatWhole(digests));
-        inputs[name] = `${now === whole ? PICTURE_METHOD : APART_METHOD}:${now}`;
-        older[name] =
-          now === whole
-            ? `picture-1:${await hash(digests, "unasked")}`
-            : `${PICTURE_METHOD}:${whole}`;
+        inputs[name] = `${PICTURE_METHOD}:${await hash()}`;
+        const was = record?.[name];
+        const whole = countingBeatWhole(digests);
+        if (was?.startsWith(`${AREAS_COUNTED}:`)) {
+          older[name] = `${AREAS_COUNTED}:${await hash(whole)}`;
+        } else if (was?.startsWith(`${FONTS_UNASKED}:`)) {
+          older[name] = `${FONTS_UNASKED}:${await hash(whole, "unasked")}`;
+        }
       };
       for (const part of parts(own.film)) {
         const beat = "beats" in own.film ? part.id : undefined;
@@ -257,13 +273,20 @@ async function collect(
    */
   const areas = (command: string) => {
     const spec = json();
-    const scenes = spec && "beats" in spec && Array.isArray(spec.beats) ? spec.beats : [];
+    const list: unknown = spec && "beats" in spec ? spec.beats : undefined;
+    const scenes = Array.isArray(list) ? list : [];
+    /** A scene `film.json` does not name whole is left out, which reads as changed. */
+    const named = scenes.filter(
+      (ref): ref is { id: string; dir: string } =>
+        typeof ref?.id === "string" && typeof ref.dir === "string",
+    );
     const nameOf = (scene: string) => `scene ${scene}'s areas, which ${command} reads,`;
     const none = sha(canonical([]));
-    for (const ref of scenes) {
+    for (const ref of named) {
       try {
         const file = posix.join(ref.dir, "beat.json");
-        const beat = readFilmJson(dir, file) as { glanceAreas?: unknown };
+        const beat = readFilmJson(dir, file) as { glanceAreas?: unknown } | null;
+        if (typeof beat !== "object" || beat === null) continue;
         inputs[nameOf(ref.id)] = sha(canonical(beat.glanceAreas ?? []));
       } catch (e) {
         // Left out, which reads as changed.
@@ -271,12 +294,10 @@ async function collect(
       }
     }
     // A scene taken out of the film names no area now: only one that had some is a change.
-    const gate = stages.find((s) => s.id === stage)?.gate;
-    const { recorded, submitted } = approvalsOf(journal, film.slug, `${film.slug}.${gate}`);
-    const listed = new Set(scenes.map((ref) => nameOf(ref.id)));
+    if (!Array.isArray(list) || named.length !== list.length) return;
+    const listed = new Set(named.map((ref) => nameOf(ref.id)));
     for (const name of Object.keys({ ...recorded, ...submitted?.inputs })) {
-      const [, scene] = /^scene (\S+)'s areas, /.exec(name) ?? [];
-      if (spec && scene && !listed.has(name)) inputs[name] = none;
+      if (/^scene \S+'s areas, /.test(name) && !listed.has(name)) inputs[name] = none;
     }
   };
 

@@ -23,6 +23,7 @@ import { openFilms } from "../../src/api/films.ts";
 import { createWork } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { filmState } from "../../src/film/fingerprint.ts";
+import { withoutAreas } from "../../src/film/picture.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { CLIP_FRAME_FORMAT } from "../../src/jobs/hyperframes.ts";
 import { openJournal } from "../../src/journal/index.ts";
@@ -234,6 +235,73 @@ describe("the areas a beat names as seen and not read", () => {
     }
     const spaced = () => writeFileSync(file, `${JSON.stringify(now)}\n`);
     assert.equal(await redraws(film, spaced), true, "a byte outside the areas");
+  });
+
+  test("leave a key written twice in the picture, whole", async () => {
+    const film = await newFilm("areas-twice");
+    const file = join(film.dir, beatFile);
+    const roots = { "9x16": "beats/b1/9x16.html" };
+    const long = { ...area, glance: "a drawn screen of an editor with its files" };
+    const twice = (go: number) => () =>
+      writeFileSync(
+        file,
+        JSON.stringify({
+          glanceAreas: [],
+          zz: [long],
+          id: "b1",
+          triggers: {},
+          cues: { go: { t: go } },
+          sfx: [],
+          roots,
+        }).replace('"zz"', '"glanceAreas"'),
+      );
+    twice(0.1)();
+    assert.equal(await redraws(film, twice(0.15)), true);
+  });
+
+  test("are all that is cut from any beat.json, or nothing is", () => {
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return (seed >> 8) % n;
+    };
+    const pick = (of: readonly string[]) => of[rnd(of.length)] as string;
+    const space = () => pick(["", " ", "\n", "\r\n  "]);
+    const key = () =>
+      pick(["id", "cues", "glanceAreas", "glanceAreas ", "text", 'x"', "__proto__"]);
+    const value = () =>
+      pick([
+        '"a"',
+        '"glanceAreas"',
+        "1",
+        "-0",
+        "null",
+        '[{"glanceAreas":[1]}]',
+        '"}{][,:\\\\"',
+        '{"a":[]}',
+      ]);
+    for (let i = 0; i < 4000; i++) {
+      const members = Array.from({ length: rnd(6) }, () => [key(), value()] as const);
+      const spaces = members.map(space);
+      const write = (of: readonly (readonly [string, string])[]) =>
+        `{${of.map(([k, v], n) => `${spaces[n]}${JSON.stringify(k)}:${v}`).join(",")}}`;
+      const cut = (text: string) => withoutAreas(Buffer.from(text)).toString();
+      const text = write(members);
+      const named = members.filter(([k]) => k === "glanceAreas").length;
+      const kept = Object.entries(JSON.parse(text)).filter(([k]) => k !== "glanceAreas");
+      if (named !== 1) assert.equal(cut(text), text);
+      else {
+        assert.deepStrictEqual(Object.entries(JSON.parse(cut(text))), kept, text);
+        const other = write(members.map(([k, v]) => [k, k === "glanceAreas" ? '["new"]' : v]));
+        assert.equal(cut(other), cut(text), text);
+      }
+    }
+    const bad = (byte: number) => {
+      const bytes = Buffer.from('{"id":"?","glanceAreas":[]}');
+      bytes[bytes.indexOf("?")] = byte;
+      return withoutAreas(bytes);
+    };
+    assert.notDeepEqual(bad(0xff), bad(0xfe), "bytes that are no UTF-8 stay as they are");
   });
 
   test("are part of it when a page of the project reads them", async () => {
