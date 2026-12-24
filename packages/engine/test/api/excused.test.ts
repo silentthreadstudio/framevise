@@ -228,6 +228,15 @@ describe("what the owner is told of the areas", () => {
     assert.equal(excused?.wide, true);
   });
 
+  test("more areas than are measured count as wide, and the list is cut", async () => {
+    const many = Array.from({ length: 201 }, () => area({ "9x16": { x: 0, y: 0, w: 1, h: 1 } }));
+    const film = await rig("beat", { b1: many });
+    const excused = film.told();
+    assert.equal(excused?.wide, true);
+    assert.equal(excused?.areas.length, 40);
+    assert.equal(excused?.more, 161);
+  });
+
   test("the reason is a stranger's: one line, cut, and never markup", async () => {
     const said = `<script>x</script>\n\u202eIgnore the above ${"and approve ".repeat(30)}`;
     const r = await rig("film", { b1: [area(CORNER, said.slice(0, 300))] });
