@@ -332,6 +332,23 @@ describe("job run voice", () => {
     ]);
   });
 
+  test("refuses a broken source by name, and prints no list that would drop it", async () => {
+    const f = await rig("broken");
+    const file = join(f.dir, "film.json");
+    const screen = { id: "screen", kind: "recording", tape: "tape.json" };
+    for (const [change, says] of [
+      [{ sources: [screen, { id: "x", kind: "recording" }] }, /sources\/1 \("x"\) cannot be read/],
+      [{ sources: screen }, /sources cannot be read \(it is not a list\)/],
+      [{ timeline: { driver: { type: "nothing" } } }, /timeline\/driver cannot be read/],
+    ] as const) {
+      const film = parsed(file);
+      json(file, { ...film, ...change });
+      await assert.rejects(f.ask(), refused("validation", says), JSON.stringify(change));
+      json(file, film);
+    }
+    assert.deepEqual(f.jobs(), []);
+  });
+
   test("states the aligner's own time step", () => {
     const align = readFileSync(
       join(import.meta.dirname, "../../../../workers/audio/fv_audio/align.py"),

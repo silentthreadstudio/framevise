@@ -203,6 +203,7 @@ export function createVoice({
       film.process.checkJob(VOICE_KIND);
       // Before anything is spoken: the row is appended there, and the list is printed from there.
       filmPath(film.dir, MANIFEST);
+      listedSources(film.dir);
       providerFor(request.with ?? voiceOf(film.dir) ?? "kokoro");
       const { lines, spoken } = readLines(film.dir);
       const voice = request.voice ?? DEFAULT_VOICE;
@@ -309,6 +310,38 @@ function readLines(dir: string): VoiceLines {
   return parseRecord(VoiceLines, raw, VOICE_LINES_FILE);
 }
 
+/**
+ * The film's sources, from the two keys that list them, so a film unfinished elsewhere keeps its
+ * own. One that cannot be read is refused by name: a list printed without it would drop it.
+ */
+function listedSources(dir: string) {
+  const film = readFilmJson(dir, "film.json") as { sources?: unknown; timeline?: unknown } | null;
+  const broken = (at: string, why: string | undefined) =>
+    refuse(
+      `film.json ${at} cannot be read (${why}), and the list of sources would be printed without it: mend it or take it out, then run again`,
+    );
+  const given = film?.sources ?? [];
+  if (!Array.isArray(given)) throw broken("sources", "it is not a list");
+  const sources = given.map((entry, i) => {
+    const source = FilmSource.safeParse(entry);
+    if (source.success) return source.data;
+    const { id } = (entry ?? {}) as { id?: unknown };
+    const name = typeof id === "string" ? ` (${JSON.stringify(id.slice(0, 80))})` : "";
+    const [issue] = source.error.issues;
+    throw broken(`sources/${i}${name}`, `${issue?.path.join("/")}: ${issue?.message}`);
+  });
+  const timeline = film?.timeline as { driver?: unknown } | undefined;
+  const driver = Driver.optional().safeParse(timeline?.driver);
+  if (!driver.success) throw broken("timeline/driver", driver.error.issues[0]?.message);
+  return {
+    timeline: timeline !== undefined,
+    listed: filmSources({
+      ...(film?.sources === undefined ? {} : { sources }),
+      timeline: driver.data && { driver: driver.data },
+    }),
+  };
+}
+
 /** Whether every file of the row is there with the bytes it records. */
 function intact(dir: string, row: Asset): boolean {
   try {
@@ -342,13 +375,7 @@ function described(row: Asset): VoiceTake | undefined {
 /** The answer for a take that is there: what to paste, and what to do next. */
 function done({ dir }: Film, take: VoiceTake, row: Asset) {
   const aligner = (row.params as { aligner?: { model?: string; stepMs?: number } }).aligner;
-  // Only the two keys that list sources are read, so a film unfinished elsewhere keeps its own.
-  const film = readFilmJson(dir, "film.json") as { sources?: unknown; timeline?: unknown };
-  const driver = Driver.safeParse((film.timeline as { driver?: unknown } | undefined)?.driver).data;
-  const listed = filmSources({
-    sources: FilmSource.array().safeParse(film.sources).data,
-    timeline: driver && { driver },
-  });
+  const { listed, timeline } = listedSources(dir);
   const own = listed.find((s) => s.kind === "voice");
   const entry: FilmSource = {
     id: own?.id ?? "voice",
@@ -368,7 +395,7 @@ function done({ dir }: Film, take: VoiceTake, row: Asset) {
       : undefined,
     `listen to ${take.audio}`,
     'make "sources" in film.json the list given here',
-    ...(film.timeline ? ['and take out "timeline"'] : []),
+    ...(timeline ? ['and take out "timeline"'] : []),
     "set each beat's voice slice and length from the words, then run framevise cues build",
   ];
   return { take, sources, note: note.filter(Boolean).join("; ") };
