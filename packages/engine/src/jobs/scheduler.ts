@@ -1,7 +1,7 @@
 /**
  * The job scheduler (ADR 008): every heavy job passes through one FIFO queue of tickets. A job that
- * spends credits is refused at submit when its estimate would pass the film's cap for its
- * provider; opening a budget gate instead comes with the process engine. A ticket
+ * spends credits is refused at submit when the film has no cap for its provider, or when its
+ * estimate would pass that cap; opening a budget gate instead comes with the process engine. A ticket
  * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
  * A job takes its ticket at submit and keeps it until it ends: every process it starts waits under
@@ -12,7 +12,9 @@
  * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
  * written again until the journal takes it. A refused write that only shows how a job goes is
  * logged and nothing else. The cap is checked at submit, and again right before a paid request is
- * sent, against what is charged by then; a cap that cannot be read sends nothing. A journaled figure
+ * sent, against what is charged by then. Nothing is sent without one: a film with no cap for the
+ * provider, a cap of 0, one written under another spelling of the provider's name and a cap that
+ * cannot be read all refuse the job.
  *
  * Which figure counts for a job:
  * - the provider's figure replaces the estimate, also when it is lower;
@@ -65,9 +67,10 @@ export interface SchedulerOptions {
   headroom?: Partial<Headroom>;
   killGraceMs?: number;
   /**
-   * The film's credit caps by provider (its `budget.credits`); a provider it does not name has no
-   * limit, so a film with no cap is `{}`. Required when a runner has a provider. A reader throws
-   * for a film it cannot read; that, and an answer that is no record, sends nothing.
+   * The film's credit caps by provider (its `budget.credits`), read afresh at each call: a film
+   * with none is `{}`, and nothing is sent for it. Required when a runner has a provider. A reader
+   * throws for a film it cannot read; that, and an answer that is not a record of finite numbers
+   * of zero or more, sends nothing.
    */
   creditCaps?: (film: string) => Readonly<Record<string, number>>;
   /** Where a runner's bug is reported, such as a process started after its job ended; stderr by default. */
@@ -124,6 +127,9 @@ interface LiveJob {
   /** Why the scheduler failed the job (a runner's bug); the job was stopped as if cancelled. */
   failure: string | undefined;
 }
+
+/** A cap a job may spend under, or why the film has none. */
+type Cap = { cap: number } | { none: string };
 
 /** A job's place in the queue, taken at submit and given back when the job ends. */
 interface Ticket {
@@ -205,22 +211,26 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     // Local work has no account: no cap counts what it reports.
     let said = reported;
     if (provider !== undefined) {
-      said += capped(job)
-        ? `: all of it counts against the film's cap; ${advice(provider)}`
-        : `: check your ${provider} usage page`;
+      said += `: ${ofCap(job, provider)}`;
     }
     return reason ? `${reason}; ${said}` : said;
   };
 
   /**
-   * Whether the job has a cap to speak of, asked while its row is written: one that cannot be read,
-   * such as from a half edited film, counts as none here, so the figure is written all the same.
+   * What a charge far above its estimate says of the cap, asked while its row is written: a cap
+   * that cannot be read, such as from a half edited film, counts as none here, so the figure is
+   * written all the same. Raising is advised only for a cap the count has reached.
    */
-  const capped = (job: LiveJob): boolean => {
+  const ofCap = (job: LiveJob, provider: string): string => {
+    const look = `check your ${provider} usage page`;
     try {
-      return capOf(job) !== undefined;
+      const found = capOf(job.film, provider);
+      if (!("cap" in found)) return look;
+      const count = total(counted(job)) + (job.spent?.credits ?? 0);
+      const all = "all of it counts against the film's cap";
+      return `${all}; ${found.cap > count ? look : advice(provider)}`;
     } catch {
-      return false;
+      return look;
     }
   };
 
@@ -229,10 +239,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
    * have to be for the job that asked.
    */
   const advice = (provider: string | undefined, needed?: number) =>
-    `check your ${provider} usage page; to go on, remove budget.credits.${provider} from the film ` +
-    (needed === undefined
-      ? "or raise it above the count"
-      : `or raise it to ${Math.ceil(needed)} or more`);
+    `check your ${provider} usage page; to go on, raise budget.credits.${provider} in film.json ` +
+    (needed === undefined ? "above the count" : `to ${Math.ceil(needed)} or more`);
 
   /**
    * Writes a job's last record. A journal that refuses it does not fail the job's `done`: the
@@ -362,23 +370,26 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /**
    * Why the film's cap refuses this job, or `undefined` when it fits. A job that spends credits
-   * must declare an estimate (ADR 008), cap or no cap. What is left is the cap, minus the credits
-   * the journal holds for jobs that are over (done, failed, cancelled, or cut off by an engine
-   * that died), minus, for each job still queued or running, the larger of its estimate and what
-   * it has been charged.
+   * must declare an estimate (ADR 008), and its film a cap. What is left is the cap, minus the
+   * credits the journal holds for jobs that are over (done, failed, cancelled, or cut off by an
+   * engine that died), minus, for each job still queued or running, the larger of its estimate and
+   * what it has been charged.
    */
   const overBudget = (job: LiveJob): string | undefined => {
     const { provider } = job;
-    if (provider !== undefined && job.resources.credits === undefined) {
+    if (provider === undefined) return undefined;
+    const needs = job.resources.credits;
+    if (needs === undefined) {
       return `budget: ${job.kind} spends ${provider} credits but declared no estimate`;
     }
-    let cap: number | undefined;
+    let found: Cap;
     try {
-      cap = capOf(job);
+      found = capOf(job.film, provider);
     } catch (e) {
       return unreadable(e);
     }
-    if (cap === undefined) return undefined;
+    if (!("cap" in found)) return uncapped(job, needs, found.none);
+    const { cap } = found;
     const { over, others } = sameAccount(job);
     let reserved = 0;
     /** What of the count may still turn out lower, once the jobs that are not over end. */
@@ -392,7 +403,6 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       else ended.push(record);
     }
     const left = cap - total(over) - reserved;
-    const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
     const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
     const far = farAmong([...over, ...others.map((j) => j.record)], cap);
@@ -441,19 +451,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
    * estimate until they answer; a job that has sent nothing yet counts nothing.
    */
   const passedCap = (job: LiveJob, needs: number): string | undefined => {
-    let cap: number | undefined;
+    const { provider } = job;
+    if (provider === undefined) return undefined;
+    let found: Cap;
     try {
-      cap = capOf(job);
+      found = capOf(job.film, provider);
     } catch (e) {
       return unreadable(e);
     }
-    if (cap === undefined) return undefined;
+    if (!("cap" in found)) return uncapped(job, needs, found.none);
+    const { cap } = found;
     const { over, others } = sameAccount(job);
-    const counted = [...over, ...others.map((j) => j.record)];
-    const charged = total(counted);
+    const records = [...over, ...others.map((j) => j.record)];
+    const charged = total(records);
     if (charged + needs <= cap) return undefined;
-    const { provider } = job;
-    const far = farAmong(counted, cap);
+    const far = farAmong(records, cap);
     const underWay = ({ record }: LiveJob) =>
       record.status === "queued" || record.status === "running";
     const pending = total(
@@ -475,17 +487,71 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       .join("; ");
   };
 
-  const capOf = ({ film, provider }: LiveJob): number | undefined => {
-    if (provider === undefined) return undefined;
-    // Typed as a record, and checked all the same: taken for "no cap", it would let a job spend.
+  /**
+   * The film's cap for `provider`, or why it has none to spend under. Throws for an answer of the
+   * reader that is not caps: typed as a record, and checked all the same.
+   */
+  const capOf = (film: string, provider: string): Cap => {
     const caps: unknown = options.creditCaps?.(film);
     const promise = typeof (caps as PromiseLike<unknown> | undefined)?.then === "function";
     if (promise) void Promise.resolve(caps).catch(() => {});
-    if (promise || typeof caps !== "object" || caps === null) {
-      const answered = promise ? "a promise" : String(caps);
+    if (promise || typeof caps !== "object" || caps === null || Array.isArray(caps)) {
+      const answered = promise ? "a promise" : Array.isArray(caps) ? "a list" : String(caps);
       throw new Error(`the cap reader answered ${answered}, not the film's caps`);
     }
-    return (caps as Record<string, number>)[provider];
+    for (const [name, value] of Object.entries(caps)) {
+      if (isFigure(value)) continue;
+      const said = typeof value === "number" || value === undefined ? String(value) : typeof value;
+      throw new Error(`the cap for ${name} is ${said}, not a number of zero or more`);
+    }
+    const spelled = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const other = Object.keys(caps).find(
+      (name) => name !== provider && spelled(name) === spelled(provider),
+    );
+    const key = `budget.credits.${provider}`;
+    const own = Object.hasOwn(caps, provider);
+    if (other !== undefined) {
+      const found = `budget.credits.${other}`;
+      return {
+        none: own
+          ? `film.json has ${key} and ${found}, two spellings of one cap, so nothing is sent: ` +
+            `keep only ${key}`
+          : `film.json has ${found}, which framevise does not read, so nothing is sent: rename it ` +
+            `to ${key}`,
+      };
+    }
+    if (!own) {
+      return {
+        none:
+          `the film has no cap for ${provider}, so nothing is sent: write ` +
+          `"budget": {"credits": {"${provider}": <credits>}} in its film.json, <credits> being the ` +
+          "most this film may spend in all",
+      };
+    }
+    const cap = (caps as Record<string, number>)[provider] as number;
+    if (cap > 0) return { cap };
+    return {
+      none:
+        `the film's cap for ${provider} is 0, so nothing is sent: to spend, set ${key} in its ` +
+        "film.json to the most this film may spend in all",
+    };
+  };
+
+  /** The refusal of a job with no cap to spend under, with what a cap would already have to hold. */
+  const uncapped = (job: LiveJob, needs: number, why: string): string => {
+    const records = counted(job);
+    const all = total(records);
+    const guessed = total(records.filter((j) => j.estimated));
+    return [
+      `budget: ${why}`,
+      `this job needs ${needs} ${job.provider} credits, was not sent and nothing was taken for it`,
+      all > 0 ? `${round(all)} credits are already counted for this film` : undefined,
+      guessed > 0
+        ? `${round(guessed)} of them only an estimate, which may already be charged`
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join("; ");
   };
 
   const unreadable = (e: unknown) =>
@@ -506,6 +572,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       .map((l) => l.job)
       .filter((j) => j !== job && j.film === film && j.provider === provider);
     return { over, others };
+  };
+
+  /** The records of the other jobs on this one's film and account, over or live. */
+  const counted = (job: LiveJob): Job[] => {
+    const { over, others } = sameAccount(job);
+    // A job that spends as it is submitted is not yet known as live: its own row is left out.
+    return [...over.filter((j) => j.id !== job.id), ...others.map((j) => j.record)];
   };
 
   const total = (records: readonly Job[]) => records.reduce((sum, j) => sum + (j.credits ?? 0), 0);
@@ -867,11 +940,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   };
 
-  const unusable = (job: LiveJob, credits: unknown) =>
+  const unusable = (job: LiveJob, credits: unknown) => {
+    const { spent } = job;
+    let stays = "nothing is counted";
+    if (spent) stays = "what is journaled stays";
+    if (spent?.estimated) stays = `the estimate of ${spent.credits} credits is what is counted`;
     log(
       `job ${job.id} (${job.kind}) reported a charge that is no number of credits, ` +
-        `${String(credits)}; what is journaled stays`,
+        `${String(credits)}; ${stays}`,
     );
+  };
 
   /**
    * Takes the charge a run returns, which never wipes or lowers a journaled figure: only `spend()`

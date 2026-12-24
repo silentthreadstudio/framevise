@@ -44,6 +44,8 @@ const VOICE = "Vq7FakeVoiceId99XyZ";
 const FILM = "screencast";
 const LINES = ["Debounce your search box.", "It waits, then asks once."];
 const AUDIO = Buffer.from("ID3 fake take");
+/** A cap no case here reaches: without one nothing is sent. */
+const ROOMY = 100_000;
 
 interface Seen {
   method: string;
@@ -149,7 +151,7 @@ async function setup(
     spawn: rec.spawn,
     headroom: { ...IDLE, ...(options.recheckMs ? { recheckMs: options.recheckMs } : {}) },
     log: (m) => logs.push(m),
-    creditCaps: () => (options.cap === undefined ? {} : { elevenlabs: options.cap }),
+    creditCaps: () => ({ elevenlabs: options.cap ?? ROOMY }),
   });
   const out = join(dir, "film", "take-1");
   mkdirSync(join(dir, "film"));
@@ -1284,7 +1286,7 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
     for (const refused of results.slice(2)) {
       assert.match(
         refused.reason ?? "",
-        /usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it to 1025 or more$/,
+        /usage page; to go on, raise budget\.credits\.elevenlabs in film\.json to 1025 or more$/,
       );
     }
     assert.deepEqual(s.journal.jobs(FILM), results);
@@ -1324,15 +1326,18 @@ describe("voice-elevenlabs what a cap's words say", () => {
     assert.doesNotMatch(last?.reason ?? "", /times|this take/);
     assert.match(
       last?.reason ?? "",
-      /nothing was taken for it; 60 of the count is what job \S+ reported, most of the film's cap of 75; check your elevenlabs usage page; to go on, remove budget\.credits\.elevenlabs from the film or raise it to 145 or more$/,
+      /nothing was taken for it; 60 of the count is what job \S+ reported, most of the film's cap of 75; check your elevenlabs usage page; to go on, raise budget\.credits\.elevenlabs in film\.json to 145 or more$/,
     );
   });
 
-  test("gives no advice about a cap the film does not have", async (t) => {
+  test("gives no advice to raise a cap that is still above the count", async (t) => {
     const s = await setup(t, { speak: costing("501") });
     const { job } = await s.speak().done;
-    assert.match(job.reason ?? "", /more than 20 times.*: check your elevenlabs usage page$/);
-    assert.doesNotMatch(job.reason ?? "", /cap|budget/);
+    assert.match(
+      job.reason ?? "",
+      /more than 20 times.*: all of it counts against the film's cap; check your elevenlabs usage page$/,
+    );
+    assert.doesNotMatch(job.reason ?? "", /raise/);
   });
 });
 
@@ -1614,7 +1619,7 @@ describe("voice-elevenlabs what a refusal says is not spent yet", () => {
     assert.match(job.reason ?? "", /needs 25 elevenlabs credits, 20 of 70 left/);
     assert.equal(under.exec(job.reason ?? "")?.[1], "50");
     assert.match(job.reason ?? "", wait);
-    assert.doesNotMatch(job.reason ?? "", /raise it to/);
+    assert.doesNotMatch(job.reason ?? "", /raise budget/);
     assert.ok(await until(() => answers.length === 2));
     for (const answer of answers) answer();
     await first?.done;
@@ -1635,7 +1640,7 @@ describe("voice-elevenlabs what a refusal says is not spent yet", () => {
     const { job } = await take(3).done;
     assert.equal(under.exec(job.reason ?? "")?.[1], "25");
     assert.match(job.reason ?? "", wait);
-    assert.doesNotMatch(job.reason ?? "", /raise it to/);
+    assert.doesNotMatch(job.reason ?? "", /raise budget/);
     answers[1]?.("10");
   });
 
@@ -1671,7 +1676,7 @@ describe("voice-elevenlabs what a refusal says is not spent yet", () => {
     assert.equal(under.exec(third?.reason ?? "")?.[1], "25");
     assert.match(third?.reason ?? "", /was not sent and nothing was taken for it/);
     assert.match(third?.reason ?? "", wait);
-    assert.doesNotMatch(third?.reason ?? "", /raise it to/);
+    assert.doesNotMatch(third?.reason ?? "", /raise budget/);
     answers[1]?.("10");
   });
 });
@@ -1753,7 +1758,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
       runners: [elevenLabsRunner({ api: s.api, env: { FRAMEVISE_HOME: s.home } })],
       machine: { memBudgetGb: 11 },
       headroom: IDLE,
-      creditCaps: () => ({}),
+      creditCaps: () => ({ elevenlabs: ROOMY }),
     });
     await scheduler.close();
     const rows = journal.jobs(FILM);

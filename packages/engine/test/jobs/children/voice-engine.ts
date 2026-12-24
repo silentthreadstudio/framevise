@@ -17,7 +17,7 @@ const env = {
 const scheduler = createScheduler({
   journal,
   runners: [elevenLabsRunner({ api, env, timeoutMs: 20_000 })],
-  creditCaps: () => ({}),
+  creditCaps: () => ({ elevenlabs: 100_000 }),
   machine: { memBudgetGb: 11 },
 });
 const film = join(dir, "film");

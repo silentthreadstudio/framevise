@@ -95,6 +95,9 @@ const stray = (exits: Exit[]): Runner => ({
 });
 
 /** A scheduler over a fresh journal with 1 GPU slot and an 11 GB budget unless overridden. */
+/** A cap no case here reaches: without one a paid job is refused. */
+const ROOMY = { "comfy-cloud": 1_000_000 };
+
 function setup(spawn: Spawn, options: Partial<SchedulerOptions> = {}) {
   const { path, cleanup } = tempJournal();
   const journal = openJournal(path);
@@ -105,7 +108,7 @@ function setup(spawn: Spawn, options: Partial<SchedulerOptions> = {}) {
     machine: { memBudgetGb: 11 },
     spawn: rec.spawn,
     headroom: IDLE,
-    creditCaps: () => ({}),
+    creditCaps: () => ROOMY,
     ...options,
   });
   const latest = (id: string) => journal.jobs(FILM).find((j) => j.id === id);
@@ -1180,7 +1183,7 @@ describe("scheduler credit caps", () => {
       assert.equal(job.status, "refused");
       assert.match(
         job.reason ?? "",
-        /^budget: needs 40 comfy-cloud credits, 30 of 100 left; 70 of the count is what job \S+ reported, most of the film's cap of 100; .*raise it to 110 or more$/,
+        /^budget: needs 40 comfy-cloud credits, 30 of 100 left; 70 of the count is what job \S+ reported, most of the film's cap of 100; .*to 110 or more$/,
       );
       assert.equal((await s.scheduler.submit(spend("c", 30, 30)).done).job.status, "done");
     } finally {
@@ -1261,13 +1264,15 @@ describe("scheduler credit caps", () => {
     }
   });
 
-  test("a film with no cap for the provider, and local jobs, are never refused for credits", async () => {
+  test("a film with no cap for the provider is refused, and a local job is not", async () => {
     const s = setup(SPAWNS[0]?.spawn as Spawn, {
       runners: [cloud, FAKES.heavy],
       creditCaps: () => ({ elevenlabs: 0 }),
     });
     try {
-      assert.equal((await s.scheduler.submit(spend("a", 500, 500)).done).job.status, "done");
+      const paid = (await s.scheduler.submit(spend("a", 500, 500)).done).job;
+      assert.equal(paid.status, "refused");
+      assert.match(paid.reason ?? "", /has no cap for comfy-cloud/);
       const local = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 1 }));
       assert.equal((await local.done).job.status, "done");
     } finally {
@@ -1399,7 +1404,7 @@ describe("what may throw between a charge and its row", () => {
       machine: { memBudgetGb: 11 },
       headroom: { ...IDLE, recheckMs: 10 },
       log: () => {},
-      creditCaps: () => ({}),
+      creditCaps: () => ROOMY,
       ...options,
     });
     return {
@@ -1814,7 +1819,7 @@ describe("scheduler an old row below the cap", () => {
         said,
       );
       assert.doesNotMatch(said, /times|estimate/);
-      assert.ok(said.endsWith(`or raise it to ${charged + 40} or more`), said);
+      assert.ok(said.endsWith(`in film.json to ${charged + 40} or more`), said);
     }
   });
 
@@ -1839,7 +1844,7 @@ describe("scheduler the cap a refusal asks for", () => {
       const { job } = await s.run(25).done;
       assert.match(
         job.reason ?? "",
-        /remove budget\.credits\.comfy-cloud from the film or raise it to 75 or more$/,
+        /raise budget\.credits\.comfy-cloud in film\.json to 75 or more$/,
       );
     } finally {
       await s.teardown();
