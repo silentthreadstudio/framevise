@@ -56,7 +56,7 @@ For OpenCode, the last two lines are `framevise install --host opencode` and `op
   profile, which framevise never edits itself. With zsh, the Mac's default, run this once:
 
   ```sh
-  echo "export PATH=\"$(bun pm bin -g):\$PATH\"" >> ~/.zshrc
+  bun pm bin -g >/dev/null && echo "export PATH=\"$(bun pm bin -g):\$PATH\"" >> ~/.zshrc
   ```
 
 - Start `claude` or `opencode` in a terminal where `framevise --help` works, or it cannot run framevise.

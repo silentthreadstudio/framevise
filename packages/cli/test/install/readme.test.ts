@@ -71,7 +71,7 @@ function inline(part: string): string[] {
 }
 
 test("the line that keeps framevise in new terminals does so", () => {
-  const line = /\n {2}```sh\n {2}(echo [^\n]*)\n/.exec(section("Start"))?.[1];
+  const line = /\n {2}```sh\n {2}(bun pm bin -g [^\n]*)\n/.exec(section("Start"))?.[1];
   assert.ok(line, "no echo line under Start");
   const root = mkdtempSync(join(tmpdir(), "fv-profile-"));
   try {
@@ -89,6 +89,12 @@ test("the line that keeps framevise in new terminals does so", () => {
       encoding: "utf8",
     });
     assert.equal(found.trim(), join(bin, "framevise"));
+
+    // Where bun is not found, the line writes nothing.
+    rmSync(join(root, ".zshrc"));
+    const without = { ...env, PATH: "/usr/bin:/bin" };
+    assert.throws(() => execFileSync("/bin/sh", ["-c", line], { env: without, stdio: "pipe" }));
+    assert.ok(!existsSync(join(root, ".zshrc")));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
