@@ -1631,6 +1631,35 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     });
   }
 
+  test("a note is named beside a video recorded with beat.json counted whole", async () => {
+    const r = await rig({ at: "beat" });
+    const file = join(r.dir, "beats/b1/beat.json");
+    const box = { "9x16": { x: 0, y: 0, w: 9, h: 9 } };
+    const glanceAreas = [{ box, glance: "a drawn screen" }];
+    json(file, { ...JSON.parse(readFileSync(file, "utf8")), glanceAreas });
+    pictured(3)(r);
+    const spec = readFilm(r.dir).film;
+    const whole = countingBeatWhole(new Map());
+    for (const format of Object.keys(FORMATS) as Format[]) {
+      await keepFrames(r.journal, r.film, "b1");
+      const written = engineWritten(r.journal, r.film, new Set());
+      const drawn = await contentHash(drawing(r.dir, "b1", format), written, whole);
+      const drew = { frames: 10, ms: 100, of: { beat: "b1", format, picture: drawn } };
+      r.journal.appendJob("demo", { id: `od${format}`, kind: "hyperframes", status: "done", drew });
+      const path = `beats/b1/renders/b1-${format}.mp4`;
+      mkdirSync(dirname(join(r.dir, path)), { recursive: true });
+      copyFileSync(videoFor(path), join(r.dir, path));
+      const picture = await pictureOf(r.journal, r.film, spec, format, "b1", whole);
+      const from = { picture, sound: "silent" };
+      const made = [{ path, sha256: await fileDigest(join(r.dir, path)), from }];
+      r.journal.appendJob("demo", { id: `om${format}`, kind: "assemble", status: "done", made });
+    }
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("beat");
+    save(r, "idea.md");
+    await named(r, ["idea.md"]);
+  });
+
   test("two notes are named beside a picture of the scene's own", async () => {
     const r = await beatGate(["b1"], (r) => save(r, "logo.svg"));
     save(r, "shot.png");

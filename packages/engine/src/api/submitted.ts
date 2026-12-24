@@ -108,11 +108,18 @@ async function savedSince(
     if (last === undefined) continue;
     const own = { ...part, roots: beatRoots(film.dir, part) };
     const inputs = pictureInputs(film.dir, spec, own, format);
-    if ((await contentHash(inputs, written, digests)) === last) continue;
+    // A render recorded before `beat.json` counted without its areas counted it whole.
+    const whole = countingBeatWhole(digests);
+    const now = await contentHash(inputs, written, digests);
+    const nowWhole = await contentHash(inputs, written, whole);
+    if (now === last || nowWhole === last) continue;
+    const counts = now === nowWhole ? [digests] : [digests, whole];
     for (const files of guesses(newestFiles(inputs, Object.values(own.roots)))) {
       const entries = inputs.entries.filter((e) => "link" in e || !files.includes(e.path));
-      if ((await contentHash({ ...inputs, entries }, written, digests)) === last) {
-        return { beat: part.id, files: [...files].sort() };
+      for (const counted of counts) {
+        if ((await contentHash({ ...inputs, entries }, written, counted)) === last) {
+          return { beat: part.id, files: [...files].sort() };
+        }
       }
     }
   }
