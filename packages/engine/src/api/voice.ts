@@ -173,8 +173,7 @@ export function createVoice({
     run.finished = handle.done.then(({ job }) => {
       try {
         if (job.status === "cancelled") {
-          run.cancelled = true;
-          throw new Error("the voice job was cancelled");
+          throw new Error("the voice job was cancelled: run it again to start");
         }
         if (job.status !== "done") {
           throw new Error(`the voice job ${job.status}: ${job.reason ?? "no reason"}`);
@@ -215,8 +214,9 @@ export function createVoice({
         .digest("hex");
       const key = JSON.stringify([film.dir, settings, request.id ?? null]);
       let run = runs.get(key);
-      // One that made its take or was cancelled, and was not asked again, is no answer to this ask.
-      if (run?.settled && (run.failed === undefined || run.cancelled)) run = undefined;
+      // One that made its take and was not asked again: the take is looked for like any other. A
+      // failure or a cancel nobody was told is told once, so that asking on undoes no cancel.
+      if (run?.settled && run.failed === undefined) run = undefined;
       if (!run) {
         adopt(film);
         if (takeOf(film, settings, request.id)) return answer(film, settings, request.id);
@@ -267,7 +267,6 @@ interface Run {
   job: string;
   settled: boolean;
   failed?: string;
-  cancelled?: boolean;
   finished: Promise<void>;
 }
 
