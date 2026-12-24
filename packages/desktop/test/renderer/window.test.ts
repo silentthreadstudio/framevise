@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { engineFor, engineStarter, startHandler } from "../../src/main/room/start.ts";
+import { confineWindow } from "../../src/main/room/window.ts";
 import { menuStateHandler } from "../../src/main/window/menu.ts";
 import { buttonPosition, zoomStep } from "../../src/main/window/title-bar.ts";
 
@@ -173,5 +174,46 @@ describe("the menu's two choices", () => {
     expect(on()).toEqual([true, false]);
     handle({ senderFrame: mainFrame }, null);
     expect(on()).toEqual([false, false]);
+  });
+});
+
+describe("a pressed link", () => {
+  const press = (url: string) => {
+    const opened: string[] = [];
+    let handle = (_: { url: string }) => ({ action: "" });
+    let stayed = false;
+    confineWindow(
+      {
+        on: ((_: string, listener: (event: { preventDefault(): void }) => void) => {
+          listener({ preventDefault: () => (stayed = true) });
+        }) as never,
+        setWindowOpenHandler: (handler) => {
+          handle = handler as typeof handle;
+        },
+      },
+      (address) => opened.push(address),
+    );
+    expect(handle({ url })).toEqual({ action: "deny" });
+    expect(stayed).toBe(true);
+    return opened;
+  };
+
+  test("opens in the browser when it is http or https", () => {
+    expect(press("https://csrc.nist.gov/a_(b)?c=1")).toEqual(["https://csrc.nist.gov/a_(b)?c=1"]);
+    expect(press("http://xn--pple-43d.com/")).toEqual(["http://xn--pple-43d.com/"]);
+  });
+
+  test("opens nothing of another kind, or with a name or password in it", () => {
+    for (const url of [
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "smb://host/share",
+      "framevise://app/index.html",
+      "https://apple.com@evil.example/",
+      "https://:secret@evil.example/",
+      "not an address",
+    ]) {
+      expect(press(url)).toEqual([]);
+    }
   });
 });

@@ -4,7 +4,7 @@
  */
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { app, BrowserWindow, ipcMain, Menu, protocol } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, protocol, shell } from "electron";
 import { COMMAND_CHANNEL, MENU_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
@@ -92,7 +92,7 @@ function start() {
     ...TITLE_BAR,
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });
-  confineWindow(win.webContents);
+  confineWindow(win.webContents, (url) => void shell.openExternal(url));
   keepButtonsInTheBar(win);
   ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
   const start = engineStarter({ appPath: app.getAppPath(), resources: process.resourcesPath });
