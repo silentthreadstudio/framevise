@@ -34,11 +34,21 @@ describe("the research skill", () => {
   test("leaves no case of the questions unanswered", () =>
     says(
       "in their language",
-      "A question they skip gets `not said`",
+      "**Ask once.** Whatever comes back, send no second round",
+      "write `not said` under each question still open",
+      "every question you asked",
+      "has had its round",
+      "answered `not said`",
       "their latest words win",
       "unless they already told you to choose",
       "Chosen by the agent, not said by the owner",
     ));
+
+  test("leaves no other leave to ask again", () => {
+    assert.ok(!SKILL.includes("marked the same way"));
+    assert.ok(!SKILL.includes("ask only for the `not said` lines"));
+    assert.ok(!SKILL.includes("returns that note once"));
+  });
 
   test("reads the earlier notes once the research is asked again", () =>
     says("asked again", "`decisions/research.json`"));
