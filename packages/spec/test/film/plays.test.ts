@@ -1,7 +1,9 @@
 /** What a beat plays of the film's sources: the new list and the old voice slice read as one. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { beatPlays } from "../../src/index.ts";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { beatPlays, type FilmInput, jsonSchemas, validateFilm } from "../../src/index.ts";
+import { loadFixture } from "../load-fixture.ts";
 
 describe("what a beat plays", () => {
   const slice = { slice: [1, 3] as [number, number], at: 0.5 };
@@ -16,5 +18,140 @@ describe("what a beat plays", () => {
     assert.deepEqual(beatPlays({ voice: slice, plays: [screen] }), [voice, screen]);
     assert.deepEqual(beatPlays({ plays: [screen] }), [screen]);
     assert.deepEqual(beatPlays({}), []);
+  });
+});
+
+const VOICE = {
+  id: "voice",
+  kind: "voice",
+  take: "take-1",
+  words: "timeline/words.json",
+  aligner: { model: "forced-aligner", stepMs: 80 },
+};
+const SCREEN = { id: "screen", kind: "recording", tape: "capture/tape.json", take: "screen-take" };
+
+type Fields = Record<string, unknown>;
+
+/** The valid beat fixture with these sources, its first beat changed, and its own beat.json. */
+function playing(ref: Fields, sources: object[] = [VOICE, SCREEN], own: Fields = {}): FilmInput {
+  const input = loadFixture("valid/beat-film");
+  const { timeline: _, ...film } = input.film as { timeline: object; beats: Fields[] };
+  const [first, ...rest] = film.beats;
+  const { voice: __, ...entry } = first as Fields;
+  const beats = [{ ...entry, ...ref }, ...rest];
+  const id = String(entry.id);
+  const beat = { ...(input.beats?.[id] as object), ...own };
+  return {
+    ...input,
+    film: { ...film, sources, beats },
+    beats: { ...input.beats, [id]: beat },
+  };
+}
+
+const segments = [{ from: 1, to: 3, at: 0, rate: 0.5 }];
+const screen = { source: "screen", segments };
+const spoken = { source: "voice", segments: [{ from: 0, to: 1, at: 0 }] };
+
+/** The issues of the plays alone: a fixture beat without its slice may leave words unplaced. */
+const refusals = (input: FilmInput, lengths?: Record<string, number>) =>
+  validateFilm(input, lengths).filter((i) => i.rule === "plays" && i.path.startsWith("/beats/0"));
+
+const compiled = new Ajv2020({ strict: true, allErrors: true, validateFormats: false });
+const schemas = jsonSchemas();
+const filmSchema = compiled.compile(schemas["film.v0.json"]);
+const beatSchema = compiled.compile(schemas["beat.v0.json"]);
+
+describe("a beat's plays", () => {
+  test("a voice and a recording together pass, in Zod and in JSON Schema", () => {
+    const takeSounds = { key: { asset: "tick", gainDb: -12 } };
+    const input = playing({ plays: [screen, spoken] }, undefined, { takeSounds });
+    assert.deepEqual(validateFilm(input), []);
+    assert.ok(filmSchema(input.film), JSON.stringify(filmSchema.errors));
+    for (const beat of Object.values(input.beats ?? {})) assert.ok(beatSchema(beat));
+  });
+
+  const refused = (
+    input: FilmInput,
+    path: string,
+    said: RegExp,
+    lengths?: Record<string, number>,
+  ) => {
+    const [first, ...more] = refusals(input, lengths);
+    assert.equal(first?.path, `/beats/0${path}`);
+    assert.match(first?.message ?? "", /beat "/);
+    assert.match(first?.message ?? "", said);
+    assert.deepEqual(more, []);
+  };
+  const one = (segments: object[], source = "screen") => playing({ plays: [{ source, segments }] });
+
+  test("refuses a source the film does not list", () => {
+    refused(one(segments, "tv"), "/plays/0", /source "tv": the film lists no such source/);
+  });
+
+  test("refuses a source listed twice", () => {
+    refused(playing({ plays: [screen, screen] }), "/plays/1", /source "screen": is listed twice/);
+  });
+
+  test("refuses a voice slice and a plays entry for the voice", () => {
+    const voice = { slice: [0, 1], at: 0 };
+    refused(playing({ voice, plays: [spoken] }), "/plays/0", /"voice": has a "voice" slice and/);
+  });
+
+  test("refuses a voice slice when no voice has the id voice, pointing at plays", () => {
+    const input = playing({ voice: { slice: [0, 1], at: 0 } }, [{ ...VOICE, id: "host" }]);
+    refused(input, "/voice", /the voice with the id voice.*"plays"/);
+  });
+
+  test("refuses a recording with no take, saying to record it", () => {
+    const { take: _, ...bare } = SCREEN;
+    refused(
+      playing({ plays: [screen] }, [VOICE, bare]),
+      "/plays/0",
+      /"screen": has no take.*record/,
+    );
+  });
+
+  test("refuses a voice at any rate but 1", () => {
+    const slow = [{ from: 0, to: 1, at: 0, rate: 0.5 }];
+    refused(one(slow, "voice"), "/plays/0/segments/0", /"voice".*rate 1 only/);
+    assert.deepEqual(refusals(one([{ from: 0, to: 1, at: 0, rate: 1 }], "voice")), []);
+  });
+
+  test("refuses a segment that does not end after it starts", () => {
+    refused(one([{ from: 2, to: 2, at: 0 }]), "/plays/0/segments/0", /"screen".*later "to"/);
+  });
+
+  test("refuses segments placed over one another, and takes ones that touch", () => {
+    // The first runs at half speed, so it holds the beat until 4 s.
+    const over = [...segments, { from: 3, to: 4, at: 3.9 }];
+    refused(one(over), "/plays/0/segments/1", /segment 1 starts at 3.9 s, before segment 0 ends/);
+    assert.deepEqual(refusals(one([...segments, { from: 3, to: 4, at: 4 }])), []);
+    // The same seconds of the take twice is a replay, not an overlap.
+    assert.deepEqual(refusals(one([...segments, { from: 1, to: 3, at: 4 }])), []);
+  });
+
+  test("refuses a segment past the take's end, when the take's length is known", () => {
+    const input = one([{ from: 1, to: 3, at: 0 }]);
+    const said = /to 3 s, past the end of its take at 2.5 s: lower "to"/;
+    refused(input, "/plays/0/segments/0", said, { screen: 2.5 });
+    assert.deepEqual(refusals(input, { screen: 3 }), []);
+  });
+
+  test("bounds how many it takes, and has no field for a camera", () => {
+    const shape = (input: FilmInput) => validateFilm(input).map((i) => i.rule);
+    for (const plays of [
+      [],
+      Array(21).fill(screen),
+      [{ source: "screen", segments: [] }],
+      [{ source: "screen", segments: Array(101).fill(segments[0]) }],
+      [{ ...screen, camera: {} }],
+      [{ source: "screen", segments: [{ ...segments[0], zoom: 2 }] }],
+    ]) {
+      const input = playing({ plays });
+      assert.deepEqual(shape(input), ["shape"]);
+      assert.ok(!filmSchema(input.film));
+    }
+    const loud = playing({}, undefined, { takeSounds: { key: { asset: "a", gainDb: 1e9 } } });
+    assert.deepEqual(shape(loud), ["shape"]);
   });
 });

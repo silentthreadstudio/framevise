@@ -120,6 +120,9 @@ export type FilmSource = z.infer<typeof FilmSource>;
 export type VoiceSource = Extract<FilmSource, { kind: "voice" }>;
 export type RecordingSource = Extract<FilmSource, { kind: "recording" }>;
 
+/** The most voices, and the most recordings, one film lists: each one's files are read. */
+export const SOURCES_OF_A_KIND_MAX = 10;
+
 /** The most sources one beat plays, and the most pieces of one of them. */
 export const PLAYS_MAX = 20;
 export const SEGMENTS_MAX = 100;

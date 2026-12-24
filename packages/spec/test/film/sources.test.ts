@@ -83,20 +83,10 @@ describe("a film's sources", () => {
     assert.deepEqual(found(input), [["source", "/sources/2/id"]]);
   });
 
-  test("refuses a second voice and a voice with another id, saying one is supported", () => {
-    const second = validateFilm(listing([VOICE, { ...VOICE, id: "host" }]));
-    assert.deepEqual(
-      second.map((i) => i.path),
-      ["/sources/1"],
-    );
-    assert.match(second[0]?.message ?? "", /one voice is supported today, with the id voice/);
-    const input = listing([{ ...VOICE, id: "host" }]);
-    const named = validateFilm({ ...input, beats: {} }).filter((i) => i.rule === "source");
-    assert.deepEqual(
-      named.map((i) => i.path),
-      ["/sources/0/id"],
-    );
-    assert.match(named[0]?.message ?? "", /one voice is supported today/);
+  test("takes any number of voices up to ten, under any id", () => {
+    assert.deepEqual(found(listing([VOICE, { ...VOICE, id: "host" }])), []);
+    const many = Array.from({ length: 11 }, (_, i) => ({ ...VOICE, id: i ? `v${i}` : "voice" }));
+    assert.deepEqual(found(listing(many)), [["source", "/sources/10"]]);
   });
 
   test("refuses a kind that is not built yet", () => {

@@ -4,12 +4,13 @@
  */
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
-import type { CueTime, FormatId } from "./common.ts";
+import { type CueTime, type FormatId, segmentEnd } from "./common.ts";
 import {
   BeatFilm,
   type BlackSpan,
   type Film,
   filmSources,
+  SOURCES_OF_A_KIND_MAX,
   type StillSpan,
   type Window,
   WindowedFilm,
@@ -25,6 +26,7 @@ export type IssueRule =
   | "unknown-source"
   | "unknown-text"
   | "source"
+  | "plays"
   | "window-range"
   | "window-overlap"
   | "black-range"
@@ -183,13 +185,6 @@ export class Misses<T extends { rule: string; file: string; path: string; messag
 }
 
 const FILM = "film.json";
-/** A field the schema knows and nothing reads yet, refused so no film renders without it. */
-const notYet = (file: string, path: string, beat: string, field: string): Issue => ({
-  rule: "source",
-  file,
-  path,
-  message: `beat "${shortName(beat)}" uses ${field}, which is not read yet: take it out`,
-});
 const beatFile = (id: string) => `beats/${shortName(id)}/beat.json`;
 
 /** Zod's message, but for unknown keys too many or too long to repeat. */
@@ -243,7 +238,11 @@ function parseFilm(issues: Misses<Issue>, raw: unknown): Film | undefined {
  * Returns the issues found; an empty list means the film is valid. The list is an answer for a
  * reader, bounded as `Misses` bounds it.
  */
-export function validateFilm(input: FilmInput): Issue[] {
+export function validateFilm(
+  input: FilmInput,
+  /** How long each source's take runs, in seconds, by source id, for those that are known. */
+  lengths: Readonly<Record<string, number>> = {},
+): Issue[] {
   const issues = new Misses<Issue>();
   const film = parseFilm(issues, input.film);
   if (!film) return issues.list();
@@ -285,9 +284,7 @@ export function validateFilm(input: FilmInput): Issue[] {
       }));
       return;
     }
-    if (ref.plays) {
-      issues.add("source", () => notYet(FILM, `/beats/${i}/plays`, ref.id, "plays"));
-    }
+    add(playIssues(film, ref, i, lengths));
     // Own keys only: a beat id such as `constructor` must not find Object.prototype.
     const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {
@@ -300,9 +297,6 @@ export function validateFilm(input: FilmInput): Issue[] {
       return;
     }
     const beat = Beat.safeParse(raw);
-    if (beat.success && beat.data.takeSounds) {
-      issues.add("source", () => notYet(beatFile(ref.id), "/takeSounds", ref.id, "takeSounds"));
-    }
     if (beat.success) beats.set(ref.id, beat.data);
     else shapeIssues(issues, beatFile(ref.id), beat.error);
   });
@@ -362,10 +356,7 @@ function missingRoots(
     }));
 }
 
-/**
- * One form or the other, and ids that keep marks apart. A voice is one, named `voice`: a beat's
- * `voice` slice names no source, and the film has one list of words.
- */
+/** One form or the other, ids that keep marks apart, and no more sources than are read. */
 function sourceIssues({ timeline, sources }: Film): Issue[] {
   const issues: Issue[] = [];
   const issue = (path: string, message: string) => {
@@ -378,17 +369,95 @@ function sourceIssues({ timeline, sources }: Film): Issue[] {
     issue("/sources", message);
   }
   const seen = new Set<string>();
-  let voiced = false;
+  const counts = { voice: 0, recording: 0 };
   (sources ?? []).forEach(({ id, kind }, i) => {
     const path = `/sources/${i}/id`;
     if (id === "beat" || id === "data") issue(path, `"${id}" is reserved, so no source takes it`);
     if (seen.has(id)) issue(path, `source id "${shortName(id)}" is used twice`);
     seen.add(id);
-    if (kind !== "voice") return;
-    const one = "one voice is supported today, with the id voice";
-    if (voiced) issue(`/sources/${i}`, `this is a second voice: ${one}`);
-    else if (id !== "voice") issue(path, `a voice named "${shortName(id)}": ${one}`);
-    voiced = true;
+    if (++counts[kind] === SOURCES_OF_A_KIND_MAX + 1) {
+      issue(`/sources/${i}`, `a film lists at most ${SOURCES_OF_A_KIND_MAX} of the kind ${kind}`);
+    }
+  });
+  return issues;
+}
+
+/** A time as a message says it. */
+const seconds = (t: number) => `${Math.round(t * 1000) / 1000} s`;
+
+/**
+ * What one beat plays: sources the film lists, once each, a recording with its take, a voice at
+ * rate 1, and segments that end after they start, within the take, and never two at once.
+ */
+function playIssues(
+  film: BeatFilm,
+  ref: BeatFilm["beats"][number],
+  i: number,
+  lengths: Readonly<Record<string, number>>,
+): Issue[] {
+  const issues: Issue[] = [];
+  const issue = (path: string, message: string) => {
+    issues.push({ rule: "plays", file: FILM, path: `/beats/${i}${path}`, message });
+  };
+  const beat = `beat "${shortName(ref.id)}"`;
+  const sources = new Map(filmSources(film).map((s) => [s.id, s]));
+  const voiced = [...sources.values()].some((s) => s.kind === "voice");
+  if (ref.voice && (voiced || sources.has("voice")) && sources.get("voice")?.kind !== "voice") {
+    const why = 'has a "voice" slice, which is of the voice with the id voice, and there is none';
+    issue("/voice", `${beat} ${why}: place the source you mean in the beat's "plays"`);
+  }
+  const seen = new Set(ref.voice ? ["voice"] : []);
+  (ref.plays ?? []).forEach(({ source, segments }, j) => {
+    const at = `/plays/${j}`;
+    const who = `${beat} source "${shortName(source)}"`;
+    const found = sources.get(source);
+    if (!found) {
+      issue(at, `${who}: the film lists no such source: add it to "sources" or correct the name`);
+      return;
+    }
+    if (seen.has(source)) {
+      const both = ref.voice && source === "voice";
+      const why = both
+        ? 'has a "voice" slice and a "plays" entry: keep one'
+        : 'is listed twice in "plays": join its segments into one entry';
+      issue(at, `${who}: ${why}`);
+    }
+    seen.add(source);
+    if (found.kind === "recording" && found.take === undefined) {
+      const why =
+        'has no take, so it cannot be placed: record it, then name it in the source\'s "take"';
+      issue(at, `${who}: ${why}`);
+    }
+    const length = Object.hasOwn(lengths, source) ? lengths[source] : undefined;
+    segments.forEach(({ from, to, rate }, k) => {
+      const where = `${at}/segments/${k}`;
+      if (to <= from) {
+        const why = `ends at ${seconds(to)}, not after its start at ${seconds(from)}`;
+        issue(where, `${who}: segment ${k} ${why}: give it a later "to"`);
+      }
+      if (found.kind === "voice" && rate !== undefined && rate !== 1) {
+        issue(where, `${who}: segment ${k}: a voice plays at rate 1 only: take out "rate"`);
+      }
+      if (length !== undefined && to > length + 1e-6) {
+        const why = `reads to ${seconds(to)}, past the end of its take at ${seconds(length)}`;
+        issue(where, `${who}: segment ${k} ${why}: lower "to"`);
+      }
+    });
+    // In the order they are placed, one overlaps when it starts before the furthest end so far.
+    let reach = 0;
+    let by = 0;
+    const placed = segments.map((s, k) => ({ s, k })).sort((a, b) => a.s.at - b.s.at);
+    for (const { s, k } of placed) {
+      if (s.to <= s.from) continue;
+      if (s.at < reach - 1e-6) {
+        const why = `starts at ${seconds(s.at)}, before segment ${by} ends at ${seconds(reach)}`;
+        issue(`${at}/segments/${k}`, `${who}: segment ${k} ${why}: move its "at" or cut one short`);
+      }
+      if (segmentEnd(s) > reach) {
+        reach = segmentEnd(s);
+        by = k;
+      }
+    }
   });
   return issues;
 }

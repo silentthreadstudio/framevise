@@ -15,6 +15,7 @@ import {
   Film,
   filmSources,
   type RecordingSource,
+  SOURCES_OF_A_KIND_MAX,
   shortName,
   validateFilm,
 } from "@framevise/spec";
@@ -25,6 +26,7 @@ import {
   TAKE_FILES,
   type Take,
   type TakeFile,
+  takeSeconds,
   type Word,
   wordMark,
 } from "../cues/index.ts";
@@ -38,9 +40,6 @@ import { openSource } from "./confine.ts";
  * such as `submit`, holds them to it too.
  */
 const CAPPED = new Set(["film.json", "styleframes/plan.json", "concept.json"]);
-
-/** The most voices, and the most recordings, whose files are read. */
-const SOURCES_READ_MAX = 10;
 
 /** A film folder that passed `validateFilm`: the film, its beats, words and takes. */
 export interface FilmFolder {
@@ -211,7 +210,7 @@ export function readFilm(dir: string): FilmFolder {
   const parsed = Film.safeParse(raw);
   const listed = parsed.success ? filmSources(parsed.data) : [];
   const words: Word[] = [];
-  for (const voice of listed.filter((s) => s.kind === "voice").slice(0, SOURCES_READ_MAX)) {
+  for (const voice of listed.filter((s) => s.kind === "voice").slice(0, SOURCES_OF_A_KIND_MAX)) {
     try {
       const own = parseWords(readFilmJson(root, voice.words));
       for (const word of own) {
@@ -223,14 +222,17 @@ export function readFilm(dir: string): FilmFolder {
     }
   }
   const takes: Record<string, Take> = {};
-  for (const s of listed.filter((s) => s.kind === "recording").slice(0, SOURCES_READ_MAX)) {
+  for (const s of listed.filter((s) => s.kind === "recording").slice(0, SOURCES_OF_A_KIND_MAX)) {
     if (s.take !== undefined) takes[s.id] = readTake(root, { ...s, take: s.take });
   }
   const marks = words.flatMap((w) => [`${wordMark(w)}.start`, `${wordMark(w)}.end`]);
   for (const [id, take] of Object.entries(takes)) {
     for (const event of take.events) marks.push(`${id}:${event.id}`);
   }
-  const issues = validateFilm({ film: raw, beats, marks });
+  const lengths = Object.fromEntries(
+    Object.entries(takes).map(([id, take]) => [id, takeSeconds(take)]),
+  );
+  const issues = validateFilm({ film: raw, beats, marks }, lengths);
   if (issues.length > 0) {
     throw new RefusalError({
       error: "validation",

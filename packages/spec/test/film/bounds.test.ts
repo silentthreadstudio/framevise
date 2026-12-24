@@ -150,10 +150,10 @@ describe("the faults of shape and sources", () => {
     const sources = Array.from({ length: 150 }, () => reserved);
     const listed = form(validateFilm({ film: { ...film(), sources } }));
     assert.equal(listed.length, MISSES_MAX + 1);
-    // 150 reserved ids and 149 used twice.
+    // 150 reserved ids, 149 used twice and one for more voices than a film lists.
     assert.equal(
       listed.at(-1)?.message,
-      "and 199 more shape or source faults are not listed: fix these first",
+      "and 200 more shape or source faults are not listed: fix these first",
     );
   });
 });
@@ -247,9 +247,13 @@ describe("a cut name", () => {
     delete (f as Json).timeline;
     const voice = { id: long, kind: "voice", take: "t", words: "w.json" };
     const sources = [{ ...voice, aligner: { model: "m", stepMs: 80 } }];
-    const named = validateFilm({ film: { ...f, sources } }).map((i) => i.message);
+    const plays = [{ source: long, segments: [{ from: 1, to: 1, at: 0 }] }];
+    const [first, ...others] = f.beats as Json[];
+    const { voice: __, ...entry } = first as Json;
+    const played = { ...f, sources, beats: [{ ...entry, plays }, ...others] };
+    const named = validateFilm({ film: played }).map((i) => i.message);
     assert.ok(
-      named.some((m) => m.startsWith(`a voice named ${said}:`)),
+      named.some((m) => m.includes(`source ${said}: segment 0 ends at 1 s`)),
       named.join("\n"),
     );
     const other = "v".repeat(300);
