@@ -99,7 +99,7 @@ if (step === "make") {
             agent: "a",
             skill: "s",
             refs: [],
-            expects: [],
+            expects: ["film/renders/"],
             allowedJobs: [],
             gate: "film" as const,
           },

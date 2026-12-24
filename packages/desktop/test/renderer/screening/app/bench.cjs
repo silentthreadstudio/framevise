@@ -113,7 +113,7 @@ module.exports = async ({ app, win }) => {
   await js("document.querySelector('[data-scene=b3-taxi]').focus({ focusVisible: true })");
   await expect(`${shownPicture} && ${said} === '0:06.5  The taxi'`, "focus shows its picture");
   await key("Escape");
-  await expect("document.querySelector('.preview').hidden", "Escape puts it away");
+  await until("document.querySelector('.preview').hidden", "Escape puts it away");
   // At the end of the track the box stays inside it.
   await js("document.querySelector('[data-scene=b8-call]').focus({ focusVisible: true })");
   await expect(
