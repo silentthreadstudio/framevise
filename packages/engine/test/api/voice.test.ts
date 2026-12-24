@@ -320,6 +320,19 @@ describe("job run voice", () => {
     assert.match(note, /every line of heard beside script\.md.*listen to it/);
   });
 
+  test("works out the heard text again, whatever list the row brought", async () => {
+    const f = await rig("brought");
+    json(join(f.dir, "voice/lines.json"), { lines: LINES, spoken: { bet: "sure thing" } });
+    const { take } = done(await f.ask());
+    const file = join(f.dir, "manifest.jsonl");
+    const row = parsed(file);
+    row.params.heard = [];
+    writeFileSync(file, `${JSON.stringify(row)}\n`);
+    assert.deepEqual(done(await f.ask()).take, take);
+    assert.equal(take.heard[0]?.said, "A cache is a sure thing.");
+    assert.equal(f.jobs().length, 1);
+  });
+
   test("runs the worker with uv kept from installing or fetching anything", async () => {
     const seen: (readonly string[])[] = [];
     const settings = join(tmp, "offline.argv.json");

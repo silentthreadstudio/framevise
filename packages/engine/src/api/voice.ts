@@ -29,6 +29,7 @@ import { readFilmFile, readFilmJson } from "../film/read.ts";
 import {
   ALIGNER_STEP_MS,
   cannotSpeak,
+  heardLines,
   type LocalVoiceInput,
   type LocalVoiceOptions,
   PENDING_ROWS,
@@ -358,6 +359,8 @@ function intact(dir: string, row: Asset): boolean {
 function described(row: Asset): VoiceTake | undefined {
   const params = (row.params ?? {}) as Record<string, unknown>;
   const [audio, words] = row.files;
+  // Worked out here from what the row says was spoken: a film may bring a row with any list.
+  const spoken = VoiceLines.safeParse({ lines: params.lines, spoken: params.spoken }).data;
   return VoiceTake.safeParse({
     id: row.id,
     audio: audio?.path,
@@ -368,7 +371,7 @@ function described(row: Asset): VoiceTake | undefined {
     credits: row.cost.credits,
     amounts: params.amounts,
     numbers: params.numbers,
-    heard: params.heard,
+    heard: spoken && heardLines(spoken.lines, spoken.spoken),
   }).data;
 }
 
