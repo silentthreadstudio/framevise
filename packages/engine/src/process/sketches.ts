@@ -205,6 +205,12 @@ export function sketchNotes(
       keepSketch(dir, id, round, format);
       if (said === undefined) return [];
       const write = said === "none" && !live ? `write ${sketchFile(id, `${format}.html`)}, ` : "";
+      // The same page fails the same way, so the reason is read and the page changed first.
+      if (said === "failed") {
+        const why = `the reason is in ${sketchFile(id, SKETCH.record)}, and rendering it again fails the same way until its page is changed`;
+        const change = live ? "" : "change the page, then ";
+        return [`idea ${id} has ${SAID.failed} (${why}): ${change}${command}`];
+      }
       return [`idea ${id} has ${SAID[said]}: ${write}${command}`];
     } catch (e) {
       // A link where the engine writes, say: the submission stands.

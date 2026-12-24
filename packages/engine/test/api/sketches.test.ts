@@ -479,7 +479,13 @@ describe("a video that is not its page's", () => {
     await made("cards");
     write("sketches/thread/sketch.json", `{"status":"failed","format":"9x16"}`);
     const [said] = await notes();
-    assert.match(said ?? "", /^idea thread has a sketch whose last render failed: run/);
+    assert.equal(
+      said,
+      "idea thread has a sketch whose last render failed (the reason is in " +
+        "sketches/thread/sketch.json, and rendering it again fails the same way until its page " +
+        "is changed): change the page, then run framevise render sketches/thread, then " +
+        "framevise submit concept",
+    );
     assert.equal(record("thread").status, "failed");
   });
 
