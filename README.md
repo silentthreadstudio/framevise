@@ -16,7 +16,7 @@ director's approval along the way. You bring the host (Claude Code or OpenCode) 
 - **Not ready:** the steps after the scenes are built (putting the film together, the review and the final
   cut) are not ready for a normal session yet. Nothing packages or publishes a film.
 - **Not connected:** voice, so a film has no voice unless you bring a recording.
-- **Not published:** no package, neither the command nor the desktop app.
+- **Not published:** no package and no app download; the command and the app run from your checkout.
 - **Tested on:** a Mac with Apple silicon. Other machines are untested.
 
 ## What you need
@@ -50,9 +50,16 @@ claude
 
 For OpenCode, the last two lines are `framevise install --host opencode` and `opencode`.
 
-- `bun link` puts `framevise` in Bun's global bin folder as a link to your checkout, so keep the checkout.
-- The `export` line lasts for that terminal. To keep it, add it to your shell's profile yourself: framevise
-  never edits one.
+- `bun link` puts `framevise` in Bun's global bin folder as a link to your checkout, so keep the checkout. It
+  ends by suggesting `bun link @framevise/cli`: ignore that, the command is already linked.
+- The `export` line lasts for that terminal. To have `framevise` in new terminals too, add it to your shell's
+  profile, which framevise never edits itself. With zsh, the Mac's default, run this once:
+
+  ```sh
+  echo "export PATH=\"$(bun pm bin -g):\$PATH\"" >> ~/.zshrc
+  ```
+
+- Start `claude` or `opencode` in a terminal where `framevise --help` works, or it cannot run framevise.
 - `framevise install` writes the agents and skills into the folder you are in. Claude Code asks whether you
   trust the folder; until you do, it asks before each `framevise` call.
 
@@ -61,7 +68,26 @@ research and opens the first approval. It gives you a link: open it in a browser
 approve it or ask for changes. Nothing moves on until you do. The approvals come in this order: research,
 concept, grey film, look, stills, hardest scene, film.
 
-`framevise status --film <film folder>` shows where a film stands, and `framevise --help` lists the commands.
+`framevise status --film <film folder>` shows where a film stands, `framevise --help` lists the commands and
+`framevise --version` says which version you have. Most answers are JSON, which your agent reads.
+
+## Desktop app
+
+A window for reviewing your films. It is optional: every approval also opens in a browser. On a Mac with Apple
+silicon, start it from your checkout:
+
+```sh
+cd /path/to/framevise/packages/desktop
+bun run start
+```
+
+The first run downloads Electron, about 115 MB. The window lists your films, shows what waits for your
+approval, plays videos frame by frame, takes your notes and records your decision. If it says that framevise is
+not running, press **Start framevise**; before your first film the list is then empty.
+
+The terminal stays busy while the app is open. Quitting the app leaves the engine, the part that keeps and
+renders your films, running until you stop it (see [Remove](#remove)). To build an app you can open from
+Finder, see [docs/install.md](docs/install.md).
 
 ## Remove
 
@@ -77,7 +103,11 @@ pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Supp
 ```
 
 `uninstall` removes what `install` wrote and leaves your films. The `[` line removes the short name `fv`, if
-`install` made it.
+`install` made it. If you added the `export` line to your shell's profile, take it out yourself.
+
+For the desktop app, quit it. If you copied a built **Framevise** into Applications, move it to the Trash.
+Then delete its own folder, `~/Library/Application Support/Framevise App`, which holds the notes you have not
+sent. Builds under `packages/desktop/out` go with the checkout.
 
 The engine is a program that starts with your first film and keeps running until it is stopped: the last two
 lines stop it. They read its number from `engine.lock` and stop that process only if it is a framevise engine.

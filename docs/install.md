@@ -14,7 +14,18 @@ The app is **unsigned for now**. It has no Apple Developer ID signature and Appl
 macOS blocks it the first time you open it, until you allow it once. [security.md](security.md) explains why
 and how to check that your download is the one that was built.
 
-No download is published yet, so today you build it on your own Mac:
+**The built app holds no engine yet.** The engine is the part of framevise that keeps and renders your films.
+The app shows them while an engine runs, and it cannot start one itself until it is packaged with one. The
+engine starts with your first film, when your agent makes it. After a restart of the Mac, any framevise command
+in a film's folder starts it, such as `framevise status`. The window then finds it by itself.
+
+If you have a source checkout, you do not need to build the app: run `bun run start` in `packages/desktop`.
+The first run downloads Electron, and the window has a button that starts the engine.
+
+The app keeps its own data, such as the notes you have not sent, in
+`~/Library/Application Support/Framevise App`.
+
+No download is published yet, so to have an app you can open from Finder you build it on your own Mac:
 
 - [From source](#build-from-source)
 - [From a local Homebrew cask](#from-a-local-homebrew-cask)

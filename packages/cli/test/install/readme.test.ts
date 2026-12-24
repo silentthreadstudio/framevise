@@ -48,6 +48,7 @@ const RUN = {
   ],
   OpenCode: ["framevise install --host opencode"],
   Develop: [],
+  "Desktop app": ["cd /path/to/framevise/packages/desktop", "bun run start"],
   Remove: [
     'export PATH="$(bun pm bin -g):$PATH"',
     "cd ~/framevise-films",
@@ -69,6 +70,30 @@ function inline(part: string): string[] {
     .filter((code) => /^(framevise install|opencode$|brew |bun |UV_OFFLINE=)/.test(code));
 }
 
+test("the line that keeps framevise in new terminals does so", () => {
+  const line = /\n {2}```sh\n {2}(echo [^\n]*)\n/.exec(section("Start"))?.[1];
+  assert.ok(line, "no echo line under Start");
+  const root = mkdtempSync(join(tmpdir(), "fv-profile-"));
+  try {
+    const env = {
+      HOME: root,
+      BUN_INSTALL: join(root, ".bun"),
+      PATH: [BUN, "/usr/bin", "/bin"].join(delimiter),
+    };
+    const bin = join(root, ".bun", "bin");
+    mkdirSync(bin, { recursive: true });
+    script(join(bin, "framevise"), "exit 0");
+    execFileSync("/bin/sh", ["-e", "-c", line], { env });
+    const found = execFileSync("/bin/sh", ["-e", "-c", '. "$HOME/.zshrc"; command -v framevise'], {
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(found.trim(), join(bin, "framevise"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /** The README from a heading to the next, or the one sentence that gives the OpenCode lines. */
 const section = (heading: string) => README.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 const openCode = /For OpenCode,[^\n]*\n/.exec(README)?.[0] ?? "";
@@ -78,6 +103,7 @@ const WRITTEN: Record<keyof typeof RUN, () => string[]> = {
   OpenCode: () => inline(openCode),
   Remove: () => block("Remove"),
   Develop: () => [...block("Develop"), ...inline(section("Develop"))],
+  "Desktop app": () => block("Desktop app"),
 };
 
 for (const [heading, run] of Object.entries(RUN)) {
