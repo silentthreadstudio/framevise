@@ -565,6 +565,10 @@ export function keepSketch(dir: string, id: string, round: number, format: strin
 
 type Told = "fine" | "stale" | "failed" | "none" | "gone";
 
+/** What is told of a sketch that could not be looked at: never that it is fine. */
+export const toldUnlooked = (dir: string, id: string): Told =>
+  absence(dir, sketchFile(id, SKETCH.video)) === undefined ? "stale" : "none";
+
 /** What the card says of an idea's sketch comes of this much of its record. */
 export function toldOf(dir: string, id: string): Told {
   const record = readSketch(dir, id);
@@ -590,13 +594,15 @@ export const sketchTold = (dir: string): string =>
  * What a submitted concept says of each idea's sketch that is missing, failed or older than its
  * page, with the command that answers it. It refuses nothing. The idea's record is marked the same
  * way, which is what the app reads, and the round keeps what the idea has. `live` names the gate
- * when it waits again as soon as this submission is in, so that no render can run.
+ * when it waits again as soon as this submission is in, so that no render can run. `unlooked`
+ * gets the ideas whose sketch could not be looked at.
  */
 export function sketchNotes(
   dir: string,
   stage: Submission,
   round: number,
   live?: string,
+  unlooked: Set<string> = new Set(),
 ): string[] {
   if (!stage.expects.includes(SKETCHES)) return [];
   const concept = readJson(dir, "concept.json");
@@ -612,7 +618,13 @@ export function sketchNotes(
         `wait ${live}, and if he asks for changes, ${render}`
       : `${render}, then framevise submit ${stage.id}`;
     try {
-      const said = markSketch(dir, id, format);
+      let said: ReturnType<typeof markSketch>;
+      try {
+        said = markSketch(dir, id, format);
+      } catch (e) {
+        unlooked.add(id);
+        throw e;
+      }
       keepSketch(dir, id, round, format);
       if (said === undefined) return [];
       const write = said === "none" && !live ? `write ${sketchFile(id, `${format}.html`)}, ` : "";

@@ -40,7 +40,7 @@ import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts"
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
 import { approvalsOf, type Inputs, SKETCHES, SKETCHES_TOLD } from "./inputs.ts";
-import { sketchNotes, sketchRound, sketchTold, toldOf } from "./outputs.ts";
+import { sketchNotes, sketchRound, sketchTold, toldOf, toldUnlooked } from "./outputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {
@@ -270,10 +270,11 @@ export function openProcess({
     });
   };
   /** Each option with what the owner is told of its sketch; what a request said of one goes. */
-  const offering = (record: Submission, sketched: boolean): Submission => {
+  const offering = (record: Submission, sketched: boolean, unlooked: Set<string>): Submission => {
     if (!record.options) return record;
     const options = record.options.map(({ id, line }) => {
-      const sketch = sketched ? toldOf(dir, id) : "gone";
+      const look = unlooked.has(id) ? toldUnlooked : toldOf;
+      const sketch = sketched ? look(dir, id) : "gone";
       return { id, line, ...(sketch === "gone" ? {} : { sketch }) };
     });
     return { ...record, options };
@@ -351,10 +352,11 @@ export function openProcess({
       const made = v.gate && inputsNow?.(id);
       // A gate asked again waits as soon as this is in.
       const live = v.gate?.state === "pending" ? v.gate.id : undefined;
-      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film), live);
+      const unlooked = new Set<string>();
+      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film), live, unlooked);
       // The notes marked the records: what is held is what they tell now.
       if (made && SKETCHES_TOLD in made) made[SKETCHES_TOLD] = sketchTold(dir);
-      const sent = offering(record, !lab && record.expects.includes(SKETCHES));
+      const sent = offering(record, !lab && record.expects.includes(SKETCHES), unlooked);
       journal.transaction(() => {
         journal.appendStage(film, sent);
         if (v.gate && made) {

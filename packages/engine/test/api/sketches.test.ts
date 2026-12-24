@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -575,5 +576,28 @@ describe("a sketch's folder that cannot be read", () => {
     const said = await notes();
     assert.match(said[0] ?? "", /^idea thread has a sketch older than its page/);
     assert.match(said[0] ?? "", /replace a hard link with a copy/);
+  });
+});
+
+describe("a sketch that could not be looked at", () => {
+  test("is told as older than its page, never as fine", async () => {
+    await made("thread");
+    await made("cards");
+    page("thread", 5, "other colours");
+    const folder = join(film.dir, "sketches/thread");
+    chmodSync(folder, 0o555);
+    try {
+      const said = await notes();
+      assert.match(said[0] ?? "", /^idea thread has a sketch that could not be looked at/);
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    const last = journal.submissions(SLUG).findLast((s) => s.stage.id === "concept");
+    assert.equal(last?.stage.options?.[0]?.sketch, "stale");
+    film.process.openGate("concept");
+    assert.equal(
+      (await film.process.decide(GATE, "approve", undefined, "thread")).status,
+      "decided",
+    );
   });
 });
