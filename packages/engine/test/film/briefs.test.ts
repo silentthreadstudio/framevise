@@ -60,7 +60,7 @@ describe("stage briefs", () => {
 
   test("film locks movement and says how a note is handed back", () => {
     const brief = briefFor("film").join("\n");
-    assert.match(brief, /Movement and words are locked/);
+    assert.match(brief, /Locked until his note asks: movement, cues, triggers, words/);
     assert.match(brief, /framevise note ready <id> --fix <file> --say/);
   });
 

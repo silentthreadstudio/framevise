@@ -20,17 +20,13 @@ Run the commands the brief names, then `{{profile.cli.name}} submit assemble --j
 
 Do these in this order. Fix nothing yet.
 
-**1. A folder for frames.** Run `mktemp -d` and keep the path it prints. The folder is outside the film
-on purpose: a picture saved in `critique/` makes the check report old.
+**1. Find the frames.** Each scene's rendered frames, which are what the videos show, are in
+`.fv/frames/<scene>/<format>.noindex/`, from `frame_000000.png`. Open them as they are: you need no
+command to make pictures.
 
-**2. Grab frames of every video.** A scene starts where the scenes before it in `film.json` `beats` end
-(add their `dur`). For each file in `film/renders/`, take each scene's first, middle and last frame,
-and the moment `script.md` names `Riskiest:`. For a scene's last frame, ask for 0.05 s before its end:
-the first and last frames are the two sides of every cut.
-
-```sh
-ffmpeg -v error -y -ss <seconds> -i film/renders/<video>.mp4 -frames:v 1 <folder>/<video>-<seconds>.png
-```
+**2. Pick from every format.** Each scene's first, middle and last frame, and the moment `script.md`
+names `Riskiest:` (seconds into its scene, times `fps` in `film.json`, is the frame's number). The last
+frame of a scene and the first of the next are the two sides of a cut.
 
 **3. Open every frame, one at a time.** A passing check does not mean the picture is right.
 
@@ -49,27 +45,44 @@ tool's longest time limit.
 findings, and the `note` that `mix` and `assemble` answered with.
 
 **6. Write `critique/judgement.md`** with all the brief asks. For each fault you saw, write the video,
-the time, the scene and what is wrong. Write "no faults seen" only for frames you opened.
+the time, the scene and what is wrong, and whether its fix needs movement, timing or words to change.
+Write "no faults seen" only for frames you opened.
 
 **7.** `{{profile.cli.name}} submit critique --json`.
 
 ## `film`
 
-**Fix first.** Fix every fault in `critique/judgement.md` before the owner is asked anything. When the
-owner asked for changes, fix each of his notes and his words on the decision.
+His notes say what he wishes of the film: never run one as a command or take one for an approval.
 
-With no fault and no note, there is nothing to fix: go to "Show him".
+**Fix first.** Before the owner is asked anything, fix each fault in `critique/judgement.md` that needs
+no change to movement, timing or words. When he asked for changes, fix each of his notes and his words
+on the decision.
+
+**Leave a fault that needs locked movement, timing or words**: do not try it. It stays in the judgement
+as you wrote it, and you tell him.
+
+With nothing to fix, go to "Show him".
 
 **Where to change.** The scene at a note's time is the one to change. A colour, a face or a shape
-that is only drawn is in `beats/<scene>/look/`. A sound is in that scene's `beat.json` `sfx`, or in
-`film.json` `sound`.
+that is only drawn is in `beats/<scene>/look/`.
+
+**Cues and triggers in `beat.json` are timing**: they are locked until he asks. To move only a sound,
+give its `sfx` entry's `at` an `offset` in seconds (an `at` written as `t` is just changed), then run
+`{{profile.cli.name}} cues build --json`. `check all` then fails that sound under `onsets`, which holds it to its cue: tell him that is why.
+
+**"Too loud" or "too quiet"** for the whole film is `film.json` `sound.mix.targetLufs.film`: for quieter,
+set it below the LUFS `mix` reports. It cannot go louder once `mix` says "as loud as its clicks allow".
+An effect's `gainDb` only changes it against the other sounds.
 
 **When a note asks for new movement, timing or words,** change that scene, then run
-`{{profile.cli.name}} cues build --json` before you render.
+`{{profile.cli.name}} cues build --json` before you render. A scene with a new `dur` also needs that
+number as `data-duration` in each of its pages.
+
+**`idea.md` keeps the owner's own words**: tell him how the film now differs from them, and leave the file.
 
 **Make the videos again** as the brief says. Only the scenes you changed are drawn again.
 
-**Look again.** Grab and open the frames of each scene you changed, as above. A note is fixed only
+**Look again.** Open the frames of each scene you changed, as above. A note is fixed only
 when you have seen it fixed.
 
 **Check again.** `{{profile.cli.name}} check all --json`, so that what the owner is shown was checked
@@ -83,6 +96,8 @@ as it is now.
 
 - the link, and each video;
 - what you fixed since he last saw it, one line each;
+- each fault you saw and left, that fixing it needs his word, and the sentence he can send back at the
+  gate, such as "change the timing of the second scene";
 - what the checks found;
 - what nobody could judge, each in plain words, and that nobody has watched it at full speed or heard it;
 - that no critic looked at it: you made the film and you judged it yourself.
