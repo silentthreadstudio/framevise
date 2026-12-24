@@ -11,7 +11,7 @@ import { checkFloors } from "../../src/checks/floors.ts";
 import { type PlacedArea, placedAreas } from "../../src/checks/reading.ts";
 import { runChecks } from "../../src/checks/run.ts";
 import { readFilm } from "../../src/film/index.ts";
-import type { PageCopies } from "../../src/jobs/hyperframes.ts";
+import type { PageCopies, PageCopy } from "../../src/jobs/hyperframes.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
@@ -98,8 +98,8 @@ const area = (change: Partial<PlacedArea> = {}): PlacedArea => ({
 });
 
 describe("checkFloors with glanceAreas", () => {
-  const judge = async (areas: PlacedArea[], pages?: PageCopies) => {
-    const file = await video(join(tmp.dir, "line.mp4"), 1);
+  const judge = async (areas: PlacedArea[], pages?: PageCopies, shown?: string) => {
+    const file = shown ?? (await video(join(tmp.dir, "line.mp4"), 1));
     return checkFloors({
       film: spec,
       files: { "16x9": file },
@@ -176,6 +176,54 @@ describe("checkFloors with glanceAreas", () => {
       frames.map(() => ({ rgb: picture(), w: W, h: H, elements: [words] }));
     const r = await judge([area()], pages);
     assert.match(r.findings.find((f) => f.note)?.message ?? "", /with the words "npm run dev"$/);
+  });
+
+  test("counts two texts that differ only after their 60th character, and names them apart", async () => {
+    const file = await video(join(tmp.dir, "long.mp4"), 3, picture(40), picture(80), picture(120));
+    const start = "the same opening words ".repeat(3);
+    const alone = "another long text of this screen, seen once and cut: ".repeat(2);
+    const labels: Record<number, string> = {
+      15: `${start}one`,
+      45: `${start}two`,
+      75: alone,
+    };
+    const pages: PageCopies = async (_unpaint, frames) =>
+      frames.map((frame) => {
+        const elements = [{ kind: "text", tag: "div", label: labels[frame], box: [0, 0, 1, 1] }];
+        return { rgb: picture(), w: W, h: H, elements } as PageCopy;
+      });
+    const box = { x: 30, y: 30, w: 100, h: 120 };
+    const r = await checkFloors({
+      film: spec,
+      files: { "16x9": file },
+      areas: { "16x9": [area({ box, to: 3 * FPS })] },
+      pages: { "16x9": pages },
+    });
+    const said = r.findings.find((f) => f.note)?.message ?? "";
+    // The two that a cut would make one are named whole; the other stays cut.
+    const names = [`${start}one`, `${start}two`, `${alone.slice(0, 59)}…`];
+    const listed = names.map((n) => JSON.stringify(n)).join(", ");
+    assert.ok(
+      said.endsWith(`left 3 different texts under the floor out, with the words ${listed}`),
+      said,
+    );
+  });
+
+  test("says how many texts the page has no words for, after the names", async () => {
+    const two = picture(40);
+    two.set(picture(150).subarray(150 * W * 3, 170 * W * 3), 150 * W * 3);
+    const file = await video(join(tmp.dir, "canvas.mp4"), 1, two);
+    const elements = [
+      { kind: "text", tag: "div", label: "npm run dev", box: [0, 0.1, 0.4, 0.25] },
+      { kind: "media", tag: "canvas", label: null, box: [0, 0.5, 0.4, 0.7] },
+    ];
+    const pages: PageCopies = async (_unpaint, frames) =>
+      frames.map(() => ({ rgb: two, w: W, h: H, elements }));
+    const r = await judge([area({ box: { x: 30, y: 30, w: 100, h: 150 } })], pages, file);
+    assert.match(
+      r.findings.find((f) => f.note)?.message ?? "",
+      /left 2 different texts under the floor out, with the words "npm run dev" and 1 the page has no words for$/,
+    );
   });
 });
 

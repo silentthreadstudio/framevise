@@ -166,10 +166,10 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "989e3e0af24f1083";
+export const FLOORS_SOURCE = "1a811392ab18a0be";
 
 /** Raise it when a check comes to judge another way under the same limits. */
-const RULES = 12;
+const RULES = 13;
 /**
  * The checks and their limits: a report cell made by another version of them is not judged. A film's
  * own limits are in its files.

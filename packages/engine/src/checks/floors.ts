@@ -935,11 +935,13 @@ function sameFrame(frame: Picture, plain: PageCopy, lines: readonly Box[]): bool
 
 const NOT_ALIKE = "the page drawn again does not match the frame";
 
-/** The words the page lists where a line stands. */
+/** A text's words as the report names them. */
+const cut = (words: string) => (words.length > 60 ? `${words.slice(0, 59)}…` : words);
+
+/** The words the page lists where a line stands, whole. */
 function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
   const at = copy.elements.filter((e) => e.kind === "text" && meets(pixels(e.box, frame), line));
-  const words = at.flatMap((e) => (e.label ? [e.label] : [])).join(" ");
-  return words.length > 60 ? `${words.slice(0, 59)}…` : words;
+  return at.flatMap((e) => (e.label ? [e.label] : [])).join(" ");
 }
 
 type Copy = PageCopy | { why: string };
@@ -1205,6 +1207,13 @@ function texts(seen: readonly Sighting[], words: ReadonlyMap<Sighting, string>):
   return new Set(seen.flatMap((s) => words.get(s) ?? [])).size + inked.length;
 }
 
+/** Each text's name: cut, or whole where the cut would give two of them one name. */
+function names(all: readonly string[]): string[] {
+  const shared = new Map<string, number>();
+  for (const t of all) shared.set(cut(t), (shared.get(cut(t)) ?? 0) + 1);
+  return all.map((t) => JSON.stringify(shared.get(cut(t)) === 1 ? cut(t) : t));
+}
+
 /** One finding per area: what it is for, and what it left out. */
 async function listed(
   areas: readonly PlacedArea[],
@@ -1239,11 +1248,12 @@ async function listed(
     const count = texts(seen, words);
     const all = [...new Set(seen.flatMap((s) => words.get(s) ?? []))];
     const more = all.length - NAMED_WORDS;
+    // Told by their ink alone, such as letters on a canvas.
+    const wordless = count - all.length;
     const named = all.length
-      ? `, with the words ${all
-          .slice(0, NAMED_WORDS)
-          .map((t) => JSON.stringify(t))
-          .join(", ")}${more > 0 ? ` and ${more} more` : ""}`
+      ? `, with the words ${names(all).slice(0, NAMED_WORDS).join(", ")}` +
+        `${more > 0 ? ` and ${more} more` : ""}` +
+        `${wordless > 0 ? ` and ${wordless} the page has no words for` : ""}`
       : count === 0
         ? ""
         : unread
@@ -1355,8 +1365,8 @@ export async function checkFloors(
     small = small.filter((s) => (says.get(s)?.is ?? "text") === "text");
     const failed = (s: Sighting) => {
       const said = says.get(s);
-      const words = said?.is === "text" && said.words ? `${JSON.stringify(said.words)}: ` : "";
-      const read = said?.is === "text" ? said.words : "";
+      const read = said?.is === "text" ? cut(said.words) : "";
+      const words = read ? `${JSON.stringify(read)}: ` : "";
       return `${words}${described(s.worst, floor, false, read)}${seenOn(s)}`;
     };
     const failures = byFrame(small, format, failed, named);
