@@ -21,6 +21,7 @@ import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, DEFAULT_STAGES, type Verdict } from "@framevise/spec";
 import { buildCueFile } from "../../src/api/cues.ts";
 import { openFilms } from "../../src/api/films.ts";
+import { readSubmission } from "../../src/api/room/submission.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { lockOf, moved } from "../../src/film/lock.ts";
@@ -450,7 +451,7 @@ describe("from the hardest scene on", () => {
     });
   }
 
-  test("with his notes at that approval it passes, and the submission keeps it", async () => {
+  test("with his notes at that approval it passes, and the page lists it", async () => {
     const r = await atFilm();
     assert.equal(await r.submit("film"), "");
     await r.decide("film", "changes");
@@ -460,6 +461,8 @@ describe("from the hardest scene on", () => {
     const kept = r.kept("film");
     assert.ok(kept);
     assert.deepEqual(kept.lock?.since, ["scene 2 is 0.4 s longer"]);
+    const page = await readSubmission(r.dir, kept);
+    assert.deepEqual(page.moved, ["scene 2 is 0.4 s longer"]);
   });
 
   test("what he approved there stays, still listed, and nothing more moves in silence", async () => {

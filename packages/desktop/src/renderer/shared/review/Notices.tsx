@@ -70,6 +70,17 @@ export function Notices(props: {
           <Notice>This gate was opened again. What you see has been loaded again.</Notice>
         )}
       </div>
+      {submission?.moved && (
+        <Notice as="div" className="yours">
+          <p>
+            <strong>Moved since the grey film:</strong> {submission.moved.join("; ")}
+          </p>
+          <p className="muted">
+            This compares the film's files and timing with the grey film you approved, not the
+            picture.
+          </p>
+        </Notice>
+      )}
       {props.lastAsked && (
         <Notice className="yours">
           <strong>Last time you asked:</strong> {props.lastAsked}

@@ -9,6 +9,7 @@ import {
   RoomNoteRequest,
   RoomSubmission,
   RoomTimelineResponse,
+  Submission,
 } from "../../src/index.ts";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
@@ -49,6 +50,30 @@ describe("room API", () => {
     assert.ok(ok(RoomSubmission, listed));
     assert.ok(ok(RoomSubmission, { ...listed, material: "a1" }));
     assert.equal(ok(RoomSubmission, { ...listed, material: 1 }), false);
+  });
+
+  test("a submission may list what moved since the grey film, or none", () => {
+    const listed = { files: [], truncated: false };
+    assert.ok(ok(RoomSubmission, { ...listed, moved: ["scene 3 is 0.4 s longer"] }));
+    assert.equal(ok(RoomSubmission, { ...listed, moved: "scene 3" }), false);
+  });
+
+  test("a stage row may keep a lock, and one journaled without still reads", () => {
+    const stage = {
+      id: "look",
+      agent: "art-director",
+      skill: "look",
+      refs: [],
+      expects: ["stylesheet.md"],
+      allowedJobs: [],
+      gate: "look",
+    };
+    const scene = { id: "b1", dur: 1, entry: "e", cues: { a: { "9x16": 3 } }, files: {} };
+    const lock = { fps: 25, formats: {}, text: {}, other: {}, scenes: [scene] };
+    assert.ok(ok(Submission, stage));
+    assert.ok(ok(Submission, { ...stage, lock }));
+    assert.ok(ok(Submission, { ...stage, lock: { ...lock, since: ["scene 1 is 1 s longer"] } }));
+    assert.equal(ok(Submission, { ...stage, lock: { ...lock, scenes: [{ id: "b1" }] } }), false);
   });
 
   test("an event names its film", () => {

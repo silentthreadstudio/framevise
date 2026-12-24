@@ -31,9 +31,9 @@ import {
   type RoomFile,
   type RoomMoment,
   type RoomSubmission,
-  type Stage,
   StyleframePlan,
   SUBMISSION_FILES_MAX,
+  type Submission,
 } from "@framevise/spec";
 import { printable, SAID_MAX } from "../../client/registry.ts";
 import { inside } from "../../film/confine.ts";
@@ -217,7 +217,7 @@ let line: Promise<unknown> = Promise.resolve();
  */
 export function readSubmissions(
   dir: string,
-  stages: readonly Stage[],
+  stages: readonly Submission[],
   limits: Limits = {},
 ): Promise<Submissions> {
   const key = JSON.stringify([dir, stages]);
@@ -240,7 +240,7 @@ export function readSubmissions(
 /** `readSubmissions` of one stage. */
 export async function readSubmission(
   dir: string,
-  stage: Stage,
+  stage: Submission,
   limits: Limits = {},
 ): Promise<RoomSubmission> {
   const read = await readSubmissions(dir, [stage], limits);
@@ -249,7 +249,7 @@ export async function readSubmission(
 
 async function readAll(
   dir: string,
-  stages: readonly Stage[],
+  stages: readonly Submission[],
   {
     answerMs = ANSWER_MS,
     sliceMs = SLICE_MS,
@@ -267,11 +267,15 @@ async function readAll(
   return read;
 }
 
-async function readStage(dir: string, stage: Stage, time: Time): Promise<RoomSubmission> {
+/** What the stage's submission kept of what moved since the grey film. */
+const movedOf = (stage: Submission) => (stage.lock?.since ? { moved: stage.lock.since } : {});
+
+async function readStage(dir: string, stage: Submission, time: Time): Promise<RoomSubmission> {
   const empty = { files: [], truncated: false };
   const root = filmRoot(dir);
   if (!root) return empty;
-  const listing = await listFiles(root, stage.expects, time, records.get(dir)?.());
+  const listed = await listFiles(root, stage.expects, time, records.get(dir)?.());
+  const listing = { ...listed, ...movedOf(stage) };
   const critics = stage.expects.includes("concept.json");
   if (!critics && stage.id !== "styleframes") return listing;
   await time.giveWay();

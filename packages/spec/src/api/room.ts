@@ -102,6 +102,11 @@ export type RoomMoment = z.infer<typeof RoomMoment>;
  */
 export const RoomSubmission = z.strictObject({
   files: z.array(RoomFile).max(SUBMISSION_FILES_MAX),
+  /**
+   * What differed from the approved grey film when this was submitted, each in words; absent when
+   * nothing did. It is of the film's files and times, not of the picture.
+   */
+  moved: z.array(z.string()).optional(),
   /** The list, or the moments' stills, is not all of them. */
   truncated: z.boolean(),
   /** On the styleframes gate only, from `styleframes/plan.json`, when it reads. */
