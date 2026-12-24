@@ -304,16 +304,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     // The estimate is journaled before a paid request is sent: with no figure, none was.
     if (credits === undefined) return `${stopped}, and no paid request was recorded for it`;
     if (credits === 0) return `${stopped}; nothing was charged for it`;
+    // What arrived may be in either place: the take's own folder, or the engine's home.
+    const look = "look in its folder, and in failed-voice in framevise's home,";
     if (estimated) {
       return (
         `${stopped}. Its request may have been sent and may already be charged (an estimated ` +
-        `${credits} credits stay counted): check your ${provider} usage page before you ask for ` +
-        "it again"
+        `${credits} credits stay counted): ${look} and check your ${provider} usage page before ` +
+        "you ask for it again"
       );
     }
     return (
       `${stopped}. ${credits} credits were charged for it, and what it made may not have been ` +
-      `written: look in its folder and check your ${provider} usage page before you ask for it again`
+      `written: ${look} and check your ${provider} usage page before you ask for it again`
     );
   };
 

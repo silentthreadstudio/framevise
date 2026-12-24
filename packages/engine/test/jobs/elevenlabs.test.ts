@@ -1696,6 +1696,15 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     ...row,
   });
 
+  const lookIn = /look in its folder, and in failed-voice in framevise's home,/;
+
+  test("says where to look when the charge of a dead engine's row is known", async (t) => {
+    const { s, journal } = await restart(t, [old({ id: "paid", credits: 21 })]);
+    await s.speak().done;
+    assert.match(journal.jobs(FILM)[0]?.reason ?? "", /21 credits were charged/);
+    assert.match(journal.jobs(FILM)[0]?.reason ?? "", lookIn);
+  });
+
   test("says of a journal from before, at the film's first job, what became of them", async (t) => {
     const { s, journal } = await restart(t, [
       old({ id: "sent", credits: 25, estimated: true }),
@@ -1710,6 +1719,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
       assert.match(row?.reason ?? "", /it will never run/);
     }
     assert.match(sent?.reason ?? "", /may already be charged .*25 credits/);
+    assert.match(sent?.reason ?? "", lookIn);
     assert.deepEqual(charge(sent ?? {}), [25, true]);
     assert.match(waiting?.reason ?? "", /no paid request was recorded for it/);
     assert.match(free?.reason ?? "", /nothing was charged for it/);
