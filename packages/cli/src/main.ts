@@ -106,7 +106,7 @@ export const COMMANDS: Record<string, Listed> = {
 const COMMON: ParseArgsOptionsConfig = {
   json: { type: "boolean" },
   film: { type: "string" },
-  help: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
 };
 
 /** Runs one command line and prints its outcome; returns the exit code. */
@@ -152,13 +152,17 @@ function commandHelp(path: string[], command: Command): Outcome {
   return { body: { about: COMMANDS[path[0] as string]?.about, usage: usage(path, command) } };
 }
 
+const HELP = new Set(["--help", "-h"]);
+
 async function dispatch(argv: string[]): Promise<Outcome> {
-  const [name = "", ...rest] = argv;
-  const bare = argv.every((arg) => arg === "--json");
-  if (bare || name === "--help" || name === "help") {
-    const topic = rest.filter((arg) => !["--json", "--help", "help"].includes(arg));
+  const words = argv.filter((arg) => arg !== "--json");
+  const [first, ...after] = words;
+  if (first === undefined || first === "help" || HELP.has(first)) {
+    const topic = after.filter((arg) => arg !== "help" && !HELP.has(arg));
     return topic.length === 0 ? commandList() : dispatch([...topic, "--help"]);
   }
+  // `--json` may come before a command only to ask for its help.
+  const [name = "", ...rest] = after.some((arg) => HELP.has(arg)) ? words : argv;
   const load = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (load === undefined) {
     const names = Object.keys(COMMANDS).join("|");
@@ -170,7 +174,9 @@ async function dispatch(argv: string[]): Promise<Outcome> {
   while ("subcommands" in command) {
     const [sub, ...more] = args;
     const group: Record<string, Command> = command.subcommands;
-    if (sub?.startsWith("-") && args.includes("--help")) return commandHelp(path, command);
+    if (sub?.startsWith("-") && args.some((arg) => HELP.has(arg))) {
+      return commandHelp(path, command);
+    }
     if (sub === undefined || !Object.hasOwn(group, sub)) {
       throw new UsageError(`framevise ${path.join(" ")} <${Object.keys(group).join("|")}> …`);
     }

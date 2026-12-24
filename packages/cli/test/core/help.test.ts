@@ -16,7 +16,15 @@ interface One {
   usage: string[];
 }
 
-for (const args of [[], ["--help"], ["help"], ["help", "help"], ["help", "--help"]]) {
+for (const args of [
+  [],
+  ["--help"],
+  ["help"],
+  ["help", "help"],
+  ["help", "--help"],
+  ["-h"],
+  ["--json", "--help"],
+]) {
   test(`framevise ${args.join(" ")} lists every command in one line each and exits 0`, () =>
     withRig(async ({ home, film }) => {
       const run = await framevise([...args, "--json"], film, home);
@@ -54,6 +62,19 @@ test("help names each subcommand of a group, or the one asked for", () =>
     assert.deepEqual(one.usage, ["framevise gate open <stage> [--film <dir>] [--json]"]);
     const leaf = (await framevise(["new", "--json", "--help"], film, home)).json as One;
     assert.match(leaf.usage[0] ?? "", /^framevise new <slug> /);
+  }));
+
+test("-h does what --help does after a command or a group", () =>
+  withRig(async ({ home, film }) => {
+    for (const args of [
+      ["new", "-h"],
+      ["gate", "-h"],
+      ["--json", "new", "-h"],
+    ]) {
+      const run = await framevise([...args, "--json"], film, home);
+      assert.equal(run.code, 0, `${args.join(" ")}: ${run.stdout}`);
+      assert.ok((run.json as One).usage.length > 0);
+    }
   }));
 
 test("help for a command that is not there is a usage error", () =>
