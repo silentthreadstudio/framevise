@@ -469,6 +469,11 @@
   max-height: 40vh;
 }
 
+/* A line under one video leaves the videos beside it level with it. */
+.ideas:has(.idea-pictures:not(.idea-empty) > .idea-nosketch) .idea-pictures:not(.idea-empty) {
+  align-content: start;
+}
+
 .idea-sentence {
   font-size: var(--type-heading);
   font-weight: 500;
