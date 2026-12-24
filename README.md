@@ -85,7 +85,7 @@ The first run downloads Electron, about 115 MB. The window lists your films, sho
 approval, plays videos frame by frame, takes your notes and records your decision. If it says that framevise is
 not running, press **Start framevise**; before your first film the list is then empty.
 
-The terminal stays busy while the app is open. Quitting the app leaves the engine, the part that keeps and
+The command returns and the window stays open. Quitting the app leaves the engine, the part that keeps and
 renders your films, running until you stop it (see [Remove](#remove)). To build an app you can open from
 Finder, see [docs/install.md](docs/install.md).
 
