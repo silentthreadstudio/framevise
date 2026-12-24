@@ -1276,4 +1276,27 @@ describe("what a person meets at a gate that waits", () => {
     assert.deepEqual(SubmitResponse.parse(answer), answer);
     assert.match(await r.said(), /film\/renders has a hidden character .*Icon\?.*rename it or move/);
   });
+
+  test("a link at a made video's own name is no file of framevise's", async () => {
+    const r = await rig();
+    await r.deliverables();
+    renameSync(join(r.dir, DELIVERABLE), join(r.dir, "kept.mp4"));
+    symlinkSync("../../kept.mp4", join(r.dir, DELIVERABLE));
+    assert.deepEqual(await listed(r.dir, "film"), ["film/renders/demo-16x9.mp4"]);
+    assert.match(await r.said(), /demo-9x16\.mp4 is a link/);
+  });
+
+  test("a foreign file in a saving folder changes what the page was shown with", async () => {
+    const r = await rig();
+    await r.deliverables();
+    const stage = stageGraph().stages.find((s) => s.id === "film");
+    assert.ok(stage);
+    const shown = async () => (await readSubmission(r.dir, stage)).material;
+    const before = await shown();
+    writeFileSync(join(r.dir, "film/renders/x.ts"), "one");
+    const after = await shown();
+    assert.notEqual(after, before);
+    writeFileSync(join(r.dir, "film/renders/x.ts"), "another");
+    assert.notEqual(await shown(), after);
+  });
 });
