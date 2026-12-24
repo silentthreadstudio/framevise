@@ -402,7 +402,7 @@ export function openFilms(options: FilmsOptions): Films {
           stage,
           (misses) => {
             moved("its videos were checked");
-            // What only has to be undone, a file saved beside a scene, is named and the
+            // What only has to be undone, a file saved beside a scene or a lock, is named and the
             // step is not asked again: that may be all that is needed.
             const onlyUndo = misses.length > 0 && misses.every((m) => cures.get(m) === "undo");
             if (!onlyUndo) askAgain();

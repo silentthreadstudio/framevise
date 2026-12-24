@@ -7,7 +7,7 @@
  * a file that moved meanwhile is read again, and `then` follows the last look with nothing between.
  */
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
 import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec";
 import { printable } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
@@ -25,7 +25,7 @@ import {
   parts,
   pictureInputs,
 } from "../film/picture.ts";
-import { type FilmFolder, readFilm } from "../film/read.ts";
+import { type FilmFolder, readFilm, withoutPath } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
@@ -46,7 +46,7 @@ interface Video {
 
 /**
  * What cures a miss while its gate waits and nothing can be made. `undo`: taking back what was done
- * in the folder, a file saved beside a scene, so the step is not asked again for it. `put
+ * in the folder, a file saved beside a scene or a lock, so the step is not asked again for it. `put
  * back`: the file as it was. `in the folder`: what the miss says to do there. `wait`: the film was
  * still being written, and the miss says all there is to do. One with none needs something made.
  */
@@ -171,7 +171,7 @@ export async function withMadeMisses<T>(
       misses = await judge(journal, film, stage, digests, onRead);
     } catch (e) {
       if (e instanceof Moved) continue;
-      return then(failed(e, stage, approving));
+      return then(failed(e, film.dir, stage, approving));
     }
     if (stamps(film.dir) === before) return then(misses);
   }
@@ -181,13 +181,19 @@ export async function withMadeMisses<T>(
 }
 
 /** Why the film could not be judged, as misses. */
-function failed(e: unknown, stage: Stage, approving: boolean): Miss[] {
-  if (!(e instanceof RefusalError) && typeof (e as { code?: unknown }).code !== "string") throw e;
+function failed(e: unknown, dir: string, stage: Stage, approving: boolean): Miss[] {
+  const { code, path, message } = e as NodeJS.ErrnoException;
+  if (!(e instanceof RefusalError) && typeof code !== "string") throw e;
   const own = e instanceof RefusalError ? e.body.misses : undefined;
   const then = approving ? "press approve again" : `run framevise submit ${stage.id}`;
-  return (own ?? [{ message: (e as Error).message }]).map(({ message }) => {
-    const miss = { message: `${message}; fix it, then ${then}` };
-    return approving ? cured(miss, "in the folder") : miss;
+  // What the system says of a file names it by its whole path on this computer.
+  const file = path === undefined ? undefined : printable(relative(realpathSync(dir), path));
+  const locked = file !== undefined && (code === "EACCES" || code === "EPERM");
+  const why = locked ? "it is locked" : withoutPath(message);
+  const said = file === undefined ? message : `${file} cannot be read: ${why}`;
+  return (own ?? [{ message: said }]).map(({ message }) => {
+    const miss = { message: `${message}; ${locked ? "unlock" : "fix"} it, then ${then}` };
+    return approving ? cured(miss, locked ? "undo" : "in the folder") : miss;
   });
 }
 

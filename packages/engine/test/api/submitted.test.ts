@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -1675,6 +1676,28 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     assert.match(said, /older picture/);
     assert.doesNotMatch(said, /saved in the folder/);
   });
+
+  const lockedWords = /cannot be read: it is locked/;
+  const raw = (r: Rig) => new RegExp(`EACCES|EPERM|permission denied|${dirname(r.dir)}|/private/`);
+  for (const path of [DELIVERABLE, "beats/b1/9x16.html"]) {
+    test(`a locked ${path} is told in plain words`, async () => {
+      const r = await rig();
+      for (const id of ["b1", "b2"]) await draw(r, id);
+      await r.deliverables();
+      assert.equal(await r.said(), "");
+      r.film.process.openGate("film");
+      chmodSync(join(r.dir, path), 0o000);
+      try {
+        const said = await approval(r, "film");
+        assert.match(said, lockedWords);
+        assert.ok(said.includes(path), said);
+        assert.doesNotMatch(said, raw(r));
+      } finally {
+        chmodSync(join(r.dir, path), 0o644);
+      }
+      assert.match(await approval(r, "film"), /"decided"|submit film/);
+    });
+  }
 
   test("a spare scene video deleted as told is not asked back", async () => {
     const r = await beatGate(["b1", "b2"]);
