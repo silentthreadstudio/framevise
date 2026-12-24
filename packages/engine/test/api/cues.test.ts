@@ -762,7 +762,7 @@ function standIn(dir: string): string {
     // All the test has left: a shorter limit of its own is what a loaded Mac met.
     { input: Buffer.concat(frames), timeout: within(MEDIA_TIMEOUT), killSignal: "SIGKILL" },
   );
-  assert.equal(made.status, 0, String(made.stderr));
+  assert.equal(made.status, 0, `ffmpeg: ${made.error?.message ?? ""} ${made.stderr}`);
   return out;
 }
 
