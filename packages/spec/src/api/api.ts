@@ -97,7 +97,12 @@ export type Miss = z.infer<typeof Miss>;
 
 /** `ok`, with the gate to open next when the stage has one, or the misses to fix. */
 export const SubmitResponse = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), gate: Slug.optional() }),
+  z.strictObject({
+    ok: z.literal(true),
+    gate: Slug.optional(),
+    /** What is worth doing all the same; it refuses nothing. */
+    notes: z.array(z.string().min(1)).min(1).optional(),
+  }),
   z.strictObject({ ok: z.literal(false), misses: z.array(Miss).min(1) }),
 ]);
 export type SubmitResponse = z.infer<typeof SubmitResponse>;
@@ -311,13 +316,16 @@ export type NewFilmResponse = z.infer<typeof NewFilmResponse>;
 /** The longest one `render` call is held before it answers `pending`, ms. */
 export const RENDER_WAIT_MS = 45_000;
 
+/** An idea's moving sketch, as `render` names it. */
+const SketchTarget = z.string().regex(/^sketches\/[a-z0-9]+(?:-[a-z0-9]+)*$/);
+
 /**
- * `framevise render <beat|all|styleframes>`: renders through the scheduler, one format after the
+ * `framevise render <beat|all|styleframes|sketches/<idea>>`: renders through the scheduler, one format after the
  * other. The same request made again while it runs waits on that render and starts no second one.
  */
 export const RenderRequest = FilmScoped.extend({
-  /** `all`, `styleframes`, or the id of one beat or window. */
-  target: Slug,
+  /** `all`, `styleframes`, the id of one beat or window, or `sketches/<idea>`. */
+  target: z.union([Slug, SketchTarget]),
   /** One of the film's formats; all of them when absent. */
   format: FormatId.optional(),
   /** The longest the engine holds the request, at most `RENDER_WAIT_MS`, which is the default. */
