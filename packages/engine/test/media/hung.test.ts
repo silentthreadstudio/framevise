@@ -142,6 +142,17 @@ describe("what a stopped try leaves", () => {
   });
 });
 
+describe("a link put where the program writes while it ran", () => {
+  test("is not removed", limit, async () => {
+    const s = standIn(tmp.dir, 'ln -s "$here/theirs" "$last"; printf half > "$last"; up; sleep 20');
+    const out = join(tmp.dir, "made-link.mp4");
+    const exit = await localExec([s.path, out], { quietMs: 1500 });
+    assert.equal(exit.hung, true);
+    assert.equal(lstatSync(out).isSymbolicLink(), true);
+    assert.equal(readFileSync(join(dirname(s.path), "theirs"), "utf8"), "half");
+  });
+});
+
 describe("a folder that became a link while the program ran", () => {
   test("is not removed through", limit, async () => {
     const s = standIn(

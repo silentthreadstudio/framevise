@@ -104,14 +104,23 @@ def test_one_that_hangs_only_the_first_time_ends_well(stand_in):
     none_left(starts)
 
 
-def test_a_file_it_wrote_to_is_as_it_was_before_the_second_try(stand_in, tmp_path):
-    starts = stand_in(HANGS_ONCE, quiet=2.0)
+# The first try writes more than the second, so that what it left would show.
+WRITES_LESS_AGAIN = (
+    'if [ -e "$here/again" ]; then printf whole; exit 0; fi; touch "$here/again"; printf half-written; up; sleep 20'
+)
+
+
+# A file the output is added to, and one that had its length already, as `filtered` gives ffmpeg.
+@pytest.mark.parametrize("length", [0, 20], ids=["appended", "preallocated"])
+def test_a_file_it_wrote_to_is_as_it_was_before_the_second_try(stand_in, tmp_path, length):
+    starts = stand_in(WRITES_LESS_AGAIN, quiet=2.0)
     with open(tmp_path / "out", "wb+", buffering=0) as out:
-        out.write(b"before:")
+        out.write(b"before:" + bytes(length))
+        out.seek(len(b"before:"))
         shell_of(["ffmpeg"], stdout=out)
         out.seek(0)
-        assert out.read() == b"before:whole"
-    assert len(starts()) == 2  # the first did begin: it is stopped only once it has written its half
+        assert out.read() == b"before:whole" + bytes(max(0, length - len(b"whole")))
+    assert len(starts()) == 2  # the first did begin: it is stopped only once it has written
 
 
 # Their room under the 3 s limit: a step of 0.25 s may take 12 times that; the processor ones need 0.2 s
