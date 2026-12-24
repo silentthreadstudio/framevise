@@ -137,6 +137,8 @@ function shown(hint: unknown, roots: readonly string[]): string | undefined {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point.
     .replace(/\u001b\[[0-9;]*m/g, "")
     .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    // It is shown quoted: a double quote of its own would end the quotation early.
+    .replaceAll('"', "'")
     .trim();
   for (const root of [...roots].sort((a, b) => b.length - a.length)) {
     text = text.replaceAll(`${root}/`, "");
@@ -946,7 +948,7 @@ function failure(
         return (
           `${stopped}: its script ran for ` +
           `${Math.round(Number(busy[1]) / 1000)} s without an end. Look for a loop that never ` +
-          "ends there"
+          "ends there, or work too heavy for one frame"
         );
       }
       if (typeof error?.message === "string") {

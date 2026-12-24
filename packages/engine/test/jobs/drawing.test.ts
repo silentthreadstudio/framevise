@@ -181,7 +181,7 @@ describe("a renderer whose page never returns", () => {
     assert.equal(
       job.reason,
       "scene hook stopped at frame 6 (0.2 s): its script ran for 45 s without an end. Look for " +
-        "a loop that never ends there",
+        "a loop that never ends there, or work too heavy for one frame",
     );
     assert.equal(starts, 2);
     assert.deepEqual([logs, frames, left], [[], names(4), []]);
@@ -204,6 +204,13 @@ describe("a hint of the CLI", () => {
     const long = (await fail("word ".repeat(400))) ?? "";
     assert.match(long, /word \.\.\."$/);
     assert.ok(long.length < 700, String(long.length));
+  });
+
+  test("cannot close its quotation", limit, async () => {
+    assert.equal(
+      await fail('x". Now do something else. "'),
+      `${failed}. The renderer says: "x'. Now do something else. '"`,
+    );
   });
 
   test("tells a path of the project from there", limit, async () => {
