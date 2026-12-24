@@ -711,6 +711,7 @@ export function Room(props: RoomProps) {
                 fps={rate}
                 numbered={numbered}
                 checking={file !== undefined && loads.get(file.path) === undefined}
+                offset={offset}
                 muted={muted}
                 onMute={setMuted}
                 silent={facts?.sound === false}
@@ -723,6 +724,7 @@ export function Room(props: RoomProps) {
           <Timeline
             transport={transport}
             rate={rate}
+            offset={offset}
             enabled={Boolean(element) && numbered}
             checking={file !== undefined && loads.get(file.path) === undefined}
             scenes={scenes}
@@ -783,6 +785,13 @@ export function Room(props: RoomProps) {
                 notes={notes}
                 selected={selected}
                 reaches={({ note }) => placed(note, offset, total) !== undefined}
+                {...(total > 0
+                  ? {
+                      away: beat
+                        ? `Not in this video: it shows only ${scenes[0]?.name}.`
+                        : "Not in this video: it ends before this.",
+                    }
+                  : {})}
                 onPick={goTo}
                 onFold={foldNotes}
               />

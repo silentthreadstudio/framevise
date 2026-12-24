@@ -140,10 +140,11 @@ if (step === "make") {
   );
   recordMade(home, "takes", dir("takes"), takes);
 
-  const one = SCENES.slice(4, 5);
+  // The hardest scene is the second of three: its render starts 3 s into the film.
+  const some = SCENES.slice(3, 6);
   writeFileSync(
     at("hardest", "film.json"),
-    JSON.stringify(filmJson("hardest", ["4x5"], one, "Hardest")),
+    JSON.stringify(filmJson("hardest", ["4x5"], some, "Hardest")),
   );
   writeFileSync(at("hardest", "beats/b5-flowers/beat.json"), "{}");
   const beat = render("hardest", "beats/b5-flowers/renders/b5-flowers-4x5.mp4", "4x5", 4);

@@ -328,6 +328,44 @@ module.exports = async ({ app, win }) => {
     );
   }
 
+  // The hardest scene tells one time: the film's, in the list, the clock and the ruler.
+  await js(`(async () => {
+    const { origin, token } = await window.framevise.room();
+    for (const [time, text] of [[5, 'The stems grow too fast.'], [1, 'She is late twice.']]) {
+      await fetch(origin + '/room/v0/notes?token=' + encodeURIComponent(token), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ film: 'hardest', time, text }),
+      });
+    }
+  })()`);
+  await go(
+    "hardest.beat",
+    `${loaded} && document.querySelectorAll('.notes-list li').length === 2 && document.querySelector('.tl-notes .pin')`,
+  );
+  await click("document.querySelector('.notes-list button.note')");
+  await until("document.querySelector('.readout').dataset.frame === '60'", "on the note's frame");
+  await check(
+    "document.querySelector('.timecode').textContent === '0:05.00' && document.querySelector('.note[aria-current] .note-time').textContent === '0:05.00'",
+    "the clock and the list tell two times for one moment",
+  );
+  await check(
+    "document.querySelector('.scrubber').ariaValueText.startsWith('0:05.00')",
+    "the slider tells the render's time",
+  );
+  await check(
+    "[...document.querySelectorAll('.tick')].map((t) => t.textContent).join().startsWith('0:03')",
+    "the ruler tells the render's time",
+  );
+  await check(
+    "document.querySelector('[data-scene]').getAttribute('aria-label').endsWith('at 0:03')",
+    "the scene is said to start at the render's time",
+  );
+  await check(
+    "[...document.querySelectorAll('.notes-list div.note')].some((n) => /not in this video|outside this scene/i.test(n.textContent))",
+    "a note of another scene does not say why it cannot be pressed",
+  );
+  await picture("hardest-one-time");
+
   // The bars of a voice that is not playing stand out from their ground, 3:1 or more.
   await go("takes.animatic", `document.querySelectorAll('.take').length === 3 && ${loaded}`);
   await until("document.querySelector('.tl-lane[data-dim] path')", "dim lanes");

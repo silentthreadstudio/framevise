@@ -1,7 +1,7 @@
 /** The notes the film already has, beside the picture. Each goes to its own time. */
 
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { about, type Numbered, when } from "./notes.ts";
+import { about, type Numbered, startOf, when } from "./notes.ts";
 
 export const NOTES_ID = "notes";
 
@@ -10,6 +10,8 @@ export function NotesList(props: {
   selected: string | undefined;
   /** Whether the video on screen holds the note's time. */
   reaches(entry: Numbered): boolean;
+  /** Why a note's time cannot be gone to on the video on screen. */
+  away?: string;
   onPick(entry: Numbered): void;
   onFold(): void;
 }) {
@@ -68,7 +70,12 @@ export function NotesList(props: {
                   </button>
                 ) : (
                   // With no time, or a time this video does not show, there is nowhere to go.
-                  <div className="note">{body}</div>
+                  <div className="note">
+                    {body}
+                    {startOf(note) !== undefined && props.away && (
+                      <span className="note-about">{props.away}</span>
+                    )}
+                  </div>
                 )}
               </li>
             );

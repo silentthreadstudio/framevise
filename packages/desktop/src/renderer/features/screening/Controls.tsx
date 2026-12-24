@@ -9,6 +9,8 @@ import { usePaint, useStanding } from "./use-transport.ts";
 export function Controls(props: {
   transport: Transport;
   fps: number;
+  /** Seconds of the film before the video's first frame: the time said is the film's. */
+  offset: number;
   /** The file is known to be one whose frames can be counted. */
   numbered: boolean;
   /** The file is still being read. */
@@ -19,7 +21,7 @@ export function Controls(props: {
   silent: boolean;
   disabled: boolean;
 }) {
-  const { transport, fps, disabled } = props;
+  const { transport, fps, offset, disabled } = props;
   const playing = useStanding(transport, (p) => p.playing);
   const off = useStanding(transport, (p) => p.frames === 0) || disabled;
   const unnumbered = off || !props.numbered;
@@ -40,7 +42,7 @@ export function Controls(props: {
     // number asked for is not said over a picture that may be another.
     const known = !unnumbered && shown !== undefined;
     said.current.textContent = unnumbered ? why : known ? "" : "not yet on screen";
-    time.current.textContent = known ? moment(shown / fps) : "";
+    time.current.textContent = known ? moment(shown / fps + offset) : "";
     count.current.textContent = known ? `frame ${shown} / ${last}` : "";
   });
 

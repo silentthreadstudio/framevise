@@ -235,6 +235,7 @@ describe("lanes that are not there to draw", () => {
           { subscribe: () => () => {}, current: () => ({}), go: () => {} } as unknown as Transport
         }
         rate={30}
+        offset={0}
         enabled={false}
         checking={false}
         scenes={[]}
@@ -270,4 +271,10 @@ test("a film with no sound reads so, and keeps its picture timing", () => {
   const rows = rowsOf("tall", [run], 1).join("\n");
   expect(rows).toContain("| tall | space to sound: median, ms | no sound |");
   expect(rows).toContain("| tall | space to picture: median, ms | 30 |");
+});
+
+test("the ruler of a beat's render tells the film's time, on round numbers", () => {
+  expect(ruler(4, 3).map((t) => t.label)).toContain("0:05.0");
+  expect(ruler(8, 14.5)[0]).toEqual({ at: 0.5, label: "0:15" });
+  expect(ruler(45, 0)).toEqual(ruler(45));
 });

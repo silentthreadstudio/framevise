@@ -33,6 +33,8 @@ export function Timeline(props: {
   transport: Transport;
   /** Frames a second of the video on screen. */
   rate: number;
+  /** Seconds of the film before the video's first frame: every time said is the film's. */
+  offset: number;
   /** The video can be gone through frame by frame. */
   enabled: boolean;
   checking: boolean;
@@ -48,7 +50,7 @@ export function Timeline(props: {
   /** A pin that stands for several notes was pressed: the first of them. */
   onPickMany(first: Pin): void;
 }) {
-  const { transport, rate, enabled, scenes, folded, pins } = props;
+  const { transport, rate, offset, enabled, scenes, folded, pins } = props;
   const frames = useStanding(transport, (p) => p.frames);
   const total = enabled && frames > 0 ? frames / rate : 0;
 
@@ -66,7 +68,7 @@ export function Timeline(props: {
     bar.setAttribute(
       "aria-valuetext",
       enabled
-        ? `${moment(wanted / rate)}, frame ${wanted} of ${last}`
+        ? `${moment(wanted / rate + offset)}, frame ${wanted} of ${last}`
         : frames === 0
           ? "No picture"
           : props.checking
@@ -96,7 +98,7 @@ export function Timeline(props: {
     if (!tip || !total) return;
     const at = along(clientX);
     const scene = sceneAt(scenes, at * total);
-    tip.textContent = `${moment(at * total, 1)}${scene ? `  ${scene.name}` : ""}`;
+    tip.textContent = `${moment(at * total + offset, 1)}${scene ? `  ${scene.name}` : ""}`;
     // Held inside the tracks at both ends.
     tip.style.left = `calc(var(--names) + (100% - var(--names)) * ${at})`;
     tip.style.transform = `translateX(${-at * 100}%)`;
@@ -138,7 +140,7 @@ export function Timeline(props: {
     size.observe(track);
     return () => size.disconnect();
   }, []);
-  const ticks = useMemo(() => ruler(total), [total]);
+  const ticks = useMemo(() => ruler(total, offset), [total, offset]);
   const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
 
   return (
@@ -202,7 +204,7 @@ export function Timeline(props: {
                       data-scene={scene.id}
                       // Its box of the whole name opens towards the middle.
                       data-late={scene.from > total / 2 ? "" : undefined}
-                      aria-label={`${scene.name}, at ${moment(scene.from, 0)}`}
+                      aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}`}
                       onClick={(event) => {
                         // A drag that ended on a scene has already gone where it was left.
                         if (event.detail > 0 && press.current?.dragged) return;
@@ -240,7 +242,7 @@ export function Timeline(props: {
                 aria-current={current ? "true" : undefined}
                 aria-label={
                   many
-                    ? `${group.length} notes at ${moment(pin.from)}, open in the list`
+                    ? `${group.length} notes at ${moment(pin.from + offset)}, open in the list`
                     : `Note ${pin.number} at ${when(pin.note)}`
                 }
                 style={{
@@ -267,13 +269,17 @@ export function Timeline(props: {
 
 const STEPS = [0.5, 1, 2, 4, 5, 10, 20, 30, 60, 120, 300, 600];
 
-/** Times along the ruler: at most about a dozen. */
-export function ruler(total: number): { at: number; label: string }[] {
+/**
+ * Times along the ruler, at most about a dozen: `at` in seconds of the video, said in the film's
+ * time, `offset` later, and on its round numbers.
+ */
+export function ruler(total: number, offset = 0): { at: number; label: string }[] {
   if (!(total > 0)) return [];
   const step = STEPS.find((s) => total / s <= 12) ?? Math.ceil(total / 12 / 600) * 600;
-  return Array.from({ length: Math.ceil(total / step - 1e-6) }, (_, i) => ({
-    at: i * step,
-    label: moment(i * step, step < 1 ? 1 : 0),
+  const first = Math.ceil(offset / step - 1e-6) * step - offset;
+  return Array.from({ length: Math.max(Math.ceil((total - first) / step - 1e-6), 0) }, (_, i) => ({
+    at: first + i * step,
+    label: moment(first + i * step + offset, step < 1 ? 1 : 0),
   }));
 }
 
