@@ -14,6 +14,7 @@
  * `COMPILE_FLAGS`, and Node takes none of them. Keep the flags: a preload or a `paths` entry runs the
  * folder's code before, or instead of, any line here.
  */
+import { readFileSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { dropFolderSettings } from "@framevise/engine/client";
 import { escaped, hasControl, quoted } from "./control/index.ts";
@@ -142,6 +143,13 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 const asLines = (lines: string[]) => lines.map((line) => `${escaped(line)}\n`).join("");
 
+/** `--version`: the version of the checkout this command runs from. */
+function version(): Answer {
+  const file = new URL("../package.json", import.meta.url);
+  const { version } = JSON.parse(readFileSync(file, "utf8")) as { version: string };
+  return { body: { version }, said: { instead: true, lines: [`framevise ${version}`] } };
+}
+
 /** For a run without the flags (`bun main.ts`); what is printed names folders, so it is escaped. */
 function setAsideFolderSettings(): void {
   try {
@@ -225,6 +233,7 @@ const HELP = new Set(["--help", "-h"]);
 async function dispatch(argv: string[]): Promise<Answer> {
   const words = argv.filter((arg) => arg !== "--json");
   const [first, ...after] = words;
+  if (first === "--version" && after.length === 0) return version();
   if (first === undefined || first === "help" || HELP.has(first)) {
     const topic = after.filter((arg) => arg !== "help" && !HELP.has(arg));
     return topic.length === 0 ? commandList() : dispatch([...topic, "--help"]);
