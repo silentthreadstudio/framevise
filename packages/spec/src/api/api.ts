@@ -74,8 +74,37 @@ export const SubmitRequest = FilmScoped.extend({
 });
 export type SubmitRequest = z.infer<typeof SubmitRequest>;
 
+const Hashes = z.record(z.string(), z.string());
+
+/**
+ * What of a film could move something when a step was submitted (the engine's `film/lock.ts`): a
+ * hash of each part of `film.json` that can, and of each scene its length, its cues' frames from its
+ * own start and its movement files. It says what the film's instructions were, not the picture.
+ */
+export const FilmLock = z.strictObject({
+  fps: z.number(),
+  formats: Hashes,
+  text: Hashes,
+  other: Hashes,
+  scenes: z.array(
+    z.strictObject({
+      id: z.string(),
+      dur: z.number(),
+      entry: z.string(),
+      cues: z.record(z.string(), z.record(z.string(), z.int())),
+      files: Hashes,
+    }),
+  ),
+  /** What differed from the grey film at this submit, in words. */
+  since: z.array(z.string()).optional(),
+});
+export type FilmLock = z.infer<typeof FilmLock>;
+
 /** A stage row as the journal keeps it: the stage submitted, with the options it offered. */
-export const Submission = Stage.extend({ options: GateOptions.optional() });
+export const Submission = Stage.extend({
+  options: GateOptions.optional(),
+  lock: FilmLock.optional(),
+});
 export type Submission = z.infer<typeof Submission>;
 
 /** One way the submitted outputs fall short. */

@@ -7,14 +7,22 @@
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { type Miss, ProcessDefinition, Slug, type Stage } from "@framevise/spec";
+import {
+  type FilmLock,
+  type Miss,
+  ProcessDefinition,
+  Slug,
+  type Stage,
+  type Submission,
+} from "@framevise/spec";
 import { isSymlink, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
+import { approvedLocks, differences, GREY_GATE, greyStep, lockOf } from "../film/lock.ts";
 import { madeRecord } from "../film/made.ts";
 import type { Digests } from "../film/picture.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
-import { splitGateId } from "../gates/index.ts";
+import { openGates, splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
@@ -138,6 +146,7 @@ export function openFilms(options: FilmsOptions): Films {
     let taken: ReadonlyMap<string, Inputs> | undefined;
     /** Kept while the engine runs, so a large source is hashed once until it is touched. */
     const digests: Digests = new Map();
+    const grey = greyStep(parsed.stages);
     const process = openProcess({
       journal,
       film: slug,
@@ -145,12 +154,69 @@ export function openFilms(options: FilmsOptions): Films {
       definition,
       onProjectionError,
       checkOutputs: (stage) => {
-        const misses = [...checkOutputs(dir, stage), ...cueMisses(dir, stage)];
+        const output = checkOutputs(dir, stage);
+        const locked = lockCheck(stage);
+        // What moved is said alone of the two: putting it back settles the times and videos too.
+        if (locked.moved) return [...output, locked.moved];
+        const misses = [...output, ...cueMisses(dir, stage)];
+        if (misses.length === 0 && locked.unread) return [locked.unread];
         return misses.length > 0 || !hashed(stage) ? misses : found;
       },
       briefFor,
       inputsNow: (stage) => taken?.get(stage),
     });
+    /**
+     * Holds the step being submitted to the film as the owner last approved it, and keeps on the
+     * submission the fingerprint its approval will make the next one.
+     */
+    const lockCheck = (stage: Submission): { moved?: Miss; unread?: Miss } => {
+      const isGrey = stage.id === grey?.id;
+      const approved = isGrey ? undefined : approvedLocks(journal, slug);
+      if (!grey || (!isGrey && !approved)) return {};
+      let now: FilmLock;
+      try {
+        now = lockOf({ dir });
+      } catch (e) {
+        return { unread: unreadable(e, stage.id) };
+      }
+      if (approved) {
+        const lines = differences(approved.latest, now);
+        if (lines.length > 0 && !(stage.gate && approved.noted(stage.gate))) {
+          return { moved: movedMiss(lines, grey.id) };
+        }
+        const since = differences(approved.grey, now);
+        if (since.length > 0) now = { ...now, since };
+      }
+      if (stage.gate) stage.lock = now;
+      return {};
+    };
+    /**
+     * The grey step named again while the film differs from what was approved: that approval is
+     * opened, so that the step can be submitted and the owner sees a new grey film. Named with
+     * nothing moved, it costs no approval. No wait is held on a decided gate, so writing it from
+     * another gates instance wakes nothing that had to be woken.
+     */
+    const reopenGrey = (step: string) => {
+      if (process.mode === "lab" || step !== grey?.id) return;
+      const approved = approvedLocks(journal, slug);
+      if (!approved) return;
+      let lines: string[];
+      try {
+        lines = differences(approved.latest, lockOf({ dir }));
+      } catch (e) {
+        unreadable(e, step);
+        return;
+      }
+      if (lines.length === 0) return;
+      const gate_id = `${slug}.${GREY_GATE}`;
+      const gates = openGates(journal, slug, dir, onProjectionError);
+      const reason = `the film moved since the grey film: ${listedMoves(lines)}`;
+      journal.transaction(() => {
+        journal.appendApproval(slug, { gate_id, what: "reopened", reason, resend: true });
+        gates.append({ gate_id, stage: step, status: "pending" });
+      });
+      gates.changed([gate_id]);
+    };
     /** The inputs of the approvals of `stages`, hashed now. */
     const inputsOf = async (stages: readonly Stage[]) => {
       const now = new Map<string, Inputs>();
@@ -198,7 +264,10 @@ export function openFilms(options: FilmsOptions): Films {
       began: number,
       ...[step, options]: Parameters<Process["submit"]>
     ): ReturnType<FilmProcess["submit"]> => {
-      const submitNow = () => withInputs(now, () => process.submit(step, options));
+      const submitNow = () => {
+        reopenGrey(step);
+        return withInputs(now, () => process.submit(step, options));
+      };
       const stage = parsed.stages.find((s) => s.id === step);
       if (process.mode === "lab" || !stage || !hashed(stage)) return submitNow();
       const judge = (misses: Miss[]) => {
@@ -304,6 +373,31 @@ export function openFilms(options: FilmsOptions): Films {
       return film;
     },
   };
+}
+
+/** The most differences one sentence names. */
+const MOVES_NAMED = 10;
+
+function listedMoves(lines: readonly string[]): string {
+  const more = lines.length - MOVES_NAMED;
+  const named = lines.slice(0, MOVES_NAMED).join("; ");
+  return more > 0 ? `${named}; and ${more} more` : named;
+}
+
+/** The refusal of a submit whose film no longer moves as the one the owner approved. */
+const movedMiss = (lines: readonly string[], greyStep: string): Miss => ({
+  message:
+    `moved since the grey film: ${listedMoves(lines)}. Put it back, or run framevise submit ` +
+    `${greyStep} for a new grey film, which the owner approves again. Files and times are ` +
+    "compared, not the picture",
+});
+
+/** Why the film could not be compared, as a miss; anything but its files' fault is thrown. */
+function unreadable(e: unknown, step: string): Miss {
+  if (!(e instanceof RefusalError) && typeof (e as { code?: unknown }).code !== "string") throw e;
+  const own = e instanceof RefusalError ? e.body.misses : undefined;
+  const why = own?.map((m) => m.message).join("; ") ?? (e as Error).message;
+  return { message: `${why}; fix it, then run framevise submit ${step}` };
 }
 
 function realpathOf(path: string): string | undefined {
