@@ -16,8 +16,8 @@ and how to check that your download is the one that was built.
 
 **The built app holds no engine yet.** The engine is the part of framevise that keeps and renders your films.
 The app shows them while an engine runs, and it cannot start one itself until it is packaged with one. The
-engine starts with your first film, when your agent makes it. After a restart of the Mac, any framevise command
-in a film's folder starts it, such as `framevise status`. The window then finds it by itself.
+engine starts with your first film, when your agent makes it. After a restart of the Mac, `framevise status`
+in a film's folder starts it. The window then finds it by itself.
 
 If you have a source checkout, you do not need to build the app: run `bun run start` in `packages/desktop`.
 The first run downloads Electron, and the window has a button that starts the engine.
