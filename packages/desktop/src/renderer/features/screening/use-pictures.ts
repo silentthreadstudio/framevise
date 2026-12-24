@@ -4,8 +4,8 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import type { TimelineState } from "../../shared/engine/use-timeline.ts";
 import { followPictures, type Pictures, sentence } from "./pictures.ts";
 
-const load = async (url: string) => {
-  const response = await fetch(url);
+const load = async (url: string, signal: AbortSignal) => {
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`${response.status}`);
   return response.blob();
 };

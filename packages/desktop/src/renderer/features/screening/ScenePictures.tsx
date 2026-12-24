@@ -9,7 +9,7 @@ import { placeOf, type Sheet, tiles } from "./pictures.ts";
 const decoded = new Map<Blob, { sheet: Promise<ImageBitmap>; users: number }>();
 
 /** Draws from the decoded sheet: one decode for all who ask at once, freed after the last. */
-export async function fromSheet(data: Blob, draw: (sheet: ImageBitmap) => void) {
+async function fromSheet(data: Blob, draw: (sheet: ImageBitmap) => void) {
   const held = decoded.get(data) ?? { sheet: createImageBitmap(data), users: 0 };
   decoded.set(data, held);
   held.users++;
@@ -77,11 +77,16 @@ export function shownSize({ w, h }: Pick<Sheet, "w" | "h">) {
   return { w: Math.round(w * scale), h: Math.round(h * scale) };
 }
 
-/** Shows picture `index` on the canvas of the box, or hides it: only that picture is decoded. */
+/**
+ * Shows picture `index` on the canvas of the box, or hides it. Only that picture is kept: cutting it
+ * from the compressed sheet decodes the sheet, for as long as that takes. `failed` is told when it
+ * cannot be, and the next visit tries again.
+ */
 export function showPicture(
   canvas: HTMLCanvasElement,
   sheet: Sheet | undefined,
   index: number | undefined,
+  failed: () => void,
 ) {
   canvas.hidden = index === undefined;
   if (!sheet || index === undefined) return;
@@ -106,7 +111,10 @@ export function showPicture(
       picture.close();
     },
     () => {
+      if (canvas.dataset.picture !== now) return;
+      delete canvas.dataset.picture;
       canvas.hidden = true;
+      failed();
     },
   );
 }

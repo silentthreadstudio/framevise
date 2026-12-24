@@ -4,11 +4,13 @@ import {
   followPictures,
   LOST,
   nearest,
+  PAUSES_MS,
   type Pictures,
   placeOf,
+  SHEET_LIMIT_MS,
   tiles,
 } from "../../../src/renderer/features/screening/pictures.ts";
-import { shownSize } from "../../../src/renderer/features/screening/ScenePictures.tsx";
+import { shownSize, showPicture } from "../../../src/renderer/features/screening/ScenePictures.tsx";
 import { NO_ANSWER } from "../../../src/renderer/shared/engine/index.ts";
 
 describe("the picture of a moment", () => {
@@ -89,7 +91,7 @@ describe("asking for the pictures", () => {
   function follow(
     first: RoomTimeline,
     answers: (RoomTimelineResponse | Error)[],
-    load: () => Promise<Blob> = () => Promise.resolve(data),
+    load: (url: string, signal: AbortSignal) => Promise<Blob> = () => Promise.resolve(data),
   ) {
     const given: Pictures[] = [];
     const waits: { run: () => void; ms: number }[] = [];
@@ -110,7 +112,10 @@ describe("asking for the pictures", () => {
       later: (run, ms) => {
         const wait = { run, ms };
         waits.push(wait);
-        return () => waits.splice(waits.indexOf(wait), 1);
+        return () => {
+          const at = waits.indexOf(wait);
+          if (at >= 0) waits.splice(at, 1);
+        };
       },
     });
     const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -145,10 +150,57 @@ describe("asking for the pictures", () => {
     expect(run.waits).toEqual([]);
   });
 
-  test("says that the sheet did not load", async () => {
-    const run = follow({ ...lanes, pictures }, [], () => Promise.reject(new Error("404")));
+  test("asks for a failed sheet again, at growing pauses, and then says it did not load", async () => {
+    let loads = 0;
+    const run = follow({ ...lanes, pictures }, [], () => {
+      loads++;
+      return Promise.reject(new Error("404"));
+    });
     await run.settled();
+    for (const pause of PAUSES_MS) {
+      expect(run.given).toEqual([]);
+      expect(run.waits.map((w) => w.ms)).toEqual([pause]);
+      await run.pass();
+    }
     expect(run.given).toEqual([{ why: LOST }]);
+    expect(run.waits).toEqual([]);
+    expect(loads).toBe(PAUSES_MS.length + 1);
+  });
+
+  test("gives up a sheet that never answers at its time limit, and asks again", async () => {
+    const signals: AbortSignal[] = [];
+    const run = follow({ ...lanes, pictures }, [], (_, signal) => {
+      signals.push(signal);
+      return signals.length === 1 ? new Promise<Blob>(() => {}) : Promise.resolve(data);
+    });
+    expect(run.waits.map((w) => w.ms)).toEqual([SHEET_LIMIT_MS]);
+    await run.pass();
+    expect(signals[0]?.aborted).toBe(true);
+    await run.pass();
+    expect(run.given).toEqual([{ sheet: { ...pictures, data } }]);
+    expect(run.waits).toEqual([]);
+  });
+
+  test("lets go of a sheet on its way once stopped", () => {
+    let signal: AbortSignal | undefined;
+    const run = follow({ ...lanes, pictures }, [], (_, given) => {
+      signal = given;
+      return new Promise<Blob>(() => {});
+    });
+    run.stop();
+    expect(signal?.aborted).toBe(true);
+    expect(run.waits).toEqual([]);
+  });
+
+  test("asks a silent engine at growing pauses", async () => {
+    const run = follow(lanes, Array(5).fill(new Error(NO_ANSWER)));
+    await run.pass();
+    const paused: (number | undefined)[] = [];
+    for (let i = 0; i < 4; i++) {
+      paused.push(run.waits[0]?.ms);
+      await run.pass();
+    }
+    expect(paused).toEqual([...PAUSES_MS, PAUSES_MS.at(-1)]);
   });
 
   test("tries again after an engine that did not answer, and not after a refusal", async () => {
@@ -173,5 +225,32 @@ describe("asking for the pictures", () => {
     late.stop();
     await late.settled();
     expect(late.given).toEqual([]);
+  });
+});
+
+describe("the picture under the pointer", () => {
+  test("that cannot be cut says so, and is tried again at the next visit", async () => {
+    const kept = [globalThis.createImageBitmap, globalThis.devicePixelRatio] as const;
+    let cuts = 0;
+    globalThis.createImageBitmap = () => {
+      cuts++;
+      return Promise.reject(new Error("no memory"));
+    };
+    globalThis.devicePixelRatio = 1;
+    try {
+      const canvas = { hidden: true, dataset: {}, style: {}, width: 0, height: 0 };
+      const sheet = { url: "sheet", w: 160, h: 200, columns: 2, times: [0], data: new Blob() };
+      let said = 0;
+      const visit = async () => {
+        showPicture(canvas as unknown as HTMLCanvasElement, sheet, 0, () => said++);
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+      await visit();
+      expect([canvas.hidden, said]).toEqual([true, 1]);
+      await visit();
+      expect([cuts, canvas.hidden, said]).toEqual([2, true, 2]);
+    } finally {
+      [globalThis.createImageBitmap, globalThis.devicePixelRatio] = kept;
+    }
   });
 });

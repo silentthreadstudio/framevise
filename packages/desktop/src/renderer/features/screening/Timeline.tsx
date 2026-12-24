@@ -113,7 +113,9 @@ export function Timeline(props: {
     const index =
       sheet &&
       nearest(sheet.times, scene?.from ?? 0, scene ? scene.from + scene.dur : total, seconds);
-    showPicture(picture as HTMLCanvasElement, sheet, index);
+    showPicture(picture as HTMLCanvasElement, sheet, index, () => {
+      none.textContent = "This picture did not load.";
+    });
     line.textContent = `${moment(seconds + offset, 1)}${scene ? `  ${scene.name}` : ""}`;
     none.textContent =
       index !== undefined

@@ -17,8 +17,13 @@ export interface Sheet extends RoomPictures {
 
 export type Pictures = "coming" | { why: string } | { sheet: Sheet };
 
-/** How long until an engine that said nothing is asked again. */
-const SILENT_MS = 5000;
+/**
+ * The growing pauses before a silent engine or a failed sheet is asked again. The engine is asked at
+ * the last of them for as long as it says nothing; the sheet is given up after it.
+ */
+export const PAUSES_MS = [1000, 4000, 16_000] as const;
+/** How long the sheet may take to come: it is made already, on this machine. */
+export const SHEET_LIMIT_MS = 10_000;
 export const LOST = "The small pictures did not load.";
 
 /** A picture's time is rounded to the millisecond, so one at a scene's first frame may be before. */
@@ -76,7 +81,7 @@ export interface Follow {
   /** What the engine has answered so far: the lanes, and the pictures when they were made. */
   timeline: RoomTimeline;
   give(pictures: Pictures): void;
-  load(url: string): Promise<Blob>;
+  load(url: string, signal: AbortSignal): Promise<Blob>;
   /** Runs `run` after `ms`; the answer stops it. */
   later(run: () => void, ms: number): () => void;
 }
@@ -89,19 +94,45 @@ export const sentence = (said: string) =>
 export function followPictures({ client, film, path, timeline, ...to }: Follow): () => void {
   let stopped = false;
   let cancel = () => {};
+  let silent = 0;
   const give = (pictures: Pictures) => {
     if (!stopped) to.give(pictures);
   };
   const again = (ms: number) => {
     cancel = to.later(ask, ms);
   };
+  const fetchSheet = (pictures: RoomPictures, tried: number) => {
+    const asked = new AbortController();
+    let over = false;
+    /** The first of the answer, the time limit and the stop is the only one heard. */
+    const end = (then: () => void) => {
+      if (over) return;
+      over = true;
+      unlimit();
+      then();
+    };
+    const failed = () => {
+      const pause = PAUSES_MS[tried];
+      if (pause === undefined) give({ why: LOST });
+      else cancel = to.later(() => fetchSheet(pictures, tried + 1), pause);
+    };
+    const unlimit = to.later(
+      () =>
+        end(() => {
+          asked.abort();
+          failed();
+        }),
+      SHEET_LIMIT_MS,
+    );
+    cancel = () => end(() => asked.abort());
+    to.load(pictures.url, asked.signal).then(
+      (data) => end(() => give({ sheet: { ...pictures, data } })),
+      () => end(failed),
+    );
+  };
   const settle = ({ pictures, why }: RoomTimeline) => {
-    if (pictures) {
-      to.load(pictures.url).then(
-        (data) => give({ sheet: { ...pictures, data } }),
-        () => give({ why: LOST }),
-      );
-    } else if (why) give({ why: sentence(why) });
+    if (pictures) fetchSheet(pictures, 0);
+    else if (why) give({ why: sentence(why) });
     else again(TIMELINE_MS);
   };
   const ask = () => {
@@ -114,7 +145,8 @@ export function followPictures({ client, film, path, timeline, ...to }: Follow):
       (error: Error) => {
         if (stopped) return;
         give({ why: sentence(error.message) });
-        if (error.message === NO_ANSWER) again(SILENT_MS);
+        if (error.message !== NO_ANSWER) return;
+        again(PAUSES_MS[Math.min(silent++, PAUSES_MS.length - 1)] as number);
       },
     );
   };
