@@ -39,7 +39,7 @@ import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
-import { judgesMade, showsVideo, withMadeMisses } from "./submitted.ts";
+import { judgesMade, showsVideo, takenAway, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -360,23 +360,30 @@ export function openFilms(options: FilmsOptions): Films {
           return record();
         }
         moved("its files were read");
-        // Said before the videos are judged: this asks for the step again, so it may render.
-        withInputs(now, () => process.askAgainIfChanged(id));
-        if (process.mode === "lab" || !showsVideo(stage)) return record(now);
+        // This asks for the step again, so it may render, and says what changed.
+        const askAgain = () => withInputs(now, () => process.askAgainIfChanged(id));
+        if (process.mode === "lab" || !showsVideo(stage)) {
+          askAgain();
+          return record(now);
+        }
         return withMadeMisses(
           journal,
           film,
           stage,
           (misses) => {
             moved("its videos were checked");
-            if (misses.length > 0) {
-              const message =
-                `${id} cannot be approved: ${misses.map((m) => m.message).join("; ")}. ` +
-                "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
+            // A file saved beside a scene is named and nothing else is asked: without it, all holds.
+            const onlySaved = misses.length > 0 && misses.every((m) => takenAway.has(m));
+            if (!onlySaved) askAgain();
+            if (misses.length === 0) return record(now);
+            const after = onlySaved
+              ? "Take it out of that folder and press approve again, or ask for changes, and the " +
+                "agent does the rest"
+              : "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
                 "for changes, and the agent then runs that and submits again";
-              throw new RefusalError({ error: "validation", message });
-            }
-            return record(now);
+            const why = misses.map((m) => m.message).join("; ");
+            const message = `${id} cannot be approved: ${why}. ${after}`;
+            throw new RefusalError({ error: "validation", message });
           },
           onStillRead,
         );

@@ -1274,7 +1274,10 @@ describe("what a person meets at a gate that waits", () => {
     const answer = await r.submit();
     // What a client reads the answer with: a path may hold no control character.
     assert.deepEqual(SubmitResponse.parse(answer), answer);
-    assert.match(await r.said(), /film\/renders has a hidden character .*Icon\?.*rename it or move/);
+    assert.match(
+      await r.said(),
+      /film\/renders has a hidden character .*Icon\?.*rename it or move/,
+    );
   });
 
   test("a link at a made video's own name is no file of framevise's", async () => {
@@ -1299,4 +1302,31 @@ describe("what a person meets at a gate that waits", () => {
     writeFileSync(join(r.dir, "film/renders/x.ts"), "another");
     assert.notEqual(await shown(), after);
   });
+
+  for (const [step, gate] of [
+    ["beat", "beat"],
+    ["film", "film"],
+  ] as const) {
+    test(`a note saved beside a scene while the ${gate} gate waits is named`, async () => {
+      const r = await rig({ at: step });
+      await draw(r, "b1");
+      await draw(r, "b2");
+      if (step === "film") await r.deliverables();
+      else {
+        for (const format of Object.keys(FORMATS)) {
+          await r.make(`beats/b1/renders/b1-${format}.mp4`, videoFor(format), "b1");
+        }
+      }
+      assert.deepEqual(await r.misses(), []);
+      r.film.process.openGate(step);
+      const note = join(r.dir, "beats/b1/idea.md");
+      writeFileSync(note, "what if");
+      const said = await approval(r, gate);
+      assert.match(said, /beats\/b1\/idea\.md was saved/);
+      assert.match(said, /take it out of that folder and press approve again/i);
+      assert.doesNotMatch(said, /older picture/);
+      rmSync(note);
+      assert.match(await approval(r, gate), /"decided"/);
+    });
+  }
 });

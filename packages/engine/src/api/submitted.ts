@@ -8,21 +8,35 @@
  */
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
-import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec";
+import {
+  type BeatFilm,
+  Drew,
+  type FormatId,
+  type MadeFile,
+  type Miss,
+  type Stage,
+} from "@framevise/spec";
 import { printable } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
+import { LOOK_TEST } from "../film/look-test.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
 import {
+  beatRoots,
+  contentHash,
   countingBeatWhole,
   type Digests,
+  engineWritten,
   FRAMES,
   identity,
   Moved,
   PASSES,
+  parts,
+  pictureInputs,
 } from "../film/picture.ts";
 import { type FilmFolder, readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
+import { HYPERFRAMES_KIND } from "../jobs/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { SILENT, soundFolder, soundOf } from "../media/sound.ts";
@@ -37,6 +51,63 @@ interface Video {
   path: string;
   format: FormatId;
   beat?: string;
+}
+
+/** The misses that taking a file away again answers: nothing has to be made for them. */
+export const takenAway = new WeakSet<Miss>();
+
+/** What a person saves beside a scene by hand: a note, an idea. */
+const DOCUMENT = /\.(?:md|txt|rtf|json)$/i;
+/** The most documents of a scene's folder looked at to find the ones saved since its render. */
+const DOCUMENTS_MAX = 20;
+
+/** The picture each scene's last render drew, by `<scene> <format>`, among `jobs`. */
+function drawnPictures(jobs: ReturnType<Journal["jobs"]>): Map<string, string> {
+  const drawn = new Map<string, string>();
+  for (const job of jobs) {
+    if (job.kind !== HYPERFRAMES_KIND || job.status !== "done") continue;
+    const of = Drew.safeParse(job.drew).data?.of;
+    if (of) drawn.set(`${of.beat} ${of.format}`, of.picture);
+  }
+  return drawn;
+}
+
+/** What a scene's render is compared by, as `submit build` compares it. */
+const sceneWritten = (journal: Journal, film: { slug: string; dir: string }) =>
+  engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+
+/**
+ * The documents saved in a scene's folder since the scene of `video` was drawn: without them it is
+ * the picture its last render drew. Undefined when they are not what changed it.
+ */
+async function savedSince(
+  journal: Journal,
+  film: { slug: string; dir: string },
+  spec: BeatFilm,
+  { format, beat }: Video,
+  digests: Digests,
+): Promise<{ beat: string; files: string[] } | undefined> {
+  const drawn = drawnPictures(journal.jobs(film.slug));
+  const written = sceneWritten(journal, film);
+  for (const part of parts(spec)) {
+    if (beat !== undefined && part.id !== beat) continue;
+    const last = drawn.get(`${part.id} ${format}`);
+    if (last === undefined) continue;
+    const own = { ...part, roots: beatRoots(film.dir, part) };
+    const inputs = pictureInputs(film.dir, spec, own, format);
+    if ((await contentHash(inputs, written, digests)) === last) continue;
+    const documents = inputs.entries
+      .flatMap((e) => ("link" in e ? [] : [e.path]))
+      .filter((p) => DOCUMENT.test(p) && posix.basename(p) !== "beat.json")
+      .slice(0, DOCUMENTS_MAX);
+    for (const files of [...documents.map((d) => [d]), documents]) {
+      const entries = inputs.entries.filter((e) => "link" in e || !files.includes(e.path));
+      if ((await contentHash({ ...inputs, entries }, written, digests)) === last) {
+        return { beat: part.id, files };
+      }
+    }
+  }
+  return undefined;
 }
 
 /** The fewest frames a second a video may show, unless the film's own rate is lower. */
@@ -207,8 +278,14 @@ async function judge(
     }
     const video = known.get(path.toLowerCase());
     const why = await fault(path, video);
-    if (why === undefined) good.add(path.toLowerCase());
-    else misses.push({ path, message: why });
+    if (why === undefined) {
+      good.add(path.toLowerCase());
+      continue;
+    }
+    const miss = typeof why === "string" ? { path, message: why } : why;
+    // One file saved beside a scene puts every format of its video out: it is told once.
+    if (misses.some((m) => m.message === miss.message)) continue;
+    misses.push(miss);
   }
   const there = new Set(shown.map((p) => p.toLowerCase()));
   for (const video of wholes) {
@@ -232,7 +309,7 @@ async function judge(
   return misses;
 
   /** Why what lies at `path` is not to be shown to the owner; undefined when it is. */
-  async function fault(path: string, video: Video | undefined): Promise<string | undefined> {
+  async function fault(path: string, video: Video | undefined): Promise<string | Miss | undefined> {
     const file = join(film.dir, path);
     const found = await madeHere(film.dir, path, madeRecord(journal, film.slug));
     onRead();
@@ -258,6 +335,7 @@ async function judge(
       return `framevise did not make ${path}, or it was changed since: ${keep}run ${await make(video, true)}`;
     }
     const why = await stale(folder, video, made.from, sha256);
+    if (typeof why === "object") return why;
     // A beat's own video is not asked for: one that is out of date may simply go.
     return why && video.beat ? `${why}, or delete ${path}` : why;
   }
@@ -268,7 +346,7 @@ async function judge(
     video: Video,
     from: MadeFile["from"],
     sha256: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | Miss | undefined> {
     const { path, format, beat } = video;
     const picture = await pictureOf(journal, film, spec, format, beat, digests);
     onRead();
@@ -278,7 +356,13 @@ async function judge(
       from?.picture !== picture &&
       from?.picture !== (await pictureOf(journal, film, spec, format, beat, whole))
     ) {
-      return `${path} was made from an older picture: run ${await make(video, true)}`;
+      const saved = await savedSince(journal, film, spec as BeatFilm, video, digests);
+      if (!saved) return `${path} was made from an older picture: run ${await make(video, true)}`;
+      const [was, them] = saved.files.length > 1 ? ["were", "them"] : ["was", "it"];
+      const message = `${saved.files.join(" and ")} ${was} saved in the folder of scene ${saved.beat} after the video was made, so the video no longer counts: move ${them} out of that folder, or to keep ${them} there run ${await make(video, true)}`;
+      const miss = { path, message };
+      takenAway.add(miss);
+      return miss;
     }
     const sound = await soundNow(video);
     if ((from.sound ?? SILENT) !== sound) {
