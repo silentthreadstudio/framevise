@@ -63,11 +63,13 @@ Each command with `--json`; fix a failure before the next one.
 3. `{{profile.cli.name}} mix --beat <scene>` when it has sound, then `{{profile.cli.name}} assemble --beat <scene>`.
 4. Open the frames in `.fv/frames/<scene>/<format>.noindex/`: first, middle, last, and each moment
    something arrives. Is it the approved still's look, is every word readable, is anything clipped?
-5. `{{profile.cli.name}} check all`: fix what fails in your scene. A rest it calls still gets an
-   `intendedStill` in `film.json`, starting about 0.8 s before the last move ends. For a join,
-   `still for … % of the film` is not fixed by that: draw what changes larger or thicker in `look.js`, or stop and tell the
-   owner the movement must change. A `floors` miss that points at texture, such as grains, not at
-   words: report it and leave the picture as it is.
+5. `{{profile.cli.name}} check all`: fix what fails in your scene. Run it again after changing a
+   scene's `glanceAreas` (the parts whose small text nobody has to read, never text a viewer must:
+   see `fv-styleframes`). A rest it calls still gets an `intendedStill` in `film.json`, starting
+   about 0.8 s before the last move ends. For a join, `still for … % of the film` is not fixed by
+   that: draw what changes larger or thicker in `look.js`, or stop and tell the owner the movement
+   must change. A `floors` miss that points at texture, such as grains, not at words: report it and
+   leave the picture as it is.
 
 **A join**: finish both scenes whole, each in its own `look/`: never copy one over the other. Then
 `{{profile.cli.name}} render all`, `mix` when the film has sound, `{{profile.cli.name}} assemble`, and

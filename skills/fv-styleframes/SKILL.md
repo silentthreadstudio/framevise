@@ -95,6 +95,25 @@ window's length. If a script writes the compositions, keep it in the film folder
 - A miss that points at texture, not words: report it; do not spoil the picture to pass.
 - Exit 3: the step does not allow it now. Read the `hint`.
 
+### A drawn screen whose small text nobody has to read
+
+An app screen or a page of code shown as texture can hold text under the floor. Name that part in
+the scene's `beat.json`, in a film with beats:
+
+```json
+"glanceAreas": [
+  { "box": { "9x16": { "x": 120, "y": 900, "w": 840, "h": 620 } }, "glance": "code in a drawn editor" }
+]
+```
+
+The box is in each format's own pixels, one per format; `from` and `to` (cue times) limit when.
+
+- **Never put text a viewer must read in one**: not a caption, a label, a number or a name the words
+  speak of, or anything the picture's point rests on. Draw that larger.
+- Not a way past a miss. Make it as small as the screen it covers, and say in `glance` what is there.
+- The owner is shown each area and your reason before he approves the stills, the hardest scene and
+  the film, and is warned when they leave much out.
+
 ## 6. Look at every still
 
 Open each `styleframes/<moment>/<format>.png` itself, one at a time. A render that says `done` only
