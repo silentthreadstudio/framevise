@@ -4,8 +4,8 @@
  * what the owner is told.
  */
 import { z } from "zod";
-import { TextLine } from "../api/api.ts";
-import { FilePath, FormatId, Slug } from "./common.ts";
+// Nothing of `api/` here: job rows and submissions use these shapes, which would close a circle.
+import { FilePath, FormatId, Slug, TextLine } from "./common.ts";
 
 /** A moment: a scene, and seconds from its start. */
 const CutPoint = z.strictObject({ beat: Slug, t: z.number().nonnegative() });
@@ -19,7 +19,10 @@ export const LookTestPlan = z.strictObject({
 });
 export type LookTestPlan = z.infer<typeof LookTestPlan>;
 
-/** What the owner is told of the early test, the same on every surface. */
+/**
+ * What the owner is told of the early test, the same on every surface. The sentences hold text the
+ * film's files wrote, as it is: whatever prints them escapes it.
+ */
 export const EarlyTest = z.strictObject({
   told: z.array(z.string().min(1)).min(1),
   /** The video, by its path in the film; none when there is nothing to play. */

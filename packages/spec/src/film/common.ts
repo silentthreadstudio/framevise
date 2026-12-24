@@ -101,3 +101,22 @@ export type CueTime = z.infer<typeof CueTime>;
 /** One entry per format a film declares. */
 export const FormatRoots = ownKeys(z.partialRecord(FormatId, Path));
 export type FormatRoots = z.infer<typeof FormatRoots>;
+
+/**
+ * One line with none of the characters the CLI refuses: a C0 or C1 control, DEL, the zero width
+ * space, a line or paragraph separator, or a bidi embedding, override or isolate.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
+const ONE_LINE = /^[^\x00-\x1f\x7f-\x9f\u200b\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/;
+
+/**
+ * A character a reader sees: a letter, number, punctuation mark or symbol that is drawn. Spaces,
+ * joiners, variation selectors, the Hangul fillers and the blank braille cell are not.
+ */
+export const VISIBLE = /(?!\p{Default_Ignorable_Code_Point}|\u2800)[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/** One line of text with something on it to read. */
+export const TextLine = z
+  .string()
+  .regex(ONE_LINE, "must be one non-empty line with no control character")
+  .regex(VISIBLE, "must have a visible character");

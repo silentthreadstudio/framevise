@@ -3,7 +3,7 @@
  * and the events it streams. Field names follow the JSON the host loop reads (plan § 4).
  */
 import { z } from "zod";
-import { Box, FilePath, FormatId, Path, Slug } from "../film/common.ts";
+import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/common.ts";
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
 
@@ -39,24 +39,7 @@ export const Step = z.strictObject({
 });
 export type Step = z.infer<typeof Step>;
 
-/**
- * One line with none of the characters the CLI refuses: a C0 or C1 control, DEL, the zero width
- * space, a line or paragraph separator, or a bidi embedding, override or isolate.
- */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
-const ONE_LINE = /^[^\x00-\x1f\x7f-\x9f\u200b\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/;
-
-/**
- * A character a reader sees: a letter, number, punctuation mark or symbol that is drawn. Spaces,
- * joiners, variation selectors, the Hangul fillers and the blank braille cell are not.
- */
-export const VISIBLE = /(?!\p{Default_Ignorable_Code_Point}|\u2800)[\p{L}\p{N}\p{P}\p{S}]/u;
-
-/** One line of text with something on it to read. */
-export const TextLine = z
-  .string()
-  .regex(ONE_LINE, "must be one non-empty line with no control character")
-  .regex(VISIBLE, "must have a visible character");
+export { TextLine, VISIBLE };
 
 /** One option a stage offers the owner at its gate: an id the decision can pick, and one line. */
 export const GateOption = z.strictObject({
