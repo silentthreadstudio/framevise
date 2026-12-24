@@ -9,6 +9,7 @@
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec";
+import { printable } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
@@ -197,6 +198,13 @@ async function judge(
   const misses: Miss[] = [];
   const good = new Set<string>();
   for (const path of shown) {
+    // No answer may carry such a name as a path, so the sentence shows it with a mark in its place.
+    if (printable(path) !== path) {
+      const folder = printable(posix.dirname(path));
+      const message = `a file in ${folder} has a hidden character in its name, shown here as ? in ${printable(posix.basename(path))} (a folder with its own picture gets one named Icon): rename it or move it elsewhere`;
+      misses.push({ message });
+      continue;
+    }
     const video = known.get(path.toLowerCase());
     const why = await fault(path, video);
     if (why === undefined) good.add(path.toLowerCase());

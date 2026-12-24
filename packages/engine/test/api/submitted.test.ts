@@ -24,7 +24,7 @@ import {
   DEFAULT_HYPERFRAMES_VERSION,
   type Miss,
   type ProcessMode,
-  type SubmitResponse,
+  SubmitResponse,
 } from "@framevise/spec";
 import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
@@ -1265,5 +1265,15 @@ describe("what a person meets at a gate that waits", () => {
     assert.deepEqual(await listed(r.dir, "film"), ["film/renders/demo-16x9.mp4"]);
     assert.match(await r.said(), /demo-9x16\.mp4 is also saved .* second name/);
     assert.equal(r.submitted(), 0);
+  });
+
+  test("a file name with a control character in a saving folder is refused in a sentence", async () => {
+    const r = await rig();
+    await r.deliverables();
+    writeFileSync(join(r.dir, "film/renders/Icon\r"), "");
+    const answer = await r.submit();
+    // What a client reads the answer with: a path may hold no control character.
+    assert.deepEqual(SubmitResponse.parse(answer), answer);
+    assert.match(await r.said(), /film\/renders has a hidden character .*Icon\?.*rename it or move/);
   });
 });
