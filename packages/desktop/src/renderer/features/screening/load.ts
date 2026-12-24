@@ -8,12 +8,14 @@ import { NO_ANSWER, type RoomClient } from "../../shared/engine/index.ts";
 import { fileSize } from "../../shared/engine/size.ts";
 import { readFilmShape } from "../../shared/review/film-json.ts";
 import { type Film, filmDeliverable, formatsIn, type Screened } from "./model.ts";
+import { scenesOf } from "./scenes.ts";
 
 export function readFilm(text: string): Film {
   const { formats } = readFilmShape(text);
   const { fps } = JSON.parse(text) as { fps?: unknown };
   if (typeof fps !== "number" || !(fps > 0)) throw new Error("film.json gives no frame rate");
-  return { fps, formats };
+  const scenes = scenesOf(text);
+  return { fps, formats, ...(scenes.length ? { scenes } : {}) };
 }
 
 /** A number that changes with the text, for the stamp, which compares a file's bytes. */

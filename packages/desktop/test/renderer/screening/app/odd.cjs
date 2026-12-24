@@ -31,7 +31,10 @@ module.exports = async ({ app, win }) => {
     // No frame number, anywhere, and nothing that would move by one.
     await expect(`${readout}.textContent === 'No frame numbers'`, `${film} gives no number`);
     await expect(`${readout}.dataset.frame === ''`, `${film} reports none`);
-    await expect(`${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`, "no steps");
+    await expect(
+      `${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`,
+      "no steps",
+    );
     await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
     await expect(
       "!document.querySelector('.keys').textContent.includes('one frame')",
@@ -60,7 +63,10 @@ module.exports = async ({ app, win }) => {
       `${film} says so`,
     );
     await expect(`${readout}.dataset.frame === ''`, `${film} reports no number`);
-    await expect(`${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`, "no steps");
+    await expect(
+      `${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`,
+      "no steps",
+    );
     await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
     await expect(`!${approve}.disabled`, `${film} can be approved`);
     await pause(1200);

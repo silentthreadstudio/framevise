@@ -1,0 +1,352 @@
+/**
+ * One timeline under the picture: the ruler, the named scenes, the sound lanes and the notes, with
+ * a white playhead over all of them. The playhead, the lanes' edge, the scene on screen and the
+ * preview under the pointer are written to the page directly, so that playing renders nothing.
+ */
+import type { PointerEvent as Pointed } from "react";
+import { memo, useMemo, useRef } from "react";
+import { Icon } from "../../shared/ui/index.ts";
+import { moment } from "./model.ts";
+import { type Numbered, when } from "./notes.ts";
+import { type Scene, sceneAt } from "./scenes.ts";
+import type { Transport } from "./transport.ts";
+import { usePaint, useStanding } from "./use-transport.ts";
+
+export interface Lane {
+  key: string;
+  label: string;
+  peaks: readonly number[];
+  /** A take that is not the one playing: it has no played edge. */
+  dim?: boolean;
+}
+
+export type Sound =
+  { say: string; lanes?: undefined } | { lanes: readonly Lane[]; say?: undefined };
+
+export interface Pin extends Numbered {
+  /** Seconds of the video. */
+  from: number;
+  to?: number;
+}
+
+export function Timeline(props: {
+  transport: Transport;
+  /** Frames a second of the video on screen. */
+  rate: number;
+  /** The video can be gone through frame by frame. */
+  enabled: boolean;
+  checking: boolean;
+  scenes: readonly Scene[];
+  sound: Sound;
+  /** How many lanes' worth of room the sound has, whatever it turns out to be. */
+  rows: number;
+  folded: boolean;
+  onFold(): void;
+  pins: readonly Pin[];
+  selected: string | undefined;
+  onPick(pin: Pin): void;
+}) {
+  const { transport, rate, enabled, scenes, folded, pins } = props;
+  const frames = useStanding(transport, (p) => p.frames);
+  const total = enabled && frames > 0 ? frames / rate : 0;
+
+  const root = useRef<HTMLElement>(null);
+  const scrubber = useRef<HTMLInputElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  usePaint(transport, ({ wanted, frames }) => {
+    const section = root.current;
+    const bar = scrubber.current;
+    if (!section || !bar) return;
+    const last = Math.max(frames - 1, 0);
+    const at = enabled && frames > 0 ? wanted / frames : 0;
+    bar.max = String(last);
+    bar.value = String(enabled ? wanted : 0);
+    bar.setAttribute(
+      "aria-valuetext",
+      enabled
+        ? `${moment(wanted / rate)}, frame ${wanted} of ${last}`
+        : frames === 0
+          ? "No picture"
+          : props.checking
+            ? "Checking the file"
+            : "No frame numbers",
+    );
+    for (const element of section.querySelectorAll<HTMLElement>("[data-edge]")) {
+      const by = element.dataset.edge;
+      // The head moves right; the played part is uncovered while what is drawn in it stands still.
+      const shift = by === "head" ? at : by === "played" ? at - 1 : 1 - at;
+      element.style.transform = `translateX(${shift * 100}%)`;
+    }
+    const now = enabled ? sceneAt(scenes, wanted / rate)?.id : undefined;
+    for (const element of section.querySelectorAll<HTMLElement>("[data-scene]")) {
+      if (element.dataset.scene === now) element.setAttribute("aria-current", "true");
+      else element.removeAttribute("aria-current");
+    }
+  });
+
+  /** Where along the tracks the pointer is, from 0 to 1. */
+  const along = (clientX: number) => {
+    const box = root.current?.querySelector(".tl-over")?.getBoundingClientRect();
+    return box?.width ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
+  };
+  const show = (clientX: number) => {
+    const tip = preview.current;
+    if (!tip || !total) return;
+    const at = along(clientX);
+    const scene = sceneAt(scenes, at * total);
+    tip.textContent = `${moment(at * total, 1)}${scene ? `  ${scene.name}` : ""}`;
+    // Held inside the tracks at both ends.
+    tip.style.left = `calc(var(--names) + (100% - var(--names)) * ${at})`;
+    tip.style.transform = `translateX(${-at * 100}%)`;
+    tip.hidden = false;
+  };
+  const press = useRef<{ x: number; dragged: boolean }>(undefined);
+  const down = (event: Pointed<HTMLElement>) => {
+    press.current = undefined;
+    const target = event.target as Element;
+    // The ruler's slider drags by itself; a pin and the fold are only pressed.
+    if (event.button !== 0 || !total || target.closest("input, .pin, .lanes-fold")) return;
+    const onScene = target.closest("[data-scene]") !== null;
+    if (!onScene && !target.closest(".tl-track")) return;
+    press.current = { x: event.clientX, dragged: false };
+    if (onScene) return;
+    press.current.dragged = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    transport.go(Math.floor(along(event.clientX) * frames));
+  };
+  const move = (event: Pointed<HTMLElement>) => {
+    show(event.clientX);
+    const held = press.current;
+    if (!held || (event.buttons & 1) === 0) return;
+    if (!held.dragged) {
+      if (Math.abs(event.clientX - held.x) < 4) return;
+      held.dragged = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    transport.go(Math.floor(along(event.clientX) * frames));
+  };
+
+  const ticks = useMemo(() => ruler(total), [total]);
+  const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
+
+  return (
+    <section
+      ref={root}
+      className="timeline"
+      aria-label="Timeline"
+      data-folded={folded ? "" : undefined}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerLeave={() => {
+        if (preview.current) preview.current.hidden = true;
+      }}
+    >
+      <div className="tl-row tl-ruler">
+        <button
+          type="button"
+          className="quiet lanes-fold"
+          title={folded ? "Open the sound lanes (L)" : "Fold the sound lanes (L)"}
+          aria-label="Sound lanes"
+          aria-expanded={!folded}
+          onClick={props.onFold}
+        >
+          <Icon name={folded ? "right" : "down"} />
+          Lanes <kbd>L</kbd>
+        </button>
+        <div className="tl-track">
+          {ticks.map(({ at, label }) => (
+            <span key={at} className="tick" style={{ left: percent(at) }} aria-hidden="true">
+              {label}
+            </span>
+          ))}
+          <input
+            ref={scrubber}
+            type="range"
+            className="scrubber"
+            aria-label="Position in the film, by frame"
+            min={0}
+            step={1}
+            defaultValue={0}
+            disabled={!enabled}
+            onChange={(event) => transport.go(Number(event.target.value))}
+          />
+        </div>
+      </div>
+      <div className="tl-row tl-scenes">
+        <span className="tl-name">Scenes</span>
+        <div className="tl-track">
+          {total > 0 && scenes.length > 0 ? (
+            <ul aria-label="Scenes">
+              {scenes
+                .filter((scene) => scene.from < total)
+                .map((scene) => (
+                  <li
+                    key={scene.id}
+                    style={{ left: percent(scene.from), width: percent(scene.dur) }}
+                  >
+                    <button
+                      type="button"
+                      className="scene"
+                      data-scene={scene.id}
+                      title={scene.name}
+                      onClick={(event) => {
+                        // A drag that ended on a scene has already gone where it was left.
+                        if (event.detail > 0 && press.current?.dragged) return;
+                        // The first frame that is wholly this scene's.
+                        transport.go(Math.ceil(scene.from * rate - 1e-6));
+                      }}
+                    >
+                      <span>{scene.name}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <span className="plain" />
+          )}
+        </div>
+      </div>
+      <Lanes sound={props.sound} rows={props.rows} folded={folded} />
+      <div className="tl-row tl-notes">
+        <span className="tl-name">Notes</span>
+        <div className="tl-track">
+          {pins.map((pin) => (
+            <button
+              key={pin.note.id}
+              type="button"
+              className="pin"
+              data-span={pin.to === undefined ? undefined : ""}
+              data-from={pin.from}
+              aria-current={props.selected === pin.note.id ? "true" : undefined}
+              aria-label={`Note ${pin.number} at ${when(pin.note)}: ${pin.note.text}`}
+              style={{
+                left: percent(pin.from),
+                ...(pin.to === undefined ? {} : { width: percent(pin.to - pin.from) }),
+              }}
+              onClick={() => props.onPick(pin)}
+            >
+              <span className="badge">{pin.number}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="tl-over" aria-hidden="true">
+        <div className="head-track" data-edge="head" hidden={!total}>
+          <div className="playhead" />
+        </div>
+      </div>
+      <div className="preview" ref={preview} aria-hidden="true" hidden />
+    </section>
+  );
+}
+
+const STEPS = [0.5, 1, 2, 4, 5, 10, 20, 30, 60, 120, 300, 600];
+
+/** Times along the ruler: at most about a dozen. */
+export function ruler(total: number): { at: number; label: string }[] {
+  if (!(total > 0)) return [];
+  const step = STEPS.find((s) => total / s <= 12) ?? Math.ceil(total / 12 / 600) * 600;
+  return Array.from({ length: Math.ceil(total / step - 1e-6) }, (_, i) => ({
+    at: i * step,
+    label: moment(i * step, step < 1 ? 1 : 0),
+  }));
+}
+
+/** More bars than this are thinner than a screen draws. */
+const BARS = 400;
+
+/** The loudest of each slice, as one path of bars over a box 100 high. */
+export function bars(peaks: readonly number[]): { d: string; count: number } {
+  const count = Math.min(peaks.length, BARS);
+  let d = "";
+  for (let i = 0; i < count; i++) {
+    let loudest = 0;
+    const end = Math.floor(((i + 1) * peaks.length) / count);
+    for (let j = Math.floor((i * peaks.length) / count); j < end; j++) {
+      loudest = Math.max(loudest, peaks[j] as number);
+    }
+    const high = Math.max(2, Math.round(loudest * 92));
+    d += `M${i + 0.15} ${50 - high / 2}h.7v${high}h-.7z`;
+  }
+  return { d, count };
+}
+
+/** Several lanes as one line: the loudest of them at each place. */
+export const together = (lanes: readonly Lane[]): number[] => {
+  const length = Math.max(0, ...lanes.map((l) => l.peaks.length));
+  return Array.from({ length }, (_, i) => Math.max(0, ...lanes.map((l) => l.peaks[i] ?? 0)));
+};
+
+/** Drawn twice, played and not played, and never again while the edge moves. */
+function Wave({ peaks, dim }: { peaks: readonly number[]; dim: boolean }) {
+  const { d, count } = useMemo(() => bars(peaks), [peaks]);
+  const drawn = (
+    <svg viewBox={`0 0 ${count || 1} 100`} preserveAspectRatio="none" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+  return (
+    <>
+      <div className="unplayed">{drawn}</div>
+      {!dim && (
+        <div className="played" data-edge="played">
+          <div data-edge="held">{drawn}</div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const Lanes = memo(
+  function Lanes({ sound, rows, folded }: { sound: Sound; rows: number; folded: boolean }) {
+    const lanes = sound.lanes;
+    const line = useMemo(
+      () =>
+        folded && lanes?.length
+          ? [{ key: "all", label: "Sound", peaks: together(lanes.filter((l) => !l.dim)) }]
+          : undefined,
+      [folded, lanes],
+    );
+    const shown: readonly Lane[] | undefined = folded ? line : lanes;
+    return (
+      <div
+        className="tl-lanes"
+        // The room the lanes take is set before they are known, so nothing jumps when they come.
+        style={{ "--rows": folded ? 1 : rows } as React.CSSProperties}
+      >
+        {shown?.length ? (
+          shown.map((lane) => (
+            <div key={lane.key} className="tl-row tl-lane" data-dim={lane.dim ? "" : undefined}>
+              <span className="tl-name">{lane.label}</span>
+              <div className="tl-track">
+                <Wave peaks={lane.peaks} dim={lane.dim ?? false} />
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="tl-row tl-lane">
+            <span className="tl-name">Sound</span>
+            <div className="tl-track">
+              <p className="muted" role="status">
+                {sound.say ?? "This video has no sound."}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  },
+  // Drawn again only when what they draw changes.
+  (a, b) => a.folded === b.folded && a.rows === b.rows && sameSound(a.sound, b.sound),
+);
+
+function sameSound(a: Sound, b: Sound): boolean {
+  if (!a.lanes || !b.lanes) return a.say === b.say && a.lanes === b.lanes;
+  return (
+    a.lanes.length === b.lanes.length &&
+    a.lanes.every((lane, i) => {
+      const other = b.lanes[i] as Lane;
+      return lane.key === other.key && lane.peaks === other.peaks && lane.dim === other.dim;
+    })
+  );
+}

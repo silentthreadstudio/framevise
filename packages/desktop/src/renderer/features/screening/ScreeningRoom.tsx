@@ -8,6 +8,7 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
+import { useTimelines } from "../../shared/engine/use-timeline.ts";
 import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.tsx";
 import { moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
 import { FileNotice, type Source, size } from "../../shared/review/Files.tsx";
@@ -21,6 +22,7 @@ import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
 import { formatName, stepTitle } from "../../shared/words.ts";
 import { Controls } from "./Controls.tsx";
+import { useFold } from "./fold.ts";
 import { KeyList } from "./KeyList.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
@@ -37,7 +39,10 @@ import {
   watched,
 } from "./model.ts";
 import { Screen } from "./Screen.tsx";
+import { stretch } from "./scenes.ts";
+import { drawn, soundOf } from "./sound.ts";
 import { Takes } from "./Takes.tsx";
+import { Timeline } from "./Timeline.tsx";
 import { createTransport } from "./transport.ts";
 import { useStanding } from "./use-transport.ts";
 
@@ -222,6 +227,7 @@ export function Room(props: RoomProps) {
   const format =
     formats.find((f) => f === chosen.format) ?? formats.find((f) => part?.files[f]) ?? formats[0];
   const file = format ? part?.files[format] : undefined;
+  const declared = format ? shape?.formats[format] : undefined;
   const facts = file ? seen.get(file.path)?.facts : undefined;
 
   const [elements, setElements] = useState<ReadonlyMap<string, HTMLVideoElement>>(new Map());
@@ -246,6 +252,15 @@ export function Room(props: RoomProps) {
   const length = facts?.frames;
   useEffect(() => transport.attach(element, length, rate), [transport, element, length, rate]);
   useEffect(() => () => transport.attach(undefined), [transport]);
+
+  const timelines = useTimelines(
+    client,
+    film,
+    (format ? drawn(parts, part, format) : [])
+      .filter((f) => /\.mp4$/i.test(f.path))
+      .map(({ path }) => ({ path, revision })),
+  );
+  const [folded, fold] = useFold(format ?? "", declared ? ratioOf(declared) < TALL : false);
 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -322,6 +337,8 @@ export function Room(props: RoomProps) {
   const [played, setPlayed] = useState({ content, ids: new Set<string>() as ReadonlySet<string> });
   const heard = played.content === content ? played.ids : new Set<string>();
   const takes = offered.length > 0;
+  const beat = gate === "beat" ? part?.id.split("/")[0] : undefined;
+  const { scenes } = stretch(shape?.scenes ?? [], beat);
   const beats = parts.filter((p) => !p.option);
   const after = <T,>(list: readonly T[], now: T | undefined) =>
     list[(list.indexOf(now as T) + 1) % list.length];
@@ -443,7 +460,6 @@ export function Room(props: RoomProps) {
             truncated: false,
           }
         : submission;
-  const declared = format ? shape?.formats[format] : undefined;
   const picture = file ? seen.get(file.path)?.size : undefined;
   const title = stepTitle(gate);
 
@@ -452,7 +468,11 @@ export function Room(props: RoomProps) {
   const tall = ratio < TALL;
 
   return (
-    <div className="bench screening" data-shape={tall ? "tall" : "wide"}>
+    <div
+      className="bench screening"
+      data-shape={tall ? "tall" : "wide"}
+      data-takes={takes ? "" : undefined}
+    >
       <main
         className="bench-main"
         // A click leaves the focus where it was, so Space stays the player's after one.
@@ -549,7 +569,8 @@ export function Room(props: RoomProps) {
             )}
             <div className="viewer-title">
               {detail.mode === "lab" && <p className="muted">Lab film</p>}
-              <h1 ref={heading} tabIndex={-1}>
+              {/* The bar says it already: kept for the focus and the outline of the page. */}
+              <h1 ref={heading} tabIndex={-1} className="sr-only">
                 {title}
               </h1>
               <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
@@ -604,6 +625,22 @@ export function Room(props: RoomProps) {
             </>
           )}
         </section>
+        {part && format && fps && (
+          <Timeline
+            transport={transport}
+            rate={rate}
+            enabled={Boolean(element) && numbered}
+            checking={file !== undefined && loads.get(file.path) === undefined}
+            scenes={scenes}
+            sound={soundOf(parts, part, format, timelines)}
+            rows={takes ? parts.filter((p) => p.option).length + 2 : 3}
+            folded={folded.lanes}
+            onFold={() => fold("lanes")}
+            pins={[]}
+            selected={undefined}
+            onPick={() => {}}
+          />
+        )}
         {(takes || aside.length > 0) && (
           <div className="bench-left">
             {takes && (

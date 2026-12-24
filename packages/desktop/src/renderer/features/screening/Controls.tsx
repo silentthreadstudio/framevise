@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Icon, Notice } from "../../shared/ui/index.ts";
-import { moment, timecode } from "./model.ts";
+import { moment } from "./model.ts";
 import type { Transport } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 
@@ -25,20 +25,12 @@ export function Controls(props: {
   const unnumbered = off || !props.numbered;
   const why = off ? "No picture" : props.checking ? "Checking the file" : "No frame numbers";
 
-  const scrubber = useRef<HTMLInputElement>(null);
   const readout = useRef<HTMLParagraphElement>(null);
   const said = useRef<HTMLSpanElement>(null);
   const time = useRef<HTMLSpanElement>(null);
   const count = useRef<HTMLSpanElement>(null);
   usePaint(transport, ({ shown, wanted, frames }) => {
     const last = Math.max(frames - 1, 0);
-    const bar = scrubber.current;
-    if (bar) {
-      bar.max = String(last);
-      bar.value = String(unnumbered ? 0 : wanted);
-      const text = unnumbered ? why : `Frame ${wanted} of ${last}, ${timecode(wanted, fps)}`;
-      bar.setAttribute("aria-valuetext", text);
-    }
     const out = readout.current;
     if (!out || !said.current || !time.current || !count.current) return;
     out.dataset.frame = unnumbered ? "" : String(shown ?? "");
@@ -54,17 +46,6 @@ export function Controls(props: {
 
   return (
     <div className="controls">
-      <input
-        ref={scrubber}
-        type="range"
-        className="scrubber"
-        aria-label="Position in the film, by frame"
-        min={0}
-        step={1}
-        defaultValue={0}
-        disabled={unnumbered}
-        onChange={(event) => transport.go(Number(event.target.value))}
-      />
       <div className="transport">
         <p className="readout" ref={readout} data-frame="">
           <span className="muted why" ref={said} />

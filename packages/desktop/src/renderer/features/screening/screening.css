@@ -6,10 +6,11 @@
   --left: 300px;
   display: grid;
   grid-template-columns: var(--left) minmax(0, 1fr) var(--inspector);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     "top top top"
-    "left viewer side";
+    "left viewer side"
+    "time time time";
   gap: 1px;
   height: calc(100vh - var(--bar-height));
   min-height: 600px;
@@ -81,10 +82,6 @@
   margin-left: auto;
 }
 
-.viewer-title h1 {
-  font-size: var(--type-body);
-}
-
 .facts {
   font-family: var(--mono);
   font-size: var(--type-mono);
@@ -140,22 +137,11 @@
   grid-template-columns: minmax(0, 1fr);
   background: var(--panel);
   box-shadow: inset 0 1px 0 var(--lip);
+  container-type: inline-size;
 }
 
 .controls > .notice {
   margin: 0 var(--space-3) var(--space-2);
-}
-
-.scrubber {
-  width: 100%;
-  height: var(--control-small);
-  margin: 0;
-  accent-color: var(--text);
-  cursor: pointer;
-}
-
-.scrubber:disabled {
-  cursor: default;
 }
 
 .transport {
@@ -179,6 +165,10 @@
   font-family: var(--mono);
   font-size: var(--type-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.readout span {
+  white-space: nowrap;
 }
 
 .readout span:empty {
@@ -351,6 +341,278 @@
   list-style: none;
 }
 
+/*
+ * The timeline: a column of names, then the tracks, which all share one length. The lanes keep the
+ * room they were given whatever they turn out to hold.
+ */
+.timeline {
+  --names: 92px;
+  --lane: 44px;
+  grid-area: time;
+  position: relative;
+  /* The playhead's cap may reach past the tracks, never past the page. */
+  overflow-x: clip;
+  min-width: 0;
+  background: var(--panel);
+  user-select: none;
+  touch-action: none;
+}
+
+.bench[data-takes] .timeline {
+  --lane: 30px;
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: var(--names) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.tl-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: var(--space-3);
+  box-shadow: inset 0 -1px 0 var(--line);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tl-track {
+  position: relative;
+  min-width: 0;
+  background: var(--deck);
+  box-shadow: inset 0 -1px 0 var(--line);
+  cursor: pointer;
+}
+
+.tl-ruler {
+  height: var(--control-small);
+}
+
+.tl-ruler .tl-track {
+  background: var(--panel);
+}
+
+.lanes-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-small);
+  padding-block: 0;
+  font-size: var(--type-label);
+  white-space: nowrap;
+}
+
+.tick {
+  position: absolute;
+  top: var(--space-1);
+  bottom: 0;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--lit);
+  color: var(--text-3);
+  font: var(--type-label) / 1.4 var(--mono);
+  white-space: nowrap;
+}
+
+/* The ruler is the slider: it is all of the track, and the playhead is its thumb. */
+.scrubber {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scrubber::-webkit-slider-thumb {
+  width: 1px;
+  height: var(--control-small);
+  appearance: none;
+}
+
+.scrubber:disabled {
+  cursor: default;
+}
+
+.tl-scenes {
+  height: 32px;
+}
+
+.tl-scenes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tl-scenes li {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  padding-right: 2px;
+}
+
+button.scene {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tl-scenes button.scene span {
+  display: block;
+  overflow: hidden;
+  padding-inline: var(--space-1);
+  text-overflow: ellipsis;
+}
+
+button.scene[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--text);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The focus ring of a scene lies inside it, where its neighbour cannot cover it. */
+button.scene:focus-visible {
+  outline-offset: -2px;
+}
+
+.plain {
+  position: absolute;
+  inset: 4px 0;
+  border-radius: var(--radius-control);
+  background: var(--raise);
+}
+
+.tl-lanes {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--rows) * var(--lane));
+}
+
+.timeline[data-folded] .tl-lanes {
+  height: 26px;
+}
+
+.tl-lane {
+  flex: 1;
+}
+
+.tl-lane .tl-track {
+  overflow: hidden;
+}
+
+.tl-lane[data-dim] .tl-track {
+  opacity: 0.55;
+}
+
+.tl-lane p {
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  font-size: var(--type-mono);
+}
+
+.unplayed,
+.played {
+  position: absolute;
+  inset: 2px 0;
+}
+
+.played {
+  overflow: hidden;
+  transform: translateX(-100%);
+}
+
+.played > div {
+  height: 100%;
+  transform: translateX(100%);
+}
+
+.tl-lane svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.unplayed path {
+  fill: var(--text-3);
+}
+
+.played path {
+  fill: var(--text);
+}
+
+.tl-notes {
+  height: 36px;
+}
+
+.tl-notes .tl-name {
+  color: var(--owner);
+}
+
+/* Among several voices the one on screen is named in full ink, and the others step back. */
+.tl-lanes:has([data-dim]) .tl-lane:not([data-dim]) .tl-name {
+  color: var(--text);
+}
+
+.tl-over {
+  position: absolute;
+  inset: 0 0 0 var(--names);
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  pointer-events: none;
+}
+
+.head-track {
+  position: absolute;
+  inset: 0;
+}
+
+/* White: vermilion only ever means a decision. */
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--focus);
+  box-shadow: 0 0 0 0.5px var(--mark-edge);
+}
+
+.playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 5.5px solid transparent;
+  border-top: 8px solid var(--focus);
+}
+
+/* Above the ruler, so that it covers no lane under the pointer. */
+.preview {
+  position: absolute;
+  bottom: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--lit);
+  border-radius: var(--radius-control);
+  background: var(--deck);
+  font: var(--type-label) / 1.4 var(--mono);
+  white-space: pre;
+}
+
 /* An upright film: the picture takes the height, and what else there is stands to its left. */
 @media (min-width: 900px) {
   .bench[data-shape="tall"] {
@@ -358,6 +620,10 @@
       minmax(var(--left), 1fr)
       minmax(360px, calc((100vh - var(--bar-height) - 140px) * 0.5625 + 2 * var(--space-3)))
       var(--inspector);
+    grid-template-areas:
+      "top top top"
+      "left viewer side"
+      "time viewer side";
   }
 }
 
@@ -369,14 +635,6 @@
 
   .bench[data-shape="tall"] {
     grid-template-columns: minmax(var(--left), 1fr) minmax(0, 360px) 290px;
-  }
-
-  .transport {
-    gap: var(--space-2);
-  }
-
-  .framecount {
-    flex-basis: 100%;
   }
 }
 
@@ -425,7 +683,8 @@
   }
 }
 
-@media (max-width: 519px) {
+/* Where the column is narrow, by its own width: a phone's, or beside an upright film. */
+@container (max-width: 470px) {
   .transport {
     gap: var(--space-1);
     padding-inline: var(--space-2);
@@ -445,5 +704,38 @@
 
   .framecount {
     flex-basis: 100%;
+  }
+}
+
+@media (max-width: 519px) {
+  /* The lanes stay in sight under the picture. */
+  .screen-frame {
+    width: min(100cqw, max(240px, 40vh) * var(--ratio));
+  }
+
+  .timeline {
+    --names: 68px;
+    --lane: 36px;
+  }
+
+  .tl-name {
+    padding-left: var(--space-2);
+  }
+
+  /* The format's facts and the way to the decision share a line. */
+  .versions {
+    display: contents;
+  }
+
+  .lanes-fold {
+    padding-inline: 0;
+  }
+
+  .lanes-fold kbd {
+    display: none;
+  }
+
+  .tick:nth-of-type(even) {
+    display: none;
   }
 }

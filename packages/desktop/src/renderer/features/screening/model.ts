@@ -10,6 +10,7 @@ import {
   type Readiness,
   type Size,
 } from "../../shared/review/model.ts";
+import type { Scene } from "./scenes.ts";
 
 /** The gates that are watched, not read. */
 export const SCREENED = ["animatic", "beat", "film"] as const;
@@ -24,6 +25,8 @@ export function screenedGate(gateId: string): Screened | undefined {
 export interface Film {
   fps: number;
   formats: Partial<Record<FormatId, Size>>;
+  /** Absent when film.json does not time them. */
+  scenes?: Scene[];
 }
 
 export const formatsIn = (film: Film) => Object.keys(film.formats) as FormatId[];
