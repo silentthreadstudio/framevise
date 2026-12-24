@@ -17,12 +17,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { pictureOf } from "../../src/film/made.ts";
+import { readFilm } from "../../src/film/read.ts";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { approvalInputs, PICTURE_METHOD, SOUND_METHOD } from "../../src/process/hashes.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
-import { APPROVAL_INPUTS, changedInputs } from "../../src/process/inputs.ts";
+import { APPROVAL_INPUTS, changedInputs, recordedInputs } from "../../src/process/inputs.ts";
 
 const STAGES = stageGraph().stages;
 
@@ -281,11 +283,11 @@ describe("the inputs of each approval", () => {
       const film = await f.inputs("film");
       assert.equal(
         film["beat b1 as drawn in 9x16"],
-        `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
+        `${PICTURE_METHOD}:84a453f5c7e33d8c7fb10f77539ec6938ddc1a4450e751b71f24bc59d319b8a4`,
       );
       assert.equal(
         film["the film as drawn in 9x16"],
-        `${PICTURE_METHOD}:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a`,
+        `${PICTURE_METHOD}:84a453f5c7e33d8c7fb10f77539ec6938ddc1a4450e751b71f24bc59d319b8a4`,
       );
       assert.equal(
         film["the film's sound in 9x16"],
@@ -489,8 +491,27 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
   ["the film's video, other bytes", ["film"], (f) => append(f, "film/renders/demo-9x16.mp4")],
 ];
 
+/**
+ * The inputs of `stage` as an engine that asked nothing of fonts recorded them: each drawn hash by
+ * its method, `picture-1`.
+ */
+async function unaskedInputs(f: Fixture, stage: string): Promise<Record<string, string>> {
+  const inputs = { ...(await f.inputs(stage)) };
+  const film = { slug: "demo", dir: f.dir };
+  for (const name of Object.keys(inputs)) {
+    const drawn = /^(?:beat (.+)|the film) as drawn in (.+)$/.exec(name);
+    if (!drawn) continue;
+    const [, beat, format] = drawn;
+    const spec = readFilm(f.dir).film;
+    const at = format as "9x16";
+    const hash = await pictureOf(f.journal, film, spec, at, beat, new Map(), "unasked");
+    inputs[name] = `picture-1:${hash}`;
+  }
+  return inputs;
+}
+
 /** The process over the fixture, its inputs hashed before each call as the engine's films do. */
-function machine(f: Fixture) {
+function machine(f: Fixture, inputsOf = (id: string) => f.inputs(id)) {
   let now = new Map<string, Record<string, string>>();
   const p = openProcess({
     journal: f.journal,
@@ -501,9 +522,34 @@ function machine(f: Fixture) {
   });
   return async <T>(call: (p: Process) => T): Promise<T> => {
     now = new Map();
-    for (const { id, gate } of STAGES) if (gate) now.set(id, await f.inputs(id));
+    for (const { id, gate } of STAGES) if (gate) now.set(id, await inputsOf(id));
     return call(p);
   };
+}
+
+/** Submits and approves every step up to the package step, which stays to be submitted. */
+async function approveAll(call: ReturnType<typeof machine>): Promise<void> {
+  for (;;) {
+    const step = (await call((p) => p.next()))?.step as string;
+    if (step === "package") return;
+    const sent = await call((p) => p.submit(step));
+    if (!sent.ok || !sent.gate) continue;
+    await call((p) => {
+      p.openGate(step);
+      p.decide(`demo.${sent.gate}`, "approve");
+    });
+  }
+}
+
+/** Sends the package step, and lists what is asked again before it goes through. */
+async function askedAgain(call: ReturnType<typeof machine>): Promise<string[]> {
+  try {
+    await call((p) => p.submit("package"));
+    return [];
+  } catch (e) {
+    assert.ok(e instanceof RefusalError, String(e));
+  }
+  return follow(call);
 }
 
 /** Does each step the engine asks for, up to the package step, and lists what was approved. */
@@ -556,26 +602,64 @@ describe("what comes back to the owner", () => {
       await withFixture(async (f) => {
         setup?.(f);
         const call = machine(f);
-        // Up to the package step, which stays to be submitted.
-        for (;;) {
-          const step = (await call((p) => p.next()))?.step as string;
-          if (step === "package") break;
-          const sent = await call((p) => p.submit(step));
-          if (!sent.ok || !sent.gate) continue;
-          await call((p) => {
-            p.openGate(step);
-            p.decide(`demo.${sent.gate}`, "approve");
-          });
-        }
+        await approveAll(call);
         make(f);
-        try {
-          await call((p) => p.submit("package"));
-          assert.deepEqual(asked, [], "package was sent over a change");
-          return;
-        } catch (e) {
-          assert.ok(e instanceof RefusalError, String(e));
-        }
-        assert.deepEqual(await follow(call), asked);
+        assert.deepEqual(await askedAgain(call), asked);
+      });
+    });
+  }
+});
+
+/** A film approved by an engine that asked nothing of fonts, then taken on by this one. */
+describe("an approval recorded as picture-1", () => {
+  const draws: Change = (f) => {
+    f.write("beats/b1/a.html", '<html><img src="pic.svg">one</html>');
+    f.write("beats/b1/pic.svg", "<svg>red</svg>");
+  };
+  const word: Change = (f) => f.write("beats/b1/a.html", '<html><img src="pic.svg">two</html>');
+
+  test("is made of the hashes that engine gave", async () => {
+    await withFixture(async (f) => {
+      const film = await unaskedInputs(f, "film");
+      // What `picture-1` was pinned to before the method was raised.
+      const was = "picture-1:9e81e87007129791ffdcfa360e5fe12c09917ae08d21ed0f8535cf734cceae2a";
+      assert.equal(film["the film as drawn in 9x16"], was);
+      assert.equal(film["beat b1 as drawn in 9x16"], was);
+    });
+  });
+
+  const cases: [change: string, asked: string[], make: Change][] = [
+    ["nothing", [], () => {}],
+    ["a word on a page", ["film"], word],
+    ["a picture the page draws", ["film"], (f) => f.write("beats/b1/pic.svg", "<svg>lime</svg>")],
+    [
+      "the beat's length",
+      ["film"],
+      (f) => f.film((film) => Object.assign((film.beats as Json[])[0] as Json, { dur: 0.52 })),
+    ],
+    [
+      "the page and the beat's video made again",
+      ["beat", "film"],
+      (f) => {
+        word(f);
+        append(f, "beats/b1/renders/b1-9x16.mp4");
+      },
+    ],
+  ];
+  for (const [change, asked, make] of cases) {
+    test(`${change}: ${asked.join(", ") || "nothing"}`, async () => {
+      await withFixture(async (f) => {
+        draws(f);
+        // No sound, whose own hash would say some of these changes.
+        silent(f);
+        await approveAll(machine(f, (id) => unaskedInputs(f, id)));
+        const drawn = () =>
+          recordedInputs(f.journal, "demo", "demo.film")?.["the film as drawn in 9x16"] ?? "";
+        assert.match(drawn(), /^picture-1:/);
+        make(f);
+        assert.deepEqual(await askedAgain(machine(f)), asked);
+        // An approval given now is of today's method; one that stood is as it was.
+        assert.ok(drawn().startsWith(`${asked.includes("film") ? PICTURE_METHOD : "picture-1"}:`));
       });
     });
   }

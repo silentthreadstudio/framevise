@@ -13,7 +13,7 @@ import { readFilm, readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
-import { APPROVAL_INPUTS, type Input, type Inputs, UNTIL_APPROVED } from "./inputs.ts";
+import { APPROVAL_INPUTS, type Input, type Inputs, olderHashes, UNTIL_APPROVED } from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -29,8 +29,9 @@ const canonical = (value: unknown): string =>
 /**
  * The methods behind the hashes that are not of a file's own bytes: raise one when `pictureOf` or
  * `soundOf` comes to hash the same film differently, and no approval is asked again for that alone.
+ * One recorded by the old method sees a change only if that hash is still given (`olderHashes`).
  */
-export const PICTURE_METHOD = "picture-1";
+export const PICTURE_METHOD = "picture-2";
 export const SOUND_METHOD = "sound-1";
 
 /** The hashes of sound files, kept beside each caller's `digests` and dropped with them. */
@@ -66,6 +67,9 @@ async function collect(
 ): Promise<Inputs> {
   const { dir } = film;
   const inputs: Inputs = {};
+  /** The drawn ones as `picture-1` gave them, before `pictureOf` said the fonts were asked about. */
+  const older: Inputs = {};
+  olderHashes.set(inputs, older);
   const outputs = (id: string) => stages.find((s) => s.id === id)?.expects ?? [];
 
   /** The file at a path of the film, when it is one and lies in the film. */
@@ -187,15 +191,19 @@ async function collect(
   const madeFrom = async (format: FormatId) => {
     try {
       const own = readFilm(dir);
-      const drawn = async (beat?: string) =>
-        `${PICTURE_METHOD}:${await pictureOf(journal, film, own.film, format, beat, digests)}`;
+      const drawn = async (name: string, beat?: string) => {
+        const hash = (fonts?: "unasked") =>
+          pictureOf(journal, film, own.film, format, beat, digests, fonts);
+        inputs[name] = `${PICTURE_METHOD}:${await hash()}`;
+        older[name] = `picture-1:${await hash("unasked")}`;
+      };
       for (const part of parts(own.film)) {
         const beat = "beats" in own.film ? part.id : undefined;
-        inputs[`beat ${part.id} as drawn in ${format}`] = await drawn(beat);
+        await drawn(`beat ${part.id} as drawn in ${format}`, beat);
         if (beat === undefined) break;
       }
       // The beats' order and number, by the hash `submit film` holds the video to.
-      inputs[`the film as drawn in ${format}`] = await drawn();
+      await drawn(`the film as drawn in ${format}`);
       const known = soundDigests.get(digests) ?? new Map<string, string>();
       soundDigests.set(digests, known);
       const sound = await soundOf(own, undefined, format, known);

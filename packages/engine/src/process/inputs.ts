@@ -73,13 +73,18 @@ export const restsOn = (step: string): string[] =>
 /** The engine's method a hash was made by, written before it; none for a file's own bytes. */
 const method = (hash: string) => hash.slice(0, hash.indexOf(":") + 1);
 
+/** Of inputs hashed now: the same things hashed by an earlier method, where that can still be done. */
+export const olderHashes = new WeakMap<Inputs, Inputs>();
+
 /**
  * The recorded names whose thing is not byte for byte as it was, or is gone. A hash made by another
- * method than today's cannot be compared, and says nothing of the thing.
+ * method is compared with today's by that method; with none, it says nothing of the thing.
  */
 export function changedInputs(recorded: Inputs, now: Inputs): string[] {
+  const older = olderHashes.get(now);
   return Object.entries(recorded).flatMap(([name, was]) => {
-    const is = now[name];
+    const old = older?.[name];
+    const is = old !== undefined && method(old) === method(was) ? old : now[name];
     return is === was || (is !== undefined && method(is) !== method(was)) ? [] : [name];
   });
 }
