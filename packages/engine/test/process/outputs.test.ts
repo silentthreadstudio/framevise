@@ -768,6 +768,14 @@ describe("the script step's source files", () => {
     }
   });
 
+  test("says first that a cut line touches a number, and quotes it", () => {
+    const [said] = spoken("Beat 2 — Two rivers meet.", { lines: ["Two rivers meet."] });
+    assert.match(said ?? "", /^the spoken line "Two rivers meet\." touches a number just before/);
+    assert.match(said ?? "", /at "Beat 2 — Two rivers meet\.": /);
+    const [absent] = spoken("Two rivers meet.", { lines: ["Three rivers meet."] });
+    assert.match(absent ?? "", /^script\.md does not hold this spoken line word for word/);
+  });
+
   test("answers at once over a script where each match is cut", () => {
     // Read from its start at each match, this script takes minutes.
     assert.equal(spoken("one ".repeat(50_000), { lines: ["one"] }).length, 1);

@@ -171,11 +171,15 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
     }
     const text = readFilmFile(dir, "script.md").toString("utf8").normalize("NFC");
     for (const line of spoken) {
-      if (holds(text, line.normalize("NFC"))) continue;
+      const held = holds(text, line.normalize("NFC"));
+      if (held === true) continue;
       const message =
-        `script.md does not hold this spoken line word for word: ${JSON.stringify(line)}; write ` +
-        `it there as it is said, so that its numbers are checked, or speak what script.md says ` +
-        `(a line may not start or stop inside an amount); ${again}`;
+        held === false
+          ? `script.md does not hold this spoken line word for word: ${JSON.stringify(line)}; write ` +
+            `it there as it is said, so that its numbers are checked, or speak what script.md says; ${again}`
+          : `the spoken line ${JSON.stringify(line)} touches a number just before or after it in ` +
+            `script.md, at ${JSON.stringify(held)}: a line may not start or stop inside an amount, so ` +
+            `speak the whole of it, or part the two with a full stop in script.md; ${again}`;
       misses.push({ path: "script.md", message });
     }
     misses.push(...broughtNumbers(dir, forms, again));
@@ -216,8 +220,9 @@ const NEAR = 64;
 /**
  * Whether `text` holds `line` word for word, whatever the space between the words: not as a part
  * of a longer word, number or amount, as "5 percent" is of "1.5 percent" and "$5" of "$5 million".
+ * Where each place it stands at cuts an amount, the text around the first.
  */
-function holds(text: string, line: string): boolean {
+function holds(text: string, line: string): boolean | string {
   const words = line.trim().split(/\s+/);
   const body = words.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
   const before = "(?<![\\p{L}\\p{N}$£€]|\\p{N}[.,:/]|[-−]\\b)";
@@ -227,16 +232,18 @@ function holds(text: string, line: string): boolean {
   const near = text.replace(/\s+/g, (run) => (run.includes("\n") ? "\n" : " "));
   const starts = STARTS_IN_AMOUNT.test(line.trim());
   const ends = ENDS_IN_AMOUNT.test(line.trim());
+  let touched: string | undefined;
   for (let match = pattern.exec(near); match; match = pattern.exec(near)) {
     const end = match.index + match[0].length;
     const cut =
       (starts && CUT_BEFORE.test(near.slice(Math.max(0, match.index - NEAR), match.index))) ||
       (ends && CARRIES_ON.test(near.slice(end, end + NEAR)));
     if (!cut) return true;
+    touched ??= near.slice(Math.max(0, match.index - 24), end + 24);
     // One code point on: from inside a surrogate pair the search would find this match again.
     pattern.lastIndex = match.index + ((near.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
   }
-  return false;
+  return touched ?? false;
 }
 
 /**
