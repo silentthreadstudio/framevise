@@ -9,6 +9,7 @@
  * It needs ffmpeg, uv and the renderer and audio packages already on the machine: it downloads
  * nothing. Without FV_WALK it is skipped, since it renders for minutes; the gate lists the skip.
  * `film/` holds what the agent writes at each step: read it in order to learn a film's shape.
+ * `film/README.md` says how those folders add up, what a run costs and how to get the renderer.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -290,9 +291,13 @@ async function finished(film: Film): Promise<void> {
 
 /**
  * The finished videos, looked at: 4 s of 30 fps, the amber dot for 2 s and then the mint pieces,
- * and a tick 0.2 s into each scene (its cue in `beat.json`).
+ * a few frames of each against the frames rendered in that format, and a tick 0.2 s into each
+ * scene (its cue in `beat.json`), as loud as the ceiling `film.json` gives the mix.
  */
 function watch(film: Film): void {
+  const { sound } = JSON.parse(readFileSync(join(film.dir, "film.json"), "utf8")) as {
+    sound: { mix: { maxDbtp: number } };
+  };
   for (const [format, h] of [
     ["9x16", 1920],
     ["1x1", 1080],
@@ -306,6 +311,8 @@ function watch(film: Film): void {
         { id: "split", seconds: 2, colour: TOKENS.piece },
       ],
       onsets: [0.2, 2.2],
+      peakDb: sound.mix.maxDbtp,
+      frames: (scene) => join(film.dir, ".fv/frames", scene, `${format}.noindex`),
     });
   }
 }

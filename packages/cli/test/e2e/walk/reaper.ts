@@ -3,12 +3,13 @@
  * group and holds its stdin open: when stdin closes, because the walk finished, failed or was
  * killed, what the walk started is stopped and its folder removed.
  *
- * A process is the walk's only when its own environment holds the walk's mark (`MARK` set to the
- * walk's folder), which everything the walk starts inherits. A recorded PID is never trusted, and
- * a program that only names a file of the folder (a `tail` on a log) is left alone. macOS shows
- * the environment of `bun`, `node`, `ffmpeg`, `uv` and Chrome, not of Apple's own programs
- * (`sh`, `du`, `ps`): the walk leaves none of those running. Killing this file too leaves
- * whatever was running.
+ * A process is the walk's only when its own environment says so: it holds the walk's mark (`MARK`
+ * set to the walk's folder), or a `TMPDIR` inside that folder. The walk sets both and what it
+ * starts inherits them, except Chrome: the renderer starts it with a new environment that keeps
+ * `TMPDIR` and drops the mark. A recorded PID is never trusted, and a program that only names a
+ * file of the folder (a `tail` on a log) is left alone. macOS does not show the environment of
+ * Apple's own programs (`sh`, `du`, `ps`): the walk leaves none of those running. Killing this
+ * file too leaves whatever was running.
  */
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -29,12 +30,21 @@ export function mine(root: string): Own[] {
     encoding: "utf8",
     maxBuffer: 1 << 26,
   });
-  const mark = ` ${MARK}=${root}`;
+  const mark = ` ${MARK}=${root} `;
   return out.split("\n").flatMap((line) => {
     const [, pid, command] = /^\s*(\d+) (.*)$/.exec(line) ?? [];
-    if (!command || !`${command} `.includes(`${mark} `)) return [];
+    if (!command || !(`${command} `.includes(mark) || tmpInside(root, command))) return [];
     return Number(pid) === process.pid ? [] : [{ pid: Number(pid), command }];
   });
+}
+
+/** The same folder is `/var/…` to one process and `/private/var/…` to another on macOS. */
+const bare = (path: string) => path.replace(/^\/private(?=\/)/, "");
+
+/** Whether the environment's `TMPDIR` lies in `root`: a folder that only starts alike does not. */
+function tmpInside(root: string, command: string): boolean {
+  const [, tmp] = / TMPDIR=(\S+)/.exec(command) ?? [];
+  return tmp !== undefined && bare(tmp).startsWith(`${bare(root)}/`);
 }
 
 export const isEngine = ({ command }: Own) => /\/engine\/src\/main\.ts serve( |$)/.test(command);
