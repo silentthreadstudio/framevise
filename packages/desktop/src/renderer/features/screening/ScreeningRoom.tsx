@@ -38,11 +38,13 @@ import {
   unread,
   watched,
 } from "./model.ts";
+import { NOTES_ID, NotesList } from "./NotesList.tsx";
+import { type Numbered, numbered as numberNotes, placed } from "./notes.ts";
 import { Screen } from "./Screen.tsx";
 import { stretch } from "./scenes.ts";
 import { drawn, soundOf } from "./sound.ts";
 import { Takes } from "./Takes.tsx";
-import { Timeline } from "./Timeline.tsx";
+import { type Pin, Timeline } from "./Timeline.tsx";
 import { createTransport } from "./transport.ts";
 import { useStanding } from "./use-transport.ts";
 
@@ -262,6 +264,7 @@ export function Room(props: RoomProps) {
   );
   const [folded, fold] = useFold(format ?? "", declared ? ratioOf(declared) < TALL : false);
 
+  const foldNotes = () => fold("notes");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     scrollTo(0, 0);
@@ -338,7 +341,21 @@ export function Room(props: RoomProps) {
   const heard = played.content === content ? played.ids : new Set<string>();
   const takes = offered.length > 0;
   const beat = gate === "beat" ? part?.id.split("/")[0] : undefined;
-  const { scenes } = stretch(shape?.scenes ?? [], beat);
+  const { offset, scenes } = stretch(shape?.scenes ?? [], beat);
+  const notes = numberNotes(detail.notes);
+  const [selected, setSelected] = useState<string>();
+  // Where each note's time is on the video on screen, when it can be gone to by frame.
+  const total = element && numbered && facts ? facts.frames / rate : 0;
+  const pins = notes.flatMap((entry): Pin[] => {
+    const at = placed(entry.note, offset, total);
+    return at ? [{ ...entry, ...at }] : [];
+  });
+  const goTo = ({ note }: Numbered) => {
+    const at = placed(note, offset, total);
+    if (!at) return;
+    setSelected(note.id);
+    transport.go(Math.round(at.from * rate));
+  };
   const beats = parts.filter((p) => !p.option);
   const after = <T,>(list: readonly T[], now: T | undefined) =>
     list[(list.indexOf(now as T) + 1) % list.length];
@@ -497,7 +514,8 @@ export function Room(props: RoomProps) {
             staleReads={props.staleReads}
             reopened={reopened > 0 && pending}
             lastAsked={lastAsked?.note}
-            notes={detail.notes.filter((n) => n.state !== "closed")}
+            // Listed beside the picture.
+            notes={[]}
             where={() => undefined}
             onReread={props.onReread}
             submission={noticed}
@@ -525,6 +543,17 @@ export function Room(props: RoomProps) {
         </div>
         <section className="viewer" aria-label="Player">
           <header className="viewer-head">
+            {folded.notes && (
+              <Button
+                className="notes-open"
+                title="Show notes (N)"
+                aria-expanded="false"
+                aria-controls={NOTES_ID}
+                onClick={foldNotes}
+              >
+                Notes {notes.length > 0 && <span className="badge">{notes.length}</span>}
+              </Button>
+            )}
             {part && format && fps && (
               <div className="versions">
                 {beats.length > 1 && (
@@ -636,12 +665,12 @@ export function Room(props: RoomProps) {
             rows={takes ? parts.filter((p) => p.option).length + 2 : 3}
             folded={folded.lanes}
             onFold={() => fold("lanes")}
-            pins={[]}
-            selected={undefined}
-            onPick={() => {}}
+            pins={pins}
+            selected={selected}
+            onPick={goTo}
           />
         )}
-        {(takes || aside.length > 0) && (
+        {(takes || aside.length > 0 || !folded.notes) && (
           <div className="bench-left">
             {takes && (
               <Takes
@@ -677,6 +706,15 @@ export function Room(props: RoomProps) {
                   ))}
                 </ul>
               </section>
+            )}
+            {!folded.notes && (
+              <NotesList
+                notes={notes}
+                selected={selected}
+                reaches={({ note }) => placed(note, offset, total) !== undefined}
+                onPick={goTo}
+                onFold={foldNotes}
+              />
             )}
           </div>
         )}
