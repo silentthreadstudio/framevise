@@ -392,7 +392,8 @@ sentence's first word more than 150 ms from where the take's sound starts after 
 - Split a script that will run over two minutes before `speak`, so that each take can be aligned in one job.
 - `align` cannot tell that the text is not what was said: a wrong text can give times and no error. It does
   refuse silent audio (nothing above -60 dBFS), and words placed after the audio ends.
-- A sound file is an audio or video file, not a playlist, and ffmpeg has 60 s to decode it.
+- A sound file is an audio or video file, not a playlist. An ffmpeg or ffprobe that shows no progress for
+  120 s is stopped and tried once more.
 - Peak memory of one job (macOS "peak memory footprint", Apple silicon, 16 GB):
 
 | Job                                            | Peak   |
