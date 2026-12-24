@@ -47,6 +47,7 @@ import { fileTitle, formatName, ideaTitle, stepTitle } from "../../shared/words.
 import { Ideas } from "./Ideas.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
+import { boardSubmission, PlayAll, recordPath } from "./Sketches.tsx";
 import { filmTime, type Scale, Styleframes } from "./Styleframes.tsx";
 
 function useRatio(): number {
@@ -213,7 +214,12 @@ export function BoardView(props: BoardViewProps) {
 function Board(props: BoardViewProps & { row: RoomGate }) {
   const { gateId, detail, client, online, shape, row, reopened = 0 } = props;
   const film = detail.film;
-  const submission: RoomSubmission | undefined = row.submission;
+  const submission: RoomSubmission | undefined =
+    row.submission &&
+    boardSubmission(
+      row.submission,
+      (row.options ?? []).map(({ id }) => id),
+    );
   const stamp = stampOf(detail, gateId);
   const revision = `${props.version}.${stamp}`;
   const [epoch] = props.version.split(".");
@@ -294,11 +300,18 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     cards
       ? [
           CONCEPT_FILE,
-          ...options.flatMap(({ id }) => ideaPictures(toRead, id).map((file) => file.path)),
+          ...options.flatMap(({ id }) => [
+            recordPath(id),
+            ...ideaPictures(toRead, id).map((file) => file.path),
+          ]),
         ]
       : [],
   );
   const others = inReadingOrder(toRead.filter((file) => !carded.has(file.path)));
+  const sketches = cards
+    ? options.filter(({ id }) => ideaPictures(toRead, id).some((file) => file.kind === "video"))
+        .length
+    : 0;
   const aside = submission ? setAside(submission) : [];
   const moments = submission?.moments ?? [];
   const formats = submission ? formatsOf(submission, known) : [];
@@ -540,6 +553,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
       <aside className="side" ref={side} id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
         {!cards && what && <p className="muted side-what">{what}</p>}
+        {sketches > 1 && <PlayAll count={sketches} />}
         <Decision
           gate={row}
           draft={draft}
@@ -582,7 +596,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         >
           {!pending && props.onOpen && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
           {!cards && <OnThisPage entries={entries} onJump={jump} />}
-          <FileNames files={submission?.files ?? []} aside={aside} />
+          <FileNames files={row.submission?.files ?? []} aside={aside} />
         </Decision>
       </aside>
     </div>

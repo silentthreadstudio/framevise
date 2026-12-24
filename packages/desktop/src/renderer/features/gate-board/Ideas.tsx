@@ -9,6 +9,7 @@ import { FileMedia, type Source, TextBody, useText } from "../../shared/review/F
 import { CONCEPT_FILE, type Idea, ideaPictures, readIdeas } from "../../shared/review/ideas.ts";
 import { Button, Notice } from "../../shared/ui/index.ts";
 import { doubt, ideaTitle } from "../../shared/words.ts";
+import { recordPath, SketchState } from "./Sketches.tsx";
 
 const ideaId = (id: string) => `idea-${id}`;
 const pickId = (id: string) => `pick-${id}`;
@@ -42,9 +43,12 @@ export function Ideas(props: IdeasProps) {
     number: i + 1,
     idea: ideas?.find((idea) => idea.id === id),
     pictures: ideaPictures(files, id),
+    record: files.find((file) => file.path === recordPath(id)),
     critic: submission?.critics?.find((critic) => critic.id === id),
   }));
   const pictured = cards.some((card) => card.pictures.length > 0);
+  // Beside sketches, a column with none keeps the sketch's place, so that the words stay level.
+  const sketched = cards.some((card) => card.pictures.some((file) => file.kind === "video"));
   const judged = Boolean(submission?.critics);
 
   const list = useRef<HTMLDivElement>(null);
@@ -84,11 +88,14 @@ export function Ideas(props: IdeasProps) {
         className="ideas"
         ref={list}
         data-pictures={pictured ? "" : undefined}
-        // Columns line up row by row only when no idea has a picture, or every one has.
-        data-aligned={!pictured || cards.every((card) => card.pictures.length > 0) ? "" : undefined}
+        // Columns line up row by row only when no idea has a picture, or every one has its place.
+        data-aligned={
+          !pictured || sketched || cards.every((card) => card.pictures.length > 0) ? "" : undefined
+        }
       >
         {cards.map((card) => (
           <Card
+            sketched={sketched}
             key={card.id}
             {...card}
             source={source}
@@ -114,13 +121,17 @@ function Card(props: {
   number: number;
   idea: Idea | undefined;
   pictures: readonly RoomFile[];
+  record: RoomFile | undefined;
+  sketched: boolean;
   critic: Critic | undefined;
   judged: boolean;
   source: Source;
   picked: boolean;
   onPick?: (id: string) => void;
 }) {
-  const { id, line, number, idea, pictures, critic, judged, picked, onPick } = props;
+  const { id, line, number, idea, pictures, record, critic, judged, picked, onPick } = props;
+  const empty = pictures.length === 0;
+  const state = <SketchState record={record} shown={!empty} source={props.source} />;
   const title = ideaTitle(id, number);
   const titleId = `${ideaId(id)}-title`;
   const wordId = `${ideaId(id)}-critic`;
@@ -157,8 +168,11 @@ function Card(props: {
             <span className="idea-label">Feeling</span> {idea.feeling}
           </p>
         )}
+        {empty && !props.sketched && state}
       </header>
-      {pictures.length > 0 && (
+      {!empty && state}
+      {empty && props.sketched && <div className="idea-pictures idea-empty">{state}</div>}
+      {!empty && (
         <div className="idea-pictures">
           {pictures.map((file) => (
             <FileMedia key={file.path} file={file} source={props.source} silent />
