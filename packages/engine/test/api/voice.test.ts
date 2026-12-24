@@ -492,12 +492,21 @@ describe("a voice job beside a render", () => {
     assert.equal(last.status, "pending");
     assert.match(last.status === "pending" ? (last.reason ?? "") : "", /waiting for a GPU slot/);
     const id = f.jobs()[1]?.id as string;
+    // The ask that is waiting is told of the cancel.
+    const waiting = f.work.voice(f.film, { film: f.dir });
     assert.equal((await f.work.cancelJob(f.film, id)).job.status, "cancelled");
-    assert.match(failed(await voice()), /voice job cancelled/);
+    assert.match(failed(await waiting), /the voice job was cancelled$/);
     assert.equal((await f.work.cancelJob(f.film, id)).note, "this job had already ended");
     await assert.rejects(f.work.cancelJob(f.film, "no-such"), refused("not_found", /job list/));
+    // Cancelled with nobody waiting: the next ask starts again.
+    assert.equal((await voice()).status, "pending");
+    await f.work.cancelJob(f.film, f.jobs()[2]?.id as string);
+    await until(() => f.jobs()[2]?.status === "cancelled", "the second is cancelled");
+    assert.equal((await voice()).status, "pending");
+    assert.equal(f.jobs().length, 4);
     assert.deepEqual(f.asked(), []);
     rmSync(f.hold);
     await settled(render);
+    done(await f.ask());
   });
 });
