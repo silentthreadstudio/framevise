@@ -42,7 +42,7 @@ import {
   voiceSource,
 } from "@framevise/spec";
 import { fileFault, readAtMost } from "../client/registry.ts";
-import { buildCues, type CueTable, toFrame } from "../cues/index.ts";
+import { buildCues, type CueTable, takeSoundCues, toFrame } from "../cues/index.ts";
 import { inside, openSource } from "../film/confine.ts";
 import {
   DELIVERABLE_RENDERS,
@@ -792,7 +792,10 @@ const onsets: Check = async (context) => {
   const { folder, formats, exec, judged: used } = context;
   const cut = beatFilm(folder.film);
   if (cut?.beats.every((b) => (folder.beats[b.id]?.sfx.length ?? 0) === 0)) {
-    return [absent(cut, "the film has no effect")];
+    const keys = takeSoundCues(cut, folder.beats, folder.takes ?? {}).length;
+    if (keys === 0) return [absent(cut, "the film has no effect")];
+    const said = `${keys} key sound${keys === 1 ? "" : "s"} and no effect`;
+    return [unjudged(cut.id, `the film has ${said}: this check does not judge key sounds`)];
   }
   const t = cueTable(context);
   if ("none" in t) return [t.none];

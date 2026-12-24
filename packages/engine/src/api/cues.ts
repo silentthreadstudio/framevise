@@ -34,6 +34,8 @@ import {
   type Resolved,
   recordingMarks,
   TAKE_FILES,
+  type TakeSoundCue,
+  takeSoundCues,
   toFrame,
 } from "../cues/index.ts";
 import { codeOf, filmPath } from "../film/confine.ts";
@@ -119,8 +121,10 @@ function authorsOwn(root: string, times: readonly string[], takes: readonly stri
 
 /**
  * A miss for each scene whose `times.js` or `take.json` is not what `cues build` would write now:
- * stale, or absent where the scene has something to read. One too for a voice the film lists and no scene plays. A film
- * the other checks refuse is left to them.
+ * stale, or absent where the scene has something to read. One too for each thing the film asks to
+ * be heard or seen that nobody will get: a voice or recording no scene plays, a key sound that
+ * sounds for nothing, and a take whose length cannot be read. A film the other checks refuse is
+ * left to them.
  */
 export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
@@ -145,15 +149,17 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
     const resolved = resolveFilm(dir);
     folder = resolved;
     const { film, root, scenes, drawn } = resolved;
-    // `cues build` takes a voice listed before it is sliced; a step that renders does not.
-    const voices = new Set(filmSources(film).flatMap((s) => (s.kind === "voice" ? [s.id] : [])));
-    const heard = film.beats.some((b) => beatPlays(b).some((p) => voices.has(p.source)));
-    const silent = voices.size > 0 && !heard;
-    const why = "the film lists a voice and no scene plays any of it, so it would be silent";
-    const unplayed = {
-      path: "film.json",
-      message: `film.json/sources (unplayed-voice): ${why}${SLICES}; then ${then("all", true)}`,
-    };
+    const lost = [
+      ...unplayed(film, then),
+      ...silentSounds(film, resolved.beats, resolved.sounded, then),
+      ...(resolved.unmeasured ?? []).map(({ source, path, why }) => ({
+        path: "film.json",
+        message:
+          `film.json/sources (voice-length): source "${source}": the length of its take cannot ` +
+          `be read from ${path} (${why}), so its pieces are not checked against its end: put a ` +
+          `sound file there, or record it again; then ${then("all", true)}`,
+      })),
+    ];
     // Each scene on its own, so one that cannot be read hides no other.
     const stale = scenes.flatMap(({ id, path, text, timed }) => {
       const miss = (why: string) => [{ path, message: why }];
@@ -188,7 +194,7 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
         return [{ path, message: `${path} cannot be read (${e.message}): remove it, ${then(id)}` }];
       }
     });
-    return [...(silent ? [unplayed] : []), ...stale, ...old];
+    return [...lost, ...stale, ...old];
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
     // A cue that resolves to nothing, or a folder two scenes share: the command names it.
@@ -198,6 +204,53 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
       message: `${m.message}; fix it, then ${then("all")}`,
     }));
   }
+}
+
+/** What to run once a miss is put right, for a scene or for `all`. */
+type Then = (scene: string, unheard?: boolean) => string;
+
+/**
+ * A line for each voice and each recording no scene plays. `cues build` takes a voice listed
+ * before it is sliced; a step that renders does not.
+ */
+function unplayed(film: BeatFilm, then: Then): Miss[] {
+  const played = new Set(film.beats.flatMap((b) => beatPlays(b).map((p) => p.source)));
+  return filmSources(film).flatMap((source) => {
+    if (played.has(source.id)) return [];
+    const { id, kind } = source;
+    // The one voice of an old film needs no name, and is put in a scene by its slice.
+    const old = kind === "voice" && id === "voice";
+    const what = old ? "a voice" : `the ${kind} "${id}"`;
+    const lost = kind === "voice" ? "it would be silent" : "it would never be seen";
+    const fix = old ? SLICES : `; name it in a beat's "plays", or take it out of "sources"`;
+    const why = `the film lists ${what} and no scene plays any of it, so ${lost}`;
+    return [
+      {
+        path: "film.json",
+        message: `film.json/sources (unplayed-${kind}): ${why}${fix}; then ${then("all", kind === "voice")}`,
+      },
+    ];
+  });
+}
+
+/** A line for each kind of key sound a scene asks for and no recording it plays ever shows. */
+function silentSounds(
+  film: BeatFilm,
+  beats: FilmFolder["beats"],
+  sounded: readonly TakeSoundCue[],
+  then: Then,
+): Miss[] {
+  return film.beats.flatMap((ref) => {
+    const heard = new Set(sounded.flatMap((c) => (c.beat === ref.id ? [c.kind] : [])));
+    const path = beatFile(ref);
+    return Object.keys(beats[ref.id]?.takeSounds ?? {}).flatMap((kind) => {
+      if (heard.has(kind as TakeSoundCue["kind"])) return [];
+      const why =
+        `beat "${ref.id}": no recording it plays shows a ${kind}, so this sound is never ` +
+        `heard: take it out, or widen a piece in "plays"; then ${then(ref.id)}`;
+      return [{ path, message: `${path}/takeSounds/${kind} (silent-take-sound): ${why}` }];
+    });
+  });
 }
 
 /** A miss of `unresolved` or of a slice with no voice: it names the file, the field and the rule. */
@@ -219,7 +272,11 @@ function resolveFilm(dir: string) {
   const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) throw unresolved(issues);
   const scenes = sceneTimes(film, beats, takes, table);
-  return { film, beats, takes, root, table, scenes, drawn: takeFiles(film, takes) };
+  const drawn = takeFiles(film, takes);
+  // Placed here too, so a film past the engine's caps is refused before anything is written.
+  const sounded = takeSoundCues(film, beats, takes);
+  const { unmeasured } = folder;
+  return { film, beats, takes, root, table, scenes, drawn, sounded, unmeasured };
 }
 
 /** Each scene's `take.json`, or no text for a scene that plays no recording. */

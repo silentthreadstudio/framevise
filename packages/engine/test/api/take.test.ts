@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Beat } from "@framevise/spec";
 import { buildCueFile, cueMisses } from "../../src/api/cues.ts";
+import { runChecks } from "../../src/checks/run.ts";
 import { checkWordCuts } from "../../src/checks/words.ts";
 import { differences, lockOf } from "../../src/film/lock.ts";
 import { readFilm } from "../../src/film/read.ts";
@@ -18,7 +19,7 @@ import { soundOf, sounds } from "../../src/media/sound.ts";
 import { approvalInputs } from "../../src/process/hashes.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, VOICE } from "../cues/film.ts";
-import { type Logged, SCREEN, screenFilm, takeFiles, writeTake } from "../cues/take.ts";
+import { type Logged, SCREEN, screenFilm, takeFiles, wav, writeTake } from "../cues/take.ts";
 import { tone } from "../media/fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-played-"));
@@ -57,7 +58,8 @@ function folder(own: Partial<Beat> = {}, events: Logged[] = KEYS): string {
   for (const id of ["b1", "b2"]) put(dir, `beats/${id}/16x9.html`, "<html></html>");
   put(dir, "timeline/words.json", WORDS);
   put(dir, "capture/screen/tape.json", "{}");
-  put(dir, "sound/take.wav", "take");
+  mkdirSync(join(dir, "sound"), { recursive: true });
+  writeFileSync(join(dir, "sound/take.wav"), wav(2));
   put(dir, "sound/tick.wav", "tick");
   const rows = [
     [VOICE.take, "sound/take.wav"],
@@ -111,7 +113,11 @@ describe("cues build with a recording", () => {
     put(dir, "beats/b1/beat.json", beat("b1", {}));
     buildCueFile(dir);
     assert.ok(!existsSync(path));
-    assert.deepEqual(cueMisses(dir, RENDERING), []);
+    // Only that the recording it still lists is now played by no scene.
+    assert.deepEqual(
+      cueMisses(dir, RENDERING).map((m) => /\((unplayed-[a-z]+)\)/.exec(m.message)?.[1]),
+      ["unplayed-recording"],
+    );
   });
 
   test("leaves a take.json of the scene's own, and writes nothing", () => {
@@ -224,5 +230,163 @@ describe("what else reads a film with a recording", () => {
     assert.ok(sounds({ film: spec, beats }));
     assert.ok(takes && sounds({ film: spec, beats, takes }));
     assert.ok(!sounds({ film: spec, beats: {} }));
+  });
+});
+
+/** The folder's film.json, changed. */
+function film(dir: string, change: (f: ReturnType<typeof screenFilm>) => void): void {
+  const f = json(dir, "film.json");
+  change(f);
+  put(dir, "film.json", f);
+}
+
+/** Adds the take `take-2`, `seconds` long, and a voice `host` of it. */
+function hosted(dir: string, seconds = 3): void {
+  writeFileSync(join(dir, "sound/host.wav"), wav(seconds));
+  const row = {
+    id: "take-2",
+    kind: "audio",
+    files: [{ path: "sound/host.wav", sha256: "0".repeat(64) }],
+    tool: "test",
+    capability: "voice",
+    provider: "user",
+    cost: { credits: 0 },
+    licence: { id: "own", commercial: "yes" },
+    made: { at: "2026-01-01T00:00:00Z" },
+  };
+  writeFileSync(join(dir, "manifest.jsonl"), `${JSON.stringify(row)}\n`, { flag: "a" });
+  put(dir, "host.json", []);
+  film(dir, (f) => {
+    f.sources = [
+      ...(f.sources ?? []),
+      { id: "host", ...VOICE, take: "take-2", words: "host.json" },
+    ];
+  });
+}
+
+const hostPlays = (dir: string) =>
+  film(dir, (f) => {
+    const second = f.beats[1] as (typeof f.beats)[number];
+    second.plays = [{ source: "host", segments: [{ from: 0, to: 1, at: 0 }] }];
+  });
+
+const told = (dir: string) => cueMisses(dir, RENDERING).map((m) => m.message);
+
+describe("what a film asks to be heard and will not be", () => {
+  const built = (dir: string) => {
+    buildCueFile(dir);
+    return told(dir);
+  };
+
+  test("a voice no beat plays is told, though another is heard", () => {
+    const dir = folder();
+    hosted(dir);
+    const said = built(dir);
+    assert.equal(said.length, 1);
+    assert.match(
+      said[0] ?? "",
+      /\(unplayed-voice\): the film lists the voice "host" and no scene plays/,
+    );
+  });
+
+  test("a recording no beat plays is told, one line each", () => {
+    const dir = folder({ cues: {}, text: [], takeSounds: undefined });
+    hosted(dir);
+    film(dir, (f) => {
+      delete f.beats[0]?.plays;
+    });
+    const said = built(dir);
+    assert.equal(said.length, 2);
+    assert.match(said.join("\n"), /the voice "host"/);
+    assert.match(said.join("\n"), /\(unplayed-recording\): the film lists the recording "screen"/);
+  });
+
+  test("a key sound that sounds for nothing is told, by beat and kind", () => {
+    const sound = { asset: "tick", gainDb: -12 };
+    const dir = folder({ takeSounds: { key: sound, click: sound } });
+    const said = built(dir);
+    assert.equal(said.length, 1);
+    assert.match(said[0] ?? "", /beat\.json\/takeSounds\/click \(silent-take-sound\): beat "b1"/);
+  });
+
+  test("a voice whose length cannot be read is told", () => {
+    const dir = folder();
+    put(dir, "sound/take.wav", "not a sound");
+    const said = built(dir);
+    assert.equal(said.length, 1);
+    assert.match(said[0] ?? "", /\(voice-length\): source "voice": the length of its take/);
+  });
+});
+
+describe("the sound of two voices", () => {
+  const hash = async (dir: string) => (await soundOf(readFilm(dir), undefined, "16x9")).hash;
+
+  test("changes when the second voice's take does", async () => {
+    const dir = folder();
+    hosted(dir);
+    hostPlays(dir);
+    const was = await hash(dir);
+    writeFileSync(join(dir, "sound/host.wav"), wav(3.5));
+    assert.notEqual(await hash(dir), was);
+  });
+
+  test("changes when the two swap their takes, the beats as they were", async () => {
+    const dir = folder();
+    hosted(dir);
+    hostPlays(dir);
+    put(dir, "timeline/words.json", []);
+    const was = await hash(dir);
+    film(dir, (f) => {
+      const [voice, screen, host] = f.sources as { id: string }[];
+      (voice as { id: string }).id = "host";
+      (host as { id: string }).id = "voice";
+      f.sources = [voice, screen, host] as never;
+    });
+    assert.notEqual(await hash(dir), was);
+  });
+});
+
+describe("the checks of a film with a recording", () => {
+  const checked = async (
+    dir: string,
+    kind: "cue-range" | "reading-time" | "onsets" | "word-cuts",
+  ) => {
+    const [report] = await runChecks(readFilm(dir), [kind]);
+    assert.ok(report);
+    return report;
+  };
+
+  test("place its event marks, and judge by its take's files", async () => {
+    const dir = folder();
+    buildCueFile(dir);
+    const range = await checked(dir, "cue-range");
+    assert.deepEqual(
+      range.findings.filter((f) => f.ok !== true),
+      [],
+    );
+    assert.ok(range.files?.includes("capture/screen/take/events.json"), String(range.files));
+    const reading = await checked(dir, "reading-time");
+    assert.deepEqual(
+      reading.findings.filter((f) => f.ok !== true),
+      [],
+    );
+  });
+
+  test("do not say a film of key sounds has no effect", async () => {
+    const [finding] = (await checked(folder(), "onsets")).findings;
+    assert.equal(finding?.ok, null);
+    assert.match(finding?.message ?? "", /1 key sound.*does not judge/);
+  });
+
+  test("see a voice of another id than voice", async () => {
+    const dir = folder({ cues: {}, text: [], takeSounds: undefined });
+    film(dir, (f) => {
+      f.sources = [{ ...(f.sources?.[0] as object), id: "host" }, SCREEN] as never;
+      const first = f.beats[0] as (typeof f.beats)[number];
+      delete first.voice;
+      first.plays = [{ source: "host", segments: [{ from: 0, to: 1, at: 0 }] }];
+    });
+    const [finding] = (await checked(dir, "word-cuts")).findings;
+    assert.doesNotMatch(finding?.message ?? "", /does not apply/);
   });
 });
