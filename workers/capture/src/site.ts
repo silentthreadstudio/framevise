@@ -183,7 +183,7 @@ export async function serve(
   const synchronous = new Set<string>();
   /** Given to the page already. */
   const released = new WeakSet<PageRequest>();
-  /** Asked for by a page that has since been replaced. */
+  /** Never to be given: its page has been replaced, or the browser has reported that it failed. */
   const dropped = new WeakSet<PageRequest>();
   const ended = (request: PageRequest, end: PageEnd) => {
     const id = logged.get(request);
@@ -326,11 +326,16 @@ export async function serve(
   });
   context.on("requestfailed", (request) => {
     open.delete(request);
-    // Cancelled while held: its answer is never given.
+    // Cancelled: its answer is never given, though it may yet come. The browser still takes the
+    // cookies of a `keepalive` request it has reported cancelled.
     held.delete(request);
+    dropped.add(request);
     // The browser reports a redirect the page chose not to follow (`redirect: "manual"`) this way.
     const status = redirected.get(request);
     const cancelled = request.failure()?.errorText === "net::ERR_ABORTED";
+    // A chain cancelled after a hop's answer reached the browser, cookie and all, has a later hop
+    // here, with no status of its own, and reads `aborted` though not nothing was given. The log
+    // has no word for partly: `answered` would say the page got its answer.
     if (cancelled && status !== undefined) ended(request, { outcome: "answered", status });
     else ended(request, { outcome: cancelled ? "aborted" : "failed" });
   });

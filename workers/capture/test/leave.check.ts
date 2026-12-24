@@ -5,7 +5,8 @@ import { app, click, html, link, record, same, say, server, skip } from "./pages
 
 describe("across a change of page", { skip, concurrency: 3 }, () => {
   test("what the old page was still waiting for ends as aborted and is never given", async () => {
-    // A `keepalive` request outlives its page, so the browser itself does not cancel it.
+    // A `keepalive` request outlives its page: the browser reports it cancelled when the page goes,
+    // and would still take the cookie of an answer it was given after that.
     const later = `<script>setTimeout(() => { ${say("document.cookie")}; }, 1200);</script>`;
     const files = {
       "index.html": html(`${link("two.html")}<script>
@@ -21,6 +22,37 @@ go.onclick = () => fetch("/slow", { keepalive: true });</script>`),
     const ends = run.events.filter((e) => e.kind === "end").map((e) => e.outcome);
     // The log says it was aborted, so nothing of it reaches the browser: not its cookie either.
     assert.deepEqual(ends, ["aborted", "answered"]);
+    assert.deepEqual(run.said, [""]);
+  });
+
+  // The server answers when the new document's script asks it to: after the browser has cancelled
+  // the old page's request, and before that document has loaded, so the take has not let go of it.
+  test("an answer that comes while the new page loads is not given either", async () => {
+    const files = {
+      "index.html": html(`<button id="go">go</button><script>
+go.onclick = () => {
+  fetch("/slow", { keepalive: true });
+  location.href = "two.html";
+};</script>`),
+      "two.html": html(`<script>
+const x = new XMLHttpRequest();
+x.open("GET", "/release", false);
+x.send();
+setTimeout(() => { ${say("document.cookie")}; }, 200);
+</script>`),
+      "server.mjs": `let release;
+const released = new Promise((done) => (release = done));
+export async function fetch(request) {
+  const { pathname } = new URL(request.url);
+  if (pathname === "/release") release();
+  if (pathname !== "/slow") return new Response("ok");
+  await released;
+  return new Response("", { headers: { "set-cookie": "late=1; path=/" } });
+}`,
+    };
+    const run = await record(app(files), [...click("#go"), { do: "hold", ms: 500 }]);
+    const slow = run.events.find((e) => e.url === "/slow");
+    assert.equal(run.events.find((e) => e.request === slow?.id)?.outcome, "aborted");
     assert.deepEqual(run.said, [""]);
   });
 
