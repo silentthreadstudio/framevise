@@ -126,8 +126,8 @@ describe("take.json", () => {
     assert.equal(drawn?.scale, 2);
   });
 
-  test("holds the first instant before the segment and its last frame after it", () => {
-    assert.deepEqual(plates.slice(0, 9), [60, 60, 60, 60, 60, 60, 60, 60, 61]);
+  test("holds the frame before `from` until the segment starts, and its last frame after it", () => {
+    assert.deepEqual(plates.slice(0, 9), [59, 59, 59, 59, 59, 59, 60, 60, 61]);
     // The segment ends on film second 0.6; its last frame, 65, holds to the beat's end.
     assert.deepEqual(plates.slice(16, 20), [65, 65, 65, 65]);
     assert.equal(plates.at(-1), 65);
@@ -324,4 +324,145 @@ describe("the debounce tape's key sounds", () => {
       }
     });
   }
+});
+
+describe("an event at the edge of a piece", () => {
+  const own = { ...beat("b1", {}), takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  const T = take(150, [
+    ["key-1", 60, "a"],
+    ["key-2", 71, "b"],
+  ]);
+  const read = (segments: Segments, fps: 24 | 25 | 30 | 60 = 30) => {
+    const film = screenFilm([playing(6, segments)], fps);
+    const takes = { screen: T };
+    const drawn = beatTakes(film, takes).get("b1")?.sources.screen?.frames ?? [];
+    const sounds = takeSoundCues(film, { b1: own }, takes);
+    return {
+      seen: (frame: number) => drawn.findIndex((f) => f.plate >= frame),
+      heard: (id: string) =>
+        sounds.filter((c) => c.mark === `screen:${id}`).map((c) => Math.round(c.cue * fps)),
+    };
+  };
+
+  test("on `from` is seen and heard when the piece starts, not while it waits", () => {
+    const { seen, heard } = read([{ from: 2, to: 4, at: 1 }]);
+    assert.equal(seen(60), 30);
+    assert.deepEqual(heard("key-1"), [30]);
+  });
+
+  test("is heard where a cut is written after its second, once", () => {
+    // Frame 71 is at 2.36666 s; events.json writes it 2.367.
+    for (const fps of [24, 25, 30, 60] as const) {
+      const { seen, heard } = read(
+        [
+          { from: 1.5, to: 2.367, at: 0 },
+          { from: 2.367, to: 3, at: 0.867, rate: 0.5 },
+        ],
+        fps,
+      );
+      assert.deepEqual(heard("key-2"), [seen(71)], `${fps} fps`);
+    }
+  });
+
+  test("that a fast piece jumps past is heard where the next one shows it", () => {
+    const events = take(150, [["key-1", 59, "a"]]);
+    const segments = [
+      { from: 1, to: 2, at: 0, rate: 20 },
+      { from: 2, to: 3, at: 0.05 },
+    ];
+    const film = screenFilm([playing(3, segments)]);
+    const drawn = beatTakes(film, { screen: events }).get("b1")?.sources.screen?.frames ?? [];
+    const sounds = takeSoundCues(film, { b1: own }, { screen: events });
+    assert.deepEqual(
+      sounds.map((c) => Math.round(c.cue * 30)),
+      [drawn.findIndex((f) => f.plate >= 59)],
+    );
+  });
+
+  test("seen and heard agree on 400 speed ramps at every frame rate", () => {
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const events = take(
+      300,
+      Array.from({ length: 60 }, (_, i): Logged => [`key-${i + 1}`, 5 * i + 3, "a"]),
+    );
+    for (const onFrame of [true, false]) {
+      for (const fps of [24, 25, 30, 60] as const) {
+        const wrong: string[] = [];
+        for (let k = 0; k < 400; k++) {
+          const q = (x: number) =>
+            onFrame ? Number((Math.round(x * 30) / 30).toFixed(6)) : Number(x.toFixed(2));
+          const a = q(1 + rnd() * 3);
+          const b = q(a + 1 + rnd() * 2);
+          let at = 0;
+          const segments: Segments = [];
+          for (const [from, to, rate] of [
+            [0, a, 1],
+            [a, b, [0.25, 0.5, 0.3, 0.75][k % 4] as number],
+            [b, 10, 1],
+          ] as const) {
+            segments.push({ from, to, at, rate });
+            at = Number((at + (to - from) / rate).toFixed(6));
+          }
+          const film = screenFilm([playing(Math.ceil(at) + 1, segments)], fps);
+          const takes = { screen: events };
+          const drawn = beatTakes(film, takes).get("b1")?.sources.screen?.frames ?? [];
+          const cues = new Map<string, number[]>();
+          for (const c of takeSoundCues(film, { b1: own }, takes)) {
+            cues.set(c.mark, [...(cues.get(c.mark) ?? []), Math.round(c.cue * fps)]);
+          }
+          let n = 0;
+          for (const e of events.events) {
+            while ((drawn[n]?.plate ?? Number.POSITIVE_INFINITY) < e.frame) n++;
+            const heard = cues.get(`screen:${e.id}`) ?? [];
+            if (heard.length !== 1 || heard[0] !== n) {
+              wrong.push(`${e.id} cut ${a}/${b}: seen ${n}, heard ${heard}`);
+            }
+          }
+        }
+        assert.deepEqual(wrong.slice(0, 3), [], `${fps} fps, ${wrong.length} wrong`);
+      }
+    }
+  });
+});
+
+describe("what one film may ask of its takes", () => {
+  const own = (id: string) => ({
+    ...beat(id, {}),
+    takeSounds: { key: { asset: "tick", gainDb: 0 } },
+  });
+  const crowd = (n: number) =>
+    take(
+      30,
+      Array.from({ length: n }, (_, i): Logged => [`key-${i + 1}`, 3, "a"]),
+    );
+
+  test("is at most 5000 key sounds", () => {
+    const film = screenFilm([playing(2, [{ from: 0, to: 1, at: 0 }])]);
+    assert.throws(
+      () => takeSoundCues(film, { b1: own("b1") }, { screen: crowd(5001) }),
+      /beat "b1" source "screen": more than 5000 key sounds/,
+    );
+  });
+
+  test("is counted over the film, not beat by beat: frames", () => {
+    const beats = [0, 1, 2].map((i) => playing(800, [{ from: 0, to: 5, at: 0 }], `b${i}`));
+    assert.throws(
+      () => beatTakes(screenFilm(beats), { screen: TAKE }),
+      /beat "b2" source "screen".*60000 frames/,
+    );
+  });
+
+  test("is counted over the film, not beat by beat: events walked", () => {
+    const beats = Array.from({ length: 12 }, (_, i) =>
+      playing(2, [{ from: 0, to: 1, at: 0 }], `b${i}`),
+    );
+    assert.throws(
+      () => beatTakes(screenFilm(beats), { screen: crowd(18000) }),
+      /source "screen": the film plays more than \d+ events/,
+    );
+  });
 });

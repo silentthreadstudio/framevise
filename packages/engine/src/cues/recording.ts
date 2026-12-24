@@ -1,7 +1,8 @@
 /**
- * The recordings a film plays (plan § 3.3): which film frames show each event of a take, the marks
+ * The recordings a film plays (plan § 3.3): which take frame each film frame shows, the marks
  * `<source id>:<event>` a beat names, what a beat draws frame by frame (`take.json`) and where its
- * key sounds fall. All four read one placing, so picture, cues and sound cannot drift.
+ * key sounds fall. An event is placed where the drawn frames bring it on screen, so picture, cues
+ * and sound cannot drift.
  */
 import {
   type Beat,
@@ -9,7 +10,6 @@ import {
   beatPlays,
   filmSources,
   frameAtOrAfter,
-  placedAt,
   type Segment,
   shortName,
   shownAt,
@@ -22,12 +22,12 @@ import type { EventKind, Take, TakeEvent, TakeFrame } from "./take.ts";
 
 export type Takes = Readonly<Record<string, Take>>;
 
-/** The most frames `take.json` may hold for one beat: 16 minutes at 60 fps. */
+/** The most frames the `take.json` of all beats may hold together: 16 minutes at 60 fps. */
 export const TAKE_JSON_FRAMES_MAX = 60_000;
 /** The most key sounds a film may place. */
 export const TAKE_SOUNDS_MAX = 5_000;
-
-const refuse = (message: string) => new RefusalError({ error: "validation", message });
+/** The most events a film's pieces may show together, each counted as often as it is shown. */
+export const TAKE_EVENTS_SHOWN_MAX = 200_000;
 
 /** Where a beat is on the film: its start in seconds and its frames `[from, to)`. */
 interface Span {
@@ -61,54 +61,152 @@ function playing(beat: BeatFilm["beats"][number], takes: Takes): Playing[] {
   });
 }
 
-/**
- * The first film frame of the beat on which segment `index` shows `event`: undefined when the
- * segment does not hold it, or the next segment or the beat's end comes first.
- */
-function shows(
-  fps: number,
-  span: Span,
-  { take, segments }: Playing,
-  index: number,
-  event: TakeEvent,
-): number | undefined {
-  if (event.frame >= take.frames.length) return undefined;
-  const placed = placedAt(segments[index] as Segment, event.frame / take.fps);
-  if (placed === undefined) return undefined;
-  const n = frameAtOrAfter(span.start + placed, fps);
-  if (n >= span.to || shownAt(segments, n / fps - span.start)?.index !== index) return undefined;
-  return n;
-}
-
-/** The place in `events`, which are in frame order, of the first at or after `frame`. */
-function firstFrom(events: readonly TakeEvent[], frame: number): number {
-  let low = 0;
-  let high = events.length;
+/** The first of `[from, to)` that `holds`, which holds from there on; `to` when none does. */
+function firstThat(from: number, to: number, holds: (n: number) => boolean): number {
+  let low = from;
+  let high = to;
   while (low < high) {
     const mid = (low + high) >> 1;
-    if ((events[mid] as TakeEvent).frame < frame) low = mid + 1;
-    else high = mid;
+    if (holds(mid)) high = mid;
+    else low = mid + 1;
   }
   return low;
 }
 
-/** Every showing of every event of `kinds` in one play, segment by segment. */
-function* showings(
-  fps: number,
-  span: Span,
-  play: Playing,
-  kinds: ReadonlySet<EventKind>,
-): Generator<{ event: TakeEvent; frame: number }> {
-  const { take, segments } = play;
-  for (const [index, segment] of segments.entries()) {
-    for (let i = firstFrom(take.events, sourceFrame(segment.from, take.fps)); ; i++) {
-      const event = take.events[i];
-      if (!event || event.frame / take.fps >= segment.to) break;
-      if (!kinds.has(event.kind)) continue;
-      const frame = shows(fps, span, play, index, event);
-      if (frame !== undefined) yield { event, frame };
+/** One segment of a play, on the beat's film frames. */
+interface Piece {
+  /** The film frames `[from, to)` it is the one on screen. */
+  from: number;
+  to: number;
+  /** The take frames `[lo, hi)` it plays. */
+  lo: number;
+  hi: number;
+  /** The take frame it shows on film frame `n`, one of its own: never less than on the one before. */
+  plate: (n: number) => number;
+}
+
+/** A play's segments as film frames, in the order they come. */
+function pieces(fps: number, span: Span, { take, segments }: Playing): Piece[] {
+  const local = (n: number) => n / fps - span.start;
+  const last = take.frames.length - 1;
+  // Stable, so of two placed at one instant the later listed is on screen, as `shownAt` has it.
+  const ordered = [...segments].sort((a, b) => a.at - b.at);
+  const starts = ordered.map((s) =>
+    firstThat(span.from, span.to, (n) => shownAt([s], local(n))?.held !== "start"),
+  );
+  return ordered.map((s, i) => ({
+    from: starts[i] as number,
+    to: starts[i + 1] ?? span.to,
+    lo: sourceFrame(s.from, take.fps),
+    hi: Math.min(frameAtOrAfter(s.to, take.fps), take.frames.length),
+    plate: (n) => {
+      const at = shownAt([s], local(n)) as NonNullable<ReturnType<typeof shownAt>>;
+      // A segment that is over holds its last frame.
+      const shown =
+        at.held === "end" ? frameAtOrAfter(at.t, take.fps) - 1 : sourceFrame(at.t, take.fps);
+      return Math.max(0, Math.min(last, shown));
+    },
+  }));
+}
+
+/**
+ * The take frame held before the first piece: the one before its `from`, so nothing that happens
+ * at `from` is seen before the piece starts and is heard.
+ */
+const heldBefore = (list: readonly Piece[]) => Math.max(0, (list[0]?.lo ?? 0) - 1);
+
+/** The place in `events`, which are in frame order, of the first at or after `frame`. */
+const firstFrom = (events: readonly TakeEvent[], frame: number): number =>
+  firstThat(0, events.length, (i) => (events[i] as TakeEvent).frame >= frame);
+
+type Frames = readonly [lo: number, hi: number];
+
+/** Each event on a take frame in `ranges` and in `(above, upTo]`, once, in frame order. */
+function each(
+  events: readonly TakeEvent[],
+  ranges: readonly Frames[],
+  above: number,
+  upTo: number,
+  found: (event: TakeEvent) => void,
+): void {
+  let done = above;
+  for (const [lo, hi] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    for (let i = firstFrom(events, Math.max(lo, done + 1)); ; i++) {
+      const event = events[i];
+      if (!event || event.frame >= hi || event.frame > upTo) break;
+      found(event);
     }
+    done = Math.max(done, Math.min(hi - 1, upTo));
   }
+}
+
+/**
+ * Each time an event of a piece comes on screen, with the film frame it does. A piece brings on
+ * what it plays: on its first frame what is there already, then each as the take reaches it. An
+ * event that a fast piece plays and no film frame catches comes on where the next one shows it.
+ * What a piece carries on from the one before it is not brought on again; after a jump back it is.
+ */
+function walk(
+  list: readonly Piece[],
+  events: readonly TakeEvent[],
+  shown: (event: TakeEvent, frame: number) => void,
+): void {
+  let prev = (list[0]?.lo ?? 0) - 1;
+  /** Take frames played and not yet on screen. */
+  let unseen: Frames[] = [];
+  for (const piece of list) {
+    const own: Frames = [piece.lo, piece.hi];
+    if (piece.from >= piece.to) {
+      unseen.push([Math.max(prev + 1, piece.lo), piece.hi]);
+      continue;
+    }
+    const first = piece.plate(piece.from);
+    const last = piece.plate(piece.to - 1);
+    if (first < prev) unseen = [];
+    const above = first < prev ? -1 : prev;
+    each(events, [...unseen, own], above, first, (e) => shown(e, piece.from));
+    each(events, [own], first, last, (e) =>
+      shown(
+        e,
+        firstThat(piece.from, piece.to, (n) => piece.plate(n) >= e.frame),
+      ),
+    );
+    unseen = [...unseen, own].flatMap(([lo, hi]): Frames[] =>
+      Math.max(lo, last + 1) < hi ? [[Math.max(lo, last + 1), hi]] : [],
+    );
+    prev = last;
+  }
+}
+
+/** A cap a film is past, as a miss of the beat that passed it, so a submit says it too. */
+function tooMuch(beat: number, message: string): RefusalError {
+  const misses = [{ message: `film.json/beats/${beat}/plays (take-cap): ${message}` }];
+  return new RefusalError({ error: "validation", message, misses });
+}
+
+const named = (beat: string, source: string) =>
+  `beat "${shortName(beat)}" source "${shortName(source)}"`;
+
+/** Walks plays for a whole film, which may show only so many events. */
+function meter() {
+  let left = TAKE_EVENTS_SHOWN_MAX;
+  return (
+    fps: number,
+    span: Span,
+    beat: number,
+    play: Playing,
+    shown: (event: TakeEvent, frame: number) => void,
+  ) =>
+    walk(pieces(fps, span, play), play.take.events, (event, frame) => {
+      if (left-- <= 0) {
+        throw tooMuch(
+          beat,
+          `${named(span.id, play.source)}: the film plays more than ${TAKE_EVENTS_SHOWN_MAX} ` +
+            "events of its takes, counting each piece: cut pieces, or record shorter takes",
+        );
+      }
+      shown(event, frame);
+    });
 }
 
 const EVENT_MARK = /^([a-z0-9]+(?:-[a-z0-9]+)*):(.+)$/;
@@ -148,9 +246,8 @@ export function recordingMarks(film: BeatFilm, takes: Takes): MarkSource {
       }
       const own = beats.get(beat);
       const play = own?.ref && playing(own.ref, takes).find((p) => p.source === source);
-      const frames = play
-        ? play.segments.flatMap((_, i) => shows(film.fps, own.span, play, i, event) ?? [])
-        : [];
+      const frames: number[] = [];
+      if (play) walk(pieces(film.fps, own.span, play), [event], (_, n) => frames.push(n));
       const where = `beat "${shortName(beat)}"`;
       const [frame] = frames;
       if (frame === undefined) {
@@ -187,37 +284,41 @@ export interface BeatTake {
 const KEYS: ReadonlySet<EventKind> = new Set(["key"]);
 
 /**
- * What each beat that plays a recording draws, by its id. Before a source's first segment the
- * first instant of it holds; after a segment, its last frame holds.
+ * What each beat that plays a recording draws, by its id. Before a source's first segment the take
+ * frame before its `from` holds; after a segment, its last frame holds.
  */
 export function beatTakes(film: BeatFilm, takes: Takes): Map<string, BeatTake> {
   const out = new Map<string, BeatTake>();
+  const walked = meter();
+  let total = 0;
   for (const [i, span] of spans(film).entries()) {
     const plays = playing(film.beats[i] as BeatFilm["beats"][number], takes);
-    if (plays.length === 0) continue;
-    if (span.to - span.from > TAKE_JSON_FRAMES_MAX) {
-      throw refuse(
-        `beat "${shortName(span.id)}" plays a recording for more than ${TAKE_JSON_FRAMES_MAX} ` +
-          "frames: shorten it or cut it into several beats",
+    const [one] = plays;
+    if (!one) continue;
+    total += span.to - span.from;
+    if (total > TAKE_JSON_FRAMES_MAX) {
+      throw tooMuch(
+        i,
+        `${named(span.id, one.source)}: the beats that play recordings last more than ` +
+          `${TAKE_JSON_FRAMES_MAX} frames together: shorten it, or another of them`,
       );
     }
     const sources: BeatTake["sources"] = {};
     for (const play of plays) {
-      const { take, segments } = play;
-      const last = take.frames.length - 1;
+      const { take } = play;
       const keys = new Map<number, string[]>();
-      for (const { event, frame } of showings(film.fps, span, play, KEYS)) {
-        const own = keys.get(frame) ?? [];
-        if (event.key !== undefined) own.push(event.key);
-        keys.set(frame, own);
-      }
+      walked(film.fps, span, i, play, (event, frame) => {
+        if (!KEYS.has(event.kind) || event.key === undefined) return;
+        const own = keys.get(frame);
+        if (own) own.push(event.key);
+        else keys.set(frame, [event.key]);
+      });
+      const list = pieces(film.fps, span, play);
       const frames: DrawnFrame[] = [];
+      let at = -1;
       for (let n = span.from; n < span.to; n++) {
-        const at = shownAt(segments, n / film.fps - span.start);
-        if (!at) break;
-        const shown =
-          at.held === "end" ? frameAtOrAfter(at.t, take.fps) - 1 : sourceFrame(at.t, take.fps);
-        const plate = Math.max(0, Math.min(last, shown));
+        while (n >= (list[at + 1]?.from ?? Number.POSITIVE_INFINITY)) at++;
+        const plate = list[at]?.plate(n) ?? heldBefore(list);
         frames.push({ plate, ...(take.frames[plate] as TakeFrame), keys: keys.get(n) ?? [] });
       }
       sources[play.source] = { scale: take.scale, frames };
@@ -227,16 +328,18 @@ export function beatTakes(film: BeatFilm, takes: Takes): Map<string, BeatTake> {
   return out;
 }
 
+const SOUNDED = ["key", "click", "save", "request"] as const;
+export type SoundedKind = (typeof SOUNDED)[number];
+
 /** One key sound where the mix plays it. */
 export interface TakeSoundCue extends TakeSound {
   beat: string;
+  kind: SoundedKind;
   /** The event it sounds for, `<source id>:<event>`. */
   mark: string;
   /** Film seconds of the first film frame that shows the event; the sound lands one frame later. */
   cue: number;
 }
-
-const SOUNDED = ["key", "click", "save", "request"] as const;
 
 /** Every key sound of the film, in film order: one for each showing of an event that has one. */
 export function takeSoundCues(
@@ -245,22 +348,27 @@ export function takeSoundCues(
   takes: Takes,
 ): TakeSoundCue[] {
   const out: TakeSoundCue[] = [];
+  const walked = meter();
   for (const [i, span] of spans(film).entries()) {
     const sounds = Object.hasOwn(beats, span.id) ? beats[span.id]?.takeSounds : undefined;
     if (!sounds) continue;
-    const kinds = new Set<EventKind>(SOUNDED.filter((k) => sounds[k]));
+    const kinds = new Set<string>(SOUNDED.filter((k) => sounds[k]));
+    if (kinds.size === 0) continue;
     for (const play of playing(film.beats[i] as BeatFilm["beats"][number], takes)) {
-      for (const { event, frame } of showings(film.fps, span, play, kinds)) {
+      walked(film.fps, span, i, play, (event, frame) => {
+        if (!kinds.has(event.kind)) return;
         if (out.length >= TAKE_SOUNDS_MAX) {
-          throw refuse(
-            `beat "${shortName(span.id)}" source "${shortName(play.source)}": more than ` +
-              `${TAKE_SOUNDS_MAX} key sounds: take some kinds out of takeSounds`,
+          throw tooMuch(
+            i,
+            `${named(span.id, play.source)}: more than ${TAKE_SOUNDS_MAX} key sounds: ` +
+              "take some kinds out of takeSounds",
           );
         }
-        const sound = sounds[event.kind as (typeof SOUNDED)[number]] as TakeSound;
+        const kind = event.kind as SoundedKind;
         const mark = `${play.source}:${event.id}`;
-        out.push({ ...sound, beat: span.id, mark, cue: frame / film.fps });
-      }
+        const sound = sounds[kind] as TakeSound;
+        out.push({ ...sound, beat: span.id, kind, mark, cue: frame / film.fps });
+      });
     }
   }
   return out.sort((a, b) => a.cue - b.cue);
