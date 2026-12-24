@@ -767,6 +767,29 @@ describe("the script step's source files", () => {
       assert.deepEqual(spoken(text, { lines: [line] }), [], `${text} / ${line}`);
     }
   });
+
+  test("refuses a form that brings in a number no fact check reads", () => {
+    const text = "It grew a lot. Ask GPT-4.";
+    const lines = ["It grew a lot."];
+    for (const form of ["ninety percent", "90", "nine-fold", "millions", "/nˈaɪn/ 9"]) {
+      const said = spoken(text, { lines, spoken: { "a lot": form } });
+      assert.equal(said.length, 1, form);
+      assert.match(said[0] as string, /"a lot" as/);
+    }
+    for (const forms of [{ "a lot": "very much" }, { "GPT-4": "gee pee tee four" }]) {
+      assert.deepEqual(spoken(text, { lines, spoken: forms }), [], JSON.stringify(forms));
+    }
+    const backed = {
+      claim: "a lot",
+      where: "script.md",
+      source: { url: "https://example.com", title: "t", retrieved: "2026-12-01" },
+    };
+    const given = { lines, spoken: { "a lot": "ninety percent" } };
+    assert.deepEqual(spoken(text, given, [backed]), []);
+    assert.equal(spoken(text, given, [{ ...backed, claim: "It grew a lot" }]).length, 1);
+    assert.equal(spoken(text, given, [{ claim: "a lot", where: "script.md" }]).length, 1);
+  });
+
   test("refuses a list the film may not hold", () =>
     listing([recording, recording], (_, missed) => assert.deepEqual(missed(), ["film.json"])));
 });

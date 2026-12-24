@@ -16,6 +16,7 @@ import {
   ConceptMaterial,
   CRITIC_QUESTIONS,
   CRITIC_WHY_MAX,
+  Fact,
   Film,
   filmSources,
   type GateOption,
@@ -121,6 +122,13 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
   const again = "then run framevise submit script";
   const misses: Miss[] = [];
   const spoken = new Set<string>();
+  /** The forms that were heard or will be, by word, with whether a take already holds them. */
+  const forms: [word: string, form: string, taken: boolean][] = [];
+  const addForms = (given: unknown, taken: boolean) => {
+    for (const [word, form] of Object.entries(given ?? {})) {
+      if (typeof form === "string") forms.push([word, form, taken]);
+    }
+  };
   try {
     const rows = readManifest(dir);
     for (const { take, words } of voices) {
@@ -140,6 +148,9 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
           `make that the source's "words"; ${again}`;
         misses.push({ path: "film.json", message });
       }
+      const params = row?.params as { lines?: unknown; spoken?: unknown } | undefined;
+      addForms(params?.spoken, true);
+      const lines = params?.lines;
       if (Array.isArray(lines)) {
         for (const line of lines) if (typeof line === "string") spoken.add(line);
       }
@@ -148,8 +159,10 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
     if (absence(dir, VOICE_LINES_FILE) !== "is missing") {
       const raw = readFilmJson(dir, VOICE_LINES_FILE, VOICE_LINES_MAX_BYTES);
       const found = VoiceLines.safeParse(raw);
-      if (found.success) for (const line of found.data.lines) spoken.add(line);
-      else {
+      if (found.success) {
+        for (const line of found.data.lines) spoken.add(line);
+        addForms(found.data.spoken, false);
+      } else {
         const [issue] = found.error.issues;
         const at = issue?.path.join("/");
         const message = `${VOICE_LINES_FILE} ${at}: ${issue?.message}; ${again}`;
@@ -165,6 +178,7 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
         `(a line may not start or stop inside an amount); ${again}`;
       misses.push({ path: "script.md", message });
     }
+    misses.push(...broughtNumbers(dir, forms, again));
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
     misses.push({ message: `${e.message}; ${again}` });
@@ -177,6 +191,8 @@ const NUMBER_WORD =
 /** What makes one amount with the number before it. */
 const SCALE =
   "(?:hundred|thousand|million|billion|trillion|dozen|dollar|euro|pound|cent)s?(?!\\p{L})|(?:percent|per cent|bn|mn|k|m|b|usd|eur|gbp)(?!\\p{L})";
+/** A number, in digits or in words. */
+const HOLDS_NUMBER = new RegExp(`\\p{N}|(?<!\\p{L})${NUMBER_WORD}`, "iu");
 const ENDS_IN_AMOUNT = new RegExp(`(?:\\p{N}|\\p{Sc}|%|(?<!\\p{L})${NUMBER_WORD})$`, "iu");
 const STARTS_IN_AMOUNT = new RegExp(`^(?:\\p{N}|${NUMBER_WORD}|${SCALE})`, "iu");
 const DASH = "[\\p{Pd}−]";
@@ -216,6 +232,47 @@ function holds(text: string, line: string): boolean {
   }
   return false;
 }
+
+/**
+ * The forms that say a number where the word they stand for holds none, which the fact check never
+ * reads: each needs a fact of its own, whose claim is that word.
+ */
+function broughtNumbers(
+  dir: string,
+  forms: [word: string, form: string, taken: boolean][],
+  again: string,
+): Miss[] {
+  const number = (text: string) => HOLDS_NUMBER.test(text.normalize("NFKC"));
+  const bringing = forms.filter(([word, form]) => number(form) && !number(word));
+  if (bringing.length === 0) return [];
+  const bare = (text: string) =>
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+      .replace(/\s+/g, " ");
+  const facts =
+    absence(dir, "research/facts.json") === "is missing"
+      ? []
+      : readFilmJson(dir, "research/facts.json");
+  const covered = new Set(
+    (Array.isArray(facts) ? facts : []).flatMap((entry) => {
+      const fact = Fact.safeParse(entry).data;
+      const backed = fact?.where === "script.md" && (fact.source || fact.notAClaim);
+      return backed ? [bare(fact.claim)] : [];
+    }),
+  );
+  const misses = new Map<string, Miss>();
+  for (const [word, form, taken] of bringing) {
+    if (covered.has(bare(word))) continue;
+    const message =
+      `${taken ? "the take" : VOICE_LINES_FILE} says ${JSON.stringify(word)} as ${JSON.stringify(form)}, ` +
+      "a number that script.md does not show and no fact check reads: write the number in script.md, " +
+      `or give research/facts.json a fact whose claim is ${JSON.stringify(word)}, with its source` +
+      `${taken ? ", or make a new take without that form" : ""}; ${again}`;
+    misses.set(JSON.stringify([word, form]), { path: VOICE_LINES_FILE, message });
+  }
+  return [...misses.values()];
 }
 
 /**
