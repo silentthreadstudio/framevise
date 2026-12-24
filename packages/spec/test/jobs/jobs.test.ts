@@ -39,3 +39,18 @@ describe("a job's charge far above its estimate", () => {
     assert.deepEqual(Job.parse(far), far);
   });
 });
+
+describe("what a render's job drew", () => {
+  const drew = { frames: 48, ms: 41000, of: { beat: "hook", format: "4x5", picture: "abc" } };
+
+  test("is kept on the row, and a row without it still reads", () => {
+    assert.deepEqual(Job.parse({ ...done, drew }), { ...done, drew });
+    assert.deepEqual(Job.parse(done), done);
+  });
+
+  test("is refused when it is not a figure", () => {
+    for (const bad of [{ frames: -1 }, { ms: -1 }, { of: { beat: "hook" } }]) {
+      assert.equal(Job.safeParse({ ...done, drew: { ...drew, ...bad } }).success, false);
+    }
+  });
+});

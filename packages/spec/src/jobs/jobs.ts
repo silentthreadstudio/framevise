@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { Path } from "../film/common.ts";
+import { Drew } from "../film/look-test.ts";
 
 export const JobId = z.string().min(1);
 export type JobId = z.infer<typeof JobId>;
@@ -58,5 +59,7 @@ export const Job = z.strictObject({
   farAbove: z.boolean().optional(),
   /** The files a done job made. */
   made: z.array(MadeFile).optional(),
+  /** What a done render drew and in how long. None when it drew nothing, and in older rows. */
+  drew: Drew.exactOptional(),
 });
 export type Job = z.infer<typeof Job>;

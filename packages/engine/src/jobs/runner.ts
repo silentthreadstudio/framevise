@@ -3,7 +3,7 @@
  * through a context the scheduler hands it. The scheduler admits each process the runner starts,
  * not the runner itself, so a slot is held exactly while a job's process lives.
  */
-import type { JobId, MadeFile, Resources } from "@framevise/spec";
+import type { Drew, JobId, MadeFile, Resources } from "@framevise/spec";
 import type { Exit, SpawnOptions } from "./proc/index.ts";
 
 export interface RunOptions extends SpawnOptions {
@@ -68,6 +68,8 @@ export interface RunResult {
   output?: unknown;
   /** The files it made, kept in its done row of the journal. */
   made?: MadeFile[];
+  /** What it drew and in how long, kept in its done row of the journal. */
+  drew?: Drew;
 }
 
 export interface Runner {

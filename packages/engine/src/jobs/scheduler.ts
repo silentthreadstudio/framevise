@@ -18,7 +18,7 @@
  * never because a client went away. Each job's status lands in the journal.
  */
 import { randomUUID } from "node:crypto";
-import type { Job, JobId, JobRequest, Resources } from "@framevise/spec";
+import { Drew, type Job, type JobId, type JobRequest, type Resources } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
 import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
 import { portPool } from "./ports.ts";
@@ -698,7 +698,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         return end({ status: "failed", reason });
       }
       const figure = isFigure(credits) ? { credits } : {};
-      const done = end({ status: "done", progress: 1, ...figure, ...made });
+      // Only a done row carries it, and only a figure that reads.
+      const drew = Drew.safeParse(result.drew).data;
+      const done = end({ status: "done", progress: 1, ...figure, ...made, ...(drew && { drew }) });
       if (done.job.status !== "done" || result.output === undefined) return done;
       return { ...done, output: result.output };
     } catch (e) {

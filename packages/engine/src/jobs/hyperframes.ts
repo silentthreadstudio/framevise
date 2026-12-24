@@ -40,7 +40,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { DEFAULT_HYPERFRAMES_VERSION, Runners } from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, Drew, Runners } from "@framevise/spec";
 import { readRecord } from "../checks/run.ts";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
@@ -282,6 +282,11 @@ export interface HyperframesInput {
   chunkFrames?: number;
   /** Film frames `[from, to)` where a black picture is intended (the film's `intendedBlack`). */
   intendedBlack?: { from: number; to: number }[];
+  /**
+   * What the frames are of, which the job's `drew` names; without it the job records no time. A
+   * value that does not read is left out: it never fails the render.
+   */
+  of?: Drew["of"];
 }
 
 export interface HyperframesOutput {
@@ -319,6 +324,8 @@ export interface HyperframesOptions {
   askPage?: boolean;
   /** How often a drawing job reads it, in milliseconds; 2000 by default. */
   watchMs?: number;
+  /** The drawing clock, in milliseconds, which never goes back; `performance.now` by default. */
+  now?: () => number;
 }
 
 /** The chunk folders' place in the engine home; `.noindex` keeps Spotlight off the frames. */
@@ -334,6 +341,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
   const base = options.scratch ?? tmpdir();
   pageScratch = options.scratch ?? pageScratch;
   const move = options.rename ?? renameSync;
+  const now = options.now ?? (() => performance.now());
   const free = diskSpace(options.freeDiskGb);
   const mustAsk = options.askPage ?? options.cli === undefined;
   discardDeadCaches();
@@ -426,8 +434,29 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       }
     };
     let watch: ReturnType<typeof setInterval> | undefined;
-    const exec: RunContext["exec"] = (argv, spawned) =>
-      ctx.exec(argv, { ...spawned, signal: short.signal });
+    /*
+     * The drawing clock of the job's `drew`: how long its processes lived, each from when its turn
+     * had come to its exit. So it holds the browser's start, the loading of fonts, the writing of
+     * frames, the blank check and a blank chunk drawn again, which drawing the whole film pays
+     * too. It holds no wait for a turn, before the first process or between two, so that a busy
+     * queue reads as no slow drawing, and no video encoding, which is the `assemble` job's.
+     */
+    let ms = 0;
+    const exec: RunContext["exec"] = async (argv, spawned) => {
+      let since: number | undefined;
+      const exit = await ctx.exec(argv, {
+        ...spawned,
+        signal: short.signal,
+        beforeStart: () => {
+          spawned?.beforeStart?.();
+          since = now();
+        },
+      });
+      if (since !== undefined) ms += now() - since;
+      return exit;
+    };
+    /** Frames drawn by this job: a chunk it kept is not among them. */
+    let frames = 0;
     /**
      * Refuses a link that has arrived on the way to the frames or the project, and starts the
      * watch when the job's first turn comes: a job still waiting writes nothing.
@@ -484,11 +513,16 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     };
     try {
       for (const [i, chunk] of list.entries()) {
-        if (!rendered(folder, chunk) && (await render(chunk)) !== undefined) {
-          const again = await render(chunk);
-          if (again !== undefined) {
-            throw new Error(`frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`);
+        if (!rendered(folder, chunk)) {
+          if ((await render(chunk)) !== undefined) {
+            const again = await render(chunk);
+            if (again !== undefined) {
+              throw new Error(
+                `frames [${chunk.start}, ${chunk.end}) came out blank twice: ${again}`,
+              );
+            }
           }
+          frames += chunk.end - chunk.start;
         }
         ctx.progress((i + 1) / list.length);
       }
@@ -507,7 +541,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
         fonts: { standIns: [...standIns], notes: [...notes], whole: fonts.use().whole },
       }),
     };
-    return { credits: 0, output };
+    const of = Drew.shape.of.safeParse(input.of).data;
+    const drew = of && frames > 0 ? { frames, ms: Math.round(ms), of } : undefined;
+    return { credits: 0, output, ...(drew && { drew }) };
   }
 }
 
@@ -741,6 +777,7 @@ const INPUT_KEYS: Record<keyof HyperframesInput, true> = {
   film: true,
   chunkFrames: true,
   intendedBlack: true,
+  of: true,
 };
 
 /** A list of frame spans `{ from, to }`, each of whole frames ending after it starts. */
