@@ -45,6 +45,8 @@ mock.module("electron", () => ({
     requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve().then(() => note("ready")),
     getAppPath: () => "/app",
+    // A folder that was asked for, so main moves nothing.
+    commandLine: { hasSwitch: () => true },
     setAsDefaultProtocolClient: () => true,
   },
   BrowserWindow,

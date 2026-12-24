@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { app, BrowserWindow, ipcMain, Menu, protocol, shell } from "electron";
 import { COMMAND_CHANNEL, MENU_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
+import { takeOwnData } from "./app-data.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
@@ -22,6 +23,9 @@ import {
 } from "./room-protocol.ts";
 import { menuStateHandler, menuTemplate } from "./window/menu.ts";
 import { keepButtonsInTheBar, TITLE_BAR, zoom } from "./window/title-bar.ts";
+
+// Before anything Electron keeps a file for, the single-instance lock first of all.
+takeOwnData(app);
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
