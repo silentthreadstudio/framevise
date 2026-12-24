@@ -332,6 +332,9 @@ export function openFilms(options: FilmsOptions): Films {
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
+    /** `stage` as it was submitted, with the options it offers, which its outputs are held to. */
+    const sent = (stage: Stage): Submission =>
+      journal.submissions(slug).findLast((s) => s.stage.id === stage.id)?.stage ?? stage;
     /** The files the submit behind a gate was made from that are no longer there at all. */
     const gone = (gateId: string, now: Inputs | undefined) => {
       const submitted = approvalsOf(journal, slug, gateId).submitted?.inputs ?? {};
@@ -375,7 +378,12 @@ export function openFilms(options: FilmsOptions): Films {
         moved("its files were read");
         // A submit of a film that lacks a file is refused, so the step is not asked again for it.
         const missing = process.awaitsSubmission(id) ? [] : gone(id, now.get(stage.id));
-        if (missing.length > 0) {
+        // Without an optional file, a sketch say, a submit is taken: then the step is asked again.
+        const refusedToo =
+          missing.length > 0 &&
+          (checkOutputs(dir, sent(stage)).length > 0 ||
+            (showsVideo(stage) && missing.some((name) => name.endsWith(".mp4"))));
+        if (refusedToo) {
           const [is, them] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
           const message = `${id} cannot be approved: ${missing.join(" and ")} ${is} missing: put ${them} back and press approve again, or ask for changes`;
           throw new RefusalError({ error: "validation", message });

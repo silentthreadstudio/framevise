@@ -1396,4 +1396,17 @@ describe("what a person meets at a gate that waits", () => {
     cpSync(r.dir, copy, { recursive: true });
     assert.throws(() => r.films.byDir(copy), /is not registered.*framevise new/);
   });
+
+  test("a finished video missing at approval is to be put back too", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("film");
+    const video = join(r.dir, DELIVERABLE);
+    const kept = readFileSync(video);
+    rmSync(video);
+    assert.match(await approval(r, "film"), /demo-9x16\.mp4 is missing: put it back and press/);
+    writeFileSync(video, kept);
+    assert.match(await approval(r, "film"), /"decided"/);
+  });
 });
