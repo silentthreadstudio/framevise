@@ -317,7 +317,9 @@ const Lanes = memo(
         {shown?.length ? (
           shown.map((lane) => (
             <div key={lane.key} className="tl-row tl-lane" data-dim={lane.dim ? "" : undefined}>
-              <span className="tl-name">{lane.label}</span>
+              <span className="tl-name" title={lane.label}>
+                <span className="lane-label">{lane.label}</span>
+              </span>
               <div className="tl-track">
                 <Wave peaks={lane.peaks} dim={lane.dim ?? false} />
               </div>

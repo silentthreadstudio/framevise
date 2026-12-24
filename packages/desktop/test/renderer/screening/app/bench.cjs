@@ -388,6 +388,13 @@ module.exports = async ({ app, win }) => {
   );
   const takesPoor = await faint();
   if (takesPoor.length) throw new Error(`faint words: ${takesPoor.join("; ")}`);
+  // Each voice is named whole, narrow too.
+  await size(420);
+  await expect(
+    "[...document.querySelectorAll('.lane-label')].every((e) => e.scrollWidth <= e.clientWidth)",
+    "no lane's name is cut",
+  );
+  await size(1360);
   await picture("takes");
 
   // The hardest scene: one scene, its own time from zero.

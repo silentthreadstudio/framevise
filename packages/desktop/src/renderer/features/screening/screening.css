@@ -381,6 +381,12 @@
   white-space: nowrap;
 }
 
+/* A long take's name is cut with a mark, and read whole on hover. */
+.lane-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tl-track {
   position: relative;
   min-width: 0;
@@ -850,6 +856,10 @@ button.pin[data-span]:hover:not(:disabled) {
   .timeline {
     --names: 68px;
     --lane: 36px;
+  }
+
+  .bench[data-takes] .timeline {
+    --names: 100px;
   }
 
   .tl-name {
