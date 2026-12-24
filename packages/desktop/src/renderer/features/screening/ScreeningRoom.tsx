@@ -362,11 +362,26 @@ export function Room(props: RoomProps) {
     const at = placed(entry.note, offset, total);
     return at ? [{ ...entry, ...at }] : [];
   });
+  /** The note whose line in the list takes the focus once the list is there. */
+  const [listed, setListed] = useState<string>();
+  useEffect(() => {
+    if (!listed || folded.notes) return;
+    setListed(undefined);
+    const line = document.querySelector<HTMLElement>(`[data-note="${CSS.escape(listed)}"]`);
+    line?.scrollIntoView({ block: "nearest" });
+    line?.focus({ preventScroll: true });
+  }, [listed, folded.notes]);
   const goTo = ({ note }: Numbered) => {
     const at = placed(note, offset, total);
     if (!at) return;
     setSelected(note.id);
     transport.go(Math.round(at.from * rate));
+  };
+  /** Several notes at one place: gone to the first, and the list is opened at it. */
+  const openAt = (first: Numbered) => {
+    goTo(first);
+    if (folded.notes) fold("notes");
+    setListed(first.note.id);
   };
   const beats = parts.filter((p) => !p.option);
   const after = <T,>(list: readonly T[], now: T | undefined) =>
@@ -682,6 +697,7 @@ export function Room(props: RoomProps) {
             pins={pins}
             selected={selected}
             onPick={goTo}
+            onPickMany={openAt}
           />
         )}
         {(takes || aside.length > 0 || !folded.notes) && (

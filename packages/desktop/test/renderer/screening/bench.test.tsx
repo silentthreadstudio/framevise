@@ -228,6 +228,7 @@ describe("lanes that are not there to draw", () => {
         pins={[]}
         selected={undefined}
         onPick={() => {}}
+        onPickMany={() => {}}
       />,
     );
 

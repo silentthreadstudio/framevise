@@ -50,3 +50,26 @@ export function about({ where, state }: Note): string {
   const said = [on, format, STATES[state]].filter(Boolean).join(", ");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
+
+/** Room a pin needs to itself along the track: closer than this, one would lie on the other. */
+export const PIN_ROOM = 32;
+
+/**
+ * Pins that would lie on each other, kept together. `pins` are in the order of their times, on a
+ * track `width` wide that lasts `total` seconds.
+ */
+export function stacked<T extends { from: number }>(
+  pins: readonly T[],
+  total: number,
+  width: number,
+): T[][] {
+  const room = total > 0 && width > 0 ? (PIN_ROOM * total) / width : 0;
+  const groups: T[][] = [];
+  for (const pin of pins) {
+    const last = groups.at(-1);
+    const first = last?.[0];
+    if (last && first && pin.from - first.from < room) last.push(pin);
+    else groups.push([pin]);
+  }
+  return groups;
+}

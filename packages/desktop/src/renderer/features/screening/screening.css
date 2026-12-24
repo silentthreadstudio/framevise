@@ -496,6 +496,34 @@ button.scene:focus-visible {
   outline-offset: -2px;
 }
 
+/* A cut name is whole under the pointer and on focus, in a box that may pass its own scene. */
+button.scene:is(:hover, :focus-visible) {
+  overflow: visible;
+}
+
+.tl-scenes button.scene:is(:hover, :focus-visible) span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(280px, 60vw);
+  min-height: 100%;
+  overflow: visible;
+  border-radius: var(--radius-control);
+  background: var(--raise);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.tl-scenes button.scene[data-late]:is(:hover, :focus-visible) span {
+  right: 0;
+  left: auto;
+}
+
 .plain {
   position: absolute;
   inset: 4px 0;
@@ -690,6 +718,13 @@ button.pin[data-span],
 button.pin[data-span]:hover:not(:disabled) {
   background: var(--key);
   box-shadow: inset 0 0 0 1px var(--owner);
+}
+
+/* One pin for several notes reads as a pile. */
+.pin[data-count] .badge {
+  box-shadow:
+    3px -3px 0 -1px var(--key),
+    3px -3px 0 0 var(--owner);
 }
 
 .pin[aria-current] .badge {

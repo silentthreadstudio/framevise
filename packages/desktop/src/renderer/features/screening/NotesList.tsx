@@ -60,6 +60,7 @@ export function NotesList(props: {
                   <button
                     type="button"
                     className="note"
+                    data-note={note.id}
                     aria-current={props.selected === note.id ? "true" : undefined}
                     onClick={() => props.onPick(entry)}
                   >

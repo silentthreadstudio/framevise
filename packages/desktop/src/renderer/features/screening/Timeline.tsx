@@ -4,10 +4,10 @@
  * preview under the pointer are written to the page directly, so that playing renders nothing.
  */
 import type { PointerEvent as Pointed } from "react";
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/index.ts";
 import { moment } from "./model.ts";
-import { type Numbered, when } from "./notes.ts";
+import { type Numbered, stacked, when } from "./notes.ts";
 import { type Scene, sceneAt } from "./scenes.ts";
 import type { Transport } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
@@ -45,6 +45,8 @@ export function Timeline(props: {
   pins: readonly Pin[];
   selected: string | undefined;
   onPick(pin: Pin): void;
+  /** A pin that stands for several notes was pressed: the first of them. */
+  onPickMany(first: Pin): void;
 }) {
   const { transport, rate, enabled, scenes, folded, pins } = props;
   const frames = useStanding(transport, (p) => p.frames);
@@ -126,6 +128,16 @@ export function Timeline(props: {
     transport.go(Math.floor(along(event.clientX) * frames));
   };
 
+  const notes = useRef<HTMLDivElement>(null);
+  /** The notes track's width, which says what pins would lie on each other. */
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const track = notes.current;
+    if (!track) return;
+    const size = new ResizeObserver(() => setWidth(track.clientWidth));
+    size.observe(track);
+    return () => size.disconnect();
+  }, []);
   const ticks = useMemo(() => ruler(total), [total]);
   const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
 
@@ -188,7 +200,9 @@ export function Timeline(props: {
                       type="button"
                       className="scene"
                       data-scene={scene.id}
-                      title={scene.name}
+                      // Its box of the whole name opens towards the middle.
+                      data-late={scene.from > total / 2 ? "" : undefined}
+                      aria-label={`${scene.name}, at ${moment(scene.from, 0)}`}
                       onClick={(event) => {
                         // A drag that ended on a scene has already gone where it was left.
                         if (event.detail > 0 && press.current?.dragged) return;
@@ -196,7 +210,7 @@ export function Timeline(props: {
                         transport.go(Math.ceil(scene.from * rate - 1e-6));
                       }}
                     >
-                      <span>{scene.name}</span>
+                      <span dir="auto">{scene.name}</span>
                     </button>
                   </li>
                 ))}
@@ -209,25 +223,36 @@ export function Timeline(props: {
       <Lanes sound={props.sound} rows={props.rows} folded={folded} />
       <div className="tl-row tl-notes">
         <span className="tl-name">Notes</span>
-        <div className="tl-track">
-          {pins.map((pin) => (
-            <button
-              key={pin.note.id}
-              type="button"
-              className="pin"
-              data-span={pin.to === undefined ? undefined : ""}
-              data-from={pin.from}
-              aria-current={props.selected === pin.note.id ? "true" : undefined}
-              aria-label={`Note ${pin.number} at ${when(pin.note)}: ${pin.note.text}`}
-              style={{
-                left: percent(pin.from),
-                ...(pin.to === undefined ? {} : { width: percent(pin.to - pin.from) }),
-              }}
-              onClick={() => props.onPick(pin)}
-            >
-              <span className="badge">{pin.number}</span>
-            </button>
-          ))}
+        <div className="tl-track" ref={notes}>
+          {stacked(pins, total, width).map((group) => {
+            const [pin, ...rest] = group as [Pin, ...Pin[]];
+            const many = rest.length > 0;
+            const to = many ? undefined : pin.to;
+            const current = group.some((p) => p.note.id === props.selected);
+            return (
+              <button
+                key={pin.note.id}
+                type="button"
+                className="pin"
+                data-span={to === undefined ? undefined : ""}
+                data-count={many ? group.length : undefined}
+                data-from={pin.from}
+                aria-current={current ? "true" : undefined}
+                aria-label={
+                  many
+                    ? `${group.length} notes at ${moment(pin.from)}, open in the list`
+                    : `Note ${pin.number} at ${when(pin.note)}`
+                }
+                style={{
+                  left: percent(pin.from),
+                  ...(to === undefined ? {} : { width: percent(to - pin.from) }),
+                }}
+                onClick={() => (many ? props.onPickMany(pin) : props.onPick(pin))}
+              >
+                <span className="badge">{many ? `×${group.length}` : pin.number}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="tl-over" aria-hidden="true">
