@@ -46,6 +46,12 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const tape = json(join(DEBOUNCE, "tape.json")) as Tape;
 
+/**
+ * For a take that must run out after its page has loaded. The load has the same limit, and on a
+ * busy machine it can take longer than 8 s.
+ */
+const runsOutMs = 20_000;
+
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -266,12 +272,12 @@ describe("a take that cannot go on", { skip, concurrency: 3 }, () => {
       "stuck",
       script,
       [{ do: "move", to: { page: "#q" } }, { do: "click" }],
-      { limitMs: 8000 },
+      { limitMs: runsOutMs },
     );
     const run = await work(app, small);
     assert.match(
       failure(run),
-      /^step 3 \(click\): ran past its limit of 8000 ms: the page at \/ never /,
+      /^step 3 \(click\): ran past its limit of 20000 ms: the page at \/ never /,
     );
     assert.doesNotMatch(failure(run), /server\.mjs/);
     assert.deepEqual(await survivors(run.children), []);
@@ -348,7 +354,7 @@ describe("requests the routes never see", { skip, concurrency: 3 }, () => {
           "main.js": `q.onclick = () => new ${start}("w.js");`,
           "w.js": script.replace("HOST", local.host),
         },
-        { limitMs: 20_000 },
+        { limitMs: 60_000 },
       );
       assert.match(error, /: blocked a request to /);
       assert.ok(error.includes(address.replace("HOST", local.host)), error);
@@ -1098,7 +1104,8 @@ describe("after the last frame", { skip, concurrency: 3 }, () => {
 
   const late = async (name: string, script: string, more: object = { fps: 1 }, at = 700) => {
     const { app, small } = page(name, `setTimeout(() => { ${script} }, ${at});`, [], {
-      limitMs: 8000,
+      // Under the 40 s of the slow answer: a take that waited for it would still run out.
+      limitMs: 30_000,
       ...more,
     });
     writeFileSync(join(app, "server.mjs"), slow);
@@ -1225,11 +1232,11 @@ describe("a server that never returns", { skip, concurrency: 2 }, () => {
   };
 
   test("runs into the step limit and leaves nothing running", async () => {
-    const { app, small } = stuck("spin", 8000);
+    const { app, small } = stuck("spin", runsOutMs);
     const run = await work(app, small);
     assert.match(
       failure(run),
-      /^step \d \(\w+\): ran past its limit of 8000 ms: still waiting for .*\/x /,
+      /^step \d \(\w+\): ran past its limit of 20000 ms: still waiting for .*\/x /,
     );
     assert.deepEqual(await survivors(run.children), []);
   });
@@ -1344,14 +1351,14 @@ describe("a worker's request that never finishes", { skip, concurrency: 3 }, () 
         `unread-${start}`,
         `q.onclick = () => new ${start}("w.js");`,
         click,
-        { limitMs: 8000 },
+        { limitMs: runsOutMs },
       );
       writeFileSync(join(app, "w.js"), script);
       writeFileSync(join(app, "data.json"), "1");
       const error = failure(await work(app, small));
       assert.match(
         error,
-        /ran past its limit of 8000 ms: still waiting for http:\/\/capture\.localhost\//,
+        /ran past its limit of 20000 ms: still waiting for http:\/\/capture\.localhost\//,
       );
       assert.match(error, /shared worker/);
     });

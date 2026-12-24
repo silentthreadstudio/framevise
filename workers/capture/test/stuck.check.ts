@@ -3,16 +3,15 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { app, click, html, link, record, server, skip } from "./pages.ts";
 
-const limitMs = 6000;
 /**
- * For a take that must get as far as the click. The load before it has the same limit, and beside
- * the other files the editor alone can take longer than 6 s.
+ * For a take that must get past its load. The load has the same limit as the steps, and beside the
+ * other files the editor alone can take longer than 6 s.
  */
-const toClickMs = 20_000;
+const limitMs = 20_000;
 
 /** The message of a take that runs out of time. */
 async function overrun(files: Record<string, string>) {
-  const error = await record(app(files), click("#go"), { limitMs: toClickMs }).then(
+  const error = await record(app(files), click("#go"), { limitMs }).then(
     () => assert.fail("the take ran to its end"),
     (error: Error) => error.message,
   );
@@ -60,7 +59,7 @@ describe("a take that runs out of time", { skip, concurrency: 3 }, () => {
     const folder = app({ "index.html": html("x") });
     await assert.rejects(record(folder, [{ do: "hold", ms: 600_000 }], { limitMs }), {
       message:
-        "step 2 (hold): did not finish in its time: it was still taking frames at 6000 ms, the " +
+        "step 2 (hold): did not finish in its time: it was still taking frames at 20000 ms, the " +
         "tape's limitMs; raise limitMs",
     });
   });

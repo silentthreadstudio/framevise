@@ -235,9 +235,10 @@ navigation.navigate("?home");</script>`;
       "index.html": html(link("/never")),
       "server.mjs": server(`if (pathname === "/never") await new Promise(() => {});`),
     });
+    // The load before the click has the same limit: room for a slow start.
     await assert.rejects(
-      record(folder, visit, { limitMs: 8000 }),
-      /ran past its limit of 8000 ms: waiting \d+ s for the browser to finish a navigation/,
+      record(folder, visit, { limitMs: 20_000 }),
+      /ran past its limit of 20000 ms: waiting \d+ s for the browser to finish a navigation/,
     );
   },
 
