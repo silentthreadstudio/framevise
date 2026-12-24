@@ -13,6 +13,7 @@ import {
   ownKeys,
   Path,
   RecordKey,
+  Segment,
   Slug,
   Version,
 } from "./common.ts";
@@ -103,11 +104,32 @@ export type Driver = z.infer<typeof Driver>;
 /** Something that brings its own time. Its id starts its marks, such as `voice:w12.start`. */
 export const FilmSource = z.discriminatedUnion("kind", [
   z.strictObject({ id: Slug, ...voice }),
-  /** A screen recording, driven by a capture tape. */
-  z.strictObject({ id: Slug, kind: z.literal("recording"), tape: FilePath }),
+  /**
+   * A screen recording, driven by a capture tape. `take` is the recorded take: its manifest row
+   * lists `frames.json`, `events.json` and `meta.json`, with `frames.noindex/` beside them.
+   * Without one the recording cannot be placed.
+   */
+  z.strictObject({
+    id: Slug,
+    kind: z.literal("recording"),
+    tape: FilePath,
+    take: AssetId.optional(),
+  }),
 ]);
 export type FilmSource = z.infer<typeof FilmSource>;
 export type VoiceSource = Extract<FilmSource, { kind: "voice" }>;
+export type RecordingSource = Extract<FilmSource, { kind: "recording" }>;
+
+/** The most sources one beat plays, and the most pieces of one of them. */
+export const PLAYS_MAX = 20;
+export const SEGMENTS_MAX = 100;
+
+/** One source as a beat plays it: its pieces, placed at beat-local seconds. */
+export const Play = z.strictObject({
+  source: Slug,
+  segments: z.array(Segment).min(1).max(SEGMENTS_MAX),
+});
+export type Play = z.infer<typeof Play>;
 
 /** Text that says something: not empty, not only spaces. */
 const Said = z.string().regex(/\S/);
@@ -120,7 +142,9 @@ export const BeatRef = z.strictObject({
   /** Exact length in seconds; the beat's window follows from the order of `beats`. */
   dur: z.number().positive(),
   dir: Path,
-  /** A slice of the take, placed at a beat-local time. */
+  /** What the beat plays of the film's sources, one entry each. */
+  plays: z.array(Play).min(1).max(PLAYS_MAX).optional(),
+  /** The older form of one `plays` entry: a slice of the source `voice`, at a beat-local time. */
   voice: z
     .strictObject({
       slice: z.tuple([z.number().nonnegative(), z.number().nonnegative()]),
@@ -340,4 +364,11 @@ export function filmSources({
 /** The film's voice, when it has one. */
 export function voiceSource(film: Pick<Film, "timeline" | "sources">): VoiceSource | undefined {
   return filmSources(film).find((s): s is VoiceSource => s.kind === "voice");
+}
+
+/** Everything a beat plays, its `voice` slice read as one entry of the source `voice`. */
+export function beatPlays({ voice, plays }: Pick<BeatRef, "voice" | "plays">): Play[] {
+  if (!voice) return plays ?? [];
+  const [from, to] = voice.slice;
+  return [{ source: "voice", segments: [{ from, to, at: voice.at }] }, ...(plays ?? [])];
 }

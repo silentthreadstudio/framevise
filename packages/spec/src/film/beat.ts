@@ -82,6 +82,22 @@ export const GlanceArea = z.strictObject({
 });
 export type GlanceArea = z.infer<typeof GlanceArea>;
 
+/** One sound for every event of a kind in the recordings a beat plays. */
+export const TakeSound = z.strictObject({
+  asset: AssetId,
+  gainDb: z.number().min(-120).max(24),
+});
+export type TakeSound = z.infer<typeof TakeSound>;
+
+/** The sounds of a recording's events, each placed one frame after the picture that shows it. */
+export const TakeSounds = z.strictObject({
+  key: TakeSound.optional(),
+  click: TakeSound.optional(),
+  save: TakeSound.optional(),
+  request: TakeSound.optional(),
+});
+export type TakeSounds = z.infer<typeof TakeSounds>;
+
 export const Beat = z.strictObject({
   id: Slug,
   /** Picture cues the critics check against their words. */
@@ -89,6 +105,7 @@ export const Beat = z.strictObject({
   /** Beat-local animation cues the composition reads; others reference them as `beat:<id>.cue:<name>`. */
   cues: ownKeys(z.record(RecordKey, z.union([FormatCueTime, z.array(CueTime)]))),
   sfx: z.array(SfxEvent),
+  takeSounds: TakeSounds.optional(),
   /** The text on screen that is there to be read, judged by the reading-time check. */
   text: z.array(BeatText).optional(),
   /** Where small text is seen and not read. */

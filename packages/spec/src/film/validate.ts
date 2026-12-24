@@ -183,6 +183,13 @@ export class Misses<T extends { rule: string; file: string; path: string; messag
 }
 
 const FILM = "film.json";
+/** A field the schema knows and nothing reads yet, refused so no film renders without it. */
+const notYet = (file: string, path: string, beat: string, field: string): Issue => ({
+  rule: "source",
+  file,
+  path,
+  message: `beat "${shortName(beat)}" uses ${field}, which is not read yet: take it out`,
+});
 const beatFile = (id: string) => `beats/${shortName(id)}/beat.json`;
 
 /** Zod's message, but for unknown keys too many or too long to repeat. */
@@ -278,6 +285,9 @@ export function validateFilm(input: FilmInput): Issue[] {
       }));
       return;
     }
+    if (ref.plays) {
+      issues.add("source", () => notYet(FILM, `/beats/${i}/plays`, ref.id, "plays"));
+    }
     // Own keys only: a beat id such as `constructor` must not find Object.prototype.
     const raw = Object.hasOwn(input.beats ?? {}, ref.id) ? input.beats?.[ref.id] : undefined;
     if (raw === undefined) {
@@ -290,6 +300,9 @@ export function validateFilm(input: FilmInput): Issue[] {
       return;
     }
     const beat = Beat.safeParse(raw);
+    if (beat.success && beat.data.takeSounds) {
+      issues.add("source", () => notYet(beatFile(ref.id), "/takeSounds", ref.id, "takeSounds"));
+    }
     if (beat.success) beats.set(ref.id, beat.data);
     else shapeIssues(issues, beatFile(ref.id), beat.error);
   });
