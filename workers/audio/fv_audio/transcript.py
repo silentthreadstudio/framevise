@@ -18,7 +18,6 @@ floor + 3 dB. Digital silence is a pause and is never room tone."""
 import contextlib
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import models, task
-from .audio_io import FORMATS, LOAD_SECONDS, AudioError, load
+from .audio_io import FORMATS, AudioError, Hung, load, run_program
 from .groups import require
 from .mix import JobError, _obj, _path, progress
 
@@ -351,11 +350,11 @@ def probe(path: Path) -> float:
     args = ["ffprobe", "-v", "error", "-format_whitelist", FORMATS, "-show_entries"]
     args += ["stream=codec_type,start_time:stream_disposition=attached_pic", "-of", "json", str(path)]
     try:
-        done = subprocess.run(args, capture_output=True, timeout=LOAD_SECONDS)
+        done = run_program(args, f"reading {path.name}")
     except FileNotFoundError:
         raise JobError("ffprobe, which comes with ffmpeg, is not on the PATH") from None
-    except subprocess.TimeoutExpired:
-        raise JobError(_broken(path)) from None
+    except Hung as e:
+        raise JobError(str(e)) from None
     if done.returncode != 0:
         raise JobError(_broken(path))
     streams = json.loads(done.stdout).get("streams", [])
@@ -391,6 +390,8 @@ def sound_of(path: Path) -> np.ndarray:
             # Two channels in opposite phase cancel when mixed to one: take the louder of the two.
             both = load(path, channels=2, rate=RATE, track=0, seconds=LONGEST)
             audio = both[:, int(np.argmax(np.abs(both).max(axis=0)))]
+    except Hung as e:
+        raise JobError(str(e)) from None
     except AudioError:
         raise JobError(_broken(path)) from None
     if not len(audio) or abs(audio).max() < SILENCE:

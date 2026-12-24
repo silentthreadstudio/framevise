@@ -311,13 +311,6 @@ def test_a_playlist_is_not_audio(tmp_path):
             fv_audio.audio_io.load(tmp_path / name)
 
 
-def test_ffmpeg_is_stopped_at_the_time_limit(tmp_path, monkeypatch):
-    write_wav(tmp_path / "a.wav", speechy(1.0))
-    monkeypatch.setattr(fv_audio.audio_io, "LOAD_SECONDS", 0.001)
-    with pytest.raises(fv_audio.audio_io.AudioError, match="did not finish in 0.001 s"):
-        fv_audio.audio_io.load(tmp_path / "a.wav")
-
-
 @pytest.fixture
 def no_hard_links(monkeypatch):
     """os.link fails as it does on exFAT."""

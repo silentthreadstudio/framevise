@@ -42,7 +42,7 @@ FAULTS = {
     "later, on a temporary file": lambda m: m.setattr(
         fv_audio.follow.Track, "write", after(4, fv_audio.follow.Track.write)
     ),
-    "in ffmpeg": lambda m: m.setattr(fv_audio.follow.subprocess, "run", ffmpeg_out_of_room),
+    "in ffmpeg": lambda m: m.setattr(fv_audio.follow, "run_program", ffmpeg_out_of_room),
     "on the second wav": lambda m: m.setattr(fv_audio.mix, "save", after(1, fv_audio.mix.save)),
 }
 

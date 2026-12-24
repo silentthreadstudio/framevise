@@ -1,13 +1,24 @@
 """Sound files in and out. Decoding and the compressor run in ffmpeg, as a separate program."""
 
+import os
+import signal
 import subprocess
+import sys
+import threading
 import wave
 from pathlib import Path
 
 import numpy as np
 
 SR = 48000  # every bus runs at 48 kHz; the K-weighting coefficients in loudness.py assume it
-LOAD_SECONDS = 60  # the longest ffmpeg may take to decode one file
+# How long an ffmpeg or ffprobe may show no progress before it is taken to hang: long enough for a slow disk
+# or a file the system is still fetching, and no limit on how long an honest run takes. Looks are counted, not
+# seconds, so that a Mac that slept does not read as a hang.
+QUIET_SECONDS = 120
+LOOKS = 12  # in QUIET_SECONDS
+# Progress is new output, more of an input file read, an output file written to, or this much more processor
+# time: a run may say nothing for long and still work. So one that hangs while it spins is not caught.
+CPU_SECONDS = 0.2
 # The containers a sound file may be. A playlist (hls, concat, dash) names other files or addresses and
 # can keep ffmpeg waiting for ever, so it is not one.
 FORMATS = "wav,w64,aiff,caf,au,flac,mp3,ogg,aac,ac3,eac3,amr,asf,mov,matroska,mpeg,mpegts,avi"
@@ -17,11 +28,144 @@ class AudioError(Exception):
     """A sound file could not be read or written, or ffmpeg failed."""
 
 
-def _ffmpeg(args: list[str], data: bytes | None = None, seconds: float | None = None) -> bytes:
+class Hung(AudioError):
+    """A program stopped answering, twice."""
+
+
+def run_program(
+    args: list[str], doing: str, *, data: bytes | None = None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
+) -> subprocess.CompletedProcess:
+    """subprocess.run() with stderr captured, of a program that may hang: one that shows no progress is
+    stopped with its children and started once more, its files as they were. Raises Hung the second time."""
+    files = [f for f in (stdin, stdout) if not isinstance(f, int)]
+    before = [(f, f.tell(), os.fstat(f.fileno()).st_size) for f in files]
+    for again in (True, False):
+        done = _attempt(args, data, stdin, stdout)
+        if done is not None:
+            return done
+        then = "it is tried once more" if again else "again"
+        print(f"{args[0]} stopped answering while {doing}: stopped, {then}", file=sys.stderr, flush=True)
+        for f, at, size in before:
+            if f is stdout:  # cut what the try wrote, and give a file that was longer its length back
+                os.ftruncate(f.fileno(), at)
+                os.ftruncate(f.fileno(), size)
+            f.seek(at)
+    raise Hung(
+        f"{args[0]} stopped answering twice while {doing}, and was stopped: "
+        "try again; if it happens again, restart framevise"
+    )
+
+
+def _attempt(args: list[str], data: bytes | None, stdin, stdout) -> subprocess.CompletedProcess | None:
+    """One run of `args`; None when it hung."""
+    child = subprocess.Popen(
+        args, stdin=stdin if data is None else subprocess.PIPE, stdout=stdout, stderr=subprocess.PIPE
+    )
+    said: dict[str, list[bytes]] = {"out": [], "err": []}
+    moved = [0]  # bytes through the pipes
+
+    def read(pipe, into):
+        while chunk := pipe.read1(1 << 16):
+            into.append(chunk)
+            moved[0] += len(chunk)
+
+    def feed():
+        view = memoryview(data)
+        try:
+            for i in range(0, len(view), 1 << 16):
+                child.stdin.write(view[i : i + (1 << 16)])
+                moved[0] += 1
+            child.stdin.close()
+        except (BrokenPipeError, ValueError):
+            pass  # it ended without reading it all
+
+    pipes = [(child.stdout, "out"), (child.stderr, "err")]
+    threads = [threading.Thread(target=read, args=(p, said[k]), daemon=True) for p, k in pipes if p]
+    if data is not None:
+        threads.append(threading.Thread(target=feed, daemon=True))
+    for t in threads:
+        t.start()
+
+    def shown():
+        read_to = None if isinstance(stdin, int) else os.lseek(stdin.fileno(), 0, os.SEEK_CUR)
+        stat = None if isinstance(stdout, int) else os.fstat(stdout.fileno())
+        return moved[0], read_to, stat and (stat.st_size, stat.st_mtime_ns)
+
+    hung = False
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", *args], input=data, capture_output=True, timeout=seconds)
-    except subprocess.TimeoutExpired:
-        raise AudioError(f"ffmpeg did not finish in {seconds:g} s and was stopped") from None
+        last, mark, quiet = shown(), None, 0
+        while True:
+            try:
+                child.wait(QUIET_SECONDS / LOOKS)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            now = shown()
+            if now != last:
+                last, mark, quiet = now, None, 0
+                continue
+            cpu = _cpu_seconds(child.pid)
+            if cpu is None:
+                continue
+            if mark is not None and cpu - mark >= CPU_SECONDS:
+                mark, quiet = cpu, 0
+                continue
+            mark = cpu if mark is None else mark
+            quiet += 1
+            if quiet >= LOOKS:
+                hung = True
+                break
+    finally:
+        if child.poll() is None:
+            _kill_tree(child.pid)
+        child.wait()
+        for t in threads:
+            t.join(5)
+    if hung:
+        return None
+    out = b"".join(said["out"]) if child.stdout else None
+    return subprocess.CompletedProcess(args, child.returncode, out, b"".join(said["err"]))
+
+
+def _ps(*args: str) -> str:
+    """What ps says; nothing when it cannot be asked."""
+    try:
+        return subprocess.run(["/bin/ps", *args], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _cpu_seconds(pid: int) -> float | None:
+    """The processor time `pid` has taken, from ps's [[days-]hours:]minutes:seconds."""
+    said = _ps("-o", "time=", "-p", str(pid)).strip()
+    if not said:
+        return None
+    days, _, clock = said.rpartition("-")
+    seconds = 0.0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + float(part.replace(",", "."))
+    return seconds + 86400 * int(days or 0)
+
+
+def _kill_tree(pid: int) -> None:
+    """Kills `pid` and everything below it. They stay in the worker's group, which a cancelled job ends."""
+    below: dict[int, list[int]] = {}
+    for line in _ps("-A", "-o", "pid=,ppid=").splitlines():
+        child, parent = map(int, line.split())
+        below.setdefault(parent, []).append(child)
+    tree = [pid]
+    for p in tree:
+        tree += below.get(p, [])
+    for p in tree:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _ffmpeg(args: list[str], doing: str, data: bytes | None = None) -> bytes:
+    try:
+        r = run_program(["ffmpeg", "-v", "error", *args], doing, data=data)
     except FileNotFoundError:
         raise AudioError("ffmpeg is not on the PATH") from None
     if r.returncode != 0:
@@ -41,7 +185,7 @@ def load(
     args += [] if seconds is None else ["-t", str(seconds)]
     args += ["-f", "f32le", "-ac", str(channels), "-ar", str(rate), "-"]
     try:
-        raw = _ffmpeg(args, seconds=LOAD_SECONDS)
+        raw = _ffmpeg(args, f"reading {path.name}")
     except AudioError as e:
         if "not on whitelist" not in str(e):
             raise
@@ -55,6 +199,7 @@ def ffmpeg_filter(x: np.ndarray, af: str) -> np.ndarray:
     raw = _ffmpeg(
         ["-f", "f64le", "-ac", "2", "-ar", str(SR), "-i", "-", "-af", af]
         + ["-f", "f64le", "-ac", "2", "-ar", str(SR), "-"],
+        "filtering the sound",
         x.astype(np.float64).tobytes(),
     )
     y = np.frombuffer(raw, np.float64).reshape(-1, 2)
