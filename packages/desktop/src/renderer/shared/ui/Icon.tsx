@@ -2,6 +2,15 @@
 const PATHS = {
   films: "M2.75 2.75h4v4h-4zM9.25 2.75h4v4h-4zM2.75 9.25h4v4h-4zM9.25 9.25h4v4h-4z",
   alert: "M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5ZM8 4.75v4M8 11v.25",
+  play: "M5 3.25v9.5L13 8Z",
+  pause: "M5.5 3.5v9M10.5 3.5v9",
+  back: "M10.5 4 6 8l4.5 4M4 4v8",
+  forward: "M5.5 4 10 8l-4.5 4M12 4v8",
+  sound: "M2.5 6h2.5L8.5 3v10L5 10H2.5ZM11 5.75a3.2 3.2 0 0 1 0 4.5M13 4a5.7 5.7 0 0 1 0 8",
+  muted: "M2.5 6h2.5L8.5 3v10L5 10H2.5ZM11 6l3.5 4M14.5 6 11 10",
+  down: "M4 6l4 4 4-4",
+  right: "M6 4l4 4-4 4",
+  left: "M10 4 6 8l4 4",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

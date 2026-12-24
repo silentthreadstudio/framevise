@@ -329,3 +329,13 @@ export function timecode(frame: number, fps: number): string {
   const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
   return [...parts, frame % whole].map(two).join(":");
 }
+
+/** `0:17.00`: minutes and seconds, to `digits` of a second. Never rounded up into the next one. */
+export function moment(seconds: number, digits = 2): string {
+  const unit = 10 ** digits;
+  const whole = Math.floor(Math.max(seconds, 0) * unit + 1e-6);
+  const rest = ((whole % (60 * unit)) / unit).toFixed(digits);
+  const [second = "0", part] = rest.split(".");
+  const written = `${Math.floor(whole / (60 * unit))}:${second.padStart(2, "0")}`;
+  return part ? `${written}.${part}` : written;
+}

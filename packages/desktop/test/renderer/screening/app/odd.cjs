@@ -15,7 +15,7 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('[data-part=bar]').dataset.engine === 'online'", "online");
   const video = "document.querySelector('.screen-video[data-active]')";
   const button = (name) =>
-    `[...document.querySelectorAll('.control-row button')].find((b) => b.textContent === '${name}')`;
+    `[...document.querySelectorAll('.steps button')].find((b) => b.ariaLabel === '${name}')`;
 
   for (const film of ["offset", "noedit", "trim"]) {
     await go(`${film}.film`, `${loaded} && document.querySelector('.problems')`);
@@ -31,7 +31,7 @@ module.exports = async ({ app, win }) => {
     // No frame number, anywhere, and nothing that would move by one.
     await expect(`${readout}.textContent === 'No frame numbers'`, `${film} gives no number`);
     await expect(`${readout}.dataset.frame === ''`, `${film} reports none`);
-    await expect(`${button("Back 1")}.disabled && ${button("Forward 1")}.disabled`, "no steps");
+    await expect(`${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`, "no steps");
     await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
     await expect(
       "!document.querySelector('.keys').textContent.includes('one frame')",
@@ -60,7 +60,7 @@ module.exports = async ({ app, win }) => {
       `${film} says so`,
     );
     await expect(`${readout}.dataset.frame === ''`, `${film} reports no number`);
-    await expect(`${button("Back 1")}.disabled && ${button("Forward 1")}.disabled`, "no steps");
+    await expect(`${button("Back one frame")}.disabled && ${button("Forward one frame")}.disabled`, "no steps");
     await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
     await expect(`!${approve}.disabled`, `${film} can be approved`);
     await pause(1200);

@@ -1,14 +1,6 @@
 /** A gate that is watched: one player over the deliverables, and beside it the board's decision. */
 import type { FormatId, RoomGate, Verdict } from "@framevise/spec";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Connection,
   NO_ANSWER,
@@ -29,6 +21,7 @@ import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
 import { formatName, stepTitle } from "../../shared/words.ts";
 import { Controls } from "./Controls.tsx";
+import { KeyList } from "./KeyList.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
 import {
@@ -46,6 +39,7 @@ import {
 import { Screen } from "./Screen.tsx";
 import { Takes } from "./Takes.tsx";
 import { createTransport } from "./transport.ts";
+import { useStanding } from "./use-transport.ts";
 
 export interface ScreeningProps {
   gateId: string;
@@ -246,7 +240,8 @@ export function Room(props: RoomProps) {
   // Frame numbers are said only of a file known to start at zero, to be whole and to have frames of
   // one length: with uneven ones, time does not say which frame is on screen.
   const numbered = facts?.exact === true && !facts.variable;
-  const position = useSyncExternalStore(transport.subscribe, transport.current, transport.current);
+  // Only what changes the room's shape: the clock is written by the controls themselves.
+  const settling = useStanding(transport, (p) => p.shown === undefined);
   const element = file && loads.get(file.path) !== "failed" ? elements.get(file.path) : undefined;
   const length = facts?.frames;
   useEffect(() => transport.attach(element, length, rate), [transport, element, length, rate]);
@@ -424,7 +419,7 @@ export function Room(props: RoomProps) {
   const problems = parts.flatMap((p) =>
     formats.flatMap((f): Problem[] => {
       const video = p.files[f];
-      const where = parts.length > 1 ? `${p.label} · ${formatName(f)}` : f;
+      const where = parts.length > 1 ? `${p.label} · ${formatName(f)}` : formatName(f);
       const load = video && loads.get(video.path);
       const wrong = video && shape && mismatch(f, shape, seen.get(video.path));
       if (!video) return [{ where, missing: true }];
@@ -452,10 +447,14 @@ export function Room(props: RoomProps) {
   const picture = file ? seen.get(file.path)?.size : undefined;
   const title = stepTitle(gate);
 
+  const ratio = declared ? ratioOf(declared) : 16 / 9;
+  // Narrower than 4:5, the picture takes the height and everything else stands beside it.
+  const tall = ratio < TALL;
+
   return (
-    <div className="board screening">
+    <div className="bench screening" data-shape={tall ? "tall" : "wide"}>
       <main
-        className="work"
+        className="bench-main"
         // A click leaves the focus where it was, so Space stays the player's after one.
         onMouseDown={(event) => {
           if ((event.target as Element).closest("button")) event.preventDefault();
@@ -471,170 +470,178 @@ export function Room(props: RoomProps) {
           }
         }}
       >
-        <header className="board-head">
-          {detail.mode === "lab" && <p className="muted">Lab film</p>}
-          <h1 ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
-          <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
-            Go to the decision
-          </Button>
-        </header>
-        <Notices
-          online={online}
-          stale={props.stale}
-          staleReads={props.staleReads}
-          reopened={reopened > 0 && pending}
-          lastAsked={lastAsked?.note}
-          notes={detail.notes.filter((n) => n.state !== "closed")}
-          where={() => undefined}
-          onReread={props.onReread}
-          submission={noticed}
-          planUnread={false}
-        />
-        {reading.film === "unreadable" && (
-          <Notice tone="bad">
-            {reading.silent
-              ? "Nothing can be played until film.json is read."
-              : "film.json could not be read, so nothing can be played."}
-          </Notice>
-        )}
-        {takes && (
-          <Takes
-            options={offered}
-            parts={parts}
-            sounds={sounds}
-            source={source}
-            playing={part?.id}
-            heard={heard}
-            onWatch={watch}
-            pick={picked}
-            {...(pending
-              ? {
-                  // Picking a take puts it on screen: nothing is picked that was not shown.
-                  onPick: (id: string) => {
-                    update((d) => ({ ...d, pick: id }));
-                    const take = parts.find((p) => p.option === id);
-                    if (take) watch(take.id);
-                  },
-                }
-              : {})}
+        <div className="bench-top">
+          <Notices
+            online={online}
+            stale={props.stale}
+            staleReads={props.staleReads}
+            reopened={reopened > 0 && pending}
+            lastAsked={lastAsked?.note}
+            notes={detail.notes.filter((n) => n.state !== "closed")}
+            where={() => undefined}
+            onReread={props.onReread}
+            submission={noticed}
+            planUnread={false}
           />
-        )}
-        {problems.length > 0 && (
-          <ul className="problems" aria-label="Files with a problem">
-            {problems.map((problem) => (
-              <li key={problem.where}>
-                <strong>{problem.where}</strong>
-                {"missing" in problem && <Notice tone="bad">There is no file for this.</Notice>}
-                {"wrong" in problem && <Notice tone="bad">{problem.wrong}</Notice>}
-                {"path" in problem && <FileNotice load={loads.get(problem.path)} />}
-              </li>
-            ))}
-          </ul>
-        )}
-        {part && format && fps && (
-          <section className="player" aria-label="Player">
-            <div className="versions">
-              {beats.length > 1 && (
-                <Segmented label="Beat">
-                  {beats.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      aria-pressed={b.id === part.id}
-                      onClick={() => watch(b.id)}
-                    >
-                      {b.label}
-                    </button>
-                  ))}
-                </Segmented>
-              )}
-              <Segmented label="Format">
-                {formats.map((f) => {
-                  const video = part.files[f];
-                  const load = video ? (loads.get(video.path) ?? "loading") : "missing";
-                  return (
-                    <button
-                      key={f}
-                      type="button"
-                      aria-pressed={f === format}
-                      data-load={load}
-                      onClick={() => setChosen((c) => ({ ...c, format: f }))}
-                    >
-                      {formatName(f)}
-                      {load !== "ready" && <span className="state"> {STATES[load]}</span>}
-                    </button>
-                  );
-                })}
-              </Segmented>
-              <p className="facts muted">
-                {parts.length > 1 && `${part.label} · `}
-                {picture && `${picture.w} × ${picture.h} · `}
-                {Math.round((facts?.rate ?? fps) * 100) / 100} fps
-                {facts?.variable && " · variable frame rate"}
-              </p>
-            </div>
-            {/* A click on the picture is the Play button again, for the mouse. */}
-            <Well
-              className="screen-frame"
-              data-takes={takes ? "" : undefined}
-              data-settling={position.shown === undefined ? "" : undefined}
-              style={{ "--ratio": declared ? ratioOf(declared) : 16 / 9 } as CSSProperties}
-              onClick={() => transport.toggle()}
-            >
-              {files
-                .filter((f) => f.kind === "video" && parts.some((p) => has(p.files, f.path)))
-                .map((video) => (
-                  <Screen
-                    key={client.mediaUrl(film, video.path, revision)}
-                    client={client}
-                    film={film}
-                    file={video}
-                    label={`${title}, ${format ? formatName(format) : "the film"}`}
-                    revision={revision}
-                    active={video.path === file?.path}
-                    muted={muted}
-                    report={report}
-                    onSeen={onSeen}
-                    onElement={onElement}
-                  />
-                ))}
-              {!file && <p className="missing">No {format && formatName(format)} file to show.</p>}
-              {file && loads.get(file.path) === undefined && !picture && (
-                <p className="screen-wait muted">Loading.</p>
-              )}
-            </Well>
-            <Controls
-              transport={transport}
-              position={position}
-              fps={rate}
-              numbered={numbered}
-              checking={file !== undefined && loads.get(file.path) === undefined}
-              muted={muted}
-              onMute={setMuted}
-              silent={facts?.sound === false}
-              disabled={!element}
-              choices={{
-                formats: formats.length > 1,
-                takes: parts.filter((p) => p.option).length > 1,
-                beats: beats.length > 1,
-              }}
-            />
-          </section>
-        )}
-        {aside.length > 0 && (
-          <section className="set-aside" aria-labelledby="aside-title">
-            <h2 id="aside-title">Other pictures and sound, not played here</h2>
-            <p>You are deciding on what the player shows. None of these stands in for it.</p>
-            <ul className="aside-list">
-              {aside.map((f) => (
-                <li key={f.path}>
-                  {named(f.path)} <span className="muted">{size(f.bytes)}</span>
+          {reading.film === "unreadable" && (
+            <Notice tone="bad">
+              {reading.silent
+                ? "Nothing can be played until film.json is read."
+                : "film.json could not be read, so nothing can be played."}
+            </Notice>
+          )}
+          {problems.length > 0 && (
+            <ul className="problems" aria-label="Files with a problem">
+              {problems.map((problem) => (
+                <li key={problem.where}>
+                  <strong>{problem.where}</strong>
+                  {"missing" in problem && <Notice tone="bad">There is no file for this.</Notice>}
+                  {"wrong" in problem && <Notice tone="bad">{problem.wrong}</Notice>}
+                  {"path" in problem && <FileNotice load={loads.get(problem.path)} />}
                 </li>
               ))}
             </ul>
-          </section>
+          )}
+        </div>
+        <section className="viewer" aria-label="Player">
+          <header className="viewer-head">
+            {part && format && fps && (
+              <div className="versions">
+                {beats.length > 1 && (
+                  <Segmented label="Beat">
+                    {beats.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-pressed={b.id === part.id}
+                        onClick={() => watch(b.id)}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </Segmented>
+                )}
+                <Segmented label="Format">
+                  {formats.map((f) => {
+                    const video = part.files[f];
+                    const load = video ? (loads.get(video.path) ?? "loading") : "missing";
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        aria-pressed={f === format}
+                        data-load={load}
+                        onClick={() => setChosen((c) => ({ ...c, format: f }))}
+                      >
+                        {formatName(f)}
+                        {load !== "ready" && <span className="state"> {STATES[load]}</span>}
+                      </button>
+                    );
+                  })}
+                </Segmented>
+                <p className="facts muted">
+                  {parts.length > 1 && `${part.label} · `}
+                  {picture && `${picture.w} × ${picture.h} · `}
+                  {Math.round((facts?.rate ?? fps) * 100) / 100} fps
+                  {facts?.variable && " · variable frame rate"}
+                </p>
+              </div>
+            )}
+            <div className="viewer-title">
+              {detail.mode === "lab" && <p className="muted">Lab film</p>}
+              <h1 ref={heading} tabIndex={-1}>
+                {title}
+              </h1>
+              <Button variant="quiet" className="to-decision" onClick={() => jump(DECISION_ID)}>
+                Go to the decision
+              </Button>
+            </div>
+          </header>
+          {part && format && fps && (
+            <>
+              {/* A click on the picture is the Play button again, for the mouse. */}
+              <div className="stage" style={{ "--ratio": ratio } as CSSProperties}>
+                <Well
+                  className="screen-frame"
+                  data-settling={settling ? "" : undefined}
+                  onClick={() => transport.toggle()}
+                >
+                  {files
+                    .filter((f) => f.kind === "video" && parts.some((p) => has(p.files, f.path)))
+                    .map((video) => (
+                      <Screen
+                        key={client.mediaUrl(film, video.path, revision)}
+                        client={client}
+                        film={film}
+                        file={video}
+                        label={`${title}, ${format ? formatName(format) : "the film"}`}
+                        revision={revision}
+                        active={video.path === file?.path}
+                        muted={muted}
+                        report={report}
+                        onSeen={onSeen}
+                        onElement={onElement}
+                      />
+                    ))}
+                  {!file && (
+                    <p className="missing">No {format && formatName(format)} file to show.</p>
+                  )}
+                  {file && loads.get(file.path) === undefined && !picture && (
+                    <p className="screen-wait muted">Loading.</p>
+                  )}
+                </Well>
+              </div>
+              <Controls
+                transport={transport}
+                fps={rate}
+                numbered={numbered}
+                checking={file !== undefined && loads.get(file.path) === undefined}
+                muted={muted}
+                onMute={setMuted}
+                silent={facts?.sound === false}
+                disabled={!element}
+              />
+            </>
+          )}
+        </section>
+        {(takes || aside.length > 0) && (
+          <div className="bench-left">
+            {takes && (
+              <Takes
+                options={offered}
+                parts={parts}
+                sounds={sounds}
+                source={source}
+                playing={part?.id}
+                heard={heard}
+                onWatch={watch}
+                pick={picked}
+                {...(pending
+                  ? {
+                      // Picking a take puts it on screen: nothing is picked that was not shown.
+                      onPick: (id: string) => {
+                        update((d) => ({ ...d, pick: id }));
+                        const take = parts.find((p) => p.option === id);
+                        if (take) watch(take.id);
+                      },
+                    }
+                  : {})}
+              />
+            )}
+            {aside.length > 0 && (
+              <section className="set-aside" aria-labelledby="aside-title">
+                <h2 id="aside-title">Other pictures and sound, not played here</h2>
+                <p>You are deciding on what the player shows. None of these stands in for it.</p>
+                <ul className="aside-list">
+                  {aside.map((f) => (
+                    <li key={f.path}>
+                      {named(f.path)} <span className="muted">{size(f.bytes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
         )}
       </main>
       <aside
@@ -670,11 +677,24 @@ export function Room(props: RoomProps) {
           where={() => undefined}
         >
           {!pending && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
+          {part && (
+            <KeyList
+              numbered={numbered}
+              choices={{
+                formats: formats.length > 1,
+                takes: parts.filter((p) => p.option).length > 1,
+                beats: beats.length > 1,
+              }}
+            />
+          )}
         </Decision>
       </aside>
     </div>
   );
 }
+
+/** Under this width to height, a format is laid out upright. 4:5 is not under it. */
+const TALL = 0.79;
 
 type Problem = { where: string } & ({ missing: true } | { wrong: string } | { path: string });
 

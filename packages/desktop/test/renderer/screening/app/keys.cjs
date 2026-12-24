@@ -67,9 +67,9 @@ module.exports = async ({ app, win }) => {
 
   const SUBJECTS = {
     Approve: ".verdicts .primary",
-    "a key": ".control-row button:first-of-type",
+    "a key": ".steps button:first-of-type",
     "a quiet button": "header button.quiet",
-    Play: ".control-row button.play",
+    Play: ".steps button.play",
     "one of a few": ".segmented button[aria-pressed=false]",
     "the chosen one of a few": ".segmented button[aria-pressed=true]",
   };
@@ -111,7 +111,7 @@ module.exports = async ({ app, win }) => {
   }
 
   // A key held down answers the pointer and the press like any other.
-  const mute = ".control-row button[aria-pressed]";
+  const mute = ".transport button.mute";
   await js(`document.querySelector('${mute}').click()`);
   await until(`document.querySelector('${mute}[aria-pressed=true]')`, "held");
   const held = {};

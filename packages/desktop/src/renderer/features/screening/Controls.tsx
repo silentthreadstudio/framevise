@@ -1,12 +1,13 @@
-/** The scrubber, play and step buttons, where the picture is, and the keys that do the same. */
+/** The transport under the picture: the time with its frame, play and step, and mute. */
 
-import { Notice } from "../../shared/ui/index.ts";
-import { timecode } from "./model.ts";
-import type { Position, Transport } from "./transport.ts";
+import { useRef } from "react";
+import { Icon, Notice } from "../../shared/ui/index.ts";
+import { moment, timecode } from "./model.ts";
+import type { Transport } from "./transport.ts";
+import { usePaint, useStanding } from "./use-transport.ts";
 
 export function Controls(props: {
   transport: Transport;
-  position: Position;
   fps: number;
   /** The file is known to be one whose frames can be counted. */
   numbered: boolean;
@@ -17,106 +18,101 @@ export function Controls(props: {
   /** The file on screen has no sound track. */
   silent: boolean;
   disabled: boolean;
-  /** What F, T and B do here, when there is more than one to choose from. */
-  choices: { formats: boolean; takes: boolean; beats: boolean };
 }) {
-  const { transport, position, fps, disabled, choices } = props;
-  const { shown, wanted, playing, frames } = position;
-  const last = Math.max(frames - 1, 0);
-  const off = disabled || frames === 0;
+  const { transport, fps, disabled } = props;
+  const playing = useStanding(transport, (p) => p.playing);
+  const off = useStanding(transport, (p) => p.frames === 0) || disabled;
   const unnumbered = off || !props.numbered;
   const why = off ? "No picture" : props.checking ? "Checking the file" : "No frame numbers";
+
+  const scrubber = useRef<HTMLInputElement>(null);
+  const readout = useRef<HTMLParagraphElement>(null);
+  const said = useRef<HTMLSpanElement>(null);
+  const time = useRef<HTMLSpanElement>(null);
+  const count = useRef<HTMLSpanElement>(null);
+  usePaint(transport, ({ shown, wanted, frames }) => {
+    const last = Math.max(frames - 1, 0);
+    const bar = scrubber.current;
+    if (bar) {
+      bar.max = String(last);
+      bar.value = String(unnumbered ? 0 : wanted);
+      const text = unnumbered ? why : `Frame ${wanted} of ${last}, ${timecode(wanted, fps)}`;
+      bar.setAttribute("aria-valuetext", text);
+    }
+    const out = readout.current;
+    if (!out || !said.current || !time.current || !count.current) return;
+    out.dataset.frame = unnumbered ? "" : String(shown ?? "");
+    out.dataset.wanted = String(wanted);
+    out.dataset.frames = String(frames);
+    // With no file on screen there is no position: the last one belongs to another file. And the
+    // number asked for is not said over a picture that may be another.
+    const known = !unnumbered && shown !== undefined;
+    said.current.textContent = unnumbered ? why : known ? "" : "not yet on screen";
+    time.current.textContent = known ? moment(shown / fps) : "";
+    count.current.textContent = known ? `frame ${shown} / ${last}` : "";
+  });
+
   return (
     <div className="controls">
       <input
+        ref={scrubber}
         type="range"
         className="scrubber"
         aria-label="Position in the film, by frame"
-        aria-valuetext={unnumbered ? why : `Frame ${wanted} of ${last}, ${timecode(wanted, fps)}`}
         min={0}
-        max={last}
         step={1}
-        value={unnumbered ? 0 : wanted}
+        defaultValue={0}
         disabled={unnumbered}
         onChange={(event) => transport.go(Number(event.target.value))}
       />
-      <div className="control-row">
-        <button type="button" disabled={unnumbered} onClick={() => transport.step(-1)}>
-          Back 1
-        </button>
-        <button type="button" className="play" disabled={off} onClick={() => transport.toggle()}>
-          {playing ? "Pause" : "Play"}
-        </button>
-        <button type="button" disabled={unnumbered} onClick={() => transport.step(1)}>
-          Forward 1
-        </button>
-        <p
-          className="readout"
-          data-frame={unnumbered ? "" : (shown ?? "")}
-          data-wanted={wanted}
-          data-frames={frames}
-        >
-          {/* With no file on screen there is no position: the last one belongs to another file. */}
-          {unnumbered ? (
-            <span className="muted">{why}</span>
-          ) : shown === undefined ? (
-            // The number asked for is not said over a picture that may be another.
-            <span className="muted">not yet on screen</span>
-          ) : (
-            <>
-              <span className="timecode">{timecode(shown, fps)}</span>
-              <span>
-                frame {shown} <span className="muted">/ {last}</span>
-              </span>
-            </>
-          )}
+      <div className="transport">
+        <p className="readout" ref={readout} data-frame="">
+          <span className="muted why" ref={said} />
+          <span className="timecode" ref={time} />
+          <span className="framecount" ref={count} />
         </p>
+        <div className="steps">
+          <button
+            type="button"
+            title="Back one frame"
+            aria-label="Back one frame"
+            disabled={unnumbered}
+            onClick={() => transport.step(-1)}
+          >
+            <Icon name="back" />
+          </button>
+          <button
+            type="button"
+            className="play"
+            title={playing ? "Pause (Space)" : "Play (Space)"}
+            aria-label={playing ? "Pause" : "Play"}
+            disabled={off}
+            onClick={() => transport.toggle()}
+          >
+            <Icon name={playing ? "pause" : "play"} />
+          </button>
+          <button
+            type="button"
+            title="Forward one frame"
+            aria-label="Forward one frame"
+            disabled={unnumbered}
+            onClick={() => transport.step(1)}
+          >
+            <Icon name="forward" />
+          </button>
+        </div>
         <button
           type="button"
           className="mute"
+          title="Mute (M)"
+          aria-label="Mute"
           aria-pressed={props.muted}
           onClick={() => props.onMute(!props.muted)}
         >
-          Mute
+          <Icon name={props.muted ? "muted" : "sound"} />
         </button>
       </div>
       {props.silent && <Notice tone="bad">This file has no sound track.</Notice>}
-      <p className="keys">
-        <span>
-          <kbd>Space</kbd> play or pause
-        </span>
-        {props.numbered && (
-          <>
-            <span>
-              <kbd>←</kbd> <kbd>→</kbd> one frame
-            </span>
-            <span>
-              <kbd>Shift</kbd> with an arrow, one second
-            </span>
-            <span>
-              <kbd>Home</kbd> <kbd>End</kbd> first and last
-            </span>
-          </>
-        )}
-        <span>
-          <kbd>M</kbd> mute
-        </span>
-        {choices.formats && (
-          <span>
-            <kbd>F</kbd> next format
-          </span>
-        )}
-        {choices.takes && (
-          <span>
-            <kbd>T</kbd> next take
-          </span>
-        )}
-        {choices.beats && (
-          <span>
-            <kbd>B</kbd> next beat
-          </span>
-        )}
-      </p>
     </div>
   );
 }
