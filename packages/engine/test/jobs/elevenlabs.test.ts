@@ -838,6 +838,7 @@ describe("voice-elevenlabs credits", () => {
     ["in the body", (_, res) => half(res), "charged 21 false", /needs 25 .*, 23 of 44 left/],
   ];
   for (const [when, speak, written, refusal] of kills) {
+    const estimated = written.endsWith("true");
     test(`an engine killed ${when} keeps the count`, { timeout: 30_000 }, async (t) => {
       const asked = signal();
       const s = await setup(t, {
@@ -878,6 +879,15 @@ describe("voice-elevenlabs credits", () => {
         creditCaps: () => ({ elevenlabs: 44 }),
       });
       try {
+        // Said as the engine starts, before anything is asked for again.
+        const [old] = journal.jobs(FILM);
+        assert.equal(old?.status, "failed");
+        assert.match(old?.reason ?? "", /it will never run/);
+        assert.match(
+          old?.reason ?? "",
+          estimated ? /may already be charged/ : /21 credits were charged/,
+        );
+        assert.doesNotMatch(old?.reason ?? "", /nothing was/);
         const next = scheduler.submit({
           film: FILM,
           kind: ELEVENLABS_KIND,
@@ -1656,5 +1666,117 @@ describe("voice-elevenlabs what a refusal says is not spent yet", () => {
     assert.match(third?.reason ?? "", wait);
     assert.doesNotMatch(third?.reason ?? "", /raise it to/);
     answers[1]?.("10");
+  });
+});
+
+describe("voice-elevenlabs rows an engine that died left", () => {
+  /** A new engine on a journal that already holds `rows`. */
+  const restart = async (t: TestContext, rows: Job[]) => {
+    const file = tempJournal();
+    const journal = openJournal(file.path);
+    for (const row of rows) journal.appendJob(FILM, row);
+    const s = await setup(t, { wrap: () => journal });
+    t.after(() => {
+      journal.close();
+      file.cleanup();
+    });
+    return { s, journal };
+  };
+  const old = (row: Partial<Job>): Job => ({
+    id: "old",
+    kind: ELEVENLABS_KIND,
+    status: "running",
+    ...row,
+  });
+
+  test("says of a journal from before, at the film's first job, what became of them", async (t) => {
+    const { s, journal } = await restart(t, [
+      old({ id: "sent", credits: 25, estimated: true }),
+      old({ id: "waiting", status: "queued", reason: "waiting for a voice request slot" }),
+      old({ id: "free", credits: 0 }),
+      old({ id: "local", kind: "hyperframes", progress: 0.5 }),
+    ]);
+    await s.speak().done;
+    const [sent, waiting, free, local] = journal.jobs(FILM);
+    for (const row of [sent, waiting, free, local]) {
+      assert.equal(row?.status, "failed");
+      assert.match(row?.reason ?? "", /it will never run/);
+    }
+    assert.match(sent?.reason ?? "", /may already be charged .*25 credits/);
+    assert.deepEqual(charge(sent ?? {}), [25, true]);
+    assert.match(waiting?.reason ?? "", /no paid request was recorded for it/);
+    assert.match(free?.reason ?? "", /nothing was charged for it/);
+    assert.equal(local?.progress, undefined);
+    assert.doesNotMatch(local?.reason ?? "", /charged|paid/);
+  });
+
+  /** A child engine on a journal of its own, killed once `ready` holds; then the journal reopened. */
+  const killed = async (
+    t: TestContext,
+    s: Awaited<ReturnType<typeof setup>>,
+    takes: number,
+    ready: () => boolean,
+  ) => {
+    const file = tempJournal();
+    const script = join(import.meta.dirname, "children", "voice-engine.ts");
+    const argv = [script, file.path, s.api, s.dir, String(takes)];
+    const engine = spawnEngine(process.execPath, argv, { stdio: "ignore" });
+    t.after(() => {
+      engine.kill("SIGKILL");
+      file.cleanup();
+    });
+    const events = engine as unknown as { once(event: "exit", listener: () => void): void };
+    const exited = new Promise<void>((done) => events.once("exit", done));
+    assert.ok(await until(ready, 20_000));
+    engine.kill("SIGKILL");
+    await exited;
+    const journal = openJournal(file.path);
+    const scheduler = createScheduler({
+      journal,
+      runners: [elevenLabsRunner({ api: s.api })],
+      machine: { memBudgetGb: 11 },
+      headroom: IDLE,
+      creditCaps: () => ({}),
+    });
+    await scheduler.close();
+    const rows = journal.jobs(FILM);
+    journal.close();
+    return rows;
+  };
+
+  test("says of sent and waiting takes what each may have cost", { timeout: 30_000 }, async (t) => {
+    const { s, answers } = await held(t);
+    const rows = await killed(t, s, 3, () => answers.length === 2);
+    assert.deepEqual(
+      rows.map((r) => r.status),
+      ["failed", "failed", "failed"],
+    );
+    for (const sent of rows.slice(0, 2)) assert.match(sent.reason ?? "", /may already be charged/);
+    assert.match(rows[2]?.reason ?? "", /it will never run, and no paid request was recorded/);
+    assert.doesNotMatch(rows[2]?.reason ?? "", /may already be charged/);
+  });
+
+  test("says of a take killed before it was sent", { timeout: 30_000 }, async (t) => {
+    let listing = false;
+    const s = await setup(t, {
+      models: () => {
+        listing = true;
+      },
+    });
+    const [row] = await killed(t, s, 1, () => listing);
+    assert.match(row?.reason ?? "", /it will never run, and no paid request was recorded/);
+    assert.equal(posts(s.seen).length, 0);
+  });
+
+  test("leaves a job under way in this engine as it is", async (t) => {
+    const { s, answers, take } = await held(t);
+    const first = take(1);
+    assert.ok(await until(() => answers.length === 1));
+    const second = take(2);
+    assert.equal(s.journal.jobs(FILM)[0]?.status, "running");
+    assert.ok(await until(() => answers.length === 2));
+    for (const answer of answers) answer();
+    assert.equal((await first.done).job.status, "done");
+    assert.equal((await second.done).job.status, "done");
   });
 });

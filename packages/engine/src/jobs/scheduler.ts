@@ -23,6 +23,10 @@
  *   before a request is sent;
  * - only a job's first estimate is checked against the cap (see `runner.ts`).
  *
+ * A row left `queued` or `running` by an engine that died is closed as `failed`, and says what may
+ * have been charged: as the engine starts, for each film listed under `FILMS`, and at a film's
+ * first job for a journal written before that list.
+ *
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */
@@ -47,6 +51,11 @@ export const DEFAULT_GPU_SLOTS = 1;
 export const DEFAULT_KILL_GRACE_MS = 5_000;
 /** A charge of more than this many times its job's estimate is said to the owner in words. */
 export const FAR_ABOVE_ESTIMATE = 20;
+/**
+ * Where the journal lists the films that have had a job, one row each, so that an engine that
+ * starts finds what an earlier one left. No film folder has this name.
+ */
+const FILMS = "/films";
 
 export interface SchedulerOptions {
   journal: Journal;
@@ -282,6 +291,61 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         );
       }
       unshown = true;
+    }
+  };
+
+  /** Why a row an engine left behind will not go on, and what may have been charged for it. */
+  const cutOff = ({ kind, credits, estimated }: Job): string => {
+    const stopped = "the engine stopped before this job ended: it will never run";
+    // A kind no runner here knows is taken as paid once it has a figure.
+    const provider =
+      runners.get(kind)?.provider ?? (!runners.has(kind) && credits ? "provider" : undefined);
+    if (provider === undefined) return stopped;
+    // The estimate is journaled before a paid request is sent: with no figure, none was.
+    if (credits === undefined) return `${stopped}, and no paid request was recorded for it`;
+    if (credits === 0) return `${stopped}; nothing was charged for it`;
+    if (estimated) {
+      return (
+        `${stopped}. Its request may have been sent and may already be charged (an estimated ` +
+        `${credits} credits stay counted): check your ${provider} usage page before you ask for ` +
+        "it again"
+      );
+    }
+    return (
+      `${stopped}. ${credits} credits were charged for it, and what it made may not have been ` +
+      `written: look in its folder and check your ${provider} usage page before you ask for it again`
+    );
+  };
+
+  /** The films whose old rows are closed, and those the journal lists as having had a job. */
+  const settled = new Set<string>();
+  const listed = new Set<string>();
+
+  /** Closes the rows of `film` that no job of this engine stands behind. */
+  const settle = (film: string) => {
+    if (settled.has(film)) return;
+    try {
+      for (const row of journal.jobs(film)) {
+        if (row.status !== "queued" && row.status !== "running") continue;
+        if (live.has(row.id) || owed.has(row.id)) continue;
+        const { progress: _, ...rest } = row;
+        journal.appendJob(film, { ...rest, status: "failed", reason: cutOff(row) });
+      }
+      settled.add(film);
+    } catch (e) {
+      log(`the jobs an earlier engine left could not be closed (${messageOf(e)})`);
+    }
+  };
+
+  /** Lists `film` for the next engine to start on this journal. */
+  const list = (film: string) => {
+    if (listed.has(film)) return;
+    try {
+      // Not a job: a status that nothing takes for a result.
+      journal.appendJob(FILMS, { id: film, kind: "film", status: "cancelled" });
+      listed.add(film);
+    } catch {
+      // The job's own row, written next, says what is wrong with the journal.
     }
   };
 
@@ -827,6 +891,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     job.spent = { credits, ...(estimated ? { estimated } : {}) };
   };
 
+  try {
+    for (const { id } of journal.jobs(FILMS)) {
+      listed.add(id);
+      settle(id);
+    }
+  } catch (e) {
+    log(`the jobs an earlier engine left could not be listed (${messageOf(e)})`);
+  }
+
   return {
     submit(request, submitOptions = {}) {
       if (closed) throw new Error("the scheduler is closed");
@@ -849,6 +922,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         failure: undefined,
       };
       writeOwed();
+      settle(job.film);
+      list(job.film);
       const refused = overBudget(job);
       if (refused) {
         const done = Promise.resolve({ job: write(job, { status: "refused", reason: refused }) });
