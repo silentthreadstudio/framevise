@@ -1,0 +1,42 @@
+{
+  "options": [
+    {
+      "id": "grow",
+      "sentence": "A dot grows and splits in two",
+      "feeling": "curiosity",
+      "tension": "one shape against two",
+      "carrier": "the dot: its size changes until it splits",
+      "grammar": "each change is a hard cut, at a steady pace",
+      "music": "none: two effects are enough",
+      "material": [],
+      "technique": "one large shape per scene, because a phone shows it at once",
+      "medium": "plain boxes in HTML, the simplest way to draw them",
+      "bar": "a clean title card",
+      "limits": "only shapes and a few words",
+      "drivenBy": "none: the shapes are drawn by the scene's own times",
+      "critic": {
+        "by": "author",
+        "failed": []
+      }
+    },
+    {
+      "id": "slide",
+      "sentence": "Two squares slide into one dot",
+      "feeling": "calm",
+      "tension": "one shape against two",
+      "carrier": "the squares: they close in until they are one",
+      "grammar": "each change is a hard cut, at a steady pace",
+      "music": "none: two effects are enough",
+      "material": [],
+      "technique": "one large shape per scene, because a phone shows it at once",
+      "medium": "plain boxes in HTML, the simplest way to draw them",
+      "bar": "a clean title card",
+      "limits": "only shapes and a few words",
+      "drivenBy": "none: the shapes are drawn by the scene's own times",
+      "critic": {
+        "by": "author",
+        "failed": []
+      }
+    }
+  ]
+}

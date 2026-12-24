@@ -1,0 +1,114 @@
+{
+  "$schema": "film.v0.json",
+  "specVersion": 0,
+  "id": "walk",
+  "title": "walk",
+  "fps": 30,
+  "runners": {
+    "hyperframes": "0.10.52"
+  },
+  "formats": {
+    "9x16": {
+      "w": 1080,
+      "h": 1920,
+      "safe": {
+        "title": {
+          "x": 75.6,
+          "y": 134.4,
+          "w": 928.8,
+          "h": 1651.2
+        },
+        "action": {
+          "x": 0,
+          "y": 0,
+          "w": 1080,
+          "h": 1920
+        },
+        "captions": {
+          "x": 75.6,
+          "y": 1536,
+          "w": 928.8,
+          "h": 249.6
+        },
+        "decorationBelowY": 1330
+      },
+      "floors": {
+        "textPx": 54,
+        "labelCapPx": 54
+      },
+      "camera": {
+        "minScale": 0.62
+      }
+    },
+    "1x1": {
+      "w": 1080,
+      "h": 1080,
+      "safe": {
+        "title": {
+          "x": 75.6,
+          "y": 75.6,
+          "w": 928.8,
+          "h": 928.8
+        },
+        "action": {
+          "x": 0,
+          "y": 0,
+          "w": 1080,
+          "h": 1080
+        },
+        "captions": {
+          "x": 75.6,
+          "y": 864,
+          "w": 928.8,
+          "h": 140.4
+        }
+      },
+      "floors": {
+        "textPx": 50,
+        "labelCapPx": 50
+      },
+      "camera": {
+        "minScale": 0.5
+      }
+    }
+  },
+  "world": {
+    "seed": 0,
+    "tokens": {},
+    "text": {
+      "grow": {
+        "en": "A dot grows"
+      },
+      "split": {
+        "en": "Then it splits"
+      }
+    }
+  },
+  "beats": [
+    {
+      "id": "grow",
+      "dur": 2,
+      "dir": "beats/grow"
+    },
+    {
+      "id": "split",
+      "dur": 2,
+      "dir": "beats/split",
+      "transitionIn": {
+        "kind": "hard-cut",
+        "reason": "the pieces are new things"
+      }
+    }
+  ],
+  "sound": {
+    "mix": {
+      "targetLufs": {
+        "film": -16,
+        "share": -16,
+        "short": -14
+      },
+      "maxDbtp": -2,
+      "bed": false
+    }
+  }
+}

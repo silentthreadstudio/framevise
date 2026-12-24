@@ -1,0 +1,36 @@
+{
+  "id": "split",
+  "triggers": {},
+  "cues": {
+    "hit": {
+      "t": 0.2
+    }
+  },
+  "sfx": [
+    {
+      "id": "hit",
+      "at": {
+        "mark": "beat:split.cue:hit"
+      },
+      "asset": "synth-tick",
+      "gainDb": -12,
+      "kind": "action",
+      "what": "the dot comes apart"
+    }
+  ],
+  "text": [
+    {
+      "id": "split",
+      "on": {
+        "t": 0.1
+      },
+      "off": {
+        "t": 2
+      }
+    }
+  ],
+  "roots": {
+    "9x16": "beats/split/9x16.html",
+    "1x1": "beats/split/1x1.html"
+  }
+}

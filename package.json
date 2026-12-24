@@ -20,6 +20,7 @@
     "test": "bun test --timeout 60000",
     "test:node": "bun run --cwd packages/spec test:node && bun run --cwd packages/engine test:node && bun run --cwd packages/cli test:node",
     "test:audio": "uv run --project workers/audio pytest workers/audio -q",
+    "test:walk": "FV_WALK=1 bun test --timeout 900000 ./packages/cli/test/e2e/walk",
     "test:capture": "bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture test",
     "gate": "bun scripts/gate.ts"
   },

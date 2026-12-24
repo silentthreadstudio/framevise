@@ -1,0 +1,36 @@
+{
+  "id": "grow",
+  "triggers": {},
+  "cues": {
+    "hit": {
+      "t": 0.2
+    }
+  },
+  "sfx": [
+    {
+      "id": "hit",
+      "at": {
+        "mark": "beat:grow.cue:hit"
+      },
+      "asset": "synth-tick",
+      "gainDb": -12,
+      "kind": "action",
+      "what": "the dot starts to grow"
+    }
+  ],
+  "text": [
+    {
+      "id": "grow",
+      "on": {
+        "t": 0.1
+      },
+      "off": {
+        "t": 2
+      }
+    }
+  ],
+  "roots": {
+    "9x16": "beats/grow/9x16.html",
+    "1x1": "beats/grow/1x1.html"
+  }
+}

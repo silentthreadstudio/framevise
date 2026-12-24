@@ -1,0 +1,14 @@
+body {
+  margin: 0;
+}
+#root {
+  background: #16181d;
+  color: #eceef1;
+  font: 96px / 1.25 sans-serif;
+}
+.words {
+  text-align: center;
+}
+.piece {
+  background: #8b929c;
+}

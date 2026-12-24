@@ -1,0 +1,7 @@
+{
+  "command": "sh <film>/research/measurements/shapes/count.sh",
+  "script": "count.sh",
+  "output": "count.txt",
+  "date": "2026-01-15",
+  "machine": "any Mac"
+}
