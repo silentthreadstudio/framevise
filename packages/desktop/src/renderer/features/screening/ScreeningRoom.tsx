@@ -25,7 +25,7 @@ import { Controls } from "./Controls.tsx";
 import { useFold } from "./fold.ts";
 import { KeyList } from "./KeyList.tsx";
 import { command } from "./keys.ts";
-import { LoadFailed } from "./LoadFailed.tsx";
+import { LoadFailed, Missing } from "./LoadFailed.tsx";
 import { type Reading, readScreening } from "./load.ts";
 import { MoreBelow, TopBox } from "./MoreLines.tsx";
 import {
@@ -681,7 +681,10 @@ export function Room(props: RoomProps) {
                       />
                     ))}
                   {!file && (
-                    <p className="missing">No {format && formatName(format)} file to show.</p>
+                    <Missing
+                      format={format && formatName(format)}
+                      {...(online ? { again: { busy: again.reloading, onPress: loadAgain } } : {})}
+                    />
                   )}
                   {file && loads.get(file.path) === undefined && !picture && (
                     <p className="screen-wait muted">Loading.</p>

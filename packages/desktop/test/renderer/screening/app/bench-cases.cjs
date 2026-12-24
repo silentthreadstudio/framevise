@@ -3,7 +3,7 @@
  * with a long box on top, files that do not load, and short windows. Each check is collected, so one
  * run says everything that is wrong.
  */
-const { copyFileSync, writeFileSync } = require("node:fs");
+const { copyFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const { ROOT, SHOTS } = process.env;
@@ -357,9 +357,48 @@ module.exports = async ({ app, win }) => {
     await js("document.querySelector('.load-failed button').focus()");
     await key("Enter");
     await until("!document.querySelector('.load-failed')", "loaded again");
+    // The focus moves a frame after the panel has gone.
+    await pause(300);
     await check(
       "document.activeElement && document.activeElement !== document.body && document.activeElement.closest('.viewer')",
       "the focus is lost after loading again",
+    );
+  }
+
+  // A file that was not there and is put back can be loaded from its place.
+  const square = join(renders, "juno-1x1.mp4");
+  renameSync(square, `${square}.away`);
+  await reload(0);
+  await go("juno.film", loaded);
+  for (
+    let i = 0;
+    i < 4 &&
+    !(await js(
+      `document.querySelector('[data-load][aria-pressed=true]').textContent.startsWith('Square')`,
+    ));
+    i++
+  ) {
+    await js("document.activeElement?.blur()");
+    await press("f");
+    await pause(300);
+  }
+  await until("document.querySelector('.screen-frame .missing')", "the file said to be missing");
+  await picture("missing-square");
+  renameSync(`${square}.away`, square);
+  const back =
+    "[...document.querySelectorAll('.stage button')].find((b) => b.textContent.trim() === 'Load it again')";
+  await check(back, "a missing file cannot be loaded again from its place");
+  if (await js(`!!(${back})`)) {
+    await js(`(${back}).focus()`);
+    await key("Enter");
+    await until(
+      `${shown}?.endsWith('-1x1.mp4') && !document.querySelector('.missing')`,
+      "found again",
+    );
+    await pause(300);
+    await check(
+      "document.activeElement?.closest('.viewer')",
+      "the focus is lost when the missing file is found",
     );
   }
 
