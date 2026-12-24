@@ -45,7 +45,7 @@ test("films in direct subfolders are named with the --film to pass", () =>
     film(folder, "b-side");
     film(folder, "a film");
     const said = refusal(folder);
-    assert.match(said, /pass --film "a film" or --film "b-side"$/);
+    assert.match(said, /pass --film='a film' or --film=b-side$/);
     assert.ok(!said.includes("framevise new"), said);
   }));
 
@@ -74,7 +74,7 @@ test("a folder name is escaped, and one the CLI would refuse is left out", () =>
     film(folder, 'say "hi"');
     film(folder, "cut\u202eneg");
     const said = refusal(folder);
-    assert.ok(said.includes('--film "say \\"hi\\""'), said);
+    assert.ok(said.includes(`--film='say "hi"'`), said);
     assert.ok(!said.includes("neg"), said);
     assert.ok(!said.includes("\u202e"), said);
   }));
@@ -84,7 +84,7 @@ for (const command of ["next", "status"]) {
     withRig(async ({ root, home }) => {
       const run = await framevise([command, "--json"], join(root, "films"), home);
       assert.equal(run.code, 2, run.stdout);
-      assert.match((run.json as { message: string }).message, /--film "toy"/);
+      assert.match((run.json as { message: string }).message, /--film=toy/);
       assert.equal(existsSync(enginePaths(home).lock), false);
     }));
 }

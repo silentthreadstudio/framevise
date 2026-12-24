@@ -18,6 +18,7 @@ import {
 import { delimiter, dirname, join, resolve } from "node:path";
 import { type Host, OPENCODE_FLOOR, type ReleaseManifest, validateRelease } from "@framevise/spec";
 import { linkAlias, probeAlias } from "../../alias/index.ts";
+import { word } from "../../engine-link/copy.ts";
 import { Refusal } from "./scope.ts";
 
 /** The first executable `name` on `path`, or undefined. */
@@ -101,9 +102,6 @@ export function readRelease(source: string): ReleaseManifest | undefined {
   }
   return json as ReleaseManifest;
 }
-
-/** `text` as one word of a shell command. */
-const word = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 const realOf = (dir: string) => {
   try {

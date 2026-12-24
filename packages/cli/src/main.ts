@@ -17,6 +17,7 @@
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { dropFolderSettings } from "@framevise/engine/client";
 import { escaped, hasControl, quoted } from "./control/index.ts";
+import { CopyError, type Plain } from "./engine-link/copy.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
 
 /** A command's parsed arguments: its positionals and its flags, `json` and `film` among them. */
@@ -25,13 +26,16 @@ export interface Input {
   values: Record<string, string | boolean | (string | boolean)[] | undefined>;
 }
 
+/** What a command answers, and what a person gets instead when it holds text to copy. */
+export type Answer = Outcome & { plain?: Plain };
+
 /** A command, or a group of subcommands (`gate open|wait|decide`). */
 export type Command =
   | {
       /** Its arguments after the command name, for usage messages. */
       usage: string;
       options?: ParseArgsOptionsConfig;
-      run(input: Input): Promise<Outcome>;
+      run(input: Input): Promise<Answer>;
     }
   | { subcommands: Record<string, Command> };
 
@@ -111,14 +115,17 @@ const COMMON: ParseArgsOptionsConfig = {
 
 /** Runs one command line and prints its outcome; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<number> {
-  let outcome: Outcome;
+  let outcome: Answer;
   try {
     setAsideFolderSettings();
     outcome = await dispatch([...argv]);
   } catch (e) {
-    outcome = failure(e);
+    outcome = { ...failure(e), ...(e instanceof CopyError ? { plain: e.plain } : {}) };
   }
-  write(outcome.body, argv.includes("--json"));
+  const json = argv.includes("--json");
+  const person = json ? undefined : outcome.plain;
+  write(person ? person.body : outcome.body, json);
+  if (person) process.stderr.write(person.lines.map((line) => `${escaped(line)}\n`).join(""));
   return outcome.exit ?? 0;
 }
 
@@ -154,7 +161,7 @@ function commandHelp(path: string[], command: Command): Outcome {
 
 const HELP = new Set(["--help", "-h"]);
 
-async function dispatch(argv: string[]): Promise<Outcome> {
+async function dispatch(argv: string[]): Promise<Answer> {
   const words = argv.filter((arg) => arg !== "--json");
   const [first, ...after] = words;
   if (first === undefined || first === "help" || HELP.has(first)) {

@@ -2,8 +2,8 @@
  * `framevise install --host claude|opencode [--scope user] [--check]` (plan § 5): writes the host's
  * agents, skills and loop rules (D26: framevise-owned files, never AGENTS.md or CLAUDE.md), records
  * them in `.fv/install.json` and the answers in `.fv/profile.json`. Per project by default (D7).
- * The answer says when `framevise` is not on the PATH, with the command that fixes it, and ends
- * with the next step.
+ * The answer says when `framevise` is not on the PATH, with the command that fixes it (`path_fix`,
+ * or on stderr without `--json`), and ends with the next step.
  * `--check` writes nothing and exits 4 naming each drifted path.
  *
  * The answers: `--no-permissions` leaves the CLI allow rules out, `--stop-hook` opts in to the
@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { ClaudeModel, Host, InstallScope, OpenCodeModel } from "@framevise/spec";
-import type { Command, Input } from "../../main.ts";
+import type { Answer, Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
 import { type Context, check, type Given, install } from "./run.ts";
 import { Refusal } from "./scope.ts";
@@ -126,6 +126,19 @@ function answers(host: Host | undefined, values: Input["values"]): Given {
   };
 }
 
+/** The answer; for a person, the PATH command is printed by itself, as it is to be typed. */
+function installed(body: Awaited<ReturnType<typeof install>>): Answer {
+  const { path_fix: fix, ...rest } = body;
+  if (fix === undefined) return { body };
+  const lasts = fix.includes("export PATH=")
+    ? " (an export lasts for this terminal; framevise edits no shell profile)"
+    : "";
+  return {
+    body,
+    plain: { body: rest, lines: [`framevise: the PATH command${lasts}:`, `  ${fix}`] },
+  };
+}
+
 const installCommand: Command = {
   usage: USAGE,
   options: {
@@ -151,7 +164,7 @@ const installCommand: Command = {
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      return { body: await install(ctx, { host, scope, answers: given }) };
+      return installed(await install(ctx, { host, scope, answers: given }));
     }),
 };
 

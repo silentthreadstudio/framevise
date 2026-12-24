@@ -11,8 +11,9 @@ import {
   engineHome,
   enginePaths,
 } from "@framevise/engine/client";
-import { hasControl, quoted } from "../control/index.ts";
+import { escaped, hasControl, quoted } from "../control/index.ts";
 import { UsageError } from "../output/index.ts";
+import { CopyError, word } from "./copy.ts";
 
 /**
  * The film folder, absolute: `flag` resolved against `cwd`, else the nearest folder at or above
@@ -38,9 +39,7 @@ function nearestFilm(cwd: string): string {
     if (existsSync(join(dir, "film.json"))) return dir;
     if (dirname(dir) === dir) break;
   }
-  throw new UsageError(
-    `no film.json in ${quoted(cwd)} or any folder above it${waysOn(filmsIn(cwd))}`,
-  );
+  throw noFilm(cwd);
 }
 
 /** The folders looked into and the films named at most, so a big folder stays quick. */
@@ -72,13 +71,34 @@ function isFile(path: string): boolean {
   }
 }
 
-/** What to do where there is no film, `films` being those one folder down. */
-function waysOn(films: string[]): string {
-  if (films.length === 0) return ": start a film with framevise new <slug>, or pass --film <dir>";
-  const named = films.slice(0, NAMED).map((name) => `--film ${quoted(name)}`);
-  const more = films.length - named.length;
-  const rest = more > 0 ? ` (${more} more not named)` : "";
-  return `; its folders hold films${rest}: pass ${named.join(" or ")}`;
+/**
+ * The refusal where there is no film, with what to do: the `--film` to pass for a film one folder
+ * down, or how to start one.
+ */
+function noFilm(cwd: string): UsageError {
+  const where = `no film.json in ${quoted(cwd)} or any folder above it`;
+  const films = filmsIn(cwd);
+  if (films.length === 0) {
+    return new UsageError(`${where}: start a film with framevise new <slug>, or pass --film <dir>`);
+  }
+  const held = (named: number) => {
+    const more = films.length - named;
+    return `${where}; its folders hold films${more > 0 ? ` (${more} more not named)` : ""}`;
+  };
+  // `=` keeps a folder name that starts with `-` from reading as a flag.
+  const flag = (name: string) => `--film=${word(name)}`;
+  const named = films.slice(0, NAMED);
+  const message = `${held(named.length)}: pass ${named.map(flag).join(" or ")}`;
+  // A line is printed with direction marks escaped, which would name another folder.
+  const typed = films.filter((name) => escaped(name) === name).slice(0, NAMED);
+  if (typed.length === 0) return new UsageError(message);
+  return new CopyError(message, {
+    body: {
+      error: "usage",
+      message: `${held(typed.length)}: add one of the flags printed below`,
+    },
+    lines: ["framevise: flags that choose a film:", ...typed.map((name) => `  ${flag(name)}`)],
+  });
 }
 
 /**

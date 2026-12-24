@@ -249,10 +249,7 @@ export async function install(ctx: Context, options: InstallOptions) {
   const fix = pathFix(ctx.env, ctx.home, ctx.source);
   const notes = notesFor(host, scope, answers);
   if (fix !== undefined) {
-    const lasts = fix.includes("export PATH=")
-      ? " (an export lasts for this terminal; framevise edits no shell profile)"
-      : "";
-    notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run ${fix}${lasts}`);
+    notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run the PATH command`);
   }
   const open = `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
   return {
@@ -263,7 +260,8 @@ export async function install(ctx: Context, options: InstallOptions) {
     cli: CLI,
     notes,
     ...out,
-    next: fix === undefined ? open : `run the command in notes, then from that terminal ${open}`,
+    ...(fix === undefined ? {} : { path_fix: fix }),
+    next: fix === undefined ? open : `run the PATH command, then from that terminal ${open}`,
   };
 }
 

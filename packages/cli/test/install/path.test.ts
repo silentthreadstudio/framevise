@@ -43,10 +43,14 @@ test("not linked and Bun's bin off the PATH: one command does both", () =>
   withRig(async (rig) => {
     const binDir = unlinked(rig);
     const result = await run(rig);
-    const note = result.notes.find((n) => n.includes("not on the PATH")) ?? "";
+    assert.ok(
+      result.notes.some((n) => n.includes("not on the PATH")),
+      result.notes.join("\n"),
+    );
+    const note = result.path_fix ?? "";
     const cli = join(rig.source, "packages", "cli");
-    assert.ok(note.includes(`bun link --cwd='${cli}' && export PATH='`), note);
-    assert.ok(note.includes(`${binDir.slice(rig.home.length)}':"$PATH"`), note);
+    assert.ok(note.includes(`bun link --cwd=${cli} && export PATH=`), note);
+    assert.ok(note.includes(`${binDir}:"$PATH"`), note);
     assert.match(result.next, /tell it your idea/);
     assert.match(result.next, /that terminal/);
   }));
@@ -54,8 +58,8 @@ test("not linked and Bun's bin off the PATH: one command does both", () =>
 test("linked with Bun's bin off the PATH: the command only adds it", () =>
   withRig(async (rig) => {
     linked(unlinked(rig));
-    const note = (await run(rig)).notes.find((n) => n.includes("not on the PATH")) ?? "";
-    assert.ok(note.includes("export PATH='"), note);
+    const note = (await run(rig)).path_fix ?? "";
+    assert.ok(note.includes("export PATH="), note);
     assert.ok(!note.includes("bun link"), note);
   }));
 
@@ -66,7 +70,7 @@ test("Bun's bin on the PATH and nothing linked: the command only links", () =>
     // The PATH may spell the folder another way than Bun does.
     symlinkSync(binDir, join(rig.root, "onpath"));
     rig.ctx.env.PATH = [rig.ctx.env.PATH, join(rig.root, "onpath")].join(delimiter);
-    const note = (await run(rig)).notes.find((n) => n.includes("not on the PATH")) ?? "";
+    const note = (await run(rig)).path_fix ?? "";
     assert.ok(note.includes("bun link --cwd="), note);
     assert.ok(!note.includes("export"), note);
   }));
