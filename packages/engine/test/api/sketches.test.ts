@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -482,5 +483,17 @@ describe("a sketch's page", () => {
     );
     const response = await render("sketches/thread");
     assert.equal(response.status, "done", JSON.stringify(response));
+  });
+});
+
+describe("a sketch's folder that cannot be read", () => {
+  test("is never taken for unchanged", async () => {
+    write("mine.txt", "x");
+    mkdirSync(join(film.dir, "sketches/thread"), { recursive: true });
+    linkSync(join(film.dir, "mine.txt"), join(film.dir, "sketches/thread/linked.txt"));
+    await made("thread");
+    await made("cards");
+    const said = await notes();
+    assert.match(said[0] ?? "", /^idea thread has a sketch older than its page/);
   });
 });

@@ -604,9 +604,11 @@ function markSketch(dir: string, id: string, format: string): keyof typeof SAID 
   if (record?.status === "failed") return "failed";
   const video = absence(dir, sketchFile(id, SKETCH.video)) === undefined;
   const { stale: _, ...rest } = record ?? {};
+  // A folder that could not be read has no hash, and is never taken for unchanged.
+  const source = sketchSource(dir, id);
   const found = !video
     ? "none"
-    : rest.source === sketchSource(dir, id)
+    : source !== "" && rest.source === source
       ? undefined
       : ("stale" as const);
   const marked: Partial<SketchRecord> =
