@@ -40,8 +40,8 @@ import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts"
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
 import { approvalsOf, type Inputs, SKETCHES, SKETCHES_TOLD } from "./inputs.ts";
-import { sketchNotes, sketchRound, sketchTold, toldOf, toldUnlooked } from "./outputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
+import { sketchNotes, sketchRound, sketchTold, toldOf, toldUnlooked } from "./sketches.ts";
 
 export interface ProcessOptions {
   journal: Journal;

@@ -103,7 +103,7 @@ import type { Journal } from "../journal/index.ts";
 import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { SKETCHES } from "../process/inputs.ts";
-import { readSketch } from "../process/outputs.ts";
+import { readSketch } from "../process/sketches.ts";
 import type { Film } from "./films.ts";
 import { createMake, type Make } from "./make.ts";
 import {

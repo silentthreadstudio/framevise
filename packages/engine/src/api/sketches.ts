@@ -27,7 +27,7 @@ import {
   sketchRound,
   sketchSource,
   writeSketchRecord,
-} from "../process/outputs.ts";
+} from "../process/sketches.ts";
 import type { Film } from "./films.ts";
 import type { Asked, Render, Unit } from "./work.ts";
 

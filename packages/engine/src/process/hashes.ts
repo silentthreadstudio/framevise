@@ -22,8 +22,8 @@ import {
   SKETCHES_TOLD,
   UNTIL_APPROVED,
 } from "./inputs.ts";
-import { sketchTold } from "./outputs.ts";
 import { RefusalError } from "./refusal.ts";
+import { sketchTold } from "./sketches.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
