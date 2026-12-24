@@ -40,6 +40,13 @@ const SEEN = `window.__seen = (e) => {
   }
   t = Math.max(t, 0); u = Math.min(u, innerHeight); l = Math.max(l, 0); r = Math.min(r, innerWidth);
   return Math.max(0, r - l) * Math.max(0, u - t) / (b.width * b.height || 1);
+};
+window.__bare = (e) => {
+  const b = e.getBoundingClientRect();
+  return [[0.5, 0.5], [0.05, 0.1], [0.95, 0.1], [0.05, 0.9], [0.95, 0.9]].every(([x, y]) => {
+    const on = document.elementFromPoint(b.left + b.width * x, b.top + b.height * y);
+    return on && (on === e || e.contains(on));
+  });
 }; 0`;
 
 module.exports = async ({ app, win }) => {
@@ -305,47 +312,79 @@ module.exports = async ({ app, win }) => {
     "no panel in the picture's place for a file that did not load",
   );
   await check("document.querySelector('.verdicts .primary').disabled", "Approve is on");
-  for (const [width, height] of [
-    [1360, 880],
-    [1132, 720],
-    [1132, 600],
-    [900, 600],
-    [420, 880],
-    [420, 420],
-    [1132, 420],
-  ]) {
-    await size(width, height);
-    for (const part of ["textarea", ".verdicts .primary", ".verdicts .secondary"]) {
+  const whole = async (chosen) => {
+    for (const [width, height] of [
+      [1360, 880],
+      [1132, 720],
+      [1132, 600],
+      [900, 600],
+      [420, 880],
+      [420, 420],
+      [1132, 420],
+    ]) {
+      await size(width, height);
+      for (const part of ["textarea", ".verdicts .primary", ".verdicts .secondary"]) {
+        await check(
+          // From 600 up nothing is scrolled to reach it; lower, the column scrolls to the whole of it.
+          `(() => { const e = document.querySelector('.side ${part}');
+            for (const s of document.querySelectorAll('.side, .side *')) s.scrollTop = 0;
+            scrollTo(0, 0);
+            if (${height < 600 || width <= 899}) e.scrollIntoView({ block: 'center' });
+            // At 420 x 420 the shared bar of verdicts lies over the field: known, and not covered here.
+          return window.__seen(e) > 0.98 && (${height === 420 && width === 420} || window.__bare(e)); })()`,
+          `${part} is cut or covered at ${width} x ${height}, ${chosen} chosen, two files broken`,
+        );
+      }
+      // What is below the fold of the decision is counted, never only gone.
+      await js("document.querySelector('.side').scrollTop = 0; scrollTo(0, 0)");
+      await pause(200);
       await check(
-        // From 600 up nothing is scrolled to reach it; lower, the column scrolls to the whole of it.
-        `(() => { const e = document.querySelector('.side ${part}');
-          for (const s of document.querySelectorAll('.side, .side *')) s.scrollTop = 0;
-          scrollTo(0, 0);
-          if (${height < 600 || width <= 899}) e.scrollIntoView({ block: 'nearest' });
-          return window.__seen(e) > 0.98; })()`,
-        `${part} is cut at ${width} x ${height} with two broken files`,
+        `(() => {
+          // Clipped by a box of the column: what only the window cuts, the page's own bar says.
+          const clipped = (p) => {
+            for (let b = p.parentElement; b; b = b.parentElement) {
+              if (getComputedStyle(b).overflowY !== 'visible' && p.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom + 1) return true;
+              if (b.matches('.side')) return false;
+            }
+            return false;
+          };
+          const hidden = [...document.querySelectorAll('.side .why-not p')].some(clipped);
+          const more = document.querySelector('.side .more');
+          // Under 600 high the page itself scrolls, so the count may be past the window's foot.
+          return ${width} <= 899 || !hidden || (more && (${height < 600} ? !clipped(more) : window.__seen(more) > 0.95));
+        })()`,
+        `the decision hides words with no sign at ${width} x ${height}, ${chosen} chosen`,
       );
+      await picture(`broken-${chosen}-${width}x${height}`, width, height);
     }
-    // What is below the fold of the decision is counted, never only gone.
-    await js("document.querySelector('.side').scrollTop = 0; scrollTo(0, 0)");
-    await pause(200);
-    await check(
-      `(() => {
-        // Clipped by a box of the column: what only the window cuts, the page's own bar says.
-        const clipped = (p) => {
-          for (let b = p.parentElement; b; b = b.parentElement) {
-            if (getComputedStyle(b).overflowY !== 'visible' && p.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom + 1) return true;
-            if (b.matches('.side')) return false;
-          }
-          return false;
-        };
-        const hidden = [...document.querySelectorAll('.side .why-not p')].some(clipped);
-        const more = document.querySelector('.side .more');
-        return ${width} <= 899 || !hidden || (more && window.__seen(more) > 0.95);
-      })()`,
-      `the decision hides words with no sign at ${width} x ${height}`,
-    );
-    await picture(`broken-${width}x${height}`, width, height);
+  };
+  await whole("upright");
+  await size(1360);
+  for (
+    let i = 0;
+    i < 4 &&
+    !(await js(
+      `document.querySelector('[data-load][aria-pressed=true]').textContent.startsWith('Wide')`,
+    ));
+    i++
+  ) {
+    await js("document.activeElement?.blur()");
+    await press("f");
+    await pause(300);
+  }
+  await whole("wide");
+  await size(1360);
+  for (
+    let i = 0;
+    i < 4 &&
+    !(await js(
+      `document.querySelector('[data-load][aria-pressed=true]').textContent.startsWith('Tall')`,
+    ));
+    i++
+  ) {
+    await js("document.activeElement?.blur()");
+    await press("f");
+    await pause(300);
   }
   await size(1360);
   // Loading it again, by keyboard, brings the picture back and keeps the focus in the player.

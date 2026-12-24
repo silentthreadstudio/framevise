@@ -274,9 +274,13 @@
     flex: 1 0 168px;
     contain: size;
     min-height: 168px;
+    /* Said again for 900 wide, where the shared styles let it spill over the verdicts. */
+    overflow-y: auto;
   }
 
   .screening .side .decide-foot {
+    /* The shared bar sticks up to 900 wide, where this column already scrolls: it would lie on it. */
+    position: static;
     flex: none;
     max-height: none;
     overflow: visible;
