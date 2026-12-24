@@ -165,6 +165,8 @@ test("probe", () => {
       console.log("READ");
     } catch (e) {
       console.log("REFUSED " + e.message);
+      // The mark that stopped it, by name.
+      if (/because (NODE_ENV is test|NODE_TEST_CONTEXT is set);/.test(e.message)) console.log("MARK");
     }
   }
 });
@@ -182,5 +184,6 @@ test("probe", () => {
     });
     assert.equal(out.match(/REFUSED a test may not use the owner's own/g)?.length, 3, out);
     assert.doesNotMatch(out, /READ\b|STANDIN|Application Support/);
+    assert.equal(out.match(/^MARK$/gm)?.length, 3, out);
   });
 });

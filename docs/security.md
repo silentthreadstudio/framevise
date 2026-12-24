@@ -196,6 +196,11 @@ the count: it may already be charged. Your provider's usage page is what says.
 The outer limit is your account with the provider: what your plan holds, and whatever limits the provider lets
 you set on the account or on the key. framevise can neither see nor enforce those.
 
+**Test runs.** So that a test cannot spend for real, the voice runner takes a process for a test run when
+`NODE_ENV` is `test`, when `NODE_TEST_CONTEXT` is set (even to nothing), or when the file run is a test file.
+It then reads no key from your own engine home, and takes no key that the process itself was started with. If
+you have one of these set in your shell and are not running tests, the refusal names it: unset it.
+
 ## Reporting a vulnerability
 
 Report it privately on GitHub: open the repository's **Security** tab and click **Report a vulnerability**.

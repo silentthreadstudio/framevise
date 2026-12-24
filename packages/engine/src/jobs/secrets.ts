@@ -23,26 +23,31 @@ export function secretsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(engineHome(env), SECRETS_FILE);
 }
 
-const testRun = () =>
-  process.env.NODE_ENV === "test" ||
-  process.env.NODE_TEST_CONTEXT !== undefined ||
-  /\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? "");
+/** What makes this process a test run, in words for whoever it stops; undefined when none. */
+function testMark(): string | undefined {
+  if (process.env.NODE_ENV === "test") return "NODE_ENV is test";
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return "NODE_TEST_CONTEXT is set";
+  if (/\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? "")) return "the file run is a test file";
+  return undefined;
+}
 
 /** Throws in a test run that would take the owner's home or a key of the environment it runs in. */
 function refuseOwners(names: readonly string[], env: NodeJS.ProcessEnv): void {
-  if (!testRun()) return;
+  const mark = testMark();
+  if (mark === undefined) return;
+  const taken = `(taken for a test because ${mark}; if it is none, run it without that)`;
   const home = env.FRAMEVISE_HOME;
   // By name alone, in either case: the real folder is not so much as looked at.
   if (!home || resolve(home).toLowerCase() === DEFAULT_HOME.toLowerCase()) {
     throw new Error(
-      "a test may not use the owner's own framevise home: set FRAMEVISE_HOME to a temporary " +
-        "folder in the env you pass; nothing was read",
+      `a test may not use the owner's own framevise home ${taken}: set FRAMEVISE_HOME to a ` +
+        "temporary folder in the env you pass; nothing was read",
     );
   }
   if (names.some((name) => env[name] && env[name] === process.env[name])) {
     throw new Error(
-      "a test may not use a provider key of the environment it runs in: pass a fake one; " +
-        "nothing was sent",
+      `a test may not use a provider key of the environment it runs in ${taken}: pass a fake ` +
+        "one; nothing was sent",
     );
   }
 }
