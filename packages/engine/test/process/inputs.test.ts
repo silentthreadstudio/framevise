@@ -419,6 +419,19 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
     twoBeats,
   ],
   [
+    "a beat with a named area taken out",
+    ["styleframes", "beat", "film"],
+    (f) => beats(f, (all) => all.pop()),
+    (f) => {
+      twoBeats(f);
+      const file = join(f.dir, "beats/b2/beat.json");
+      const beat = JSON.parse(readFileSync(file, "utf8")) as Json;
+      const box = { "9x16": { x: 0, y: 0, w: 9, h: 9 } };
+      const glanceAreas = [{ box, glance: "a drawn screen" }];
+      f.write("beats/b2/beat.json", JSON.stringify({ ...beat, glanceAreas }));
+    },
+  ],
+  [
     "two beats of one length swapped, with a voice",
     ["film"],
     (f) => beats(f, (all) => all.reverse()),

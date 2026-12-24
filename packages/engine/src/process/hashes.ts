@@ -23,6 +23,7 @@ import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
 import {
   APPROVAL_INPUTS,
+  approvalsOf,
   type Input,
   type Inputs,
   olderHashes,
@@ -256,16 +257,26 @@ async function collect(
    */
   const areas = (command: string) => {
     const spec = json();
-    for (const ref of spec && "beats" in spec && Array.isArray(spec.beats) ? spec.beats : []) {
+    const scenes = spec && "beats" in spec && Array.isArray(spec.beats) ? spec.beats : [];
+    const nameOf = (scene: string) => `scene ${scene}'s areas, which ${command} reads,`;
+    const none = sha(canonical([]));
+    for (const ref of scenes) {
       try {
         const file = posix.join(ref.dir, "beat.json");
         const beat = readFilmJson(dir, file) as { glanceAreas?: unknown };
-        const name = `scene ${ref.id}'s areas, which ${command} reads,`;
-        inputs[name] = sha(canonical(beat.glanceAreas ?? []));
+        inputs[nameOf(ref.id)] = sha(canonical(beat.glanceAreas ?? []));
       } catch (e) {
         // Left out, which reads as changed.
         if (!(e instanceof RefusalError)) throw e;
       }
+    }
+    // A scene taken out of the film names no area now: only one that had some is a change.
+    const gate = stages.find((s) => s.id === stage)?.gate;
+    const { recorded, submitted } = approvalsOf(journal, film.slug, `${film.slug}.${gate}`);
+    const listed = new Set(scenes.map((ref) => nameOf(ref.id)));
+    for (const name of Object.keys({ ...recorded, ...submitted?.inputs })) {
+      const [, scene] = /^scene (\S+)'s areas, /.exec(name) ?? [];
+      if (spec && scene && !listed.has(name)) inputs[name] = none;
     }
   };
 
