@@ -434,6 +434,14 @@ describe("a voice job that makes no take", () => {
     assert.equal(existsSync(outside), false);
     await settled(render);
   });
+
+  test("says in plain words that a file stands where a folder is kept", async () => {
+    const f = await rig("in-the-way");
+    mkdirSync(join(f.dir, ".fv"), { recursive: true });
+    writeFileSync(join(f.dir, ".fv/voice"), "x");
+    await assert.rejects(f.ask(), refused("validation", /a file stands where.*remove it/));
+    assert.deepEqual(f.jobs(), []);
+  });
   test("is refused on a step with no voice, and for a film or a choice with none", async () => {
     const early = await rig("early", { at: "look" });
     await assert.rejects(early.ask(), refused("out_of_order", /voice-kokoro/));

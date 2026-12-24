@@ -100,8 +100,12 @@ export function createVoice({
     try {
       names = readdirSync(filmPath(film.dir, PENDING_ROWS));
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw e;
+      const { code } = e as NodeJS.ErrnoException;
+      if (code === "ENOENT") return;
+      if (code !== "ENOTDIR") throw e;
+      throw refuse(
+        `a file stands where framevise keeps a folder, at .fv or ${PENDING_ROWS}: remove it and run again`,
+      );
     }
     // `._` files are what a Mac leaves on a drive that keeps no attributes of its own.
     for (const name of names.filter((n) => n.endsWith(".json") && !n.startsWith("."))) {
