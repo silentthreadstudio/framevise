@@ -264,9 +264,12 @@ function around(written: string, form: string): string {
   return `${kept(lead)}${form}${kept(tail)}`;
 }
 
-/** Every line in order, as written and as heard with the forms of `spoken`: the longest key first. */
-export function heardLines(lines: string[], spoken: Record<string, string> = {}): HeardLine[] {
-  const forms = new Map(Object.entries(spoken).map(([key, form]) => [keyOf(key), form]));
+/**
+ * How the worker reads each line with `spoken`, the longest key first: its words in stretches, each
+ * as written and with the key that says it otherwise, when one does.
+ */
+function readings(lines: string[], spoken: Record<string, string>) {
+  const forms = new Map(Object.keys(spoken).map((key) => [keyOf(key), key]));
   const keys = [...forms.keys()];
   const longest = Math.max(1, ...keys.map((key) => key.split(SPACE).filter(Boolean).length));
   // Only as many words as some key has, the most first, as the worker counts them.
@@ -275,19 +278,35 @@ export function heardLines(lines: string[], spoken: Record<string, string> = {})
     .sort((a, b) => b - a);
   return lines.map((line) => {
     const words = line.split(SPACE).filter(Boolean);
-    const said: string[] = [];
-    let phonemes = false;
+    const said: { written: string; key: string | undefined }[] = [];
     for (let i = 0; i < words.length; ) {
       const stretch = (n: number) => words.slice(i, i + n).join(" ");
       const n =
         sizes.find((size) => i + size <= words.length && forms.has(keyOf(stretch(size)))) ?? 1;
-      const written = stretch(n);
-      const form = forms.get(keyOf(written));
-      said.push(form === undefined ? written : around(written, form));
-      phonemes ||= form?.startsWith("/") ?? false;
+      said.push({ written: stretch(n), key: forms.get(keyOf(stretch(n))) });
       i += n;
     }
-    const heard = { line, said: said.join(" ") };
+    return { line, said };
+  });
+}
+
+/** The keys of `spoken` that some line is said with. */
+export function usedKeys(lines: string[], spoken: Record<string, string>): Set<string> {
+  const said = readings(lines, spoken).flatMap((reading) => reading.said);
+  return new Set(said.flatMap(({ key }) => (key === undefined ? [] : [key])));
+}
+
+/** Every line in order, as written and as heard with the forms of `spoken`. */
+export function heardLines(lines: string[], spoken: Record<string, string> = {}): HeardLine[] {
+  return readings(lines, spoken).map(({ line, said }) => {
+    let phonemes = false;
+    const words = said.map(({ written, key }) => {
+      const form = key === undefined ? undefined : spoken[key];
+      if (form === undefined) return written;
+      phonemes ||= form.startsWith("/");
+      return around(written, form);
+    });
+    const heard = { line, said: words.join(" ") };
     return phonemes ? { ...heard, note: "listen to this one" as const } : heard;
   });
 }

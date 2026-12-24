@@ -34,7 +34,7 @@ import { toFrame } from "../cues/index.ts";
 import { ANIMATIC, DRAWS, TEXT_MAX_BYTES } from "../film/fingerprint.ts";
 import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
-import { VOICE_TOOL } from "../jobs/local-voice.ts";
+import { usedKeys, VOICE_TOOL } from "../jobs/local-voice.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { checkFacts } from "../research/index.ts";
@@ -124,10 +124,13 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
   const spoken = new Set<string>();
   /** The forms that were heard or will be, by word, with whether a take already holds them. */
   const forms: [word: string, form: string, taken: boolean][] = [];
-  const addForms = (given: unknown, taken: boolean) => {
-    for (const [word, form] of Object.entries(given ?? {})) {
-      if (typeof form === "string") forms.push([word, form, taken]);
-    }
+  /** Only a form that one of its `lines` uses is heard. */
+  const addForms = (lines: string[], given: unknown, taken: boolean) => {
+    const strings = Object.entries(given ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    );
+    const used = usedKeys(lines, Object.fromEntries(strings));
+    for (const [word, form] of strings) if (used.has(word)) forms.push([word, form, taken]);
   };
   try {
     const rows = readManifest(dir);
@@ -149,11 +152,11 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
         misses.push({ path: "film.json", message });
       }
       const params = row?.params as { lines?: unknown; spoken?: unknown } | undefined;
-      addForms(params?.spoken, true);
-      const lines = params?.lines;
-      if (Array.isArray(lines)) {
-        for (const line of lines) if (typeof line === "string") spoken.add(line);
-      }
+      const lines = Array.isArray(params?.lines)
+        ? params.lines.filter((line): line is string => typeof line === "string")
+        : [];
+      for (const line of lines) spoken.add(line);
+      addForms(lines, params?.spoken, true);
     }
     if (!script) return misses;
     if (absence(dir, VOICE_LINES_FILE) !== "is missing") {
@@ -161,7 +164,7 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
       const found = VoiceLines.safeParse(raw);
       if (found.success) {
         for (const line of found.data.lines) spoken.add(line);
-        addForms(found.data.spoken, false);
+        addForms(found.data.lines, found.data.spoken, false);
       } else {
         const [issue] = found.error.issues;
         const at = issue?.path.join("/");
@@ -281,7 +284,7 @@ function broughtNumbers(
     const message =
       `${taken ? "the take" : VOICE_LINES_FILE} says ${JSON.stringify(word)} as ${JSON.stringify(form)}, ` +
       "a number that script.md does not show and no fact check reads: write the number in script.md, " +
-      `or give research/facts.json a fact whose claim is ${JSON.stringify(word)}, with its source` +
+      `or give research/facts.json a fact whose claim is ${JSON.stringify(word)}, with its source, or a "notAClaim" reason where it states none, as a name does` +
       `${taken ? ", or make a new take without that form" : ""}; ${again}`;
     misses.set(JSON.stringify([word, form]), { path: VOICE_LINES_FILE, message });
   }

@@ -793,6 +793,12 @@ describe("the script step's source files", () => {
     for (const forms of [{ "a lot": "very much" }, { "GPT-4": "gee pee tee four" }]) {
       assert.deepEqual(spoken(text, { lines, spoken: forms }), [], JSON.stringify(forms));
     }
+    // A form that no line uses is not heard.
+    assert.deepEqual(spoken(text, { lines, spoken: { OneDrive: "one drive" } }), []);
+    const [named] = spoken(text, { lines, spoken: { "a lot": "one drive" } });
+    assert.match(named ?? "", /notAClaim/);
+    const reason = { claim: "a lot", where: "script.md", notAClaim: { reason: "a name" } };
+    assert.deepEqual(spoken(text, { lines, spoken: { "a lot": "one drive" } }, [reason]), []);
     const backed = {
       claim: "a lot",
       where: "script.md",
