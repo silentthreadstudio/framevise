@@ -1,13 +1,15 @@
 /**
  * One timeline under the picture: the ruler, the named scenes, the sound lanes and the notes, with
  * a white playhead over all of them. The playhead, the lanes' edge, the scene on screen and the
- * preview under the pointer are written to the page directly, so that playing renders nothing.
+ * picture under the pointer are written to the page directly, so that playing renders nothing.
  */
 import type { PointerEvent as Pointed } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/index.ts";
 import { moment } from "./model.ts";
 import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
+import { nearest, type Pictures } from "./pictures.ts";
+import { SceneStrip, showPicture } from "./ScenePictures.tsx";
 import { type Scene, sceneAt } from "./scenes.ts";
 import type { Transport } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
@@ -39,6 +41,8 @@ export function Timeline(props: {
   enabled: boolean;
   checking: boolean;
   scenes: readonly Scene[];
+  /** The small pictures of the video on screen. */
+  pictures: Pictures;
   sound: Sound;
   /** How many lanes' worth of room the sound has, whatever it turns out to be. */
   rows: number;
@@ -50,7 +54,9 @@ export function Timeline(props: {
   /** A pin that stands for several notes was pressed: the first of them. */
   onPickMany(first: Pin): void;
 }) {
-  const { transport, rate, offset, enabled, scenes, folded, pins } = props;
+  const { transport, rate, offset, enabled, scenes, pictures, folded, pins } = props;
+  const sheet = typeof pictures === "object" && "sheet" in pictures ? pictures.sheet : undefined;
+  const why = typeof pictures === "object" && "why" in pictures ? pictures.why : undefined;
   const frames = useStanding(transport, (p) => p.frames);
   const total = enabled && frames > 0 ? frames / rate : 0;
 
@@ -65,10 +71,11 @@ export function Timeline(props: {
     const at = enabled && frames > 0 ? wanted / frames : 0;
     bar.max = String(last);
     bar.value = String(enabled ? wanted : 0);
+    const scene = enabled ? sceneAt(scenes, wanted / rate) : undefined;
     bar.setAttribute(
       "aria-valuetext",
       enabled
-        ? `${moment(wanted / rate + offset)}, frame ${wanted} of ${last}`
+        ? `${moment(wanted / rate + offset)}, frame ${wanted} of ${last}${scene ? `, ${scene.name}` : ""}`
         : frames === 0
           ? "No picture"
           : props.checking
@@ -81,7 +88,7 @@ export function Timeline(props: {
       const shift = by === "head" ? at : by === "played" ? at - 1 : 1 - at;
       element.style.transform = `translateX(${shift * 100}%)`;
     }
-    const now = enabled ? sceneAt(scenes, wanted / rate)?.id : undefined;
+    const now = scene?.id;
     for (const element of section.querySelectorAll<HTMLElement>("[data-scene]")) {
       if (element.dataset.scene === now) element.setAttribute("aria-current", "true");
       else element.removeAttribute("aria-current");
@@ -93,17 +100,41 @@ export function Timeline(props: {
     const box = root.current?.querySelector(".tl-over")?.getBoundingClientRect();
     return box?.width ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
   };
-  const show = (clientX: number) => {
-    const tip = preview.current;
-    if (!tip || !total) return;
-    const at = along(clientX);
-    const scene = sceneAt(scenes, at * total);
-    tip.textContent = `${moment(at * total + offset, 1)}${scene ? `  ${scene.name}` : ""}`;
-    // Held inside the tracks at both ends.
-    tip.style.left = `calc(var(--names) + (100% - var(--names)) * ${at})`;
-    tip.style.transform = `translateX(${-at * 100}%)`;
-    tip.hidden = false;
+  /** The moment the box is showing, in seconds of the video; none while it is away. */
+  const shown = useRef<number>(undefined);
+  /** The box over the timeline: the nearest picture of the scene at `seconds`, its time and name. */
+  const show = (seconds: number) => {
+    const box = preview.current;
+    const over = root.current?.querySelector<HTMLElement>(".tl-over");
+    const [picture, line, none] = box?.children ?? [];
+    if (!box || !over || !total || !line || !none) return;
+    shown.current = seconds;
+    const scene = sceneAt(scenes, seconds);
+    const index =
+      sheet &&
+      nearest(sheet.times, scene?.from ?? 0, scene ? scene.from + scene.dur : total, seconds);
+    showPicture(picture as HTMLCanvasElement, sheet, index);
+    line.textContent = `${moment(seconds + offset, 1)}${scene ? `  ${scene.name}` : ""}`;
+    none.textContent =
+      index !== undefined
+        ? ""
+        : (why ?? (sheet ? "No picture of this scene." : "The picture is still being made."));
+    box.hidden = false;
+    // Centred on its moment, and held inside the tracks at both ends.
+    const middle = over.offsetLeft + (seconds / total) * over.clientWidth - box.offsetWidth / 2;
+    const room = over.offsetLeft + over.clientWidth - box.offsetWidth;
+    box.style.transform = `translateX(${Math.max(Math.min(middle, room), 0)}px)`;
   };
+  const hide = () => {
+    shown.current = undefined;
+    if (preview.current) preview.current.hidden = true;
+  };
+  // A box that is up when the pictures arrive, or when another video does, says what is so now.
+  useEffect(() => {
+    if (shown.current === undefined) return;
+    if (shown.current < total) show(shown.current);
+    else hide();
+  });
   const press = useRef<{ x: number; dragged: boolean }>(undefined);
   const down = (event: Pointed<HTMLElement>) => {
     press.current = undefined;
@@ -119,7 +150,9 @@ export function Timeline(props: {
     transport.go(Math.floor(along(event.clientX) * frames));
   };
   const move = (event: Pointed<HTMLElement>) => {
-    show(event.clientX);
+    // With the button held the film itself follows the hand: no box lies over it, or costs memory.
+    if (event.buttons & 1) hide();
+    else show(along(event.clientX) * total);
     const held = press.current;
     if (!held || (event.buttons & 1) === 0) return;
     if (!held.dragged) {
@@ -156,8 +189,9 @@ export function Timeline(props: {
       data-folded={folded ? "" : undefined}
       onPointerDown={down}
       onPointerMove={move}
-      onPointerLeave={() => {
-        if (preview.current) preview.current.hidden = true;
+      onPointerLeave={hide}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") hide();
       }}
     >
       <div className="tl-row tl-ruler">
@@ -192,7 +226,17 @@ export function Timeline(props: {
         </div>
       </div>
       <div className="tl-row tl-scenes">
-        <span className="tl-name">Scenes</span>
+        <span className="tl-name">
+          <span>
+            Scenes
+            {why && (
+              <span className="no-pictures" title={why}>
+                no pictures<span className="sr-only">. {why}</span>
+              </span>
+            )}
+            {pictures === "coming" && <span className="sr-only">. Small pictures coming.</span>}
+          </span>
+        </span>
         <div className="tl-track">
           {total > 0 && scenes.length > 0 ? (
             <ul aria-label="Scenes">
@@ -207,6 +251,11 @@ export function Timeline(props: {
                       type="button"
                       className="scene"
                       data-scene={scene.id}
+                      // By the keyboard, what the pointer would show.
+                      onFocus={(event) => {
+                        if (event.target.matches(":focus-visible")) show(scene.from);
+                      }}
+                      onBlur={hide}
                       // Its box of the whole name opens towards the middle.
                       data-late={scene.from > total / 2 ? "" : undefined}
                       aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}`}
@@ -217,6 +266,7 @@ export function Timeline(props: {
                         transport.go(Math.ceil(scene.from * rate - 1e-6));
                       }}
                     >
+                      <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
                       <span dir="auto">{scene.name}</span>
                     </button>
                   </li>
@@ -267,7 +317,11 @@ export function Timeline(props: {
           <div className="playhead" />
         </div>
       </div>
-      <div className="preview" ref={preview} aria-hidden="true" hidden />
+      <div className="preview" ref={preview} aria-hidden="true" hidden>
+        <canvas hidden />
+        <span className="preview-at" />
+        <span className="preview-none" />
+      </div>
     </section>
   );
 }

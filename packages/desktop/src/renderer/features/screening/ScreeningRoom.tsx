@@ -48,6 +48,7 @@ import { drawn, soundOf } from "./sound.ts";
 import { Takes } from "./Takes.tsx";
 import { type Pin, Timeline } from "./Timeline.tsx";
 import { createTransport } from "./transport.ts";
+import { usePictures } from "./use-pictures.ts";
 import { useStanding } from "./use-transport.ts";
 
 export interface ScreeningProps {
@@ -270,6 +271,8 @@ export function Room(props: RoomProps) {
       .filter((f) => /\.mp4$/i.test(f.path))
       .map(({ path }) => ({ path, revision })),
   );
+  const mp4 = file && /\.mp4$/i.test(file.path) ? file.path : undefined;
+  const pictures = usePictures(client, film, mp4, revision, timelines.get(mp4 ?? ""));
   const [folded, fold] = useFold(format ?? "", declared ? ratioOf(declared) < TALL : false);
 
   // The button that folds the list goes with it: focus on it moves to the one that brings it back.
@@ -733,6 +736,13 @@ export function Room(props: RoomProps) {
             enabled={Boolean(element) && numbered}
             checking={file !== undefined && loads.get(file.path) === undefined}
             scenes={scenes}
+            pictures={
+              failed
+                ? { why: "The small pictures come with the picture." }
+                : file && !mp4
+                  ? { why: "Small pictures are made for mp4 files only." }
+                  : pictures
+            }
             sound={
               // The engine's word for a video it could not read says that it still plays.
               failed

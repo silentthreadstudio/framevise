@@ -15,6 +15,7 @@ import {
   stacked,
   when,
 } from "../../../src/renderer/features/screening/notes.ts";
+import type { Pictures } from "../../../src/renderer/features/screening/pictures.ts";
 import { sceneAt, scenesOf, stretch } from "../../../src/renderer/features/screening/scenes.ts";
 import { soundOf } from "../../../src/renderer/features/screening/sound.ts";
 import {
@@ -229,7 +230,7 @@ describe("lanes that are not there to draw", () => {
     expect(of({ timeline: { seconds: 1, lanes } }).lanes?.map((l) => l.label)).toEqual(["Voice"]);
   });
 
-  const draw = (sound: Sound) =>
+  const draw = (sound: Sound, pictures: Pictures = "coming") =>
     renderToStaticMarkup(
       <Timeline
         transport={
@@ -240,6 +241,7 @@ describe("lanes that are not there to draw", () => {
         enabled={false}
         checking={false}
         scenes={[]}
+        pictures={pictures}
         sound={sound}
         rows={3}
         folded={false}
@@ -258,6 +260,14 @@ describe("lanes that are not there to draw", () => {
     expect(html).toContain('class="plain"');
     expect(html).not.toContain("data-scene");
     expect(draw({ lanes: [] })).toContain("This video has no sound.");
+  });
+
+  test("say that pictures are coming, and why there are none, to a screen reader too", () => {
+    expect(draw({ lanes: [] })).toContain("Small pictures coming.");
+    const none = draw({ lanes: [] }, { why: "No full picture." });
+    expect(none).toContain('title="No full picture."');
+    expect(none).toContain('<span class="sr-only">. No full picture.</span>');
+    expect(none).not.toContain("coming");
   });
 });
 
@@ -302,6 +312,7 @@ describe("rules that a test has to be able to break", () => {
         enabled={false}
         checking={false}
         scenes={[]}
+        pictures="coming"
         sound={{ lanes: [lane("on", [0.1, 0.1]), lane("off", [1, 1], true)] }}
         rows={2}
         folded={true}
@@ -426,6 +437,7 @@ test.each([
       enabled={true}
       checking={false}
       scenes={[]}
+      pictures="coming"
       sound={{ lanes: [] }}
       rows={3}
       folded={false}

@@ -566,8 +566,16 @@
   cursor: default;
 }
 
+/* The pictures' room is kept before they come: nothing moves when they do. */
 .tl-scenes {
-  height: 32px;
+  --strip-name: 18px;
+  height: 54px;
+}
+
+.no-pictures {
+  display: block;
+  color: var(--text-3);
+  font-weight: 400;
 }
 
 .tl-scenes ul {
@@ -584,6 +592,7 @@
 }
 
 button.scene {
+  position: relative;
   display: block;
   width: 100%;
   min-width: 0;
@@ -598,17 +607,38 @@ button.scene {
   white-space: nowrap;
 }
 
+.scene-pictures {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(100% - var(--strip-name));
+  background: var(--deck);
+}
+
 .tl-scenes button.scene span {
-  display: block;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
   overflow: hidden;
   padding-inline: var(--space-1);
+  line-height: var(--strip-name);
   text-overflow: ellipsis;
 }
 
 button.scene[aria-current] {
-  box-shadow: inset 0 0 0 1px var(--text);
   color: var(--text);
   font-weight: 600;
+}
+
+/* Over the pictures, which would cover a shadow of the button's own. */
+button.scene[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--text);
 }
 
 /* The focus ring of a scene lies inside it, where its neighbour cannot cover it. */
@@ -622,15 +652,12 @@ button.scene:is(:hover, :focus-visible) {
 }
 
 .tl-scenes button.scene:is(:hover, :focus-visible) span {
-  position: absolute;
-  top: 0;
-  left: 0;
+  right: auto;
   z-index: 2;
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
   max-width: min(280px, 60vw);
-  min-height: 100%;
   overflow: visible;
   border-radius: var(--radius-control);
   background: var(--raise);
@@ -888,13 +915,38 @@ button.pin[data-span]:hover:not(:disabled) {
 /* Above the ruler, so that it covers no lane under the pointer. */
 .preview {
   position: absolute;
-  bottom: 100%;
-  padding: var(--space-1) var(--space-2);
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(240px, 100%);
+  padding: var(--space-1);
   border: 1px solid var(--lit);
   border-radius: var(--radius-control);
   background: var(--deck);
   font: var(--type-label) / 1.4 var(--mono);
-  white-space: pre;
+  text-align: center;
+  pointer-events: none;
+}
+
+.preview-at {
+  padding-inline: var(--space-1);
+  white-space: pre-wrap;
+}
+
+.preview-none {
+  max-width: 200px;
+  color: var(--text-2);
+}
+
+.preview[hidden],
+.preview canvas[hidden],
+.preview-none:empty {
+  display: none;
 }
 
 /* An upright film: the picture takes the height, and what else there is stands to its left. */
@@ -1028,6 +1080,10 @@ button.pin[data-span]:hover:not(:disabled) {
   .timeline {
     --lane: 30px;
   }
+
+  .tl-scenes {
+    height: 44px;
+  }
 }
 
 @media (max-width: 519px) {
@@ -1047,6 +1103,20 @@ button.pin[data-span]:hover:not(:disabled) {
 
   .tl-name {
     padding-left: var(--space-2);
+  }
+
+  /* A phone's scenes are their pictures, as drawn: the box over them says a name, or the focus. */
+  .tl-scenes {
+    --strip-name: 0px;
+    height: 44px;
+  }
+
+  .tl-scenes button.scene span {
+    line-height: 18px;
+  }
+
+  .tl-scenes button.scene[data-drawn]:not(:focus-visible) span {
+    opacity: 0;
   }
 
   /* The format's facts and the way to the decision share a line. */

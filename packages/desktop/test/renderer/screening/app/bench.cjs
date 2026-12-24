@@ -104,6 +104,23 @@ module.exports = async ({ app, win }) => {
   );
   const want = "Running late,The meeting,The taxi,The table,The flowers,Four done,Mum,Call her";
   if (names.join() !== want) throw new Error(`scenes ${names}`);
+  // The pictures follow the lanes, and each scene draws its own.
+  await until("document.querySelectorAll('.scene[data-drawn]').length === 8", "pictures drawn");
+  const up = "!document.querySelector('.preview').hidden";
+  const shownPicture = `${up} && !document.querySelector('.preview canvas').hidden`;
+  const said = "document.querySelector('.preview').textContent";
+  // By the keyboard, a scene shows what the pointer would.
+  await js("document.querySelector('[data-scene=b3-taxi]').focus({ focusVisible: true })");
+  await expect(`${shownPicture} && ${said} === '0:06.5  The taxi'`, "focus shows its picture");
+  await key("Escape");
+  await expect("document.querySelector('.preview').hidden", "Escape puts it away");
+  // At the end of the track the box stays inside it.
+  await js("document.querySelector('[data-scene=b8-call]').focus({ focusVisible: true })");
+  await expect(
+    `${shownPicture} && document.querySelector('.preview').getBoundingClientRect().right <= document.querySelector('.tl-over').getBoundingClientRect().right + 0.5`,
+    "the last scene's box is inside the track",
+  );
+  await js("document.activeElement.blur()");
   await expect(
     "getComputedStyle(document.querySelector('.playhead')).backgroundColor === 'rgb(255, 255, 255)'",
     "the playhead is white",
@@ -181,14 +198,18 @@ module.exports = async ({ app, win }) => {
   // A drag along a lane moves the film; the preview says the time and the scene.
   const lane = await box(".tl-lane .tl-track");
   const y = lane.y + lane.h / 2;
+  // The pointer alone says where it is; held down, the film itself does.
+  win().webContents.sendInputEvent({
+    type: "mouseMove",
+    x: Math.round(lane.x + lane.w * 0.5),
+    y: Math.round(y),
+  });
+  await until(`${shownPicture} && ${said} === '0:15.0  The flowers'`, "the preview says where");
   await mouse("mouseDown", lane.x + lane.w * 0.1, y);
   await near(at, 90, 2, "pressed at a tenth");
   await mouse("mouseMove", lane.x + lane.w * 0.5, y);
   await near(at, 450, 2, "dragged to the middle");
-  await expect(
-    "!document.querySelector('.preview').hidden && document.querySelector('.preview').textContent.startsWith('0:15.0')",
-    "the preview says where",
-  );
+  await expect("document.querySelector('.preview').hidden", "no box over a film being dragged");
   await mouse("mouseMove", lane.x + lane.w * 0.8, y);
   await near(at, 720, 2, "dragged on");
   await mouse("mouseUp", lane.x + lane.w * 0.8, y);
@@ -198,8 +219,8 @@ module.exports = async ({ app, win }) => {
   await mouse("mouseUp", rule.x + rule.w * 0.25, rule.y + rule.h / 2);
   await near(at, 225, 3, "the ruler");
   await expect(
-    "/^0:07\\.\\d\\d, frame \\d+ of 899$/.test(document.querySelector('.scrubber').ariaValueText)",
-    "the slider says time and frame",
+    "/^0:07\\.\\d\\d, frame \\d+ of 899, The taxi$/.test(document.querySelector('.scrubber').ariaValueText)",
+    "the slider says time, frame and scene",
   );
   await expect(
     "/^0:07\\.\\d\\dframe \\d+ \\/ 899$/.test(document.querySelector('.readout').textContent)",
