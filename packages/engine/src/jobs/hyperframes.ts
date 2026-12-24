@@ -19,10 +19,16 @@
  * write, is stopped while it draws once the free disk falls under a margin, and fails in one
  * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts/`),
  * and the frames are stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
+ *
+ * The CLI says nothing while it draws, so it is watched by the pictures it makes (`attended`): its
+ * temporary folder is put inside the job's own, where its captured frames, Chrome's profile and
+ * the rest can be seen and are removed with it. A chunk whose drawing stops is drawn again from
+ * its first frame: the frames of finished chunks are kept, and none of an unfinished one.
  */
 import {
   constants,
   copyFileSync,
+  type Dirent,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -42,7 +48,14 @@ import { DEFAULT_HYPERFRAMES_VERSION, Drew, Runners } from "@framevise/spec";
 import { readRecord } from "../checks/run.ts";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
-import { type Exec, localExec, run, withSignal } from "../media/exec.ts";
+import {
+  type Drawing,
+  type Exec,
+  localExec,
+  run,
+  type WatchOptions,
+  withSignal,
+} from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
 import { allAsked, withFileNames } from "./fonts/heard.ts";
 import { judge } from "./fonts/judge.ts";
@@ -54,7 +67,7 @@ import { CopyRefused, copyProject, type FilmBorder } from "./page-copy.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Exit } from "./proc/index.ts";
 import { childEnv } from "./proc/port.ts";
-import type { RunContext, Runner, RunResult } from "./runner.ts";
+import type { RunContext, Runner, RunOptions, RunResult } from "./runner.ts";
 
 export const HYPERFRAMES_KIND = "hyperframes";
 /**
@@ -64,6 +77,58 @@ export const HYPERFRAMES_KIND = "hyperframes";
 export const CLIP_FRAME_FORMAT = "png";
 /** The version a new film pins, from the spec (one source); films keep their own pin. */
 export { DEFAULT_HYPERFRAMES_VERSION };
+
+/**
+ * How long a drawing may make no new picture before it is taken to be stuck, however busy it is.
+ * Ten minutes: over 30 times the slowest picture measured here (18 s for a snapshot of thousands
+ * of blurred shadows, 25 s to a render's first frame on that page), 100 times the slowest HTML
+ * frame on record (6 s), and twice what the pinned CLI itself allows one 1080p frame. A browser
+ * that is idle as well is stopped far sooner (`QUIET_MS`).
+ */
+export const NO_PICTURE_MS = 600_000;
+
+/** Loaded into the CLI: moves its temporary folder, and so its browser's, inside the job's own. */
+const TMP_HOOK =
+  "if (process.env.FRAMEVISE_RENDER_TMP) process.env.TMPDIR = process.env.FRAMEVISE_RENDER_TMP;\n";
+
+/** `env` with each of `hooks` loaded first, whether node or Bun runs the CLI. */
+function preloaded(env: Record<string, string | undefined>, hooks: string[]) {
+  const added = (name: string, flag: (hook: string) => string) =>
+    [env[name], ...hooks.map(flag)].filter(Boolean).join(" ");
+  return {
+    NODE_OPTIONS: added("NODE_OPTIONS", (hook) => `--import=${pathToFileURL(hook)}`),
+    BUN_OPTIONS: added("BUN_OPTIONS", (hook) => `--preload=${hook}`),
+  };
+}
+
+/** The PNG files below `dir`, only those in a folder named `folder` when given; no link is followed. */
+function pictures(dir: string, folder?: string): number {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  const here = folder === undefined || basename(dir) === folder;
+  return entries.reduce((sum, e) => {
+    if (e.isDirectory()) return sum + pictures(join(dir, e.name), folder);
+    return sum + (here && e.name.endsWith(".png") ? 1 : 0);
+  }, 0);
+}
+
+/** What a person knows a composition by. */
+function sceneName(project: string, composition: string | undefined): string {
+  const own = composition === undefined ? "index.html" : basename(composition);
+  return own === "index.html" ? basename(resolve(project)) : own.replace(/\.html?$/, "");
+}
+
+/** How long a drawing is let be before it is stopped; the defaults but in tests. */
+export interface Limits {
+  /** No output and no processor time (`QUIET_MS`). */
+  quietMs?: number;
+  /** No new picture (`NO_PICTURE_MS`). */
+  noPictureMs?: number;
+}
 
 /** The owner's call: renders never send HyperFrames telemetry. Set over the inherited env. */
 const NO_TELEMETRY = { HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" };
@@ -327,6 +392,8 @@ export interface HyperframesOptions {
   watchMs?: number;
   /** The drawing clock, in milliseconds, which never goes back; `performance.now` by default. */
   now?: () => number;
+  /** When a drawing that stopped is ended. */
+  limits?: Limits;
 }
 
 /** The chunk folders' place in the engine home; `.noindex` keeps Spotlight off the frames. */
@@ -397,14 +464,20 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const unasked = join(cache, "framevise-unasked");
     const hook = join(cache, "framevise-preload.mjs");
     if (fonts) writeFileSync(hook, FONT_PRELOAD);
+    const tmpHook = join(cache, "framevise-tmp.mjs");
+    writeFileSync(tmpHook, TMP_HOOK);
+    /** The CLI's temporary folder, new for each try. */
+    const temp = join(cache, "tmp");
+    const clearTemp = () => {
+      discard(temp);
+      mkdirSync(temp, { recursive: true });
+    };
     const env = {
       ...inherited,
       // An empty cache of the job's own: the renderer asks for every font, and the film answers.
+      ...preloaded(inherited, fonts ? [tmpHook, hook] : [tmpHook]),
+      FRAMEVISE_RENDER_TMP: temp,
       ...(fonts && {
-        NODE_OPTIONS: [inherited.NODE_OPTIONS, `--import=${pathToFileURL(hook)}`]
-          .filter(Boolean)
-          .join(" "),
-        BUN_OPTIONS: [inherited.BUN_OPTIONS, `--preload=${hook}`].filter(Boolean).join(" "),
         FRAMEVISE_FONT_PROXY: fonts.address,
         FRAMEVISE_FONT_WHY: unasked,
         NO_PROXY: direct,
@@ -445,14 +518,20 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     let ms = 0;
     const exec: RunContext["exec"] = async (argv, spawned) => {
       let since: number | undefined;
-      const exit = await ctx.exec(argv, {
+      const watched: RunOptions & WatchOptions = {
         ...spawned,
         signal: short.signal,
         beforeStart: () => {
           spawned?.beforeStart?.();
           since = now();
         },
-      });
+        // A try that was stopped for standing still is not part of what drawing takes.
+        onRetry: () => {
+          spawned?.onRetry?.();
+          since = now();
+        },
+      };
+      const exit = await ctx.exec(argv, watched);
       if (since !== undefined) ms += now() - since;
       return exit;
     };
@@ -472,15 +551,38 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     };
     const renderIn = async (out: string, chunk: Chunk) => {
       const stdout: string[] = [];
-      fonts?.begin();
-      rmSync(unasked, { force: true });
-      const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], {
+      /** What a try starts from: nothing an earlier one drew or asked. */
+      const fresh = () => {
+        stdout.length = 0;
+        discard(out);
+        clearTemp();
+        fonts?.begin();
+        rmSync(unasked, { force: true });
+      };
+      const drawing: Drawing = {
+        // Frames a clip is taken apart into, in the job's cache, are work too.
+        pictures: () => pictures(cache) + pictures(out),
+        limitMs: options.limits?.noPictureMs ?? NO_PICTURE_MS,
+        where: () => {
+          const drawn = Math.max(pictures(temp, "captured-frames"), pictures(out));
+          const frame = Math.min(chunk.start + drawn, chunk.end - 1);
+          const scene = input.of?.beat ?? sceneName(input.project, input.composition);
+          return `at frame ${frame} (${(frame / input.fps).toFixed(1)} s) of scene ${scene}`;
+        },
+      };
+      const spawned: RunOptions & WatchOptions = {
         env,
         beforeStart,
         onLine: (line) => stdout.push(line),
-      });
+        onRetry: fresh,
+        drawing,
+        ...(options.limits?.quietMs && { quietMs: options.limits.quietMs }),
+      };
+      fresh();
+      const exit = await exec([...cli(version), ...renderArgs(input, chunk, out)], spawned);
       // A stopped process says nothing of why, and may even have exited 0.
       short.signal.throwIfAborted();
+      if (exit.hung) throw new Error(exit.error);
       if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
       const files = written(out, chunk);
       const drawn = files.map((file) => join(out, file));
@@ -1031,6 +1133,7 @@ export function pageCopies(
   at: (frame: number) => PageFrame | { why: string },
   input: { version: string; fps: number },
   cli: (version: string) => string[] = (version) => ["bunx", `hyperframes@${version}`],
+  limits: Limits = {},
 ): PageCopies {
   return async (unpaint, asked, exec = localExec) => {
     const out: (PageCopy | { why: string })[] = asked.map(() => ({ why: "no page draws it" }));
@@ -1047,12 +1150,12 @@ export function pageCopies(
       pages.set(key, known);
     }
     for (const { page, frames } of pages.values()) {
-      const copies = await drawCopy(page, frames, unpaint, input, cli, exec).catch((e: unknown) => {
+      const copies = await drawCopy(page, frames, unpaint, input, cli, exec, limits).catch((e) => {
         const said = e instanceof Error ? e.message : String(e);
         const why = /ENOSPC|no space left/i.test(said)
           ? "the disk is full: free some space and check again"
-          : // A refusal is said whole: its end says what to do.
-            e instanceof CopyRefused
+          : // A refusal, or a drawing that stuck, is said whole: its end says what to do.
+            e instanceof CopyRefused || e instanceof Stuck
             ? said
             : said.split("\n")[0]?.slice(0, 200);
         return frames.map(() => ({ why: `its page could not be drawn again (${why})` }));
@@ -1062,6 +1165,9 @@ export function pageCopies(
     return out;
   };
 }
+
+/** A snapshot that stopped drawing twice; its message is the sentence for a person. */
+class Stuck extends Error {}
 
 /** The most a page's element list may hold, bytes: room for thousands of frames of a full page. */
 const ELEMENTS_MAX_BYTES = 64 * 2 ** 20;
@@ -1081,6 +1187,7 @@ async function drawCopy(
   { version, fps }: { version: string; fps: number },
   cli: (version: string) => string[],
   exec: Exec,
+  limits: Limits,
 ): Promise<PageCopy[]> {
   const scratch = mkdtempSync(join(pageBase(), "fv-page-"));
   try {
@@ -1099,7 +1206,36 @@ async function drawCopy(
     const times = [...new Set(frames.map(([, f]) => f))].sort((a, b) => a - b);
     const shots = join(scratch, "shots");
     const listed = join(scratch, "elements.json");
-    const env = { ...childEnv(), ...NO_TELEMETRY, ...historyIn(scratch) };
+    const temp = join(scratch, "tmp");
+    mkdirSync(temp);
+    const tmpHook = join(scratch, "framevise-tmp.mjs");
+    writeFileSync(tmpHook, TMP_HOOK);
+    const inherited = childEnv();
+    const env = {
+      ...inherited,
+      ...preloaded(inherited, [tmpHook]),
+      FRAMEVISE_RENDER_TMP: temp,
+      ...NO_TELEMETRY,
+      ...historyIn(scratch),
+    };
+    const spawned: WatchOptions = {
+      env,
+      // What a stopped try drew must not be taken for the next one's.
+      onRetry: () => {
+        discard(shots);
+        rmSync(listed, { force: true });
+      },
+      drawing: {
+        pictures: () => pictures(shots),
+        limitMs: limits.noPictureMs ?? NO_PICTURE_MS,
+        where: () => {
+          const frame = times[Math.min(pictures(shots), times.length - 1)] ?? 0;
+          const scene = sceneName(project, composition);
+          return `at frame ${frame} (${(frame / fps).toFixed(1)} s) of scene ${scene}`;
+        },
+      },
+      ...(limits.quietMs && { quietMs: limits.quietMs }),
+    };
     const exit = await exec(
       [
         ...cli(version),
@@ -1114,8 +1250,9 @@ async function drawCopy(
         "--elements",
         listed,
       ],
-      { env },
+      spawned,
     );
+    if (exit.hung) throw new Stuck(exit.error);
     if (exit.code !== 0 || exit.error) {
       throw new Error(exit.error ?? (exit.stderr.trim() || `snapshot exit ${exit.code}`));
     }

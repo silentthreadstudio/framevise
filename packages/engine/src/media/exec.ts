@@ -2,7 +2,7 @@
  * How media work starts its programs (ffmpeg, ffprobe, the audio worker): through an `Exec`, the
  * shape of a scheduler job's `ctx.exec`, so heavy work can run under the scheduler while light
  * probes run directly with `localExec`. Both ways, an ffmpeg or ffprobe that stops answering is
- * stopped and tried once more (`attended`).
+ * stopped and tried once more (`attended`), and so is a renderer that stops drawing.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -103,36 +103,56 @@ export const QUIET_MS = 120_000;
  */
 const LOOKS = 12;
 
+/** What a program that draws one picture after another is also watched by. */
+export interface Drawing {
+  /** How many pictures there are now; a change is progress. */
+  pictures(): number;
+  /**
+   * How long it may make no new picture, however busy it is: a page whose script never returns
+   * takes processor time for ever.
+   */
+  limitMs: number;
+  /** The picture it has not made, in words: "at frame 42 (1.4 s) of scene hook". */
+  where(): string;
+}
+
+/** `SpawnOptions`, and for a program that draws, what it draws: set, it is watched too. */
+export interface WatchOptions extends SpawnOptions {
+  drawing?: Drawing;
+}
+
 /**
  * Progress is output on stdout, the output file changing size, or this much more processor time,
  * of the program and all it started (ffmpeg may be a wrapper script): a run may say nothing and
  * write nothing for long (a `select` of late frames) and still work. ffmpeg's `-progress` is not
  * asked for: it would change what each caller's command prints.
  *
- * Three hangs are not ended. One that spins looks like work. One while `ps` cannot say (a look
- * that learns nothing is not counted): the only other bound would be on how long a silent run may
- * take, and the decode of a long film is honestly silent. One the system cannot kill (stuck on a
- * dead drive): its exit is waited for.
+ * Three hangs are not ended. One that spins looks like work, unless it draws pictures (`Drawing`).
+ * One while `ps` cannot say (a look that learns nothing is not counted): the only other bound would
+ * be on how long a silent run may take, and the decode of a long film is honestly silent. One the
+ * system cannot kill (stuck on a dead drive): its exit is waited for.
  */
 const CPU_MS = 200;
 
 /**
- * Runs `argv` to its end through `start`. A media program (or any run with `quietMs`) that shows no
- * progress for that long is stopped with everything it started, and started once more; a second
- * time, its `Exit` is `hung` and says so for a person. What a stopped try made or changed where
- * it writes is removed. A program that ends by itself is not started again, and after the
+ * Runs `argv` to its end through `start`. A media program (or any run with `quietMs` or `drawing`)
+ * that shows no progress for that long, or a drawing one no new picture for its own longer limit,
+ * is stopped with everything it started, and started once more; a second time, its `Exit` is `hung`
+ * and says so for a person. What a stopped try of an ffmpeg made or changed where it writes is
+ * removed; what a drawing one left is its caller's to remove, in `onRetry`. A program that ends by itself is not started again, and after the
  * caller's own stop (`cancelled`, whose answer then stands) none is.
  */
 export async function attended(
   argv: readonly string[],
-  options: SpawnOptions,
+  options: WatchOptions,
   start: (options: SpawnOptions) => { pid?: number; exited: Promise<Exit> },
   { log, cancelled }: { log: (message: string) => void; cancelled?: () => Exit | undefined },
 ): Promise<Exit> {
   const at = argv[0] === "nice" ? 3 : 0;
   const name = basename(argv[at] ?? "");
-  const program = /^ff(mpeg|probe)([-\d._].*)?$/.test(name) || options.quietMs ? name : undefined;
-  if (!program) return start(options).exited;
+  const { drawing } = options;
+  const watched = /^ff(mpeg|probe)([-\d._].*)?$/.test(name) || options.quietMs || drawing;
+  if (!watched) return start(options).exited;
   const output = outputOf(argv.slice(at), options.cwd);
   const doing = whatItDoes(argv, output);
   // Where it writes, as it was before any try: a link put there since is not followed to remove.
@@ -154,9 +174,18 @@ export async function attended(
       [said, size] = [false, now];
       return changed;
     };
+    let count = drawing?.pictures();
+    const pictured = drawing && {
+      limitMs: drawing.limitMs,
+      next: () => {
+        const before = count;
+        count = drawing.pictures();
+        return count !== before;
+      },
+    };
     const { pid } = proc;
     const unwatch = pid
-      ? whenStill(pid, options.quietMs ?? QUIET_MS, moved, () => {
+      ? whenStill(pid, options.quietMs ?? QUIET_MS, moved, pictured, () => {
           hung = killTree(pid);
         })
       : undefined;
@@ -165,13 +194,19 @@ export async function attended(
     const given = cancelled?.();
     if (given) return given;
     if (output !== undefined) discard(output, before?.is, folder);
-    log(
-      `${program} stopped answering ${doing}: it was stopped${again ? " and is tried once more" : " again"}`,
-    );
+    // Asked before `onRetry`, which may remove what tells it.
+    const where = drawing?.where();
+    const what = where
+      ? `the drawing stopped moving ${where}`
+      : `${name} stopped answering ${doing}`;
+    log(`${what}: it was stopped${again ? " and is tried once more" : " again"}`);
     if (!again) {
-      const error =
-        `${program} stopped answering twice ${doing}, and was stopped: ` +
-        "try again; if it happens again, restart framevise";
+      const error = where
+        ? `the drawing stopped moving twice, ${where}, and was stopped: the scene's page may be ` +
+          "stuck at that moment, so look at it there, then try again; if it happens again, " +
+          "restart framevise"
+        : `${name} stopped answering twice ${doing}, and was stopped: ` +
+          "try again; if it happens again, restart framevise";
       return { ...exit, error, hung: true };
     }
     options.onRetry?.();
@@ -234,16 +269,32 @@ function discard(path: string, before: string | undefined, folder: string | unde
   rmSync(path, { force: true });
 }
 
-/** Calls `still` once `pid` has shown no progress for `quietMs`; answers how to stop looking. */
-function whenStill(pid: number, quietMs: number, moved: () => boolean, still: () => void) {
-  const every = quietMs / LOOKS;
+/**
+ * Calls `still` once `pid` has shown no progress for `quietMs`, or `pictured` no new picture for
+ * its limit; answers how to stop looking.
+ */
+function whenStill(
+  pid: number,
+  quietMs: number,
+  moved: () => boolean,
+  pictured: { limitMs: number; next(): boolean } | undefined,
+  still: () => void,
+) {
+  // Looks come often enough for the shorter of the two limits.
+  const picturesMs = pictured?.limitMs ?? Number.POSITIVE_INFINITY;
+  const every = Math.min(quietMs, picturesMs) / LOOKS;
   let quiet = 0;
+  // Looks with no new picture, counted as the quiet ones are.
+  let without = 0;
   // The processor times at the last look, and what was taken since the last progress.
   let seen: Map<number, number> | undefined;
   let gained = 0;
   let over = false;
   const look = async () => {
-    if (moved()) {
+    const drawn = pictured?.next() ?? false;
+    let learned = true;
+    let stopped = false;
+    if (moved() || drawn) {
       [quiet, seen, gained] = [0, undefined, 0];
     } else {
       const now = await timesBelow(pid, every / 2);
@@ -253,9 +304,14 @@ function whenStill(pid: number, quietMs: number, moved: () => boolean, still: ()
         for (const [p, ms] of seen ? now : []) gained += Math.max(0, ms - (seen?.get(p) ?? 0));
         seen = now;
         if (gained >= CPU_MS) [quiet, gained] = [0, 0];
-        else if (++quiet >= LOOKS) return still();
+        else stopped = ++quiet >= Math.round(quietMs / every);
+      } else {
+        learned = false;
       }
     }
+    if (drawn) without = 0;
+    else if (learned && ++without >= picturesMs / every) stopped = true;
+    if (stopped) return still();
     timer = setTimeout(look, every);
   };
   let timer = setTimeout(look, every);
