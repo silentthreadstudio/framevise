@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -393,6 +394,25 @@ describe("a sketch's writes and a planted link", () => {
       plant(`sketches/thread/${name}`, mine);
       await notes();
       assert.equal(readFileSync(mine, "utf8"), "mine");
+    });
+  }
+});
+
+describe("a sketch linked outside the film", () => {
+  for (const at of ["sketches/thread/9x16.html", "sketches/thread", "sketches"]) {
+    test(`at ${at} is refused by name, and nothing is made of it`, async () => {
+      page("thread", 5);
+      const away = join(root, "outside");
+      renameSync(join(film.dir, at), away);
+      symlinkSync(away, join(film.dir, at));
+      const tree = () => (at.endsWith(".html") ? [] : readdirSync(away, { recursive: true }));
+      const before = tree();
+      await assert.rejects(
+        render("sketches/thread"),
+        refusedWith(/sketches\/thread\/9x16\.html resolves outside the film folder/),
+      );
+      assert.deepEqual(tree(), before);
+      assert.ok(!there(".fv/frames/.sketches"));
     });
   }
 });
