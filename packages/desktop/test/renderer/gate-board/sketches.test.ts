@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomFile } from "@framevise/spec";
+import { sketchWords } from "@framevise/spec";
 import {
   boardSubmission,
   playTogether,
-  sketchWords,
+  recordWords,
   summary,
-  toldWords,
 } from "../../../src/renderer/features/gate-board/Sketches.tsx";
 
 const file = (path: string): RoomFile => ({ path, kind: "document", bytes: 1 });
@@ -39,7 +39,7 @@ describe("the files of the sketches", () => {
 });
 
 describe("what a column says of its sketch", () => {
-  const said = (record: object, shown: boolean) => sketchWords(JSON.stringify(record), shown);
+  const said = (record: object, shown: boolean) => recordWords(JSON.stringify(record), shown);
   const failed = { status: "failed", reason: "set data-duration on its root" };
 
   test("of one that failed, in the owner's words and never the engine's", () => {
@@ -51,7 +51,7 @@ describe("what a column says of its sketch", () => {
     expect(said({ status: "done", stale: true }, true)).toBe("This sketch is older than its page.");
     expect(said({ status: "done" }, true)).toBeUndefined();
     expect(said({ status: "none" }, false)).toBe("No sketch for this idea.");
-    expect(sketchWords("{", false)).toBeUndefined();
+    expect(recordWords("{", false)).toBeUndefined();
   });
 });
 
@@ -86,11 +86,11 @@ describe("playing all together", () => {
   });
 });
 
-describe("what a column says of a sketch as it was submitted", () => {
-  test("has the words of each state", () => {
-    expect(toldWords("stale", true)).toBe("This sketch is older than its page.");
-    expect(toldWords("failed", false)).toContain("could not be made");
-    expect(toldWords("none", false)).toBe("No sketch for this idea.");
-    expect(toldWords("fine", true)).toBeUndefined();
+describe("what a sketch is said to be", () => {
+  test("has a sentence for each thing wrong with it, and none otherwise", () => {
+    expect(sketchWords("stale", true)).toBe("This sketch is older than its page.");
+    expect(sketchWords("failed", false)).toContain("could not be made");
+    expect(sketchWords("none", false)).toBe("No sketch for this idea.");
+    expect(sketchWords("fine", true)).toBeUndefined();
   });
 });

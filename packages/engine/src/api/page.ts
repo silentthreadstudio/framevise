@@ -27,6 +27,8 @@ import {
   ROOM_TEXT_MAX,
   type RoomFile,
   type RoomSubmission,
+  sketchVideo,
+  sketchWords,
 } from "@framevise/spec";
 import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
@@ -929,6 +931,13 @@ function judged(view: View, id: string): string {
   return flags.join("");
 }
 
+/** What is wrong with an idea's sketch, as the app says it. */
+function sketched(view: View, { id, sketch }: GateOption): string {
+  const shown = view.submission.files.some((file) => file.path === sketchVideo(id));
+  const words = sketchWords(sketch, shown);
+  return words ? `<span class="critic flag">${ICON_FLAG}<span>${text(words)}</span></span>` : "";
+}
+
 /** A judgement with no option here to stand beside is said all the same. */
 function notOffered(view: View): string {
   const unseen = view.submission.critics?.filter(
@@ -952,10 +961,10 @@ function decision(view: View, ask: Ask): string {
     const { verdict, note, pick, at } = gate.decision;
     const when = new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
     const list = options
-      .map(
-        ({ id, line }) =>
-          `<li><span><strong>${text(id)}</strong> ${text(line)}${pick === id ? ' <span class="picked">Picked</span>' : ""}</span>${judged(view, id)}</li>`,
-      )
+      .map((option) => {
+        const { id, line } = option;
+        return `<li><span><strong>${text(id)}</strong> ${text(line)}${pick === id ? ' <span class="picked">Picked</span>' : ""}</span>${sketched(view, option)}${judged(view, id)}</li>`;
+      })
       .join("");
     const unsent = ask.said.earlier
       ? `<div class="notice yours"><h3>Your note, not recorded</h3><p class="pre">${text(ask.said.earlier)}</p></div>`
@@ -969,10 +978,10 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
 
   const action = `/gate/${encodeURIComponent(gate.gate_id)}/decide${ask.search}`;
   const choices = options
-    .map(
-      ({ id, line }) =>
-        `<label class="option"><input type="radio" name="pick" value="${escapeHtml(id)}" autocomplete="off" required${ask.said.pick === id ? " checked" : ""}><span class="body"><span><strong>${text(id)}</strong> ${text(line)}</span>${judged(view, id)}</span></label>`,
-    )
+    .map((option) => {
+      const { id, line } = option;
+      return `<label class="option"><input type="radio" name="pick" value="${escapeHtml(id)}" autocomplete="off" required${ask.said.pick === id ? " checked" : ""}><span class="body"><span><strong>${text(id)}</strong> ${text(line)}</span>${sketched(view, option)}${judged(view, id)}</span></label>`;
+    })
     .join("");
   const look = view.toLook.length;
   const tick = look

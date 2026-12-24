@@ -2,7 +2,7 @@
  * The ideas' moving sketches, `sketches/<idea>/`: which of their files the board takes, what a
  * column says when there is no video to play, and "Play all together".
  */
-import type { GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
+import { type GateOption, type RoomFile, type RoomSubmission, sketchWords } from "@framevise/spec";
 import { useEffect, useState } from "react";
 import { type Source, useText } from "../../shared/review/Files.tsx";
 import { Button } from "../../shared/ui/index.ts";
@@ -29,21 +29,10 @@ export function boardSubmission(
 }
 
 /** What was told of a sketch when the concept was submitted, as its option holds it. */
-export type Told = NonNullable<GateOption["sketch"]>;
+export type Told = GateOption["sketch"];
 
-/** What the owner reads of a sketch told as `told`. `shown` is whether the column plays a video. */
-export function toldWords(told: Told | undefined, shown: boolean): string | undefined {
-  if (told === "failed") {
-    return shown
-      ? "The last try to make this sketch failed."
-      : "The sketch could not be made. Your agent has the reason.";
-  }
-  if (shown) return told === "stale" ? "This sketch is older than its page." : undefined;
-  return told === "none" ? "No sketch for this idea." : undefined;
-}
-
-/** As `toldWords`, from a sketch's record. A record that does not read says nothing. */
-export function sketchWords(record: string, shown: boolean): string | undefined {
+/** As `sketchWords`, from a sketch's record. A record that does not read says nothing. */
+export function recordWords(record: string, shown: boolean): string | undefined {
   let said: { status?: unknown; stale?: unknown };
   try {
     said = JSON.parse(record) ?? {};
@@ -51,7 +40,7 @@ export function sketchWords(record: string, shown: boolean): string | undefined 
     return undefined;
   }
   const told = said.stale === true ? "stale" : said.status === "none" ? "none" : "fine";
-  return toldWords(said.status === "failed" ? "failed" : told, shown);
+  return sketchWords(said.status === "failed" ? "failed" : told, shown);
 }
 
 /**
@@ -68,8 +57,8 @@ export function SketchState(props: {
 }) {
   const { told, record, shown, source } = props;
   const { text } = useText(record, source);
-  const read = text === undefined ? undefined : sketchWords(text, shown);
-  const words = told ? toldWords(told, shown) : read;
+  const read = text === undefined ? undefined : recordWords(text, shown);
+  const words = told ? sketchWords(told, shown) : read;
   return words ? <p className="idea-nosketch">{words}</p> : null;
 }
 

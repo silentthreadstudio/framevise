@@ -6,7 +6,13 @@
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { type EngineClient, EngineError } from "@framevise/engine/client";
-import { ApiError, RoomFilmResponse, type RoomGate } from "@framevise/spec";
+import {
+  ApiError,
+  RoomFilmResponse,
+  type RoomGate,
+  sketchVideo,
+  sketchWords,
+} from "@framevise/spec";
 
 const ANSWER_MS = 30_000;
 
@@ -73,10 +79,16 @@ export function choices(gateId: string, { options = [], submission }: RoomGate) 
   const unseen = critics?.filter(
     (c) => (c.failed.length > 0 || c.by === "author") && !options.some((o) => o.id === c.id),
   );
+  const sketched = (id: string, told: (typeof options)[number]["sketch"]) => {
+    const shown = submission?.files.some((file) => file.path === sketchVideo(id)) ?? false;
+    const words = sketchWords(told, shown);
+    return words ? { sketch: words } : {};
+  };
   return {
-    options: options.map(({ id, line }) => ({
+    options: options.map(({ id, line, sketch }) => ({
       id,
       line,
+      ...sketched(id, sketch),
       critic: said(id),
       approve: `framevise gate decide ${gateId} approve --pick ${id}`,
     })),

@@ -53,6 +53,23 @@ export const GateOption = z.strictObject({
 });
 export type GateOption = z.infer<typeof GateOption>;
 
+/** Where an idea's sketch plays from, among the files its step submitted. */
+export const sketchVideo = (id: string) => `sketches/${id}/sketch.mp4`;
+
+/**
+ * What the owner is told of a sketch, wherever he decides: the app, the gate page and the
+ * terminal. `shown` is whether there is a video to play. Nothing for a sketch with nothing wrong.
+ */
+export function sketchWords(told: GateOption["sketch"], shown: boolean): string | undefined {
+  if (told === "failed") {
+    return shown
+      ? "The last try to make this sketch failed."
+      : "The sketch could not be made. Your agent has the reason.";
+  }
+  if (shown) return told === "stale" ? "This sketch is older than its page." : undefined;
+  return told === "none" ? "No sketch for this idea." : undefined;
+}
+
 /** The options a submission offers; ids are unique, which the engine checks. */
 const GateOptions = z.array(GateOption).min(1);
 
