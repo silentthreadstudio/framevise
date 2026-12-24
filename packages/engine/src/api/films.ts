@@ -37,6 +37,7 @@ import { openProcess, type Process, parseRecord, RefusalError } from "../process
 import { type Inputs, recordedInputs } from "../process/inputs.ts";
 import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
+import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
 import { judgesMade, showsVideo, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
@@ -66,7 +67,7 @@ export type FilmProcess = Omit<Process, "submit" | "decide"> & {
 /** A new film's stills are the engine's own renders; an imported film's are the lab's. */
 const judgesStills = (stage: Stage) => stage.expects.includes("styleframes/");
 /** The steps whose submit waits for files to be hashed. */
-const hashed = (stage: Stage) => judgesStills(stage) || judgesMade(stage);
+const hashed = (stage: Stage) => judgesStills(stage) || judgesMade(stage) || needsEvidence(stage);
 
 const SENT_BACK =
   "the owner sent the gate back while this step's files were checked; look at the notes, then submit again";
@@ -170,6 +171,10 @@ export function openFilms(options: FilmsOptions): Films {
         if (locked.moved) return [...output, locked.moved];
         const misses = [...output, ...cueMisses(dir, stage)];
         if (misses.length === 0 && locked.unread) return [locked.unread];
+        // Every gap at once: the evidence missing says more than that `critique/` is not there.
+        if (needsEvidence(stage) && found.length > 0) {
+          return [...misses.filter((m) => m.path !== "critique/"), ...found];
+        }
         return misses.length > 0 || !hashed(stage) ? misses : found;
       },
       briefFor,
@@ -315,6 +320,13 @@ export function openFilms(options: FilmsOptions): Films {
       // What an output lacks is said at once, and nothing is hashed for it.
       const lacking = judgesMade(stage) ? checkOutputs(dir, stage) : [];
       if (lacking.length > 0) return judge(lacking);
+      if (needsEvidence(stage)) {
+        return withEvidence(journal, film, stage, digests, ({ misses, remarks }) => {
+          const answer = judge(misses);
+          if (!answer.ok || remarks.length === 0) return answer;
+          return { ...answer, notes: [...(answer.notes ?? []), ...remarks] };
+        });
+      }
       return judgesStills(stage)
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);

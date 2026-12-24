@@ -667,18 +667,39 @@ async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
     }
   };
 
+  const judgement = async () => {
+    const { out } = await fv("check all");
+    type Cell = {
+      kind: string;
+      verdict: string;
+      findings: { ok: boolean | null; subject: string }[];
+    };
+    const named = (out.reports as Cell[]).flatMap(({ kind, verdict, findings }) => [
+      ...(verdict === "not judged" ? [kind] : []),
+      ...findings.filter((f) => f.ok === false).map((f) => `${kind}: ${f.subject}`),
+    ]);
+    mkdirSync(join(dir, "critique"), { recursive: true });
+    const text = `Report ${out.at}. ${id}-9x16.mp4. ${named.join("; ")}.\n`;
+    writeFileSync(join(dir, "critique/judgement.md"), text);
+  };
+
   /** Runs a command; refused, does what the refusal names, then runs it again. */
   const obey = async (args: string, depth = 0): Promise<void> => {
-    // A step's own work, which `submit` asks for by the path that is missing.
-    if (args === "submit critique") json(join(dir, "critique/notes.json"), {});
+    // A step's own work, which `submit` asks for: the critique's judgement of a check of the film.
+    if (args === "submit critique") await judgement();
     const first = await fv(args);
-    if (first.code === 0) return;
+    // The report goes with the step, so that what `current` reads is its own check.
+    const done = () => {
+      if (args === "submit critique") rmSync(join(dir, "critique/checks.json"), { force: true });
+    };
+    if (first.code === 0) return done();
     const named = told(first.out).filter((c) => c !== args);
     const what = `${args}: ${JSON.stringify(first.out)}`;
     assert.ok(named.length > 0 && depth < 6, `no way out of ${what}`);
     for (const command of named) await obey(command, depth + 1);
     const again = await fv(args);
     assert.equal(again.code, 0, `${args}, after ${named.join("; ")}: ${JSON.stringify(again.out)}`);
+    done();
   };
 
   /** What a check says of each video it judges. */

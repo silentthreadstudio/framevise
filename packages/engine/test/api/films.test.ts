@@ -606,7 +606,8 @@ describe("a submit of a step that draws scenes", () => {
     const answer = await film.process.submit("build");
     assert.ok(!answer.ok);
     assert.deepEqual(
-      answer.misses.map((m) => m.path),
+      // The scenes' renders are asked for too, in a miss of no one file.
+      answer.misses.flatMap((m) => m.path ?? []),
       ["beats/b1/times.js"],
     );
     assert.match(answer.misses[0]?.message ?? "", /run framevise cues build/);
@@ -629,9 +630,14 @@ describe("a submit of a step that draws scenes", () => {
     const linked = await film.process.submit("build");
     assert.ok(!linked.ok);
     assert.deepEqual(
-      linked.misses.map((m) => m.path),
+      linked.misses.flatMap((m) => m.path ?? []),
       ["beats/b1/times.js", "beats/b2/times.js"],
     );
     assert.match(linked.misses[0]?.message ?? "", /is a link/);
+    // With a scene's times stale, building them redraws scenes: every one is named to be rendered.
+    assert.match(
+      linked.misses.at(-1)?.message ?? "",
+      /cues build, then framevise render all, then/,
+    );
   });
 });

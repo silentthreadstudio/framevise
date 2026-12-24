@@ -25,8 +25,10 @@ import {
   type ProcessMode,
   type SubmitResponse,
 } from "@framevise/spec";
+import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
 import { createPage } from "../../src/api/page.ts";
+import { JUDGEMENT_MAX_BYTES, names } from "../../src/api/process.ts";
 import { publishing } from "../../src/api/room/events.ts";
 import { createRoom } from "../../src/api/room/index.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
@@ -34,6 +36,15 @@ import { createApi } from "../../src/api/server.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { pictureOf } from "../../src/film/made.ts";
+import {
+  beatRoots,
+  contentHash,
+  engineWritten,
+  framesStamp,
+  hashInputs,
+  parts,
+  pictureInputs,
+} from "../../src/film/picture.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
@@ -850,5 +861,203 @@ describe("an approval whose inputs changed", () => {
     const body = await refused(() => r.submit("look"));
     assert.match(body.message ?? "", /tape\.json changed since animatic was approved/);
     assert.equal(r.film.process.next()?.step, "script");
+  });
+});
+
+/** What a render of `beat` as the film is now is made from, in `format`. */
+function drawing(dir: string, beat: string, format: Format) {
+  const spec = readFilm(dir).film;
+  const part = parts(spec).find((p) => p.id === beat);
+  assert.ok(part);
+  return pictureInputs(dir, spec, { ...part, roots: beatRoots(dir, part) }, format);
+}
+
+/** Journals a done render of `beat` in every format, as `framevise render <beat>` leaves it. */
+async function draw(r: Awaited<ReturnType<typeof rig>>, beat: string): Promise<void> {
+  for (const format of Object.keys(FORMATS) as Format[]) {
+    const written = engineWritten(r.journal, r.film, new Set());
+    const picture = await contentHash(drawing(r.dir, beat, format), written, new Map());
+    const drew = { frames: 10, ms: 100, of: { beat, format, picture } };
+    const id = `d${++draws}`;
+    r.journal.appendJob("demo", { id, kind: "hyperframes", status: "done", drew });
+  }
+}
+let draws = 0;
+
+const edit = (dir: string, beat: string, format: Format = "9x16") =>
+  writeFileSync(join(dir, `beats/${beat}/${format}.html`), `<html>${++draws}</html>`);
+
+describe("submit build", () => {
+  test("names every scene with no render and what to run, which then passes", async () => {
+    const r = await rig({ at: "build" });
+    const misses = await r.misses();
+    assert.equal(misses.length, 1);
+    const message = misses[0]?.message ?? "";
+    assert.match(message, /scene b1 \(9x16, 16x9\) and scene b2 \(9x16, 16x9\)/);
+    assert.match(message, /Run framevise render b1, then .*then framevise submit build$/);
+    assert.equal(r.submitted(), 0);
+    const told = [...message.matchAll(/framevise render ([\w-]+)/g)].map((m) => m[1] as string);
+    assert.deepEqual(told, ["b1", "b2"]);
+    for (const beat of told) await draw(r, beat);
+    assert.deepEqual(await r.submit(), { ok: true });
+  });
+
+  test("does not count a render made before the scene was changed", async () => {
+    const r = await rig({ at: "build" });
+    await draw(r, "b1");
+    await draw(r, "b2");
+    edit(r.dir, "b2", "16x9");
+    const said = await r.said();
+    // Both formats are drawn from the scene's one folder.
+    assert.match(said, /scene b2 \(9x16, 16x9\)/);
+    assert.doesNotMatch(said, /b1/);
+  });
+
+  test("counts frames stamped with the picture, which a render that drew nothing leaves", async () => {
+    const r = await rig({ at: "build" });
+    await draw(r, "b1");
+    for (const format of Object.keys(FORMATS) as Format[]) {
+      const written = engineWritten(r.journal, r.film, new Set());
+      const stamp = join(r.dir, framesStamp("b2", format));
+      mkdirSync(dirname(stamp), { recursive: true });
+      writeFileSync(stamp, await hashInputs(drawing(r.dir, "b2", format), written, new Map()));
+    }
+    assert.equal((await r.submit()).ok, true);
+  });
+
+  test("tells, and does not refuse, a scene still drawn as in the grey film", async () => {
+    const r = await rig({ at: "build" });
+    await draw(r, "b1");
+    await draw(r, "b2");
+    await r.make("film/animatic/demo-9x16.mp4");
+    edit(r.dir, "b1");
+    await draw(r, "b1");
+    const answer = await r.submit();
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(answer.notes?.length, 1);
+    assert.match(answer.notes?.[0] ?? "", /^scene b2 .*approved grey film.*framevise render b2$/);
+  });
+});
+
+/** Runs every check over the film, as `framevise check all` does; the report. */
+async function checkAll(r: Awaited<ReturnType<typeof rig>>) {
+  const checks = createChecks();
+  const provenance = { journal: r.journal, slug: "demo", lab: false };
+  let run: string | undefined;
+  for (;;) {
+    const answer = await checks.check(r.dir, { film: r.dir, ...(run ? { run } : {}) }, provenance);
+    if (answer.status === "done") return answer;
+    run = answer.run;
+  }
+}
+
+const judgementFile = (r: { dir: string }) => join(r.dir, "critique/judgement.md");
+
+/** A judgement that names what `report` asks to be named. */
+function judge(r: { dir: string }, report: Awaited<ReturnType<typeof checkAll>>): void {
+  const findings = report.reports.flatMap(({ kind, verdict, findings }) => [
+    ...(verdict === "not judged" ? [kind] : []),
+    ...findings.filter((f) => f.ok === false).map((f) => `${kind}: ${f.subject}`),
+  ]);
+  mkdirSync(join(r.dir, "critique"), { recursive: true });
+  const videos = "demo-9x16.mp4 and demo-16x9.mp4";
+  writeFileSync(judgementFile(r), `Report ${report.at}. ${videos}.\n${findings.join("\n")}\n`);
+}
+
+describe("submit critique", () => {
+  const made = async () => {
+    const r = await rig({ at: "critique" });
+    await r.deliverables();
+    return r;
+  };
+
+  test("refuses an empty folder, and its message leads to acceptance", async () => {
+    const r = await made();
+    const misses = await r.misses();
+    assert.equal(misses.length, 1);
+    const first = misses[0]?.message ?? "";
+    assert.match(first, /no check report.*no written judgement/);
+    assert.match(first, /run framevise check all, then write .*critique\/judgement\.md/);
+    assert.match(first, /demo-9x16\.mp4, demo-16x9\.mp4.*then run framevise submit critique/);
+
+    const report = await checkAll(r);
+    mkdirSync(join(r.dir, "critique"), { recursive: true });
+    writeFileSync(judgementFile(r), "Looks fine.\n");
+    const second = await r.said();
+    assert.ok(second.includes(report.at), second);
+    const unjudged = report.reports.filter((c) => c.verdict === "not judged");
+    for (const { kind } of unjudged) assert.ok(second.includes(kind), kind);
+    for (const finding of report.reports.flatMap((c) => c.findings)) {
+      if (finding.ok === false) assert.ok(second.includes(finding.subject), finding.subject);
+    }
+    judge(r, report);
+    assert.deepEqual(await r.submit(), { ok: true });
+  });
+
+  test("asks for the judgement again after a new report", async () => {
+    const r = await made();
+    judge(r, await checkAll(r));
+    const report = await checkAll(r);
+    const said = await r.said();
+    assert.ok(said.includes(`the report's at: ${report.at}`), said);
+    assert.doesNotMatch(said, /demo-9x16\.mp4/);
+  });
+
+  test("does not count a report made on an older video", async () => {
+    const r = await made();
+    judge(r, await checkAll(r));
+    await r.make(DELIVERABLE, video(64, 96, 25, "green"));
+    assert.match(await r.said(), /made on other files.*run framevise check all/);
+    judge(r, await checkAll(r));
+    assert.equal((await r.submit()).ok, true);
+  });
+
+  test("takes a stale video that is named, for the film step to make again", async () => {
+    const r = await made();
+    edit(r.dir, "b1");
+    assert.throws(
+      () => r.film.process.checkJob("hyperframes"),
+      (e) => e instanceof RefusalError && /submit critique.*film step/.test(e.body.hint ?? ""),
+    );
+    judge(r, await checkAll(r));
+    assert.match((await r.said("critique")) || "none", /^none$/);
+    r.film.process.checkJob("hyperframes");
+    assert.match(await r.said("film"), /older picture: run framevise render all/);
+    await r.deliverables();
+    assert.deepEqual(await r.misses("film"), []);
+  });
+
+  for (const [name, plant, said] of [
+    ["empty", (file: string) => writeFileSync(file, " \n"), /judgement\.md is empty/],
+    ["not text", (file: string) => writeFileSync(file, Buffer.from([0, 255])), /is not text/],
+    [
+      "huge",
+      (file: string) => writeFileSync(file, "a".repeat(JUDGEMENT_MAX_BYTES + 1)),
+      /judgement\.md is larger than/,
+    ],
+    [
+      "a link leading outside the film",
+      (file: string) => {
+        writeFileSync(join(tmp, "outside.md"), "a judgement");
+        symlinkSync(join(tmp, "outside.md"), file);
+      },
+      /judgement\.md .*outside/,
+    ],
+  ] as const) {
+    test(`refuses a judgement file that is ${name}`, async () => {
+      const r = await made();
+      judge(r, await checkAll(r));
+      rmSync(judgementFile(r));
+      plant(judgementFile(r));
+      assert.match(await r.said(), said);
+    });
+  }
+
+  test("looks for whole names", () => {
+    assert.equal(names("old-demo-9x16.mp4", "demo-9x16.mp4"), false);
+    assert.equal(names("demo-9x16.mp4.bak", "demo-9x16.mp4"), false);
+    assert.equal(names("film/renders/demo-9x16.mp4.", "demo-9x16.mp4"), true);
+    assert.equal(names("in-sync", "sync"), false);
+    assert.equal(names("Sync: fine", "sync"), true);
   });
 });

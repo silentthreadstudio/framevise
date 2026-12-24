@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -229,6 +230,16 @@ async function hardest(film: Film): Promise<void> {
 async function build(film: Film): Promise<void> {
   await expectStep(film, "build");
   film.write("7-build");
+  // With no render of the new look the step is refused, and what the refusal says is run.
+  const bare = await film.refused(4, "submit", "build");
+  const [miss, ...rest] = bare.misses as { message: string }[];
+  assert.ok(miss && rest.length === 0, JSON.stringify(bare));
+  assert.doesNotMatch(miss.message, /grow/);
+  const told = [...miss.message.matchAll(/framevise (cues build|render [\w-]+)/g)];
+  assert.deepEqual(
+    told.map((m) => m[1]),
+    ["render split"],
+  );
   await film.ok("cues", "build");
   assert.equal((await film.job("render", "split")).status, "done");
   // Still refused two approvals later, on a step with no gate.
@@ -258,6 +269,8 @@ async function assembled(film: Film, session: Session): Promise<void> {
 
 async function critique(film: Film): Promise<void> {
   await expectStep(film, "critique");
+  const empty = await film.refused(4, "submit", "critique");
+  assert.match(JSON.stringify(empty.misses), /framevise check all.*critique\/judgement\.md/);
   const report = await film.ok("check", "all");
   const reports = report.reports as { kind: string; verdict: string; findings: Json[] }[];
   const failed = reports.flatMap(({ kind, verdict, findings }) =>
@@ -278,6 +291,13 @@ async function critique(film: Film): Promise<void> {
     `walk: check all ${report.verdict}, passed ${report.passed}, failed ${report.failed}, ` +
       `not judged ${report.notJudged}`,
   );
+  // The refusal names what the judgement lacks of this report.
+  mkdirSync(join(film.dir, "critique"), { recursive: true });
+  const judgement = join(film.dir, "critique/judgement.md");
+  writeFileSync(judgement, "walk-9x16.mp4 and walk-1x1.mp4: a dot grows, then two pieces.\n");
+  const half = await film.refused(4, "submit", "critique");
+  assert.ok(JSON.stringify(half.misses).includes(String(report.at)));
+  appendFileSync(judgement, `Report ${report.at}. Not judged: ${[...unjudged].join(", ")}.\n`);
   assert.equal((await film.ok("submit", "critique")).ok, true);
 }
 

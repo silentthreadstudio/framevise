@@ -437,7 +437,14 @@ export function openProcess({
       const all = views();
       const cur = current(all);
       if (cur && !cur.submitted && cur.stage.allowedJobs.includes(kind)) return;
-      const hint = wayBack(all, kind);
+      // The critique renders nothing, and the film step after it does.
+      const onward =
+        cur?.stage.id === "critique" &&
+        all.slice(cur.index + 1).some((v) => v.stage.allowedJobs.includes(kind));
+      const hint = onward
+        ? "name what is out of date in the critique's judgement, run framevise submit critique, " +
+          "then run this at the film step"
+        : wayBack(all, kind);
       if (!cur || cur.submitted) {
         if (!hint) return refuse(cur);
         const told = cur
