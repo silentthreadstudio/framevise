@@ -1,0 +1,206 @@
+/** The research approval in the browser: what the owner meets, in what order, and what holds it. */
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe } from "node:test";
+import { writeRegistry } from "../../src/client/index.ts";
+import { test } from "../helpers/deadline.ts";
+import { reach, withHome } from "./helpers.ts";
+
+const put = (film: string, path: string, content: string | Buffer) => {
+  mkdirSync(dirname(join(film, path)), { recursive: true });
+  writeFileSync(join(film, path), content);
+};
+
+const unescaped = (page: string) =>
+  page.replace(/<wbr>/g, "").replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+const seenOn = (page: string) => /name="seen" value="([^"]+)"/.exec(page)?.[1] ?? "";
+
+interface Page {
+  film: string;
+  read: () => Promise<{ status: number; text: string }>;
+  post: (fields: Record<string, string>) => Promise<{ status: number; text: string }>;
+}
+
+function withResearch(
+  files: Record<string, string | Buffer>,
+  fn: (page: Page) => Promise<void>,
+  expects = ["research/"],
+) {
+  return withHome(async ({ home, film }) => {
+    const stage = { id: "research", gate: "research", agent: "a", skill: "s", refs: [] };
+    const stages = [{ ...stage, allowedJobs: [], expects }];
+    writeRegistry([{ dir: film, definition: { mode: "lab", stages } }], home);
+    for (const [path, content] of Object.entries(files)) put(film, path, content);
+    const client = await reach({ home });
+    await client.submit({ film, step: "research" });
+    const url = new URL((await client.gateOpen({ film, stage: "research" })).url);
+    const answer = async (response: Response) => ({
+      status: response.status,
+      text: await response.text(),
+    });
+    const read = async () => answer(await fetch(url));
+    const post = async (fields: Record<string, string>) => {
+      const to = new URL(url);
+      to.pathname += "/decide";
+      return answer(await fetch(to, { method: "POST", body: new URLSearchParams(fields) }));
+    };
+    await fn({ film, read, post });
+  });
+}
+
+const SUBJECT = `# Subject: one bit
+
+Measured here.
+
+## Summary
+
+It spreads by round 5.
+
+## Where the idea and the evidence disagree
+
+1. It cannot be followed for 64 rounds.
+
+## Questions for you
+
+1. Who is it for? I suggest developers.
+
+## How it works
+
+Rounds.
+`;
+
+const measured = {
+  "research/measurements/rounds/measurement.json": JSON.stringify({
+    command: "python3 rounds.py",
+    script: "rounds.py",
+    output: "output.txt",
+    date: "2026-12-24",
+    machine: "a mac",
+  }),
+  "research/measurements/rounds/rounds.py": "print('round 1')\n",
+  "research/measurements/rounds/output.txt": "round 1: 4 bits\n",
+};
+
+const FILM = {
+  "idea.md": "One bit. Change one letter, bat to cat.",
+  "research/subject.md": SUBJECT,
+  "research/audience.md": "# Audience\n\nSee https://example.com/a?b=1.\n",
+  "research/inspiration.md": "# Inspiration\n\n- one\n",
+  ...measured,
+};
+
+const inOrder = (page: string, parts: string[]) => {
+  let at = page.indexOf("<main>");
+  for (const part of parts) {
+    const next = page.indexOf(part, at);
+    assert.ok(next > at, `${part} is not after what comes before it`);
+    at = next;
+  }
+};
+
+describe("the research page", () => {
+  test("reads in order, folds the measurements and needs no box", () =>
+    withResearch(FILM, async ({ read, post }) => {
+      const first = await read();
+      const page = unescaped(first.text);
+      inOrder(page, [
+        ">Your idea</h2>",
+        "Change one letter, bat to cat.",
+        ">What was found</h2>",
+        ">Where your idea and the evidence disagree</h2>",
+        ">Questions for you</h2>",
+        ">Subject: one bit</h2>",
+        ">Audience</h2>",
+        ">Inspiration</h2>",
+        ">Measurements</h2>",
+        "Measurement: rounds",
+        "Script",
+        "print('round 1')",
+        "What it printed",
+        "round 1: 4 bits",
+        "How it was run",
+      ]);
+      assert.equal(page.match(/It spreads by round 5\./g)?.length, 1);
+      assert.match(page, /<details class="measure"><summary>/);
+      assert.doesNotMatch(page, /<details class="measure" open/);
+      assert.equal(page.includes('name="looked"'), false);
+      assert.match(page, /Approving starts the ideas:/);
+      assert.match(page, /Waiting for your decision\./);
+      assert.doesNotMatch(page, /pending|Stage <b>/);
+      assert.match(page, /<h1>Approve the research<\/h1>/);
+      assert.match(page, /<a href="https:\/\/example\.com\/a\?b=1"/);
+      assert.equal((await post({ seen: seenOn(first.text), verdict: "approve" })).status, 200);
+      assert.match((await read()).text, /You approved this\./);
+    }));
+
+  test("shows what a film has, and says nothing of what it lacks", () =>
+    withResearch(
+      { "research/subject.md": "# S\n\nOnly this.\n", ...measured },
+      async ({ read, post }) => {
+        const first = await read();
+        const page = unescaped(first.text);
+        for (const part of ["Your idea", "What was found", "Questions for you", "missing"]) {
+          assert.equal(page.slice(page.indexOf("<main>")).includes(part), false, part);
+        }
+        assert.ok(page.includes("Only this."));
+        assert.equal((await post({ seen: seenOn(first.text), verdict: "approve" })).status, 200);
+      },
+    ));
+
+  test("obeys nothing a hostile film writes", () =>
+    withResearch(
+      {
+        "idea.md": "<img src=x onerror=alert(1)> # not a heading",
+        "research/subject.md":
+          '# <script>a</script>\n\n## Summary\n\n<meta http-equiv="refresh"> [x](javascript:1)\n',
+        "research/measurements/x/run.sh": "</pre><script>alert(2)</script>\n",
+        "research/measurements/x/measurement.json": '{"script":"run.sh","date":"<b>"}',
+      },
+      async ({ read }) => {
+        const page = (await read()).text;
+        const body = page.slice(page.indexOf("</style>"));
+        assert.doesNotMatch(body, /<(script|img|meta|iframe|b>)/i);
+        assert.doesNotMatch(body, /href="(?!#|http)/);
+      },
+    ));
+
+  test("asks for the box only for a file that cannot be shown", () =>
+    withResearch(
+      {
+        "idea.md": "an idea",
+        "research/subject.md": "# S\0\n",
+        "research/measurements/x/data.bin": Buffer.from([0, 1, 2]),
+        "research/measurements/x/run.py": "print(1)\n",
+      },
+      async ({ read, post }) => {
+        const first = await read();
+        const page = unescaped(first.text);
+        const box = /<input type="checkbox" name="looked"[\s\S]*?<\/label>/.exec(page)?.[0] ?? "";
+        assert.ok(box.includes("research/subject.md") && box.includes("data.bin"));
+        assert.equal(box.includes("run.py"), false);
+        assert.match(page, /This file cannot be shown here/);
+        const seen = seenOn(first.text);
+        assert.equal((await post({ seen, verdict: "approve" })).status, 422);
+        assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);
+      },
+    ));
+
+  test("guards the idea, and a film waiting without one in its record is approvable", () =>
+    withResearch(
+      { "research/subject.md": "# S\n" },
+      async ({ film, read, post }) => {
+        const before = await read();
+        put(film, "idea.md", "a late idea");
+        const late = await post({ seen: seenOn(before.text), verdict: "approve" });
+        assert.equal(late.status, 409);
+        const shown = await read();
+        assert.match(shown.text, /a late idea/);
+        put(film, "idea.md", "another, longer idea");
+        assert.equal((await post({ seen: seenOn(shown.text), verdict: "approve" })).status, 409);
+        const last = await read();
+        assert.equal((await post({ seen: seenOn(last.text), verdict: "approve" })).status, 200);
+      },
+      ["research/subject.md"],
+    ));
+});

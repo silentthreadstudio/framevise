@@ -17,10 +17,11 @@ import {
 } from "../../shared/engine/index.ts";
 import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.tsx";
 import { type Earlier, moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
-import { fileId, type Source, SubmittedFile, size } from "../../shared/review/Files.tsx";
+import { fileId, type Source, SubmittedFile, size, useText } from "../../shared/review/Files.tsx";
 import { type FilmShape, readFilmShape } from "../../shared/review/film-json.ts";
 import { CONCEPT_FILE, ideaPictures } from "../../shared/review/ideas.ts";
 import { useLoads } from "../../shared/review/loads.ts";
+import { breakable } from "../../shared/review/Markdown.tsx";
 import {
   count,
   filesToRead,
@@ -47,6 +48,8 @@ import { fileTitle, formatName, ideaTitle, stepTitle } from "../../shared/words.
 import { Ideas } from "./Ideas.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
+import { counted, Research, researchEntries } from "./Research.tsx";
+import { readingOrder, WORDS } from "./research-rules.ts";
 import { boardSubmission, PlayAll, recordPath } from "./Sketches.tsx";
 import { filmTime, type Scale, Styleframes } from "./Styleframes.tsx";
 
@@ -214,12 +217,14 @@ export function BoardView(props: BoardViewProps) {
 function Board(props: BoardViewProps & { row: RoomGate }) {
   const { gateId, detail, client, online, shape, row, reopened = 0 } = props;
   const film = detail.film;
-  const submission: RoomSubmission | undefined =
+  const offered: RoomSubmission | undefined =
     row.submission &&
     boardSubmission(
       row.submission,
       (row.options ?? []).map(({ id }) => id),
     );
+  const research = row.gate.stage === "research" && !offered?.moments;
+  const submission = research && offered ? { ...offered, files: counted(offered.files) } : offered;
   const stamp = stampOf(detail, gateId);
   const revision = `${props.version}.${stamp}`;
   const [epoch] = props.version.split(".");
@@ -384,6 +389,9 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     again.press();
   };
   const source: Source = { client, film, revision, report, loads };
+  const submitted = research ? (offered?.files ?? []) : [];
+  const found = readingOrder(submitted).subject;
+  const subject = useText(found?.kind === "other" ? undefined : found, source);
   const before = detail.decisions.filter(
     (d) => d.gate_id === gateId && d.decision.verdict === "changes",
   );
@@ -446,10 +454,12 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
     target?.focus({ preventScroll: true });
   };
   // The pictures have their strip; this lists only what stands further down the page.
-  const entries = others.map((f) => ({
-    id: fileId(f.path),
-    label: headings.get(f.path) ?? fileTitle(named(f.path)),
-  }));
+  const entries = research
+    ? researchEntries(submitted, subject.text ?? "", headings)
+    : others.map((f) => ({
+        id: fileId(f.path),
+        label: headings.get(f.path) ?? fileTitle(named(f.path)),
+      }));
   const what =
     moments.length > 0
       ? `${count(moments.length, "picture")} in ${count(formats.length, "format")}.`
@@ -479,7 +489,12 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
   const pickedName = picked?.replace(/^(Idea \d+), \1$/, "$1");
 
   return (
-    <div className="board" data-board={cards ? "ideas" : "work"} data-film={film}>
+    <div
+      className="board"
+      data-board={cards ? "ideas" : "work"}
+      data-research={research ? "" : undefined}
+      data-film={film}
+    >
       <main className="work">
         <header className="board-head">
           {detail.mode === "lab" && <p className="muted">Lab film</p>}
@@ -534,7 +549,16 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
               : {})}
           />
         )}
-        {others.map((file) =>
+        {research && (
+          <Research
+            files={submitted}
+            source={source}
+            subject={subject}
+            wanted={toLook}
+            onHeading={onHeading}
+          />
+        )}
+        {(research ? [] : others).map((file) =>
           // The cards say what the long form says, so it waits closed. It loads all the same.
           cards && file.path === "concepts.md" ? (
             <details className="as-written" key={file.path}>
@@ -552,14 +576,18 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
       </main>
       <aside className="side" ref={side} id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
-        {!cards && what && <p className="muted side-what">{what}</p>}
+        {!cards && !research && what && <p className="muted side-what">{what}</p>}
+        {research && pending && <p className="side-what">{WORDS.starts}</p>}
         {sketches > 1 && <PlayAll count={sketches} />}
         <Decision
           gate={row}
           draft={draft}
           onDraft={update}
           readiness={waits}
-          toLook={toLook.map(named)}
+          // A long path wraps after a slash, not inside a name.
+          toLook={toLook.map((path) =>
+            research ? named(path).replaceAll("/", "/\u200b") : named(path),
+          )}
           seenOutside={seenOutside}
           onSeenOutside={(seen) => setSeenOn(seen ? ticked : undefined)}
           sending={sending}
@@ -596,7 +624,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         >
           {!pending && props.onOpen && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
           {!cards && <OnThisPage entries={entries} onJump={jump} />}
-          <FileNames files={row.submission?.files ?? []} aside={aside} />
+          <FileNames files={row.submission?.files ?? []} aside={aside} wraps={research} />
         </Decision>
       </aside>
     </div>
@@ -615,12 +643,20 @@ function inReadingOrder(files: readonly RoomFile[]): RoomFile[] {
 }
 
 /** The one place file names are listed, for when one has to be found in the folder. */
-function FileNames({ files, aside }: { files: readonly RoomFile[]; aside: readonly RoomFile[] }) {
+function FileNames(props: {
+  files: readonly RoomFile[];
+  aside: readonly RoomFile[];
+  /** A long path wraps after a slash, not inside a name. */
+  wraps: boolean;
+}) {
+  const { files, aside, wraps } = props;
   if (files.length === 0) return null;
   const apart = new Set(aside.map((file) => file.path));
   const row = (file: RoomFile) => (
     <li key={file.path}>
-      <span className="file-name">{named(file.path)}</span>{" "}
+      <span className={wraps ? "file-name path" : "file-name"}>
+        {wraps ? breakable(named(file.path)) : named(file.path)}
+      </span>{" "}
       <span className="muted">{size(file.bytes)}</span>
     </li>
   );

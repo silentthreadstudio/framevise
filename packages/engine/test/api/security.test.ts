@@ -603,8 +603,11 @@ function withPage(
 
 /** The round the page's form carries. */
 const seenOn = (page: string) => /name="seen" value="([^"]+)"/.exec(page)?.[1] ?? "";
+/** The page's words: entities read, and where a research path may wrap left out. */
 const unescaped = (page: string) =>
-  page.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+  page
+    .replace(/<wbr>| class="path"/g, "")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
 
 describe("the gate page's submission", () => {
   test("shows the files and the film folder, and names nothing outside the film", () =>
@@ -1073,10 +1076,10 @@ describe("the gate page holds what is broken or unsure", () => {
         const page = await read();
         assert.doesNotMatch(page.text, disabled);
         for (const [name] of unsure) {
-          assert.ok(page.text.includes(`<code>research/${name}</code>`), name);
+          assert.ok(unescaped(page.text).includes(`<code>research/${name}</code>`), name);
         }
         // The tick's words fit a sound as well as a picture.
-        assert.match(page.text, /from the film folder and looked or listened:<code>/);
+        assert.match(unescaped(page.text), /from the film folder and looked or listened:<code>/);
         const seen = seenOn(page.text);
         assert.equal((await post({ seen, verdict: "approve" })).status, 422);
         assert.equal((await post({ seen, verdict: "approve", looked: "on" })).status, 200);

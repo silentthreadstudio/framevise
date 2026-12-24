@@ -628,3 +628,115 @@
   max-width: calc(max(200px, 100vh - 460px - var(--above)) * var(--ratio));
   margin-inline: auto;
 }
+
+/* The research: the owner's words, what was found, the documents, then the raw numbers folded. */
+.research,
+.research-part,
+.research .measure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.path {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.research .path {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.research h3 .path {
+  display: block;
+  font-weight: 400;
+}
+
+.research .measure {
+  border-top: 1px solid var(--line);
+}
+
+.research .measure:not([open]) {
+  display: block;
+}
+
+.research {
+  gap: var(--space-5);
+}
+
+.research > * {
+  justify-self: center;
+  width: 100%;
+  max-width: 680px;
+}
+
+.idea-said {
+  padding: var(--space-4) var(--space-5);
+  border-left: 3px solid var(--owner);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+}
+
+.said-idea {
+  font-size: var(--type-title);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* The words of the film's agent for the owner, apart from the documents under them. */
+.research .paper > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.research .found + .found {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--ink-2);
+}
+
+.research .found h2,
+.research .paper h2,
+.research > .research-part:not(.idea-said) > h2 {
+  margin-bottom: 0;
+  font-size: var(--type-title);
+  line-height: 1.3;
+}
+
+/* Lines wrapped by hand flow on; only a blank line parts paragraphs. */
+.research .prose.rich :is(p, blockquote) {
+  white-space: normal;
+}
+
+.research .prose.rich a {
+  color: inherit;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.research .paper > .path,
+.research .paper > .muted {
+  margin-top: var(--space-4);
+}
+
+.research .found > .muted {
+  margin-top: var(--space-2);
+}
+
+.research .measure > summary {
+  min-height: var(--control-hero);
+  line-height: var(--control-hero);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.research pre.raw {
+  white-space: pre;
+}
+
+.board[data-research] .seen-file {
+  overflow-wrap: break-word;
+}

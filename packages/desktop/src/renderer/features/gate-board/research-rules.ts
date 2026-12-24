@@ -1,0 +1,183 @@
+/**
+ * The research approval's rules in the app: the engine's `api/room/research.ts` for the browser
+ * page, which this may not import. A test holds the two together.
+ */
+export const IDEA = "idea.md";
+export const SUBJECT = "research/subject.md";
+
+export const SECTIONS = [
+  { key: "summary", asked: "summary", title: "What was found" },
+  {
+    key: "disagree",
+    asked: "where the idea and the evidence disagree",
+    title: "Where your idea and the evidence disagree",
+  },
+  { key: "questions", asked: "questions for you", title: "Questions for you" },
+] as const;
+
+export type SectionKey = (typeof SECTIONS)[number]["key"];
+
+export const WORDS = {
+  idea: "Your idea",
+  subject: "The subject",
+  audience: "The audience",
+  references: "References",
+  measurements: "Measurements",
+  others: "Other files",
+  contents: "On this page",
+  raw: "The raw numbers behind the findings. Scripts are shown as text and are not run.",
+  answer: "To answer, write in the note by your decision. Your agent gets it with either choice.",
+  starts:
+    "Approving starts the ideas: your agent writes up to three from this research, and you " +
+    "choose one before anything is built.",
+  unshown:
+    "This file cannot be shown here: it is not plain text, or there is too much to show. Open " +
+    "it from the film folder, then tick the box by your decision.",
+  script: "Script",
+  output: "What it printed",
+  record: "How it was run",
+} as const;
+
+interface Heading {
+  line: number;
+  level: number;
+  title: string;
+}
+
+/** The headings of levels 1 and 2, outside fences. */
+function headings(lines: readonly string[]): Heading[] {
+  const found: Heading[] = [];
+  let fenced = false;
+  for (const [line, text] of lines.entries()) {
+    if (/^\s*(```|~~~)/.test(text)) fenced = !fenced;
+    const mark = !fenced && /^(#{1,2})[ \t]+(.*)$/.exec(text);
+    if (!mark) continue;
+    const title = (mark[2] ?? "").replace(/[ \t#]+$/, "").toLowerCase();
+    found.push({ line, level: mark[1]?.length ?? 1, title });
+  }
+  return found;
+}
+
+export interface Lifted {
+  sections: { key: SectionKey; title: string; body: string }[];
+  /** The document without what was lifted. */
+  rest: string;
+}
+
+/**
+ * The sections shown first, in their own order. One that is missing, empty or there twice is left
+ * where it stands, so nothing is moved on a guess and nothing is lost.
+ */
+export function lifted(text: string): Lifted {
+  const lines = text.split(/\r?\n/);
+  const found = headings(lines);
+  const gone = new Set<number>();
+  const sections = SECTIONS.flatMap(({ key, asked, title }) => {
+    const [at, again] = found.filter((h) => h.level === 2 && h.title === asked);
+    if (!at || again) return [];
+    const end = found.find((h) => h.line > at.line)?.line ?? lines.length;
+    const body = lines.slice(at.line + 1, end).join("\n");
+    if (!body.trim()) return [];
+    for (let line = at.line; line < end; line++) gone.add(line);
+    return [{ key, title, body }];
+  });
+  if (gone.size === 0) return { sections, rest: text };
+  const rest = lines.filter((_, line) => !gone.has(line)).join("\n");
+  return { sections, rest: `${rest.trimEnd()}\n` };
+}
+
+export interface Measured {
+  script?: string;
+  output?: string;
+  date?: string;
+}
+
+/** What `measurement.json` says of its files; nothing for one that does not say it. */
+export function measurementOf(text: string): Measured {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  const of = Object(raw) as Record<string, unknown>;
+  return Object.fromEntries(
+    (["script", "output", "date"] as const).flatMap((key) =>
+      typeof of[key] === "string" ? [[key, of[key]]] : [],
+    ),
+  );
+}
+
+const TITLES: Record<string, string> = {
+  [SUBJECT]: WORDS.subject,
+  "research/audience.md": WORDS.audience,
+  "research/inspiration.md": WORDS.references,
+};
+
+/** A file's title when it gives none itself: what it is, or its name in words. */
+export function titleOf(path: string): string {
+  if (TITLES[path]) return TITLES[path];
+  const name = path.slice(path.lastIndexOf("/") + 1).replace(/(?<=.)\.[^.]+$/, "");
+  const spaced = name.replace(/[-_]+/g, " ").trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : name;
+}
+
+/** A picture, sound or video stands under its own title; the other loose files are data, folded. */
+export const isMedia = (file: { kind: string }) => ["image", "audio", "video"].includes(file.kind);
+
+export interface Plan<F> {
+  idea: F | undefined;
+  subject: F | undefined;
+  /** The other documents to read, in order. */
+  documents: F[];
+  measurements: { id: string; files: F[] }[];
+  others: F[];
+}
+
+const FIRST = ["research/audience.md", "research/inspiration.md", "research/references.md"];
+const MEASURED = /^research\/measurements\/([^/]+)\//;
+
+/** The reading order of a research submission. */
+export function readingOrder<F extends { path: string }>(files: readonly F[]): Plan<F> {
+  const rank = (file: F) => {
+    const at = FIRST.indexOf(file.path);
+    return at < 0 ? FIRST.length : at;
+  };
+  const measurements = new Map<string, F[]>();
+  const documents: F[] = [];
+  const others: F[] = [];
+  let idea: F | undefined;
+  let subject: F | undefined;
+  for (const file of files) {
+    const id = MEASURED.exec(file.path)?.[1];
+    if (file.path === IDEA) idea = file;
+    else if (file.path === SUBJECT) subject = file;
+    else if (id !== undefined) measurements.set(id, [...(measurements.get(id) ?? []), file]);
+    else if (/\.(md|txt)$/i.test(file.path)) documents.push(file);
+    else others.push(file);
+  }
+  return {
+    idea,
+    subject,
+    documents: documents.sort((a, b) => rank(a) - rank(b)),
+    measurements: [...measurements].map(([id, list]) => ({ id, files: list })),
+    others,
+  };
+}
+
+/** A measurement's files: the script, what it printed, its record, then anything else. */
+export function measuredFiles<F extends { path: string }>(
+  files: readonly F[],
+  { script, output }: Measured,
+): { file: F; label: string | undefined }[] {
+  const label = (path: string) => {
+    const name = path.split("/").slice(3).join("/");
+    if (name === script) return WORDS.script;
+    if (name === output) return WORDS.output;
+    return name === "measurement.json" ? WORDS.record : undefined;
+  };
+  const order: (string | undefined)[] = [WORDS.script, WORDS.output, WORDS.record, undefined];
+  return files
+    .map((file) => ({ file, label: label(file.path) }))
+    .sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+}

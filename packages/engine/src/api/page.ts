@@ -34,7 +34,19 @@ import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film, Films } from "./films.ts";
+import { markdown } from "./room/markdown.ts";
 import { filmRoot, openFilmFile } from "./room/media.ts";
+import {
+  IDEA,
+  isMedia,
+  lifted,
+  measuredFiles,
+  measurementOf,
+  readingOrder,
+  SUBJECT,
+  titleOf,
+  WORDS,
+} from "./room/research.ts";
 import { readSubmission } from "./room/submission.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
@@ -130,7 +142,9 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         throw new RefusalError({ error: "not_found", message: `no gate ${id}` });
       }
       const body = gateBody(view, { search: url.search, token, said, problem, late });
-      return html(status, `Review ${view.gate.stage}`, body);
+      const title =
+        view.gate.stage === "research" ? "Approve the research" : `Review ${view.gate.stage}`;
+      return html(status, title, body);
     };
     try {
       film = films.byGate(id);
@@ -257,6 +271,10 @@ function shownAs({ path, kind }: RoomFile): Shown {
   return kind === "document" || TEXT.test(path) ? "text" : "none";
 }
 
+/** The research step shows what the listing found to be plain text, and nothing else as text. */
+const shownIn = (stage: string, file: RoomFile): Shown =>
+  stage === "research" && file.kind === "other" ? "none" : shownAs(file);
+
 const ORDER: Record<Shown, number> = { text: 1, image: 2, video: 3, audio: 4, none: 6 };
 /** Written documents lead; data files follow the pictures. */
 const rank = (file: RoomFile) =>
@@ -317,7 +335,12 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
 
   const { moments } = submission;
   const stills = new Set(moments?.flatMap((m) => m.stills.map((s) => s.path)));
-  const files = moments ? [] : [...submission.files].sort((a, b) => rank(a) - rank(b));
+  let files = moments ? [] : [...submission.files].sort((a, b) => rank(a) - rank(b));
+  if (gate.stage === "research" && !moments) {
+    const { idea, subject, documents, measurements, others } = readingOrder(submission.files);
+    const first = [idea, subject].filter((file) => file !== undefined);
+    files = [...first, ...documents, ...measurements.flatMap((m) => m.files), ...others];
+  }
   const planned = new Set(
     moments?.flatMap((m) => FormatId.options.map((format) => stillPath(m.id, format))),
   );
@@ -340,7 +363,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     else if (fault) faults.set(path, saidOf(path, fault));
   };
   for (const file of files) {
-    const shown = shownAs(file);
+    const shown = shownIn(gate.stage, file);
     if (shown === "none") toLook.push(file.path);
     else if (shown !== "text") check(file.path);
     else {
@@ -825,8 +848,9 @@ function gateBody(view: View, ask: Ask): string {
     ...(submission.moments ?? []).map((m) => ({ id: `moment-${m.id}`, label: m.id, size: "" })),
     ...view.files.map((f) => ({ id: fileId(f.path), label: f.path, size: size(f.bytes) })),
   ];
+  const research = gate.stage === "research" && !submission.moments;
   const contents =
-    entries.length > 0
+    entries.length > 0 && !research
       ? `<details class="contents"${entries.length <= 8 ? " open" : ""}><summary>On this page (${entries.length})</summary><ul>${entries
           .map(
             (e) =>
@@ -861,38 +885,41 @@ function gateBody(view: View, ask: Ask): string {
     .join("");
 
   let opened = 0;
-  const files = view.files
-    .map((file) => {
-      const src = media(file.path);
-      const name = text(file.path);
-      const open = `<a class="open" href="${src}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${name}</span></a>`;
-      const shown = shownAs(file);
-      let body = `<p class="meta">Cannot be shown here. ${open}</p>`;
-      const fault = view.faults.get(file.path);
-      if (fault) {
-        body = `${bad(fault)}${open}`;
-      } else if (shown === "image") {
-        body = `<a class="well" href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Submitted file ${name}"></a>`;
-      } else if (shown === "video") {
-        body = `<div class="well"><video controls playsinline preload="metadata" src="${src}" aria-label="${name}"></video></div>${open}`;
-      } else if (shown === "audio") {
-        body = `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open}`;
-      } else if (shown === "text") {
-        const read = view.texts.get(file.path);
-        if (!read) body = `<p class="meta">Not shown here. ${OPEN_THEN_TICK} ${open}</p>`;
-        else if (read.text === "" && !read.cut) body = '<p class="meta">The file is empty.</p>';
-        else {
-          const prose = /\.(md|txt)$/i.test(file.path);
-          opened += read.text.length;
-          const cut = read.cut
-            ? `${bad(`Only the start of this file is shown. ${OPEN_THEN_TICK}`)}${open}`
-            : "";
-          body = `${cut}<details${prose && opened <= OPEN_MAX ? " open" : ""}><summary>${prose ? "Text" : "Source"}<span class="sr-only"> of ${name}</span></summary><pre class="${prose ? "prose" : "source"}" tabindex="0">${document_(read.text)}</pre></details>`;
-        }
-      }
-      return `<section class="file" id="${fileId(file.path)}" tabindex="-1"><h2><span>${name}</span> <span class="meta">${size(file.bytes)}</span></h2>${body}</section>`;
-    })
-    .join("");
+  const read = research ? researchBody(view, media) : undefined;
+  const files = read
+    ? read.body
+    : view.files
+        .map((file) => {
+          const src = media(file.path);
+          const name = text(file.path);
+          const open = `<a class="open" href="${src}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${name}</span></a>`;
+          const shown = shownAs(file);
+          let body = `<p class="meta">Cannot be shown here. ${open}</p>`;
+          const fault = view.faults.get(file.path);
+          if (fault) {
+            body = `${bad(fault)}${open}`;
+          } else if (shown === "image") {
+            body = `<a class="well" href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Submitted file ${name}"></a>`;
+          } else if (shown === "video") {
+            body = `<div class="well"><video controls playsinline preload="metadata" src="${src}" aria-label="${name}"></video></div>${open}`;
+          } else if (shown === "audio") {
+            body = `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open}`;
+          } else if (shown === "text") {
+            const read = view.texts.get(file.path);
+            if (!read) body = `<p class="meta">Not shown here. ${OPEN_THEN_TICK} ${open}</p>`;
+            else if (read.text === "" && !read.cut) body = '<p class="meta">The file is empty.</p>';
+            else {
+              const prose = /\.(md|txt)$/i.test(file.path);
+              opened += read.text.length;
+              const cut = read.cut
+                ? `${bad(`Only the start of this file is shown. ${OPEN_THEN_TICK}`)}${open}`
+                : "";
+              body = `${cut}<details${prose && opened <= OPEN_MAX ? " open" : ""}><summary>${prose ? "Text" : "Source"}<span class="sr-only"> of ${name}</span></summary><pre class="${prose ? "prose" : "source"}" tabindex="0">${document_(read.text)}</pre></details>`;
+            }
+          }
+          return `<section class="file" id="${fileId(file.path)}" tabindex="-1"><h2><span>${name}</span> <span class="meta">${size(file.bytes)}</span></h2>${body}</section>`;
+        })
+        .join("");
 
   const aside =
     view.aside.length > 0
@@ -904,17 +931,168 @@ function gateBody(view: View, ask: Ask): string {
   return `<a class="skip" href="#decision">Go to the decision</a>
 <header>
 <p class="meta">framevise · ${text(film.slug)}${film.process.mode === "lab" ? " · lab" : ""}</p>
-<h1>Review ${text(gate.stage)}</h1>
-<p class="meta">Stage <b>${text(gate.stage)}</b>: ${gate.status}</p>
-<p class="folder"><span class="meta">Film folder</span> <code>${text(film.dir)}</code></p>
+<h1>${read ? "Approve the research" : `Review ${text(gate.stage)}`}</h1>
+<p class="meta">${read ? standing(gate) : `Stage <b>${text(gate.stage)}</b>: ${gate.status}`}</p>
+<p class="folder${read ? " meta" : ""}"><span class="meta">Film folder</span> <code${read ? ' class="path"' : ""}>${read ? pathed(film.dir) : text(film.dir)}</code></p>
 </header>
 <div class="board">
-<main>${problem}${notices}${contents}${moments}${files}${aside}</main>
+<main${read ? ' class="research"' : ""}>${problem}${notices}${contents}${moments}${files}${aside}</main>
 <aside id="decision" tabindex="-1" aria-labelledby="decision-title">
 <h2 id="decision-title">${pending ? "Your decision" : "Decision"}</h2>
+${read && pending ? `<p id="starts">${WORDS.starts}</p>` : ""}
 ${decision(view, ask)}
+${read?.contents ?? ""}
 </aside>
 </div>`;
+}
+
+const standing = (gate: Gate) => {
+  if (gate.status === "pending") return "Waiting for your decision.";
+  if (gate.status === "skipped") return "This step was skipped.";
+  return gate.decision.verdict === "approve" ? "You approved this." : "You asked for changes.";
+};
+
+/** A path wraps after a slash, never inside a name. */
+const pathed = (value: string) => text(value).replaceAll("/", "/<wbr>");
+
+/** A document's own first heading names it, so nothing is said twice. */
+function headed(body: string, title: string) {
+  const lead = /^\s*#{1,2}[ \t]+(.*)(\r?\n|$)/.exec(body);
+  const heading = lead?.[1]?.trim();
+  return lead && heading ? { heading, body: body.slice(lead[0].length) } : { heading: title, body };
+}
+
+/**
+ * The research, in the order it is read: the owner's idea, what was found and asked, the documents,
+ * then the measurements, folded. Every file's words are escaped, and Markdown makes its own
+ * elements only.
+ */
+function researchBody(view: View, media: (path: string) => string) {
+  const plan = readingOrder(view.files);
+  const entries: [id: string, label: string][] = [];
+  const open = (path: string) =>
+    `<a class="open" href="${media(path)}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${text(path)}</span></a>`;
+
+  /** A file's words as `render` draws them, its media, or why neither is here. */
+  const shown = (file: RoomFile, render: (content: string) => string) => {
+    const fault = view.faults.get(file.path);
+    if (fault) return `${bad(fault)}${open(file.path)}`;
+    const kind = shownIn("research", file);
+    const src = media(file.path);
+    const name = text(file.path);
+    if (kind === "image") {
+      return `<a class="well" href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="Submitted file ${name}"></a>`;
+    }
+    if (kind === "video") {
+      return `<div class="well"><video controls playsinline preload="metadata" src="${src}" aria-label="${name}"></video></div>${open(file.path)}`;
+    }
+    if (kind === "audio") {
+      return `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open(file.path)}`;
+    }
+    const read = kind === "text" ? view.texts.get(file.path) : undefined;
+    if (!read) return `<div class="notice"><p>${WORDS.unshown}</p></div>${open(file.path)}`;
+    if (read.text === "" && !read.cut) return '<p class="meta">The file is empty.</p>';
+    const cut = read.cut
+      ? `${bad(`Only the start of this file is shown. ${OPEN_THEN_TICK}`)}${open(file.path)}`
+      : "";
+    return `${cut}${render(read.text)}`;
+  };
+
+  const small = (file: RoomFile) =>
+    `<p class="meta path">${pathed(file.path)} · ${size(file.bytes)}</p>`;
+  const section = (kind: string, id: string, label: string, heading: string, body: string) => {
+    entries.push([id, label]);
+    return `<section class="${kind}" id="${id}" tabindex="-1"><h2 dir="auto">${heading}</h2>${body}</section>`;
+  };
+  const raw = (content: string) => `<pre class="raw" tabindex="0">${document_(content)}</pre>`;
+
+  const document = (file: RoomFile) => {
+    const title = titleOf(file.path);
+    let heading = title;
+    const body = shown(file, (content) => {
+      const own = headed(content, title);
+      heading = own.heading;
+      return markdown(own.body);
+    });
+    return section("doc", fileId(file.path), heading, text(heading), `${body}${small(file)}`);
+  };
+
+  let out = "";
+  const { idea, subject } = plan;
+  if (idea) {
+    const body = shown(
+      idea,
+      (content) =>
+        `<div class="said" dir="auto">${escapeHtml(content.trimEnd().replace(/[\u202a-\u202e\u2066-\u2069]/g, spelled))}</div>`,
+    );
+    out += section("idea", fileId(IDEA), WORDS.idea, WORDS.idea, body);
+  }
+  if (subject) {
+    const read = view.texts.get(SUBJECT);
+    const { sections, rest } = lifted(read?.text ?? "");
+    for (const { key, title, body } of sections) {
+      const asked = key === "questions" && !/^\s*none\.?\s*$/i.test(body);
+      const hint = asked ? `<p class="meta">${WORDS.answer}</p>` : "";
+      out += section(`found ${key}`, `found-${key}`, title, title, `${markdown(body)}${hint}`);
+    }
+    if (read) view.texts.set(SUBJECT, { ...read, text: rest });
+    out += document(subject);
+    if (read) view.texts.set(SUBJECT, read);
+  }
+  out += plan.documents.map(document).join("");
+
+  /** Folded, and open when something in it needs the owner. */
+  const folded = (files: readonly RoomFile[], summary: string, body: string) => {
+    const wanted = files.some((f) => view.toLook.includes(f.path) || view.faults.has(f.path));
+    return `<details class="measure"${wanted ? " open" : ""}><summary>${summary}</summary>${body}</details>`;
+  };
+  if (plan.measurements.length > 0) {
+    const groups = plan.measurements.map(({ id, files }) => {
+      const record = view.texts.get(`research/measurements/${id}/measurement.json`);
+      const measured = measurementOf(record?.text ?? "");
+      const inside = measuredFiles(files, measured)
+        .map(({ file, label }) => {
+          const name = pathed(file.path);
+          const head = label ? `${label} <span class="meta path">${name}</span>` : name;
+          return `<section class="part" id="${fileId(file.path)}" tabindex="-1"><h3>${head}</h3>${shown(file, raw)}</section>`;
+        })
+        .join("");
+      const date = measured.date ? `, ${text(measured.date)}` : "";
+      const summary = `Measurement: ${text(id)} <span class="meta">${count(files.length, "file")}${date}</span>`;
+      return folded(files, summary, inside);
+    });
+    out += section(
+      "doc",
+      "measurements",
+      WORDS.measurements,
+      WORDS.measurements,
+      `<p class="meta">${WORDS.raw}</p>${groups.join("")}`,
+    );
+  }
+  const data = plan.others.filter((file) => !isMedia(file));
+  out += plan.others
+    .filter(isMedia)
+    .map((file) => {
+      const title = titleOf(file.path);
+      const body = `${shown(file, raw)}${small(file)}`;
+      return section("doc", fileId(file.path), title, text(title), body);
+    })
+    .join("");
+  if (data.length > 0) {
+    const others = data.map((file) => {
+      const body = `<section class="part" id="${fileId(file.path)}" tabindex="-1">${shown(file, raw)}${small(file)}</section>`;
+      return folded([file], `<span class="path">${pathed(file.path)}</span>`, body);
+    });
+    out += section("doc", "others", WORDS.others, WORDS.others, others.join(""));
+  }
+
+  const contents =
+    entries.length > 1
+      ? `<nav class="contents" aria-label="${WORDS.contents}"><details open><summary>${WORDS.contents}</summary><ul>${entries
+          .map(([id, label]) => `<li><a href="#${id}">${text(label)}</a></li>`)
+          .join("")}</ul></details></nav>`
+      : "";
+  return { body: out, contents };
 }
 
 /** What the critic said against an option, and that its author judged it. */
@@ -986,7 +1164,11 @@ ${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)
   const look = view.toLook.length;
   const tick = look
     ? `<label class="check"><input type="checkbox" name="looked" autocomplete="off" required><span class="body">I have opened ${look === 1 ? "it" : "them"} from the film folder and looked or listened:${view.toLook
-        .map((path) => `<code>${text(path)}</code>`)
+        .map((path) =>
+          gate.stage === "research"
+            ? `<code class="path">${pathed(path)}</code>`
+            : `<code>${text(path)}</code>`,
+        )
         .join("")}</span></label>`
     : "";
   const holds = view.holds.length
@@ -1007,7 +1189,7 @@ ${notOffered(view)}${earlier}
 ${tick}${holds}
 ${media ? `<p>${LOOK_AND_PLAY}</p>` : ""}
 <div class="verdicts">
-<button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}"${off ? " disabled" : ""}>Approve</button>
+<button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}${gate.stage === "research" ? " starts" : ""}"${off ? " disabled" : ""}>Approve</button>
 <button type="submit" name="verdict" value="changes" formnovalidate aria-describedby="needs">Ask for changes</button>
 </div>
 <div class="meta" id="needs">${options.length && !off ? `<p class="need-pick">${NEEDS_PICK}</p>` : ""}<p class="need-note">${NEEDS_NOTE}</p><p>${KEPT_WHEN_SENT}</p></div>
@@ -1141,6 +1323,35 @@ body{padding:24px}
 .board{grid-template-columns:minmax(0,1fr) 380px;align-items:start}
 aside{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
 }
+.path{overflow-wrap:normal;word-break:normal}
+code.path,p.path,span.path{display:block;max-width:100%;overflow-x:auto}
+.research>section,.part,.measure{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px;min-width:0}
+.research>section{max-width:76ch}
+.research h3{color:var(--text);font-size:17px}
+.research h4,.research h5,.research h6{margin:0;font-size:16px;font-weight:600}
+.research>.doc{padding-top:20px;border-top:1px solid var(--line)}
+.research>.doc>h2{font-size:20px}
+.research .part>h3{font-size:15px}
+.research p{white-space:normal}
+.idea{padding:12px 16px;border-left:3px solid var(--owner);border-radius:6px;background:var(--panel)}
+.said{font-size:18px;white-space:pre-wrap}
+.found{padding:12px 16px;border:1px solid var(--line);border-radius:6px}
+.found.disagree{border-left:4px solid var(--text)}
+.found.questions{border-left:3px solid var(--owner)}
+.list{display:grid;gap:8px;padding:0;list-style:none}
+.list li{display:flex;gap:8px}
+.list li[data-depth="1"]{padding-left:24px}
+.list li[data-depth="2"],.list li[data-depth="3"]{padding-left:48px}
+.list li>span:last-child{min-width:0}
+.mark{flex:none;min-width:1.2em;color:var(--text-2)}
+.table{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
+.measure{border-top:1px solid var(--line)}
+.measure:not([open]){display:block}
+.measure summary{overflow-wrap:break-word}
+pre.raw{white-space:pre;overflow-wrap:normal}
+nav.contents ul{margin:0}
 @media (forced-colors:active){button{border:1px solid}}
 `;
 

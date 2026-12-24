@@ -10,6 +10,9 @@
  * whatever a file is called or holds, and a file the step expects by name. In a beat's folder,
  * wherever `film.json` puts it, the documents are listed too. Everything else there is counted in
  * a digest, so a change to it is noticed, and never read.
+ *
+ * The research step also shows the owner's `idea.md`, guarded like what was submitted, and says of
+ * each file that is no picture, sound or video whether it is plain text, so shown as text.
  */
 import { createHash } from "node:crypto";
 import {
@@ -44,6 +47,7 @@ import { type Digests, fileDigest, identity } from "../../film/picture.ts";
 import { whyNotFound, withoutPath } from "../../film/read.ts";
 import { RefusalError } from "../../process/index.ts";
 import { filmRoot, openFilmFile } from "./media.ts";
+import { IDEA, isPlainText, PLAIN_MAX } from "./research.ts";
 
 /** The most folder entries one listing looks at, so links that fan out cannot run it away. */
 const WALK_MAX = 20_000;
@@ -82,6 +86,9 @@ export const MOMENTS_MAX = 1_000;
 export const CONCEPT_ENTRIES_MAX = 1_000;
 
 const PLAN = "styleframes/plan.json";
+
+/** The most of the research files read, all together, to see which are plain text. */
+const SNIFF_MAX = 24_000_000;
 
 /** A folder's entries, a batch at a time. */
 type OpenFolder = (
@@ -274,7 +281,11 @@ async function readStage(dir: string, stage: Submission, time: Time): Promise<Ro
   const empty = { files: [], truncated: false };
   const root = filmRoot(dir);
   if (!root) return empty;
-  const listed = await listFiles(root, stage.expects, time, records.get(dir)?.());
+  const research = stage.id === "research";
+  const expects = research ? [...stage.expects, IDEA] : stage.expects;
+  const listed = await listFiles(root, expects, time, records.get(dir)?.(), research);
+  // The idea alone is nothing to approve: the step's own files are.
+  if (research && listed.files.every((file) => file.path === IDEA)) listed.files = [];
   const listing = { ...listed, ...movedOf(stage) };
   const critics = stage.expects.includes("concept.json");
   if (!critics && stage.id !== "styleframes") return listing;
@@ -314,6 +325,7 @@ async function listFiles(
   expects: readonly string[],
   time: Time,
   record: MadeRecord | undefined,
+  sniff: boolean,
 ): Promise<Pick<RoomSubmission, "files" | "truncated" | "material">> {
   const found = new Map<string, RoomFile>();
   const material = createHash("sha256");
@@ -327,6 +339,22 @@ async function listFiles(
   const inBeats = ["beats", ...elsewhere.map(([low]) => low)];
   let looked = 0;
   let truncated = false;
+  let toRead = SNIFF_MAX;
+  /** Plain text is a document, whatever its name; anything else cannot be shown. */
+  const sniffed = (fd: number, size: number): RoomFile["kind"] => {
+    // One byte past what is shown says whether the cut falls inside a character.
+    const wanted = Math.min(size, PLAIN_MAX + 1);
+    if (wanted > toRead) return "other";
+    toRead -= wanted;
+    const bytes = Buffer.alloc(wanted);
+    let read = 0;
+    while (read < wanted) {
+      const got = readSync(fd, bytes, read, wanted - read, read);
+      if (got === 0) break;
+      read += got;
+    }
+    return isPlainText(bytes.subarray(0, read)) ? "document" : "other";
+  };
   const full = () => found.size > SUBMISSION_FILES_MAX || looked > WALK_MAX || time.late();
 
   /** `above` holds the real folders being walked, so a link back to one of them ends there. */
@@ -408,8 +436,12 @@ async function listFiles(
     // The media route's own open: what it would not serve is not listed.
     const file = openFilmFile(root, path);
     if (!file) return;
-    closeSync(file.fd);
-    const kind = KINDS[extname(path).toLowerCase()] ?? "other";
+    let kind = KINDS[extname(path).toLowerCase()] ?? "other";
+    try {
+      if (sniff && (kind === "document" || kind === "other")) kind = sniffed(file.fd, file.size);
+    } finally {
+      closeSync(file.fd);
+    }
     found.set(path, { path, kind, bytes: file.size });
   };
 

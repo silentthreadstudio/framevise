@@ -115,7 +115,7 @@ describe("engine client", () => {
       const waiting = client.gateWait({ gate_id: RESEARCH, maxMs: startMs() });
       const shown = await page(url);
       assert.equal(shown.status, 200);
-      assert.match(shown.text, /pending/);
+      assert.match(shown.text, /Waiting for your decision\./);
 
       const sent = await page(formAction(shown.text, url), {
         seen: /name="seen" value="([^"]+)"/.exec(shown.text)?.[1] ?? "",
