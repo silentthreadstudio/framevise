@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -1250,5 +1251,19 @@ describe("submit critique", () => {
     assert.equal(names("film/renders/demo-9x16.mp4.", "demo-9x16.mp4"), true);
     assert.equal(names("in-sync", "sync"), false);
     assert.equal(names("Sync: fine", "sync"), true);
+  });
+});
+
+describe("what a person meets at a gate that waits", () => {
+  const approval = async (r: Awaited<ReturnType<typeof rig>>, gate: string) =>
+    (await ways(r, `demo.${gate}`).socket("approve")).text;
+
+  test("a made video with a second hard link is refused by the submit, as the page", async () => {
+    const r = await rig();
+    await r.deliverables();
+    linkSync(join(r.dir, DELIVERABLE), join(r.dir, "second-name.mp4"));
+    assert.deepEqual(await listed(r.dir, "film"), ["film/renders/demo-16x9.mp4"]);
+    assert.match(await r.said(), /demo-9x16\.mp4 is also saved .* second name/);
+    assert.equal(r.submitted(), 0);
   });
 });

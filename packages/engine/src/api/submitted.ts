@@ -240,6 +240,10 @@ async function judge(
       const away = made ? `delete ${path}` : "move it elsewhere";
       return `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`;
     }
+    // The gate's page does not serve such a file, so it is not sent to the owner either.
+    if (lstatSync(file).nlink > 1) {
+      return `${path} is also saved somewhere else under a second name (a hard link), so framevise cannot show it: delete ${path}, then run ${await make(video, true)}`;
+    }
     const sized = await sizeFault(file, path, spec as BeatFilm, video);
     if (sized !== undefined) return `${sized}: ${keep}run ${await make(video, true)}`;
     if (!made) {
