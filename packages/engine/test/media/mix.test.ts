@@ -431,6 +431,39 @@ describe("a mix with a recording and two voices", () => {
     }
   });
 
+  test("gives the mix of one beat that beat's key sounds alone, on its clock", async () => {
+    const p = await twice();
+    const film = p.film;
+    const [a] = film.beats;
+    assert.ok(a);
+    const b = {
+      id: "b",
+      dir: "beats/b/",
+      dur: 2,
+      plays: [{ source: "screen", segments: [{ from: 1, to: 1.5, at: 0.5 }] }],
+    };
+    const two = { ...film, beats: [a, b] };
+    const sounds = { takeSounds: { key: { asset: "click", gainDb: -12 } } };
+    const beats = { a: { ...beat("a", {}), ...sounds }, b: { ...beat("b", {}), ...sounds } };
+    const takes = {
+      screen: take(60, [
+        ["key-1", 6, "a"],
+        ["key-2", 36, "b"],
+      ]),
+    };
+    const takeSounds = takeSoundCues(two, beats, takes);
+    assert.deepEqual(
+      takeSounds.map((s) => s.beat),
+      ["a", "b"],
+    );
+    const { input } = await mixJob("job", { ...p, film: two, beats, takeSounds, beat: "b" });
+    const [own, ...more] = input.effects as { at: number }[];
+    assert.equal(more.length, 0);
+    // Take frame 36 comes 0.2 s into the piece placed at 0.5 s of the beat.
+    const peak = await peakOffset(p.assets.click as string);
+    assert.ok(near(own?.at ?? -1, 0.7 + 1 / 30 - peak), `at ${own?.at}`);
+  });
+
   test("is mixed by the worker", async () => {
     const p = { ...(await twice()), outDir: at("mix/two") };
     const out = await runMix(await mixJob("two", p), { worker: WORKER, dir: at("jobs/two") });

@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
 import { checkCueRange, checkSync } from "../../src/checks/cues.ts";
 import { buildCues, type Word } from "../../src/cues/index.ts";
-import { beat, beatRef, film } from "../cues/film.ts";
+import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 
 /** One 3 s beat playing the take from 0.5 s: "the hook" at 0.2-0.6 s of the take, "lands" at 1.0. */
 const FILM: BeatFilm = film([beatRef("b1", 3, { slice: [0, 2], at: 0.5 })]);
@@ -254,5 +254,37 @@ describe("`voice ends` with a voice in two pieces", () => {
     assert.deepEqual(issues, []);
     const r = checkSync({ film: f, table, words: WORDS });
     assert.ok(r.ok, JSON.stringify(r.findings));
+  });
+});
+
+describe("a trigger on a second voice's word", () => {
+  test("is judged against that voice's own word", () => {
+    const listed = [
+      { id: "voice", ...VOICE },
+      { id: "host", ...VOICE, take: "take-2", words: "host.json" },
+    ];
+    const { timeline: _, ...spec } = film([
+      {
+        ...beatRef("b1", 4),
+        plays: [
+          { source: "voice", segments: [{ from: 0, to: 2, at: 0 }] },
+          { source: "host", segments: [{ from: 0, to: 1, at: 2 }] },
+        ],
+      },
+    ]);
+    const f: BeatFilm = { ...spec, sources: listed };
+    // Both voices number their words from w1: "there" is at 2.5 s of the film, "the" at 0.2 s.
+    const words: Word[] = [
+      ...WORDS,
+      { id: "w1", text: "there", start: 0.5, end: 0.8, source: "host" },
+    ];
+    const beats = { b1: beat("b1", { triggers: { there: { t: 2.5 } } }) };
+    const { table, issues } = buildCues({ film: f, beats, words });
+    assert.deepEqual(issues, []);
+    const r = checkSync({ film: f, table, words });
+    assert.deepEqual(
+      r.findings.map((x) => x.ok),
+      [true],
+    );
   });
 });
