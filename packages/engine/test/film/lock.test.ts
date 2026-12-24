@@ -810,6 +810,39 @@ describe("the owner's list speaks plainly; the refusal names the file", () => {
   });
 });
 
+describe("a scene kept in another scene's look/ is judged by its own folder", () => {
+  const nested = (dir: string) => {
+    renameSync(join(dir, "beats/b2"), join(dir, "beats/b1/look/b2"));
+    const file = join(dir, "film.json");
+    const json = JSON.parse(readFileSync(file, "utf8")) as FilmJson;
+    Object.assign(json.beats[1], { dir: "beats/b1/look/b2" });
+    writeFileSync(file, JSON.stringify(json));
+    repage(dir, "b1/look/b2", "beats/b1/look/b2");
+  };
+
+  for (const path of ["beats/b1/look/b2/move.js", "beats/b1/look/b2/9x16.html"]) {
+    test(`${path} changed is named, of scene 2 alone`, async () => {
+      const r = await rig(stageGraph() as unknown as Json, nested);
+      const lock = lockOf({ dir: r.dir });
+      r.write(path, "// moved");
+      assert.deepEqual(moved(lock, { dir: r.dir }), [`${path} changed`]);
+      assert.deepEqual(pageLines(lock, lockOf({ dir: r.dir })), [
+        "scene 2's page or movement changed",
+      ]);
+    });
+  }
+
+  test("both looks and its times stay free", async () => {
+    const r = await rig(stageGraph() as unknown as Json, nested);
+    const lock = lockOf({ dir: r.dir });
+    r.write("beats/b1/look/grey.css", "body { color: tan }");
+    r.write("beats/b1/look/b2/look/grey.css", "body { color: tan }");
+    r.write("beats/b1/look/b2/times.js", "// derived");
+    r.write("beats/b1/look/b2/renders/x.mp4", "x");
+    assert.deepEqual(moved(lock, { dir: r.dir }), []);
+  });
+});
+
 describe("a large file in a scene's folder", () => {
   test("is hashed while the engine goes on", async () => {
     const r = await rig();

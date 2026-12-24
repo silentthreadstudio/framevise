@@ -115,10 +115,16 @@ function sceneFiles({ dir: root, film, beats }: FilmFolder & { film: BeatFilm })
   const folders = film.beats.map((ref) => posix.join(ref.dir, ".").replace(/\/$/, ""));
   const top = film.beats.find((_, i) => folders[i] === ".");
   if (top) throw atTop(`scene ${top.id}'s folder`);
-  const movement = (path: string, served: string) => {
+  const movement = (path: string, served: string, own: string) => {
     const under = (at: string, names: string[]) =>
       names.some((n) => path === `${at}/${n}` || path.startsWith(`${at}/${n}/`));
-    if (folders.some((f) => under(f, NOT_MOVEMENT))) return false;
+    // A path is judged by the innermost scene folder that holds it.
+    const [home] = folders
+      .filter((f) => path.startsWith(`${f}/`))
+      .sort((a, b) => b.length - a.length);
+    if (home !== undefined && under(home, NOT_MOVEMENT)) return false;
+    // A scene kept in another's `look/` is that scene's alone.
+    if (home !== own && folders.some((f) => under(f, NOT_MOVEMENT))) return false;
     return folders.includes(served) || !under(served, NOT_MOVEMENT_ELSEWHERE);
   };
 
@@ -149,7 +155,7 @@ function sceneFiles({ dir: root, film, beats }: FilmFolder & { film: BeatFilm })
         format,
         served,
       )) {
-        if (movement(path, served)) add(path);
+        if (movement(path, served, own)) add(path);
       }
     }
     return [...found.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
