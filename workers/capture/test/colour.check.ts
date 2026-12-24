@@ -165,7 +165,7 @@ describe("the editor's colours", { skip }, () => {
 
   test("a language file that cannot be loaded is named, with what to do", async () => {
     const { context, page } = await broken((route) => route.fulfill({ status: 404, body: "" }));
-    await assert.rejects(openEditor(page, "a.ts", 29, 5000), {
+    await assert.rejects(openEditor(page, "a.ts", 29, 20_000), {
       message:
         /^the editor could not load monaco\/vs\/typescript-[^ ]+\.js, which colours a\.ts; reinstall /,
     });

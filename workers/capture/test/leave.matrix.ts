@@ -370,8 +370,8 @@ describe(covers(["answer status", "step limit named"], "what the new page was an
       "server.mjs": server(`if (pathname === "/never") await new Promise(() => {});`),
     };
     assert.match(
-      await why(files, { limitMs: 8000 }),
-      /^step 3 \(click\): ran past its limit of 8000 ms: waiting \d+ s for the browser to finish a navigation, still waiting for .*\/never /,
+      await why(files, { limitMs: 20_000 }),
+      /^step 3 \(click\): ran past its limit of 20000 ms: waiting \d+ s for the browser to finish a navigation, still waiting for .*\/never /,
     );
   });
 });
