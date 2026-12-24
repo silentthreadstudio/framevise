@@ -964,6 +964,39 @@ button.pin[data-span]:hover:not(:disabled) {
   .bench .side {
     height: auto;
   }
+
+  /*
+   * Only the verdicts stay at the foot: with a file missing the lines under them are many, and
+   * pinned with them they would lie on the note field.
+   */
+  .screening .side .decide-foot {
+    display: contents;
+    overflow: visible;
+  }
+
+  .screening .side .decide-foot > * {
+    margin-inline: var(--space-4);
+  }
+
+  .screening .side .verdicts {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .screening .side .why-not {
+    margin-bottom: var(--space-4);
+    margin-inline: var(--space-2);
+  }
+
+  /* Brought into view clear of the verdicts. */
+  .screening .side textarea {
+    scroll-margin-bottom: 96px;
+  }
 }
 
 /* Where the column is narrow, by its own width: a phone's, or beside an upright film. */

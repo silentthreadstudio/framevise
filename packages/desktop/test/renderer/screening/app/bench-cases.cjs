@@ -336,6 +336,13 @@ module.exports = async ({ app, win }) => {
           `${part} is cut or covered at ${width} x ${height}, ${chosen} chosen, two files broken`,
         );
       }
+      // Narrow, the field stays clear of the foot wherever it is brought to, its lines included.
+      if (width <= 899 && height > 420) {
+        await check(
+          "(() => { const e = document.querySelector('.side textarea'); scrollTo(0, 0); e.scrollIntoView({ block: 'end' }); return window.__bare(e); })()",
+          `the note field lies under the foot at ${width} x ${height}, ${chosen} chosen`,
+        );
+      }
       // What is below the fold of the decision is counted, never only gone.
       await js("document.querySelector('.side').scrollTop = 0; scrollTo(0, 0)");
       await pause(200);
