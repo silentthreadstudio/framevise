@@ -131,7 +131,10 @@ const NOT_AN_INPUT =
   /^(critique|decisions|notes|node_modules)(\/|$)|(^|\/)\.(?!hyperframes(\/|$))/i;
 /** A file whose text can have a picture drawn: pages, styles, scripts, drawings, data, playlists. */
 export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json|gltf|m3u8?|mpd|ffconcat)$/i;
-/** A reviewer's written note: it counts only when the film names the folder. */
+/**
+ * A written note of a review: never part of the film, whatever a page names. The critique's judgement
+ * is one, written of a check report, and would make that report old if it counted.
+ */
 const REVIEW = /^critique\/.*\.(md|txt)$/i;
 export interface FilmState {
   /** One hash over the path and bytes of every file counted, and the target of every link. */
@@ -237,20 +240,6 @@ function renderPlaces(root: string): Set<string> {
   return new Set([...places].map((place) => place.toLowerCase()));
 }
 
-/** Whether a file's text names something under `folder/`; one that cannot be searched may. */
-function names(file: string, folder: "styleframes" | "critique"): boolean {
-  // In data, only a path says so: each word alone is also the name of a stage.
-  const data = /\.json$/i.test(file);
-  const named = new RegExp(data ? `${folder}(\\\\?/|%2f)` : folder, "i");
-  return allowed(
-    () => {
-      const text = textOf(file, TEXT_MAX_BYTES);
-      return text === undefined || named.test(text);
-    },
-    () => true,
-  );
-}
-
 /**
  * A file's text as a name in it may be read, raw and with its URL escapes undone; undefined when it
  * may not be read or is too long to search, and so may name anything.
@@ -340,8 +329,7 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
   const places = renderPlaces(root);
   const hash = createHash("sha256");
   const seen = new Map<string, string>();
-  // Stills and review notes count only when the film draws them, told from these.
-  const reviews: [string, BigIntStats][] = [];
+  // What the film's files name is told from these.
   const drawing: string[] = [];
   /** What counts only once a file of the film names it: `linked` when the name is a link's. */
   const backups: {
@@ -415,8 +403,7 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
         if (renders) {
           seen.set(path, identity(target));
           backups.push({ path, full, file: target });
-        } else if (REVIEW.test(path)) reviews.push([path, target]);
-        else {
+        } else if (!REVIEW.test(path)) {
           count(target);
           const digest = await fileDigest(full, kept).catch((e) => {
             if (!unreadable(e)) throw e;
@@ -471,16 +458,6 @@ export async function filmState(dir: string, reading: Reading = {}): Promise<Fil
     if (linked) add(`${path} ->`, readlinkSync(full));
     add(path, await digestOf(full, file));
     read(path);
-  }
-  const drawn = async (folder: "styleframes" | "critique") => {
-    for (const path of drawing) {
-      await giveWay(signal);
-      if (names(join(root, path), folder)) return true;
-    }
-    return false;
-  };
-  if (reviews.length > 0 && (await drawn("critique"))) {
-    for (const [path, s] of reviews) add(path, await digestOf(join(root, path), s));
   }
   return { fingerprint: hash.digest("hex"), seen };
 }

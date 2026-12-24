@@ -110,7 +110,7 @@ describe("the film's fingerprint", () => {
     assert.equal(await print(dir), before);
   });
 
-  test("never counts version control, swap files or review notes the film does not draw", async () => {
+  test("never counts version control, swap files or review notes", async () => {
     const dir = folder("quiet");
     const before = await print(dir);
     for (const path of [
@@ -126,13 +126,13 @@ describe("the film's fingerprint", () => {
       put(dir, path, "x");
       assert.equal(await print(dir), before, path);
     }
-    // A picture there counts, and so does a note once the film draws from the folder.
+    // A picture there counts. A note never does, or writing the judgement would age its report.
     put(dir, "critique/still.png", "x");
     assert.notEqual(await print(dir), before);
     put(dir, "beats/b1/16x9.html", "<iframe src=../../critique/review.md>");
     const named = await print(dir);
     put(dir, "critique/review.md", "another");
-    assert.notEqual(await print(dir), named);
+    assert.equal(await print(dir), named);
   });
 
   test("never counts vim's test file, kate's swap file or a .bak file no file names", async () => {
