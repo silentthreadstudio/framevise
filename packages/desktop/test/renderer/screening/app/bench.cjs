@@ -306,7 +306,7 @@ module.exports = async ({ app, win }) => {
   await press("f");
   await layout("4x5", false);
 
-  // Folding: L and N, each remembered for this format, the picture taking the space.
+  // Folding: L and the list's button, each remembered for this format, the picture taking the space.
   const open = await box(".screen-frame");
   await press("l");
   await until("document.querySelector('.timeline[data-folded]')", "folded");
@@ -330,9 +330,8 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await until("document.querySelector('.notes-list')", "back");
   await expect("document.activeElement.classList.contains('notes-fold')", "focus follows");
-  await js("document.activeElement.blur()");
-  await press("n");
-  await until("!document.querySelector('.notes-list')", "N folds");
+  await click("document.querySelector('.notes-fold')");
+  await until("!document.querySelector('.notes-list')", "folded by its button");
   await press("f");
   await until(`${shown}.endsWith('-16x9.mp4')`, "another format");
   await expect(
@@ -340,12 +339,12 @@ module.exports = async ({ app, win }) => {
     "which keeps its own",
   );
   const wide = await box(".screen-frame");
-  await press("n");
+  await click("document.querySelector('.notes-fold')");
   await until("!document.querySelector('.notes-list')", "folded");
   const wider = await box(".screen-frame");
   if (!(wider.w > wide.w)) throw new Error("the picture did not take the list's room");
   await picture("16x9-notes-folded");
-  await press("n");
+  await click("document.querySelector('.notes-open')");
   await press("f");
   await press("f");
   await press("f");
@@ -377,7 +376,7 @@ module.exports = async ({ app, win }) => {
   // What 4x5 was left as holds for another film of that format.
   await until("document.querySelector('.timeline[data-folded]')", "folded here too");
   await press("l");
-  await press("n");
+  await click("document.querySelector('.notes-open')");
   await until("document.querySelectorAll('.tl-lane').length === 5", "three voices, music, effects");
   await expect("document.querySelectorAll('.tl-lane[data-dim]').length === 2", "two not playing");
   await click("document.querySelector('input[value=breath]')");

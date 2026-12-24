@@ -406,7 +406,6 @@ export function Room(props: RoomProps) {
     if (told.do === "last") transport.go(transport.current().frames - 1);
     if (told.do === "mute") setMuted((m) => !m);
     if (told.do === "lanes" && !event.repeat) fold("lanes");
-    if (told.do === "notes" && !event.repeat) foldNotes();
     if (told.do === "format" && formats.length > 1) {
       const next = after(formats, format);
       if (next) setChosen((c) => ({ ...c, format: next }));
@@ -575,7 +574,7 @@ export function Room(props: RoomProps) {
             {folded.notes && (
               <Button
                 className="notes-open"
-                title="Show notes (N)"
+                title="Show notes"
                 aria-expanded="false"
                 aria-controls={NOTES_ID}
                 onClick={foldNotes}

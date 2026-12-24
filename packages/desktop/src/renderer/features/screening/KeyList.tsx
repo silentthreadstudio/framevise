@@ -17,7 +17,6 @@ export function KeyList(props: {
       : []),
     [["M"], "mute"],
     [["L"], "fold or open the lanes"],
-    [["N"], "fold or open the notes"],
     ...(choices.formats ? ([[["F"], "next format"]] as [string[], string][]) : []),
     ...(choices.takes ? ([[["T"], "next take"]] as [string[], string][]) : []),
     ...(choices.beats ? ([[["B"], "next beat"]] as [string[], string][]) : []),

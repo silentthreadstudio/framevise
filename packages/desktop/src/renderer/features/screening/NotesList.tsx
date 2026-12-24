@@ -22,7 +22,7 @@ export function NotesList(props: {
         <Button
           variant="quiet"
           className="notes-fold"
-          title="Hide notes (N)"
+          title="Hide notes"
           aria-label="Hide notes"
           aria-expanded="true"
           aria-controls={NOTES_ID}

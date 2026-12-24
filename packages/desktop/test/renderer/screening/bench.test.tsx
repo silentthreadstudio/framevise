@@ -7,7 +7,13 @@ import { command } from "../../../src/renderer/features/screening/keys.ts";
 import { readFilm } from "../../../src/renderer/features/screening/load.ts";
 import { moment } from "../../../src/renderer/features/screening/model.ts";
 import { NotesList } from "../../../src/renderer/features/screening/NotesList.tsx";
-import { about, numbered, placed, when } from "../../../src/renderer/features/screening/notes.ts";
+import {
+  about,
+  numbered,
+  placed,
+  stacked,
+  when,
+} from "../../../src/renderer/features/screening/notes.ts";
 import { sceneAt, scenesOf, stretch } from "../../../src/renderer/features/screening/scenes.ts";
 import { soundOf } from "../../../src/renderer/features/screening/sound.ts";
 import {
@@ -125,14 +131,25 @@ describe("notes", () => {
   });
 });
 
-test("L and N are the room's, taken by no other key, and typed words are left alone", () => {
+test("L is the room's, N is left free, and typed words are left alone", () => {
   const press = (key: string, tag = "body") => command({ key, shift: false, chord: false, tag });
   expect(press("l")).toEqual({ do: "lanes" });
-  expect(press("N")).toEqual({ do: "notes" });
+  expect(press("n")).toBeUndefined();
+  expect(press("N")).toBeUndefined();
   expect(press("l", "textarea")).toBeUndefined();
-  expect(press("n", "textarea")).toBeUndefined();
   const letters = [..."abcdefghijklmnopqrstuvwxyz"].flatMap((k) => press(k)?.do ?? []);
-  expect(letters).toEqual(["beat", "format", "toggle", "lanes", "mute", "notes", "take"]);
+  expect(letters).toEqual(["beat", "format", "toggle", "lanes", "mute", "take"]);
+});
+
+test("pins that would lie on each other are kept as one", () => {
+  const at = (...times: number[]) => times.map((from) => ({ from }));
+  const groups = (total: number, width: number) =>
+    stacked(at(1, 1, 1.5, 10, 20), total, width).map((g) => g.length);
+  // 320 px for 30 s: a pin needs 3 s to itself.
+  expect(groups(30, 320)).toEqual([3, 1, 1]);
+  // Wide enough, only those at one time stay together.
+  expect(groups(30, 3200)).toEqual([2, 1, 1, 1]);
+  expect(groups(30, 0)).toEqual([1, 1, 1, 1, 1]);
 });
 
 function Folded({ format, upright }: { format: string; upright: boolean }) {
