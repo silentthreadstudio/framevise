@@ -264,7 +264,19 @@ export function Room(props: RoomProps) {
   );
   const [folded, fold] = useFold(format ?? "", declared ? ratioOf(declared) < TALL : false);
 
-  const foldNotes = () => fold("notes");
+  // The button that folds the list goes with it: focus on it moves to the one that brings it back.
+  const follow = useRef(false);
+  const foldNotes = () => {
+    follow.current = document.activeElement?.closest(".notes-list, .notes-open") != null;
+    fold("notes");
+  };
+  useEffect(() => {
+    if (!follow.current) return;
+    follow.current = false;
+    const back = folded.notes ? ".notes-open" : ".notes-fold";
+    document.querySelector<HTMLElement>(back)?.focus({ preventScroll: true });
+  }, [folded.notes]);
+
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     scrollTo(0, 0);
@@ -378,6 +390,8 @@ export function Room(props: RoomProps) {
     if (told.do === "first") transport.go(0);
     if (told.do === "last") transport.go(transport.current().frames - 1);
     if (told.do === "mute") setMuted((m) => !m);
+    if (told.do === "lanes" && !event.repeat) fold("lanes");
+    if (told.do === "notes" && !event.repeat) foldNotes();
     if (told.do === "format" && formats.length > 1) {
       const next = after(formats, format);
       if (next) setChosen((c) => ({ ...c, format: next }));

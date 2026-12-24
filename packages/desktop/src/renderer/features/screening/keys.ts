@@ -1,6 +1,6 @@
 /** Which key does what, and when a key belongs to the control that has the focus instead. */
 export type Command =
-  | { do: "toggle" | "first" | "last" | "mute" | "format" | "take" | "beat" }
+  | { do: "toggle" | "first" | "last" | "mute" | "format" | "take" | "beat" | "lanes" | "notes" }
   | { do: "step"; by: -1 | 1; second: boolean };
 
 export interface Press {
@@ -30,6 +30,8 @@ export function command({ key, shift, chord, tag, type }: Press): Command | unde
   if (lower === "f") return { do: "format" };
   if (lower === "t") return { do: "take" };
   if (lower === "b") return { do: "beat" };
+  if (lower === "l") return { do: "lanes" };
+  if (lower === "n") return { do: "notes" };
   // Arrows move between radio buttons.
   if (type === "radio") return undefined;
   if (key === "ArrowLeft" || key === "ArrowRight") {

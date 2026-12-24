@@ -747,6 +747,18 @@ button.pin[data-span]:hover:not(:disabled) {
       "left viewer side"
       "time viewer side";
   }
+
+  /* With the list folded and no takes, the timeline has the whole of the left. */
+  .bench[data-shape="tall"]:not(:has(.bench-left)) {
+    grid-template-areas:
+      "top top top"
+      "time viewer side"
+      "time viewer side";
+  }
+
+  .bench[data-shape="tall"]:not(:has(.bench-left)) .timeline {
+    align-self: end;
+  }
 }
 
 @media (min-width: 900px) and (max-width: 1199px) {
