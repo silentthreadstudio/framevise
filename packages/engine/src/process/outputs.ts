@@ -75,7 +75,7 @@ function keptElsewhere(dir: string): boolean {
 }
 
 /**
- * The files each listed source brings: a voice's words and take, a recording's tape. The misses say
+ * The files each listed source brings: a voice's words, a recording's tape and each one's take. The misses say
  * what keeps them from being known.
  */
 function sourceFiles(dir: string): { paths: string[]; misses: Miss[] } {
@@ -83,11 +83,8 @@ function sourceFiles(dir: string): { paths: string[]; misses: Miss[] } {
   const misses = filmMisses(dir);
   if (misses.length > 0) return { paths, misses };
   for (const source of filmSources(Film.parse(readFilmJson(dir, "film.json")))) {
-    if (source.kind === "recording") {
-      paths.push(source.tape);
-      continue;
-    }
-    paths.push(source.words);
+    paths.push(source.kind === "recording" ? source.tape : source.words);
+    if (source.take === undefined) continue;
     try {
       const take = readManifest(dir).find((row) => row.id === source.take);
       if (take) paths.push(...take.files.map((file) => file.path));

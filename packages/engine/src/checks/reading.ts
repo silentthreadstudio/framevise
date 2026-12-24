@@ -221,13 +221,15 @@ const areaEdges: Named = (beat) =>
   ]);
 
 /** Times resolved as the cue table resolves a trigger, so no second resolver. */
-function timesOf({ film, beats, words }: FilmFolder & { film: { beats: unknown } }, named: Named) {
+function timesOf(folder: FilmFolder & { film: { beats: unknown } }, named: Named) {
+  const { film, beats, words, takes } = folder;
   const timed: Record<string, Beat> = Object.fromEntries(
     Object.entries(beats).map(([id, beat]) => {
       return [id, { ...beat, triggers: Object.fromEntries(named(beat)), sfx: [] }];
     }),
   );
-  return buildCues({ film: film as Parameters<typeof buildCues>[0]["film"], beats: timed, words });
+  const cut = film as Parameters<typeof buildCues>[0]["film"];
+  return buildCues({ film: cut, beats: timed, words, takes });
 }
 
 /** A `glanceAreas` entry in one format, in film frames `[from, to)`. */

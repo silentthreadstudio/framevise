@@ -344,8 +344,10 @@ async function collect(
     },
     "source files": async () => {
       for (const source of listed() ?? []) {
-        if (source.kind === "recording") await file(source.tape);
-        else {
+        if (source.kind === "recording") {
+          await file(source.tape);
+          if (source.take !== undefined) await asset(source.take);
+        } else {
           await file(source.words);
           await asset(source.take);
         }

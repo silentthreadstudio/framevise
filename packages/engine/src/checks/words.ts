@@ -4,8 +4,8 @@
  * loudness, so a slice point in a breath or in room tone between words passes. The voice stem is
  * read only to see that it is not silent where the words say the voice speaks.
  */
-import { type BeatFilm, type Hold, voiceSource } from "@framevise/spec";
-import { placeVoice, type Word } from "../cues/index.ts";
+import { type BeatFilm, beatPlays, filmSources, type Hold, voiceSource } from "@framevise/spec";
+import { placeVoice, type Word, wordMark } from "../cues/index.ts";
 import { type Exec, localExec } from "../media/exec.ts";
 import { blockLevels, LEVEL_BLOCK, loudestBlock, probe } from "../media/measure.ts";
 import type { CheckReport, Finding } from "./report.ts";
@@ -43,23 +43,34 @@ export async function checkWordCuts(
     judged("word-cuts", [{ ok: null, subject: film.id, message }]);
   if (words.length === 0) return unjudged("no word timings to judge the voice slices by");
   const findings: Finding[] = [];
+  // A `voice` slice is of the source `voice`, whether or not the film lists it.
+  const sources = filmSources(film);
+  const voices = new Set(sources.flatMap((v) => (v.kind === "voice" ? [v.id] : [])));
+  if (!sources.some((v) => v.id === "voice")) voices.add("voice");
   for (const beat of film.beats) {
-    if (!beat.voice) continue;
-    const [from, to] = beat.voice.slice;
-    for (const [edge, t] of [
-      ["start", from],
-      ["end", to],
-    ] as const) {
-      const cut = words.find(
-        (w) => t - w.start > WORD_TOLERANCE + 1e-9 && w.end - t > WORD_TOLERANCE + 1e-9,
-      );
-      findings.push({
-        ok: !cut,
-        subject: `beat ${beat.id}: voice slice ${edge} at take ${s(t)} s`,
-        message: cut
-          ? `clips "${cut.text}" (${s(cut.start)}-${s(cut.end)} s), more than ${ms} ms inside it`
-          : `outside every word (to within ${ms} ms)`,
-      });
+    for (const { source, segments } of beatPlays(beat)) {
+      if (!voices.has(source)) continue;
+      const own = words.filter((w) => (w.source ?? "voice") === source);
+      const whose = source === "voice" ? "voice slice" : `voice "${source}" slice`;
+      for (const { from, to } of segments) {
+        for (const [edge, t] of [
+          ["start", from],
+          ["end", to],
+        ] as const) {
+          const cut = own.find(
+            (w) => t - w.start > WORD_TOLERANCE + 1e-9 && w.end - t > WORD_TOLERANCE + 1e-9,
+          );
+          findings.push({
+            ok: own.length === 0 ? null : !cut,
+            subject: `beat ${beat.id}: ${whose} ${edge} at take ${s(t)} s`,
+            message: cut
+              ? `clips "${cut.text}" (${s(cut.start)}-${s(cut.end)} s), more than ${ms} ms inside it`
+              : own.length === 0
+                ? "no word timings to judge it by"
+                : `outside every word (to within ${ms} ms)`,
+          });
+        }
+      }
     }
   }
   if (findings.length === 0) return unjudged("no beat has a voice slice");
@@ -110,8 +121,8 @@ async function sounds(
   const { marks } = placeVoice(film, words);
   const played = words
     .flatMap((w) => {
-      const start = marks.get(`voice:${w.id}.start`);
-      const end = marks.get(`voice:${w.id}.end`);
+      const start = marks.get(`${wordMark(w)}.start`);
+      const end = marks.get(`${wordMark(w)}.end`);
       if (start === undefined || end === undefined) return [];
       const parts = audible(start, end, film.sound.holds ?? []);
       return parts.length ? [{ text: w.text, start, end, parts }] : [];

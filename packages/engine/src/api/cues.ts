@@ -10,13 +10,15 @@
  */
 import { randomUUID } from "node:crypto";
 import { lstatSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, posix } from "node:path";
 import {
   type BeatFilm,
+  beatPlays,
   type CuesBuildResponse,
   type CueTime,
   Film,
   type FormatId,
+  filmSources,
   type Miss,
   type Stage,
   voiceSource,
@@ -24,11 +26,14 @@ import {
 import { CUES_MAX_BYTES } from "../checks/run.ts";
 import {
   beatFile,
+  beatTakes,
   buildCues,
   type CueIssue,
   type CueTable,
   longNames,
   type Resolved,
+  recordingMarks,
+  TAKE_FILES,
   toFrame,
 } from "../cues/index.ts";
 import { codeOf, filmPath } from "../film/confine.ts";
@@ -36,18 +41,22 @@ import { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "../film/r
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../jobs/hyperframes.ts";
 import { MIX_KIND } from "../jobs/mix.ts";
+import { readManifest } from "../manifest/write.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { sounds } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 
 const CUES = "cues.json";
 const TIMES = "times.js";
+const TAKE = "take.json";
+/** How a `take.json` of ours starts, as `times.js` has its first line. */
+const TAKE_OURS = '{"by":"framevise cues build"';
 /** How a `times.js` of ours starts; `cues build` replaces no other. */
 const OURS = "// Written by `framevise cues build`";
 const TIMES_HEADER =
   `${OURS}: never edit it. Change beat.json or film.json, then run it again.\n` +
   "// Seconds from the start of this scene, for each format.\n";
-/** The most the beat files and the words may hold together. The hash map's hold under 200 kB. */
+/** The most the beat files, the words and the takes may hold together. The hash map's hold under 200 kB. */
 const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -59,7 +68,7 @@ const LIST_VOICE =
   ', the words file being [{"id", "text", "start", "end"}] in take seconds, or [] when nobody timed them';
 
 export function buildCueFile(dir: string): CuesBuildResponse {
-  const { film, root, table, scenes } = resolveFilm(dir);
+  const { film, root, table, scenes, takes } = resolveFilm(dir);
   const text = `${JSON.stringify(table, null, 2)}\n`;
   if (Buffer.byteLength(text) > CUES_MAX_BYTES) {
     throw refuse(
@@ -69,11 +78,19 @@ export function buildCueFile(dir: string): CuesBuildResponse {
   authorsOwn(
     root,
     scenes.map((s) => s.path),
+    takes.filter((t) => t.text !== undefined).map((t) => t.path),
   );
   replace(root, CUES, text);
   // A file written again is drawn again, so one whose bytes stay is left alone.
   for (const scene of scenes) {
     if (kept(root, scene.path) !== scene.text) replace(root, scene.path, scene.text);
+  }
+  for (const { path, text } of takes) {
+    const found = kept(root, path);
+    if (text === undefined) {
+      // A scene that plays no recording keeps none of ours; a file of another's stays.
+      if (found?.startsWith(TAKE_OURS)) rmSync(filmPath(root, path));
+    } else if (found !== text) replace(root, path, text);
   }
   return {
     film: film.id,
@@ -84,21 +101,25 @@ export function buildCueFile(dir: string): CuesBuildResponse {
 }
 
 /** A scene's own file under the name `cues build` writes is refused before anything is written. */
-function authorsOwn(root: string, paths: readonly string[]): void {
-  const misses = paths.flatMap((path) => {
-    if (kept(root, path)?.startsWith(OURS) !== false) return [];
+function authorsOwn(root: string, times: readonly string[], takes: readonly string[]): void {
+  const written = [
+    ...times.map((path) => [path, OURS] as const),
+    ...takes.map((path) => [path, TAKE_OURS] as const),
+  ];
+  const misses = written.flatMap(([path, ours]) => {
+    if (kept(root, path)?.startsWith(ours) !== false) return [];
     const why = "cues build did not write this file, so it is left as it is";
     const fix = "give yours another name, in the page that loads it too";
     return [{ path, message: `${path} (own-file): ${why}: ${fix}` }];
   });
   if (misses.length === 0) return;
-  const message = `${TIMES} is the name framevise writes: fix each miss, ${AGAIN}`;
+  const message = `${TIMES} and ${TAKE} are the names framevise writes: fix each miss, ${AGAIN}`;
   throw new RefusalError({ error: "validation", message, misses });
 }
 
 /**
- * A miss for each scene whose `times.js` is not what `cues build` would write now: stale, or absent
- * where the scene has a time to read. One too for a voice the film lists and no scene plays. A film
+ * A miss for each scene whose `times.js` or `take.json` is not what `cues build` would write now:
+ * stale, or absent where the scene has something to read. One too for a voice the film lists and no scene plays. A film
  * the other checks refuse is left to them.
  */
 export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
@@ -123,9 +144,11 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
   try {
     const resolved = resolveFilm(dir);
     folder = resolved;
-    const { film, root, scenes } = resolved;
+    const { film, root, scenes, takes } = resolved;
     // `cues build` takes a voice listed before it is sliced; a step that renders does not.
-    const silent = voiceSource(film) !== undefined && !film.beats.some((b) => b.voice);
+    const voices = new Set(filmSources(film).flatMap((s) => (s.kind === "voice" ? [s.id] : [])));
+    const heard = film.beats.some((b) => beatPlays(b).some((p) => voices.has(p.source)));
+    const silent = voices.size > 0 && !heard;
     const why = "the film lists a voice and no scene plays any of it, so it would be silent";
     const unplayed = {
       path: "film.json",
@@ -152,7 +175,20 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
         );
       }
     });
-    return silent ? [unplayed, ...stale] : stale;
+    const old = takes.flatMap(({ id, path, text }) => {
+      try {
+        const found = kept(root, path);
+        if (text === undefined ? !found?.startsWith(TAKE_OURS) : found === text) return [];
+        const why = found === undefined ? "is missing" : "does not hold the take as it is played";
+        return [{ path, message: `${path} ${why}: ${then(id)}` }];
+      } catch (e) {
+        if (!(e instanceof RefusalError)) throw e;
+        // A scene that plays no recording is left to the miss its `times.js` gives.
+        if (text === undefined) return [];
+        return [{ path, message: `${path} cannot be read (${e.message}): remove it, ${then(id)}` }];
+      }
+    });
+    return [...(silent ? [unplayed] : []), ...stale, ...old];
   } catch (e) {
     if (!(e instanceof RefusalError)) throw e;
     // A cue that resolves to nothing, or a folder two scenes share: the command names it.
@@ -165,12 +201,13 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
 }
 
 /** A miss of `unresolved` or of a slice with no voice: it names the file, the field and the rule. */
-const UNRESOLVED = /(beat\.json\S*|film\.json\/beats\/\d+\/voice) \([a-z-]+\): /;
+const UNRESOLVED = /(beat\.json\S*|film\.json\/beats\/\d+\/(?:voice|plays\S*)) \([a-z-]+\): /;
 
 /** The film's cue table and each scene's `times.js`, or the refusal that says why there are none. */
 function resolveFilm(dir: string) {
   const refs = screen(dir);
-  const { film, beats, words, dir: root } = namingBeatFiles(refs, () => readFilm(dir));
+  const folder = namingBeatFiles(refs, () => readFilm(dir));
+  const { film, beats, words, takes = {}, dir: root } = folder;
   if (!("beats" in film)) {
     throw refuse(
       "the film is one composition, so it has no beats to build cues from: " +
@@ -179,9 +216,23 @@ function resolveFilm(dir: string) {
   }
   oneFolderEach(root, film.beats);
   listedVoice(film);
-  const { table, issues } = buildCues({ film, beats, words });
+  const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) throw unresolved(issues);
-  return { film, beats, root, table, scenes: sceneTimes(film, beats, table) };
+  const scenes = sceneTimes(film, beats, takes, table);
+  return { film, beats, root, table, scenes, takes: takeFiles(film, takes) };
+}
+
+/** Each scene's `take.json`, or no text for a scene that plays no recording. */
+function takeFiles(film: BeatFilm, takes: NonNullable<FilmFolder["takes"]>) {
+  const drawn = beatTakes(film, takes);
+  return film.beats.map((ref) => {
+    const own = drawn.get(ref.id);
+    return {
+      id: ref.id,
+      path: beatFile(ref).replace(/beat\.json$/, TAKE),
+      text: own && `${JSON.stringify({ by: "framevise cues build", ...own })}\n`,
+    };
+  });
 }
 
 /** A slice of a voice no source lists would be dropped, and the film would be silent. */
@@ -224,7 +275,13 @@ const markOf = (cue: CueTable["cues"][number]) => `beat:${cue.beat}.cue:${cue.na
  * its texts comes and goes, in seconds from the frame the scene starts on. A scene draws its frame
  * `n` at `n / fps`, so each time lands on the frame the table gives it.
  */
-function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable) {
+function sceneTimes(
+  film: BeatFilm,
+  beats: FilmFolder["beats"],
+  takes: NonNullable<FilmFolder["takes"]>,
+  table: CueTable,
+) {
+  const events = recordingMarks(film, takes);
   const formats = Object.keys(film.formats) as FormatId[];
   const spans = beatSpans(film.beats, film.fps);
   const named = new Map<string, Resolved>(Object.entries(table.marks));
@@ -248,10 +305,14 @@ function sceneTimes(film: BeatFilm, beats: FilmFolder["beats"], table: CueTable)
     /** A text's time in a format; 0, with an issue, when it names nothing. */
     const textTime = (time: CueTime, format: FormatId, path: string): number => {
       if ("t" in time) return local(toFrame(began + time.t, film.fps));
+      const event = events.within?.(ref.id, time.mark);
+      if (event && "t" in event) return local(toFrame(event.t + (time.offset ?? 0), film.fps));
       const found = named.get(time.mark);
       if (!found) {
         const file = beatFile(ref);
-        const message = `"${time.mark}" names no mark of a source and no single beat cue`;
+        const message = event
+          ? `"${time.mark}": ${event.why}`
+          : `"${time.mark}" names no mark of a source and no single beat cue`;
         issues.push({ rule: "unknown-mark", file, path, message });
         return 0;
       }
@@ -311,7 +372,7 @@ const unresolved = (issues: readonly CueIssue[]) =>
     error: "validation",
     message: `the cues do not resolve, so ${CUES} was not written: fix each miss, ${AGAIN}`,
     misses: issues.map((i) => {
-      const how = i.rule === "unplaced-word" ? SLICES : "";
+      const how = i.rule === "unplaced-word" && !i.message.includes('"plays"') ? SLICES : "";
       return { message: `${i.file}${i.path} (${i.rule}): ${i.message}${how}` };
     }),
   });
@@ -338,8 +399,10 @@ function screen(dir: string): Ref[] {
   });
   const paths = refs.map(beatFile);
   const film = Film.safeParse(raw);
-  const voice = film.success ? voiceSource(film.data) : undefined;
-  if (voice) paths.push(voice.words);
+  for (const source of film.success ? filmSources(film.data) : []) {
+    if (source.kind === "voice") paths.push(source.words);
+    else if (source.take !== undefined) paths.push(...takePaths(dir, source.take));
+  }
   let total = 0;
   for (const path of paths) {
     try {
@@ -349,7 +412,7 @@ function screen(dir: string): Ref[] {
     }
     if (total > CUE_INPUT_MAX_BYTES) {
       throw refuse(
-        `${path} takes the beat files and words to more than 4 MiB, the most cues build reads: ` +
+        `${path} takes the beat files, words and takes to more than 4 MiB, the most cues build reads: ` +
           `make them smaller, ${AGAIN}`,
       );
     }
@@ -367,6 +430,19 @@ function screen(dir: string): Ref[] {
   const long = longNames(listed, beats);
   if (long.length > 0) throw unresolved(long);
   return refs;
+}
+
+/** The files of the take `id` the engine reads; none when the film reader is to refuse it. */
+function takePaths(dir: string, id: string): string[] {
+  try {
+    const row = readManifest(dir).find((r) => r.id === id);
+    return (row?.files ?? []).flatMap((f) =>
+      Object.hasOwn(TAKE_FILES, posix.basename(f.path)) ? [f.path] : [],
+    );
+  } catch (e) {
+    if (e instanceof RefusalError) return [];
+    throw e;
+  }
 }
 
 /** The film's validation names a beat's file `beats/<id>/`; a miss names the one its `dir` gives. */

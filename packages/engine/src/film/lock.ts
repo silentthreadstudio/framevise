@@ -319,7 +319,7 @@ const readNow: Known = (key) => sha(readFileSync(key.slice(0, key.indexOf("\0"))
  * bytes are read here but `beat.json`'s, and a file it has no hash of is `Moved`.
  */
 export function lockOf({ dir }: { dir: string }, hashed?: ReadonlyMap<string, string>): FilmLock {
-  const { dir: root, film, beats, words, files } = listing(dir);
+  const { dir: root, film, beats, words, takes, files } = listing(dir);
   const known: Known = hashed ? (key) => hashed.get(key) : readNow;
   const { beats: refs, formats, world, sound, fps, ...rest } = film;
   const { tokens: _, text, ...otherWorld } = world;
@@ -330,7 +330,7 @@ export function lockOf({ dir }: { dir: string }, hashed?: ReadonlyMap<string, st
     ...prefixed("sound", otherSound),
   }).filter(([name]) => !FREE.has(name) && !SOURCES.has(name));
 
-  const { table } = buildCues({ film, beats, words });
+  const { table } = buildCues({ film, beats, words, takes });
   const spans = beatSpans(refs, fps);
   const folders = new Set(refs.map((ref) => posix.join(ref.dir, "beat.json")));
   const hashOfFile = ({ path, real, id }: Found): string => {
@@ -394,7 +394,7 @@ const prefixed = (name: string, of: object) =>
 function partsOfBeat(bytes: Buffer): { times: string; notes: string; rest: string } | undefined {
   try {
     const beat = JSON.parse(bytes.toString("utf8"));
-    const { sfx: _, cues, triggers, glanceAreas, text, ...rest } = beat;
+    const { sfx: _, takeSounds: __, cues, triggers, glanceAreas, text, ...rest } = beat;
     const shown = text?.map(({ glance, ...entry }: Noted) => ({ entry, glance }));
     return {
       times: hashOf({ cues, triggers }),
@@ -411,10 +411,10 @@ function partsOfBeat(bytes: Buffer): { times: string; notes: string; rest: strin
 type Noted = { id?: unknown; glance?: unknown };
 type Shown = { entry: Noted; glance?: unknown };
 
-/** `beat.json` without its effects, which are not timing. */
+/** `beat.json` without its effects and key sounds, which are not timing. */
 function withoutEffects(bytes: Buffer): string {
   try {
-    const { sfx: _, ...beat } = JSON.parse(bytes.toString("utf8"));
+    const { sfx: _, takeSounds: __, ...beat } = JSON.parse(bytes.toString("utf8"));
     return hashOf(beat);
   } catch {
     return sha(bytes);
@@ -469,6 +469,7 @@ const SCENE_FIELDS: Record<string, (scene: string) => string> = {
   title: (scene) => `${scene}'s title`,
   dir: (scene) => `the folder named for ${scene}`,
   voice: (scene) => `${scene}'s part of the voice`,
+  plays: (scene) => `what ${scene} plays of the voice and the recordings`,
   transitionIn: (scene) => `the transition into ${scene}`,
   carries: (scene) => `the list of what ${scene} hands to the next scene`,
   techniques: (scene) => `the list of ${scene}'s techniques`,

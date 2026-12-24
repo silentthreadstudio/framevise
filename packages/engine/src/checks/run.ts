@@ -34,8 +34,10 @@ import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   type BeatFilm,
+  beatPlays,
   type Film,
   type FormatId,
+  filmSources,
   type StillSpan,
   voiceSource,
 } from "@framevise/spec";
@@ -706,7 +708,7 @@ type Table =
   | { none: Finding };
 
 /** The cue table from `cues.json`, when it is the one the film's files give now. */
-function cueTable({ folder: { dir, film, beats, words }, judged: used }: Context): Table {
+function cueTable({ folder: { dir, film, beats, words, takes }, judged: used }: Context): Table {
   const none = (finding: Finding) => ({ none: finding });
   const cut = beatFilm(film);
   if (!cut) return none(unjudged(film.id, NO_BEATS));
@@ -720,7 +722,7 @@ function cueTable({ folder: { dir, film, beats, words }, judged: used }: Context
   } catch {
     return none(failed(CUES, "is not JSON"));
   }
-  const { table, issues } = buildCues({ film: cut, beats, words });
+  const { table, issues } = buildCues({ film: cut, beats, words, takes });
   if (issues.length > 0) {
     const why = issues.map((i) => `${i.file}${i.path}: ${i.message}`).join("; ");
     return none(failed(CUES, `the film's cues do not resolve: ${why}`));
@@ -936,7 +938,8 @@ function onVoice(run: VoiceRun): Check {
     const { dir, film } = context.folder;
     const cut = beatFilm(film);
     if (!cut) return [unjudged(film.id, NO_BEATS)];
-    if (!voiceSource(film) || !cut.beats.some((b) => b.voice)) {
+    const voices = filmSources(film).flatMap((s) => (s.kind === "voice" ? [s.id] : []));
+    if (!cut.beats.some((b) => beatPlays(b).some((p) => voices.includes(p.source)))) {
       return [absent(film, "no voice")];
     }
     const out: Finding[] = [];
@@ -1074,8 +1077,10 @@ export async function runChecks(
     "film.json",
     ...(beatFilm(folder.film)?.beats ?? []).map((b) => join(b.dir, "beat.json")),
   ];
-  const voice = voiceSource(folder.film);
-  if (voice) read.push(voice.words);
+  for (const source of filmSources(folder.film)) {
+    if (source.kind === "voice") read.push(source.words);
+    else read.push(...(folder.takes?.[source.id]?.files ?? []));
+  }
   for (const kind of kinds) {
     options.signal?.throwIfAborted();
     const used = new Set<string>(read);
