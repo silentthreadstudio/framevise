@@ -478,15 +478,129 @@ describe("a take carried over a beat's cut", () => {
       (c) => c.beat,
     );
 
+  test("holds the last plate of the beat before until its own piece starts", () => {
+    const refs = [
+      playing(1.4, [{ from: 1, to: 2.35, at: 0 }]),
+      playing(1, [{ from: 2.35, to: 3, at: 0.2 }], "b2"),
+    ];
+    const drawn = beatTakes(screenFilm(refs), { screen: T }).get("b2")?.sources.screen;
+    assert.equal(drawn?.frames[0]?.plate, 70);
+  });
+
   test("sounds a key once, though both beats show its frame", () => {
     // The cut at 2.35 s is inside frame 70: the first beat ends on it, the second starts on it.
     assert.deepEqual(sounded(playing(1, [{ from: 2.35, to: 3, at: 0 }], "b2")), ["b1"]);
   });
 
-  test("sounds it again when the second beat goes back, or starts later", () => {
+  test("sounds it again when the second beat goes back to it", () => {
     const back = playing(2, [{ from: 2, to: 3, at: 0 }], "b2");
     assert.deepEqual(sounded(back), ["b1", "b2"]);
-    const later = playing(2, [{ from: 2.35, to: 3, at: 0.5 }], "b2");
-    assert.deepEqual(sounded(later), ["b1", "b2"]);
   });
+
+  test("does not sound it again when the second beat only starts its piece later", () => {
+    const later = playing(2, [{ from: 2.35, to: 3, at: 0.5 }], "b2");
+    assert.deepEqual(sounded(later), ["b1"]);
+  });
+});
+
+describe("a take cut at random into pieces and beats", () => {
+  const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  /** A key on every second frame of 20 s at 30 fps. */
+  const EVERY = take(
+    600,
+    Array.from({ length: 299 }, (_, i): Logged => [`key-${i + 1}`, 2 * i + 2, "a"]),
+  );
+  const six = (x: number) => Number(x.toFixed(6));
+
+  /** Beats whose pieces go forward through the take, with cuts, gaps, holds and rates. */
+  function cut(rnd: () => number): { refs: BeatRef[]; covered: Set<number> } {
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)] as T;
+    const covered = new Set<number>();
+    const refs: BeatRef[] = [];
+    let from = 1;
+    for (let b = 0; b < 2 + Math.floor(rnd() * 4); b++) {
+      const segments: Segments = [];
+      let at = pick([0, 0, 0.02, six(rnd() * 0.2)]);
+      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
+        from = six(from + pick([0, 0, 0.001, 1 / 30, six(rnd() * 0.3)]));
+        const to = six(from + pick([0.005, 0.02, six(rnd() * 0.6), 0.5]) + 0.001);
+        const rate = pick([1, 1, 0.5, 2, 4, 0.25]);
+        segments.push({ from, to, at, rate });
+        for (let f = Math.floor(from * 30 + 1e-6); f < Math.ceil(to * 30 - 1e-6); f++) {
+          covered.add(f);
+        }
+        at = six(at + (to - from) / rate + pick([0, 0, six(rnd() * 0.1)]) + 0.000001);
+        from = to;
+      }
+      refs.push(playing(six(at + pick([0, 0, 0.3])), segments, `b${b}`));
+    }
+    return { refs, covered };
+  }
+
+  /** What the film shows and sounds, and the film frame each pass's event is first on screen. */
+  function heard(refs: BeatRef[], fps: 24 | 25 | 30 | 60) {
+    const film = screenFilm(refs, fps);
+    const beats = Object.fromEntries(refs.map((r) => [r.id, { ...beat(r.id, {}), ...sounds }]));
+    const drawn = beatTakes(film, { screen: EVERY });
+    const plates = refs.flatMap(
+      (r) => drawn.get(r.id)?.sources.screen?.frames.map((f) => f.plate) ?? [],
+    );
+    const said = new Map<string, number[]>();
+    for (const c of takeSoundCues(film, beats, { screen: EVERY })) {
+      said.set(c.mark, [...(said.get(c.mark) ?? []), Math.round(c.cue * fps)]);
+    }
+    return { plates, said };
+  }
+
+  const seeded = (seed: number) => () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+
+  for (const fps of [24, 25, 30, 60] as const) {
+    test(`sounds every key it covers once, where it comes on screen, at ${fps} fps`, () => {
+      const rnd = seeded(20260 + fps);
+      for (let trial = 0; trial < 500; trial++) {
+        const { refs, covered } = cut(rnd);
+        const { plates, said } = heard(refs, fps);
+        const what = `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.dur, r.plays]))}`;
+        assert.ok(
+          plates.every((p, n) => n === 0 || p >= (plates[n - 1] as number)),
+          `the picture steps back, ${what}`,
+        );
+        for (const e of EVERY.events) {
+          const on = covered.has(e.frame) ? plates.findIndex((p) => p >= e.frame) : -1;
+          assert.deepEqual(
+            said.get(`screen:${e.id}`) ?? [],
+            on < 0 ? [] : [on],
+            `${e.id} on take frame ${e.frame}, ${what}`,
+          );
+        }
+      }
+    });
+
+    test(`sounds again what a later beat plays again, at ${fps} fps`, () => {
+      const rnd = seeded(771 + fps);
+      for (let trial = 0; trial < 200; trial++) {
+        const { refs, covered } = cut(rnd);
+        const again = refs.map((r) => ({ ...r, id: `${r.id}-again`, dir: `beats/${r.id}-again/` }));
+        const once = heard(refs, fps).plates.length;
+        const { plates, said } = heard([...refs, ...again], fps);
+        const back = plates.findIndex((p, n) => n >= once && p < (plates[n - 1] as number));
+        // Pieces so short that the replay lands on the frame left on screen show nothing again.
+        if (back < 0 || (plates[back] as number) > 31) continue;
+        const what = `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.dur, r.plays]))}`;
+        for (const e of EVERY.events) {
+          if (!covered.has(e.frame)) continue;
+          const first = plates.slice(0, back).findIndex((p) => p >= e.frame);
+          const second = plates.findIndex((p, n) => n >= back && p >= e.frame);
+          assert.deepEqual(
+            said.get(`screen:${e.id}`) ?? [],
+            [first, second].filter((n) => n >= 0),
+            `${e.id} on take frame ${e.frame}, ${what}`,
+          );
+        }
+      }
+    });
+  }
 });

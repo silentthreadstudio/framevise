@@ -120,6 +120,33 @@ describe("cues build with a recording", () => {
     );
   });
 
+  test("gives a scene the plates the whole film shows, so one rendered alone shows the same", () => {
+    const dir = folder();
+    const spec = json(dir, "film.json");
+    // The second scene goes on where the first stops, its piece starting a moment in.
+    spec.beats[0].plays = [{ source: "screen", segments: [{ from: 0, to: 0.5, at: 0.1 }] }];
+    spec.beats[1].plays = [{ source: "screen", segments: [{ from: 0.5, to: 0.8, at: 0.2 }] }];
+    put(dir, "film.json", spec);
+    buildCueFile(dir);
+    const plates = (id: string): number[] =>
+      json(dir, `beats/${id}/take.json`).sources.screen.frames.map(
+        (f: { plate: number }) => f.plate,
+      );
+    // The first stops at 0.5 s of the take: its frame 14 holds until the second piece starts.
+    assert.equal(plates("b1").at(-1), 14);
+    assert.deepEqual(plates("b2").slice(0, 7), [14, 14, 14, 14, 14, 14, 15]);
+    // A first scene that stops later leaves another frame, which the second must show too: its
+    // own folder says so, and is what its render is hashed from.
+    const was = readFileSync(join(dir, "beats/b2/take.json"), "utf8");
+    spec.beats[0].plays = [{ source: "screen", segments: [{ from: 0, to: 0.7, at: 0.1 }] }];
+    put(dir, "film.json", spec);
+    const stale = cueMisses(dir, RENDERING).map((m) => m.path);
+    assert.ok(stale.includes("beats/b2/take.json"), stale.join(", "));
+    buildCueFile(dir);
+    assert.equal(plates("b2")[0], 20);
+    assert.notEqual(readFileSync(join(dir, "beats/b2/take.json"), "utf8"), was);
+  });
+
   test("leaves a take.json of the scene's own, and writes nothing", () => {
     const dir = folder();
     put(dir, "beats/b1/take.json", "{}");
