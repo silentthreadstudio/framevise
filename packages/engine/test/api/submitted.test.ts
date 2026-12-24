@@ -1426,7 +1426,7 @@ describe("what the app is given to play at the film gate", () => {
     });
     const headers = { host: "127.0.0.1:1" };
     const url = "http://127.0.0.1:1/room/v0/films/demo?token=t";
-    const { gates } = await (await room(new Request(url, { headers }))).json();
+    const { gates } = JSON.parse(await (await room(new Request(url, { headers }))).text());
     const film = gates.find((g: { gate: { gate_id: string } }) => g.gate.gate_id === "demo.film");
     return film.submission.files.map((f: { path: string }) => f.path);
   }
