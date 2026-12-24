@@ -130,7 +130,7 @@ const notYet = (): Seen => ({ on: -1, plate: -1, unseen: [] });
  * the beat plays is brought on anew. At `from` 0 there is no frame before: the take's first holds,
  * and what is on it is brought on with the wait.
  */
-function held(span: Span, list: readonly Piece[], seen: Seen): Piece[] {
+function held(span: Span, list: readonly Piece[], seen: Seen, last: number): Piece[] {
   const [first] = list;
   // With no wait, the walk sees from the first piece's own frame whether the picture goes back.
   if (!first || first.from <= span.from) return [...list];
@@ -140,7 +140,7 @@ function held(span: Span, list: readonly Piece[], seen: Seen): Piece[] {
   const lo = Math.min(...lead.map((p) => p.lo));
   const drawn = shown ? shown.plate(shown.from) : lo;
   const goesOn = seen.on >= 0 && seen.on >= lo - 1 && seen.on <= drawn;
-  const at = goesOn ? seen.on : Math.max(0, lo - 1);
+  const at = goesOn ? seen.on : Math.max(0, Math.min(lo - 1, last));
   // The wait takes the picture back: what was shown from `lo` on is to be shown again.
   if (at < seen.on) seen.plate = Math.min(lo, ...seen.unseen.map(([from]) => from)) - 1;
   const hi = lo === 0 && !goesOn ? 1 : at;
@@ -259,7 +259,7 @@ function filmWalk(fps: number) {
       seen = notYet();
       sources.set(play.source, seen);
     }
-    const list = held(span, pieces(fps, span, play), seen);
+    const list = held(span, pieces(fps, span, play), seen, play.take.frames.length - 1);
     walk(list, play.take.events, seen, (event, frame) => {
       if (left-- <= 0) {
         throw tooMuch(
@@ -277,11 +277,11 @@ function filmWalk(fps: number) {
 const EVENT_MARK = /^([a-z0-9]+(?:-[a-z0-9]+)*):(.+)$/;
 
 /**
- * The frame each beat that goes on holds before its first piece, where that is the frame the piece
- * starts from: what it shows is on screen from the beat's first frame, and the walk, which brought
- * it on in an earlier beat, does not show it here. By beat, then source.
+ * The frame each beat holds before its first piece, by beat, then source. What happened up to it
+ * is on screen from the beat's first frame, though the walk that brought it on in an earlier beat
+ * does not show it here.
  */
-function carriedOver(film: BeatFilm, takes: Takes): Map<string, Map<string, number>> {
+function waits(film: BeatFilm, takes: Takes): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>();
   const sources = new Map<string, Seen>();
   for (const [i, span] of spans(film).entries()) {
@@ -290,9 +290,8 @@ function carriedOver(film: BeatFilm, takes: Takes): Map<string, Map<string, numb
       const seen = sources.get(play.source) ?? notYet();
       sources.set(play.source, seen);
       const own = pieces(film.fps, span, play);
-      const list = held(span, own, seen);
-      const wait = list.length > own.length ? (list[0] as Piece) : undefined;
-      if (wait && wait.lo === own[0]?.lo) holds.set(play.source, wait.lo);
+      const list = held(span, own, seen, play.take.frames.length - 1);
+      if (list.length > own.length) holds.set(play.source, (list[0] as Piece).lo);
       walk(list, [], seen, () => {});
     }
     out.set(span.id, holds);
@@ -311,7 +310,7 @@ export function recordingMarks(film: BeatFilm, takes: Takes): MarkSource {
   );
   const beats = new Map(spans(film).map((span, i) => [span.id, { span, ref: film.beats[i] }]));
   const events = new Map<string, Map<string, TakeEvent>>();
-  let carried: ReturnType<typeof carriedOver> | undefined;
+  let onWait: ReturnType<typeof waits> | undefined;
   return {
     marks: new Map(),
     missing: () => undefined,
@@ -341,9 +340,9 @@ export function recordingMarks(film: BeatFilm, takes: Takes): MarkSource {
         walk(pieces(film.fps, own.span, play), [event], notYet(), (_, n) => frames.push(n));
       }
       const where = `beat "${shortName(beat)}"`;
-      carried ??= carriedOver(film, takes);
+      onWait ??= waits(film, takes);
       // Already on the frame the beat waits on: its place is the beat's first frame.
-      if (own && frames.length > 0 && carried.get(beat)?.get(source) === event.frame) {
+      if (own && frames.length > 0 && event.frame <= (onWait.get(beat)?.get(source) ?? -1)) {
         frames[0] = own.span.from;
       }
       const [frame] = frames;

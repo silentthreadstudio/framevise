@@ -695,6 +695,51 @@ describe("the wait before a scene's first piece", () => {
     assert.equal(table.cues[0]?.frames["16x9"], 31);
   });
 
+  test("places marks at the first frame where the wait holds a frame past `from`", () => {
+    // b1 leaves take frame 61; b2 starts from frame 60 and its first piece draws past 61.
+    const keys = take(300, [
+      ["key-2", 60, "b"],
+      ["key-3", 61, "c"],
+    ]);
+    for (const [fps, rate] of [
+      [24, 1],
+      [25, 1.5],
+      [30, 2],
+      [60, 4],
+    ] as const) {
+      const refs = [
+        playing(1.37, [{ from: 1, to: 2.05, at: 0 }]),
+        playing(3, [{ from: 2, to: 4, at: 0.8, rate }], "b2"),
+      ];
+      const film = screenFilm(refs, fps);
+      assert.equal(
+        beatTakes(film, { screen: keys }).get("b2")?.sources.screen?.frames[0]?.plate,
+        61,
+      );
+      const cues = { x: { mark: "screen:key-2" }, y: { mark: "screen:key-3" } };
+      const { table, issues } = buildCues({
+        film,
+        beats: { b1: beat("b1", {}), b2: beat("b2", { cues }) },
+        takes: { screen: keys },
+      });
+      assert.deepEqual(issues, []);
+      const start = Math.round(1.37 * fps);
+      assert.deepEqual(
+        table.cues.map((c) => c.frames["16x9"]),
+        [start, start],
+        `${fps} fps at rate ${rate}`,
+      );
+    }
+  });
+
+  test("holds no frame past the take's last", () => {
+    // The piece lies wholly in the 50 ms a piece may run past a 10 s take.
+    const refs = [playing(2, [{ from: 10.04, to: 10.05, at: 1 }])];
+    const made = beatTakes(screenFilm(refs), { screen: T }).get("b1")?.sources.screen?.frames ?? [];
+    assert.equal(made[0]?.plate, 299);
+    assert.ok(made.every((f) => f.plate <= 299 && f.mouse !== undefined));
+  });
+
   test("does not sound again a key still on screen where the scene starts at once", () => {
     // b1 leaves take frame 60; b2 is written from just before it and draws it at once.
     const refs = [
@@ -836,6 +881,101 @@ describe("a take told by scenes in any order", () => {
             );
           }
           left = plates.at(-1) as number;
+        }
+      }
+    });
+  }
+});
+
+describe("event marks in scenes that take each other up", () => {
+  const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  /** A key on every second frame of 20 s at 30 fps. */
+  const EVERY = take(
+    600,
+    Array.from({ length: 300 }, (_, i): Logged => [`key-${i + 1}`, 2 * i, "a"]),
+  );
+  const six = (x: number) => Number(x.toFixed(6));
+
+  interface Scene {
+    ref: BeatRef;
+    /** The take frames `[lo, hi)` of each piece. */
+    own: [number, number][];
+  }
+
+  /** Scenes of pieces that go forward, most starting a few frames before the last one stopped. */
+  function film(rnd: () => number): Scene[] {
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)] as T;
+    const scenes: Scene[] = [];
+    let left = 1;
+    for (let b = 0; b < 2 + Math.floor(rnd() * 4); b++) {
+      const back = pick([0, 1, 1, 2, 3, 5, 30]) / 30;
+      let from = six(Math.max(0, left - back + pick([0, 0, 0.001])));
+      const segments: Segments = [];
+      const own: [number, number][] = [];
+      let at = pick([0, 0.02, 0.8, six(rnd())]);
+      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
+        if (k > 0) from = six(from + pick([0, 0, 1 / 30, rnd() * 0.2]));
+        const to = six(from + pick([0.02, 0.05, rnd() * 0.6, 0.5]) + 0.001);
+        const rate = pick([1, 1, 1.5, 2, 4, 0.5, 0.25]);
+        segments.push({ from, to, at, rate });
+        own.push([sourceFrame(from, 30), frameAtOrAfter(to, 30)]);
+        at = six(at + (to - from) / rate + pick([0, 0, rnd() * 0.1]) + 0.000001);
+        from = to;
+      }
+      left = from;
+      scenes.push({ ref: playing(six(at + pick([0.2, 0.5])), segments, `b${b}`), own });
+    }
+    return scenes;
+  }
+
+  for (const fps of [24, 25, 30, 60] as const) {
+    test(`each lands on the first film frame drawn at or past its event, at ${fps} fps`, () => {
+      let seed = 911 + fps;
+      const rnd = () => {
+        seed = (seed * 48271) % 2147483647;
+        return seed / 2147483647;
+      };
+      for (let trial = 0; trial < 300; trial++) {
+        const scenes = film(rnd);
+        const refs = scenes.map((s) => s.ref);
+        const made = screenFilm(refs, fps);
+        const covered = scenes.map(({ own }) =>
+          EVERY.events.filter((e) => own.some(([a, b]) => e.frame >= a && e.frame < b)),
+        );
+        const beats = Object.fromEntries(
+          refs.map((r, i) => {
+            const cues = Object.fromEntries(
+              (covered[i] ?? []).map((e) => [e.id, { mark: `screen:${e.id}` }]),
+            );
+            return [r.id, { ...beat(r.id, { cues }), ...sounds }];
+          }),
+        );
+        const takes = { screen: EVERY };
+        const drawn = beatTakes(made, takes);
+        const heard = new Map(
+          takeSoundCues(made, beats, takes).map((c) => [
+            `${c.beat} ${c.mark}`,
+            Math.round(c.cue * fps),
+          ]),
+        );
+        const { table, issues } = buildCues({ film: made, beats, takes });
+        const what = `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.dur, r.plays]))}`;
+        assert.deepEqual(issues, [], what);
+        const marked = new Map(table.cues.map((c) => [`${c.beat} ${c.name}`, c.frames["16x9"]]));
+        let start = 0;
+        for (const [i, ref] of refs.entries()) {
+          const from = Math.round(start * fps);
+          start += ref.dur;
+          const plates = drawn.get(ref.id)?.sources.screen?.frames.map((f) => f.plate) ?? [];
+          for (const e of covered[i] ?? []) {
+            let n = 0;
+            while (n < plates.length && (plates[n] as number) < e.frame) n++;
+            const mark = marked.get(`${ref.id} ${e.id}`);
+            const where = `${ref.id} ${e.id} on take frame ${e.frame}, ${what}`;
+            assert.equal(mark, from + n, where);
+            // One that does not sound was on screen before the scene.
+            assert.equal(heard.get(`${ref.id} screen:${e.id}`) ?? from, mark, where);
+          }
         }
       }
     });
