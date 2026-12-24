@@ -56,7 +56,9 @@ describe("the editor's colours", { skip }, () => {
       await route.fallback();
     });
     const page = await context.newPage();
-    await page.clock.pauseAt(0);
+    // The pause also starts the clock, on real time from 0, so a slow moment would put 0 in the
+    // past. Pause far ahead, as `src/capture.ts` does.
+    await page.clock.pauseAt(Date.parse("2026-01-01T12:00:00Z"));
     await context.addInitScript(prepareDocument, [1, MARK] as [number, string]);
     await page.goto(`${ORIGIN}/_rig/screen.html`);
     await openEditor(page, file, 29);
