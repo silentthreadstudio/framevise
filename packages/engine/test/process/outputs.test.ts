@@ -1,5 +1,6 @@
 /** Submit's checks on a new film's own graph, as the engine wires them for a registered film. */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -699,7 +700,9 @@ describe("the script step's source files", () => {
       const row = {
         id: "take-1",
         kind: "audio",
-        files: [{ path: "timeline/take.mp3", sha256: "0".repeat(64) }],
+        files: [
+          { path: "timeline/take.mp3", sha256: createHash("sha256").update("x").digest("hex") },
+        ],
         tool: "tts",
         capability: "voice",
         provider: "user",
@@ -711,6 +714,8 @@ describe("the script step's source files", () => {
       assert.deepEqual(missed(), ["timeline/take.mp3"]);
       writeFileSync(join(dir, "timeline/take.mp3"), "x");
       assert.deepEqual(missed(), []);
+      writeFileSync(join(dir, "timeline/take.mp3"), "y");
+      assert.deepEqual(missed(), ["timeline/take.mp3"]);
     }));
 
   test("refuses a list the film may not hold", () =>

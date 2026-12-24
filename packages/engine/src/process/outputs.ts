@@ -1,11 +1,15 @@
 /**
  * What a submitted step's outputs lack: each path the stage expects, the files that have a spec
  * schema (`film.json`, `concept.json`), and for a new film's paths, the user's words before research,
- * the fact check on the script and, where the grey film is shown, beats that can be joined.
+ * the fact check on the script and, where the grey film is shown, beats that can be joined. On the
+ * script step, a voice's take is held to the bytes its manifest row records, and what it says to
+ * `script.md`, so that no number is spoken that the fact check did not see.
  */
+import { createHash } from "node:crypto";
 import { readdirSync, readlinkSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  ASSET_MAX_BYTES,
   Beat,
   type BeatRef,
   Concept,
@@ -20,6 +24,9 @@ import {
   type Submission,
   TextLine,
   VISIBLE,
+  VOICE_LINES_FILE,
+  VOICE_LINES_MAX_BYTES,
+  VoiceLines,
   validateFilm,
 } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
@@ -55,6 +62,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   if (missing.length > 0) return missing;
 
   const misses: Miss[] = [];
+  if (stage.id === "script") misses.push(...voiceMisses(dir, stage.expects.includes("script.md")));
   if (stage.expects.includes("film.json")) misses.push(...filmMisses(dir));
   if (stage.expects.includes("concept.json"))
     misses.push(...conceptMisses(dir, stage.gate ? (stage.options ?? []) : undefined));
@@ -98,6 +106,74 @@ function sourceFiles(dir: string): { paths: string[]; misses: Miss[] } {
     }
   }
   return { paths, misses };
+}
+
+/**
+ * What is wrong with what the film's voices say: a file of a take that is not the one its row
+ * records and, with `script`, a line of a take or of `voice/lines.json` that `script.md` does not
+ * hold word for word. A film with no voice says nothing.
+ */
+function voiceMisses(dir: string, script: boolean): Miss[] {
+  const parsed = Film.safeParse(readFilmJson(dir, "film.json"));
+  const voices = parsed.success ? filmSources(parsed.data).filter((s) => s.kind === "voice") : [];
+  if (voices.length === 0) return [];
+  const again = "then run framevise submit script";
+  const misses: Miss[] = [];
+  const spoken = new Set<string>();
+  try {
+    const rows = readManifest(dir);
+    for (const { take } of voices) {
+      const row = rows.find((r) => r.id === take);
+      for (const { path, sha256 } of row?.files ?? []) {
+        const bytes = readFilmFile(dir, path, ASSET_MAX_BYTES);
+        if (createHash("sha256").update(bytes).digest("hex") === sha256) continue;
+        const message =
+          `${path} is not the file ${MANIFEST} records for the take "${take}": put it back, or ` +
+          `make a new take with framevise job run voice and name it in film.json; ${again}`;
+        misses.push({ path, message });
+      }
+      const lines = (row?.params as { lines?: unknown } | undefined)?.lines;
+      if (Array.isArray(lines)) {
+        for (const line of lines) if (typeof line === "string") spoken.add(line);
+      }
+    }
+    if (!script) return misses;
+    if (absence(dir, VOICE_LINES_FILE) !== "is missing") {
+      const raw = readFilmJson(dir, VOICE_LINES_FILE, VOICE_LINES_MAX_BYTES);
+      const found = VoiceLines.safeParse(raw);
+      if (found.success) for (const line of found.data.lines) spoken.add(line);
+      else {
+        const [issue] = found.error.issues;
+        const at = issue?.path.join("/");
+        const message = `${VOICE_LINES_FILE} ${at}: ${issue?.message}; ${again}`;
+        misses.push({ path: VOICE_LINES_FILE, message });
+      }
+    }
+    const text = readFilmFile(dir, "script.md").toString("utf8").normalize("NFC");
+    for (const line of spoken) {
+      if (holds(text, line.normalize("NFC"))) continue;
+      const message =
+        `script.md does not hold this spoken line word for word: ${JSON.stringify(line)}; write ` +
+        `it there as it is said, so that its numbers are checked, or speak what script.md says; ${again}`;
+      misses.push({ path: "script.md", message });
+    }
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    misses.push({ message: `${e.message}; ${again}` });
+  }
+  return misses;
+}
+
+/**
+ * Whether `text` holds `line` word for word, whatever the space between the words: not as a part
+ * of a longer word or number, as "5 percent" is of "1.5 percent".
+ */
+function holds(text: string, line: string): boolean {
+  const words = line.trim().split(/\s+/);
+  const pattern = words.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
+  const before = "(?<![\\p{L}\\p{N}$£€]|\\p{N}[.,:/]|[-−]\\b)";
+  const after = "(?![\\p{L}\\p{N}%]|[.,:/]\\p{N})";
+  return new RegExp(`${before}${pattern}${after}`, "u").test(text);
 }
 
 /**
