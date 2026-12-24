@@ -8,7 +8,16 @@ import { moment } from "../../../src/renderer/features/screening/model.ts";
 import { NotesList } from "../../../src/renderer/features/screening/NotesList.tsx";
 import { about, numbered, placed, when } from "../../../src/renderer/features/screening/notes.ts";
 import { sceneAt, scenesOf, stretch } from "../../../src/renderer/features/screening/scenes.ts";
-import { bars, ruler, together } from "../../../src/renderer/features/screening/Timeline.tsx";
+import { soundOf } from "../../../src/renderer/features/screening/sound.ts";
+import {
+  bars,
+  ruler,
+  type Sound,
+  Timeline,
+  together,
+} from "../../../src/renderer/features/screening/Timeline.tsx";
+import type { Transport } from "../../../src/renderer/features/screening/transport.ts";
+import type { TimelineState } from "../../../src/renderer/shared/engine/use-timeline.ts";
 
 const note = (id: string, where: Note["where"], state: Note["state"] = "open"): Note => ({
   id,
@@ -184,5 +193,49 @@ describe("the lanes", () => {
     expect(ruler(3.6)[1]?.label).toBe("0:00.5");
     for (const total of [1, 45, 900, 3600]) expect(ruler(total).length).toBeLessThanOrEqual(12);
     expect(ruler(0)).toEqual([]);
+  });
+});
+
+describe("lanes that are not there to draw", () => {
+  const file = (path: string) => ({ "4x5": { path, bytes: 1 } });
+  const part = { id: "film", files: file("film.mp4") } as unknown as Parameters<typeof soundOf>[1];
+  const of = (state?: TimelineState) =>
+    soundOf([part], part, "4x5", new Map(state ? [["film.mp4", state]] : []));
+
+  test("are said to be on the way, or why not, and a silent part has none", () => {
+    expect(of()).toEqual({ say: "Making the sound lanes." });
+    expect(of("making")).toEqual({ say: "Making the sound lanes." });
+    expect(of({ why: "The file is gone." })).toEqual({ say: "The file is gone." });
+    const lanes = [{ part: "voice" as const, peaks: [1] }];
+    expect(of({ timeline: { seconds: 1, lanes } }).lanes?.map((l) => l.label)).toEqual(["Voice"]);
+  });
+
+  const draw = (sound: Sound) =>
+    renderToStaticMarkup(
+      <Timeline
+        transport={
+          { subscribe: () => () => {}, current: () => ({}), go: () => {} } as unknown as Transport
+        }
+        rate={30}
+        enabled={false}
+        checking={false}
+        scenes={[]}
+        sound={sound}
+        rows={3}
+        folded={false}
+        onFold={() => {}}
+        pins={[]}
+        selected={undefined}
+        onPick={() => {}}
+      />,
+    );
+
+  test("keep their room and say so, over a plain bar where no scene is timed", () => {
+    const html = draw({ say: "Making the sound lanes." });
+    expect(html).toContain("--rows:3");
+    expect(html).toContain("Making the sound lanes.");
+    expect(html).toContain('class="plain"');
+    expect(html).not.toContain("data-scene");
+    expect(draw({ lanes: [] })).toContain("This video has no sound.");
   });
 });
