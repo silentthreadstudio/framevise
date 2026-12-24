@@ -199,6 +199,18 @@ describe("what is excused, in words", () => {
     }
   });
 
+  test("no quotation mark Unicode has, nor a quote ornament, is left in a reason", () => {
+    const ornaments = [0x275b, 0x275c, 0x275d, 0x275e, 0x2760, 0x1f676, 0x1f677, 0x1f678];
+    const marks = [...ornaments];
+    for (let code = 0; code <= 0x10ffff; code++) {
+      if (/\p{Quotation_Mark}/u.test(String.fromCodePoint(code))) marks.push(code);
+    }
+    assert.ok(marks.length > ornaments.length + 20);
+    const reason = marks.map((code) => `a${String.fromCodePoint(code)}`).join("");
+    const said = excusedWords(excused([{ ...area, reason }])).scenes[0]?.areas[0] ?? "";
+    assert.ok(said.endsWith(`“${"a'".repeat(marks.length)}”`), said);
+  });
+
   test("scenes that cannot be listed are warned of, three by name", () => {
     const changed = ["One", "Two", "Three", "Four"];
     const words = excusedWords(excused([], { changed }));

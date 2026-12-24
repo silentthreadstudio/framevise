@@ -151,8 +151,9 @@ export const EXCUSED_WARNING = "Text here may be too small to read, and the chec
 export const UNLISTED_WARNING =
   "Small text may not have been checked here, and framevise cannot show you where.";
 
-/** Every quotation mark, and the signs that pass for one. */
-const QUOTES = /[\p{Quotation_Mark}\u02ba\u02dd\u02ee\u05f4\u2033\u2036]/gu;
+/** Every quotation mark by its Unicode property, the quote ornaments, and signs that pass for one. */
+const QUOTES =
+  /[\p{Quotation_Mark}\u{275B}-\u{275E}\u{2760}\u{1F676}-\u{1F678}\u02ba\u02dd\u02ee\u05f4\u2033\u2036]/gu;
 
 /** The agent's words inside their quotes, which nothing in them can close. */
 const quoted = (reason: string) =>
