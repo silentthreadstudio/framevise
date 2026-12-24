@@ -1495,6 +1495,10 @@ describe("a film framevise new made", () => {
       assert.match(await missed("beat"), /framevise render b1, then framevise assemble --beat b1/);
       await ok("render", "b1");
       await ok("assemble", "--beat", "b1");
+      assert.match(await missed("beat"), /drawn as it was in the approved grey film/);
+      put("beats/b1/look/paint.css", "body{color:red}");
+      await ok("render", "b1");
+      await ok("assemble", "--beat", "b1");
       await ok("submit", "beat");
       await approve("beat");
       await ok("render", "all");
