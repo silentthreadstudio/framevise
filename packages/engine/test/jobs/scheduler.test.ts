@@ -1080,9 +1080,9 @@ describe("scheduler credit caps", () => {
       const running = s.scheduler.submit(spend("a", 60, 60, 200));
       const over = s.scheduler.submit(spend("b", 50, 50));
       const fits = s.scheduler.submit(spend("c", 40, 40));
-      assert.equal(
-        (await over.done).job.reason,
-        "budget: needs 50 comfy-cloud credits, 40 of 100 left",
+      assert.match(
+        (await over.done).job.reason ?? "",
+        /^budget: needs 50 comfy-cloud credits, 40 of 100 left; 60 of the count is for jobs still/,
       );
       assert.equal((await running.done).job.status, "done");
       assert.equal((await fits.done).job.status, "done");
@@ -1821,7 +1821,7 @@ describe("scheduler an old row below the cap", () => {
   test("is not named when it is half the cap or less, or only an estimate", async () => {
     assert.doesNotMatch(await refusal(100, [{ credits: 50 }, { credits: 40 }]), /of the count/);
     const running = { status: "running", credits: 90, estimated: true } as const;
-    assert.doesNotMatch(await refusal(100, [running]), /of the count/);
+    assert.doesNotMatch(await refusal(100, [running]), /of the count is what job/);
   });
 });
 

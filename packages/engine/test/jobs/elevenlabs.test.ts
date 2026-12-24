@@ -1584,3 +1584,77 @@ describe("voice-elevenlabs an outcome that is not known", () => {
     await s.scheduler.close();
   });
 });
+
+describe("voice-elevenlabs what a refusal says is not spent yet", () => {
+  const under = /(\d+) of the count is for jobs still waiting or under way/;
+  const wait = /wait for them to end and ask again before you raise the cap: that may be enough/;
+
+  test("says to wait for two takes that are waiting or under way", async (t) => {
+    const { s, answers, take } = await held(t, { cap: 70 });
+    const [first, second] = [1, 2].map(take);
+    const { job } = await take(3).done;
+    assert.equal(job.status, "refused");
+    assert.match(job.reason ?? "", /needs 25 elevenlabs credits, 20 of 70 left/);
+    assert.equal(under.exec(job.reason ?? "")?.[1], "50");
+    assert.match(job.reason ?? "", wait);
+    assert.doesNotMatch(job.reason ?? "", /raise it to/);
+    assert.ok(await until(() => answers.length === 2));
+    for (const answer of answers) answer();
+    await first?.done;
+    await second?.done;
+    const again = take(3);
+    assert.ok(await until(() => answers.length === 3));
+    answers[2]?.();
+    assert.equal((await again.done).job.status, "done");
+    assert.equal(posts(s.seen).length, 3);
+  });
+
+  test("says to wait, not to raise the cap, beside a large charge", async (t) => {
+    const { answers, take } = await held(t, { cap: 75 });
+    const [first, second] = [1, 2].map(take);
+    assert.ok(await until(() => answers.length === 2));
+    answers[0]?.("40");
+    await Promise.race([first?.done, second?.done]);
+    const { job } = await take(3).done;
+    assert.equal(under.exec(job.reason ?? "")?.[1], "25");
+    assert.match(job.reason ?? "", wait);
+    assert.doesNotMatch(job.reason ?? "", /raise it to/);
+    answers[1]?.("10");
+  });
+
+  test("says waiting alone is not enough when it is not", async (t) => {
+    const { answers, take } = await held(t, { cap: 30 });
+    const first = take(1);
+    assert.ok(await until(() => answers.length === 1));
+    answers[0]?.("21");
+    await first.done;
+    const { job } = await take(2).done;
+    assert.equal(job.status, "refused");
+    assert.doesNotMatch(job.reason ?? "", /estimate|waiting|wait for/);
+  });
+
+  test("says which part is only an estimate of a take that ended", async (t) => {
+    const s = await setup(t, { cap: 40, speak: (_, res) => void res.destroy() });
+    await s.speak().done;
+    const { job } = await s.speak().done;
+    assert.match(
+      job.reason ?? "",
+      /25 of the count is only an estimate.*may already be charged.*waiting will not change that/,
+    );
+    assert.doesNotMatch(job.reason ?? "", wait);
+  });
+
+  test("says to wait when a take's turn comes and another is still out", async (t) => {
+    const { answers, take } = await held(t, { cap: 75 });
+    const jobs = [1, 2, 3].map(take);
+    assert.ok(await until(() => answers.length === 2));
+    answers[0]?.("40");
+    const third = (await jobs[2]?.done)?.job;
+    assert.equal(third?.status, "refused");
+    assert.equal(under.exec(third?.reason ?? "")?.[1], "25");
+    assert.match(third?.reason ?? "", /was not sent and nothing was taken for it/);
+    assert.match(third?.reason ?? "", wait);
+    assert.doesNotMatch(third?.reason ?? "", /raise it to/);
+    answers[1]?.("10");
+  });
+});

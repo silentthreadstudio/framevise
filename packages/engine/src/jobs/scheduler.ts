@@ -314,16 +314,59 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
     if (cap === undefined) return undefined;
     const { over, others } = sameAccount(job);
-    const reserved = others.reduce((sum, { record, resources }) => {
+    let reserved = 0;
+    /** What of the count may still turn out lower, once the jobs that are not over end. */
+    let pending = 0;
+    const ended = [...over];
+    for (const { record, resources } of others) {
       const underWay = record.status === "queued" || record.status === "running";
-      return sum + Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
-    }, 0);
+      const held = Math.max(record.credits ?? 0, underWay ? (resources.credits ?? 0) : 0);
+      reserved += held;
+      if (underWay) pending += held - (record.estimated ? 0 : (record.credits ?? 0));
+      else ended.push(record);
+    }
     const left = cap - total(over) - reserved;
     const needs = job.resources.credits ?? 0;
     if (needs <= left) return undefined;
     const refusal = `budget: needs ${needs} ${provider} credits, ${round(Math.max(0, left))} of ${cap} left`;
     const far = farAmong([...over, ...others.map((j) => j.record)], cap);
-    return far ? `${refusal}; ${far}; ${advice(provider, cap - left + needs)}` : refusal;
+    const wait = cap - left - pending + needs <= cap;
+    return [
+      refusal,
+      far,
+      ...unsettled(provider, ended, pending, wait),
+      !wait && far ? advice(provider, cap - left + needs) : undefined,
+    ]
+      .filter(Boolean)
+      .join("; ");
+  };
+
+  /**
+   * What a refusal says of the part of the count that is no provider's figure: `ended` holds the
+   * jobs that are over, `pending` is what the others count beyond their figures, and `wait` says
+   * that without it the refused job would fit.
+   */
+  const unsettled = (
+    provider: string | undefined,
+    ended: readonly Job[],
+    pending: number,
+    wait: boolean,
+  ): (string | undefined)[] => {
+    const guessed = total(ended.filter((j) => j.estimated));
+    const some = pending > 0;
+    return [
+      some
+        ? `${round(pending)} of the count is for jobs still waiting or under way, which may end up ` +
+          "costing less"
+        : undefined,
+      guessed > 0
+        ? `${round(guessed)} of the count is only an estimate, for jobs that ended with no figure ` +
+          `from ${provider}: they may already be charged, and waiting will not change that`
+        : undefined,
+      some && wait
+        ? "wait for them to end and ask again before you raise the cap: that may be enough"
+        : undefined,
+    ];
   };
 
   /**
@@ -345,11 +388,25 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     if (charged + needs <= cap) return undefined;
     const { provider } = job;
     const far = farAmong(counted, cap);
-    return (
-      `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
-      `${cap}: this job needs ${needs}, was not sent and nothing was taken for it; ` +
-      `${far ? `${far}; ` : ""}${advice(provider, charged + needs)}`
+    const underWay = ({ record }: LiveJob) =>
+      record.status === "queued" || record.status === "running";
+    const pending = total(
+      others
+        .filter(underWay)
+        .map((j) => j.record)
+        .filter((r) => r.estimated),
     );
+    const ended = [...over, ...others.filter((j) => !underWay(j)).map((j) => j.record)];
+    const wait = pending > 0 && charged - pending + needs <= cap;
+    return [
+      `budget: ${charged} ${provider} credits are charged or under way, and the film's cap is ` +
+        `${cap}: this job needs ${needs}, was not sent and nothing was taken for it`,
+      far,
+      ...unsettled(provider, ended, pending, wait),
+      wait ? undefined : advice(provider, charged + needs),
+    ]
+      .filter(Boolean)
+      .join("; ");
   };
 
   const capOf = ({ film, provider }: LiveJob): number | undefined => {
