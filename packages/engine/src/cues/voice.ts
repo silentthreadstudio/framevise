@@ -1,11 +1,11 @@
 /**
- * The voice source (plan § 3.3): one mark per word start and end, `voice:<word id>.start|end`,
- * placed on the film through the beat whose voice slice plays that word.
+ * The voice sources (plan § 3.3): one mark per word start and end, `<source id>:<word id>.start|end`,
+ * placed on the film through the beat that plays that word, by its `plays` or its `voice` slice.
  */
-import { type BeatFilm, shortName, voiceSource } from "@framevise/spec";
+import { type BeatFilm, beatPlays, filmSources, shortName } from "@framevise/spec";
 import type { MarkSource } from "./build.ts";
 
-const VOICE_WORD = /^voice:(.+)\.(?:start|end)$/;
+const VOICE_WORD = /^([a-z0-9]+(?:-[a-z0-9]+)*:.+)\.(?:start|end)$/;
 
 /** One aligned word of the take, as `timeline/words.json` holds it; times in take seconds. */
 export interface Word {
@@ -13,7 +13,12 @@ export interface Word {
   text: string;
   start: number;
   end: number;
+  /** The voice source it is a word of; `voice` when absent. */
+  source?: string;
 }
+
+/** The start of a word's marks: `<source id>:<word id>`. */
+export const wordMark = (w: Word): string => `${w.source ?? "voice"}:${w.id}`;
 
 /**
  * Slices are written rounded, so a word belongs to the slice that holds its start within 1 ms:
@@ -43,9 +48,9 @@ export function parseWords(raw: unknown): Word[] {
 }
 
 export interface VoicePlacement {
-  /** Film seconds of every placed mark, keyed `voice:<id>.start` and `voice:<id>.end`. */
+  /** Film seconds of every placed mark, keyed `<source>:<id>.start` and `<source>:<id>.end`. */
   marks: Map<string, number>;
-  /** Words that no slice plays, or that two slices play, by id, with the reason. */
+  /** Words that no slice plays, or that two play, by id (`<source>:<id>` for a voice not `voice`). */
   unplaced: Map<string, string>;
 }
 
@@ -57,29 +62,41 @@ export interface VoicePlacement {
 export function placeVoice(film: BeatFilm, words: readonly Word[]): VoicePlacement {
   const marks = new Map<string, number>();
   const unplaced = new Map<string, string>();
-  if (!voiceSource(film)) return { marks, unplaced };
+  const voices = new Set(filmSources(film).flatMap((s) => (s.kind === "voice" ? [s.id] : [])));
+  if (voices.size === 0) return { marks, unplaced };
 
-  const slices: { beat: string; s0: number; s1: number; at: number }[] = [];
+  const slices: { beat: string; source: string; s0: number; s1: number; at: number }[] = [];
   let beatStart = 0;
   for (const beat of film.beats) {
-    if (beat.voice) {
-      const [s0, s1] = beat.voice.slice;
-      slices.push({ beat: beat.id, s0, s1, at: beatStart + beat.voice.at });
+    for (const { source, segments } of beatPlays(beat)) {
+      if (!voices.has(source)) continue;
+      for (const { from, to, at } of segments) {
+        slices.push({ beat: beat.id, source, s0: from, s1: to, at: beatStart + at });
+      }
     }
     beatStart += beat.dur;
   }
 
   for (const w of words) {
+    const source = w.source ?? "voice";
     const holders = slices.filter(
-      (s) => s.s0 - SLICE_TOLERANCE <= w.start && w.start < s.s1 - SLICE_TOLERANCE,
+      (s) =>
+        s.source === source &&
+        s.s0 - SLICE_TOLERANCE <= w.start &&
+        w.start < s.s1 - SLICE_TOLERANCE,
     );
     const [slice] = holders;
+    const mark = wordMark(w);
     if (!slice || holders.length > 1) {
-      unplaced.set(w.id, slice ? heldBy(holders) : "no beat's voice slice plays it");
+      const none =
+        source === "voice"
+          ? "no beat's voice slice plays it"
+          : `no beat's "plays" of source "${shortName(source)}" holds it: add a segment that does`;
+      unplaced.set(w.source ? mark : w.id, slice ? heldBy(holders) : none);
       continue;
     }
-    marks.set(`voice:${w.id}.start`, slice.at + (w.start - slice.s0));
-    marks.set(`voice:${w.id}.end`, slice.at + (w.end - slice.s0));
+    marks.set(`${mark}.start`, slice.at + (w.start - slice.s0));
+    marks.set(`${mark}.end`, slice.at + (w.end - slice.s0));
   }
   return { marks, unplaced };
 }
@@ -100,7 +117,7 @@ export function voiceMarks(film: BeatFilm, words: readonly Word[]): MarkSource {
     marks,
     missing: (mark) => {
       const word = VOICE_WORD.exec(mark)?.[1];
-      const why = word === undefined ? undefined : unplaced.get(word);
+      const why = word === undefined ? undefined : unplaced.get(word.replace(/^voice:/, ""));
       return why === undefined ? undefined : { rule: "unplaced-word", why };
     },
   };

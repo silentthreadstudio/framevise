@@ -2,15 +2,15 @@
  * The checks that read the cue table: trigger sync (AC5: every trigger within 1 frame of its word,
  * in every format) and cue range (no cue before the film starts or after it ends).
  */
-import type { Beat, BeatFilm, CueTime, FormatId } from "@framevise/spec";
-import { type CueTable, toFrame, type Word } from "../cues/index.ts";
+import { type Beat, type BeatFilm, beatPlays, type CueTime, type FormatId } from "@framevise/spec";
+import { type CueTable, toFrame, type Word, wordMark } from "../cues/index.ts";
 import { beatStarts, filmSeconds } from "../media/mix.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
 /** How far a trigger may sit from its word, in frames (AC5). */
 export const SYNC_FRAMES = 1;
 
-/** The trigger name that means the end of the beat's voice slice, not a word. */
+/** The trigger name that means the end of the beat's last voice slice, not a word. */
 const VOICE_ENDS = "voice ends";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9'-]/g, "");
@@ -36,11 +36,12 @@ export function checkSync(input: {
   const { film, table } = input;
   const beats = input.beats ?? {};
   const wordMarks = new Set(
-    input.words.flatMap((w) => [`voice:${w.id}.start`, `voice:${w.id}.end`]),
+    input.words.flatMap((w) => [`${wordMark(w)}.start`, `${wordMark(w)}.end`]),
   );
+  const voices = new Set(input.words.map((w) => w.source ?? "voice")).add("voice");
   const starts = beatStarts(film);
   const formats = Object.keys(film.formats) as FormatId[];
-  const placed = (w: Word, edge: "start" | "end") => table.marks[`voice:${w.id}.${edge}`]?.t;
+  const placed = (w: Word, edge: "start" | "end") => table.marks[`${wordMark(w)}.${edge}`]?.t;
   const findings: Finding[] = [];
   for (const cue of table.cues.filter((c) => c.kind === "trigger")) {
     const ref = film.beats.find((b) => b.id === cue.beat);
@@ -59,8 +60,10 @@ export function checkSync(input: {
     });
     /** Film seconds of each word the trigger may name. */
     const candidates: number[] = [];
-    if (cue.name === VOICE_ENDS && ref?.voice) {
-      candidates.push(begin + ref.voice.at + (ref.voice.slice[1] - ref.voice.slice[0]));
+    const slices = ref ? beatPlays(ref).filter((p) => voices.has(p.source)) : [];
+    if (cue.name === VOICE_ENDS && slices.length > 0) {
+      const ends = slices.flatMap((p) => p.segments.map((s) => begin + s.at + (s.to - s.from)));
+      candidates.push(Math.max(...ends));
     } else {
       const ends = cue.name.endsWith(" ends");
       const toks = (ends ? cue.name.slice(0, -5) : cue.name).split(" ").map(norm);

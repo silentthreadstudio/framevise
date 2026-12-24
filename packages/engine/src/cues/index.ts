@@ -12,5 +12,22 @@ export {
   resolveCues,
   toFrame,
 } from "./build.ts";
+export {
+  type BeatTake,
+  beatTakes,
+  type DrawnFrame,
+  recordingMarks,
+  type TakeSoundCue,
+  type Takes,
+  takeSoundCues,
+} from "./recording.ts";
 export { buildCues, type CueInput } from "./sources.ts";
-export { parseWords, placeVoice, type VoicePlacement, type Word } from "./voice.ts";
+export {
+  parseTake,
+  TAKE_FILES,
+  type Take,
+  type TakeEvent,
+  type TakeFile,
+  takeSeconds,
+} from "./take.ts";
+export { parseWords, placeVoice, type VoicePlacement, type Word, wordMark } from "./voice.ts";

@@ -8,10 +8,27 @@
  * `concept.json` no larger than `RECORD_MAX_BYTES`.
  */
 import { closeSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
-import { Beat, FilePath, Film, validateFilm, voiceSource } from "@framevise/spec";
+import { isAbsolute, join, posix, relative, sep } from "node:path";
+import {
+  Beat,
+  FilePath,
+  Film,
+  filmSources,
+  type RecordingSource,
+  shortName,
+  validateFilm,
+} from "@framevise/spec";
 import { fileFault, RECORD_MAX_BYTES, readAtMost } from "../client/registry.ts";
-import { parseWords, type Word } from "../cues/index.ts";
+import {
+  parseTake,
+  parseWords,
+  TAKE_FILES,
+  type Take,
+  type TakeFile,
+  type Word,
+  wordMark,
+} from "../cues/index.ts";
+import { readManifest } from "../manifest/write.ts";
 import { RefusalError } from "../process/index.ts";
 import { openSource } from "./confine.ts";
 
@@ -22,15 +39,20 @@ import { openSource } from "./confine.ts";
  */
 const CAPPED = new Set(["film.json", "styleframes/plan.json", "concept.json"]);
 
-/** A film folder that passed `validateFilm`: the film, its beats and the voice's words. */
+/** The most voices, and the most recordings, whose files are read. */
+const SOURCES_READ_MAX = 10;
+
+/** A film folder that passed `validateFilm`: the film, its beats, words and takes. */
 export interface FilmFolder {
   /** The folder's real path. */
   dir: string;
   film: Film;
   /** Each beat's `beat.json`, keyed by beat id; empty for a one-composition film. */
   beats: Record<string, Beat>;
-  /** The voice's words; empty for a film with no voice. */
+  /** Each voice's words, naming a source but `voice`; empty for a film with no voice. */
   words: Word[];
+  /** Each recording's take by source id, for those that name one. */
+  takes?: Record<string, Take>;
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -55,7 +77,7 @@ function realDir(dir: string): string {
 }
 
 /** The bytes of the file at `path` inside the film folder `dir`; refuses any path that leaves it. */
-export function readFilmFile(dir: string, path: string): Buffer {
+export function readFilmFile(dir: string, path: string, max?: number): Buffer {
   if (path.includes("\0")) throw refuse(`${JSON.stringify(path)} holds a NUL byte`);
   const parsed = FilePath.safeParse(path);
   if (!parsed.success) {
@@ -80,10 +102,13 @@ export function readFilmFile(dir: string, path: string): Buffer {
     throw new PassingRefusal({ error: "validation", message: `${path} ${source.why}` });
   }
   try {
-    if (!CAPPED.has(path)) return readFileSync(source.fd);
-    const bytes = readAtMost(source.fd, RECORD_MAX_BYTES);
+    const most = max ?? (CAPPED.has(path) ? RECORD_MAX_BYTES : undefined);
+    if (most === undefined) return readFileSync(source.fd);
+    const bytes = readAtMost(source.fd, most);
     if (bytes) return bytes;
-    throw refuse(`${path} is larger than 1 MiB, the most the engine reads; make it smaller`);
+    throw refuse(
+      `${path} is larger than ${most / 2 ** 20} MiB, the most the engine reads; make it smaller`,
+    );
   } finally {
     closeSync(source.fd);
   }
@@ -121,8 +146,8 @@ function faultAt(real: string): string | undefined {
 }
 
 /** The JSON at `path` inside the film folder. */
-export function readFilmJson(dir: string, path: string): unknown {
-  const text = readFilmFile(dir, path).toString("utf8");
+export function readFilmJson(dir: string, path: string, max?: number): unknown {
+  const text = readFilmFile(dir, path, max).toString("utf8");
   try {
     return JSON.parse(text);
   } catch {
@@ -140,9 +165,37 @@ function optionalJson(dir: string, path: string): unknown {
   }
 }
 
+/** A recording's take, from the files its manifest row lists, each bounded. */
+function readTake(dir: string, { id, take }: RecordingSource & { take: string }): Take {
+  const name = `source "${shortName(id)}"`;
+  const row = readManifest(dir).find((r) => r.id === take);
+  if (!row) {
+    throw refuse(`${name}: manifest.jsonl has no asset "${shortName(take)}", its take: record it`);
+  }
+  const files: string[] = [];
+  const read = (file: TakeFile): unknown => {
+    const path = row.files.find((f) => posix.basename(f.path) === file)?.path;
+    if (path === undefined) {
+      throw refuse(`${name}: its take "${shortName(take)}" lists no ${file}: record it again`);
+    }
+    files.push(path);
+    return readFilmJson(dir, path, TAKE_FILES[file]);
+  };
+  const raw = {
+    "frames.json": read("frames.json"),
+    "events.json": read("events.json"),
+    "meta.json": read("meta.json"),
+  };
+  try {
+    return { ...parseTake(raw), files };
+  } catch (e) {
+    throw refuse(`${name}: ${e instanceof Error ? e.message : String(e)}: record it again`);
+  }
+}
+
 /**
- * Reads and validates the film at `dir`: `film.json`, each declared beat's `beat.json` and the
- * voice's words, checked with `validateFilm`. Any issue refuses the film, listing them all.
+ * Reads and validates the film at `dir`: `film.json`, each declared beat's `beat.json`, the
+ * voices' words and the recordings' takes, checked with `validateFilm`. Any issue refuses the film, listing them all.
  * Callers take what they need from the validated film, its runner pins (`film.runners`) included.
  */
 export function readFilm(dir: string): FilmFolder {
@@ -156,17 +209,27 @@ export function readFilm(dir: string): FilmFolder {
     if (beat !== undefined) beats[id] = beat;
   }
   const parsed = Film.safeParse(raw);
-  const voice = parsed.success ? voiceSource(parsed.data) : undefined;
-  let words: Word[] = [];
-  if (voice) {
+  const listed = parsed.success ? filmSources(parsed.data) : [];
+  const words: Word[] = [];
+  for (const voice of listed.filter((s) => s.kind === "voice").slice(0, SOURCES_READ_MAX)) {
     try {
-      words = parseWords(readFilmJson(root, voice.words));
+      const own = parseWords(readFilmJson(root, voice.words));
+      for (const word of own) {
+        words.push(voice.id === "voice" ? word : { ...word, source: voice.id });
+      }
     } catch (e) {
       if (e instanceof RefusalError) throw e;
       throw refuse(`${voice.words}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  const marks = words.flatMap((w) => [`voice:${w.id}.start`, `voice:${w.id}.end`]);
+  const takes: Record<string, Take> = {};
+  for (const s of listed.filter((s) => s.kind === "recording").slice(0, SOURCES_READ_MAX)) {
+    if (s.take !== undefined) takes[s.id] = readTake(root, { ...s, take: s.take });
+  }
+  const marks = words.flatMap((w) => [`${wordMark(w)}.start`, `${wordMark(w)}.end`]);
+  for (const [id, take] of Object.entries(takes)) {
+    for (const event of take.events) marks.push(`${id}:${event.id}`);
+  }
   const issues = validateFilm({ film: raw, beats, marks });
   if (issues.length > 0) {
     throw new RefusalError({
@@ -180,5 +243,6 @@ export function readFilm(dir: string): FilmFolder {
     film: Film.parse(raw),
     beats: Object.fromEntries(Object.entries(beats).map(([id, b]) => [id, Beat.parse(b)])),
     words,
+    takes,
   };
 }

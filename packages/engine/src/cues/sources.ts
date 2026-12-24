@@ -4,6 +4,7 @@
  */
 import type { Beat, BeatFilm } from "@framevise/spec";
 import { type CueIssue, type CueTable, resolveCues } from "./build.ts";
+import { recordingMarks, type Takes } from "./recording.ts";
 import { voiceMarks, type Word } from "./voice.ts";
 
 export interface CueInput {
@@ -13,14 +14,17 @@ export interface CueInput {
    * leaves out is an `unknown-beat` issue, and none of its times reach the table.
    */
   beats: Record<string, Beat>;
-  /** The voice source's words (`timeline/words.json`, read with `parseWords`). */
+  /** Every voice source's words, each naming its source (`parseWords`). */
   words?: readonly Word[];
+  /** Each recording's take, by source id. */
+  takes?: Takes | undefined;
 }
 
 /** The film's cue table, resolved against every source it has. */
-export function buildCues({ film, beats, words }: CueInput): {
+export function buildCues({ film, beats, words, takes }: CueInput): {
   table: CueTable;
   issues: CueIssue[];
 } {
-  return resolveCues({ film, beats, sources: [voiceMarks(film, words ?? [])] });
+  const sources = [voiceMarks(film, words ?? []), recordingMarks(film, takes ?? {})];
+  return resolveCues({ film, beats, sources });
 }

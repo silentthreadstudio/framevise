@@ -28,6 +28,7 @@ export type CueRule =
   | "unknown-beat"
   | "unknown-mark"
   | "unplaced-word"
+  | "unplaced-event"
   | "list-cue"
   | "mark-cycle"
   | "long-name"
@@ -94,6 +95,11 @@ export interface MarkSource {
   marks: ReadonlyMap<string, number>;
   /** Why it cannot place `mark`, when that is one of its own; else undefined. */
   missing(mark: string): { rule: CueRule; why: string } | undefined;
+  /**
+   * For a mark each beat places for itself: its film seconds in `beat`, or why it has none there;
+   * undefined for a mark that is not one of its own.
+   */
+  within?(beat: string, mark: string): { t: number } | { rule: CueRule; why: string } | undefined;
 }
 
 export interface CueTable {
@@ -321,7 +327,9 @@ export function resolveCues(input: ResolveInput): { table: CueTable; issues: Cue
     }
 
     for (const source of sources) {
-      const gap = source.missing(mark);
+      const own = source.within?.(beatId, mark);
+      if (own && "t" in own) return at(own.t + offset);
+      const gap = own ?? source.missing(mark);
       if (gap) return issue(gap.rule, file, path, `"${shown}": ${gap.why}`);
     }
     return issue("unknown-mark", file, path, `"${shown}" names a mark no source of the film emits`);
