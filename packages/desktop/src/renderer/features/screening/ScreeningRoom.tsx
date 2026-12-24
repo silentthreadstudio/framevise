@@ -41,7 +41,7 @@ import {
   watched,
 } from "./model.ts";
 import { NOTES_ID, NotesList } from "./NotesList.tsx";
-import { type Numbered, numbered as numberNotes, placed } from "./notes.ts";
+import { covered, type Numbered, numbered as numberNotes, placed } from "./notes.ts";
 import { Screen } from "./Screen.tsx";
 import { stretch } from "./scenes.ts";
 import { drawn, soundOf } from "./sound.ts";
@@ -373,8 +373,9 @@ export function Room(props: RoomProps) {
   const [selected, setSelected] = useState<string>();
   // Where each note's time is on the video on screen, when it can be gone to by frame.
   const total = element && numbered && facts ? facts.frames / rate : 0;
+  const shows = covered(total, rate, beat ? scenes[0]?.dur : undefined);
   const pins = notes.flatMap((entry): Pin[] => {
-    const at = placed(entry.note, offset, total);
+    const at = placed(entry.note, offset, shows);
     return at ? [{ ...entry, ...at }] : [];
   });
   /** The note whose line in the list takes the focus once the list is there. */
@@ -387,7 +388,7 @@ export function Room(props: RoomProps) {
     line?.focus({ preventScroll: true });
   }, [listed, folded.notes]);
   const goTo = ({ note }: Numbered) => {
-    const at = placed(note, offset, total);
+    const at = placed(note, offset, shows);
     if (!at) return;
     setSelected(note.id);
     transport.go(Math.round(at.from * rate));
@@ -787,7 +788,7 @@ export function Room(props: RoomProps) {
               <NotesList
                 notes={notes}
                 selected={selected}
-                reaches={({ note }) => placed(note, offset, total) !== undefined}
+                reaches={({ note }) => placed(note, offset, shows) !== undefined}
                 {...(total > 0
                   ? {
                       away: beat

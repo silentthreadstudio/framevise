@@ -14,7 +14,7 @@ export function readFilm(text: string): Film {
   const { formats } = readFilmShape(text);
   const { fps } = JSON.parse(text) as { fps?: unknown };
   if (typeof fps !== "number" || !(fps > 0)) throw new Error("film.json gives no frame rate");
-  const scenes = scenesOf(text);
+  const scenes = scenesOf(text, fps);
   return { fps, formats, ...(scenes.length ? { scenes } : {}) };
 }
 

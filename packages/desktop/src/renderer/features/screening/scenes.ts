@@ -14,24 +14,37 @@ interface Written {
   composition?: { windows?: { id?: unknown; title?: unknown; from?: unknown; to?: unknown }[] };
 }
 
+/**
+ * A scene from `start` to `end` seconds, moved onto the frames the engine gives it: `beatSpans` and
+ * `toFrame` in the engine, which the app may not import. Both ends are rounded, so it starts where
+ * the scene before it stops.
+ */
+function onFrames(start: number, end: number, fps: number) {
+  const frame = (seconds: number) => Math.round(Number((seconds * fps).toFixed(6)));
+  const first = frame(start);
+  return { from: first / fps, dur: (frame(end) - first) / fps };
+}
+
 const named = (id: string, title: unknown) =>
   typeof title === "string" && title.trim() ? title : words(id);
 
 /** Every scene with its place, or none: one with no length leaves every later start unknown. */
-export function scenesOf(text: string): Scene[] {
+export function scenesOf(text: string, fps: number): Scene[] {
   const { beats, composition } = JSON.parse(text) as Written;
   const scenes: Scene[] = [];
   for (const { id, title, from, to } of composition?.windows ?? []) {
     if (typeof id !== "string" || typeof from !== "number" || typeof to !== "number") return [];
     if (!(to > from)) return [];
-    scenes.push({ id, name: named(id, title), from, dur: to - from });
+    scenes.push({ id, name: named(id, title), ...onFrames(from, to, fps) });
   }
   if (scenes.length) return scenes;
   let at = 0;
   for (const { id, title, dur } of beats ?? []) {
     if (typeof id !== "string" || typeof dur !== "number" || !(dur > 0)) return [];
-    scenes.push({ id, name: named(id, title), from: at, dur });
+    // Summed unrounded, as the engine sums them.
+    const start = at;
     at += dur;
+    scenes.push({ id, name: named(id, title), ...onFrames(start, at, fps) });
   }
   return scenes;
 }

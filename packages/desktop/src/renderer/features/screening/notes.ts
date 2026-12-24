@@ -18,12 +18,21 @@ export function numbered(notes: readonly Note[]): Numbered[] {
     .map((note, i) => ({ note, number: i + 1 }));
 }
 
+/**
+ * How much of the film, in seconds, a video of `total` seconds stands for. A beat's render holds
+ * its length's frames and its `share` of the film can be one more or less: the film holds the last
+ * frame or drops it.
+ */
+export const covered = (total: number, rate: number, share: number | undefined) =>
+  total > 0 && share !== undefined ? Math.min(share, (Math.round(total * rate) + 1) / rate) : total;
+
 /** A note's place on a video of `total` seconds that starts `offset` seconds into the film. */
 export function placed(note: Note, offset: number, total: number) {
   const start = startOf(note);
   if (start === undefined || total <= 0) return undefined;
   const from = start - offset;
-  if (from < -1e-6 || from >= total) return undefined;
+  // Film times are sums of frames: the exact end can come out a hair short of `total`.
+  if (from < -1e-6 || from >= total - 1e-6) return undefined;
   const end = note.where.range?.[1];
   return {
     from: Math.max(from, 0),

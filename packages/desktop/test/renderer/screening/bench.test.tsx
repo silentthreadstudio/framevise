@@ -9,6 +9,7 @@ import { moment } from "../../../src/renderer/features/screening/model.ts";
 import { NotesList } from "../../../src/renderer/features/screening/NotesList.tsx";
 import {
   about,
+  covered,
   numbered,
   placed,
   stacked,
@@ -51,31 +52,31 @@ describe("scenes", () => {
   });
 
   test("are the film's beats, named by their titles, each after the last", () => {
-    expect(scenesOf(beats)).toEqual([
+    expect(scenesOf(beats, 30)).toEqual([
       { id: "b1-open", name: "Open", from: 0, dur: 6.5 },
       { id: "b2-turn", name: "B2 turn", from: 6.5, dur: 8 },
     ]);
-    expect(sceneAt(scenesOf(beats), 6.4)?.name).toBe("Open");
-    expect(sceneAt(scenesOf(beats), 6.5)?.name).toBe("B2 turn");
+    expect(sceneAt(scenesOf(beats, 30), 6.4)?.name).toBe("Open");
+    expect(sceneAt(scenesOf(beats, 30), 6.5)?.name).toBe("B2 turn");
   });
 
   test("are a one-composition film's windows", () => {
     const windows = JSON.stringify({ composition: { windows: [{ id: "turn", from: 8, to: 14 }] } });
-    expect(scenesOf(windows)).toEqual([{ id: "turn", name: "Turn", from: 8, dur: 6 }]);
+    expect(scenesOf(windows, 30)).toEqual([{ id: "turn", name: "Turn", from: 8, dur: 6 }]);
   });
 
   test("are none when one has no length, and the film still reads", () => {
     const film = { fps: 30, formats: { "16x9": { w: 1920, h: 1080 } }, beats: [{ id: "a" }] };
-    expect(scenesOf(JSON.stringify(film))).toEqual([]);
+    expect(scenesOf(JSON.stringify(film), 30)).toEqual([]);
     expect(readFilm(JSON.stringify(film))).toEqual({ fps: 30, formats: film.formats });
   });
 
   test("of a beat's render are that beat alone, from its own start", () => {
-    expect(stretch(scenesOf(beats), "b2-turn")).toEqual({
+    expect(stretch(scenesOf(beats, 30), "b2-turn")).toEqual({
       offset: 6.5,
       scenes: [{ id: "b2-turn", name: "B2 turn", from: 0, dur: 8 }],
     });
-    expect(stretch(scenesOf(beats), undefined).offset).toBe(0);
+    expect(stretch(scenesOf(beats, 30), undefined).offset).toBe(0);
   });
 });
 
@@ -281,7 +282,7 @@ describe("rules that a test has to be able to break", () => {
 
   test("a scene with no length takes every scene's place with it", () => {
     const beats = [{ id: "b1", dur: 2 }, { id: "b2" }];
-    expect(scenesOf(JSON.stringify({ beats }))).toEqual([]);
+    expect(scenesOf(JSON.stringify({ beats }), 30)).toEqual([]);
   });
 
   test("the folded line is as loud as what plays, not as the takes that do not", () => {
@@ -315,4 +316,85 @@ test("the ruler of a beat's render tells the film's time, on round numbers", () 
   expect(ruler(4, 3).map((t) => t.label)).toContain("0:05.0");
   expect(ruler(8, 14.5)[0]).toEqual({ at: 0.5, label: "0:15" });
   expect(ruler(45, 0)).toEqual(ruler(45));
+});
+
+/** A film of beats of these lengths, read as the room reads it. */
+const timed = (fps: number, ...lengths: number[]) =>
+  readFilm(
+    JSON.stringify({
+      fps,
+      formats: { "16x9": { w: 1920, h: 1080 } },
+      beats: lengths.map((dur, i) => ({ id: `b${i}`, dur })),
+    }),
+  ).scenes ?? [];
+
+describe("a scene starts on the frame the engine starts it on", () => {
+  // A 3.45 s first scene: the engine starts the second on frame 104, not at 3.45 s.
+  test.each([60, 119])("a note at frame %i of the second scene's render opens there", (k) => {
+    const { offset } = stretch(timed(30, 3.45, 4), "b1");
+    const written = note("a", { time: (104 + k) / 30 });
+    const at = placed(written, offset, 120 / 30);
+    expect(Math.round((at?.from ?? Number.NaN) * 30)).toBe(k);
+    // The clock on that frame tells the note's own time.
+    expect(moment(k / 30 + offset)).toBe(when(written) ?? "");
+  });
+
+  // Each scene's first frame, then the film's end: `beatSpans` (engine, media/assemble.ts) run on
+  // these lengths. The desktop may not import the engine, so its answers are written out.
+  const lengths = [3.45, 3.52, 3.45, 2.02, 1.99, 4.15, 0.73];
+  test.each([
+    [24, [0, 83, 167, 250, 299, 346, 446, 463]],
+    [25, [0, 86, 174, 261, 311, 361, 465, 483]],
+    [30, [0, 104, 209, 313, 373, 433, 557, 579]],
+    [60, [0, 207, 418, 625, 746, 866, 1115, 1159]],
+  ])("every frame of every scene is placed on that frame, at %i fps", (fps, cuts) => {
+    const scenes = timed(fps, ...lengths);
+    const wrong: string[] = [];
+    scenes.forEach((scene, i) => {
+      const first = cuts[i] ?? Number.NaN;
+      const count = (cuts[i + 1] ?? Number.NaN) - first;
+      const { offset } = stretch(scenes, scene.id);
+      // One frame before the scene and one after it are other scenes' moments.
+      for (let k = i === 0 ? 0 : -1; k <= count; k++) {
+        const frame = first + k;
+        const written = note("a", { time: frame / fps });
+        const at = placed(written, offset, count / fps);
+        const inside = k >= 0 && k < count;
+        const got = at && Math.round(at.from * fps);
+        if (got !== (inside ? k : undefined)) wrong.push(`scene ${i} frame ${k}: ${got}`);
+        if (!inside) continue;
+        const clock = moment(k / fps + offset);
+        if (clock !== when(written)) wrong.push(`scene ${i} frame ${k}: clock ${clock}`);
+        // And on the whole film, the scene named at that frame is this one.
+        const named = sceneAt(scenes, frame / fps)?.id;
+        if (named !== scene.id) wrong.push(`frame ${frame} named ${named}`);
+      }
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  // A render holds its own length's frames; its share of the film can be one more or less.
+  test("a render a frame longer or shorter than its share still ends with its scene", () => {
+    // The film holds a shorter render's last frame: that moment is still this scene's.
+    expect(covered(103 / 30, 30, 104 / 30)).toBe(104 / 30);
+    // It drops a longer render's last frame: that moment is the next scene's.
+    expect(covered(104 / 30, 30, 103 / 30)).toBe(103 / 30);
+    // A render of some other length is bounded by what it has, and one frame held.
+    expect(covered(60 / 30, 30, 104 / 30)).toBe(61 / 30);
+    // Every other video is bounded by itself, and one not yet read by nothing.
+    expect(covered(8, 30, undefined)).toBe(8);
+    expect(covered(0, 30, 104 / 30)).toBe(0);
+  });
+
+  test("a window of a one-composition film starts on its frame too", () => {
+    const windows = [{ id: "turn", from: 3.45, to: 6.9 }];
+    const film = readFilm(
+      JSON.stringify({
+        fps: 30,
+        formats: { "16x9": { w: 1920, h: 1080 } },
+        composition: { windows },
+      }),
+    );
+    expect(film.scenes?.[0]).toMatchObject({ from: 104 / 30, dur: (207 - 104) / 30 });
+  });
 });
