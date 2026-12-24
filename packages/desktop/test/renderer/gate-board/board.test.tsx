@@ -320,10 +320,8 @@ describe("what the critic said of a concept", () => {
     expect(weak).toContain("No critic&#x27;s word on this idea");
   });
 
-  test("says plainly of an idea with no sketch that it has none", () => {
-    for (const card of cards(concept(pending))) {
-      expect(card).toContain("No sketch for this idea.");
-    }
+  test("says nothing of sketches where a concept was sent without them", () => {
+    for (const card of cards(concept(pending))) expect(card).not.toContain("sketch");
   });
 
   test("shows a decided page with its stamp and pick, and nothing to press", () => {

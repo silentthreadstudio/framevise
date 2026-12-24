@@ -28,22 +28,31 @@ export function boardSubmission(
   return { ...submission, files };
 }
 
-/** Why a sketch failed, from its record: undefined when it did not, null while it is read. */
-function failure(text: string): string | undefined {
+/**
+ * What the owner reads of a sketch, from its record, which the engine writes at each render and
+ * marks at submit. `shown` is whether the column plays a video. A record that does not read, or
+ * that has nothing to warn of, says nothing.
+ */
+export function sketchWords(record: string, shown: boolean): string | undefined {
+  let said: { status?: unknown; stale?: unknown };
   try {
-    const { status, reason } = JSON.parse(text) as { status?: unknown; reason?: unknown };
-    if (status !== "failed") return undefined;
-    // The engine's words open with which sketch it was, which the column already says.
-    return String(reason ?? "").replace(/^sketch \S+ in \S+: |sketches\/[a-z0-9-]+\//g, "");
+    said = JSON.parse(record) ?? {};
   } catch {
     return undefined;
   }
+  if (said.status === "failed") {
+    return shown
+      ? "The last try to make this sketch failed."
+      : "The sketch could not be made. Your agent has the reason.";
+  }
+  if (shown) return said.stale === true ? "This sketch is older than its page." : undefined;
+  return said.status === "none" ? "No sketch for this idea." : undefined;
 }
 
 /**
- * What a column with nothing to show says: that its sketch failed, and why, or that it has none.
- * The record is read for a column that shows a sketch too: a file nobody reads never loads, and
- * holds the approval back.
+ * The record of a column's sketch in words. It is read for every column that has one: a file
+ * nobody reads never loads, and holds the approval back. With no record, as in a concept sent
+ * without sketches, nothing is said.
  */
 export function SketchState(props: {
   record: RoomFile | undefined;
@@ -51,14 +60,9 @@ export function SketchState(props: {
   source: Source;
 }) {
   const { record, shown, source } = props;
-  const read = useText(record, source);
-  if (shown || (record && read.text === undefined && !read.error)) return null;
-  const why = read.text === undefined ? undefined : failure(read.text);
-  return (
-    <p className="idea-nosketch" title={why}>
-      {why === undefined ? "No sketch for this idea." : `The sketch could not be made: ${why}`}
-    </p>
-  );
+  const { text } = useText(record, source);
+  const words = text === undefined ? undefined : sketchWords(text, shown);
+  return words ? <p className="idea-nosketch">{words}</p> : null;
 }
 
 const videos = () => [...document.querySelectorAll<HTMLVideoElement>(".ideas .idea video")];

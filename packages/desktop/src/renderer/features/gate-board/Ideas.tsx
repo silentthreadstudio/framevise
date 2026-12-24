@@ -90,7 +90,9 @@ export function Ideas(props: IdeasProps) {
         data-pictures={pictured ? "" : undefined}
         // Columns line up row by row only when no idea has a picture, or every one has its place.
         data-aligned={
-          !pictured || sketched || cards.every((card) => card.pictures.length > 0) ? "" : undefined
+          !pictured || cards.every((card) => card.pictures.length > 0 || (sketched && card.record))
+            ? ""
+            : undefined
         }
       >
         {cards.map((card) => (
@@ -136,10 +138,21 @@ function Card(props: {
   const titleId = `${ideaId(id)}-title`;
   const wordId = `${ideaId(id)}-critic`;
   const spoken = critic || judged ? wordId : undefined;
+  const framed = empty && props.sketched && record !== undefined;
+  const card = useRef<HTMLElement>(null);
+  // Each sketch's play key and position say whose they are: their own words, then the idea's.
+  useEffect(() => {
+    const keys = card.current?.querySelectorAll(".sketch button, .sketch input") ?? [];
+    for (const [i, key] of keys.entries()) {
+      key.id = `${titleId}-key-${i}`;
+      key.setAttribute("aria-labelledby", `${key.id} ${titleId}`);
+    }
+  });
   return (
     // The whole card takes a click; the button in it is what the keyboard and a reader press.
     // biome-ignore lint/a11y/useKeyWithClickEvents: the Pick button and the number keys do the same
     <article
+      ref={card}
       className="idea"
       id={ideaId(id)}
       tabIndex={-1}
@@ -168,15 +181,15 @@ function Card(props: {
             <span className="idea-label">Feeling</span> {idea.feeling}
           </p>
         )}
-        {empty && !props.sketched && state}
+        {empty && !framed && state}
       </header>
-      {!empty && state}
-      {empty && props.sketched && <div className="idea-pictures idea-empty">{state}</div>}
+      {framed && <div className="idea-pictures idea-empty">{state}</div>}
       {!empty && (
         <div className="idea-pictures">
           {pictures.map((file) => (
             <FileMedia key={file.path} file={file} source={props.source} silent />
           ))}
+          {state}
         </div>
       )}
       <p className="idea-sentence" dir="auto">

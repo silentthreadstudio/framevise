@@ -3,6 +3,7 @@ import type { RoomFile } from "@framevise/spec";
 import {
   boardSubmission,
   playTogether,
+  sketchWords,
   summary,
 } from "../../../src/renderer/features/gate-board/Sketches.tsx";
 
@@ -33,6 +34,23 @@ describe("the files of the sketches", () => {
     expect(summary(3, [7, 7.04, 6.98])).toBe("Three sketches, seven seconds each, silent.");
     expect(summary(3, [5, 7, 7])).toBe("Three sketches, silent.");
     expect(summary(2, [6])).toBe("Two sketches, silent.");
+  });
+});
+
+describe("what a column says of its sketch", () => {
+  const said = (record: object, shown: boolean) => sketchWords(JSON.stringify(record), shown);
+  const failed = { status: "failed", reason: "set data-duration on its root" };
+
+  test("of one that failed, in the owner's words and never the engine's", () => {
+    expect(said(failed, false)).toBe("The sketch could not be made. Your agent has the reason.");
+    expect(said(failed, true)).toBe("The last try to make this sketch failed.");
+  });
+
+  test("of a video older than its page, and of an idea submitted with none", () => {
+    expect(said({ status: "done", stale: true }, true)).toBe("This sketch is older than its page.");
+    expect(said({ status: "done" }, true)).toBeUndefined();
+    expect(said({ status: "none" }, false)).toBe("No sketch for this idea.");
+    expect(sketchWords("{", false)).toBeUndefined();
   });
 });
 
