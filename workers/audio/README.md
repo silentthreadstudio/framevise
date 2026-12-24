@@ -81,12 +81,23 @@ verdict. The two JSON examples below are checked against those types by
   A very quiet stretch under the voice raises the music 6 dB over its own level at most.
 - That music also stays 10 LU under each last word, a softly spoken one too: where a line trails off,
   the music dips further under it, going down over 0.2 s before the last word and coming back over 0.2 s
-  after it. Only that stretch changes: from 0.2 s after the word on, the music is as loud as it would have
-  been. The "last word" is the last 0.4 s you can hear before the voice stops for 0.7 s or more, or for good.
-  Three limits: a breath or a tail 20 LU or more under the voice is not counted as a word, so music may be
-  louder than it; a last word more than 12 LU under the voice is treated as 12 LU under; and a soft word in
-  the middle of a line gets no dip of its own. Music on the ramp described
-  below gets part of the dip.
+  after it. So for the first 0.2 s after such a word the music is still coming back, and quieter than it
+  would have been; from then on it is as loud, to within 0.1 dB.
+- What "10 LU under the last word" means, and where it stops:
+  - The "last word" is the last 0.4 s you can hear before the voice stops for 0.7 s or more, or for good. The
+    promise is about the average over those 0.4 s, not each syllable: where a louder one shares them, the
+    very last can end closer to the music.
+  - The mixer cannot tell a word from a breath or a laugh. One that falls inside the word times counts as the
+    last word, and the soft word before it can end much closer to the music.
+  - A tail or a breath 20 LU or more under the voice is not treated as a word at all: nothing dips for it,
+    and the music may be louder than it. This is all or nothing: a very faint last word just above that
+    line gets a deep dip, one just below it gets none.
+  - A last word more than 12 LU under the voice is treated as 12 LU under.
+  - A soft word in the middle of a line gets no dip of its own.
+  - The music is judged where it sounds: a rest does not count as quiet music, nor does hiss or a tail 40 dB
+    under it. A louder tail does, and music coming back after one can end closer than 10 LU. Drums and
+    plucked notes are judged mostly on their hits, so they can dip a few dB deeper than a held note.
+  - Music on the ramp described below gets part of the dip.
 - Which of the two it is goes by the share of the voiced time the music plays under, on a ramp, so that
   nothing small decides it: with 2.5 s of voice or more, under half is not under the voice and 60 % or more
   is; with 1.5 s or less, 80 % and 98 %; in between, in between. On the ramp the music's level is in between

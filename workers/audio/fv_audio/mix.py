@@ -72,6 +72,7 @@ DIP = 1.0  # LU: the most a pause or a soft word lowers the level of music enter
 LAST_S = 0.4  # s: the last word is the voice over this long, up to where it is last heard
 HEARD = 20.0  # LU: a sound this far under the voice is a word dying away, not speech
 FAINTEST = 12.0  # LU: the last word is taken as no softer than this under the voice
+REST_UNDER = 40.0  # dB: under a last word, music this far under its own loudest 10 ms there is resting
 RAMP_S = 0.2  # s: the dip's way down before the last word and up after it
 AGREE = 0.5  # LU: takes this close after the compressor and limiter are not corrected
 SHORTEST = 0.4  # s: nothing shorter has a loudness
@@ -698,11 +699,29 @@ def stretches(x: Signal) -> list[list[int]]:
     return found
 
 
+def k_power(x: Signal, a: int, b: int) -> np.ndarray:
+    """The K-weighted power of each sample of [a, b), both channels together."""
+    first = max(0, a - int(0.1 * SR))  # the filter's run-in
+    return (kweight(x.read(first, b))[a - first :] ** 2).sum(axis=1)
+
+
 def k_level(x: Signal, a: int, b: int) -> float:
     """The K-weighted level of [a, b), however short: loudness without its 400 ms blocks and gates."""
-    first = max(0, a - int(0.1 * SR))  # the filter's run-in
-    y = kweight(x.read(first, b))[a - first :]
-    return -0.691 + 10 * math.log10((y**2).sum(axis=1).mean() + 1e-20)
+    return -0.691 + 10 * math.log10(k_power(x, a, b).mean() + 1e-20)
+
+
+def sounding_level(music: Signal, sounds: Signal, a: int, b: int) -> float:
+    """The K-weighted level of the music over the part of [a, b) where it sounds: where its track does, and by
+    stretches of 10 ms it is within REST_UNDER of its loudest there, so that the hiss or the tail it leaves in a
+    rest does not count. -inf where it nowhere sounds."""
+    power = k_power(music, a, b)[sounds.read(a, b)]
+    if not len(power):
+        return -math.inf
+    starts = np.arange(0, len(power), int(0.01 * SR))
+    lengths = np.diff(np.r_[starts, len(power)])
+    frames = np.add.reduceat(power, starts) / lengths
+    heard = np.repeat(frames >= frames.max() * 10 ** (-REST_UNDER / 10), lengths)
+    return -0.691 + 10 * math.log10(power[heard].mean() + 1e-20)
 
 
 def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> float:
@@ -733,11 +752,12 @@ def last_heard(vbus: Track, lo: int, hi: int, floor: float) -> int | None:
     return None
 
 
-def ending_dips(vbus: Track, music: Signal, both: Signal, spans: list[Span], voice: float) -> list[tuple]:
+def ending_dips(vbus: Track, music: Signal, sounds: Signal, spans: list[Span], voice: float) -> list[tuple]:
     """(from, to, dB) for each voiced span whose last word `music` is not MUSIC_CLEAR LU under: the last word
     is the voice over the LAST_S up to where it is last heard, and dB is what the music must come down there.
-    What the voice dies away into after that is not counted, nor is music that only meets it there."""
-    meeting = stretches(both)
+    The music is measured over what `sounds` of it in that time: a rest is not quiet music, and would hide how
+    loud it comes back. What the voice dies away into after that is not counted, nor is music that only meets
+    it there."""
     dips = []
     for sp in spans:
         lo, hi = (max(0, min(vbus.n, int(t * SR))) for t in (sp.start, sp.end))
@@ -746,8 +766,7 @@ def ending_dips(vbus: Track, music: Signal, both: Signal, spans: list[Span], voi
             continue
         a = max(lo, to - int(LAST_S * SR))
         said = max(voice - FAINTEST, min(voice, k_level(vbus, a, to)))
-        over = [k_level(music, max(a, s), min(to, e)) for s, e in meeting if min(to, e) > max(a, s)]
-        down = max(over, default=-math.inf) - (said - MUSIC_CLEAR)
+        down = sounding_level(music, sounds, a, to) - (said - MUSIC_CLEAR)
         if down > 0:
             dips.append((a, to, down))
     return dips
@@ -870,7 +889,7 @@ def build_music(job: MixJob, vbus: Track, notes: list[str]) -> Track:
         extra.append(round(bed * max(0.0, deepen), 2))
     out = ducked(extra, 10 ** (g / 20))
     # A bed goes with the voice as a whole; music that is none also stays clear of each last word.
-    dips = ending_dips(vbus, out, both, spans, voice) if bed < 1.0 else []
+    dips = ending_dips(vbus, out, sounds, spans, voice) if bed < 1.0 else []
     if dips:
         out = dipped(out, dips, 1.0 - bed)
     return keep(Signal(n, lambda i, j: zeroed(out.read(i, j), i, job.holds)))

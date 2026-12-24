@@ -1,5 +1,5 @@
 """A line that trails off, as speech does, keeps music that enters late 10 LU under its softly spoken last
-word, by a dip there alone: after the voice the music is as loud as it would have been."""
+word, by a dip there alone: from 0.2 s after the voice on, the music is as loud as it would have been."""
 
 import json
 import shutil
@@ -36,11 +36,16 @@ def last_word_end(take: np.ndarray) -> float:
     return (np.flatnonzero(rms > rms.max() * 10 ** (-25 / 20))[-1] + 1) * frame / SR
 
 
-def mixed(folder: Path, take: np.ndarray, end: float, enters: float) -> tuple[np.ndarray, np.ndarray]:
-    """(voice, music) of a film with the take as its line, its words ending `end` s into it, and a tone that
-    is silent until the film second `enters`."""
-    bed = tone(12.0, 220.0, -10)
-    bed[: int(enters * SR)] = 0.0
+def mixed(
+    folder: Path, take: np.ndarray, end: float, enters: float, before: tuple = (), bed: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """(voice, music) of a film with the take as its line, its words ending `end` s into it, and a tone (or
+    `bed`) that is silent until the film second `enters`, but for the film seconds [a, b] in `before`."""
+    track = tone(12.0, 220.0, -10) if bed is None else bed
+    sounding = np.zeros(len(track), bool)
+    for a, b in (*before, (enters, 12.0)):
+        sounding[int(a * SR) : int(b * SR)] = True
+    bed = np.where(sounding, track, 0.0)
     write_wav(folder / "voice.wav", take)
     write_wav(folder / "bed.wav", np.stack([bed, bed], 1))
     inp = {
@@ -69,6 +74,14 @@ def holds_under_its_last_word(folder: Path, take: np.ndarray, before: float) -> 
     assert said - level(music, AT + end - before, AT + end) >= 10.0
 
 
+def comes_back(folder: Path, take: np.ndarray, rest: float, before: float) -> None:
+    """The music has sounded, rests `rest` s and comes back `before` s ahead of the last word's end."""
+    end = last_word_end(take)
+    back = AT + end - before
+    voice, music = mixed(folder, take, end, back, before=((back - rest - 0.3, back - rest),))
+    assert level(voice, AT + end - 0.4, AT + end) - level(music, back, AT + end) >= 10.0
+
+
 def trailing_off(db: float) -> np.ndarray:
     """A 3 s line whose last 0.6 s is `db` softer."""
     x = speechy(3.0) * 0.2
@@ -76,10 +89,10 @@ def trailing_off(db: float) -> np.ndarray:
     return x
 
 
-def without_dips(folder, monkeypatch, *args):
+def without_dips(folder, monkeypatch, *args, **kwargs):
     with monkeypatch.context() as m:
         m.setattr(mix, "ending_dips", lambda *_: [])
-        return mixed(folder, *args)
+        return mixed(folder, *args, **kwargs)
 
 
 @pytest.mark.parametrize("before", [0.2, 0.05])
@@ -97,6 +110,50 @@ def test_music_stays_ten_under_the_last_word_of_a_spoken_line(tmp_path, voice, l
     if subprocess.run(["say", "-v", voice, "-o", str(spoken), line], capture_output=True).returncode:
         pytest.skip(f"the voice {voice} is not installed")
     holds_under_its_last_word(tmp_path, load(spoken), before)
+
+
+@pytest.mark.parametrize("before", [0.2, 0.05])
+@pytest.mark.parametrize("rest", [0.5, 0.9])
+def test_music_coming_back_after_a_rest_stays_ten_under_the_last_word(tmp_path, rest, before):
+    comes_back(tmp_path, trailing_off(10), rest, before)
+
+
+@pytest.mark.skipif(shutil.which("say") is None, reason="needs the macOS voices (say)")
+@pytest.mark.parametrize("before", [0.2, 0.05])
+@pytest.mark.parametrize("rest", [0.5, 0.9])
+@pytest.mark.parametrize(
+    "voice,line", [("Daniel", SPOKEN[3]), ("Daniel", SPOKEN[2]), ("Samantha", SPOKEN[1])], ids=["nobody", "map", "keys"]
+)
+def test_music_coming_back_stays_ten_under_a_spoken_last_word(tmp_path, voice, line, rest, before):
+    takes = []
+    for i, (who, words) in enumerate((("Samantha", "We checked every number in the table again, and"), (voice, line))):
+        spoken = tmp_path / f"{i}.aiff"
+        if subprocess.run(["say", "-v", who, "-o", str(spoken), words], capture_output=True).returncode:
+            pytest.skip(f"the voice {who} is not installed")
+        takes.append(load(spoken))
+    comes_back(tmp_path, np.concatenate([takes[0], np.zeros(int(0.1 * SR)), takes[1]]), rest, before)
+
+
+@pytest.mark.parametrize("before", [0.2, 0.05])
+@pytest.mark.parametrize("floor", [-60, -45])
+def test_music_coming_back_over_its_own_hiss_stays_ten_under_the_last_word(tmp_path, floor, before):
+    """A rest in a track is seldom digital silence."""
+    take = trailing_off(10)
+    end = last_word_end(take)
+    back = AT + end - before
+    bed = tone(12.0, 220.0, -10)
+    bed[int((back - 0.5) * SR) : int(back * SR)] *= 10 ** (floor / 20)
+    voice, music = mixed(tmp_path, take, end, 0.0, bed=np.where(np.arange(len(bed)) < (back - 0.8) * SR, 0.0, bed))
+    assert level(voice, AT + end - 0.4, AT + end) - level(music, back, AT + end) >= 10.0
+
+
+def test_a_beat_under_a_whole_line_is_not_dipped_as_the_line_ends(tmp_path, monkeypatch):
+    hit = np.arange(SR // 2) / SR
+    beat = np.tile(np.sin(2 * np.pi * 180 * hit) * np.exp(-hit * 25) * 0.5, 24)
+    args = (trailing_off(10), 3.0, 0.0)
+    _, music = mixed(tmp_path, *args, bed=beat)
+    _, plain = without_dips(tmp_path, monkeypatch, *args, bed=beat)
+    np.testing.assert_array_equal(music, plain)
 
 
 def test_the_music_is_as_loud_after_the_voice_as_without_the_dip(tmp_path, monkeypatch):
