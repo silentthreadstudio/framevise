@@ -1660,4 +1660,13 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     assert.match(said, /ask for changes/);
     assert.doesNotMatch(said, /put the file back/);
   });
+
+  test("a picture with a newline in its name, saved beside a scene, is named in one line", async () => {
+    const r = await beatGate(["b1"]);
+    writeFileSync(join(r.dir, "beats/b1/my\nshot.png"), "x");
+    writeFileSync(join(r.dir, "beats/b1/idea.md"), "x");
+    const said = await approval(r, "beat");
+    assert.match(said, /beats\/b1\/idea\.md and beats\/b1\/my\?shot\.png were saved/);
+    assert.match(said, /Then press approve again/);
+  });
 });

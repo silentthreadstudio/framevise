@@ -68,10 +68,10 @@ const cured = (miss: Miss, by: "put back" | "in the folder") => {
 /** The miss of a film that was still being written: it says all there is to do. */
 export const unsettled = new WeakSet<Miss>();
 
-/** What a person saves beside a scene by hand: a note, an idea. */
-const DOCUMENT = /\.(?:md|txt|rtf|json)$/i;
+/** What a person saves beside a scene by hand: a note, an idea, a picture. */
+const SAVED = /\.(?:md|txt|rtf|json|png|jpe?g|webp|gif|svg)$/i;
 /** The most documents of a scene's folder looked at to find the ones saved since its render. */
-const DOCUMENTS_MAX = 20;
+const SAVED_MAX = 40;
 
 /** The picture each scene's last render drew, by `<scene> <format>`, among `jobs`. */
 function drawnPictures(jobs: ReturnType<Journal["jobs"]>): Map<string, string> {
@@ -110,8 +110,8 @@ async function savedSince(
     if ((await contentHash(inputs, written, digests)) === last) continue;
     const documents = inputs.entries
       .flatMap((e) => ("link" in e ? [] : [e.path]))
-      .filter((p) => DOCUMENT.test(p) && posix.basename(p) !== "beat.json")
-      .slice(0, DOCUMENTS_MAX);
+      .filter((p) => SAVED.test(p) && posix.basename(p) !== "beat.json")
+      .slice(0, SAVED_MAX);
     for (const files of [...documents.map((d) => [d]), documents]) {
       const entries = inputs.entries.filter((e) => "link" in e || !files.includes(e.path));
       if ((await contentHash({ ...inputs, entries }, written, digests)) === last) {
@@ -427,7 +427,9 @@ async function judge(
       const saved = await savedSince(journal, film, spec as BeatFilm, video, digests);
       if (!saved) return `${path} was made from an older picture: run ${await make(video, true)}`;
       const [was, them] = saved.files.length > 1 ? ["were", "them"] : ["was", "it"];
-      const message = `${saved.files.join(" and ")} ${was} saved in the folder of scene ${saved.beat} after the video was made, so the video no longer counts: move ${them} out of that folder, or to keep ${them} there run ${await make(video, true)}`;
+      // A file's name may hold a newline, and the sentence stays one line.
+      const files = saved.files.map(printable).join(" and ");
+      const message = `${files} ${was} saved in the folder of scene ${saved.beat} after the video was made, so the video no longer counts: move ${them} out of that folder, or to keep ${them} there run ${await make(video, true)}`;
       const miss = cured({ path, message }, "in the folder");
       takenAway.add(miss);
       return miss;
