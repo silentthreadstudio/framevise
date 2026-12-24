@@ -1598,14 +1598,83 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     }
   };
   /** The beat gate waiting on a video of each scene in `of`. */
-  async function beatGate(of: string[]) {
+  async function beatGate(of: string[], before: (r: Rig) => void = () => {}) {
     const r = await rig({ at: "beat" });
+    before(r);
     for (const id of ["b1", "b2"]) await draw(r, id);
     for (const id of of) await videos(r, id);
     assert.equal(await r.said(), "");
     r.film.process.openGate("beat");
     return r;
   }
+
+  const save = (r: Rig, name: string, text = name) =>
+    writeFileSync(join(r.dir, "beats/b1", name), text);
+  /** A scene with `n` pictures of its own, drawn with them. */
+  const pictured = (n: number) => (r: Rig) => {
+    mkdirSync(join(r.dir, "beats/b1/art"));
+    for (let i = 0; i < n; i++) save(r, `art/${i}.png`);
+  };
+  const named = async (r: Rig, names: readonly string[]) => {
+    const said = await approval(r, "beat");
+    const files = names.map((n) => `beats/b1/${n}`).join(" and ");
+    assert.ok(said.includes(`${files} ${names.length > 1 ? "were" : "was"} saved`), said);
+    assert.doesNotMatch(said, /older picture|put the file back/);
+  };
+
+  for (const n of [39, 40]) {
+    test(`a note is named in a scene with ${n} pictures of its own`, async () => {
+      const r = await beatGate(["b1"], pictured(n));
+      save(r, "idea.md");
+      await named(r, ["idea.md"]);
+    });
+  }
+
+  test("two notes are named beside a picture of the scene's own", async () => {
+    const r = await beatGate(["b1"], (r) => save(r, "logo.svg"));
+    save(r, "shot.png");
+    save(r, "idea.md");
+    await named(r, ["idea.md", "shot.png"]);
+  });
+
+  test("two notes at the film gate are taken away and the film is approved", async () => {
+    const r = await rig();
+    save(r, "logo.svg");
+    for (const id of ["b1", "b2"]) await draw(r, id);
+    await r.deliverables();
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("film");
+    save(r, "idea.md");
+    save(r, "shot.png");
+    const said = await approval(r, "film");
+    assert.match(said, /beats\/b1\/idea\.md and beats\/b1\/shot\.png were saved/);
+    assert.doesNotMatch(said, /changed since|step is asked again/);
+    for (const name of ["idea.md", "shot.png"]) rmSync(join(r.dir, "beats/b1", name));
+    assert.match(await approval(r, "film"), /"decided"/);
+  });
+
+  for (const name of ["idea.docx", "photo.heic", "notes.pdf", "idea"]) {
+    test(`a file named ${name} saved beside a scene is named`, async () => {
+      const r = await beatGate(["b1"]);
+      save(r, name);
+      await named(r, [name]);
+    });
+  }
+
+  test("a note is named after a file of the scene was saved again unchanged", async () => {
+    const r = await beatGate(["b1"], (r) => save(r, "logo.svg"));
+    save(r, "idea.md");
+    save(r, "logo.svg");
+    await named(r, ["idea.md"]);
+  });
+
+  test("an edited page is not told as a file to move out", async () => {
+    const r = await beatGate(["b1"], (r) => save(r, "logo.svg"));
+    edit(r.dir, "b1");
+    const said = await approval(r, "beat");
+    assert.match(said, /older picture/);
+    assert.doesNotMatch(said, /saved in the folder/);
+  });
 
   test("a spare scene video deleted as told is not asked back", async () => {
     const r = await beatGate(["b1", "b2"]);

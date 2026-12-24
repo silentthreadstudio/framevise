@@ -8,25 +8,16 @@
  */
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
-import {
-  type BeatFilm,
-  Drew,
-  type FormatId,
-  type MadeFile,
-  type Miss,
-  type Stage,
-} from "@framevise/spec";
+import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec";
 import { printable } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
-import { LOOK_TEST } from "../film/look-test.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
 import {
   beatRoots,
   contentHash,
   countingBeatWhole,
   type Digests,
-  engineWritten,
   FRAMES,
   identity,
   Moved,
@@ -36,12 +27,11 @@ import {
 } from "../film/picture.ts";
 import { type FilmFolder, readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
-import { HYPERFRAMES_KIND } from "../jobs/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { SILENT, soundFolder, soundOf } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
-import { greyScenes } from "./process.ts";
+import { drawnPictures, greyScenes, sceneWritten } from "./process.ts";
 import { isScratch, madeHere } from "./room/submission.ts";
 
 /** A step whose submit judges videos: one that may make them. */
@@ -67,28 +57,40 @@ const cured = (miss: Miss, by: Cure) => {
   return miss;
 };
 
-/** What a person saves beside a scene by hand: a note, an idea, a picture. */
-const SAVED = /\.(?:md|txt|rtf|json|png|jpe?g|webp|gif|svg)$/i;
-/** The most documents of a scene's folder looked at to find the ones saved since its render. */
-const SAVED_MAX = 40;
-
-/** The picture each scene's last render drew, by `<scene> <format>`, among `jobs`. */
-function drawnPictures(jobs: ReturnType<Journal["jobs"]>): Map<string, string> {
-  const drawn = new Map<string, string>();
-  for (const job of jobs) {
-    if (job.kind !== HYPERFRAMES_KIND || job.status !== "done") continue;
-    const of = Drew.safeParse(job.drew).data?.of;
-    if (of) drawn.set(`${of.beat} ${of.format}`, of.picture);
-  }
-  return drawn;
-}
-
-/** What a scene's render is compared by, as `submit build` compares it. */
-const sceneWritten = (journal: Journal, film: { slug: string; dir: string }) =>
-  engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+/** How many of a scene's newest files are tried each alone, and how many of them together. */
+const ALONE_MAX = 4;
+const NEWEST_MAX = 36;
 
 /**
- * The documents saved in a scene's folder since the scene of `video` was drawn: without them it is
+ * A scene's files, the last changed first: any whatever its name but its pages and `beat.json`.
+ * By ctime, since a copy keeps the other times of its source.
+ */
+function newestFiles(
+  { entries }: ReturnType<typeof pictureInputs>,
+  pages: readonly string[],
+): string[] {
+  return entries
+    .flatMap((entry) => {
+      if ("link" in entry || entry.aside) return [];
+      const { path, full } = entry;
+      if (pages.includes(path) || posix.basename(path) === "beat.json") return [];
+      const at = lstatSync(full, { bigint: true, throwIfNoEntry: false })?.ctimeNs;
+      return at === undefined ? [] : [{ path, at }];
+    })
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    .map(({ path }) => path);
+}
+
+/** The files to try leaving out: each of the newest alone, then the newest together. */
+function* guesses(files: readonly string[]) {
+  for (const [i, file] of files.slice(0, NEWEST_MAX).entries()) {
+    if (i < ALONE_MAX) yield [file];
+    if (i > 0) yield files.slice(0, i + 1);
+  }
+}
+
+/**
+ * The files saved in a scene's folder since the scene of `video` was drawn: without them it is
  * the picture its last render drew. Undefined when they are not what changed it.
  */
 async function savedSince(
@@ -107,14 +109,10 @@ async function savedSince(
     const own = { ...part, roots: beatRoots(film.dir, part) };
     const inputs = pictureInputs(film.dir, spec, own, format);
     if ((await contentHash(inputs, written, digests)) === last) continue;
-    const documents = inputs.entries
-      .flatMap((e) => ("link" in e ? [] : [e.path]))
-      .filter((p) => SAVED.test(p) && posix.basename(p) !== "beat.json")
-      .slice(0, SAVED_MAX);
-    for (const files of [...documents.map((d) => [d]), documents]) {
+    for (const files of guesses(newestFiles(inputs, Object.values(own.roots)))) {
       const entries = inputs.entries.filter((e) => "link" in e || !files.includes(e.path));
       if ((await contentHash({ ...inputs, entries }, written, digests)) === last) {
-        return { beat: part.id, files };
+        return { beat: part.id, files: [...files].sort() };
       }
     }
   }

@@ -112,6 +112,21 @@ function everyFinding(findings: readonly string[]): string {
   );
 }
 
+/** The picture each scene's last done render drew, by `<scene> <format>`, among `jobs`. */
+export function drawnPictures(jobs: ReturnType<Journal["jobs"]>) {
+  const drawn = new Map<string, string>();
+  for (const job of jobs) {
+    if (job.kind !== HYPERFRAMES_KIND || job.status !== "done") continue;
+    const of = Drew.safeParse(job.drew).data?.of;
+    if (of) drawn.set(`${of.beat} ${of.format}`, of.picture);
+  }
+  return drawn;
+}
+
+/** What a scene's render is compared by, as `submit build` compares it. */
+export const sceneWritten = (journal: Journal, film: Of) =>
+  engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+
 /**
  * The scenes surely still as the grey film had them: drawn in every format as the render that went
  * into the first grey film, which was made before there was a look. A later grey film may hold
@@ -137,14 +152,10 @@ export async function greyScenes(
   if (!approved || looked) return still;
   const jobs = journal.jobs(film.slug).filter((j) => j.status === "done");
   const assembled = jobs.findIndex((j) => j.made?.some((f) => f.path.startsWith(`${ANIMATIC}/`)));
-  const grey = new Map<string, string>();
-  for (const job of jobs.slice(0, Math.max(0, assembled))) {
-    const of = job.kind === HYPERFRAMES_KIND ? Drew.safeParse(job.drew).data?.of : undefined;
-    if (of) grey.set(`${of.beat} ${of.format}`, of.picture);
-  }
+  const grey = drawnPictures(jobs.slice(0, Math.max(0, assembled)));
   if (grey.size === 0) return still;
   const { dir, film: spec } = readFilm(film.dir);
-  const written = engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+  const written = sceneWritten(journal, film);
   const formats = Object.keys(spec.formats) as FormatId[];
   for (const listedPart of parts(spec)) {
     const part =
