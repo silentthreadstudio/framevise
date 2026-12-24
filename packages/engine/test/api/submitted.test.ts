@@ -1329,4 +1329,22 @@ describe("what a person meets at a gate that waits", () => {
       assert.match(await approval(r, gate), /"decided"/);
     });
   }
+
+  test("a video of a scene still grey is not the hardest scene", async () => {
+    const r = await rig({ at: "beat" });
+    await draw(r, "b1");
+    await draw(r, "b2");
+    for (const format of Object.keys(FORMATS)) await r.make(`film/animatic/demo-${format}.mp4`);
+    const videos = async () => {
+      for (const format of Object.keys(FORMATS)) {
+        await r.make(`beats/b1/renders/b1-${format}.mp4`, videoFor(format), "b1");
+      }
+    };
+    await videos();
+    assert.match(await r.said(), /scene b1 is drawn as it was in the approved grey film/);
+    edit(r.dir, "b1");
+    await draw(r, "b1");
+    await videos();
+    assert.deepEqual(await r.misses(), []);
+  });
 });
