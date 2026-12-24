@@ -2,7 +2,7 @@
  * How a command reaches its film and the engine: the film folder from `--film` or by walking up to
  * a `film.json`, and a client of the engine in `FRAMEVISE_HOME`, started when none answers.
  */
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   connect,
@@ -19,7 +19,8 @@ import { UsageError } from "../output/index.ts";
  * `cwd` holding a `film.json`. An empty `--film=` is refused rather than read as `cwd`, and so is a
  * folder whose path holds a control character (the arguments are checked, `cwd` is not) or, from
  * `--film`, a folder with no `film.json`: each before any engine is started. The engine checks the
- * folder is a registered film.
+ * folder is a registered film. When no film is found, the refusal names the films in `cwd`'s own
+ * folders, or else how to start one.
  */
 export function findFilm(flag: string | undefined, cwd: string = process.cwd()): string {
   if (flag === "") throw new UsageError("--film needs a folder: pass --film <dir>");
@@ -37,7 +38,47 @@ function nearestFilm(cwd: string): string {
     if (existsSync(join(dir, "film.json"))) return dir;
     if (dirname(dir) === dir) break;
   }
-  throw new UsageError(`no film.json in ${quoted(cwd)} or any folder above it: pass --film <dir>`);
+  throw new UsageError(
+    `no film.json in ${quoted(cwd)} or any folder above it${waysOn(filmsIn(cwd))}`,
+  );
+}
+
+/** The folders looked into and the films named at most, so a big folder stays quick. */
+const LOOKED_IN = 1000;
+const NAMED = 5;
+
+/**
+ * The names of `cwd`'s own folders that hold a film, sorted. No link is followed, and a name
+ * `--film` would be refused for is left out.
+ */
+function filmsIn(cwd: string): string[] {
+  try {
+    return readdirSync(cwd, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !hasControl(entry.name))
+      .map((entry) => entry.name)
+      .sort()
+      .slice(0, LOOKED_IN)
+      .filter((name) => isFile(join(cwd, name, "film.json")));
+  } catch {
+    return [];
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** What to do where there is no film, `films` being those one folder down. */
+function waysOn(films: string[]): string {
+  if (films.length === 0) return ": start a film with framevise new <slug>, or pass --film <dir>";
+  const named = films.slice(0, NAMED).map((name) => `--film ${quoted(name)}`);
+  const more = films.length - named.length;
+  const rest = more > 0 ? ` (${more} more not named)` : "";
+  return `; its folders hold films${rest}: pass ${named.join(" or ")}`;
 }
 
 /**
