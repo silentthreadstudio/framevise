@@ -280,6 +280,11 @@ describe("rules that a test has to be able to break", () => {
     expect(placed(note("in", { time: 10 }), 3, 8)).toEqual({ from: 7 });
   });
 
+  test("a note at the exact end is not on the video, and the frame before it is", () => {
+    expect(placed(note("end", { time: 11 }), 3, 8)).toBeUndefined();
+    expect(placed(note("last", { time: 11 - 1 / 30 }), 3, 8)).toBeDefined();
+  });
+
   test("a scene with no length takes every scene's place with it", () => {
     const beats = [{ id: "b1", dur: 2 }, { id: "b2" }];
     expect(scenesOf(JSON.stringify({ beats }), 30)).toEqual([]);
