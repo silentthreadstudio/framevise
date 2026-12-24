@@ -139,8 +139,9 @@ const CPU_MS = 200;
  * that shows no progress for that long, or a drawing one no new picture for its own longer limit,
  * is stopped with everything it started, and started once more; a second time, its `Exit` is `hung`
  * and says so for a person. What a stopped try of an ffmpeg made or changed where it writes is
- * removed; what a drawing one left is its caller's to remove, in `onRetry`. A program that ends by itself is not started again, and after the
- * caller's own stop (`cancelled`, whose answer then stands) none is.
+ * removed; what a drawing one left is its caller's to remove, in `onRetry`. A program that ends
+ * by itself is not started again, and after the caller's own stop (`cancelled`, whose answer then
+ * stands) none is.
  */
 export async function attended(
   argv: readonly string[],
