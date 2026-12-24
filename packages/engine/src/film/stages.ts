@@ -8,6 +8,7 @@
  */
 import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
 import { ASSEMBLE_KIND, HYPERFRAMES_KIND, MIX_KIND } from "../jobs/index.ts";
+import { SKETCHES } from "../process/inputs.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "./fingerprint.ts";
 
 type StageId = (typeof DEFAULT_STAGES)[number];
@@ -130,7 +131,8 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
     "research/audience.md",
     "research/measurements/",
   ],
-  concept: ["concepts.md", "concept.json"],
+  // The sketches are optional: listed when there, never missing when not (`outputs.ts`).
+  concept: ["concepts.md", "concept.json", SKETCHES],
   look: ["stylesheet.md", "film.json"],
   styleframes: ["styleframes/"],
   script: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
@@ -144,7 +146,8 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
  */
 const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   research: { agent: "fv-researcher", skill: "fv-research" },
-  concept: { agent: "fv-director", skill: "fv-concept" },
+  // Its one job draws an idea's sketch (`render sketches/<idea>`).
+  concept: { agent: "fv-director", skill: "fv-concept", allowedJobs: [HYPERFRAMES_KIND] },
   look: { agent: "fv-art-director", skill: "fv-look" },
   styleframes: {
     agent: "fv-art-director",

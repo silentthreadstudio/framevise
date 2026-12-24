@@ -111,7 +111,7 @@ describe("stageGraph", () => {
 
   test("expects the film folder's paths, and no source's files", () => {
     const paths = expects(stageGraph());
-    assert.deepEqual(paths.concept, ["concepts.md", "concept.json"]);
+    assert.deepEqual(paths.concept, ["concepts.md", "concept.json", "sketches/"]);
     assert.ok(!paths.research?.includes("checks/"));
     assert.deepEqual(paths.look, ["stylesheet.md", "film.json"]);
     assert.deepEqual(paths.styleframes, ["styleframes/"]);

@@ -30,6 +30,7 @@ import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { checkFacts } from "../research/index.ts";
+import { SKETCHES } from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 type ConceptIssues = NonNullable<ReturnType<typeof Concept.safeParse>["error"]>["issues"];
@@ -44,7 +45,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   const toldLater = (path: string) =>
     (assembles && path.startsWith("film/")) || (path === "beats/" && (rough || keptElsewhere(dir)));
   const missing: Miss[] = [...new Set([...stage.expects, ...sources.paths])].flatMap((path) => {
-    const why = toldLater(path) ? undefined : absence(dir, path);
+    const why = path === SKETCHES || toldLater(path) ? undefined : absence(dir, path);
     return why ? [{ path, message: `${path} ${why}` }] : [];
   });
   missing.push(...sources.misses);
@@ -62,6 +63,25 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
     misses.push(...checkFacts(dir).map(({ file, message }) => ({ path: file, message })));
   }
   return misses;
+}
+
+/** Each idea of a concept that has no sketch, with what makes one. It refuses nothing. */
+export function sketchNotes(dir: string, stage: Submission): string[] {
+  if (!stage.expects.includes(SKETCHES)) return [];
+  const concept = readJson(dir, "concept.json");
+  const film = readJson(dir, "film.json");
+  if ("miss" in concept || "miss" in film) return [];
+  const options = Concept.safeParse(concept.value).data?.options ?? [];
+  const [format] = Object.keys(Film.safeParse(film.value).data?.formats ?? {});
+  if (format === undefined) return [];
+  return options.flatMap(({ id }) =>
+    absence(dir, `${SKETCHES}${id}/sketch.mp4`) === undefined
+      ? []
+      : [
+          `idea ${id} has no sketch: write ${SKETCHES}${id}/${format}.html, run ` +
+            `framevise render ${SKETCHES}${id}, then framevise submit ${stage.id}`,
+        ],
+  );
 }
 
 /** Whether every beat `film.json` lists has its folder where it says, one outside `beats/` too. */

@@ -13,7 +13,14 @@ import { readFilm, readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
-import { APPROVAL_INPUTS, type Input, type Inputs, olderHashes, UNTIL_APPROVED } from "./inputs.ts";
+import {
+  APPROVAL_INPUTS,
+  type Input,
+  type Inputs,
+  olderHashes,
+  SKETCHES,
+  UNTIL_APPROVED,
+} from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -218,10 +225,15 @@ async function collect(
   const read: Record<Input, () => Promise<unknown> | unknown> = {
     "idea.md": () => file("idea.md"),
     "the concept": async () => {
-      for (const at of outputs("concept")) if (at !== "concepts.md") await path(at);
+      // Nor the sketches: nothing is made from them that a change to one would undo.
+      for (const at of outputs("concept")) {
+        if (at !== "concepts.md" && at !== SKETCHES) await path(at);
+      }
     },
     "concept outputs": async () => {
       for (const at of outputs("concept")) await path(at);
+      // With no sketch yet, so that the first one made while the gate waits is a change too.
+      if (outputs("concept").includes(SKETCHES)) inputs[SKETCHES] ??= sha(canonical([]));
     },
     "research outputs": async () => {
       for (const at of outputs("research")) await path(at);

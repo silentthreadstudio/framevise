@@ -6,6 +6,9 @@
  */
 import type { Journal } from "../journal/index.ts";
 
+/** Where each idea keeps its moving sketch, `sketches/<idea>/`. */
+export const SKETCHES = "sketches/";
+
 /** A hash by the name of each thing an approval was made from or showed. */
 export type Inputs = Record<string, string>;
 
@@ -48,10 +51,16 @@ export const UNTIL_APPROVED: Record<string, readonly string[]> = {
   script: ["script.md", "research/script.md"],
 };
 
-/** What the approval of `step` records of what was submitted. */
+/**
+ * What the approval of `step` records of what was submitted. A concept's sketches are held to its
+ * submit and left out here, so that a later change to one opens nothing again.
+ */
 export const recordable = (step: string, submitted: Inputs): Inputs =>
   Object.fromEntries(
-    Object.entries(submitted).filter(([name]) => !UNTIL_APPROVED[step]?.includes(name)),
+    Object.entries(submitted).filter(
+      ([name]) =>
+        !UNTIL_APPROVED[step]?.includes(name) && !(step === "concept" && name.startsWith(SKETCHES)),
+    ),
   );
 
 /** The step whose own work an input is: while it is asked again, what rests on it is too. */
