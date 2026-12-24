@@ -77,10 +77,16 @@ verdict. The two JSON examples below are checked against those types by
   from one take's to the other's across the overlap, so it does not step.
 - The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
   playing). Music that is not really under the voice, such as a track that enters as it ends or is silent
-  under it, keeps its own level instead, and where they meet stays 10 LU or more under the voice's whole
-  loudness. A last word softer than the rest is not covered by that: music that enters under it can sit
-  closer to it, about 5 LU under the voice's last 0.4 s in the worst line measured. A very quiet stretch
-  under the voice raises the music 6 dB over its own level at most.
+  under it, keeps its own level instead, and where they meet stays 10 LU or more under the voice as a whole.
+  A very quiet stretch under the voice raises the music 6 dB over its own level at most.
+- That music also stays 10 LU under each last word, a softly spoken one too: where a line trails off,
+  the music dips further under it, going down over 0.2 s before the last word and coming back over 0.2 s
+  after it. Only that stretch changes: from 0.2 s after the word on, the music is as loud as it would have
+  been. The "last word" is the last 0.4 s you can hear before the voice stops for 0.7 s or more, or for good.
+  Three limits: a breath or a tail 20 LU or more under the voice is not counted as a word, so music may be
+  louder than it; a last word more than 12 LU under the voice is treated as 12 LU under; and a soft word in
+  the middle of a line gets no dip of its own. Music on the ramp described
+  below gets part of the dip.
 - Which of the two it is goes by the share of the voiced time the music plays under, on a ramp, so that
   nothing small decides it: with 2.5 s of voice or more, under half is not under the voice and 60 % or more
   is; with 1.5 s or less, 80 % and 98 %; in between, in between. On the ramp the music's level is in between

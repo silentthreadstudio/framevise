@@ -5,7 +5,8 @@ takes, matched by loudness where there is more than one (before the compressor a
 limiter), a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
 bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
 voice's, then a transient limit 12 dB over the voice loudness); the music ducked 4 dB under every voiced
-span, set 9 LU under the voice and never closer than 8.5 LU in any one section; then one master gain to the
+span, set 9 LU under the voice and never closer than 8.5 LU in any one section (music that is none keeps its
+own level, and dips further under a softly spoken last word); then one master gain to the
 deliverable's loudness target with a 4x-oversampled look-ahead limiter at the true-peak ceiling. No
 compression on the master, no ambience bed. The job may set the compressor (voiceBus) and the duck (duck).
 The voice, music and effects buses are written as WAV stems every run, scaled by the master gain.
@@ -66,7 +67,12 @@ MUSIC_CLEAR = 10.5  # LU, 10 asked: what music that is no bed stays under the vo
 # of SHORT s or less, and for one of LONG s or more. A voice in between is between the two.
 SHORT_VOICE, LONG_VOICE = 1.5, 2.5  # s
 SHORT_SHARE, LONG_SHARE = (0.8, 0.98), (0.5, 0.6)
-DIP = 1.0  # LU: the most a pause or a soft word lowers what music entering late is held under
+DIP = 1.0  # LU: the most a pause or a soft word lowers the level of music entering late, all of it
+# A last word softer than DIP allows for is held under by a dip of the music there alone (ending_dips).
+LAST_S = 0.4  # s: the last word is the voice over this long, up to where it is last heard
+HEARD = 20.0  # LU: a sound this far under the voice is a word dying away, not speech
+FAINTEST = 12.0  # LU: the last word is taken as no softer than this under the voice
+RAMP_S = 0.2  # s: the dip's way down before the last word and up after it
 AGREE = 0.5  # LU: takes this close after the compressor and limiter are not corrected
 SHORTEST = 0.4  # s: nothing shorter has a loudness
 MUSIC_LIFT = 6.0  # dB: the most a quiet stretch under the voice raises the music over its own level
@@ -692,25 +698,77 @@ def stretches(x: Signal) -> list[list[int]]:
     return found
 
 
+def k_level(x: Signal, a: int, b: int) -> float:
+    """The K-weighted level of [a, b), however short: loudness without its 400 ms blocks and gates."""
+    first = max(0, a - int(0.1 * SR))  # the filter's run-in
+    y = kweight(x.read(first, b))[a - first :]
+    return -0.691 + 10 * math.log10((y**2).sum(axis=1).mean() + 1e-20)
+
+
 def clear_of_voice(vbus: Track, under: Signal, both: Signal, voice: float) -> float:
     """The most gain, in dB, that leaves `under` MUSIC_CLEAR LU under the voice wherever both play: in
     stretches of 0.4 s at most, each against the voice as loud as it is over the 0.4 s that end with it, or as
-    its whole if that is quieter, but DIP LU under its whole at most: a pause is not the voice. A softly spoken
-    last word is held as a pause is, so the music can sit much closer to it than MUSIC_CLEAR."""
-    window, warm = int(0.4 * SR), int(0.1 * SR)
-
-    def level(x: Signal, a: int, b: int) -> float:
-        first = max(0, a - warm)
-        y = kweight(x.read(first, b))[a - first :]
-        return -0.691 + 10 * math.log10((y**2).sum(axis=1).mean() + 1e-20)
-
+    its whole if that is quieter, but DIP LU under its whole at most: a pause is not the voice. This gain holds
+    for the whole track, so a softly spoken last word is left to ending_dips."""
+    window = int(0.4 * SR)
     most = math.inf
     for a, b in stretches(both):
         for s in range(a, b, window):
             e = min(s + window, b)
-            there = max(voice - DIP, min(voice, level(vbus, max(0, e - window), e)))
-            most = min(most, there - MUSIC_CLEAR - level(under, s, e))
+            there = max(voice - DIP, min(voice, k_level(vbus, max(0, e - window), e)))
+            most = min(most, there - MUSIC_CLEAR - k_level(under, s, e))
     return most
+
+
+def last_heard(vbus: Track, lo: int, hi: int, floor: float) -> int | None:
+    """Where the voice within [lo, hi) is last over `floor`, by stretches of 20 ms; None where it never is."""
+    frame = int(0.02 * SR)
+    end = hi
+    while end > lo:
+        start = max(lo, end - 50 * frame)  # a second at a time, from the end
+        for b in range(end, start, -frame):
+            if k_level(vbus, max(start, b - frame), b) > floor:
+                return b
+        end = start
+    return None
+
+
+def ending_dips(vbus: Track, music: Signal, both: Signal, spans: list[Span], voice: float) -> list[tuple]:
+    """(from, to, dB) for each voiced span whose last word `music` is not MUSIC_CLEAR LU under: the last word
+    is the voice over the LAST_S up to where it is last heard, and dB is what the music must come down there.
+    What the voice dies away into after that is not counted, nor is music that only meets it there."""
+    meeting = stretches(both)
+    dips = []
+    for sp in spans:
+        lo, hi = (max(0, min(vbus.n, int(t * SR))) for t in (sp.start, sp.end))
+        to = last_heard(vbus, lo, hi, voice - HEARD)
+        if to is None:
+            continue
+        a = max(lo, to - int(LAST_S * SR))
+        said = max(voice - FAINTEST, min(voice, k_level(vbus, a, to)))
+        over = [k_level(music, max(a, s), min(to, e)) for s, e in meeting if min(to, e) > max(a, s)]
+        down = max(over, default=-math.inf) - (said - MUSIC_CLEAR)
+        if down > 0:
+            dips.append((a, to, down))
+    return dips
+
+
+def dipped(x: Signal, dips: list[tuple], share: float) -> Signal:
+    """`x` with each dip's dB, times `share`, taken off over its stretch, reached and left on a raised-cosine
+    ramp of RAMP_S, so that nothing steps."""
+    ramp = int(RAMP_S * SR)
+
+    def read(i: int, j: int) -> np.ndarray:
+        down = np.zeros(j - i)
+        for a, b, db in dips:
+            if a - ramp >= j or b + ramp <= i:
+                continue
+            t = np.arange(i, j)
+            way = np.clip(np.minimum(t - (a - ramp), (b + ramp) - t) / ramp, 0, 1)
+            down = np.maximum(down, db * share * (0.5 - 0.5 * np.cos(np.pi * way)))
+        return x.read(i, j) * 10 ** (-down / 20)[:, None]
+
+    return Signal(x.n, read)
 
 
 def short_voice(voiced: int) -> float:
@@ -811,6 +869,10 @@ def build_music(job: MixJob, vbus: Track, notes: list[str]) -> Track:
         deepen = 0.0 if brushes else (here - level(vbus, sec.start, sec.end, where=on)) + MUSIC_CAP
         extra.append(round(bed * max(0.0, deepen), 2))
     out = ducked(extra, 10 ** (g / 20))
+    # A bed goes with the voice as a whole; music that is none also stays clear of each last word.
+    dips = ending_dips(vbus, out, both, spans, voice) if bed < 1.0 else []
+    if dips:
+        out = dipped(out, dips, 1.0 - bed)
     return keep(Signal(n, lambda i, j: zeroed(out.read(i, j), i, job.holds)))
 
 
