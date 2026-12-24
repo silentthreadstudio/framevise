@@ -41,6 +41,8 @@ import { declared, PEAKS } from "./peaks.ts";
 import type { RunContext, Runner } from "./runner.ts";
 
 export const VOICE_KIND = "voice-kokoro";
+/** The `tool` of the rows this job writes. */
+export const VOICE_TOOL = "framevise job run voice";
 /** The aligner's time step, `STEP` in `workers/audio/fv_audio/align.py`; a test holds them equal. */
 export const ALIGNER_STEP_MS = 80;
 /** The most one take runs: what one `align` job takes (`LIMIT` in the same file). */
@@ -192,7 +194,7 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
           id: take,
           kind: "audio",
           files,
-          tool: "framevise job run voice",
+          tool: VOICE_TOOL,
           model: made.model,
           capability: "voice",
           provider: "kokoro",

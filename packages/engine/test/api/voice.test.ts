@@ -29,6 +29,7 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/write.ts";
 import { RefusalError } from "../../src/process/index.ts";
+import { checkOutputs } from "../../src/process/outputs.ts";
 import { test } from "../helpers/deadline.ts";
 import { settled, until } from "../helpers/spawning.ts";
 import type { StandIn } from "../helpers/voice-worker.ts";
@@ -442,6 +443,35 @@ describe("a voice job that makes no take", () => {
     await assert.rejects(f.ask(), refused("validation", /a file stands where.*remove it/));
     assert.deepEqual(f.jobs(), []);
   });
+
+  test("holds a take to its own words at submit", async () => {
+    const f = await rig("crossed");
+    const first = done(await f.ask());
+    const second = done(await f.ask({ voice: "bm_george" })).take;
+    const file = join(f.dir, "film.json");
+    const stage = stageGraph().stages.find((s) => s.id === "script");
+    assert.ok(stage);
+    const missed = () =>
+      checkOutputs(f.dir, stage)
+        .map((m) => m.message)
+        .filter((m) => /as the words of the take/.test(m));
+    const [own] = first.sources;
+    assert.ok(own?.kind === "voice");
+    json(file, { ...parsed(file), sources: [own] });
+    assert.deepEqual(missed(), []);
+    json(join(f.dir, "timeline/words.json"), parsed(join(f.dir, first.take.words)));
+    for (const source of [
+      { ...own, take: second.id },
+      { ...own, words: second.words },
+      { ...own, words: "timeline/words.json" },
+    ]) {
+      json(file, { ...parsed(file), sources: [source] });
+      assert.equal(missed().length, 1, `${source.take} ${source.words}`);
+      const row = readManifest(f.dir).find((r) => r.id === source.take);
+      assert.ok(missed()[0]?.includes(`whose words are ${row?.files[1]?.path}`));
+    }
+  });
+
   test("is refused on a step with no voice, and for a film or a choice with none", async () => {
     const early = await rig("early", { at: "look" });
     await assert.rejects(early.ask(), refused("out_of_order", /voice-kokoro/));

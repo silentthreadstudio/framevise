@@ -2,8 +2,8 @@
  * What a submitted step's outputs lack: each path the stage expects, the files that have a spec
  * schema (`film.json`, `concept.json`), and for a new film's paths, the user's words before research,
  * the fact check on the script and, where the grey film is shown, beats that can be joined. On the
- * script step, a voice's take is held to the bytes its manifest row records, and what it says to
- * `script.md`, so that no number is spoken that the fact check did not see.
+ * script step, a voice's take is held to the bytes and the words its manifest row records, and what
+ * it says to `script.md`, so that no number is spoken that the fact check did not see.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readlinkSync, statSync } from "node:fs";
@@ -33,6 +33,7 @@ import { toFrame } from "../cues/index.ts";
 import { ANIMATIC, DRAWS, TEXT_MAX_BYTES } from "../film/fingerprint.ts";
 import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
+import { VOICE_TOOL } from "../jobs/local-voice.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { checkFacts } from "../research/index.ts";
@@ -122,7 +123,7 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
   const spoken = new Set<string>();
   try {
     const rows = readManifest(dir);
-    for (const { take } of voices) {
+    for (const { take, words } of voices) {
       const row = rows.find((r) => r.id === take);
       for (const { path, sha256 } of row?.files ?? []) {
         const bytes = readFilmFile(dir, path, ASSET_MAX_BYTES);
@@ -132,7 +133,13 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
           `make a new take with framevise job run voice and name it in film.json; ${again}`;
         misses.push({ path, message });
       }
-      const lines = (row?.params as { lines?: unknown } | undefined)?.lines;
+      if (row?.tool === VOICE_TOOL && !row.files.some((f) => f.path === words)) {
+        const own = row.files.find((f) => f.path.endsWith(".json"))?.path;
+        const message =
+          `film.json names ${words} as the words of the take "${take}", whose words are ${own}: ` +
+          `make that the source's "words"; ${again}`;
+        misses.push({ path: "film.json", message });
+      }
       if (Array.isArray(lines)) {
         for (const line of lines) if (typeof line === "string") spoken.add(line);
       }
