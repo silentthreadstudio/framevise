@@ -4,7 +4,15 @@
  * draws each frame as the PNG kept beside the page.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse } from "@framevise/spec";
@@ -52,11 +60,13 @@ const write = (path: string, text: string) => {
   writeFileSync(file, text);
 };
 
-const page = (id: string, seconds: number | undefined, note = "") => {
+const SIZE = ` data-width="270" data-height="480"`;
+
+const page = (id: string, seconds: number | undefined, note = "", size = SIZE) => {
   const length = seconds === undefined ? "" : ` data-duration="${seconds}"`;
   write(
     `sketches/${id}/9x16.html`,
-    `<html><body><!-- ${note} --><div data-composition-id="main"${length}></div></body></html>`,
+    `<html><body><!-- ${note} --><div data-composition-id="main"${length}${size}></div></body></html>`,
   );
   write(`sketches/${id}/9x16.html.png`, "");
   writeFileSync(join(film.dir, `sketches/${id}/9x16.html.png`), readFileSync(grey));
@@ -151,11 +161,16 @@ afterEach(async () => {
 });
 
 const render = (target: string) => settled(() => doer.render(film, { film: film.dir, target }));
-const submit = () =>
+const submit = (ids: string[] = IDEAS) =>
   film.process.submit(
     "concept",
-    IDEAS.map((id) => option(id)).map((o) => ({ id: o.id, line: o.sentence })),
+    ids.map(option).map((o) => ({ id: o.id, line: o.sentence })),
   );
+const notes = async (ids?: string[]) => {
+  const answer = await submit(ids);
+  assert.ok(answer.ok, JSON.stringify(answer));
+  return (answer.ok && answer.notes) || [];
+};
 const record = (id: string) =>
   JSON.parse(readFileSync(join(film.dir, `sketches/${id}/sketch.json`), "utf8"));
 const there = (path: string) => existsSync(join(film.dir, path));
@@ -317,5 +332,155 @@ describe("a sketch and the approvals", () => {
     await render("sketches/thread");
     assert.equal(readFileSync(join(film.dir, ".fv/sketches/r1/thread/9x16.html"), "utf8"), first);
     assert.ok(there(".fv/sketches/r2/thread/sketch.mp4"));
+  });
+});
+
+describe("a sketch's writes and a planted link", () => {
+  /** A file outside the film, and what it must still hold. */
+  const outside = () => {
+    const file = join(root, "mine.txt");
+    writeFileSync(file, "mine");
+    return file;
+  };
+  const plant = (path: string, to: string) => {
+    mkdirSync(dirname(join(film.dir, path)), { recursive: true });
+    rmSync(join(film.dir, path), { recursive: true, force: true });
+    symlinkSync(to, join(film.dir, path));
+  };
+
+  for (const path of [
+    "sketches/thread/sketch.json.tmp",
+    "sketches/thread/sketch.json",
+    "sketches/thread/sketch.mp4",
+    "sketches/thread/strip.png",
+    "sketches/thread/strip.tmp.png",
+    ".fv/frames/.sketches/thread/9x16.mp4",
+    ".fv/sketches/r1/thread/sketch.json",
+    ".fv/sketches/r1/thread/sketch.mp4",
+  ]) {
+    test(`at ${path} is never written through`, async () => {
+      const mine = outside();
+      page("thread", 5);
+      plant(path, mine);
+      await render("sketches/thread");
+      assert.equal(readFileSync(mine, "utf8"), "mine");
+    });
+  }
+
+  test("in the place of a round's folder leaves what it points at", async () => {
+    const theirs = join(root, "theirs");
+    mkdirSync(theirs);
+    writeFileSync(join(theirs, "sketch.json"), "mine");
+    plant(".fv/sketches/r1/thread", theirs);
+    await made("thread");
+    assert.deepEqual(readdirSync(theirs), ["sketch.json"]);
+    assert.equal(readFileSync(join(theirs, "sketch.json"), "utf8"), "mine");
+  });
+
+  for (const name of ["sketch.json.tmp", "sketch.json"]) {
+    test(`at ${name} is not written through by a submit either`, async () => {
+      const mine = outside();
+      plant(`sketches/thread/${name}`, mine);
+      await notes();
+      assert.equal(readFileSync(mine, "utf8"), "mine");
+    });
+  }
+});
+
+describe("after the owner sent the ideas back", () => {
+  const round = async () => {
+    await submit();
+    film.process.openGate("concept");
+    await film.process.decide(GATE, "changes", "again");
+  };
+
+  test("the command a note gives renders a renamed idea's sketch", async () => {
+    await made("thread");
+    await made("cards");
+    await round();
+    concept(["thread", "boats"]);
+    const said = await notes(["thread", "boats"]);
+    assert.equal(said.length, 1);
+    assert.match(said[0] as string, /^idea boats has no sketch: .*render sketches\/boats, then/);
+    await made("boats");
+    assert.deepEqual(await notes(["thread", "boats"]), []);
+    film.process.openGate("concept");
+    await assert.rejects(render("sketches/boats"), RefusalError);
+    await film.process.decide(GATE, "approve");
+    await assert.rejects(render("sketches/boats"), RefusalError);
+  });
+
+  test("the new round's folder has a sketch carried over unchanged", async () => {
+    await made("thread");
+    await round();
+    await submit();
+    for (const name of ["9x16.html", "sketch.mp4", "strip.png", "sketch.json"]) {
+      assert.ok(there(`.fv/sketches/r2/thread/${name}`), name);
+    }
+  });
+
+  test("a second submit of the same round starts no new one", async () => {
+    await submit();
+    await made("thread");
+    await submit();
+    assert.ok(there(".fv/sketches/r1/thread/sketch.mp4"));
+    assert.ok(!there(".fv/sketches/r2"));
+  });
+});
+
+describe("a video that is not its page's", () => {
+  test("is named with the command, marked, and still submitted", async () => {
+    await made("thread");
+    await made("cards");
+    page("thread", 5, "other colours");
+    assert.deepEqual(await notes(), [
+      "idea thread has a sketch older than its page: run framevise render sketches/thread, " +
+        "then framevise submit concept",
+    ]);
+    assert.equal(record("thread").stale, true);
+    assert.equal(record("cards").stale, undefined);
+    await render("sketches/thread");
+    assert.deepEqual(await notes(), []);
+    assert.equal(record("thread").stale, undefined);
+  });
+
+  test("beside a failed record is named too", async () => {
+    await made("thread");
+    await made("cards");
+    write("sketches/thread/sketch.json", `{"status":"failed","format":"9x16"}`);
+    const [said] = await notes();
+    assert.match(said ?? "", /^idea thread has a sketch whose last render failed: run/);
+    assert.equal(record("thread").status, "failed");
+  });
+
+  test("an idea submitted with none is recorded as having none", async () => {
+    await notes();
+    assert.deepEqual(record("thread"), { status: "none", format: "9x16" });
+  });
+});
+
+describe("a sketch's page", () => {
+  test("of another size than the format is refused, naming both", async () => {
+    page("thread", 5, "", ` data-width="480" data-height="270"`);
+    assert.match(
+      misses(await render("sketches/thread")),
+      /9x16\.html is 480 x 270, and 9x16 is 270 x 480: set data-width and data-height/,
+    );
+    page("thread", 5, "", "");
+    assert.match(
+      misses(await render("sketches/thread")),
+      /declares no size, and 9x16 is 270 x 480/,
+    );
+  });
+
+  test("is read where an attribute of its root holds a >", async () => {
+    page("thread", 5, "", ` data-note="a > b"${SIZE}`);
+    write(
+      "sketches/thread/9x16.html",
+      `<html><head><script>"<p data-composition-id=x data-duration=99>"</script></head><body>` +
+        `<div data-composition-id="main" data-label='1 > 0' data-duration="5"${SIZE}></div>`,
+    );
+    const response = await render("sketches/thread");
+    assert.equal(response.status, "done", JSON.stringify(response));
   });
 });

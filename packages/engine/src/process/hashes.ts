@@ -26,6 +26,8 @@ import { RefusalError } from "./refusal.ts";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** JSON with every object's keys in order, so writing the same values again changes nothing. */
+const SKETCH_RECORD = /^sketches\/[^/]+\/sketch\.json(\.tmp)?$/;
+
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -118,6 +120,8 @@ async function collect(
       for (const name of readdirSync(found).sort()) {
         if (name.startsWith(".")) continue;
         const own = posix.join(at, name);
+        // A sketch's record is the engine's own word on it, written as the concept is submitted.
+        if (SKETCH_RECORD.test(own)) continue;
         const to = real(own);
         if (to !== undefined && statSync(to).isDirectory()) walk(own);
         else names.push(own);

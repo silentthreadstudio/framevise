@@ -5,8 +5,7 @@
  * agent and `sketch.json` saying how it went and how long it took. A sketch that failed leaves its
  * record and no video. Each round's page and outputs are copied to `.fv/sketches/r<n>/<idea>/`.
  */
-import { copyFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { renameSync, rmSync } from "node:fs";
 import type { BeatFilm, Film as FilmSpec, FormatId, RenderRequest } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { filmPath } from "../film/confine.ts";
@@ -19,6 +18,16 @@ import { localExec, run as runProgram } from "../media/exec.ts";
 import { SILENT } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
 import { SKETCHES } from "../process/inputs.ts";
+import {
+  keepSketch,
+  SKETCH,
+  type SketchRecord,
+  STRIP_TEMP,
+  sketchFile,
+  sketchRound,
+  sketchSource,
+  writeSketchRecord,
+} from "../process/outputs.ts";
 import type { Film } from "./films.ts";
 import type { Asked, Render, Unit } from "./work.ts";
 
@@ -28,26 +37,14 @@ const refuse = (message: string) => new RefusalError({ error: "validation", mess
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const VIDEO = "sketch.mp4";
-const STRIP = "strip.png";
-const RECORD = "sketch.json";
-const sketchFile = (id: string, name: string) => `${SKETCHES}${id}/${name}`;
 /** The shortest and longest a sketch may be, seconds. */
 const SKETCH_SECONDS = [5, 8] as const;
 
 /** The files a render of a sketch writes into its folder: none is part of its picture. */
-export const sketchOutputs = (id: string) => [VIDEO, STRIP, RECORD].map((n) => sketchFile(id, n));
+export const sketchOutputs = (id: string) =>
+  [...Object.values(SKETCH), STRIP_TEMP].map((name) => sketchFile(id, name));
 
 const secondsSince = (began: number) => Math.round((Date.now() - began) / 100) / 10;
-
-/** Whether the concept is submitted and its gate has not been opened yet. */
-export function conceptUnopened(journal: Journal, film: Film): boolean {
-  return (
-    film.process.mode === "film" &&
-    journal.submissions(film.slug).some((s) => s.stage.id === "concept") &&
-    !journal.gates(film.slug).some((g) => g.stage === "concept")
-  );
-}
 
 /** The concept step renders sketches and nothing else, and no other step renders one. */
 export function refuseStep(film: Film, sketch: boolean): void {
@@ -60,12 +57,58 @@ export function refuseStep(film: Film, sketch: boolean): void {
   throw new RefusalError({ error: "out_of_order", message });
 }
 
-/** The length a page declares on its root, in seconds; undefined when it declares none. */
-function declaredSeconds(html: string): number | undefined {
-  const page = html.replace(/<!--[\s\S]*?-->/g, "");
-  const root = /<[a-z][^<>]*\sdata-composition-id\s*=[^<>]*>/i.exec(page)?.[0];
-  const found = root && /\sdata-duration\s*=\s*["']?\s*(\d+(?:\.\d+)?)/i.exec(root)?.[1];
-  return found ? Number(found) : undefined;
+/** A tag's text, a `>` inside a quoted value being part of it. */
+const INSIDE = `(?:"[^"]*"|'[^']*'|[^'">])*`;
+/** Comments and the elements whose content is text: nothing in them is the page's root. */
+const NOT_MARKUP = new RegExp(
+  `<!--[\\s\\S]*?-->|<(script|style|textarea|title)\\b${INSIDE}>[\\s\\S]*?</\\1\\s*>`,
+  "gi",
+);
+
+/** The attributes of the page's root, the first element with `data-composition-id`. */
+function rootOf(html: string): Map<string, string> | undefined {
+  const tags = html
+    .replace(NOT_MARKUP, "")
+    .matchAll(new RegExp(`<[a-z][^\\s/>]*(${INSIDE})>`, "gi"));
+  for (const [, inside = ""] of tags) {
+    const attributes = new Map(
+      [...inside.matchAll(/([^\s"'=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)].map(
+        (m) => [(m[1] as string).toLowerCase(), m[2] ?? m[3] ?? m[4] ?? ""],
+      ),
+    );
+    if (attributes.has("data-composition-id")) return attributes;
+  }
+  return undefined;
+}
+
+/** The number an attribute of the root holds; undefined when it holds none. */
+function numberOf(root: Map<string, string> | undefined, name: string): number | undefined {
+  const value = root?.get(name)?.trim();
+  const number = value ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/** Why a page is no sketch of the film: its length, then its size. */
+function unfit(
+  page: string,
+  seconds: number | undefined,
+  root: Map<string, string> | undefined,
+  size: { w: number; h: number } | undefined,
+  format: string,
+): string | undefined {
+  const [least, most] = SKETCH_SECONDS;
+  if (seconds === undefined || seconds < least || seconds > most) {
+    const found = seconds === undefined ? "declares no length" : `is ${seconds} s long`;
+    return `${page} ${found}, and a sketch is ${least} to ${most} s: set data-duration on its root`;
+  }
+  const w = numberOf(root, "data-width");
+  const h = numberOf(root, "data-height");
+  if (!size || (w === size.w && h === size.h)) return undefined;
+  const found = w === undefined || h === undefined ? "declares no size" : `is ${w} x ${h}`;
+  return (
+    `${page} ${found}, and ${format} is ${size.w} x ${size.h}: ` +
+    "set data-width and data-height on its root"
+  );
 }
 
 /**
@@ -86,8 +129,9 @@ export function sketchUnit(
   }
   const page = sketchFile(id, `${format}.html`);
   const html = readFilmFile(film.dir, page).toString("utf8");
-  const seconds = declaredSeconds(html);
-  const round = journal.submissions(film.slug).filter((s) => s.stage.id === "concept").length + 1;
+  const root = rootOf(html);
+  const seconds = numberOf(root, "data-duration");
+  const round = sketchRound(journal, film.slug);
   const part: Part = {
     id: `.sketches/${id}`,
     dir: `${SKETCHES}${id}`,
@@ -97,12 +141,10 @@ export function sketchUnit(
     offset: 0,
   };
   const unit = { part, format, from: 0, to: part.count };
-  const [least, most] = SKETCH_SECONDS;
-  if (seconds === undefined || seconds < least || seconds > most) {
-    const found = seconds === undefined ? "declares no length" : `is ${seconds} s long`;
-    const why = `${page} ${found}, and a sketch is ${least} to ${most} s: set data-duration on its root`;
+  const why = unfit(page, seconds, root, spec.formats[format], format);
+  if (why !== undefined) {
     clearSketch(film.dir, id);
-    keepSketch(
+    keepRecord(
       film.dir,
       { ...unit, sketch: { id, seconds: seconds ?? 0, round } },
       { status: "failed", reason: why, seconds: 0, format },
@@ -111,53 +153,21 @@ export function sketchUnit(
   }
   // Found before any job starts, as every composition is.
   sources(film.dir, part, format);
-  return { ...unit, sketch: { id, seconds, round } };
-}
-
-/** What `sketch.json` holds. */
-export interface SketchRecord {
-  status: "done" | "failed";
-  reason?: string;
-  /** How long it took to make, seconds. */
-  seconds: number;
-  /** How long it plays, seconds. */
-  length?: number;
-  format: FormatId;
-  picture?: string;
-}
-
-export function readSketch(dir: string, id: string): Partial<SketchRecord> | undefined {
-  try {
-    const text = readFilmFile(dir, sketchFile(id, RECORD)).toString("utf8");
-    return (JSON.parse(text) as Partial<SketchRecord> | null) ?? undefined;
-  } catch {
-    return undefined;
-  }
+  return { ...unit, sketch: { id, seconds: seconds as number, round } };
 }
 
 /** Takes away what the last render of a sketch made, so that none of it stands for the next. */
 export function clearSketch(dir: string, id: string): void {
-  for (const name of [VIDEO, STRIP, RECORD]) {
+  for (const name of [...Object.values(SKETCH), STRIP_TEMP]) {
     rmSync(filmPath(dir, sketchFile(id, name), { linkItself: true }), { force: true });
   }
 }
 
 /** Writes the record, and keeps the page and what was made of it with the concept's round. */
-function keepSketch(dir: string, unit: Unit, record: SketchRecord): void {
+function keepRecord(dir: string, unit: Unit, record: SketchRecord): void {
   const { id, round } = unit.sketch as NonNullable<Unit["sketch"]>;
-  const file = filmPath(dir, sketchFile(id, RECORD));
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(`${file}.tmp`, file);
-  const kept = `.fv/sketches/r${round}/${id}`;
-  rmSync(filmPath(dir, kept), { recursive: true, force: true });
-  mkdirSync(filmPath(dir, kept), { recursive: true });
-  for (const name of [`${record.format}.html`, VIDEO, STRIP, RECORD]) {
-    const from = filmPath(dir, sketchFile(id, name));
-    if (statSync(from, { throwIfNoEntry: false })?.isFile()) {
-      copyFileSync(from, filmPath(dir, `${kept}/${name}`));
-    }
-  }
+  writeSketchRecord(dir, id, record);
+  keepSketch(dir, id, round, record.format);
 }
 
 /** Records why a sketch could not be made; a record that cannot be written is one more miss. */
@@ -170,7 +180,7 @@ export function sketchFailed(
 ): void {
   try {
     clearSketch(dir, (unit.sketch as NonNullable<Unit["sketch"]>).id);
-    keepSketch(dir, unit, {
+    keepRecord(dir, unit, {
       status: "failed",
       reason: why.slice(0, 500),
       seconds: secondsSince(began),
@@ -195,17 +205,23 @@ export async function drawnSketch(
 ): Promise<void> {
   const sketch = unit.sketch as NonNullable<Unit["sketch"]>;
   const { format } = unit;
+  // Taken now that the frames are verified; the encoding looks at the folder once more.
+  const source = sketchSource(film.dir, sketch.id);
   const path = await encodeSketch(scheduler, film, spec, unit, hash, render, asked);
-  const kept = before?.status === "done" && before.picture === hash ? before.seconds : undefined;
-  keepSketch(film.dir, unit, {
+  const kept = before?.status === "done" && before.source === source ? before.seconds : undefined;
+  keepRecord(film.dir, unit, {
     status: "done",
     seconds: kept ?? secondsSince(began),
     length: sketch.seconds,
     format,
-    picture: hash,
+    source,
   });
   const video = { beat: sketch.id, format, path, frames: unit.to - unit.from };
-  render.outputs.push(video, { beat: sketch.id, format, path: sketchFile(sketch.id, STRIP) });
+  render.outputs.push(video, {
+    beat: sketch.id,
+    format,
+    path: sketchFile(sketch.id, SKETCH.strip),
+  });
 }
 
 /** The sketch's frames as `sketch.mp4`, silent, and as a strip of eight of them. */
@@ -220,7 +236,7 @@ async function encodeSketch(
 ): Promise<string> {
   const { part, format } = unit;
   const { id, seconds } = unit.sketch as NonNullable<Unit["sketch"]>;
-  const path = sketchFile(id, VIDEO);
+  const path = sketchFile(id, SKETCH.video);
   // Encoded beside the frames, so that the job's own file is no change to the sketch's folder.
   const encoded = `${FRAMES}/.sketches/${id}/${format}.mp4`;
   const frames = filmPath(film.dir, framesFolder(part.id, format));
@@ -249,11 +265,14 @@ async function encodeSketch(
   renameSync(filmPath(film.dir, encoded), filmPath(film.dir, path));
   const last = unit.to - 1;
   const picked = Array.from({ length: 8 }, (_, i) => `eq(n\\,${Math.round((last * i) / 7)})`);
-  const strip = filmPath(film.dir, sketchFile(id, STRIP));
+  // As the record is written: beside, under a name nothing stands at, then renamed over.
+  const temp = sketchFile(id, STRIP_TEMP);
+  rmSync(filmPath(film.dir, temp, { linkItself: true }), { force: true });
   await runProgram(localExec, [
-    ...["ffmpeg", "-v", "error", "-y", "-i", filmPath(film.dir, path)],
+    ...["ffmpeg", "-v", "error", "-n", "-i", filmPath(film.dir, path)],
     ...["-vf", `select=${picked.join("+")},scale=-2:480,tile=8x1:padding=8:color=white`],
-    ...["-frames:v", "1", strip],
+    ...["-frames:v", "1", filmPath(film.dir, temp)],
   ]);
+  renameSync(filmPath(film.dir, temp), filmPath(film.dir, sketchFile(id, SKETCH.strip)));
   return path;
 }

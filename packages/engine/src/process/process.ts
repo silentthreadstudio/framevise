@@ -40,7 +40,7 @@ import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts"
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
 import { approvalsOf, type Inputs } from "./inputs.ts";
-import { sketchNotes } from "./outputs.ts";
+import { sketchNotes, sketchRound } from "./outputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {
@@ -348,7 +348,7 @@ export function openProcess({
         for (const gate of skipped) gates.append(gate);
       });
       if (skipped.length > 0) gates.changed(skipped.map((g) => g.gate_id));
-      const notes = lab ? [] : sketchNotes(dir, record);
+      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film));
       return {
         ok: true,
         ...(v.stage.gate ? { gate: v.stage.gate } : {}),
