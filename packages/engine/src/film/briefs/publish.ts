@@ -1,2 +1,2 @@
-/** No rules yet: an empty brief is left out of the step. */
-export const BRIEF: readonly string[] = [];
+/** A film submitted past package stands here: nothing more to do either. */
+export { BRIEF } from "./package.ts";

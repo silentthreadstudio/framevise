@@ -4,7 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
-import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { briefFor } from "../../src/film/briefs/index.ts";
+import { importedDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
 import { ASSEMBLE_KIND } from "../../src/jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../../src/jobs/hyperframes.ts";
 import { MIX_KIND } from "../../src/jobs/mix.ts";
@@ -15,8 +16,6 @@ const expects = (definition: ProcessDefinition) =>
   Object.fromEntries(definition.stages.map((s) => [s.id, s.expects]));
 
 const REPO = join(import.meta.dirname, "../../../..");
-/** Stages whose skill is not written yet: T47 and T48 take theirs off this list. */
-const NO_SKILL_YET = ["assemble", "critique", "film", "package", "publish"];
 const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
 
 describe("stageGraph", () => {
@@ -34,15 +33,43 @@ describe("stageGraph", () => {
     );
   });
 
-  test("names skills and agents as they ship", () => {
-    for (const { id, agent, skill } of stageGraph().stages) {
-      if (NO_SKILL_YET.includes(id)) {
-        assert.ok(!skillShips(`fv-${id}`), `${id}: its skill ships; name it and unlist the stage`);
-        continue;
-      }
-      assert.ok(skillShips(skill ?? ""), `${id}: no skills/${skill}`);
+  /** The steps of a new film up to and with the one whose approval finishes it. */
+  const made = () => {
+    const { stages } = stageGraph();
+    return stages.slice(0, stages.findIndex((s) => s.gate === "film") + 1);
+  };
+
+  test("names a skill that ships, and such an agent or none, up to the film's approval", () => {
+    assert.equal(made().at(-1)?.id, "film");
+    for (const { id, agent, skill } of made()) {
+      assert.ok(skillShips(skill), `${id}: no skills/${skill}`);
+      if (agent === NONE) continue;
       assert.ok(existsSync(join(REPO, "agents", `${agent}.md`)), `${id}: no agents/${agent}.md`);
     }
+  });
+
+  test("asks nothing after the film's approval, and says the film is finished", () => {
+    const after = stageGraph().stages.slice(made().length);
+    assert.deepEqual(
+      after.map((s) => s.id),
+      ["package", "publish"],
+    );
+    for (const { id, agent, skill, expects, allowedJobs, gate } of after) {
+      assert.deepEqual([agent, skill, expects, allowedJobs, gate], [NONE, NONE, [], [], undefined]);
+      assert.match(briefFor(id).join("\n"), /film is finished.*\n.*submit nothing/);
+    }
+  });
+
+  test("leaves the finishing steps to the main session", () => {
+    const own = made().filter((s) => s.skill === "fv-finish");
+    assert.deepEqual(
+      own.map((s) => [s.id, s.agent]),
+      [
+        ["assemble", NONE],
+        ["critique", NONE],
+        ["film", NONE],
+      ],
+    );
   });
 
   test("the beat builder preloads the techniques, and names the skill of each of its steps", () => {

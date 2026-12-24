@@ -123,6 +123,12 @@ export function importedDefinition(): ProcessDefinition {
   };
 }
 
+/**
+ * In place of a name, where no agent or no skill does a step: the main session does it, by its skill
+ * or, with none, by its brief alone. Every step up to the film's approval names a skill.
+ */
+export const NONE = "none";
+
 /** Where a new film keeps each stage's outputs, when it differs from an imported film's. */
 const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
   research: [
@@ -139,12 +145,15 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
   styleframes: ["styleframes/"],
   script: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
   film: [`${DELIVERABLE_RENDERS}/`],
+  // The film ends at its approval, so these leave nothing.
+  package: [],
+  publish: [],
 };
 
 /**
  * A new film's stage fields that differ from an imported film's: the agents and skills framevise
- * ships, by their shipped names (a stage whose agent or skill is not written yet keeps the plain
- * one), and the styleframes step's render job.
+ * ships, by their shipped names (`NONE` where none does the step), and the render jobs of the
+ * concept and styleframes steps.
  */
 const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   research: { agent: "fv-researcher", skill: "fv-research" },
@@ -158,6 +167,12 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   },
   beat: { agent: "fv-beat-builder", skill: "fv-beat" },
   build: { agent: "fv-beat-builder", skill: "fv-build" },
+  // The finished film is the main session's: it talks to the owner, which a subagent cannot.
+  assemble: { agent: NONE, skill: "fv-finish" },
+  critique: { agent: NONE, skill: "fv-finish" },
+  film: { agent: NONE, skill: "fv-finish" },
+  package: { agent: NONE, skill: NONE },
+  publish: { agent: NONE, skill: NONE },
   // The script step ends with the grey film: every beat as boxes, watched before its look.
   script: {
     agent: "fv-director",

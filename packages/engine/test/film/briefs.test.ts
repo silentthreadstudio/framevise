@@ -20,9 +20,9 @@ describe("stage briefs", () => {
     }
   });
 
-  test("package and publish have no rules yet", () => {
+  test("every default stage has rules of its own", () => {
     const empty = DEFAULT_STAGES.filter((stage) => briefFor(stage).length === 0);
-    assert.deepEqual(empty, ["package", "publish"]);
+    assert.deepEqual(empty, []);
     assert.deepEqual(briefFor("material"), []);
     assert.deepEqual(briefFor("constructor"), []);
   });
@@ -53,6 +53,16 @@ describe("stage briefs", () => {
       assert.match(brief, /never edit, re-encode or copy a video into film\/renders/);
     });
   }
+
+  test("critique says no critic ships, so the maker judges and says so", () => {
+    assert.match(briefFor("critique").join("\n"), /judge your own film\. Tell the owner/);
+  });
+
+  test("film locks movement and says how a note is handed back", () => {
+    const brief = briefFor("film").join("\n");
+    assert.match(brief, /Movement and words are locked/);
+    assert.match(brief, /framevise note ready <id> --fix <file> --say/);
+  });
 
   test("research gives the date's format", () => {
     assert.match(briefFor("research").join("\n"), /date is YYYY-MM-DD/);
