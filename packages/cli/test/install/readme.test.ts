@@ -1,5 +1,5 @@
 /**
- * The README's Start and Remove commands, run as written in a temp HOME with a stand-in `claude`.
+ * The README's commands. Start and Remove are run as written in a temp HOME with stand-in hosts.
  * Each line is either run here or listed as checked by hand, so a new one cannot go untried.
  */
 import assert from "node:assert/strict";
@@ -14,12 +14,18 @@ import { script } from "./helpers.ts";
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const README = readFileSync(join(REPO, "README.md"), "utf8");
 
-/** Checked by hand: they need the network, or start the host. */
+/** Not run here: they need the network, start a host, install a tool or are the whole gate. */
 const BY_HAND = [
   "git clone https://github.com/silentthreadstudio/framevise.git",
   "cd framevise",
   "bun install",
   "claude",
+  "opencode",
+  "brew install ffmpeg",
+  "brew install uv",
+  "bun run gate   # typecheck, lint, dependency rules, every test",
+  "UV_OFFLINE=1 bun run gate",
+  "bun run --cwd workers/capture browser",
 ];
 
 /** The lines of the `sh` block under a heading. */
@@ -40,6 +46,8 @@ const RUN = {
     "cd ~/framevise-films",
     "framevise install --host claude",
   ],
+  OpenCode: ["framevise install --host opencode"],
+  Develop: [],
   Remove: [
     'export PATH="$(bun pm bin -g):$PATH"',
     "cd ~/framevise-films",
@@ -53,14 +61,41 @@ const RUN = {
   ],
 };
 
+/** The commands written in the running text of `part`: those in backticks that start as one does. */
+function inline(part: string): string[] {
+  const text = part.replaceAll(/```[\s\S]*?```/g, "");
+  return [...text.matchAll(/`([^`]+)`/g)]
+    .map((found) => (found[1] ?? "").replaceAll(/\s+/g, " "))
+    .filter((code) => /^(framevise install|opencode$|brew |bun |UV_OFFLINE=)/.test(code));
+}
+
+/** The README from a heading to the next, or the one sentence that gives the OpenCode lines. */
+const section = (heading: string) => README.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+const openCode = /For OpenCode,[^\n]*\n/.exec(README)?.[0] ?? "";
+
+const WRITTEN: Record<keyof typeof RUN, () => string[]> = {
+  Start: () => block("Start"),
+  OpenCode: () => inline(openCode),
+  Remove: () => block("Remove"),
+  Develop: () => [...block("Develop"), ...inline(section("Develop"))],
+};
+
 for (const [heading, run] of Object.entries(RUN)) {
   test(`every command under ${heading} is run here or listed as checked by hand`, () => {
+    const written = WRITTEN[heading as keyof typeof RUN]();
+    assert.ok(written.length > 0, heading);
     assert.deepEqual(
-      block(heading).filter((line) => !BY_HAND.includes(line)),
+      written.filter((line) => !BY_HAND.includes(line)),
       run,
     );
   });
 }
+
+test("every command named in What you need is listed as checked by hand", () => {
+  const named = inline(section("What you need"));
+  assert.deepEqual(named, ["brew install uv", "brew install ffmpeg"]);
+  for (const command of named) assert.ok(BY_HAND.includes(command), command);
+});
 
 /** Waits for the engine to have removed its lock, at most 5 s. */
 async function stopped(lock: string): Promise<void> {
@@ -84,6 +119,7 @@ test("the README's commands set framevise up, and remove it", async () => {
     const fake = join(root, "fake");
     for (const dir of [home, fake]) mkdirSync(dir);
     script(join(fake, "claude"), 'echo "2.1.353 (Claude Code)"');
+    script(join(fake, "opencode"), 'echo "v2.6.4"');
     // Bun's folders are in the temp HOME: the real ones are never written.
     // A short engine home: the temp HOME's own is too long a socket path.
     const engine = join(root, "e");
@@ -103,7 +139,13 @@ test("the README's commands set framevise up, and remove it", async () => {
     const films = join(home, "framevise-films");
     const bin = join(home, ".bun", "bin");
 
-    const said = sh([...RUN.Start, "framevise status --json || true", "framevise new a-film"]);
+    const said = sh([
+      ...RUN.Start,
+      ...RUN.OpenCode,
+      "framevise status --json || true",
+      "framevise new a-film",
+    ]);
+    assert.ok(existsSync(join(films, ".opencode")));
     assert.ok(existsSync(join(films, ".claude", "skills", "fv-directing", "SKILL.md")));
     assert.ok(existsSync(join(bin, "framevise")));
     assert.ok(!said.includes("not on the PATH"), said);

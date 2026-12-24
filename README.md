@@ -25,10 +25,11 @@ director's approval along the way. You bring the host (Claude Code or OpenCode) 
 - [Bun](https://bun.sh) 1.5 or later, which runs framevise.
 - [Node](https://nodejs.org) 24 or later, which runs HyperFrames, the renderer. The first render fetches
   HyperFrames from npm.
-- [uv](https://docs.astral.sh/uv/), which runs the audio worker that mixes the sound.
-- `ffmpeg`, which reads and writes picture and sound.
+- [uv](https://docs.astral.sh/uv/), which runs the audio worker that mixes the sound. On a Mac with
+  [Homebrew](https://brew.sh): `brew install uv`.
+- `ffmpeg`, which reads and writes picture and sound. On a Mac with Homebrew: `brew install ffmpeg`.
 - [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai) 2.6.4 or later, which does
-  the work with the model you choose.
+  the work with the model you choose. Sign in to it before you start.
 
 ## Start
 
