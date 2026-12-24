@@ -300,6 +300,8 @@ export function createWork({
     const scene = {
       name: sketch?.id ?? part.id,
       ...(Object.keys(spec.formats).length > 1 && { format }),
+      // A window, the one part with no folder of its own, counts its frames from the film's start.
+      ...(part.dir === undefined && { ofFilm: true }),
     };
     const { project, composition } = sources(film.dir, part, format);
     const folder = framesFolder(part.id, format);

@@ -542,7 +542,9 @@ async function pagesOf(
       const roots = part.dir === undefined ? part.roots : beatRoots(dir, part);
       const drawn = sources(dir, { ...part, roots }, format);
       const many = Object.keys(film.formats).length > 1;
-      const scene = { name: part.id, ...(many && { format }) };
+      // A window, which has no folder of its own, counts its frames from the film's start.
+      const ofFilm = part.dir === undefined;
+      const scene = { name: part.id, ...(many && { format }), ...(ofFilm && { ofFilm }) };
       return { film: context.border, ...drawn, frame: frame - part.offset, scene };
     } catch (e) {
       return { why: e instanceof Error ? e.message : String(e) };

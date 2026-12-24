@@ -169,13 +169,22 @@ export interface Scene {
   name: string;
   /** The page's format, where the film has more than one: said in the log line of a stuck one. */
   format?: FormatId;
+  /** A window's page: its frames are counted from the start of the film, not of the scene. */
+  ofFilm?: boolean;
 }
 
-const frameAt = (frame: number, fps: number) => `frame ${frame} (${(frame / fps).toFixed(1)} s)`;
+const frameAt = (frame: number, fps: number, ofFilm?: boolean) =>
+  `frame ${frame} (${(frame / fps).toFixed(1)} s)${ofFilm ? " of the film" : ""}`;
 
-/** Where a drawing stands, in the words of a sentence. */
-const stoppedAt = (frame: number, fps: number, scene?: Scene) =>
-  `at ${frameAt(frame, fps)}${scene ? ` of scene ${scene.name}` : ""}`;
+/** Where a drawing stands, in the words of a sentence; more than one scene may draw a frame. */
+function stoppedAt(frame: number, fps: number, scenes: readonly Scene[]): string {
+  const ofFilm = scenes[0]?.ofFilm;
+  const at = `at ${frameAt(frame, fps, ofFilm)}`;
+  const names = [...new Set(scenes.map((s) => s.name))];
+  if (names.length === 0) return at;
+  const named = `${names.length === 1 ? "scene" : "scenes"} ${names.join(" and ")}`;
+  return ofFilm ? `${at}, in ${named}` : `${at} of ${named}`;
+}
 
 /** How long a drawing is let be before it is stopped; the defaults but in tests. */
 export interface Limits {
@@ -635,7 +644,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           return pictures(cache) + pictures(out);
         },
         limitMs: options.limits?.noPictureMs ?? NO_PICTURE_MS,
-        where: () => stoppedAt(reached(), input.fps, input.scene),
+        where: () => stoppedAt(reached(), input.fps, input.scene ? [input.scene] : []),
         format: input.scene?.format,
       };
       const spawned: RunOptions & WatchOptions = {
@@ -653,7 +662,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       if (exit.hung) throw new Error(exit.error);
       if (exit.code !== 0) {
         const named = input.scene ? `scene ${input.scene.name}` : "the page";
-        const stopped = `${named} stopped at ${frameAt(reached(), input.fps)}`;
+        const at = frameAt(reached(), input.fps, input.scene?.ofFilm);
+        const stopped = `${named} stopped at ${at}`;
         throw new Error(failure(chunk, exit, stdout, stopped, ownFolders(input)));
       }
       const files = written(out, chunk);
@@ -1241,7 +1251,7 @@ export function pageCopies(
 ): PageCopies {
   return async (unpaint, asked, exec = localExec) => {
     const out: (PageCopy | { why: string })[] = asked.map(() => ({ why: "no page draws it" }));
-    const pages = new Map<string, { page: PageFrame; frames: [number, number][] }>();
+    const pages = new Map<string, { page: PageFrame; frames: Wanted[] }>();
     for (const [i, frame] of asked.entries()) {
       const page = at(frame);
       if ("why" in page) {
@@ -1250,7 +1260,7 @@ export function pageCopies(
       }
       const key = `${page.film.ino}\0${page.project}\0${page.composition}`;
       const known = pages.get(key) ?? { page, frames: [] };
-      known.frames.push([i, page.frame]);
+      known.frames.push([i, page.frame, page.scene]);
       pages.set(key, known);
     }
     for (const { page, frames } of pages.values()) {
@@ -1270,6 +1280,9 @@ export function pageCopies(
   };
 }
 
+/** A copy asked for: its place in the answer, its frame of the page and the scene that draws it. */
+type Wanted = [at: number, frame: number, scene: Scene | undefined];
+
 /** A snapshot that stopped drawing twice; its message is the sentence for a person. */
 class Stuck extends Error {}
 
@@ -1285,8 +1298,8 @@ function readLimited(dir: string, path: string, max: number, what: string): stri
 }
 
 async function drawCopy(
-  { film, project, composition, scene }: PageFrame,
-  frames: readonly [number, number][],
+  { film, project, composition }: PageFrame,
+  frames: readonly Wanted[],
   unpaint: Unpaint,
   { version, fps }: { version: string; fps: number },
   cli: (version: string) => string[],
@@ -1322,6 +1335,12 @@ async function drawCopy(
       ...NO_TELEMETRY,
       ...historyIn(scratch),
     };
+    /** Where the frame not yet drawn stands: the scene of that frame, not of the run's first. */
+    const stuckAt = () => {
+      const frame = times[Math.min(pictures(shots), times.length - 1)] ?? 0;
+      const scenes = frames.flatMap(([, f, scene]) => (f === frame && scene ? [scene] : []));
+      return stoppedAt(frame, fps, scenes);
+    };
     const spawned: WatchOptions = {
       env,
       // What a stopped try drew must not be taken for the next one's.
@@ -1332,8 +1351,9 @@ async function drawCopy(
       drawing: {
         pictures: () => pictures(shots),
         limitMs: limits.noPictureMs ?? NO_PICTURE_MS,
-        where: () => stoppedAt(times[Math.min(pictures(shots), times.length - 1)] ?? 0, fps, scene),
-        format: scene?.format,
+        where: stuckAt,
+        // One caller draws one format's pages.
+        format: frames[0]?.[2]?.format,
       },
       ...(limits.quietMs && { quietMs: limits.quietMs }),
     };
