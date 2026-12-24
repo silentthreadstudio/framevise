@@ -129,6 +129,8 @@ export const RoomExcused = z.strictObject({
   wide: z.literal(true).optional(),
   /** The names of the scenes. */
   changed: z.array(z.string()).optional(),
+  /** The step was submitted before areas were recorded: nothing says whether `changed` did. */
+  uncompared: z.literal(true).optional(),
 });
 export type RoomExcused = z.infer<typeof RoomExcused>;
 
@@ -145,6 +147,17 @@ const WARNED_MAX = 3;
 /** What the warning over Approve says, on the page and in the app. */
 export const EXCUSED_WARNING = "Text here may be too small to read, and the check did not look.";
 
+/** The same, where the areas cannot be shown to him. */
+export const UNLISTED_WARNING =
+  "Small text may not have been checked here, and framevise cannot show you where.";
+
+/** Every quotation mark, and the signs that pass for one. */
+const QUOTES = /[\p{Quotation_Mark}\u02ba\u02dd\u02ee\u05f4\u2033\u2036]/gu;
+
+/** The agent's words inside their quotes, which nothing in them can close. */
+const quoted = (reason: string) =>
+  VISIBLE.test(reason) ? `“${reason.replace(QUOTES, "'")}”` : "none given";
+
 /** What is said of one scene: a line that opens to its areas. */
 export interface ExcusedScene {
   scene: string;
@@ -153,15 +166,15 @@ export interface ExcusedScene {
 }
 
 /** The words of `excused`, the same wherever the owner decides. */
-export function excusedWords({ areas, more, wide, changed }: RoomExcused): {
-  /** Only when the areas are wide: what to say over Approve. */
+export function excusedWords({ areas, more, wide, changed = [], uncompared }: RoomExcused): {
+  /** When the areas are wide, or cannot be listed: what to say over Approve. */
   warning?: { lead: string; lines: string[] };
   scenes: ExcusedScene[];
-  /** Areas past those listed, and scenes whose areas cannot be listed. */
+  /** Areas past those listed, and the scenes past those the warning names. */
   also: string[];
 } {
   const said = (a: ExcusedArea) =>
-    `${FORMAT_WORDS[a.format]}, ${a.where}. The agent's reason: “${a.reason}”`;
+    `${FORMAT_WORDS[a.format]}, ${a.where}. The agent's reason: ${quoted(a.reason)}`;
   const byScene = new Map<string, ExcusedArea[]>();
   for (const area of areas) byScene.set(area.scene, [...(byScene.get(area.scene) ?? []), area]);
   const scenes = [...byScene.values()].map((own) => {
@@ -177,22 +190,33 @@ export function excusedWords({ areas, more, wide, changed }: RoomExcused): {
       areas: own.map(said),
     };
   });
+  const lines: string[] = [];
+  if (wide) {
+    const broad = areas.filter((a) => a.wide);
+    lines.push(
+      ...(broad.length > 0
+        ? broad.slice(0, WARNED_MAX).map((a) => `${a.name}, ${said(a)}`)
+        : ["Together, the areas cover a large part of the film."]),
+    );
+    const rest = broad.length - WARNED_MAX;
+    if (rest > 0) lines.push(`And ${rest} more like this, in the list of its scene.`);
+  }
+  const unlisted = changed.map((name) =>
+    uncompared
+      ? `${name}: where small text is not checked cannot be compared with what was sent to you, so it is not listed.`
+      : `${name}: the parts where small text is not checked are not the ones that were sent to you, so they are not listed.`,
+  );
+  lines.push(...unlisted.slice(0, WARNED_MAX));
+  const over = unlisted.slice(WARNED_MAX);
+  if (over.length > 0) {
+    lines.push(`And ${over.length} more ${over.length === 1 ? "scene" : "scenes"} like this.`);
+  }
   const also = [
     ...(more ? [`${more} more ${more === 1 ? "area is" : "areas are"} not listed here.`] : []),
-    ...(changed ?? []).map(
-      (name) =>
-        `${name}: the parts where small text is not checked are not the ones that were sent to you, so they are not listed.`,
-    ),
+    ...over,
   ];
-  if (!wide) return { scenes, also };
-  const broad = areas.filter((a) => a.wide);
-  const lines =
-    broad.length > 0
-      ? broad.slice(0, WARNED_MAX).map((a) => `${a.name}, ${said(a)}`)
-      : ["Together, the areas cover a large part of the film."];
-  const rest = broad.length - WARNED_MAX;
-  if (rest > 0) lines.push(`And ${rest} more like this, in the list of its scene.`);
-  return { warning: { lead: EXCUSED_WARNING, lines }, scenes, also };
+  if (lines.length === 0) return { scenes, also };
+  return { warning: { lead: wide ? EXCUSED_WARNING : UNLISTED_WARNING, lines }, scenes, also };
 }
 
 /**

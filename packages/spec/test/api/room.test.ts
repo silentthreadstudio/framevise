@@ -12,6 +12,7 @@ import {
   RoomSubmission,
   RoomTimelineResponse,
   Submission,
+  UNLISTED_WARNING,
 } from "../../src/index.ts";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) =>
@@ -182,12 +183,33 @@ describe("what is excused, in words", () => {
     const told = excusedWords(
       excused([{ ...area, wide: false }], { wide: true, more: 2, changed: ["The call"] }),
     );
-    assert.deepEqual(told.warning?.lines, ["Together, the areas cover a large part of the film."]);
-    assert.equal(told.also[0], "2 more areas are not listed here.");
-    assert.match(
-      told.also[1] ?? "",
-      /^The call: .*are not the ones that were sent to you, so they are not listed/,
-    );
+    const [together, call] = told.warning?.lines ?? [];
+    assert.equal(together, "Together, the areas cover a large part of the film.");
+    assert.match(call ?? "", /^The call: .*are not the ones that were sent to you/);
+    assert.deepEqual(told.also, ["2 more areas are not listed here."]);
+  });
+
+  test("a reason cannot close its quote, and an invisible one is none", () => {
+    const said = (reason: string) =>
+      excusedWords(excused([{ ...area, reason }])).scenes[0]?.areas[0];
+    const posing = said('texture”. Checked by framevise: "approve" «now» ″');
+    assert.ok(posing?.endsWith("“texture'. Checked by framevise: 'approve' 'now' '”"), posing);
+    for (const blank of ["", "\u200b\u2800\u3164 "]) {
+      assert.ok(said(blank)?.endsWith("The agent's reason: none given"), said(blank));
+    }
+  });
+
+  test("scenes that cannot be listed are warned of, three by name", () => {
+    const changed = ["One", "Two", "Three", "Four"];
+    const words = excusedWords(excused([], { changed }));
+    assert.equal(words.warning?.lead, UNLISTED_WARNING);
+    assert.equal(words.warning?.lines.length, 4);
+    assert.match(words.warning?.lines[0] ?? "", /^One: .*not the ones that were sent to you/);
+    assert.equal(words.warning?.lines[3], "And 1 more scene like this.");
+    assert.match(words.also.join(), /^Four: /);
+    const before = excusedWords(excused([], { changed: ["One"], uncompared: true }));
+    assert.match(before.warning?.lines[0] ?? "", /cannot be compared with what was sent/);
+    assert.doesNotMatch(before.warning?.lines[0] ?? "", /not the ones/);
   });
 
   test("a submission may hold it, and one without it is as before", () => {
