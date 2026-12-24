@@ -299,6 +299,41 @@ describe("checkFloors with glanceAreas", () => {
     assert.equal(said.match(/"word \d+"/g)?.length, 20);
   });
 
+  /** What the list says, at its end, of a name the page's tool cut. */
+  const MORE_THAN_ONE = "; a text over 120 characters may stand for more than one";
+  /** A label of over 120 characters as the page's tool gives it. */
+  const toolCut = (start: string) => `${start.repeat(119).slice(0, 119)}…`;
+
+  test("says once that a name the page's tool cut may stand for more than one text", async () => {
+    const said = await listedOver("toolcut", moving.slice(0, 2), [
+      [text(toolCut("a"))],
+      [text(toolCut("b"))],
+    ]);
+    assert.match(said, /left 2 different texts /);
+    assert.ok(said.endsWith(MORE_THAN_ONE), said);
+    assert.equal(said.split(MORE_THAN_ONE).length, 2, said);
+  });
+
+  test("says it also when the cut name is among the ones only counted", async () => {
+    const lefts = [20, 180, 340];
+    const tops = Array.from({ length: 7 }, (_, i) => 12 + i * 32);
+    const cells = lefts.flatMap((x) => tops.map((y) => [x, y] as const));
+    // 21 places; the one read last is the cut one, past the twenty named.
+    const elements = cells.map(([x, y]) => {
+      const last = x === lefts.at(-1) && y === tops.at(-1);
+      const label = last ? toolCut("z") : `word ${x} ${y}`;
+      return text(label, [x / W, y / H, (x + 80) / W, (y + 20) / H]);
+    });
+    const said = await listedOver("toolcut-more", [picture(12, 5, lefts, tops)], [elements]);
+    assert.ok(!said.includes("zzz"), said);
+    assert.ok(said.endsWith(` and 1 more${MORE_THAN_ONE}`), said);
+  });
+
+  test("says nothing of it for a label of exactly 120 characters the tool did not cut", async () => {
+    const said = await listedOver("whole", moving.slice(0, 1), [[text("a".repeat(120))]]);
+    assert.ok(said.endsWith(`with the words "${"a".repeat(59)}…"`), said);
+  });
+
   test("says how many texts the page has no words for, after the names", async () => {
     const two = picture(40);
     two.set(picture(150).subarray(150 * W * 3, 170 * W * 3), 150 * W * 3);

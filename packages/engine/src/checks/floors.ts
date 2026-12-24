@@ -938,15 +938,22 @@ const NOT_ALIKE = "the page drawn again does not match the frame";
 /** A text's words as the report names them. */
 const cut = (words: string) => (words.length > 60 ? `${words.slice(0, 59)}…` : words);
 
-/**
- * The words the page lists where a line stands: each label there as the page's tool gives it. It
- * gives a label of over 120 characters as its first 119 and an ellipsis, so two texts alike up to
- * there read as one.
- */
-function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
+/** Whether the page's tool cut a label: one over 120 comes as its first 119 and an ellipsis. */
+const toolCut = (label: string) => label.length === 120 && label.endsWith("…");
+
+/** The labels the page lists where a line stands, as its tool gives them. */
+function labelsAt(frame: Picture, copy: PageCopy, line: Box): string[] {
   const at = copy.elements.filter((e) => e.kind === "text" && meets(pixels(e.box, frame), line));
-  return at.flatMap((e) => (e.label ? [e.label] : [])).join(" ");
+  return at.flatMap((e) => (e.label ? [e.label] : []));
 }
+
+/**
+ * The words the page lists where a line stands. Two texts alike up to where the tool cuts read as
+ * one, and ink cannot tell them apart: on real renders some different endings left less ink
+ * unmatched than one sentence drifting did, and a wiped or wrapped sentence far more than either.
+ */
+const wordsAt = (frame: Picture, copy: PageCopy, line: Box) =>
+  labelsAt(frame, copy, line).join(" ");
 
 type Copy = PageCopy | { why: string };
 
@@ -1256,6 +1263,8 @@ async function listed(
 ): Promise<Finding[]> {
   const { format, file, fps, page } = ground;
   const words = new Map<Sighting, string>();
+  /** The sightings named by a label the page's tool cut. */
+  const short = new Set<Sighting>();
   /** Why a sighting's words could not be read. */
   const unread = new Map<Sighting, string>();
   const asked = [...new Set(left.flat().map((s) => s.at))];
@@ -1269,8 +1278,9 @@ async function listed(
         if (!copy || "why" in copy) unread.set(s, copy?.why ?? "no frame was drawn");
         else {
           const frame = { rgb: new Uint8Array(), w: decoded.w, h: decoded.h };
-          const said = wordsAt(frame, copy, s.worst);
-          if (said) words.set(s, said);
+          const labels = labelsAt(frame, copy, s.worst);
+          if (labels.length > 0) words.set(s, labels.join(" "));
+          if (labels.some(toolCut)) short.add(s);
         }
       }
     } finally {
@@ -1290,11 +1300,14 @@ async function listed(
     const notRead = count - all.length - wordless;
     const why = (unread.get(failed.at(-1) as Sighting) ?? "").slice(0, WHY_CHARS);
     const more = all.length - NAMED_WORDS;
+    const doubt = seen.some((s) => short.has(s))
+      ? "; a text over 120 characters may stand for more than one"
+      : "";
     const named = all.length
       ? `, with the words ${names(all).slice(0, NAMED_WORDS).join(", ")}` +
         `${more > 0 ? ` and ${more} more` : ""}` +
         `${wordless > 0 ? ` and ${wordless} the page has no words for` : ""}` +
-        `${notRead > 0 ? ` and ${notRead} whose words were not read: ${why}` : ""}`
+        `${notRead > 0 ? ` and ${notRead} whose words were not read: ${why}` : ""}${doubt}`
       : count === 0
         ? ""
         : notRead === 0
