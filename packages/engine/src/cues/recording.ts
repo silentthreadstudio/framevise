@@ -16,6 +16,7 @@ import {
   sourceFrame,
   type TakeSound,
 } from "@framevise/spec";
+import { RefusalError } from "../process/refusal.ts";
 import { type MarkSource, toFrame } from "./build.ts";
 import type { EventKind, Take, TakeEvent, TakeFrame } from "./take.ts";
 
@@ -25,6 +26,8 @@ export type Takes = Readonly<Record<string, Take>>;
 export const TAKE_JSON_FRAMES_MAX = 60_000;
 /** The most key sounds a film may place. */
 export const TAKE_SOUNDS_MAX = 5_000;
+
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 /** Where a beat is on the film: its start in seconds and its frames `[from, to)`. */
 interface Span {
@@ -193,7 +196,7 @@ export function beatTakes(film: BeatFilm, takes: Takes): Map<string, BeatTake> {
     const plays = playing(film.beats[i] as BeatFilm["beats"][number], takes);
     if (plays.length === 0) continue;
     if (span.to - span.from > TAKE_JSON_FRAMES_MAX) {
-      throw new Error(
+      throw refuse(
         `beat "${shortName(span.id)}" plays a recording for more than ${TAKE_JSON_FRAMES_MAX} ` +
           "frames: shorten it or cut it into several beats",
       );
@@ -249,7 +252,7 @@ export function takeSoundCues(
     for (const play of playing(film.beats[i] as BeatFilm["beats"][number], takes)) {
       for (const { event, frame } of showings(film.fps, span, play, kinds)) {
         if (out.length >= TAKE_SOUNDS_MAX) {
-          throw new Error(
+          throw refuse(
             `beat "${shortName(span.id)}" source "${shortName(play.source)}": more than ` +
               `${TAKE_SOUNDS_MAX} key sounds: take some kinds out of takeSounds`,
           );

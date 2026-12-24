@@ -11,11 +11,13 @@ import {
   type AssetId,
   type Beat,
   type BeatFilm,
+  beatPlays,
   type FormatId,
-  voiceSource,
+  filmSources,
+  type VoiceSource,
   WorkerResult,
 } from "@framevise/spec";
-import type { CueTable } from "../cues/index.ts";
+import type { CueTable, TakeSoundCue } from "../cues/index.ts";
 import { type Exec, localExec } from "./exec.ts";
 import { peakOffset, probe } from "./measure.ts";
 
@@ -27,6 +29,8 @@ export interface MixPlan {
   beats: Readonly<Record<string, Beat>>;
   /** The film's cue table (`buildCues`), with no issues left. */
   table: CueTable;
+  /** The film's key sounds (`takeSoundCues`); none when absent. */
+  takeSounds?: readonly TakeSoundCue[];
   /** Each asset id the film uses, as an absolute file path. */
   assets: Readonly<Record<AssetId, string>>;
   deliverable: Deliverable;
@@ -99,8 +103,9 @@ function assetPath(plan: MixPlan, id: AssetId, what: string): string {
 /**
  * Every effect of every beat, in film order, at its resolved time in the plan's format (its cue's
  * time there, else its single time). An effect aligned `peak+1f` moves so its attack peak lands
- * one frame after its cue, which means decoding its file. Refuses a format the film does not
- * declare.
+ * one frame after its cue, which means decoding its file. The key sounds follow, each with its
+ * peak one frame after the first film frame that shows its event. Refuses a format the film does
+ * not declare.
  */
 export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promise<PlacedEffect[]> {
   if (!Object.hasOwn(plan.film.formats, plan.format)) {
@@ -137,6 +142,25 @@ export async function placeEffects(plan: MixPlan, exec: Exec = localExec): Promi
       });
     }
   }
+  /** Each file is decoded once, however many events it sounds for. */
+  const peaks = new Map<string, number>();
+  for (const s of plan.takeSounds ?? []) {
+    if (!Object.hasOwn(plan.beats, s.beat)) continue;
+    const file = assetPath(plan, s.asset, `beat ${s.beat} takeSounds`);
+    const peak = peaks.get(file) ?? (await peakOffset(file, { start: 0, dur: null }, exec));
+    peaks.set(file, peak);
+    out.push({
+      beat: s.beat,
+      id: s.mark,
+      cue: s.cue,
+      at: s.cue + 1 / plan.film.fps - peak,
+      file,
+      in: 0,
+      dur: null,
+      gainDb: s.gainDb,
+      pan: 0,
+    });
+  }
   return out;
 }
 
@@ -153,26 +177,36 @@ function within<T extends { from: number; to: number }>(
   });
 }
 
-/** What a mix of `film` or of one of its beats speaks, on that mix's own clock. */
+/** The film's voices, as listed. */
+const voicesOf = (film: BeatFilm): VoiceSource[] =>
+  filmSources(film).filter((s): s is VoiceSource => s.kind === "voice");
+
+/**
+ * What a mix of `film` or of one of its beats speaks, on that mix's own clock. A clip of a source
+ * but `voice` names it.
+ */
 export function voicePlan(film: BeatFilm, table: CueTable, beat?: string) {
-  if (!voiceSource(film)) return undefined;
+  const voices = new Set(voicesOf(film).map((v) => v.id));
+  if (voices.size === 0) return undefined;
   const starts = beatStarts(film);
   const only = beat === undefined ? undefined : film.beats.find((b) => b.id === beat);
   const from = beat === undefined ? 0 : (starts.get(beat) ?? 0);
-  const clips = film.beats.flatMap((b) =>
-    b.voice && (beat === undefined || b.id === beat)
-      ? [
-          {
-            from: b.voice.slice[0],
-            to: b.voice.slice[1],
-            at: (starts.get(b.id) ?? 0) - from + b.voice.at,
-          },
-        ]
-      : [],
-  );
+  const clips = film.beats.flatMap((b) => {
+    if (beat !== undefined && b.id !== beat) return [];
+    return beatPlays(b)
+      .filter((p) => voices.has(p.source))
+      .flatMap(({ source, segments }) =>
+        segments.map((s) => ({
+          from: s.from,
+          to: s.to,
+          at: (starts.get(b.id) ?? 0) - from + s.at,
+          ...(source === "voice" ? {} : { source }),
+        })),
+      );
+  });
   if (clips.length === 0) return undefined;
   const words = Object.entries(table.marks)
-    .filter(([mark]) => mark.startsWith("voice:") && mark.endsWith(".start"))
+    .filter(([mark]) => voices.has(mark.slice(0, mark.indexOf(":"))) && mark.endsWith(".start"))
     .map(([mark, start]) => ({ start: start.t, end: table.marks[`${mark.slice(0, -6)}.end`]?.t }))
     .filter((w): w is { start: number; end: number } => w.end !== undefined)
     .sort((a, b) => a.start - b.start);
@@ -194,8 +228,15 @@ export async function mixJob(
   exec: Exec = localExec,
 ): Promise<{ id: string; task: "mix"; input: Record<string, unknown> }> {
   const { film, table, beat } = plan;
-  const source = voiceSource(film);
+  const voices = voicesOf(film);
+  const [first] = voices;
   const voice = voicePlan(film, table, beat);
+  /** The worker's clips: one of another voice than the first names that voice's take. */
+  const clips = voice?.clips.map(({ source, ...clip }) => {
+    const own = voices.find((v) => v.id === (source ?? "voice"));
+    if (!own || own === first) return clip;
+    return { ...clip, file: assetPath(plan, own.take, `the take of voice ${own.id}`) };
+  });
   const starts = beatStarts(film);
   const only = beat === undefined ? undefined : film.beats.find((b) => b.id === beat);
   if (beat !== undefined && !only) throw new Error(`the film has no beat ${beat} to mix`);
@@ -222,8 +263,8 @@ export async function mixJob(
       ...(mix.duck ? { duck: mix.duck } : {}),
       duration,
       outDir: plan.outDir,
-      ...(voice && source
-        ? { voice: { file: assetPath(plan, source.take, "the voice take"), ...voice } }
+      ...(voice && first
+        ? { voice: { file: assetPath(plan, first.take, "the voice take"), ...voice, clips } }
         : {}),
       ...(music
         ? {

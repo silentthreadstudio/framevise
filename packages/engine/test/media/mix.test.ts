@@ -3,13 +3,14 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { Beat, SfxEvent } from "@framevise/spec";
-import { buildCues } from "../../src/cues/index.ts";
+import { buildCues, takeSoundCues } from "../../src/cues/index.ts";
 import type { Exit } from "../../src/jobs/index.ts";
 import type { Exec } from "../../src/media/exec.ts";
-import { probe } from "../../src/media/measure.ts";
+import { peakOffset, probe } from "../../src/media/measure.ts";
 import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
 import { wav } from "../../src/media/synth.ts";
-import { beat } from "../cues/film.ts";
+import { beat, VOICE } from "../cues/film.ts";
+import { SCREEN, take } from "../cues/take.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, scratch, tone } from "./fixtures.ts";
 
@@ -336,5 +337,80 @@ describe("runMix through the audio worker", () => {
       /effect 0 .* starts 0.6 s in, past the end of its 0.5 s file/,
     );
     assert.equal(existsSync(join(at("job-late"), "job.json")), false);
+  });
+});
+
+describe("a mix with a recording and two voices", () => {
+  /** One beat: the old voice slice, a second voice and the screen, whose keys tick. */
+  async function twice(): Promise<MixPlan> {
+    const base = await plan();
+    const [first] = base.film.beats;
+    assert.ok(first);
+    const film = {
+      ...base.film,
+      timeline: undefined,
+      beats: [
+        {
+          ...first,
+          voice: { slice: [0, 1.5] as [number, number], at: 0.2 },
+          plays: [
+            { source: "host", segments: [{ from: 1.5, to: 2, at: 1.4 }] },
+            { source: "screen", segments: [{ from: 0, to: 1, at: 0.5, rate: 0.5 }] },
+          ],
+        },
+      ],
+      sources: [{ id: "voice", ...VOICE }, { id: "host", ...VOICE, take: "take-2" }, SCREEN],
+    };
+    const beats = {
+      a: { ...beat("a", {}), takeSounds: { key: { asset: "click", gainDb: -12 } } },
+    };
+    const takes = { screen: take(60, [["key-1", 6, "a"]]) };
+    const words = [...WORDS, { id: "w1", text: "hi", start: 1.6, end: 1.9, source: "host" }];
+    const { table, issues } = buildCues({ film, beats, words, takes });
+    assert.deepEqual(issues, []);
+    return {
+      ...base,
+      film,
+      beats,
+      table,
+      takeSounds: takeSoundCues(film, beats, takes),
+      assets: { ...base.assets, "take-2": await tone(at("host.wav"), 2, 500) },
+    };
+  }
+
+  test("places a key sound's peak one frame after the frame that shows the key", async () => {
+    const p = await twice();
+    const [tick] = await placeEffects(p);
+    assert.ok(tick);
+    // Take frame 6 (0.2 s) at half speed from 0.5 s: film second 0.9, frame 27.
+    assert.equal(tick.cue, 27 / 30);
+    const peak = await peakOffset(tick.file);
+    assert.ok(near(tick.at + peak, 28 / 30), `peak at ${tick.at + peak}`);
+    assert.deepEqual([tick.id, tick.beat, tick.gainDb, tick.pan], ["screen:key-1", "a", -12, 0]);
+  });
+
+  test("speaks each clip from its own voice's take, and ducks under both voices' words", async () => {
+    const p = await twice();
+    const { input } = await mixJob("job", p);
+    const voice = input.voice as {
+      file: string;
+      clips: { file?: string; at: number }[];
+      words: { start: number }[];
+    };
+    assert.equal(voice.file, p.assets["take-1"]);
+    assert.deepEqual(
+      voice.clips.map((c) => [c.at, c.file]),
+      [
+        [0.2, undefined],
+        [1.4, p.assets["take-2"]],
+      ],
+    );
+    assert.equal(voice.words.length, 3);
+  });
+
+  test("is mixed by the worker", async () => {
+    const p = { ...(await twice()), outDir: at("mix/two") };
+    const out = await runMix(await mixJob("two", p), { worker: WORKER, dir: at("jobs/two") });
+    assert.ok(existsSync(out.mix));
   });
 });

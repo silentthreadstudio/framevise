@@ -8,8 +8,15 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type AssetId, type BeatFilm, type FormatId, voiceSource } from "@framevise/spec";
-import { buildCues } from "../cues/index.ts";
+import {
+  type AssetId,
+  type BeatFilm,
+  beatPlays,
+  type FormatId,
+  filmSources,
+  type VoiceSource,
+} from "@framevise/spec";
+import { buildCues, takeSoundCues } from "../cues/index.ts";
 import { inside } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import type { FilmFolder } from "../film/read.ts";
@@ -42,16 +49,23 @@ export interface VideoSound {
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 /** Whether the film, or one beat of it, has anything to hear by plan. */
-export function sounds(folder: Pick<FilmFolder, "film" | "beats">, beat?: string): boolean {
-  const { film, beats } = folder;
+export function sounds(
+  folder: Pick<FilmFolder, "film" | "beats" | "takes">,
+  beat?: string,
+): boolean {
+  const { film, beats, takes = {} } = folder;
   if (!("beats" in film)) return false;
   const own = film.beats.filter((b) => beat === undefined || b.id === beat);
   return (
     film.sound.music !== undefined ||
-    (voiceSource(film) !== undefined && own.some((b) => b.voice)) ||
-    own.some((b) => (beats[b.id]?.sfx.length ?? 0) > 0)
+    own.some((b) => beatPlays(b).some((p) => voicesOf(film).some((v) => v.id === p.source))) ||
+    own.some((b) => (beats[b.id]?.sfx.length ?? 0) > 0) ||
+    takeSoundCues(film, beats, takes).some((s) => own.some((b) => b.id === s.beat))
   );
 }
+
+const voicesOf = (film: BeatFilm): VoiceSource[] =>
+  filmSources(film).filter((s): s is VoiceSource => s.kind === "voice");
 
 /** The real file an asset names, which must lie in the film folder. */
 function assetFile(dir: string, path: string): string {
@@ -76,10 +90,10 @@ export async function soundOf(
   format: FormatId,
   digests: Map<string, string> = new Map(),
 ): Promise<VideoSound> {
-  const { dir, beats, words } = folder;
+  const { dir, beats, words, takes = {} } = folder;
   if (!sounds(folder, beat)) return { hash: SILENT, assets: [] };
   const film = folder.film as BeatFilm;
-  const { table, issues } = buildCues({ film, beats, words });
+  const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) {
     const misses = issues.map((i) => ({ message: `${i.file}${i.path}: ${i.message}` }));
     throw new RefusalError({
@@ -105,7 +119,7 @@ export async function soundOf(
   };
   const time = (t: number) => Math.round((t - from) * 1e6) / 1e6;
   const voice = voicePlan(film, table, beat);
-  const source = voiceSource(film);
+  const [source, ...others] = voicesOf(film);
   const { music, mix, holds = [] } = film.sound;
   const effects = [];
   for (const ref of own) {
@@ -126,6 +140,23 @@ export async function soundOf(
       ]);
     }
   }
+  const takeSounds = takeSoundCues(film, beats, takes).filter((s) =>
+    own.some((b) => b.id === s.beat),
+  );
+  /** Each key sound's asset is digested once, however many events it sounds for. */
+  const heard = new Map<AssetId, string>();
+  const keys = [];
+  for (const s of takeSounds) {
+    const sum = heard.get(s.asset) ?? (await digest(s.asset, `beat ${s.beat} takeSounds`));
+    heard.set(s.asset, sum);
+    keys.push([sum, time(s.cue), s.gainDb]);
+  }
+  // The other voices' takes, and the key sounds, are added only when there are any: the hash of a
+  // film without them stays as it was.
+  const more: string[] = [];
+  for (const other of others) {
+    if (voice) more.push(await digest(other.take, `the take of voice ${other.id}`));
+  }
   const made = {
     fps: film.fps,
     duration: beat === undefined ? filmSeconds(film) : (own[0]?.dur ?? 0),
@@ -133,11 +164,12 @@ export async function soundOf(
     holds: holds.map((h) => [time(h.from), time(h.to)]).filter(([, to]) => (to as number) > 0),
     voice:
       voice && source
-        ? [await digest(source.take, "the voice take"), voice.clips, voice.words]
+        ? [await digest(source.take, "the voice take"), voice.clips, voice.words, ...more]
         : null,
     music: music ? [await digest(music.asset, "the music"), from] : null,
     sections: own.map((b) => [time(starts.get(b.id) ?? 0), b.dur]),
     effects,
+    ...(keys.length > 0 ? { takeSounds: keys } : {}),
   };
   return {
     hash: createHash("sha256").update(JSON.stringify(made)).digest("hex"),
@@ -145,6 +177,7 @@ export async function soundOf(
       film,
       beats,
       table,
+      ...(takeSounds.length > 0 ? { takeSounds } : {}),
       assets: files,
       deliverable: "film",
       format,
