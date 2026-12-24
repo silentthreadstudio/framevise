@@ -13,7 +13,16 @@
  * written again until the journal takes it. A refused write that only shows how a job goes is
  * logged and nothing else. The cap is checked at submit, and again right before a paid request is
  * sent, against what is charged by then; a cap that cannot be read sends nothing. A journaled figure
- * is replaced by what a run returns only with a figure that is not lower; `spend()` may lower it.
+ *
+ * Which figure counts for a job:
+ * - the provider's figure replaces the estimate, also when it is lower;
+ * - what a run returns never lowers a journaled figure, and an estimate never replaces a
+ *   provider's: only `spend()` lowers one;
+ * - of a figure the journal refused and the one it holds, the higher counts;
+ * - a waiting job reserves its estimate against later submits, and nothing at the check right
+ *   before a request is sent;
+ * - only a job's first estimate is checked against the cap (see `runner.ts`).
+ *
  * The slot a process takes is held by that process and freed only when the engine sees it exit,
  * never because a client went away. Each job's status lands in the journal.
  */

@@ -45,7 +45,9 @@ export interface RunContext {
    * before, and the job keeps it however it ends, an engine kill included. A runner with a
    * `provider` calls it with its estimate, `estimated`, before anything that may be charged, and
    * again once the provider says what it took, or once it is certain that nothing was. When the
-   * first estimate throws, nothing is counted: the runner must then send nothing.
+   * first estimate throws, nothing is counted: the runner must then send nothing. Only that first
+   * estimate is checked against the film's cap: a later one is taken as it comes, so a runner
+   * that makes a second paid request has nothing that stops it at the cap.
    */
   spend(credits: number, estimated?: boolean): void;
   /**

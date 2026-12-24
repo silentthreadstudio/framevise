@@ -83,7 +83,8 @@ ELEVENLABS_VOICE_ID=your-voice-id
 ```
 
 A film's `budget.credits` caps what a provider may be charged, but up to two takes already sent can pass it,
-by whatever the provider charges for them.
+by whatever the provider charges for them. What a film has spent is counted under its `id`, so a film given a
+new `id` starts a new count.
 
 The file must be readable by you only:
 
