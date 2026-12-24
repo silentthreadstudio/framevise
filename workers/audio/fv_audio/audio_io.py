@@ -1,5 +1,6 @@
 """Sound files in and out. Decoding and the compressor run in ffmpeg, as a separate program."""
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -17,7 +18,10 @@ SR = 48000  # every bus runs at 48 kHz; the K-weighting coefficients in loudness
 QUIET_SECONDS = 120
 LOOKS = 12  # in QUIET_SECONDS
 # Progress is new output, more of an input file read, an output file written to, or this much more processor
-# time: a run may say nothing for long and still work. So one that hangs while it spins is not caught.
+# time, of the program and all it started (ffmpeg may be a wrapper script): a run may say nothing for long and
+# still work. Three hangs are not ended: one that spins looks like work; one while ps cannot say, since the only
+# other bound would be on how long an honest silent run may take; and one the system cannot kill (stuck on a
+# dead drive), whose exit is waited for.
 CPU_SECONDS = 0.2
 # The containers a sound file may be. A playlist (hls, concat, dash) names other files or addresses and
 # can keep ffmpeg waiting for ever, so it is not one.
@@ -93,7 +97,7 @@ def _attempt(args: list[str], data: bytes | None, stdin, stdout) -> subprocess.C
 
     hung = False
     try:
-        last, mark, quiet = shown(), None, 0
+        last, seen, gained, quiet = shown(), None, 0.0, 0
         while True:
             try:
                 child.wait(QUIET_SECONDS / LOOKS)
@@ -102,15 +106,17 @@ def _attempt(args: list[str], data: bytes | None, stdin, stdout) -> subprocess.C
                 pass
             now = shown()
             if now != last:
-                last, mark, quiet = now, None, 0
+                last, seen, gained, quiet = now, None, 0.0, 0
                 continue
-            cpu = _cpu_seconds(child.pid)
-            if cpu is None:
+            times = _cpu_seconds(child.pid)
+            if times is None:
                 continue
-            if mark is not None and cpu - mark >= CPU_SECONDS:
-                mark, quiet = cpu, 0
+            if seen is not None:  # one by one, since a child that ended takes its time out of the sum
+                gained += sum(max(0.0, t - seen.get(p, 0.0)) for p, t in times.items())
+            seen = times
+            if gained >= CPU_SECONDS:
+                gained, quiet = 0.0, 0
                 continue
-            mark = cpu if mark is None else mark
             quiet += 1
             if quiet >= LOOKS:
                 hung = True
@@ -121,6 +127,11 @@ def _attempt(args: list[str], data: bytes | None, stdin, stdout) -> subprocess.C
         child.wait()
         for t in threads:
             t.join(5)
+        if not any(t.is_alive() for t in threads):  # closing a pipe a thread still reads would wait for it
+            for pipe in (child.stdin, child.stdout, child.stderr):
+                if pipe:
+                    with contextlib.suppress(BrokenPipeError):
+                        pipe.close()
     if hung:
         return None
     out = b"".join(said["out"]) if child.stdout else None
@@ -135,28 +146,40 @@ def _ps(*args: str) -> str:
         return ""
 
 
-def _cpu_seconds(pid: int) -> float | None:
-    """The processor time `pid` has taken, from ps's [[days-]hours:]minutes:seconds."""
-    said = _ps("-o", "time=", "-p", str(pid)).strip()
-    if not said:
+def _tree(pid: int, table: dict[int, list[str]]) -> list[int]:
+    """`pid` and everything below it, by a table of pid to [ppid, ...]."""
+    below: dict[int, list[int]] = {}
+    for child, (parent, *_) in table.items():
+        below.setdefault(int(parent), []).append(child)
+    tree = [pid]
+    for p in tree:
+        tree += below.get(p, [])
+    return tree
+
+
+def _table(columns: str) -> dict[int, list[str]]:
+    return {int(pid): rest for pid, *rest in map(str.split, _ps("-A", "-o", f"pid=,ppid={columns}").splitlines())}
+
+
+def _cpu_seconds(pid: int) -> dict[int, float] | None:
+    """The processor time of `pid` and of each process below it, from ps's [[days-]hours:]minutes:seconds."""
+    table = _table(",time=")
+    if pid not in table:
         return None
-    days, _, clock = said.rpartition("-")
-    seconds = 0.0
-    for part in clock.split(":"):
-        seconds = seconds * 60 + float(part.replace(",", "."))
-    return seconds + 86400 * int(days or 0)
+
+    def seconds(time: str) -> float:
+        days, _, clock = time.rpartition("-")
+        total = 0.0
+        for part in clock.split(":"):
+            total = total * 60 + float(part.replace(",", "."))
+        return total + 86400 * int(days or 0)
+
+    return {p: seconds(table[p][1]) for p in _tree(pid, table) if p in table}
 
 
 def _kill_tree(pid: int) -> None:
     """Kills `pid` and everything below it. They stay in the worker's group, which a cancelled job ends."""
-    below: dict[int, list[int]] = {}
-    for line in _ps("-A", "-o", "pid=,ppid=").splitlines():
-        child, parent = map(int, line.split())
-        below.setdefault(parent, []).append(child)
-    tree = [pid]
-    for p in tree:
-        tree += below.get(p, [])
-    for p in tree:
+    for p in _tree(pid, _table("")):
         try:
             os.kill(p, signal.SIGKILL)
         except ProcessLookupError:

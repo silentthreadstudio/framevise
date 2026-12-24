@@ -1,10 +1,12 @@
 """An ffmpeg or ffprobe that stops answering is stopped, tried once more, and then named. Stand-ins:
 shell scripts put first on the PATH, each noting its pid."""
 
+import gc
 import os
 import subprocess
 import sys
 import time
+import warnings
 
 import pytest
 from conftest import speechy
@@ -29,7 +31,7 @@ def stand_in(tmp_path, monkeypatch):
     """`make(body, name)` puts a program of that name first on the PATH and returns its starts' pids."""
     pids: list[int] = []
 
-    def make(body: str, name: str = "ffmpeg", quiet: float = 1.0):
+    def make(body: str, name: str = "ffmpeg", quiet: float = 1.5):
         here = tmp_path / "bin"
         here.mkdir(exist_ok=True)
         (here / name).write_text(f"#!/bin/sh\nhere='{here}'\necho $$ >> \"$here/pids\"\n{body}\n")
@@ -91,17 +93,20 @@ def test_a_file_it_wrote_to_is_as_it_was_before_the_second_try(stand_in, tmp_pat
 @pytest.mark.parametrize(
     "body",
     [
-        "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo $i; sleep 0.25; done",
+        "i=0; while [ $i -lt 20 ]; do i=$((i+1)); echo $i; sleep 0.25; done",
         # A third of one processor for 4 s, with nothing said or written.
-        f"exec '{sys.executable}' -c 'import time\nend=time.time()+4\nwhile time.time()<end:\n"
+        f"exec '{sys.executable}' -c 'import time\nend=time.time()+6\nwhile time.time()<end:\n"
         " t=time.time()+0.03\n while time.time()<t: pass\n time.sleep(0.06)'",
+        # The same in a child of a wrapper script, which itself only waits.
+        f"'{sys.executable}' -c 'import time\nend=time.time()+6\nwhile time.time()<end:\n"
+        " t=time.time()+0.03\n while time.time()<t: pass\n time.sleep(0.06)'; exit 0",
     ],
 )
 def test_a_slow_program_that_moves_is_never_stopped(stand_in, body):
-    starts = stand_in(body, quiet=1.8)
+    starts = stand_in(body, quiet=3.0)
     began = time.monotonic()
     assert shell_of(["ffmpeg"]).returncode == 0
-    assert time.monotonic() - began > 2.5
+    assert time.monotonic() - began > 4
     assert len(starts()) == 1
 
 
@@ -124,7 +129,7 @@ def test_one_that_fails_by_itself_is_not_tried_again(stand_in):
 )
 def test_every_ffmpeg_of_the_worker_is_watched(stand_in, tmp_path, call):
     write_wav(tmp_path / "a.wav", speechy(0.1))
-    starts = stand_in(HANGS, quiet=0.6)
+    starts = stand_in(HANGS, quiet=1.5)
     with pytest.raises(audio_io.Hung, match=f"ffmpeg {SENTENCE}"):
         call(tmp_path / "a.wav")
     assert len(starts()) == 2
@@ -133,7 +138,7 @@ def test_every_ffmpeg_of_the_worker_is_watched(stand_in, tmp_path, call):
 
 def test_a_hung_ffprobe_is_not_called_a_broken_file(stand_in, tmp_path):
     write_wav(tmp_path / "a.wav", speechy(0.1))
-    starts = stand_in(HANGS, "ffprobe", quiet=0.6)
+    starts = stand_in(HANGS, "ffprobe", quiet=1.5)
     with pytest.raises(JobError, match=f"ffprobe {SENTENCE}"):
         transcript.probe(tmp_path / "a.wav")
     assert len(starts()) == 2
@@ -141,6 +146,15 @@ def test_a_hung_ffprobe_is_not_called_a_broken_file(stand_in, tmp_path):
 
 def test_nor_is_a_hung_decode_of_it(stand_in, tmp_path):
     write_wav(tmp_path / "a.wav", speechy(0.1))
-    stand_in(HANGS, quiet=0.6)
+    stand_in(HANGS, quiet=1.5)
     with pytest.raises(JobError, match=f"ffmpeg {SENTENCE}"):
         transcript.sound_of(tmp_path / "a.wav")
+
+
+def test_no_pipe_is_left_for_the_collector_to_close(stand_in):
+    stand_in("echo no such filter >&2; exit 1")
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        audio_io.run_program(["ffmpeg"], "reading a.wav", data=bytes(8_000_000))
+        gc.collect()
+    assert [str(w.message) for w in warned if w.category is ResourceWarning] == []
