@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { RoomFile, RoomFilmResponse } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
+import { Research } from "../../../src/renderer/features/gate-board/Research.tsx";
 import * as app from "../../../src/renderer/features/gate-board/research-rules.ts";
 import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { Markdown, safeAddress } from "../../../src/renderer/shared/review/Markdown.tsx";
@@ -87,6 +88,39 @@ describe("one rule in two places", () => {
     for (const text of ["# T\nbody", "## T\r\nbody", "# T", "# \u2028\nx", "#T\nx"]) {
       expect(app.headed(text, "n")).toEqual(page.headed(text, "n"));
     }
+    for (const path of [...PATHS, "a/b-c_d.tar.gz", ".env", "research/x.md", "---.md"]) {
+      expect(app.titleOf(path)).toBe(page.titleOf(path));
+    }
+    for (const kind of ["document", "image", "audio", "video", "other"]) {
+      expect(app.isMedia({ kind })).toBe(page.isMedia({ kind }));
+    }
+    for (const [answer, asked] of [
+      ["None.", false],
+      ["\n none \n", false],
+      ["None, the idea is clear.", false],
+      ["None needed.", false],
+      ["1. Who is it for?", true],
+      ["None of these is sure. Which one?", true],
+      ["Nonetheless, one: how long?", true],
+      ["None.\n\n1. How long?", true],
+    ] as const) {
+      expect([answer, app.asks(answer)]).toEqual([answer, asked]);
+      expect([answer, page.asks(answer)]).toEqual([answer, asked]);
+    }
+    const said = (gate: string, verdict: string) => ({
+      gate_id: `one.${gate}`,
+      decision: { verdict },
+    });
+    for (const decisions of [
+      [],
+      [said("research", "approve")],
+      [said("concept", "changes")],
+      [said("concept", "approve")],
+      [said("concept", "approve"), said("concept", "changes")],
+    ]) {
+      expect(app.ideaChosen(decisions, "one")).toBe(page.ideaChosen(decisions, "one"));
+    }
+    expect(app.ideaChosen([said("concept", "approve")], "one")).toBe(true);
     expect(app.readingOrder(files(PATHS))).toEqual(page.readingOrder(files(PATHS)));
     const record = '{"script":"rounds.py","output":"output.txt","date":"2026-12-24"}';
     expect(app.measurementOf(record)).toEqual(page.measurementOf(record));
@@ -114,7 +148,7 @@ describe("one rule in two places", () => {
 
 const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" });
 
-const board = (submitted: RoomFile[]) =>
+const board = (submitted: RoomFile[], status = "pending", decisions: unknown[] = []) =>
   renderToStaticMarkup(
     <BoardView
       gateId="one.research"
@@ -125,11 +159,18 @@ const board = (submitted: RoomFile[]) =>
           stage: "research",
           gates: [
             {
-              gate: { gate_id: "one.research", stage: "research", status: "pending" },
+              gate: {
+                gate_id: "one.research",
+                stage: "research",
+                status,
+                ...(status === "decided"
+                  ? { decision: { verdict: "approve", at: "2026-12-24T10:00:00Z" } }
+                  : {}),
+              },
               submission: { files: submitted, truncated: false },
             },
           ],
-          decisions: [],
+          decisions,
           notes: [],
           jobs: [],
         } as RoomFilmResponse
@@ -161,6 +202,38 @@ describe("the research board", () => {
     // Every file is waited for, the folded ones too.
     expect(html).toContain("Loading 9 submitted files.");
   });
+});
+
+const questions = (pending: boolean) =>
+  renderToStaticMarkup(
+    <Research
+      files={files(["research/subject.md", "research/data.bin"], "other")}
+      source={{ client, film: "one", revision: "1", report() {}, loads: new Map() }}
+      subject={{ text: "## Questions for you\n\n1. Who is it for?\n" }}
+      wanted={[]}
+      pending={pending}
+      onHeading={() => {}}
+    />,
+  );
+
+describe("once decided, the research board", () => {
+  test("speaks of the note and the box only while the approval waits", () => {
+    expect(questions(true)).toContain("To answer, write");
+    expect(questions(true)).toContain("then tick the box");
+    const after = questions(false);
+    expect(after).not.toMatch(/To answer, write|tick the box/);
+    expect(after).toContain("This file cannot be shown here");
+    const shown = board(files(["research/data.bin"], "other"), "decided");
+    expect(shown).toContain("This file cannot be shown here");
+    expect(shown).not.toMatch(/tick the box|Approving/);
+  });
+});
+
+test("says what approving starts, with an idea already chosen", () => {
+  const chosen = { gate_id: "one.concept", decision: { verdict: "approve", pick: "one" } };
+  const html = board(files(PATHS), "pending", [chosen]);
+  expect(html).not.toContain("Approving starts the ideas");
+  expect(html).toContain("You have already chosen an idea.");
 });
 
 const TURNS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";

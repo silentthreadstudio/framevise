@@ -33,9 +33,15 @@ export const WORDS = {
   starts:
     "Approving starts the ideas: your agent writes up to three from this research, and you " +
     "choose one before anything is built.",
+  startsChosen:
+    "You have already chosen an idea. Approving lets the film go on. You are asked about the " +
+    "ideas again only if their files, or the research behind them, changed.",
   unshown:
     "This file cannot be shown here: it is not plain text, or there is too much to show. Open " +
     "it from the film folder, then tick the box by your decision.",
+  unshownDecided:
+    "This file cannot be shown here: it is not plain text, or there is too much to show. Open " +
+    "it from the film folder.",
   script: "Script",
   output: "What it printed",
   record: "How it was run",
@@ -128,6 +134,21 @@ export function isPlainText(bytes: Buffer): boolean {
   if (end < bytes.length) while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
   const start = bytes.subarray(0, end);
   return isUtf8(start) && !/(?![\t\n\f\r])\p{Cc}/u.test(start.toString("utf8"));
+}
+
+/** Whether the questions section asks anything: one line that begins with "None" does not. */
+export function asks(body: string): boolean {
+  const said = body.trim();
+  return !/^none\b/i.test(said) || /[?\n]/.test(said);
+}
+
+/** Whether an idea is chosen: the last word on the film's concept was an approval. */
+export function ideaChosen(
+  decisions: readonly { gate_id: string; decision: { verdict: string } }[],
+  film: string,
+): boolean {
+  const last = decisions.filter((d) => d.gate_id === `${film}.concept`).at(-1);
+  return last?.decision.verdict === "approve";
 }
 
 export interface Measured {

@@ -16,6 +16,7 @@ import { breakable, Markdown } from "../../shared/review/Markdown.tsx";
 import { named } from "../../shared/review/model.ts";
 import { Notice, Paper } from "../../shared/ui/index.ts";
 import {
+  asks,
   headed,
   IDEA,
   isMedia,
@@ -58,10 +59,11 @@ export function researchEntries(
 }
 
 /** Says a file cannot be shown, and counts it as one the owner must open himself. */
-function Unshown({ file, source }: { file: RoomFile; source: Source }) {
+function Unshown(props: { file: RoomFile; source: Source; pending: boolean }) {
+  const { file, source, pending } = props;
   const { report, revision } = source;
   useEffect(() => report(file.path, "unchecked", revision), [report, file.path, revision]);
-  return <p className="notice">{WORDS.unshown}</p>;
+  return <p className="notice">{pending ? WORDS.unshown : WORDS.unshownDecided}</p>;
 }
 
 /** A file's words as `render` draws them, once they are read. */
@@ -89,10 +91,15 @@ function Words(props: {
 }
 
 /** One file, read and drawn. */
-function Shown(props: { file: RoomFile; source: Source; render(text: string): ReactNode }) {
-  const { file, source } = props;
+function Shown(props: {
+  file: RoomFile;
+  source: Source;
+  pending: boolean;
+  render(text: string): ReactNode;
+}) {
+  const { file, source, pending } = props;
   if (isMedia(file)) return <FileMedia file={file} source={source} />;
-  if (unshowable(file)) return <Unshown file={file} source={source} />;
+  if (unshowable(file)) return <Unshown file={file} source={source} pending={pending} />;
   return <TextOf {...props} />;
 }
 
@@ -120,9 +127,10 @@ function Document(props: {
   file: RoomFile;
   source: Source;
   read?: Read;
+  pending: boolean;
   onHeading(path: string, heading: string): void;
 }) {
-  const { file, source, read, onHeading } = props;
+  const { file, source, read, pending, onHeading } = props;
   const title = titleOf(named(file.path));
   const held = useText(read || unshowable(file) ? undefined : file, source);
   const words = read ?? held;
@@ -139,7 +147,7 @@ function Document(props: {
       <Paper>
         <h2 dir="auto">{heading}</h2>
         {unshowable(file) ? (
-          <Unshown file={file} source={source} />
+          <Unshown file={file} source={source} pending={pending} />
         ) : (
           <Words
             file={file}
@@ -154,8 +162,14 @@ function Document(props: {
   );
 }
 
-function Measurement(props: { id: string; files: RoomFile[]; source: Source; open: boolean }) {
-  const { id, files, source } = props;
+function Measurement(props: {
+  id: string;
+  files: RoomFile[];
+  source: Source;
+  pending: boolean;
+  open: boolean;
+}) {
+  const { id, files, source, pending } = props;
   const record = files.find((f) => f.path === `research/measurements/${id}/measurement.json`);
   const read = useText(record && !unshowable(record) ? record : undefined, source);
   const measured = measurementOf(read.text ?? "");
@@ -176,7 +190,7 @@ function Measurement(props: { id: string; files: RoomFile[]; source: Source; ope
             {label ? " " : ""}
             <span className={label ? "muted path" : "path"}>{breakable(named(file.path))}</span>
           </h3>
-          <Shown file={file} source={source} render={raw} />
+          <Shown file={file} source={source} pending={pending} render={raw} />
         </section>
       ))}
     </details>
@@ -190,10 +204,12 @@ export function Research(props: {
   subject: Read;
   /** The files the owner must open himself: what holds one is unfolded. */
   wanted: readonly string[];
+  /** The approval waits: there is a note to write in and a box to tick. */
+  pending: boolean;
   /** Told what heads a document's sheet, once it has been read. */
   onHeading(path: string, heading: string): void;
 }) {
-  const { files, source, subject, wanted, onHeading } = props;
+  const { files, source, subject, wanted, pending, onHeading } = props;
   const plan = readingOrder(files);
   const sections = lifted(subject.text ?? "").sections;
   const data = plan.others.filter((file) => !isMedia(file));
@@ -206,6 +222,7 @@ export function Research(props: {
           <Shown
             file={plan.idea}
             source={source}
+            pending={pending}
             render={(text) => (
               <div className="said-idea" dir="auto">
                 {named(text.trimEnd())}
@@ -225,7 +242,7 @@ export function Research(props: {
             >
               <h2>{title}</h2>
               <Markdown text={body} rich />
-              {key === "questions" && !/^\s*none\.?\s*$/i.test(body) && (
+              {pending && key === "questions" && asks(body) && (
                 <p className="muted">{WORDS.answer}</p>
               )}
             </section>
@@ -233,17 +250,36 @@ export function Research(props: {
         </Paper>
       )}
       {plan.subject && (
-        <Document file={plan.subject} source={source} read={subject} onHeading={onHeading} />
+        <Document
+          file={plan.subject}
+          source={source}
+          read={subject}
+          pending={pending}
+          onHeading={onHeading}
+        />
       )}
       {plan.documents.map((file) => (
-        <Document key={file.path} file={file} source={source} onHeading={onHeading} />
+        <Document
+          key={file.path}
+          file={file}
+          source={source}
+          pending={pending}
+          onHeading={onHeading}
+        />
       ))}
       {plan.measurements.length > 0 && (
         <section className="research-part" id="measurements" tabIndex={-1}>
           <h2>{WORDS.measurements}</h2>
           <p className="muted">{WORDS.raw}</p>
           {plan.measurements.map(({ id, files }) => (
-            <Measurement key={id} id={id} files={files} source={source} open={open(files)} />
+            <Measurement
+              key={id}
+              id={id}
+              files={files}
+              source={source}
+              pending={pending}
+              open={open(files)}
+            />
           ))}
         </section>
       )}
@@ -267,7 +303,7 @@ export function Research(props: {
                 <span className="path">{breakable(named(file.path))}</span>
               </summary>
               <section className="research-part" id={fileId(file.path)} tabIndex={-1}>
-                <Shown file={file} source={source} render={raw} />
+                <Shown file={file} source={source} pending={pending} render={raw} />
                 <Small file={file} />
               </section>
             </details>

@@ -37,8 +37,10 @@ import type { Film, Films } from "./films.ts";
 import { markdown, spelled } from "./room/markdown.ts";
 import { filmRoot, openFilmFile } from "./room/media.ts";
 import {
+  asks,
   headed,
   IDEA,
+  ideaChosen,
   isMedia,
   lifted,
   measuredFiles,
@@ -285,6 +287,8 @@ const rank = (file: RoomFile) =>
 interface View {
   film: Film;
   gate: Gate;
+  /** An idea has been chosen, so approving the research does not start the ideas. */
+  chosen: boolean;
   options: readonly GateOption[];
   submission: RoomSubmission;
   /** Every submitted path. */
@@ -432,6 +436,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
   return {
     film,
     gate,
+    chosen: ideaChosen(journal.decisions(film.slug), film.slug),
     options,
     submission,
     listed,
@@ -940,7 +945,7 @@ function gateBody(view: View, ask: Ask): string {
 <main${read ? ' class="research"' : ""}>${problem}${notices}${contents}${moments}${files}${aside}</main>
 <aside id="decision" tabindex="-1" aria-labelledby="decision-title">
 <h2 id="decision-title">${pending ? "Your decision" : "Decision"}</h2>
-${read && pending ? `<p id="starts">${WORDS.starts}</p>` : ""}
+${read && pending ? `<p id="starts">${view.chosen ? WORDS.startsChosen : WORDS.starts}</p>` : ""}
 ${decision(view, ask)}
 ${read?.contents ?? ""}
 </aside>
@@ -963,12 +968,18 @@ const pathed = (value: string) => text(value).replaceAll("/", "/<wbr>");
  */
 function researchBody(view: View, media: (path: string) => string) {
   const plan = readingOrder(view.files);
+  // A decided gate has no note to write in and no box to tick.
+  const pending = view.gate.status === "pending";
   const entries: [id: string, label: string][] = [];
   const open = (path: string) =>
     `<a class="open" href="${media(path)}" target="_blank" rel="noopener">Open the file<span class="sr-only"> ${text(path)}</span></a>`;
 
   /** A file's words as `render` draws them, its media, or why neither is here. */
-  const shown = (file: RoomFile, render: (content: string) => string) => {
+  const shown = (
+    file: RoomFile,
+    render: (content: string) => string,
+    held = view.texts.get(file.path),
+  ) => {
     const fault = view.faults.get(file.path);
     if (fault) return `${bad(fault)}${open(file.path)}`;
     const kind = shownIn("research", file);
@@ -983,11 +994,14 @@ function researchBody(view: View, media: (path: string) => string) {
     if (kind === "audio") {
       return `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>${open(file.path)}`;
     }
-    const read = kind === "text" ? view.texts.get(file.path) : undefined;
-    if (!read) return `<div class="notice"><p>${WORDS.unshown}</p></div>${open(file.path)}`;
+    const read = kind === "text" ? held : undefined;
+    if (!read) {
+      const why = pending ? WORDS.unshown : WORDS.unshownDecided;
+      return `<div class="notice"><p>${why}</p></div>${open(file.path)}`;
+    }
     if (read.text === "" && !read.cut) return '<p class="meta">The file is empty.</p>';
     const cut = read.cut
-      ? `${bad(`Only the start of this file is shown. ${OPEN_THEN_TICK}`)}${open(file.path)}`
+      ? `${bad(`Only the start of this file is shown.${pending ? ` ${OPEN_THEN_TICK}` : ""}`)}${open(file.path)}`
       : "";
     return `${cut}${render(read.text)}`;
   };
@@ -1000,14 +1014,15 @@ function researchBody(view: View, media: (path: string) => string) {
   };
   const raw = (content: string) => `<pre class="raw" tabindex="0">\n${text(content)}</pre>`;
 
-  const document = (file: RoomFile) => {
+  const document = (file: RoomFile, held = view.texts.get(file.path)) => {
     const title = titleOf(file.path);
     let heading = title;
-    const body = shown(file, (content) => {
+    const render = (content: string) => {
       const own = headed(content, title);
       heading = own.heading;
       return markdown(own.body);
-    });
+    };
+    const body = shown(file, render, held);
     return section("doc", fileId(file.path), heading, text(heading), `${body}${small(file)}`);
   };
 
@@ -1024,15 +1039,13 @@ function researchBody(view: View, media: (path: string) => string) {
     const read = view.texts.get(SUBJECT);
     const { sections, rest } = lifted(read?.text ?? "");
     for (const { key, title, body } of sections) {
-      const asked = key === "questions" && !/^\s*none\.?\s*$/i.test(body);
+      const asked = pending && key === "questions" && asks(body);
       const hint = asked ? `<p class="meta">${WORDS.answer}</p>` : "";
       out += section(`found ${key}`, `found-${key}`, title, title, `${markdown(body)}${hint}`);
     }
-    if (read) view.texts.set(SUBJECT, { ...read, text: rest });
-    out += document(subject);
-    if (read) view.texts.set(SUBJECT, read);
+    out += document(subject, read && { ...read, text: rest });
   }
-  out += plan.documents.map(document).join("");
+  out += plan.documents.map((file) => document(file)).join("");
 
   /** Folded, and open when something in it needs the owner. */
   const folded = (files: readonly RoomFile[], summary: string, body: string) => {

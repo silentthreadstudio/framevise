@@ -49,7 +49,7 @@ import { Ideas } from "./Ideas.tsx";
 import { focusNote } from "./NoteForm.tsx";
 import { OnThisPage } from "./OnThisPage.tsx";
 import { counted, Research, researchEntries } from "./Research.tsx";
-import { readingOrder, WORDS } from "./research-rules.ts";
+import { ideaChosen, readingOrder, WORDS } from "./research-rules.ts";
 import { boardSubmission, PlayAll, recordPath } from "./Sketches.tsx";
 import { filmTime, type Scale, Styleframes } from "./Styleframes.tsx";
 
@@ -555,6 +555,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             source={source}
             subject={subject}
             wanted={toLook}
+            pending={pending}
             onHeading={onHeading}
           />
         )}
@@ -577,7 +578,11 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
       <aside className="side" ref={side} id={DECISION_ID} tabIndex={-1} aria-label="Decision">
         <h2>{pending ? "Your decision" : "Decision"}</h2>
         {!cards && !research && what && <p className="muted side-what">{what}</p>}
-        {research && pending && <p className="side-what">{WORDS.starts}</p>}
+        {research && pending && (
+          <p className="side-what">
+            {ideaChosen(detail.decisions, film) ? WORDS.startsChosen : WORDS.starts}
+          </p>
+        )}
         {sketches > 1 && <PlayAll count={sketches} />}
         <Decision
           gate={row}

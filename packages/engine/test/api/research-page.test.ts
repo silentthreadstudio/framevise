@@ -224,3 +224,78 @@ describe("the research page", () => {
       },
     ));
 });
+
+/** Words that send the owner to the note or the box beside the verdicts. */
+const ASKS = /To answer, write|tick the box/;
+
+describe("the research page once decided", () => {
+  for (const verdict of ["approve", "changes"]) {
+    test(`speaks of no note and no box after ${verdict}`, () =>
+      withResearch(
+        {
+          "idea.md": "an idea",
+          "research/subject.md": SUBJECT,
+          "research/audience.md": `${"a".repeat(2_000_001)}\n`,
+          "research/measurements/x/data.bin": Buffer.from([0, 1, 2]),
+        },
+        async ({ read, post }) => {
+          const first = await read();
+          const waiting = unescaped(first.text);
+          assert.match(waiting, /To answer, write/);
+          assert.match(waiting, /film folder, then tick the box/);
+          assert.match(waiting, /Only the start of this file is shown\. Open it/);
+          const fields = { seen: seenOn(first.text), verdict, looked: "on", note: "n" };
+          assert.equal((await post(fields)).status, 200);
+          const after = unescaped((await read()).text);
+          assert.doesNotMatch(after, ASKS);
+          assert.match(after, /This file cannot be shown here: [^<]*film folder\./);
+          assert.match(after, /Only the start of this file is shown\./);
+        },
+      ));
+  }
+
+  test("gives no hint under an answer that begins with None", () =>
+    withResearch(
+      { "research/subject.md": "# S\n\n## Questions for you\n\nNone, the idea is clear.\n" },
+      async ({ read }) => {
+        const page = unescaped((await read()).text);
+        assert.match(page, /None, the idea is clear\./);
+        assert.doesNotMatch(page, /To answer, write/);
+      },
+    ));
+});
+
+describe("what approving starts", () => {
+  test("is not new ideas once one is chosen", () =>
+    withHome(async ({ home, film }) => {
+      const stage = (id: string, expects: string[]) => {
+        return { id, gate: id, agent: "a", skill: "s", refs: [], allowedJobs: [], expects };
+      };
+      const stages = [stage("research", ["research/"]), stage("concept", ["concepts.md"])];
+      writeRegistry([{ dir: film, definition: { mode: "film", stages } }], home);
+      put(film, "idea.md", "an idea");
+      put(film, "research/subject.md", "# S\n");
+      put(film, "concepts.md", "# Ideas\n");
+      const client = await reach({ home });
+      const approve = async (id: string, pick?: string) => {
+        const gate_id = `toy.${id}`;
+        await client.gateDecide({ gate_id, verdict: "approve", ...(pick ? { pick } : {}) });
+      };
+      await client.submit({ film, step: "research" });
+      const url = (await client.gateOpen({ film, stage: "research" })).url;
+      const read = async () => unescaped(await (await fetch(url)).text());
+      assert.match(await read(), /Approving starts the ideas:/);
+      await approve("research");
+      const options = [{ id: "one", line: "One." }];
+      await client.submit({ film, step: "concept", options });
+      await client.gateOpen({ film, stage: "concept" });
+      await approve("concept", "one");
+      put(film, "idea.md", "an idea, and one more word");
+      await client.submit({ film, step: "research" });
+      await client.gateOpen({ film, stage: "research" });
+      const again = await read();
+      assert.match(again, /Waiting for your decision\./);
+      assert.doesNotMatch(again, /Approving starts the ideas|you choose one before/);
+      assert.match(again, /<p id="starts">You have already chosen an idea\./);
+    }));
+});
