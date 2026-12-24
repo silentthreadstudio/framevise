@@ -13,6 +13,7 @@ import {
   cpSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readlinkSync,
   renameSync,
   rmSync,
@@ -21,6 +22,8 @@ import { join } from "node:path";
 import type { App } from "electron";
 
 const STORE = "Local Storage";
+/** What a copy is called until it is whole: the store's name and the copying app's PID. */
+const PARTIAL = /^Local Storage\.partial-(\d+)$/;
 
 type DataApp = Pick<App, "getName" | "getPath" | "setPath" | "commandLine">;
 
@@ -36,6 +39,7 @@ export function takeOwnData(app: DataApp): void {
     if (!folderOrNothing(own) || !folderOrNothing(join(own, STORE))) {
       throw new Error(`${own} or its ${STORE} is not a folder`);
     }
+    removeCutOff(own);
     if (!lstat(join(own, STORE)) && lstat(join(old, STORE))?.isDirectory()) {
       // An app of the old kind is writing there. Staying beside it, this one hands over to it.
       if (running(old)) return;
@@ -61,6 +65,16 @@ function folderOrNothing(path: string): boolean {
   return lstat(path)?.isDirectory() ?? true;
 }
 
+/** Removes the copies an app that is gone left unfinished in `own`. */
+function removeCutOff(own: string): void {
+  if (!lstat(own)) return;
+  for (const name of readdirSync(own)) {
+    const pid = PARTIAL.exec(name)?.[1];
+    // One whose app still runs is being written.
+    if (pid && !alive(Number(pid))) rmSync(join(own, name), { recursive: true, force: true });
+  }
+}
+
 /** Copies beside `to` and renames, so a copy that is cut off is never taken for the store. */
 function copyWhole(from: string, to: string): void {
   const partial = `${to}.partial-${process.pid}`;
@@ -83,7 +97,11 @@ function running(folder: string): boolean {
   } catch {
     return false;
   }
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  return pid !== process.pid && alive(pid);
+}
+
+function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;

@@ -103,11 +103,23 @@ describe("the app's data folder", () => {
     chmodSync(second, 0o000);
     expect(move(appData)).toBe(old);
     expect(readdirSync(own)).toEqual([]);
-    // A copy the app was killed in the middle of stays beside, under another name.
-    mkdirSync(join(own, "Local Storage.partial-1"));
+    // What an app killed in the middle of a copy left.
+    mkdirSync(join(own, `Local Storage.partial-${spawnSync("true").pid}`));
     chmodSync(second, 0o600);
     expect(move(appData)).toBe(own);
     expect(readFileSync(join(own, "Local Storage/leveldb/CURRENT"), "utf8")).toBe("x");
+    expect(readdirSync(own)).toEqual(["Local Storage"]);
+  });
+
+  test("removes no other name, no copy still being written and nothing in the old folder", () => {
+    const { appData, old, own } = support();
+    const gone = spawnSync("true").pid;
+    const kept = [`Local Storage.partial-${process.ppid}`, "Local Storage.partial-x", "notes"];
+    for (const name of kept) mkdirSync(join(own, name), { recursive: true });
+    mkdirSync(join(old, `Local Storage.partial-${gone}`));
+    expect(move(appData)).toBe(own);
+    expect(readdirSync(own).sort()).toEqual(["Local Storage", ...kept].sort());
+    expect(readdirSync(old)).toContain(`Local Storage.partial-${gone}`);
   });
 
   test.skipIf(process.getuid?.() === 0)(
@@ -126,18 +138,6 @@ describe("the app's data folder", () => {
       }
     },
   );
-
-  test("follows no link standing where its folder or store goes", () => {
-    for (const at of ["", "Local Storage"]) {
-      const { appData, old, own } = support();
-      const elsewhere = join(appData, "elsewhere");
-      mkdirSync(elsewhere);
-      if (at) mkdirSync(own);
-      symlinkSync(elsewhere, join(own, at));
-      expect(move(appData)).toBe(old);
-      expect(readdirSync(elsewhere)).toEqual([]);
-    }
-  });
 
   test("follows no link standing where its folder or store goes", () => {
     for (const at of ["", "Local Storage"]) {
