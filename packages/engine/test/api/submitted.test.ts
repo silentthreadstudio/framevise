@@ -1572,3 +1572,44 @@ describe("the grey scene rule after more grey films", () => {
     assert.deepEqual([...(await greyScenes(r.journal, r.film, new Map()))], []);
   });
 });
+
+describe("what a refusal at a waiting gate tells a person to do", () => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const approval = async (r: Rig, gate: string) =>
+    (await ways(r, `demo.${gate}`).socket("approve")).text;
+  const videos = async (r: Rig, id: string) => {
+    for (const format of Object.keys(FORMATS)) {
+      await r.make(`beats/${id}/renders/${id}-${format}.mp4`, videoFor(format), id);
+    }
+  };
+  /** The beat gate waiting on a video of each scene in `of`. */
+  async function beatGate(of: string[]) {
+    const r = await rig({ at: "beat" });
+    for (const id of ["b1", "b2"]) await draw(r, id);
+    for (const id of of) await videos(r, id);
+    assert.equal(await r.said(), "");
+    r.film.process.openGate("beat");
+    return r;
+  }
+
+  test("a spare scene video deleted as told is not asked back", async () => {
+    const r = await beatGate(["b1", "b2"]);
+    edit(r.dir, "b2");
+    assert.match(await approval(r, "beat"), /or delete beats\/b2\/renders\/b2-9x16\.mp4/);
+    for (const format of Object.keys(FORMATS)) {
+      rmSync(join(r.dir, `beats/b2/renders/b2-${format}.mp4`));
+    }
+    const said = await approval(r, "beat");
+    assert.doesNotMatch(said, /put (it|them) back/);
+    assert.match(said, /run framevise submit beat/);
+    assert.equal(await r.said(), "");
+  });
+
+  test("the only scene's video is never said to be one to delete", async () => {
+    const r = await beatGate(["b1"]);
+    edit(r.dir, "b1");
+    assert.doesNotMatch(await approval(r, "beat"), /or delete/);
+    rmSync(join(r.dir, "beats/b1/renders/b1-9x16.mp4"));
+    assert.match(await approval(r, "beat"), /b1-9x16\.mp4 is missing: put it back/);
+  });
+});

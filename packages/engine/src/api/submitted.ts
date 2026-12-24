@@ -6,7 +6,7 @@
  * Hashing takes time and gives way, so the film is stamped before it and looked at again after:
  * a file that moved meanwhile is read again, and `then` follows the last look with nothing between.
  */
-import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import {
   type BeatFilm,
@@ -121,6 +121,30 @@ export const showsVideo = (stage: Stage) => {
   const { whole, beats } = places(stage);
   return judgesMade(stage) && (whole !== undefined || beats);
 };
+
+/** Whether the scene has a video in every format, as it lies now. */
+const hasVideos = (dir: string, ref: BeatFilm["beats"][number], formats: readonly string[]) =>
+  formats.every((f) => existsSync(join(dir, ref.dir, "renders", `${ref.id}-${f}.mp4`)));
+
+/**
+ * Of the videos `gone`, those a submit cannot do without: the whole film's, and a scene's once no
+ * scene has a video in every format. A spare scene's video may simply go.
+ */
+export function neededVideos(dir: string, stage: Stage, gone: readonly string[]): string[] {
+  const videos = gone.filter((path) => path.endsWith(".mp4"));
+  const { whole, beats } = places(stage);
+  if (whole) return videos.filter((path) => path.startsWith(`${whole}/`));
+  if (!beats) return [];
+  try {
+    const { film } = readFilm(dir);
+    if (!("beats" in film)) return videos;
+    const formats = Object.keys(film.formats);
+    return film.beats.some((ref) => hasVideos(dir, ref, formats)) ? [] : videos;
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    return videos;
+  }
+}
 
 /** Calls `then` with what keeps the step's videos from being submitted. */
 export async function withMadeMisses<T>(
@@ -357,7 +381,13 @@ async function judge(
     const why = await stale(folder, video, made.from, sha256);
     if (typeof why === "object") return why;
     // A beat's own video is not asked for: one that is out of date may simply go.
-    return why && video.beat ? `${why}, or delete ${path}` : why;
+    // Only a spare one: with no other scene's video there, the step would have none.
+    const spare =
+      video.beat !== undefined &&
+      (spec as BeatFilm).beats.some(
+        (ref) => ref.id !== video.beat && hasVideos(film.dir, ref, formats),
+      );
+    return why && spare ? `${why}, or delete ${path}` : why;
   }
 
   /** Why a video framevise made is no longer the film's; undefined while it is. */

@@ -15,7 +15,7 @@ import {
   type Stage,
   type Submission,
 } from "@framevise/spec";
-import { isSymlink, said } from "../client/registry.ts";
+import { isSymlink, printable, said } from "../client/registry.ts";
 import { briefFor } from "../film/briefs/index.ts";
 import {
   approvedLocks,
@@ -40,7 +40,14 @@ import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
-import { judgesMade, showsVideo, takenAway, unsettled, withMadeMisses } from "./submitted.ts";
+import {
+  judgesMade,
+  neededVideos,
+  showsVideo,
+  takenAway,
+  unsettled,
+  withMadeMisses,
+} from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -379,13 +386,14 @@ export function openFilms(options: FilmsOptions): Films {
         // A submit of a film that lacks a file is refused, so the step is not asked again for it.
         const missing = process.awaitsSubmission(id) ? [] : gone(id, now.get(stage.id));
         // Without an optional file, a sketch say, a submit is taken: then the step is asked again.
-        const refusedToo =
-          missing.length > 0 &&
-          (checkOutputs(dir, sent(stage)).length > 0 ||
-            (showsVideo(stage) && missing.some((name) => name.endsWith(".mp4"))));
-        if (refusedToo) {
-          const [is, them] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
-          const message = `${id} cannot be approved: ${missing.join(" and ")} ${is} missing: put ${them} back and press approve again, or ask for changes`;
+        let needed: string[] = [];
+        if (missing.length > 0 && checkOutputs(dir, sent(stage)).length > 0) needed = missing;
+        else if (missing.length > 0 && showsVideo(stage)) {
+          needed = neededVideos(dir, stage, missing);
+        }
+        if (needed.length > 0) {
+          const [is, them] = needed.length > 1 ? ["are", "them"] : ["is", "it"];
+          const message = `${id} cannot be approved: ${needed.map(printable).join(" and ")} ${is} missing: put ${them} back and press approve again, or ask for changes`;
           throw new RefusalError({ error: "validation", message });
         }
         // This asks for the step again, so it may render, and says what changed.
