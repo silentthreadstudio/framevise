@@ -507,11 +507,28 @@ def match_again(voice: Track, job: MixJob, takes: dict[Path, Signal], ceil: floa
             loud[file], peaks[file] = heard.lufs(), top
     first = job.clips[0].file
     gains = closing_gains(loud, peaks, first, ceil)
-    for file, a, b in where:
-        db = gains.get(file, gains.get(first, 0.0))  # a take too short to measure goes with the first
-        for i, j in blocks(a, max(a, b)):
-            voice.write(i, voice.read(i, j) * 10 ** (db / 20))
+    # A take too short to measure goes with the first.
+    correct(voice, [(a, b, gains.get(file, gains.get(first, 0.0))) for file, a, b in where if b > a])
     return voice
+
+
+def correct(voice: Track, clips: list[tuple[int, int, float]]) -> None:
+    """Each clip's gain in dB over its [a, b), once for each sample. Where clips overlap, the gain goes from one
+    clip's to the other's, each weighing by how far inside it the sample is, so that it never steps."""
+    edges = sorted({edge for a, b, _ in clips for edge in (a, b)})
+    for lo, hi in zip(edges, edges[1:], strict=False):
+        on = [c for c in clips if c[0] <= lo and c[1] >= hi]
+        if not on:
+            continue
+        for i, j in blocks(lo, hi):
+            if len({db for _, _, db in on}) == 1:
+                gain = 10 ** (on[0][2] / 20)
+            else:
+                t = np.arange(i, j)
+                inside = np.array([np.minimum(t - a + 1, b - t) for a, b, _ in on], np.float64)
+                db = np.array([db for _, _, db in on]) @ inside / inside.sum(axis=0)
+                gain = 10 ** (db / 20)[:, None]
+            voice.write(i, voice.read(i, j) * gain)
 
 
 def build_voice(job: MixJob, n: int, notes: list[str]) -> Track:

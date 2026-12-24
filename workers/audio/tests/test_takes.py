@@ -109,3 +109,21 @@ def test_a_take_too_short_to_measure_comes_down_with_the_first_one(monkeypatch):
     monkeypatch.setattr(mix, "closing_gains", lambda *_: {"first": -6.0, "second": -4.0})
     out = mix.match_again(voice, SimpleNamespace(clips=clips), takes, 0.0)
     assert 20 * np.log10(out.read(5 * SR, 5 * SR + 1)[0, 0]) == pytest.approx(-6.0)
+
+
+@pytest.mark.parametrize("second", [(1.5, 3.5), (0.9, 1.1)], ids=["overlapping", "inside the first"])
+def test_the_correction_does_not_step_where_clips_of_two_takes_overlap(monkeypatch, second):
+    lengths = {"first": 2.0, "second": second[1] - second[0]}
+    takes = {f: Signal(int(s * SR), lambda i, j: speechy(2.0, 1)[i:j] * 0.1) for f, s in lengths.items()}
+    at = {"first": 0.0, "second": second[0]}
+    clips = [SimpleNamespace(file=f, at=at[f], start=0.0, end=s) for f, s in lengths.items()]
+    voice = Track(4 * SR)
+    voice.write(0, np.ones((voice.n, 2)))
+    monkeypatch.setattr(mix, "closing_gains", lambda *_: {"first": -3.0, "second": 3.0})
+    db = 20 * np.log10(mix.match_again(voice, SimpleNamespace(clips=clips), takes, 0.0).read(0, voice.n)[:, 0])
+    covered = int(max(2.0, second[1]) * SR)
+    assert np.abs(np.diff(db[:covered])).max() < 0.01  # dB from one sample to the next
+    assert db.min() >= -3.0 - 1e-9 and db.max() <= 3.0 + 1e-9  # no sample takes both gains
+    assert db[0] == pytest.approx(-3.0)
+    if second[1] > 2.0:
+        assert db[int(2.5 * SR)] == pytest.approx(3.0)

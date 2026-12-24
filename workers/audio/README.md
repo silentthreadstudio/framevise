@@ -73,7 +73,8 @@ verdict. The two JSON examples below are checked against those types by
   what the film plays of it: a take with one knock in it would otherwise end quieter than the rest. The
   compressor and limiter move takes apart again, by more for one with a knock or a cough, so where they come
   out over 0.5 LU apart each is corrected once. No take is lifted over the voice's peak limit: where the
-  quieter one has no room, the others come down to it.
+  quieter one has no room, the others come down to it. Where clips overlap, that correction moves gradually
+  from one take's to the other's across the overlap, so it does not step.
 - The music sits 9 LU under the voice, measured where both play (a rest of a second or less counts as
   playing). Music that is not really under the voice, such as a track that enters as it ends or is silent
   under it, keeps its own level instead, and where they meet stays 10 LU or more under the voice's whole
