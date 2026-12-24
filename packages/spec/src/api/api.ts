@@ -45,6 +45,11 @@ export { TextLine, VISIBLE };
 export const GateOption = z.strictObject({
   id: Slug,
   line: TextLine,
+  /**
+   * Of an idea, what the owner is told of its moving sketch, as the engine found it when the step
+   * was submitted. The engine writes it, over whatever a request says.
+   */
+  sketch: z.enum(["fine", "stale", "failed", "none"]).optional(),
 });
 export type GateOption = z.infer<typeof GateOption>;
 

@@ -9,7 +9,7 @@ import { FileMedia, type Source, TextBody, useText } from "../../shared/review/F
 import { CONCEPT_FILE, type Idea, ideaPictures, readIdeas } from "../../shared/review/ideas.ts";
 import { Button, Notice } from "../../shared/ui/index.ts";
 import { doubt, ideaTitle } from "../../shared/words.ts";
-import { recordPath, SketchState } from "./Sketches.tsx";
+import { recordPath, SketchState, type Told } from "./Sketches.tsx";
 
 const ideaId = (id: string) => `idea-${id}`;
 const pickId = (id: string) => `pick-${id}`;
@@ -36,8 +36,10 @@ export function Ideas(props: IdeasProps) {
   const read = useText(concept, source);
   const ideas = read.text === undefined || read.cut ? undefined : readIdeas(read.text);
   const unread = concept && read.text !== undefined && !ideas;
-  const offered = options.length > 0 ? options : (ideas ?? []).map(({ id }) => ({ id, line: "" }));
-  const cards = offered.map(({ id, line }, i) => ({
+  const offered: IdeasProps["options"] =
+    options.length > 0 ? options : (ideas ?? []).map(({ id }) => ({ id, line: "" }));
+  const cards = offered.map(({ id, line, sketch }, i) => ({
+    told: sketch,
     id,
     line,
     number: i + 1,
@@ -90,7 +92,10 @@ export function Ideas(props: IdeasProps) {
         data-pictures={pictured ? "" : undefined}
         // Columns line up row by row only when no idea has a picture, or every one has its place.
         data-aligned={
-          !pictured || cards.every((card) => card.pictures.length > 0 || (sketched && card.record))
+          !pictured ||
+          cards.every(
+            (card) => card.pictures.length > 0 || (sketched && (card.record || card.told)),
+          )
             ? ""
             : undefined
         }
@@ -124,6 +129,7 @@ function Card(props: {
   idea: Idea | undefined;
   pictures: readonly RoomFile[];
   record: RoomFile | undefined;
+  told: Told | undefined;
   sketched: boolean;
   critic: Critic | undefined;
   judged: boolean;
@@ -131,14 +137,14 @@ function Card(props: {
   picked: boolean;
   onPick?: (id: string) => void;
 }) {
-  const { id, line, number, idea, pictures, record, critic, judged, picked, onPick } = props;
+  const { id, line, number, idea, pictures, record, told, critic, judged, picked, onPick } = props;
   const empty = pictures.length === 0;
-  const state = <SketchState record={record} shown={!empty} source={props.source} />;
+  const state = <SketchState told={told} record={record} shown={!empty} source={props.source} />;
   const title = ideaTitle(id, number);
   const titleId = `${ideaId(id)}-title`;
   const wordId = `${ideaId(id)}-critic`;
   const spoken = critic || judged ? wordId : undefined;
-  const framed = empty && props.sketched && record !== undefined;
+  const framed = empty && props.sketched && (record !== undefined || told !== undefined);
   const card = useRef<HTMLElement>(null);
   // Each sketch's play key and position say whose they are: their own words, then the idea's.
   useEffect(() => {

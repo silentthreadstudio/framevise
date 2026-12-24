@@ -496,7 +496,63 @@ describe("what the owner was told of a sketch, while the gate waits", () => {
     film.process.openGate("concept");
   };
   const stale = () => page("thread", 5, "other colours");
+  const rewrite = (change: (r: Record<string, unknown>) => void) => {
+    const r = record("thread") as unknown as Record<string, unknown>;
+    change(r);
+    write("sketches/thread/sketch.json", JSON.stringify(r));
+  };
   const approve = () => film.process.decide(GATE, "approve", undefined, "thread");
+  const failed = () => write("sketches/thread/sketch.json", `{"status":"failed","format":"9x16"}`);
+
+  /** What the latest submission offers the gate of the first idea. */
+  const toldAtTheGate = () =>
+    journal.submissions(SLUG).findLast((s) => s.stage.id === "concept")?.stage.options?.[0]?.sketch;
+
+  const cases: [string, (() => void) | undefined, () => void, string][] = [
+    ["mark removed", stale, () => rewrite((r) => delete r.stale), "stale"],
+    ["record deleted", stale, () => rmSync(join(film.dir, "sketches/thread/sketch.json")), "stale"],
+    [
+      "failed made done",
+      failed,
+      () => rewrite((r) => Object.assign(r, { status: "done" })),
+      "failed",
+    ],
+    [
+      "done made failed",
+      undefined,
+      () => rewrite((r) => Object.assign(r, { status: "failed" })),
+      "fine",
+    ],
+    ["done made stale", undefined, () => rewrite((r) => Object.assign(r, { stale: true })), "fine"],
+  ];
+  for (const [name, before, change, told] of cases) {
+    test(`${name}: refused, and the gate still tells what it did`, async () => {
+      await waiting(before);
+      change();
+      await assert.rejects(async () => approve(), /sketches\/warnings changed since/);
+      assert.equal(toldAtTheGate(), told);
+    });
+  }
+
+  test("an untouched submission is approved, warnings and all", async () => {
+    await waiting(stale);
+    assert.equal(toldAtTheGate(), "stale");
+    assert.equal((await approve()).status, "decided");
+  });
+
+  test("a film submitted before warnings were held is approved as before", async () => {
+    await made("thread");
+    await made("cards");
+    const append = journal.appendApproval.bind(journal);
+    journal.appendApproval = (slug, row) => {
+      if (row.what !== "submitted") return append(slug, row);
+      const { "sketches/warnings": _, ...inputs } = row.inputs;
+      return append(slug, { ...row, inputs });
+    };
+    await submit();
+    film.process.openGate("concept");
+    assert.equal((await approve()).status, "decided");
+  });
 
   test("submitted again while the gate waits, no render is offered as if it could run", async () => {
     await waiting();

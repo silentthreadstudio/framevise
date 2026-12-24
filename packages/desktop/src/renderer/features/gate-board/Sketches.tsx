@@ -2,7 +2,7 @@
  * The ideas' moving sketches, `sketches/<idea>/`: which of their files the board takes, what a
  * column says when there is no video to play, and "Play all together".
  */
-import type { RoomFile, RoomSubmission } from "@framevise/spec";
+import type { GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
 import { useEffect, useState } from "react";
 import { type Source, useText } from "../../shared/review/Files.tsx";
 import { Button } from "../../shared/ui/index.ts";
@@ -28,11 +28,21 @@ export function boardSubmission(
   return { ...submission, files };
 }
 
-/**
- * What the owner reads of a sketch, from its record, which the engine writes at each render and
- * marks at submit. `shown` is whether the column plays a video. A record that does not read, or
- * that has nothing to warn of, says nothing.
- */
+/** What was told of a sketch when the concept was submitted, as its option holds it. */
+export type Told = NonNullable<GateOption["sketch"]>;
+
+/** What the owner reads of a sketch told as `told`. `shown` is whether the column plays a video. */
+export function toldWords(told: Told | undefined, shown: boolean): string | undefined {
+  if (told === "failed") {
+    return shown
+      ? "The last try to make this sketch failed."
+      : "The sketch could not be made. Your agent has the reason.";
+  }
+  if (shown) return told === "stale" ? "This sketch is older than its page." : undefined;
+  return told === "none" ? "No sketch for this idea." : undefined;
+}
+
+/** As `toldWords`, from a sketch's record. A record that does not read says nothing. */
 export function sketchWords(record: string, shown: boolean): string | undefined {
   let said: { status?: unknown; stale?: unknown };
   try {
@@ -40,28 +50,26 @@ export function sketchWords(record: string, shown: boolean): string | undefined 
   } catch {
     return undefined;
   }
-  if (said.status === "failed") {
-    return shown
-      ? "The last try to make this sketch failed."
-      : "The sketch could not be made. Your agent has the reason.";
-  }
-  if (shown) return said.stale === true ? "This sketch is older than its page." : undefined;
-  return said.status === "none" ? "No sketch for this idea." : undefined;
+  const told = said.stale === true ? "stale" : said.status === "none" ? "none" : "fine";
+  return toldWords(said.status === "failed" ? "failed" : told, shown);
 }
 
 /**
- * The record of a column's sketch in words. It is read for every column that has one: a file
- * nobody reads never loads, and holds the approval back. With no record, as in a concept sent
- * without sketches, nothing is said.
+ * The words of a column's sketch: as the submission told it, so that an edit of the record changes
+ * nothing the owner reads. A submission from before it told them is read from the record. The
+ * record is read for every column that has one: a file nobody reads never loads, and holds the
+ * approval back. With neither, as in a concept sent without sketches, nothing is said.
  */
 export function SketchState(props: {
+  told: Told | undefined;
   record: RoomFile | undefined;
   shown: boolean;
   source: Source;
 }) {
-  const { record, shown, source } = props;
+  const { told, record, shown, source } = props;
   const { text } = useText(record, source);
-  const words = text === undefined ? undefined : sketchWords(text, shown);
+  const read = text === undefined ? undefined : sketchWords(text, shown);
+  const words = told ? toldWords(told, shown) : read;
   return words ? <p className="idea-nosketch">{words}</p> : null;
 }
 

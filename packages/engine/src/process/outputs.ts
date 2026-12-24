@@ -563,6 +563,32 @@ export function keepSketch(dir: string, id: string, round: number, format: strin
   }
 }
 
+/** The input of a concept's approval that holds what the owner is told of each idea's sketch. */
+export const SKETCHES_TOLD = `${SKETCHES}warnings`;
+
+type Told = "fine" | "stale" | "failed" | "none" | "gone";
+
+/** What the card says of an idea's sketch comes of this much of its record. */
+export function toldOf(dir: string, id: string): Told {
+  const record = readSketch(dir, id);
+  if (!record) return "gone";
+  if (record.status === "failed") return "failed";
+  if (record.stale === true) return "stale";
+  return record.status === "none" ? "none" : "fine";
+}
+
+function ideasOf(dir: string): string[] {
+  const concept = readJson(dir, "concept.json");
+  if ("miss" in concept) return [];
+  return Concept.safeParse(concept.value).data?.options.map((o) => o.id) ?? [];
+}
+
+/** `<idea>=<told>` of every idea, read from the records as they are now. */
+export const sketchTold = (dir: string): string =>
+  ideasOf(dir)
+    .map((id) => `${id}=${toldOf(dir, id)}`)
+    .join(",");
+
 /**
  * What a submitted concept says of each idea's sketch that is missing, failed or older than its
  * page, with the command that answers it. It refuses nothing. The idea's record is marked the same

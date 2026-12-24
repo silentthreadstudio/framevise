@@ -16,36 +16,48 @@ const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version
 const root = mkdtempSync(join(tmpdir(), "fv-app-"));
 
 afterAll(() => {
-  // The engine the films started runs on; it is stopped by the PID in its own lock.
-  const lock = join(root, "home", "engine.lock");
-  try {
-    process.kill((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid, "SIGTERM");
-  } catch {}
+  // The engines the films started run on; each is stopped by the PID in its own lock.
+  for (const at of [root, join(root, "warnings")]) {
+    try {
+      const lock = readFileSync(join(at, "home", "engine.lock"), "utf8");
+      process.kill((JSON.parse(lock) as { pid: number }).pid, "SIGTERM");
+    } catch {}
+  }
   removeElectronCopy(root);
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Runs a scenario of `app/` in the built app, on a home and a profile of its own under `at`. */
+async function inApp(scenario: string, at: string) {
+  const electron = electronWithoutDockIcon(root);
+  expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);
+  mkdirSync(join(at, "tmp"), { recursive: true });
+  const env = {
+    ...process.env,
+    ROOT: at,
+    SCENARIO: join(import.meta.dirname, "app", scenario),
+    DESKTOP,
+    BUN: process.execPath,
+    USER_DATA: join(at, "user"),
+    TMPDIR: join(at, "tmp"),
+    FRAMEVISE_HOME: join(at, "home"),
+    FRAMEVISE_SRGB_RELAUNCHED: "1",
+  };
+  const runner = join(import.meta.dirname, "app/runner.cjs");
+  const limits = { limitMs: 150_000 };
+  const { output, stopped } = await runScenario(electron, runner, env, scenario, limits);
+  if (stopped !== undefined) throw new Error(`${scenario}: ${stopped}\n${output}`);
+  expect(output).toContain("SCENARIO done");
+}
+
 test.skipIf(!runnable)(
   "the built app holds what the owner did to what they saw (needs macOS and ffmpeg)",
-  async () => {
-    const electron = electronWithoutDockIcon(root);
-    expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);
-    mkdirSync(join(root, "tmp"));
-    const env = {
-      ...process.env,
-      ROOT: root,
-      DESKTOP,
-      BUN: process.execPath,
-      USER_DATA: join(root, "user"),
-      TMPDIR: join(root, "tmp"),
-      FRAMEVISE_HOME: join(root, "home"),
-      FRAMEVISE_SRGB_RELAUNCHED: "1",
-    };
-    const runner = join(import.meta.dirname, "app/runner.cjs");
-    const limits = { limitMs: 150_000 };
-    const { output, stopped } = await runScenario(electron, runner, env, "scenario.cjs", limits);
-    if (stopped !== undefined) throw new Error(`scenario.cjs: ${stopped}\n${output}`);
-    expect(output).toContain("SCENARIO done");
-  },
+  () => inApp("scenario.cjs", root),
+  180_000,
+);
+
+test.skipIf(!runnable)(
+  "a warning taken off the disk refuses the approval and stays in the open app",
+  () => inApp("warnings.cjs", join(root, "warnings")),
   180_000,
 );

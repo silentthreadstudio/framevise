@@ -39,8 +39,8 @@ import {
 import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
-import { approvalsOf, type Inputs } from "./inputs.ts";
-import { sketchNotes, sketchRound } from "./outputs.ts";
+import { approvalsOf, type Inputs, SKETCHES } from "./inputs.ts";
+import { SKETCHES_TOLD, sketchNotes, sketchRound, sketchTold, toldOf } from "./outputs.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 
 export interface ProcessOptions {
@@ -269,6 +269,15 @@ export function openProcess({
       hint: told.hint,
     });
   };
+  /** Each option with what the owner is told of its sketch; what a request said of one goes. */
+  const offering = (record: Submission, sketched: boolean): Submission => {
+    if (!record.options) return record;
+    const options = record.options.map(({ id, line }) => {
+      const sketch = sketched ? toldOf(dir, id) : "gone";
+      return { id, line, ...(sketch === "gone" ? {} : { sketch }) };
+    });
+    return { ...record, options };
+  };
   const find = (id: string) => {
     const v = views().find((x) => x.stage.id === id);
     if (!v) throw new RefusalError({ error: "not_found", message: `no stage ${id} in ${film}` });
@@ -342,15 +351,18 @@ export function openProcess({
       const made = v.gate && inputsNow?.(id);
       // A gate asked again waits as soon as this is in.
       const live = v.gate?.state === "pending" ? v.gate.id : undefined;
+      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film), live);
+      // The notes marked the records: what is held is what they tell now.
+      if (made && SKETCHES_TOLD in made) made[SKETCHES_TOLD] = sketchTold(dir);
+      const sent = offering(record, !lab && record.expects.includes(SKETCHES));
       journal.transaction(() => {
-        journal.appendStage(film, record);
+        journal.appendStage(film, sent);
         if (v.gate && made) {
           journal.appendApproval(film, { gate_id: v.gate.id, what: "submitted", inputs: made });
         }
         for (const gate of skipped) gates.append(gate);
       });
       if (skipped.length > 0) gates.changed(skipped.map((g) => g.gate_id));
-      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film), live);
       return {
         ok: true,
         ...(v.stage.gate ? { gate: v.stage.gate } : {}),

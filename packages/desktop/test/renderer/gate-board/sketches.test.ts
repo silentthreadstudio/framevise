@@ -5,6 +5,7 @@ import {
   playTogether,
   sketchWords,
   summary,
+  toldWords,
 } from "../../../src/renderer/features/gate-board/Sketches.tsx";
 
 const file = (path: string): RoomFile => ({ path, kind: "document", bytes: 1 });
@@ -82,5 +83,14 @@ describe("playing all together", () => {
     settle();
     await together;
     expect(log.slice(3)).toEqual(["play a", "play b"]);
+  });
+});
+
+describe("what a column says of a sketch as it was submitted", () => {
+  test("has the words of each state", () => {
+    expect(toldWords("stale", true)).toBe("This sketch is older than its page.");
+    expect(toldWords("failed", false)).toContain("could not be made");
+    expect(toldWords("none", false)).toBe("No sketch for this idea.");
+    expect(toldWords("fine", true)).toBeUndefined();
   });
 });

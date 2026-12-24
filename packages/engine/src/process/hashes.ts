@@ -21,13 +21,14 @@ import {
   SKETCHES,
   UNTIL_APPROVED,
 } from "./inputs.ts";
+import { SKETCHES_TOLD, sketchTold } from "./outputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** JSON with every object's keys in order, so writing the same values again changes nothing. */
 const SKETCH_RECORD = /^sketches\/[^/]+\/sketch\.json(\.tmp)?$/;
 
+/** JSON with every object's keys in order, so writing the same values again changes nothing. */
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -237,7 +238,10 @@ async function collect(
     "concept outputs": async () => {
       for (const at of outputs("concept")) await path(at);
       // With no sketch yet, so that the first one made while the gate waits is a change too.
-      if (outputs("concept").includes(SKETCHES)) inputs[SKETCHES] ??= sha(canonical([]));
+      if (!outputs("concept").includes(SKETCHES)) return;
+      inputs[SKETCHES] ??= sha(canonical([]));
+      // The records are left out above; what they tell the owner of each idea is held here.
+      inputs[SKETCHES_TOLD] = sketchTold(dir);
     },
     "research outputs": async () => {
       for (const at of outputs("research")) await path(at);
