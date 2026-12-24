@@ -843,6 +843,65 @@ describe("a scene kept in another scene's look/ is judged by its own folder", ()
   });
 });
 
+describe("a page in a folder a later step writes to", () => {
+  const ids = stageGraph().stages.map((s) => s.id);
+  /** What the steps after the grey film's expect as folders, the scenes' own aside. */
+  const expected = stageGraph()
+    .stages.slice(ids.indexOf("script") + 1)
+    .flatMap((s) => s.expects)
+    .filter((path) => path.endsWith("/") && path !== "beats/")
+    .map((path) => path.split("/")[0] as string);
+  const folders = [...new Set([...expected, "look", "decisions", "notes", "Styleframes"])];
+
+  test("is refused at the grey film, with where to move it", async () => {
+    const r = await rig(stageGraph() as unknown as Json, (dir) => repage(dir, "b2", "styleframes"));
+    r.through("script");
+    await r.made("film/animatic");
+    assert.match(
+      await r.submit("script"),
+      /b2's page styleframes\/9x16\.html is in styleframes\/, which a later step writes to: move it into beats\/b2\/; fix it, then/,
+    );
+  });
+
+  for (const folder of folders) {
+    test(`${folder}/ is refused`, async () => {
+      const r = await rig(stageGraph() as unknown as Json, (dir) =>
+        repage(dir, "b2", `${folder}/b2`),
+      );
+      assert.throws(() => lockOf({ dir: r.dir }), /which a later step writes to/);
+    });
+  }
+
+  test("a link to such a folder is refused too", async () => {
+    const r = await rig(stageGraph() as unknown as Json, (dir) => {
+      repage(dir, "b2", "styleframes/b2");
+      symlinkSync("styleframes/b2", join(dir, "pages"));
+      repage(dir, "b2", "pages");
+    });
+    assert.throws(() => lockOf({ dir: r.dir }), /is in styleframes\//);
+  });
+
+  test("a scene's whole folder there is refused", async () => {
+    const r = await rig(stageGraph() as unknown as Json, (dir) => {
+      mkdirSync(join(dir, "critique"));
+      renameSync(join(dir, "beats/b2"), join(dir, "critique/b2"));
+      const file = join(dir, "film.json");
+      const json = JSON.parse(readFileSync(file, "utf8")) as FilmJson;
+      Object.assign(json.beats[1], { dir: "critique/b2" });
+      writeFileSync(file, JSON.stringify(json));
+      put(
+        dir,
+        "critique/b2/beat.json",
+        readFileSync(join(dir, "critique/b2/beat.json"), "utf8").replaceAll(
+          "beats/b2",
+          "critique/b2",
+        ),
+      );
+    });
+    assert.throws(() => lockOf({ dir: r.dir }), /b2's folder critique\/b2 is in critique\//);
+  });
+});
+
 describe("a large file in a scene's folder", () => {
   test("is hashed while the engine goes on", async () => {
     const r = await rig();

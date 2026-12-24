@@ -59,6 +59,22 @@ const NOT_MOVEMENT = ["look", "renders", "times.js"];
 /** A page's folder outside its scene keeps a look apart too; a `times.js` there is not derived. */
 const NOT_MOVEMENT_ELSEWHERE = ["look", "renders"];
 
+/**
+ * The film's top folders that a step after the grey film writes to: what the stages expect
+ * (`stages.ts`), the gates' and notes' records (`gates/projection.ts`) and a `look/` of its own. A
+ * page kept in one is served what is written there.
+ */
+const WRITTEN_LATER = new Set([
+  "look",
+  "styleframes",
+  "film",
+  "critique",
+  "package",
+  "publish",
+  "decisions",
+  "notes",
+]);
+
 const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
 /** A hash of a value, the same however its objects' keys are ordered. */
@@ -148,6 +164,14 @@ function sceneFiles({ dir: root, film, beats }: FilmFolder & { film: BeatFilm })
       asked.push([served, format, page]);
     }
     for (const [served, format, page] of asked) {
+      const later = writtenLater(root, served);
+      if (later) {
+        const what = served === own ? `folder ${own}` : `page ${page}`;
+        throw refuse(
+          `${part.id}'s ${what} is in ${later}/, which a later step writes to: ` +
+            `move it into beats/${part.id}/`,
+        );
+      }
       for (const path of servedPaths(
         root,
         film,
@@ -167,6 +191,13 @@ const atTop = (what: string) =>
     `${what} is at the film's top folder, where a render is served every file of the film: ` +
       "move it into a folder of its own under beats/",
   );
+
+/** The folder a later step writes to that `folder` is in, as written or where its links lead. */
+function writtenLater(root: string, folder: string): string | undefined {
+  return [folder, relative(root, realpathSync(join(root, folder)))]
+    .map((path) => path.split("/")[0] as string)
+    .find((top) => WRITTEN_LATER.has(top.toLowerCase()));
+}
 
 /**
  * The paths a render of `part` would be served from its folder `folder`, as `picture.ts` lists
