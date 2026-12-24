@@ -1750,7 +1750,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     const journal = openJournal(file.path);
     const scheduler = createScheduler({
       journal,
-      runners: [elevenLabsRunner({ api: s.api })],
+      runners: [elevenLabsRunner({ api: s.api, env: { FRAMEVISE_HOME: s.home } })],
       machine: { memBudgetGb: 11 },
       headroom: IDLE,
       creditCaps: () => ({}),

@@ -104,8 +104,11 @@ export interface ElevenLabsOutput {
 export interface ElevenLabsOptions {
   /** The API's base URL; a test points it at a fake server. */
   api?: string;
-  /** Where the key, the voice id and `FRAMEVISE_HOME` are read from. */
-  env?: NodeJS.ProcessEnv;
+  /**
+   * Where the key, the voice id and `FRAMEVISE_HOME` are read from. There is no default: the
+   * engine's start passes `process.env`, a test a fake home and fake keys.
+   */
+  env: NodeJS.ProcessEnv;
   /** Each request's time limit; `REQUEST_TIMEOUT_MS` by default. */
   timeoutMs?: number;
   /** How a file's bytes are written; a test fails it as a full disk would. */
@@ -115,7 +118,10 @@ export interface ElevenLabsOptions {
 /** Writes `data` to `fd`, the file just opened at `path`. */
 type Write = (path: string, fd: number, data: string | Uint8Array) => void;
 
-export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
+export function elevenLabsRunner(options: ElevenLabsOptions): Runner {
+  if (!options?.env) {
+    throw new Error("the voice runner needs an env to read its key and FRAMEVISE_HOME from");
+  }
   const api = options.api ?? API;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const write: Write = options.write ?? ((_, fd, data) => writeFileSync(fd, data));

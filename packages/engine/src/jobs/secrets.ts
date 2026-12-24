@@ -5,11 +5,15 @@
  * (`client/autostart.ts`), so only one started by hand reads them there, and never one a `.env` in
  * its starting folder names (`dropDotenv`, run by `main.ts`). A file other users can reach is
  * refused. No message here ever carries a value or a line of the file.
+ *
+ * In a test run, the owner's own are refused before anything of them is read: an engine home that
+ * is not a `FRAMEVISE_HOME` of the test's own, and a key that the test's process itself was given.
+ * A test run is known by what `bun test` and `node --test` set, or by the file run.
  */
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { SECRET_NAMES } from "../client/autostart.ts";
-import { engineHome } from "../client/paths.ts";
+import { DEFAULT_HOME, engineHome } from "../client/paths.ts";
 
 export { ELEVENLABS_KEY, ELEVENLABS_VOICE, SECRET_NAMES } from "../client/autostart.ts";
 
@@ -17,6 +21,30 @@ export const SECRETS_FILE = "secrets.env";
 
 export function secretsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(engineHome(env), SECRETS_FILE);
+}
+
+const testRun = () =>
+  process.env.NODE_ENV === "test" ||
+  process.env.NODE_TEST_CONTEXT !== undefined ||
+  /\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? "");
+
+/** Throws in a test run that would take the owner's home or a key of the environment it runs in. */
+function refuseOwners(names: readonly string[], env: NodeJS.ProcessEnv): void {
+  if (!testRun()) return;
+  const home = env.FRAMEVISE_HOME;
+  // By name alone, in either case: the real folder is not so much as looked at.
+  if (!home || resolve(home).toLowerCase() === DEFAULT_HOME.toLowerCase()) {
+    throw new Error(
+      "a test may not use the owner's own framevise home: set FRAMEVISE_HOME to a temporary " +
+        "folder in the env you pass; nothing was read",
+    );
+  }
+  if (names.some((name) => env[name] && env[name] === process.env[name])) {
+    throw new Error(
+      "a test may not use a provider key of the environment it runs in: pass a fake one; " +
+        "nothing was sent",
+    );
+  }
 }
 
 /** The values of `names`, in order; throws naming what to set for every one missing. */
@@ -27,6 +55,7 @@ export function readSecrets(
   // A secret left out of the list would be handed to the engine and its jobs.
   const unlisted = names.find((name) => !SECRET_NAMES.includes(name));
   if (unlisted) throw new Error(`${unlisted} is not in SECRET_NAMES: add it there`);
+  refuseOwners(names, env);
   const path = secretsPath(env);
   let file: Map<string, string> | undefined;
   const found = names.map((name) => {

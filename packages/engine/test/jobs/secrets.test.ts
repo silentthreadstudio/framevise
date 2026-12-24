@@ -3,10 +3,13 @@
  * part of a pasted line as part of a value (DEBT-111). Every value is fake.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { elevenLabsRunner } from "../../src/jobs/elevenlabs.ts";
 import { ELEVENLABS_KEY, readSecrets, SECRET_NAMES } from "../../src/jobs/secrets.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
@@ -27,6 +30,9 @@ const SETTINGS = [
   // Where the renderer writes why it could not ask, and the hosts it asks past any proxy.
   "FRAMEVISE_FONT_WHY",
   "NO_PROXY",
+  // How a test run is known, so it is refused the owner's home and keys.
+  "NODE_ENV",
+  "NODE_TEST_CONTEXT",
 ];
 
 /** A provider's name in quotes, such as a runner would pass to `readSecrets`. */
@@ -125,5 +131,56 @@ describe("a pasted line", () => {
     const { env } = home(t, `${ELEVENLABS_KEY}='${KEY}'`);
 
     assert.deepEqual(readSecrets([ELEVENLABS_KEY], env), [KEY]);
+  });
+});
+
+describe("a test that forgets its fake home", () => {
+  test("cannot make a voice runner with no env at all", () => {
+    for (const options of [undefined, {}]) {
+      assert.throws(() => elevenLabsRunner(options as never), /needs an env/);
+    }
+  });
+
+  /**
+   * The runner's own marks and default home, under a stand-in `HOME`: its `secrets.env` is open to
+   * others, so reading it would answer with another sentence.
+   */
+  test("never looks in the default home, under this test command", (t) => {
+    const stand = mkdtempSync(join(tmpdir(), "fv-stand-"));
+    t.after(() => rmSync(stand, { recursive: true, force: true }));
+    const home = join(stand, "Library", "Application Support", "framevise");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "secrets.env"), "ELEVENLABS_API_KEY=sk_FAKESTANDIN\n", {
+      mode: 0o644,
+    });
+    const secrets = pathToFileURL(join(import.meta.dirname, "../../src/jobs/secrets.ts")).href;
+    writeFileSync(
+      join(stand, "probe.test.mjs"),
+      `import { test } from "node:test";
+import { readSecrets } from ${JSON.stringify(secrets)};
+test("probe", () => {
+  for (const env of [{}, { FRAMEVISE_HOME: ${JSON.stringify(home)} }, process.env]) {
+    try {
+      readSecrets(["ELEVENLABS_API_KEY"], env);
+      console.log("READ");
+    } catch (e) {
+      console.log("REFUSED " + e.message);
+    }
+  }
+});
+`,
+    );
+    const command = process.versions.bun
+      ? ["test", "./probe.test.mjs"]
+      : ["--test", "probe.test.mjs"];
+    const out = execFileSync(process.execPath, command, {
+      cwd: stand,
+      // Neither mark: the command run here sets its own.
+      env: { PATH: process.env.PATH, HOME: stand },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(out.match(/REFUSED a test may not use the owner's own/g)?.length, 3, out);
+    assert.doesNotMatch(out, /READ\b|STANDIN|Application Support/);
   });
 });
