@@ -85,6 +85,11 @@ go.onclick = async () => {
       [...click("#go"), hold(1500)],
     );
     assert.ok(run.said.length > 0, "no event");
+    // Also what is asked on hearing of a start, on a frame where nothing ends, is answered there.
+    const asked = new Map(run.events.map((e) => [e.id, e.frame]));
+    for (const end of run.events.filter((e) => e.kind === "end")) {
+      assert.equal(end.frame, asked.get(end.request as string), end.request);
+    }
   });
 
   test("a smooth scroll jumps, and the take says so", async () => {
