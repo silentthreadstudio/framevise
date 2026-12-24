@@ -402,6 +402,23 @@ describe("stills of a scene with a named area", () => {
   const record = (film: Film) =>
     JSON.parse(readFileSync(join(film.dir, ".fv/frames/.stills/hook/9x16.json"), "utf8"));
 
+  test("its answer warns of a wide area and says which format has no box", async () => {
+    const film = makeFilm("demo");
+    for (const beat of ["b1", "b2"]) paint(film.dir, beat, art.text);
+    const doer = work();
+    const note = async () => {
+      const answer = await doer.render(film, request(film, "styleframes"));
+      assert.ok(answer.status !== "pending");
+      return answer.note ?? "";
+    };
+    assert.equal(await note(), "");
+    const huge = { x: 0, y: 0, w: 4000, h: 4000 };
+    name(film, [{ box: { "9x16": huge }, glance: "texture" }]);
+    const said = await note();
+    assert.match(said, /9x16: WARNING: glanceAreas leave 100 % of the frame.*The owner is warned/);
+    assert.match(said, /glanceAreas 0 has no box for 16x9, so it leaves nothing out there/);
+  });
+
   test("passes, records what was excused, and is asked again when the area changes", async () => {
     const film = makeFilm("demo");
     for (const beat of ["b1", "b2"]) paint(film.dir, beat, art.text);

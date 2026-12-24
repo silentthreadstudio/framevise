@@ -425,6 +425,7 @@ export function createWork({
       settled: false,
       finished: Promise.resolve(),
     };
+    for (const note of areaNotes(film.dir, units)) render.notes.add(note);
     const work = async () => {
       const began = Date.now();
       try {
@@ -627,6 +628,24 @@ function areasUp(dir: string, { part, from, format }: Unit): PlacedArea[] {
     (a) => a.beat === part.id && a.from <= at && at < a.to,
   );
 }
+
+/**
+ * What a render of stills says of the areas, before the owner is shown them: that they leave much
+ * out, and that one has no box in a format asked for, where it leaves nothing out.
+ */
+function areaNotes(dir: string, units: readonly Unit[]): string[] {
+  const formats = new Set(units.flatMap((u) => (u.moment ? [u.format] : [])));
+  return [...formats].flatMap((format) =>
+    placedAreas(readFilm(dir), format).said.flatMap((f) =>
+      f.note === "no box for this format" ? [f.message] : wideNote(f, format),
+    ),
+  );
+}
+
+const wideNote = (found: { note?: string; message: string }, format: FormatId) =>
+  found.note === "much is left out"
+    ? [`${format}: ${found.message}. The owner is warned of it before he approves`]
+    : [];
 
 /** Those areas as a still is held to them: a change to one has the check asked again. */
 const areasOf = ({ part, from }: Unit, areas: readonly PlacedArea[]) => {
