@@ -54,19 +54,18 @@ interface Video {
   beat?: string;
 }
 
-/** The misses that taking a file away again answers: nothing has to be made for them. */
-export const takenAway = new WeakSet<Miss>();
 /**
- * What cures a miss while its gate waits and nothing can be made: putting a file back as it was, or
- * doing what the miss says in the folder. A miss with neither needs something made again.
+ * What cures a miss while its gate waits and nothing can be made. `undo`: taking back what was done
+ * in the folder, a file saved beside a scene, so the step is not asked again for it. `put
+ * back`: the file as it was. `in the folder`: what the miss says to do there. `wait`: the film was
+ * still being written, and the miss says all there is to do. One with none needs something made.
  */
-export const cures = new WeakMap<Miss, "put back" | "in the folder">();
-const cured = (miss: Miss, by: "put back" | "in the folder") => {
+export type Cure = "undo" | "put back" | "in the folder" | "wait";
+export const cures = new WeakMap<Miss, Cure>();
+const cured = (miss: Miss, by: Cure) => {
   cures.set(miss, by);
   return miss;
 };
-/** The miss of a film that was still being written: it says all there is to do. */
-export const unsettled = new WeakSet<Miss>();
 
 /** What a person saves beside a scene by hand: a note, an idea, a picture. */
 const SAVED = /\.(?:md|txt|rtf|json|png|jpe?g|webp|gif|svg)$/i;
@@ -180,9 +179,7 @@ export async function withMadeMisses<T>(
   }
   const moving = "the film kept changing while its videos were checked";
   const again = approving ? "press approve again" : `submit ${stage.id} again`;
-  const miss = { message: `${moving}; ${again} once nothing writes to it` };
-  unsettled.add(miss);
-  return then([miss]);
+  return then([cured({ message: `${moving}; ${again} once nothing writes to it` }, "wait")]);
 }
 
 /** Why the film could not be judged, as misses. */
@@ -431,9 +428,7 @@ async function judge(
       // A file's name may hold a newline, and the sentence stays one line.
       const files = saved.files.map(printable).join(" and ");
       const message = `${files} ${was} saved in the folder of scene ${saved.beat} after the video was made, so the video no longer counts: move ${them} out of that folder, or to keep ${them} there run ${await make(video, true)}`;
-      const miss = cured({ path, message }, "in the folder");
-      takenAway.add(miss);
-      return miss;
+      return cured({ path, message }, "undo");
     }
     const sound = await soundNow(video);
     if ((from.sound ?? SILENT) !== sound) {

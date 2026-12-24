@@ -39,15 +39,7 @@ import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
-import {
-  cures,
-  judgesMade,
-  neededVideos,
-  showsVideo,
-  takenAway,
-  unsettled,
-  withMadeMisses,
-} from "./submitted.ts";
+import { cures, judgesMade, neededVideos, showsVideo, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -410,14 +402,17 @@ export function openFilms(options: FilmsOptions): Films {
           stage,
           (misses) => {
             moved("its videos were checked");
-            // A file saved beside a scene is named and nothing else is asked: without it, all holds.
-            const onlySaved = misses.length > 0 && misses.every((m) => takenAway.has(m));
-            if (!onlySaved) askAgain();
+            // What only has to be undone, a file saved beside a scene, is named and the
+            // step is not asked again: that may be all that is needed.
+            const onlyUndo = misses.length > 0 && misses.every((m) => cures.get(m) === "undo");
+            if (!onlyUndo) askAgain();
             if (misses.length === 0) return record(now);
             // One that only waits for the writing to end says that itself, and nothing more.
-            const moving = misses.some((m) => unsettled.has(m));
+            const moving = misses.some((m) => cures.get(m) === "wait");
             // Only what a person can do while the gate waits, for what was found.
-            const inFolder = misses.every((m) => cures.get(m) === "in the folder");
+            const inFolder = misses.every((m) =>
+              ["undo", "in the folder"].includes(cures.get(m) ?? ""),
+            );
             const back = misses.some((m) => cures.get(m) === "put back");
             let after = inFolder
               ? "Then press approve again, or ask for changes, and the agent does the rest"
