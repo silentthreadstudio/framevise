@@ -108,7 +108,7 @@ Never invent or estimate a number, fact or quote.
   snippet is not a source.
 - **A measurement:** when the subject can be run or measured here, measure it instead of
   trusting a claim.
-- **Neither:** leave the number out as unknown.
+- **Neither:** leave the number out and say so.
 - **Nothing can be measured:** make `research/measurements/`, leave it empty, and say in
   `subject.md` that nothing was measured and why. Never make up a measurement, a script or an output
   to fill it.
