@@ -1446,6 +1446,20 @@ describe("what the app is given to play at the film gate", () => {
     ]);
   });
 
+  test("videos framevise did not make are not listed, and the answer says something lies there", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("film");
+    assert.equal((await atGate(r)).material, undefined);
+    for (const format of Object.keys(FORMATS)) {
+      writeFileSync(join(r.dir, `film/renders/demo-${format}.mp4`), "another");
+    }
+    const submission = await atGate(r);
+    assert.deepEqual(submission.files, []);
+    assert.equal(typeof submission.material, "string");
+  });
+
   test("an imported film's film step lists none, so the app finds its videos by name", async () => {
     const r = await rig();
     await r.deliverables();

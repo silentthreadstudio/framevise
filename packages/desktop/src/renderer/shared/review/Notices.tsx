@@ -122,7 +122,10 @@ export function Notices(props: {
       )}
       {(!submission || submission.files.length === 0) && (
         <Notice tone="bad">
-          No submitted files are on disk for this stage. There is nothing to approve.
+          {/* `material` is set when something lies there that framevise does not list. */}
+          {submission?.material
+            ? "framevise has no video of its own to show here. Ask for changes, and the agent makes it again."
+            : "No submitted files are on disk for this stage. There is nothing to approve."}
         </Notice>
       )}
       {props.planUnread && !submission?.planError && <Notice tone="bad">{PLAN_UNREAD}</Notice>}
