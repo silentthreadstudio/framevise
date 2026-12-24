@@ -7,7 +7,12 @@
  *   draws two pictures (one), then nothing, and sleeps, a sleeping "browser" in a group of its own
  *   beside it;
  * - `spin`: the same, but keeping a processor busy;
- * - `slow`: draws a picture every half second, and so takes longer than the tests' limit.
+ * - `gone`: every time, draws two pictures (one the second time), lets three looks see them,
+ *   removes them as a CLI that gives up does, and sleeps;
+ * - `busy`: draws two pictures, lets three looks see them, removes them and ends as the CLI does
+ *   for a page whose script never returns;
+ * - `hint`: ends with the error and the hint in `<dir>/envelope`;
+ * - `slow`: draws a picture after every four looks: more looks in all than the tests' limit holds.
  *
  * Captured frames go where the CLI puts them: in a folder below its temporary folder. Each pid it
  * starts is noted in `<dir>/pids`. It ends by itself should a test fail to stop it.
@@ -19,6 +24,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -54,8 +61,40 @@ const picture = (k: number, into: string) =>
 // Beside where it draws, which is the same for both tries of a chunk or a snapshot.
 const again = join(out, "..", "again");
 const first = !existsSync(again);
+/** Lets `n` looks learn (see `holdLooks`), and waits until they have. */
+const allow = join(dir, "allow");
+const looked = async (n: number) => {
+  writeFileSync(allow, String(n));
+  while (readFileSync(allow, "utf8").trim() !== "0") await new Promise((r) => setTimeout(r, 20));
+};
+rmSync(allow, { force: true });
+
+if (how === "hint") {
+  process.stdout.write(readFileSync(join(dir, "envelope"), "utf8"));
+  process.exit(1);
+}
+if ((how === "gone" || how === "busy") && start === 4) {
+  writeFileSync(again, "");
+  picture(1, captured);
+  if (first || how === "busy") picture(2, captured);
+  writeFileSync(allow, "0");
+  up();
+  await looked(3);
+  rmSync(captured, { recursive: true });
+  if (how === "busy") {
+    const hint =
+      "[Render] The composition's script kept the page busy for 45000ms (while preparing the frame).";
+    const error = { code: "runtime_error", message: "Render failed", hint };
+    process.stdout.write(`${JSON.stringify({ ok: false, error })}\n`);
+    process.exit(1);
+  }
+  rmSync(allow);
+  await new Promise((done) => setTimeout(done, 20_000));
+  process.exit(1);
+}
+
 const stops = (snapshot || start === 4) && (how === "stuck" || how === "spin" || first);
-if (how !== "slow" && stops) {
+if ((how === "stuck" || how === "spin" || how === "once") && stops) {
   writeFileSync(again, "");
   const browser = spawn("sleep", ["20"], { detached: true, stdio: "ignore" });
   note(browser.pid);
@@ -79,10 +118,11 @@ if (how !== "slow" && stops) {
   process.exit(1);
 }
 
+if (how === "slow") writeFileSync(allow, "0");
 up();
 if (how === "slow") {
   for (let k = 1; k <= count; k++) {
-    await new Promise((done) => setTimeout(done, 500));
+    await looked(4);
     picture(k, snapshot ? out : captured);
   }
 }

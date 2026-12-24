@@ -38,6 +38,8 @@ export function standIn(dir: string, body: string): StandIn {
 /**
  * For the tests of one file: puts first on the PATH a `ps` that cannot say a processor time until a
  * stand-in of `dir` is up, and still lives. The engine does not count a look that learns nothing.
+ * While `<dir>/allow` is there it holds how many looks may still learn, which a stand-in uses to
+ * count them.
  */
 export function holdLooks(dir: string): void {
   const path = process.env.PATH;
@@ -45,7 +47,7 @@ export function holdLooks(dir: string): void {
     const bin = mkdtempSync(join(dir, "ps-"));
     writeFileSync(
       join(bin, "ps"),
-      `#!/bin/sh\ncase "$*" in *time=*) p=$(cat '${join(dir, "up")}' 2>/dev/null) && kill -0 "$p" 2>/dev/null || exit 1;; esac\nexec /bin/ps "$@"\n`,
+      `#!/bin/sh\ncase "$*" in *time=*) p=$(cat '${join(dir, "up")}' 2>/dev/null) && kill -0 "$p" 2>/dev/null || exit 1; if [ -e '${join(dir, "allow")}' ]; then n=$(cat '${join(dir, "allow")}'); [ "\${n:-0}" -gt 0 ] || exit 1; echo $((n - 1)) > '${join(dir, "allow")}'; fi;; esac\nexec /bin/ps "$@"\n`,
     );
     chmodSync(join(bin, "ps"), 0o755);
     process.env.PATH = `${bin}:${path}`;

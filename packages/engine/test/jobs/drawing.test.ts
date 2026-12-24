@@ -54,7 +54,11 @@ const extracted = () =>
   readdirSync(tmpdir()).filter((n) => n.startsWith(`framevise-extract-${process.pid}-`));
 
 /** Renders frames 0 to 8 with a stand-in that does `how`, in two chunks of four but where told. */
-async function render(how: string, limits: Limits, { cancel = false, chunkFrames = 4 } = {}) {
+async function render(
+  how: string,
+  limits: Limits,
+  { cancel = false, chunkFrames = 4, hintIn = "" } = {},
+) {
   const dir = mkdtempSync(join(tmp.dir, "r-"));
   const chunks = join(dir, "chunks");
   const journal = openJournal(join(dir, "journal.db"));
@@ -67,6 +71,10 @@ async function render(how: string, limits: Limits, { cancel = false, chunkFrames
     log: (m) => logs.push(m),
   });
   mkdirSync(join(dir, "hook"));
+  if (hintIn) {
+    const error = { message: "Render failed", hint: `Look at ${join(dir, "hook", hintIn)}` };
+    writeFileSync(join(tmp.dir, "envelope"), `${JSON.stringify({ ok: false, error })}\n`);
+  }
   started().take();
   try {
     const handle = scheduler.submit({
@@ -135,6 +143,15 @@ describe("a renderer that stops drawing", () => {
     });
   }
 
+  test("after removing its pictures is named at the last try's frame", limit, async () => {
+    const { job, starts, left } = await render("gone", { quietMs: 1500, noPictureMs: 60_000 });
+    assert.equal(job.status, "failed");
+    // The first try drew two pictures of the chunk from frame 4, the second one.
+    assert.equal(job.reason, stuck("5 (0.2 s)"));
+    assert.equal(starts, 3);
+    assert.deepEqual(left, []);
+  });
+
   test("only the first time is done, with nothing of the first try", limit, async () => {
     const { job, starts, frames, left } = await render("once", NO_PICTURE);
     assert.deepEqual([job.status, job.reason], ["done", undefined]);
@@ -156,16 +173,100 @@ describe("a renderer that stops drawing", () => {
   });
 });
 
-describe("a renderer that draws slowly is never stopped", () => {
-  test("while each picture comes before the limit, however long all take", limit, async () => {
-    const began = performance.now();
-    // Eight pictures in one chunk, half a second apart: 4 s under a limit of 3 s.
-    const limits = { quietMs: 60_000, noPictureMs: 3000 };
-    const { job, starts } = await render("slow", limits, { chunkFrames: 8 });
-    assert.deepEqual([job.status, job.reason], ["done", undefined]);
-    assert.equal(starts, 1);
-    assert.ok(performance.now() - began > 3000);
+describe("a renderer whose page never returns", () => {
+  test("is named with the scene and the frame, and not tried again", limit, async () => {
+    const { job, starts, logs, frames, left } = await render("busy", { quietMs: 1500 });
+    assert.equal(job.status, "failed");
+    assert.equal(
+      job.reason,
+      "scene hook stopped at frame 6 (0.2 s): its script ran for 45 s without an end. Look for " +
+        "a loop that never ends there",
+    );
+    assert.equal(starts, 2);
+    assert.deepEqual([logs, frames, left], [[], names(4), []]);
   });
+});
+
+describe("a hint of the CLI", () => {
+  const fail = async (hint: unknown) => {
+    const error = { message: "Render failed", hint };
+    writeFileSync(join(tmp.dir, "envelope"), `${JSON.stringify({ ok: false, error })}\n`);
+    return (await render("hint", { quietMs: 60_000 })).job.reason;
+  };
+  const failed = "hyperframes failed on frames [0, 4): Render failed";
+
+  test("is passed on, on one line and no longer than its bound", limit, async () => {
+    assert.equal(
+      await fail("\u001b[31mThe page\nasks for\u0007 too much\u202e."),
+      `${failed}. The renderer says: "The page asks for too much ."`,
+    );
+    const long = (await fail("word ".repeat(400))) ?? "";
+    assert.match(long, /word \.\.\."$/);
+    assert.ok(long.length < 700, String(long.length));
+  });
+
+  test("tells a path of the project from there", limit, async () => {
+    const { job } = await render("hint", { quietMs: 60_000 }, { hintIn: "comps/a.html" });
+    assert.equal(job.reason, `${failed}. The renderer says: "Look at comps/a.html"`);
+  });
+
+  for (const [what, hint] of [
+    ["a path outside the film", "read /Users/someone/.ssh/id"],
+    ["a way up out of it", "read comps/../../secret"],
+    ["a file address", "open file:///etc/hosts"],
+    ["a home path", "see ~/films"],
+    ["something else than text", { at: 1 }],
+  ] as const) {
+    test(`with ${what} is left out`, limit, async () => {
+      assert.equal(await fail(hint), failed);
+    });
+  }
+});
+
+describe("a renderer that draws slowly is never stopped", () => {
+  test(
+    "while each picture comes before the limit, however many looks all take",
+    limit,
+    async () => {
+      // A look in 100 ms, twelve with no new picture are too many; a picture after every four, and
+      // only the looks the stand-in allows count: how busy the Mac is does not come into it.
+      const limits = { quietMs: 60_000, noPictureMs: 1200 };
+      const { job, starts } = await render("slow", limits, { chunkFrames: 8 });
+      assert.deepEqual([job.status, job.reason], ["done", undefined]);
+      assert.equal(starts, 1);
+    },
+  );
+});
+
+/** Says whether the preload ran, and moved the temporary folder. */
+const SPY = `const moved = process.env.TMPDIR === process.env.FRAMEVISE_RENDER_TMP;
+console.error("moved=" + moved + " runtime=" + (process.versions.bun ? "bun" : "node"));
+process.exit(1);`;
+
+describe("a home with a space in its path", () => {
+  for (const runtime of ["node", "bun"]) {
+    test(`still loads the preload under ${runtime}`, limit, async () => {
+      const home = mkdtempSync(join(tmp.dir, "it's a home-"));
+      const spy = join(home, "spy.cjs");
+      writeFileSync(spy, SPY);
+      const scratch = join(home, "Application Support", "chunks");
+      mkdirSync(join(home, "Application Support"));
+      hyperframesRunner({ scratch });
+      const film = join(home, "film");
+      mkdirSync(film);
+      writeFileSync(join(film, "film.json"), "{}");
+      writeFileSync(join(film, "index.html"), "<html><body></body></html>");
+      const border = filmBorder(film);
+      const copies = pageCopies(
+        () => ({ film: border, project: film, composition: "index.html", frame: 0 }),
+        { version: "x", fps: 30 },
+        () => [runtime, spy],
+      );
+      const [found] = await copies("none", [0]);
+      const why = found && "why" in found ? found.why : "drawn";
+      assert.match(why, new RegExp(`moved=true runtime=${runtime}`));
+    });
+  }
 });
 
 /** Draws the copy of one page at `frames` with a stand-in that does `how`. */

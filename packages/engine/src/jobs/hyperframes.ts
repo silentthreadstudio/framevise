@@ -82,8 +82,9 @@ export { DEFAULT_HYPERFRAMES_VERSION };
  * How long a drawing may make no new picture before it is taken to be stuck, however busy it is.
  * Ten minutes: over 30 times the slowest picture measured here (18 s for a snapshot of thousands
  * of blurred shadows, 25 s to a render's first frame on that page), 100 times the slowest HTML
- * frame on record (6 s), and twice what the pinned CLI itself allows one 1080p frame. A browser
- * that is idle as well is stopped far sooner (`QUIET_MS`).
+ * frame on record (6 s), and twice what the pinned CLI itself allows one call at 1080p (at 4K it
+ * allows 20 minutes, twice this). A browser that is idle as well can be stopped far sooner
+ * (`QUIET_MS`).
  */
 export const NO_PICTURE_MS = 600_000;
 
@@ -92,12 +93,16 @@ const TMP_HOOK =
   "if (process.env.FRAMEVISE_RENDER_TMP) process.env.TMPDIR = process.env.FRAMEVISE_RENDER_TMP;\n";
 
 /** `env` with each of `hooks` loaded first, whether node or Bun runs the CLI. */
+// Bun splits its options at a space, so a path is quoted with its flag; node takes a file URL.
 function preloaded(env: Record<string, string | undefined>, hooks: string[]) {
   const added = (name: string, flag: (hook: string) => string) =>
     [env[name], ...hooks.map(flag)].filter(Boolean).join(" ");
   return {
     NODE_OPTIONS: added("NODE_OPTIONS", (hook) => `--import=${pathToFileURL(hook)}`),
-    BUN_OPTIONS: added("BUN_OPTIONS", (hook) => `--preload=${hook}`),
+    BUN_OPTIONS: added("BUN_OPTIONS", (hook) => {
+      const quote = hook.includes('"') ? "'" : '"';
+      return `${quote}--preload=${hook}${quote}`;
+    }),
   };
 }
 
@@ -114,6 +119,44 @@ function pictures(dir: string, folder?: string): number {
     if (e.isDirectory()) return sum + pictures(join(dir, e.name), folder);
     return sum + (here && e.name.endsWith(".png") ? 1 : 0);
   }, 0);
+}
+
+/** The most of a hint of the CLI that is shown. */
+const HINT_MAX = 600;
+/** A path, a `file:` address or a way up out of a folder. */
+const NAMES_A_PATH = /(^|[^\w.])(~|\.{1,2})?[/\\][\w.~@-]|\.\.[/\\]|file:|[A-Za-z]:\\/;
+
+/**
+ * A hint of the CLI, made safe to show. It is text from a program that read a stranger's page: one
+ * line without control characters, paths below `roots` told from there, at most `HINT_MAX`
+ * characters, and nothing at all when a path is left in it.
+ */
+function shown(hint: unknown, roots: readonly string[]): string | undefined {
+  if (typeof hint !== "string") return undefined;
+  let text = hint
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point.
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    .trim();
+  for (const root of [...roots].sort((a, b) => b.length - a.length)) {
+    text = text.replaceAll(`${root}/`, "");
+  }
+  if (text === "" || NAMES_A_PATH.test(text)) return undefined;
+  if (text.length <= HINT_MAX) return text;
+  return `${text.slice(0, HINT_MAX).replace(/\s+\S*$/, "")} ...`;
+}
+
+/** The folders of a job's own film, as given and as they really are. */
+function ownFolders({ film, project }: HyperframesInput): string[] {
+  const given = [film, project].flatMap((dir) => (dir === undefined ? [] : [resolve(dir)]));
+  const real = given.flatMap((dir) => {
+    try {
+      return [realpathSync(dir)];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set([...given, ...real])];
 }
 
 /** What a person knows a composition by. */
@@ -463,9 +506,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const direct = [inherited.NO_PROXY, inherited.no_proxy, "127.0.0.1"].filter(Boolean).join(",");
     const unasked = join(cache, "framevise-unasked");
     const hook = join(cache, "framevise-preload.mjs");
-    if (fonts) writeFileSync(hook, FONT_PRELOAD);
     const tmpHook = join(cache, "framevise-tmp.mjs");
-    writeFileSync(tmpHook, TMP_HOOK);
     /** The CLI's temporary folder, new for each try. */
     const temp = join(cache, "tmp");
     const clearTemp = () => {
@@ -551,8 +592,24 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     };
     const renderIn = async (out: string, chunk: Chunk) => {
       const stdout: string[] = [];
+      /**
+       * The most pictures seen of the try that runs: a CLI that gives up removes its own before
+       * it ends, or before it is stopped.
+       */
+      let most = 0;
+      const look = () => {
+        most = Math.max(most, pictures(temp, "captured-frames"), pictures(out));
+      };
+      /** The first frame of the chunk not seen drawn, and the scene it is in. */
+      const reached = () => {
+        look();
+        const frame = Math.min(chunk.start + most, chunk.end - 1);
+        const scene = input.of?.beat ?? sceneName(input.project, input.composition);
+        return { scene, at: `frame ${frame} (${(frame / input.fps).toFixed(1)} s)` };
+      };
       /** What a try starts from: nothing an earlier one drew or asked. */
       const fresh = () => {
+        most = 0;
         stdout.length = 0;
         discard(out);
         clearTemp();
@@ -561,13 +618,14 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       };
       const drawing: Drawing = {
         // Frames a clip is taken apart into, in the job's cache, are work too.
-        pictures: () => pictures(cache) + pictures(out),
+        pictures: () => {
+          look();
+          return pictures(cache) + pictures(out);
+        },
         limitMs: options.limits?.noPictureMs ?? NO_PICTURE_MS,
         where: () => {
-          const drawn = Math.max(pictures(temp, "captured-frames"), pictures(out));
-          const frame = Math.min(chunk.start + drawn, chunk.end - 1);
-          const scene = input.of?.beat ?? sceneName(input.project, input.composition);
-          return `at frame ${frame} (${(frame / input.fps).toFixed(1)} s) of scene ${scene}`;
+          const { scene, at } = reached();
+          return `at ${at} of scene ${scene}`;
         },
       };
       const spawned: RunOptions & WatchOptions = {
@@ -583,7 +641,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       // A stopped process says nothing of why, and may even have exited 0.
       short.signal.throwIfAborted();
       if (exit.hung) throw new Error(exit.error);
-      if (exit.code !== 0) throw new Error(failure(chunk, exit, stdout));
+      if (exit.code !== 0) {
+        throw new Error(failure(chunk, exit, stdout, reached(), ownFolders(input)));
+      }
       const files = written(out, chunk);
       const drawn = files.map((file) => join(out, file));
       if (fonts && mustAsk && !allAsked(drawn, fonts.asked())) {
@@ -615,6 +675,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       }
     };
     try {
+      if (fonts) writeFileSync(hook, FONT_PRELOAD);
+      writeFileSync(tmpHook, TMP_HOOK);
       for (const [i, chunk] of list.entries()) {
         if (!rendered(folder, chunk)) {
           if ((await render(chunk)) !== undefined) {
@@ -848,8 +910,20 @@ function place(
   }
 }
 
-/** The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. */
-function failure(chunk: Chunk, exit: Exit, stdout: string[]): string {
+/** How the CLI says that the page's script did not return, in its error's hint. */
+const PAGE_BUSY = /kept the page busy for (\d+) ?ms/;
+
+/**
+ * The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. A script
+ * that never returns is said for a person, at the frame `reached`; any other hint is passed on.
+ */
+function failure(
+  chunk: Chunk,
+  exit: Exit,
+  stdout: string[],
+  reached: { scene: string; at: string },
+  roots: readonly string[],
+): string {
   const where = `hyperframes failed on frames [${chunk.start}, ${chunk.end})`;
   if (exit.error) return `${where}: ${exit.error}`;
   for (const line of stdout.toReversed()) {
@@ -857,7 +931,19 @@ function failure(chunk: Chunk, exit: Exit, stdout: string[]): string {
       const { error } = JSON.parse(line) as { error?: { message?: unknown; hint?: unknown } };
       // A full disk is named in the hint under a message as bare as "Render failed".
       if (SAYS_DISK_FULL.test(`${error?.message} ${error?.hint}`)) return DISK_FULL;
-      if (typeof error?.message === "string") return `${where}: ${error.message}`;
+      const busy = PAGE_BUSY.exec(`${error?.message} ${error?.hint}`);
+      if (busy) {
+        return (
+          `scene ${reached.scene} stopped at ${reached.at}: its script ran for ` +
+          `${Math.round(Number(busy[1]) / 1000)} s without an end. Look for a loop that never ` +
+          "ends there"
+        );
+      }
+      if (typeof error?.message === "string") {
+        const hint = shown(error.hint, roots);
+        const said = hint === undefined ? "" : `. The renderer says: "${hint}"`;
+        return `${where}: ${error.message}${said}`;
+      }
     } catch {}
   }
   if (SAYS_DISK_FULL.test(exit.stderr)) return DISK_FULL;
