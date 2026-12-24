@@ -99,12 +99,12 @@ interface Film {
   window?: string;
 }
 
-/** A film folder of one scene, `b1` or the window, and one idea's sketch. */
+/** A film folder of one scene, `hook` or the window, and one idea's sketch. */
 function folder({ formats = ["9x16"], page: named, window }: Film = {}) {
   const root = mkdtempSync(join(tmp.dir, "case-"));
   const dir = join(root, "demo");
   const roots = Object.fromEntries(
-    formats.map((f) => [f, window ? "index.html" : `beats/b1/${named ?? `${f}.html`}`]),
+    formats.map((f) => [f, window ? "index.html" : `beats/hook/${named ?? `${f}.html`}`]),
   );
   for (const format of formats) page(dir, roots[format] as string, format);
   page(dir, "sketches/thread/9x16.html", "9x16", 5);
@@ -119,15 +119,15 @@ function folder({ formats = ["9x16"], page: named, window }: Film = {}) {
     world: { seed: 0, tokens: {}, text: {} },
     ...(window
       ? { composition: { roots, windows: [{ id: window, from: 0, to: 1 }] } }
-      : { beats: [{ id: "b1", dur: 1, dir: "beats/b1" }] }),
+      : { beats: [{ id: "hook", dur: 1, dir: "beats/hook" }] }),
     sound: { mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false } },
   };
   put(join(dir, "film.json"), JSON.stringify(film));
   if (!window) {
-    const beat = { id: "b1", triggers: {}, cues: {}, sfx: [], roots };
-    put(join(dir, "beats/b1/beat.json"), JSON.stringify(beat));
+    const beat = { id: "hook", triggers: {}, cues: {}, sfx: [], roots };
+    put(join(dir, "beats/hook/beat.json"), JSON.stringify(beat));
   }
-  const moments = [{ id: "hook", beat: window ?? "b1", t: 0, why: "the opening" }];
+  const moments = [{ id: "first", beat: window ?? "hook", t: 0, why: "the opening" }];
   put(join(dir, "styleframes/plan.json"), JSON.stringify({ moments }));
   put(join(dir, "concepts.md"), "the ideas");
   return { root, dir };
@@ -201,14 +201,17 @@ const names = (said: string) => assert.doesNotMatch(said, /scene (9x16|16x9|inde
 
 describe("a stuck render", () => {
   for (const [file, formats, scene] of [
-    ["9x16.html", ["9x16"], "b1"],
-    ["index.html", ["9x16"], "b1"],
-    ["9x16.html", ["9x16", "16x9"], "b1, in 9x16"],
+    ["9x16.html", ["9x16"], "hook"],
+    ["index.html", ["9x16"], "hook"],
+    ["9x16.html", ["9x16", "16x9"], "hook, in 9x16"],
   ] as const) {
-    test(`of beats/b1/${file} in ${formats.length} format(s) names the beat`, limit, async () => {
+    test(`of beats/hook/${file} in ${formats.length} format(s) names the beat`, limit, async () => {
       const film = folder({ formats: [...formats], page: formats.length > 1 ? undefined : file });
-      const { misses, lines } = await render(film, "b1", "stuck");
-      assert.ok(misses.startsWith(`beat b1 in 9x16: the render failed: ${twice("b1")}`), misses);
+      const { misses, lines } = await render(film, "hook", "stuck");
+      assert.ok(
+        misses.startsWith(`beat hook in 9x16: the render failed: ${twice("hook")}`),
+        misses,
+      );
       assert.equal(lines.length, 2);
       assert.ok(lines[0]?.includes(once(scene)), lines[0]);
       names(misses + lines.join());
@@ -231,17 +234,17 @@ describe("a stuck render", () => {
 describe("a stuck page copy", () => {
   test("of a still names the moment's beat", limit, async () => {
     const film = folder({ formats: ["9x16", "16x9"] });
-    await painted(film.dir, "beats/b1/9x16.html");
+    await painted(film.dir, "beats/hook/9x16.html");
     const { misses, lines } = await render(film, "styleframes", "draws", "styleframes", "9x16");
-    assert.match(misses, /^moment hook in 9x16: /);
-    assert.ok(misses.includes(twice("b1")), misses);
-    assert.ok(lines[0]?.includes(once("b1, in 9x16")), lines[0]);
+    assert.match(misses, /^moment first in 9x16: /);
+    assert.ok(misses.includes(twice("hook")), misses);
+    assert.ok(lines[0]?.includes(once("hook, in 9x16")), lines[0]);
     names(misses + lines.join());
   });
 
   test("of a check names the beat of the frame", limit, async () => {
     const { dir } = folder();
-    const video = join(dir, "beats/b1/renders/b1-9x16.mp4");
+    const video = join(dir, "beats/hook/renders/hook-9x16.mp4");
     mkdirSync(dirname(video), { recursive: true });
     await ffmpeg(["-loop", "1", "-i", small, "-t", "1", "-r", "30", "-pix_fmt", "yuv420p", video]);
     // The check runs the CLI through bunx: the stand-in takes its place, with a short quiet limit.
@@ -257,7 +260,7 @@ describe("a stuck page copy", () => {
       const [report] = await runChecks(readFilm(dir), ["floors"], options, exec);
       const said = report?.findings.map((f) => f.message).join("\n") ?? "";
       // The check reads a frame a second from half a second in.
-      assert.ok(said.includes(twice("b1", "15 (0.5 s)")), said);
+      assert.ok(said.includes(twice("hook", "15 (0.5 s)")), said);
       names(said + logs.join());
     } finally {
       console_.mock.restore();
