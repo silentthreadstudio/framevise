@@ -115,10 +115,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   assemble and film steps. It needs `uv` and the local voice installed; when it is not, the refusal says what to run
   and how big it is, and installs nothing: ask the user first. It answers within 45 seconds; while `status` is
   `pending`, run the same command again (a render under way makes it wait, and `reason` says so). `done` returns
-  `take` with its `seconds`, its `credits` (0) and `amounts` and `numbers` as said, `sources` and a `note`. Read each
-  amount and number as said, and have the user listen to the take, before anything is timed to it. Then make
+  `take` with its `seconds`, its `credits` (0), `sources`, a `note` and, as written and as said, the lines with
+  `amounts` and `numbers` and the lines that a form of `spoken` changed (`forms`). Read each of them, and have the user listen to the take, before anything is timed to it. Then make
   `"sources"` in `film.json` the list returned and set each beat's `voice` slice and length from the words.
-  `submit script` refuses a take whose files changed and a spoken line that `script.md` does not hold.
+  `submit script` refuses a take whose files changed, another take's words, a spoken line that `script.md` does not
+  hold or that starts or stops inside an amount, and a form that brings in a number its word does not hold, unless a
+  fact in `research/facts.json` with a source has that word as its `claim`.
 - `{{profile.cli.name}} job list --json`: the film's jobs, each with its `id`, `kind`, `status`, `reason` and
   `credits`.
 - `{{profile.cli.name}} job cancel <id> --json`: stops one of them.
