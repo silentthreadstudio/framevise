@@ -18,17 +18,12 @@
  * and floors it was checked against, and whether it passed. It is emptied when a render of the still
  * is asked for and again before its job, and `stillMisses` reads it at submit.
  *
- * On the concept step the one thing rendered is an idea's sketch (`sketches/<idea>`): its page in
- * the film's first format, drawn as a beat is, under `.fv/frames/.sketches/<idea>/`, then encoded
- * by the `assemble` job to a silent `sketch.mp4`, with `strip.png` of eight frames for the agent
- * and `sketch.json` saying how it went and how long it took. A sketch that failed leaves its
- * record and no video. Each round's page and outputs are copied to `.fv/sketches/r<n>/<idea>/`.
+ * On the concept step the one thing rendered is an idea's sketch (`sketches.ts`).
  */
 import {
   type BigIntStats,
   closeSync,
   constants,
-  copyFileSync,
   existsSync,
   fstatSync,
   mkdirSync,
@@ -38,7 +33,6 @@ import {
   readlinkSync,
   readSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -48,7 +42,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setImmediate as turn } from "node:timers/promises";
 import {
-  type BeatFilm,
   type Film as FilmSpec,
   type FormatId,
   type Miss,
@@ -69,7 +62,6 @@ import {
   blackFrames,
   type Digests,
   engineWritten,
-  FRAMES,
   fileDigest,
   framesFolder,
   framesStamp,
@@ -85,8 +77,8 @@ import {
   STILLS,
   sources,
 } from "../film/picture.ts";
-import { readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
-import { ASSEMBLE_KIND, type AssembleJob, assembleRunner } from "../jobs/assemble.ts";
+import { readFilm, readFilmJson } from "../film/read.ts";
+import { assembleRunner } from "../jobs/assemble.ts";
 import { drawnWith, FONTS_ASKED, replacedSince } from "../jobs/fonts/record.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
@@ -108,13 +100,21 @@ import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
-import { localExec, run as runProgram } from "../media/exec.ts";
-import { SILENT } from "../media/sound.ts";
 import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { SKETCHES } from "../process/inputs.ts";
 import type { Film } from "./films.ts";
 import { createMake, type Make } from "./make.ts";
+import {
+  clearSketch,
+  conceptUnopened,
+  drawnSketch,
+  readSketch,
+  refuseStep,
+  sketchFailed,
+  sketchOutputs,
+  sketchUnit,
+} from "./sketches.ts";
 
 /**
  * Memory left to the owner and the system, GB (GiB). Renders get the rest of the machine: 11 GB on
@@ -148,7 +148,7 @@ export interface Work {
 }
 
 /** One job: a part in one format, whole or one moment's frame of it. */
-interface Unit {
+export interface Unit {
   part: Part;
   format: FormatId;
   from: number;
@@ -159,7 +159,7 @@ interface Unit {
 }
 
 /** A unit's `pictureHash` when the render was asked for, and how to take it again. */
-interface Asked {
+export interface Asked {
   picture: (unit: Unit) => string;
   now: (unit: Unit) => Promise<string>;
   /** The film folder as the command found it, which no page copy goes outside. */
@@ -167,7 +167,7 @@ interface Asked {
 }
 
 /** A render running or finished but not yet answered. */
-interface Render {
+export interface Render {
   film: string;
   total: number;
   done: number;
@@ -352,21 +352,7 @@ export function createWork({
     // From the record, so frames that were kept say what their drawing did.
     for (const note of drawnWith(frames).notes) render.notes.add(note);
     for (const family of fonts?.whole ?? []) noteRedraw(film, spec, family, render);
-    if (sketch) {
-      const path = await encodeSketch(film, spec, unit, hash, render, asked);
-      const kept =
-        before?.status === "done" && before.picture === hash ? before.seconds : undefined;
-      keepSketch(film.dir, unit, {
-        status: "done",
-        seconds: kept ?? secondsSince(began),
-        length: sketch.seconds,
-        format,
-        picture: hash,
-      });
-      const video = { beat: sketch.id, format, path, frames: unit.to - unit.from };
-      render.outputs.push(video, { beat: sketch.id, format, path: sketchFile(sketch.id, STRIP) });
-      return;
-    }
+    if (sketch) return drawnSketch(scheduler, film, spec, unit, hash, render, asked, began, before);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
@@ -405,55 +391,6 @@ export function createWork({
         : { missed: standIn || still.message }),
       ...(still.doubt ? { doubt: still.doubt } : {}),
     });
-  };
-
-  /** The sketch's frames as `sketch.mp4`, silent, and as a strip of eight of them. */
-  const encodeSketch = async (
-    film: Film,
-    spec: FilmSpec,
-    unit: Unit,
-    hash: string,
-    render: Render,
-    asked: Asked,
-  ): Promise<string> => {
-    const { part, format } = unit;
-    const { id, seconds } = unit.sketch as NonNullable<Unit["sketch"]>;
-    const path = sketchFile(id, VIDEO);
-    // Encoded beside the frames, so that the job's own file is no change to the sketch's folder.
-    const encoded = `${FRAMES}/.sketches/${id}/${format}.mp4`;
-    const frames = filmPath(film.dir, framesFolder(part.id, format));
-    // The film with the sketch as its one beat, which is what the job encodes.
-    const { composition: _, ...shared } = spec as FilmSpec & { composition?: unknown };
-    const one = { ...shared, beats: [{ id, dur: seconds, dir: `${SKETCHES}${id}` }] } as BeatFilm;
-    const input: AssembleJob = {
-      dir: film.dir,
-      spec: one,
-      format,
-      renders: { [id]: { frames, start: 0 } },
-      path: encoded,
-      from: { picture: hash, sound: SILENT },
-      unchanged: async () => {
-        if ((await asked.now(unit)) !== hash) {
-          throw new Error(`sketch ${id}: it changed while it was encoded; run the command again`);
-        }
-      },
-    };
-    const handle = scheduler.submit({ film: film.slug, kind: ASSEMBLE_KIND, input });
-    render.job = handle.id;
-    const { job } = await handle.done;
-    if (job.status !== "done") {
-      throw new Error(`sketch ${id}: the encoding ${job.status}: ${job.reason ?? "no reason"}`);
-    }
-    renameSync(filmPath(film.dir, encoded), filmPath(film.dir, path));
-    const last = unit.to - 1;
-    const picked = Array.from({ length: 8 }, (_, i) => `eq(n\\,${Math.round((last * i) / 7)})`);
-    const strip = filmPath(film.dir, sketchFile(id, STRIP));
-    await runProgram(localExec, [
-      ...["ffmpeg", "-v", "error", "-y", "-i", filmPath(film.dir, path)],
-      ...["-vf", `select=${picked.join("+")},scale=-2:480,tile=8x1:padding=8:color=white`],
-      ...["-frames:v", "1", strip],
-    ]);
-    return path;
   };
 
   const start = (film: Film, spec: FilmSpec, units: Unit[], asked: Asked): Render => {
@@ -612,160 +549,13 @@ const stillPath = (moment: string, format: string) => `styleframes/${moment}/${f
 const ownOutputs = (units: Unit[]) =>
   new Set([
     ...ownStills(units),
-    ...units.flatMap(({ sketch }) =>
-      sketch ? [VIDEO, STRIP, RECORD].map((name) => sketchFile(sketch.id, name)) : [],
-    ),
+    ...units.flatMap(({ sketch }) => (sketch ? sketchOutputs(sketch.id) : [])),
   ]);
-
-const VIDEO = "sketch.mp4";
-const STRIP = "strip.png";
-const RECORD = "sketch.json";
-const sketchFile = (id: string, name: string) => `${SKETCHES}${id}/${name}`;
-/** The shortest and longest a sketch may be, seconds. */
-const SKETCH_SECONDS = [5, 8] as const;
 
 const nameOfUnit = ({ part, moment, sketch }: Unit) => {
   if (sketch) return `sketch ${sketch.id}`;
   return moment ? `moment ${moment.id}` : `beat ${part.id}`;
 };
-
-const secondsSince = (began: number) => Math.round((Date.now() - began) / 100) / 10;
-
-/** Whether the concept is submitted and its gate has not been opened yet. */
-function conceptUnopened(journal: Journal, film: Film): boolean {
-  return (
-    film.process.mode === "film" &&
-    journal.submissions(film.slug).some((s) => s.stage.id === "concept") &&
-    !journal.gates(film.slug).some((g) => g.stage === "concept")
-  );
-}
-
-/** The concept step renders sketches and nothing else, and no other step renders one. */
-function refuseStep(film: Film, sketch: boolean): void {
-  // A lab film has no steps.
-  const step = film.process.mode === "film" ? film.process.next()?.stage : undefined;
-  if (sketch === (step === "concept")) return;
-  const message = sketch
-    ? `a sketch is rendered on the concept step${step ? `, and the film is on ${step}` : " of a film"}`
-    : "the concept step renders only sketches: run framevise render sketches/<idea>";
-  throw new RefusalError({ error: "out_of_order", message });
-}
-
-/** The length a page declares on its root, in seconds; undefined when it declares none. */
-function declaredSeconds(html: string): number | undefined {
-  const page = html.replace(/<!--[\s\S]*?-->/g, "");
-  const root = /<[a-z][^<>]*\sdata-composition-id\s*=[^<>]*>/i.exec(page)?.[0];
-  const found = root && /\sdata-duration\s*=\s*["']?\s*(\d+(?:\.\d+)?)/i.exec(root)?.[1];
-  return found ? Number(found) : undefined;
-}
-
-/**
- * The job of a sketch: its page in the film's first format, as long as the page says. A length no
- * sketch may have is recorded as its failure and answered as `why`.
- */
-function sketchUnit(
-  journal: Journal,
-  film: Film,
-  spec: FilmSpec,
-  request: RenderRequest,
-): Unit | { why: string } {
-  const id = request.target.slice(SKETCHES.length);
-  const [format] = Object.keys(spec.formats) as FormatId[];
-  if (!format) throw refuse("the film has no format");
-  if (request.format && request.format !== format) {
-    throw refuse(`a sketch is rendered in the film's first format, ${format}`);
-  }
-  const page = sketchFile(id, `${format}.html`);
-  const html = readFilmFile(film.dir, page).toString("utf8");
-  const seconds = declaredSeconds(html);
-  const round = journal.submissions(film.slug).filter((s) => s.stage.id === "concept").length + 1;
-  const part: Part = {
-    id: `.sketches/${id}`,
-    dir: `${SKETCHES}${id}`,
-    roots: { [format]: page },
-    first: 0,
-    count: toFrame(seconds ?? 0, spec.fps),
-    offset: 0,
-  };
-  const unit = { part, format, from: 0, to: part.count };
-  const [least, most] = SKETCH_SECONDS;
-  if (seconds === undefined || seconds < least || seconds > most) {
-    const found = seconds === undefined ? "declares no length" : `is ${seconds} s long`;
-    const why = `${page} ${found}, and a sketch is ${least} to ${most} s: set data-duration on its root`;
-    clearSketch(film.dir, id);
-    keepSketch(
-      film.dir,
-      { ...unit, sketch: { id, seconds: seconds ?? 0, round } },
-      { status: "failed", reason: why, seconds: 0, format },
-    );
-    return { why };
-  }
-  // Found before any job starts, as every composition is.
-  sources(film.dir, part, format);
-  return { ...unit, sketch: { id, seconds, round } };
-}
-
-/** What `sketch.json` holds. */
-interface SketchRecord {
-  status: "done" | "failed";
-  reason?: string;
-  /** How long it took to make, seconds. */
-  seconds: number;
-  /** How long it plays, seconds. */
-  length?: number;
-  format: FormatId;
-  picture?: string;
-}
-
-function readSketch(dir: string, id: string): Partial<SketchRecord> | undefined {
-  const text = readText(join(dir, sketchFile(id, RECORD)));
-  if (text === undefined) return undefined;
-  try {
-    return (JSON.parse(text) as Partial<SketchRecord> | null) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Takes away what the last render of a sketch made, so that none of it stands for the next. */
-function clearSketch(dir: string, id: string): void {
-  for (const name of [VIDEO, STRIP, RECORD]) {
-    rmSync(filmPath(dir, sketchFile(id, name), { linkItself: true }), { force: true });
-  }
-}
-
-/** Writes the record, and keeps the page and what was made of it with the concept's round. */
-function keepSketch(dir: string, unit: Unit, record: SketchRecord): void {
-  const { id, round } = unit.sketch as NonNullable<Unit["sketch"]>;
-  const file = filmPath(dir, sketchFile(id, RECORD));
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(`${file}.tmp`, file);
-  const kept = `.fv/sketches/r${round}/${id}`;
-  rmSync(filmPath(dir, kept), { recursive: true, force: true });
-  mkdirSync(filmPath(dir, kept), { recursive: true });
-  for (const name of [`${record.format}.html`, VIDEO, STRIP, RECORD]) {
-    const from = filmPath(dir, sketchFile(id, name));
-    if (statSync(from, { throwIfNoEntry: false })?.isFile()) {
-      copyFileSync(from, filmPath(dir, `${kept}/${name}`));
-    }
-  }
-}
-
-/** Records why a sketch could not be made; a record that cannot be written is one more miss. */
-function sketchFailed(dir: string, unit: Unit, why: string, began: number, render: Render): void {
-  try {
-    clearSketch(dir, (unit.sketch as NonNullable<Unit["sketch"]>).id);
-    keepSketch(dir, unit, {
-      status: "failed",
-      reason: why.slice(0, 500),
-      seconds: secondsSince(began),
-      format: unit.format,
-    });
-  } catch (e) {
-    render.misses.push({ message: messageOf(e) });
-  }
-}
 
 /** The stills a render of `units` writes. */
 const ownStills = (units: Unit[]) =>
