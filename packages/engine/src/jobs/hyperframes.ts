@@ -44,7 +44,7 @@ import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_HYPERFRAMES_VERSION, Drew, Runners } from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, Drew, type FormatId, Runners } from "@framevise/spec";
 import { readRecord } from "../checks/run.ts";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
@@ -159,11 +159,21 @@ function ownFolders({ film, project }: HyperframesInput): string[] {
   return [...new Set([...given, ...real])];
 }
 
-/** What a person knows a composition by. */
-function sceneName(project: string, composition: string | undefined): string {
-  const own = composition === undefined ? "index.html" : basename(composition);
-  return own === "index.html" ? basename(resolve(project)) : own.replace(/\.html?$/, "");
+/**
+ * The scene a page draws, as a person knows it. The caller's to say: neither the project's folder
+ * nor the composition's name has to be it.
+ */
+export interface Scene {
+  name: string;
+  /** The page's format, where the film has more than one: said in the log line of a stuck one. */
+  format?: FormatId;
 }
+
+const frameAt = (frame: number, fps: number) => `frame ${frame} (${(frame / fps).toFixed(1)} s)`;
+
+/** Where a drawing stands, in the words of a sentence. */
+const stoppedAt = (frame: number, fps: number, scene?: Scene) =>
+  `at ${frameAt(frame, fps)}${scene ? ` of scene ${scene.name}` : ""}`;
 
 /** How long a drawing is let be before it is stopped; the defaults but in tests. */
 export interface Limits {
@@ -396,6 +406,8 @@ export interface HyperframesInput {
    * value that does not read is left out: it never fails the render.
    */
   of?: Drew["of"];
+  /** The scene drawn, named when the drawing stops. */
+  scene?: Scene;
 }
 
 export interface HyperframesOutput {
@@ -600,12 +612,10 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       const look = () => {
         most = Math.max(most, pictures(temp, "captured-frames"), pictures(out));
       };
-      /** The first frame of the chunk not seen drawn, and the scene it is in. */
+      /** The first frame of the chunk not seen drawn. */
       const reached = () => {
         look();
-        const frame = Math.min(chunk.start + most, chunk.end - 1);
-        const scene = input.of?.beat ?? sceneName(input.project, input.composition);
-        return { scene, at: `frame ${frame} (${(frame / input.fps).toFixed(1)} s)` };
+        return Math.min(chunk.start + most, chunk.end - 1);
       };
       /** What a try starts from: nothing an earlier one drew or asked. */
       const fresh = () => {
@@ -623,10 +633,8 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
           return pictures(cache) + pictures(out);
         },
         limitMs: options.limits?.noPictureMs ?? NO_PICTURE_MS,
-        where: () => {
-          const { scene, at } = reached();
-          return `at ${at} of scene ${scene}`;
-        },
+        where: () => stoppedAt(reached(), input.fps, input.scene),
+        format: input.scene?.format,
       };
       const spawned: RunOptions & WatchOptions = {
         env,
@@ -642,7 +650,9 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
       short.signal.throwIfAborted();
       if (exit.hung) throw new Error(exit.error);
       if (exit.code !== 0) {
-        throw new Error(failure(chunk, exit, stdout, reached(), ownFolders(input)));
+        const named = input.scene ? `scene ${input.scene.name}` : "the page";
+        const stopped = `${named} stopped at ${frameAt(reached(), input.fps)}`;
+        throw new Error(failure(chunk, exit, stdout, stopped, ownFolders(input)));
       }
       const files = written(out, chunk);
       const drawn = files.map((file) => join(out, file));
@@ -915,13 +925,13 @@ const PAGE_BUSY = /kept the page busy for (\d+) ?ms/;
 
 /**
  * The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. A script
- * that never returns is said for a person, at the frame `reached`; any other hint is passed on.
+ * that never returns is said for a person, after where it `stopped`; any other hint is passed on.
  */
 function failure(
   chunk: Chunk,
   exit: Exit,
   stdout: string[],
-  reached: { scene: string; at: string },
+  stopped: string,
   roots: readonly string[],
 ): string {
   const where = `hyperframes failed on frames [${chunk.start}, ${chunk.end})`;
@@ -934,7 +944,7 @@ function failure(
       const busy = PAGE_BUSY.exec(`${error?.message} ${error?.hint}`);
       if (busy) {
         return (
-          `scene ${reached.scene} stopped at ${reached.at}: its script ran for ` +
+          `${stopped}: its script ran for ` +
           `${Math.round(Number(busy[1]) / 1000)} s without an end. Look for a loop that never ` +
           "ends there"
         );
@@ -967,6 +977,7 @@ const INPUT_KEYS: Record<keyof HyperframesInput, true> = {
   chunkFrames: true,
   intendedBlack: true,
   of: true,
+  scene: true,
 };
 
 /** A list of frame spans `{ from, to }`, each of whole frames ending after it starts. */
@@ -1012,6 +1023,9 @@ function parseInput(input: unknown): HyperframesInput {
     i.film !== undefined && !path("film") && "film",
     i.chunkFrames !== undefined && !whole("chunkFrames") && "chunkFrames",
     i.intendedBlack !== undefined && !spans(i.intendedBlack) && "intendedBlack",
+    i.scene !== undefined &&
+      typeof (i.scene as Partial<Scene> | null)?.name !== "string" &&
+      "scene",
   ].filter(Boolean);
   if (bad.length > 0) throw new Error(`hyperframes input: bad or missing ${bad.join(", ")}`);
   return i as unknown as HyperframesInput;
@@ -1053,6 +1067,8 @@ export interface PageFrame {
   project: string;
   composition: string;
   frame: number;
+  /** The scene of the page, named when its drawing stops. */
+  scene?: Scene;
 }
 
 /*
@@ -1267,7 +1283,7 @@ function readLimited(dir: string, path: string, max: number, what: string): stri
 }
 
 async function drawCopy(
-  { film, project, composition }: PageFrame,
+  { film, project, composition, scene }: PageFrame,
   frames: readonly [number, number][],
   unpaint: Unpaint,
   { version, fps }: { version: string; fps: number },
@@ -1314,11 +1330,8 @@ async function drawCopy(
       drawing: {
         pictures: () => pictures(shots),
         limitMs: limits.noPictureMs ?? NO_PICTURE_MS,
-        where: () => {
-          const frame = times[Math.min(pictures(shots), times.length - 1)] ?? 0;
-          const scene = sceneName(project, composition);
-          return `at frame ${frame} (${(frame / fps).toFixed(1)} s) of scene ${scene}`;
-        },
+        where: () => stoppedAt(times[Math.min(pictures(shots), times.length - 1)] ?? 0, fps, scene),
+        format: scene?.format,
       },
       ...(limits.quietMs && { quietMs: limits.quietMs }),
     };

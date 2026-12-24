@@ -88,6 +88,7 @@ async function render(
         to: 8,
         chunkFrames,
         frames: join(dir, "16x9"),
+        scene: { name: "hook" },
       },
     });
     let cancelled = 0;
@@ -258,7 +259,13 @@ describe("a home with a space in its path", () => {
       writeFileSync(join(film, "index.html"), "<html><body></body></html>");
       const border = filmBorder(film);
       const copies = pageCopies(
-        () => ({ film: border, project: film, composition: "index.html", frame: 0 }),
+        () => ({
+          film: border,
+          project: film,
+          composition: "index.html",
+          frame: 0,
+          scene: { name: "hook" },
+        }),
         { version: "x", fps: 30 },
         () => [runtime, spy],
       );
@@ -283,6 +290,7 @@ async function copy(how: string, frames: number[]) {
       project: join(film, "beat"),
       composition: "comps/hook.html",
       frame,
+      scene: { name: "hook" },
     }),
     { version: "x", fps: 30 },
     cli(how),

@@ -296,6 +296,11 @@ export function createWork({
       );
     if (await changed()) throw stale();
     const picture = await timedPicture(journal, film, spec, unit, digests, options.onListed);
+    // A sketch is known by its idea's id; its part's own id is the engine's.
+    const scene = {
+      name: sketch?.id ?? part.id,
+      ...(Object.keys(spec.formats).length > 1 && { format }),
+    };
     const { project, composition } = sources(film.dir, part, format);
     const folder = framesFolder(part.id, format);
     const frames = filmPath(film.dir, folder);
@@ -326,6 +331,7 @@ export function createWork({
       to: unit.to,
       frames,
       film: film.dir,
+      scene,
       ...(black.length > 0 ? { intendedBlack: black } : {}),
       ...(picture === undefined ? {} : { of: { beat: part.id, format, picture } }),
     };
@@ -384,9 +390,10 @@ export function createWork({
       job: handle.id,
       seen: { frame: part.offset + unit.from, fps: spec.fps, areas: seen },
       page: pageCopies(
-        () => ({ film: asked.border, project, composition, frame: unit.from }),
+        () => ({ film: asked.border, project, composition, frame: unit.from, scene }),
         { version: spec.runners.hyperframes, fps: spec.fps },
         options.hyperframes?.cli,
+        options.hyperframes?.limits,
       ),
     });
     render.outputs.push({

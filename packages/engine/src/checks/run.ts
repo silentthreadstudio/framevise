@@ -541,7 +541,9 @@ async function pagesOf(
       if (!part) return { why: "no beat of the film holds this frame" };
       const roots = part.dir === undefined ? part.roots : beatRoots(dir, part);
       const drawn = sources(dir, { ...part, roots }, format);
-      return { film: context.border, ...drawn, frame: frame - part.offset };
+      const many = Object.keys(film.formats).length > 1;
+      const scene = { name: part.id, ...(many && { format }) };
+      return { film: context.border, ...drawn, frame: frame - part.offset, scene };
     } catch (e) {
       return { why: e instanceof Error ? e.message : String(e) };
     }

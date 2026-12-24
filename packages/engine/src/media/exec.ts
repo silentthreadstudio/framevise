@@ -114,6 +114,8 @@ export interface Drawing {
   limitMs: number;
   /** The picture it has not made, in words: "at frame 42 (1.4 s) of scene hook". */
   where(): string;
+  /** The format, where the log line must say it: no sentence around that line does. */
+  format?: string | undefined;
 }
 
 /** `SpawnOptions`, and for a program that draws, what it draws: set, it is watched too. */
@@ -200,7 +202,8 @@ export async function attended(
     const what = where
       ? `the drawing stopped moving ${where}`
       : `${name} stopped answering ${doing}`;
-    log(`${what}: it was stopped${again ? " and is tried once more" : " again"}`);
+    const format = drawing?.format ? `, in ${drawing.format}` : "";
+    log(`${what}${format}: it was stopped${again ? " and is tried once more" : " again"}`);
     if (!again) {
       const error = where
         ? `the drawing stopped moving twice, ${where}, and was stopped: the scene's page may be ` +
