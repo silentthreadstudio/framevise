@@ -58,6 +58,7 @@ test.skipIf(!runnable).each([
   ["plays each gate frame by frame and decides it", "scenario.cjs"],
   ["is the bench: timeline, notes, folding and no render in play", "bench.cjs"],
   ["holds the bench under many notes, long boxes and broken files", "bench-cases.cjs"],
+  ["shows of each scene what is in it, and leaves the decision bare", "truth.cjs"],
   ["keeps what it read when an older reading finishes last", "stale.cjs"],
   ["gives no frame number it cannot stand behind", "odd.cjs"],
   ["claims no missing files while film.json is silent", "silent-open.cjs"],

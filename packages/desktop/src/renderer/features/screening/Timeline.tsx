@@ -4,7 +4,7 @@
  * picture under the pointer are written to the page directly, so that playing renders nothing.
  */
 import type { PointerEvent as Pointed } from "react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/index.ts";
 import { moment } from "./model.ts";
 import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
@@ -95,20 +95,26 @@ export function Timeline(props: {
     }
   });
 
+  /** The first frame that is wholly a scene's. */
+  const firstFrame = ({ from }: Scene) => Math.ceil(from * rate - 1e-6);
+
   /** Where along the tracks the pointer is, from 0 to 1. */
   const along = (clientX: number) => {
     const box = root.current?.querySelector(".tl-over")?.getBoundingClientRect();
     return box?.width ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
   };
-  /** The moment the box is showing, in seconds of the video; none while it is away. */
+  /** The frame the box is showing; none while it is away. */
   const shown = useRef<number>(undefined);
-  /** The box over the timeline: the nearest picture of the scene at `seconds`, its time and name. */
-  const show = (seconds: number) => {
+  /** The box over the timeline: the nearest picture of the scene at a frame, its time and name. */
+  const show = (frame: number) => {
     const box = preview.current;
-    const over = root.current?.querySelector<HTMLElement>(".tl-over");
+    const section = root.current;
+    const over = section?.querySelector<HTMLElement>(".tl-over");
     const [picture, line, none] = box?.children ?? [];
-    if (!box || !over || !total || !line || !none) return;
-    shown.current = seconds;
+    if (!box || !section || !over || !total || !line || !none) return;
+    const at = Math.max(Math.min(frame, frames - 1), 0);
+    shown.current = at;
+    const seconds = at / rate;
     const scene = sceneAt(scenes, seconds);
     const index =
       sheet &&
@@ -122,21 +128,37 @@ export function Timeline(props: {
         ? ""
         : (why ?? (sheet ? "No picture of this scene." : "The picture is still being made."));
     box.hidden = false;
-    // Centred on its moment, and held inside the tracks at both ends.
+    // Centred on its moment, and held inside the tracks at both ends. A decision standing beside
+    // the film is not covered either.
+    const track = over.getBoundingClientRect();
+    const side = section.closest(".screening")?.querySelector(".side")?.getBoundingClientRect();
+    const end = Math.min(
+      over.offsetLeft + over.clientWidth,
+      side && side.left > track.left
+        ? side.left - section.getBoundingClientRect().left - CLEAR
+        : Number.POSITIVE_INFINITY,
+    );
     const middle = over.offsetLeft + (seconds / total) * over.clientWidth - box.offsetWidth / 2;
-    const room = over.offsetLeft + over.clientWidth - box.offsetWidth;
-    box.style.transform = `translateX(${Math.max(Math.min(middle, room), 0)}px)`;
+    box.style.transform = `translateX(${Math.max(Math.min(middle, end - box.offsetWidth), 0)}px)`;
   };
-  const hide = () => {
+  const hide = useCallback(() => {
     shown.current = undefined;
     if (preview.current) preview.current.hidden = true;
-  };
+  }, []);
   // A box that is up when the pictures arrive, or when another video does, says what is so now.
   useEffect(() => {
     if (shown.current === undefined) return;
-    if (shown.current < total) show(shown.current);
+    if (shown.current < frames && total) show(shown.current);
     else hide();
   });
+  // Escape puts the box away wherever the focus is, and does nothing else.
+  useEffect(() => {
+    const away = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    addEventListener("keydown", away);
+    return () => removeEventListener("keydown", away);
+  }, [hide]);
   const press = useRef<{ x: number; dragged: boolean }>(undefined);
   const down = (event: Pointed<HTMLElement>) => {
     press.current = undefined;
@@ -153,8 +175,13 @@ export function Timeline(props: {
   };
   const move = (event: Pointed<HTMLElement>) => {
     // With the button held the film itself follows the hand: no box lies over it, or costs memory.
-    if (event.buttons & 1) hide();
-    else show(along(event.clientX) * total);
+    // Over the names there is no moment to show.
+    const names = root.current?.querySelector(".tl-over")?.getBoundingClientRect().left ?? 0;
+    const pin = (event.target as Element).closest<HTMLElement>(".pin");
+    if (event.buttons & 1 || event.clientX < names) hide();
+    // The frame a click here opens: a pin's own, else the one under the pointer.
+    else if (pin) show(Math.round(Number(pin.dataset.from) * rate));
+    else show(Math.floor(along(event.clientX) * frames));
     const held = press.current;
     if (!held || (event.buttons & 1) === 0) return;
     if (!held.dragged) {
@@ -192,9 +219,6 @@ export function Timeline(props: {
       onPointerDown={down}
       onPointerMove={move}
       onPointerLeave={hide}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") hide();
-      }}
     >
       <div className="tl-row tl-ruler">
         <button
@@ -255,7 +279,7 @@ export function Timeline(props: {
                       data-scene={scene.id}
                       // By the keyboard, what the pointer would show.
                       onFocus={(event) => {
-                        if (event.target.matches(":focus-visible")) show(scene.from);
+                        if (event.target.matches(":focus-visible")) show(firstFrame(scene));
                       }}
                       onBlur={hide}
                       // Its box of the whole name opens towards the middle.
@@ -264,8 +288,7 @@ export function Timeline(props: {
                       onClick={(event) => {
                         // A drag that ended on a scene has already gone where it was left.
                         if (event.detail > 0 && press.current?.dragged) return;
-                        // The first frame that is wholly this scene's.
-                        transport.go(Math.ceil(scene.from * rate - 1e-6));
+                        transport.go(firstFrame(scene));
                       }}
                     >
                       <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
@@ -327,6 +350,9 @@ export function Timeline(props: {
     </section>
   );
 }
+
+/** The room the box leaves before the decision's column, px. */
+const CLEAR = 8;
 
 const STEPS = [0.5, 1, 2, 4, 5, 10, 20, 30, 60, 120, 300, 600];
 

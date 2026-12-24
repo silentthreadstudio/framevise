@@ -737,9 +737,9 @@ export function Room(props: RoomProps) {
             checking={file !== undefined && loads.get(file.path) === undefined}
             scenes={scenes}
             pictures={
-              failed
+              failed || !file
                 ? { why: "The small pictures come with the picture." }
-                : file && !mp4
+                : !mp4
                   ? { why: "Small pictures are made for mp4 files only." }
                   : pictures
             }
