@@ -2,10 +2,10 @@
  * Runs the `framevise` binary as a child process against a fresh engine home (never the real one)
  * holding the two-stage toy film, and stops the engine it autostarted there.
  */
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { enginePaths, writeRegistry } from "@framevise/engine/client";
 
 const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
@@ -83,17 +83,44 @@ export function framevise(args: string[], cwd: string, home: string, input = "")
   });
 }
 
-/** Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). */
+/**
+ * Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). The
+ * number in the lock is signalled only while it is an engine of `home`: it may be stale.
+ */
 export async function stopEngine(home: string): Promise<void> {
   const { lock } = enginePaths(home);
   if (!existsSync(lock)) return;
   const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
+  if (!isEngineOf(pid, home)) return;
   signal(pid, "SIGTERM");
   const deadline = Date.now() + 5_000;
   while (existsSync(lock) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  if (existsSync(lock)) signal(pid, "SIGKILL");
+  if (existsSync(lock) && isEngineOf(pid, home)) signal(pid, "SIGKILL");
+}
+
+/**
+ * Whether `pid` runs framevise's `serve` with `FRAMEVISE_HOME` set to `home`, as every autostarted
+ * engine does.
+ */
+function isEngineOf(pid: number, home: string): boolean {
+  // `e` adds the process's environment to the command line.
+  const ps = (flags: string) =>
+    execFileSync("/bin/ps", [flags, "-o", "command=", "-p", String(pid)], {
+      env: {},
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trimEnd();
+  try {
+    return (
+      /(engine\/src\/main\.ts|framevise-engine) serve$/.test(ps("ww")) &&
+      `${ps("eww")} `.includes(` FRAMEVISE_HOME=${resolve(home)} `)
+    );
+  } catch {
+    // `ps` fails when there is no such process.
+    return false;
+  }
 }
 
 function signal(pid: number, name: NodeJS.Signals): void {
