@@ -1885,3 +1885,58 @@ describe("voice-elevenlabs a take that cannot be written whole", () => {
     assert.equal(existsSync(join(kept, "alignment.json")), false);
   });
 });
+
+describe("voice-elevenlabs a place that cannot be written", () => {
+  /** Makes `dir` read-only until the test ends. */
+  const readOnly = (t: TestContext, dir: string) => {
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o555);
+    t.after(() => {
+      if (existsSync(dir)) chmodSync(dir, 0o755);
+    });
+  };
+  const cases: [string, string][] = [
+    ["the film folder", "film"],
+    ["the take's folder", join("film", "take-1")],
+  ];
+  for (const [name, dir] of cases) {
+    test(`sends nothing when ${name} is read-only`, async (t) => {
+      const s = await setup(t);
+      readOnly(t, join(s.dir, dir));
+      const { job } = await s.speak().done;
+      chmodSync(join(s.dir, dir), 0o755);
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", /cannot be written \(EACCES\).*; nothing was sent$/);
+      assert.equal(job.credits, undefined);
+      assert.equal(s.seen.length, 0);
+    });
+  }
+
+  test("sends nothing when the folder turns read-only while the models are listed", async (t) => {
+    const s: Awaited<ReturnType<typeof setup>> = await setup(t, {
+      models: (res) => {
+        readOnly(t, join(s.dir, "film"));
+        send(res, 200, [{ model_id: "eleven_v4" }]);
+      },
+    });
+    const { job } = await s.speak().done;
+    chmodSync(join(s.dir, "film"), 0o755);
+    assert.match(job.reason ?? "", /cannot be written.*; nothing was sent$/);
+    assert.equal(posts(s.seen).length, 0);
+  });
+
+  test("sends nothing to a full disk, and leaves nothing of the trial", async (t) => {
+    const s = await setup(t, { write: filling(() => true) });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /cannot be written \(ENOSPC\).*; nothing was sent$/);
+    assert.equal(s.seen.length, 0);
+    assert.deepEqual(filesUnder(s.dir), []);
+  });
+
+  test("leaves only the take and its words after a trial write", async (t) => {
+    const s = await setup(t);
+    assert.equal((await s.speak().done).job.status, "done");
+    assert.deepEqual(readdirSync(s.out).sort(), ["take.mp3", "words.json"]);
+    assert.deepEqual(readdirSync(join(s.dir, "film")), ["take-1"]);
+  });
+});

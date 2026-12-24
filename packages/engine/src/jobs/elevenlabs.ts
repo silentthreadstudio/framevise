@@ -14,6 +14,9 @@
  * `failed-voice/<job id>` in the engine home, readable by its owner only, and the error says why,
  * where and what it cost. Nothing is retried. A file left empty or half written is removed.
  *
+ * Before anything is paid for, a small file is written where the take goes and removed again: a
+ * folder that cannot be written sends nothing, since its owner can still cure it.
+ *
  * The film folder must be the one the take was asked for, by the disk's own identity of it: one
  * that was moved or deleted before the speech request sends nothing, and after it the take goes to
  * the engine home, so nothing is made at the old path.
@@ -40,7 +43,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
 import { filmPath, filmRelative, realTarget } from "../film/confine.ts";
@@ -159,8 +162,30 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         }
         const held = [take, words].find((path) => existsSync(path));
         if (held) throw new Error(`${held} already holds a take: give this one another folder`);
+        writable();
       };
-      free();
+      /** Writes and removes a small file where the take goes, or where its folder is made. */
+      const writable = () => {
+        let at = own(under);
+        while (!existsSync(at)) at = dirname(at);
+        const trial = join(at, `.write-check-${ctx.job}`);
+        try {
+          writeNew(write, trial, "framevise");
+          rmSync(trial);
+        } catch (e) {
+          const { code, message } = e as NodeJS.ErrnoException;
+          throw new Error(`${folder} cannot be written (${code ?? message})`);
+        }
+      };
+      /** `free`, before anything is paid for. */
+      const unpaid = () => {
+        try {
+          free();
+        } catch (e) {
+          throw new Error(`${(e as Error).message}; nothing was sent`);
+        }
+      };
+      unpaid();
       // Claimed and queued before anything is awaited, so both keep the order of the submits.
       // The real folder, whatever link or letters spell it: macOS reads two cases or two
       // Unicode forms of a name as one. Lower then upper case, so "ß", "ẞ" and "SS" are one, and
@@ -204,11 +229,7 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         const listing = within();
         const models = await call(`${api}/v1/models`, key, listing);
         checkModel(await json(models, listing), input.model, text);
-        try {
-          free();
-        } catch (e) {
-          throw new Error(`${(e as Error).message}; nothing was sent`);
-        }
+        unpaid();
         const speech = within();
         const response = await call(
           `${api}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
