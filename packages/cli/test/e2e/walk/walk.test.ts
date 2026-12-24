@@ -244,6 +244,8 @@ async function build(film: Film): Promise<void> {
   assert.equal((await film.job("render", "split")).status, "done");
   // Still refused two approvals later, on a step with no gate.
   await movedCue(film, "build", "split", 2);
+  // The cue table was written again, so, as assemble would, the step asks for the render again.
+  assert.equal((await film.job("render", "split")).status, "done");
   assert.equal((await film.ok("submit", "build")).ok, true);
 }
 

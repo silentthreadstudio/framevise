@@ -6,8 +6,10 @@ import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   constants,
+  existsSync,
   lstatSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   statSync,
@@ -16,7 +18,8 @@ import { open } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import type { Film as FilmSpec, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
-import { CLIP_FRAME_FORMAT } from "../jobs/hyperframes.ts";
+import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
+import { askedAbout, CLIP_FRAME_FORMAT, frameFile } from "../jobs/hyperframes.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
@@ -446,6 +449,52 @@ export const contentHash = (
   written: Written,
   digests: Digests,
 ) => hashInputs(inputs, written, digests, false);
+
+/** Why a part's kept frames in a format may not stand for its picture; all good when they may. */
+export interface KeptFrames {
+  /** Every frame of the part is there, and they are stamped with the picture it has now. */
+  current: boolean;
+  /** Drawn with their pages asked about their fonts. */
+  asked: boolean;
+  /** Fonts they were drawn letter by letter from, which the film has since got whole. */
+  replaced: string[];
+  /** A sentence for each font a stand-in was drawn for. */
+  standIns: string[];
+}
+
+export const framesStand = (k: KeptFrames) =>
+  k.current && k.asked && k.replaced.length === 0 && k.standIns.length === 0;
+
+/**
+ * The frames kept for `part` (with its roots) in `format`, judged as `assemble` judges them before
+ * it asks for a render (`api/make.ts`). A still is one frame of many, and so no render of a part.
+ */
+export async function keptFrames(
+  dir: string,
+  spec: FilmSpec,
+  part: Part,
+  format: FormatId,
+  written: Written,
+  digests: Digests,
+): Promise<KeptFrames> {
+  const folder = filmPath(dir, framesFolder(part.id, format));
+  const stamp = filmPath(dir, framesStamp(part.id, format));
+  const stamped = lstatSync(stamp, { throwIfNoEntry: false })?.isFile()
+    ? readFileSync(stamp, "utf8")
+    : undefined;
+  const whole = Array.from({ length: part.count }, (_, f) => frameFile(part.first + f)).every(
+    (file) => existsSync(join(folder, file)),
+  );
+  const hash = whole
+    ? await pictureHash(dir, spec, part, format, written, digests, undefined)
+    : undefined;
+  return {
+    current: hash !== undefined && hash === stamped,
+    asked: askedAbout(folder),
+    replaced: replacedSince(dir, folder),
+    standIns: drawnWith(folder).standIns,
+  };
+}
 
 /** `hashInputs` of a part as it is now, listed again while its files move under the reading. */
 export async function pictureHash(

@@ -5,10 +5,11 @@
  * video, each kind it could not judge and each failed finding. Each refusal names every gap at once
  * and what to run. It reads only what the engine already records and keeps nothing of its own.
  */
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, posix } from "node:path";
 import { CheckSummary, Drew, type FormatId, type Miss, type Stage, VISIBLE } from "@framevise/spec";
-import { CHECK_KINDS, CHECKS_VERSION, FORMAT_KINDS, readRecord } from "../checks/run.ts";
+import { CHECK_KINDS, CHECKS_VERSION, FORMAT_KINDS, find, readRecord } from "../checks/run.ts";
+import { inside } from "../film/confine.ts";
 import {
   ANIMATIC,
   CHECKS_REPORT,
@@ -17,15 +18,15 @@ import {
   fileDigest,
   filmState,
 } from "../film/fingerprint.ts";
+import { GREY_GATE } from "../film/lock.ts";
 import { LOOK_TEST } from "../film/look-test.ts";
 import {
   beatRoots,
   contentHash,
   type Digests,
   engineWritten,
-  framesStamp,
-  hashInputs,
-  type Part,
+  framesStand,
+  keptFrames,
   parts,
   pictureInputs,
 } from "../film/picture.ts";
@@ -41,6 +42,11 @@ export const needsEvidence = (stage: Stage) => stage.id === "build" || stage.id 
 
 /** The most of a judgement file that is read. */
 export const JUDGEMENT_MAX_BYTES = 2 ** 20;
+/** The most judgement files read, the most entries of `critique/` looked at to find them. */
+export const JUDGEMENT_MAX_FILES = 20;
+const JUDGEMENT_MAX_ENTRIES = 1000;
+/** The most items of one kind a refusal lists by name. */
+const LISTED = 10;
 
 export interface Evidence {
   /** What is missing; none when the step may be submitted. */
@@ -84,10 +90,44 @@ export async function withEvidence<T>(
 const listed = (names: readonly string[]) =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
+/** The first few of `items`, and how many more there are. */
+const some = (items: readonly string[], between: string) =>
+  items.length <= LISTED
+    ? items.join(between)
+    : `${items.slice(0, LISTED).join(between)} and ${items.length - LISTED} more`;
+
 /**
- * A scene is rendered when a done render job drew its picture as it is now, by content, or when the
- * frames kept for it are stamped with it: a render that found every frame drawn records no job row.
+ * The scenes the grey film was drawn from, by `<scene> <format>`: the picture of the last render of
+ * each before the grey film was last assembled. Nothing records which video the owner approved, so
+ * there is none to say once it was assembled from more than one picture, or is not approved.
  */
+function greyPictures(journal: Journal, slug: string): ReadonlyMap<string, string> {
+  const jobs = journal.jobs(slug).filter((j) => j.status === "done");
+  const made = jobs.map((j) => j.made?.filter((f) => f.path.startsWith(`${ANIMATIC}/`)) ?? []);
+  const pictures = new Map<string, Set<string | undefined>>();
+  for (const file of made.flat()) {
+    const known = pictures.get(file.path) ?? new Set();
+    pictures.set(file.path, known.add(file.from?.picture));
+  }
+  const approved = journal
+    .gates(slug)
+    .some(
+      (g) =>
+        g.gate_id === `${slug}.${GREY_GATE}` &&
+        g.status === "decided" &&
+        g.decision.verdict === "approve",
+    );
+  const grey = new Map<string, string>();
+  if (!approved || [...pictures.values()].some((p) => p.size > 1)) return grey;
+  const last = made.findLastIndex((files) => files.length > 0);
+  for (const job of jobs.slice(0, Math.max(0, last))) {
+    const of = job.kind === HYPERFRAMES_KIND ? Drew.safeParse(job.drew).data?.of : undefined;
+    if (of) grey.set(`${of.beat} ${of.format}`, of.picture);
+  }
+  return grey;
+}
+
+/** A scene is rendered when its kept frames stand in every format, as `assemble` asks. */
 async function scenes(
   journal: Journal,
   film: Of,
@@ -96,46 +136,31 @@ async function scenes(
   /** A scene's `times.js` is not the film's: building the cues changes what draws the scenes. */
   staleCues: boolean,
 ): Promise<Evidence> {
-  const jobs = journal.jobs(film.slug);
-  /** The jobs up to the one that last made a grey film's video drew the grey film. */
-  const grey = jobs.findLastIndex(
-    (j) => j.status === "done" && j.made?.some((f) => f.path.startsWith(`${ANIMATIC}/`)),
-  );
-  const drew = jobs.map((j) =>
-    j.status === "done" && j.kind === HYPERFRAMES_KIND
-      ? Drew.safeParse(j.drew).data?.of
-      : undefined,
-  );
+  const grey = greyPictures(journal, film.slug);
   const written = engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
-  const stamped = engineWritten(journal, film, new Set());
+  const own = engineWritten(journal, film, new Set());
   const formats = Object.keys(spec.formats) as FormatId[];
 
-  const rendered = async (part: Part, format: FormatId, picture: string) => {
-    if (drew.some((d) => d?.beat === part.id && d.format === format && d.picture === picture)) {
-      return true;
-    }
-    const stamp = readRecord(dir, framesStamp(part.id, format), 1024);
-    if (!stamp || "why" in stamp) return false;
-    const inputs = pictureInputs(dir, spec, part, format);
-    return stamp.bytes.toString("utf8") === (await hashInputs(inputs, stamped, digests));
-  };
-
-  const undrawn: { id: string; formats: FormatId[] }[] = [];
+  const undrawn: { id: string; formats: FormatId[]; standIns: string[] }[] = [];
   const asGrey: string[] = [];
-  for (const own of parts(spec)) {
-    const part = "beats" in spec ? { ...own, roots: beatRoots(dir, own) } : own;
+  for (const listedPart of parts(spec)) {
+    const part =
+      "beats" in spec ? { ...listedPart, roots: beatRoots(dir, listedPart) } : listedPart;
     const missing: FormatId[] = [];
+    const standIns: string[] = [];
     let unchanged = 0;
     for (const format of formats) {
+      const kept = await keptFrames(dir, spec, part, format, own, digests);
+      if (!framesStand(kept)) {
+        missing.push(format);
+        standIns.push(...kept.standIns);
+      }
+      const before = grey.get(`${part.id} ${format}`);
+      if (before === undefined) continue;
       const inputs = pictureInputs(dir, spec, part, format);
-      const picture = await contentHash(inputs, written, digests);
-      if (!(await rendered(part, format, picture))) missing.push(format);
-      const before = drew
-        .slice(0, Math.max(0, grey))
-        .findLast((d) => d?.beat === part.id && d.format === format);
-      if (before?.picture === picture) unchanged++;
+      if ((await contentHash(inputs, written, digests)) === before) unchanged++;
     }
-    if (missing.length > 0) undrawn.push({ id: part.id, formats: missing });
+    if (missing.length > 0) undrawn.push({ id: part.id, formats: missing, standIns });
     else if (unchanged === formats.length) asGrey.push(part.id);
   }
 
@@ -149,14 +174,19 @@ async function scenes(
   const which = undrawn.map((u) => `${scene} ${u.id} (${u.formats.join(", ")})`);
   // Cues are built only when they must be: rewriting a `times.js` makes a drawn scene stale.
   const commands = [
-    ...(staleCues
-      ? ["framevise cues build", "framevise render all"]
+    ...(staleCues ? ["framevise cues build"] : []),
+    ...(staleCues || undrawn.length > LISTED
+      ? ["framevise render all"]
       : undrawn.map((u) => `framevise render ${u.id}`)),
     "framevise submit build",
   ];
+  const fonts = [...new Set(undrawn.flatMap((u) => u.standIns))];
+  const why =
+    fonts.length > 0 ? ` Frames in a stand-in font do not count: ${some(fonts, "; ")}.` : "";
   const message =
     `the build is not rendered: there is no render of the files as they are now of ` +
-    `${listed(which)}. Run ${commands.join(", then ")}`;
+    `${which.length > LISTED ? some(which, ", ") : listed(which)}.${why} Run ` +
+    commands.join(", then ");
   return { misses: [{ message }], remarks };
 }
 
@@ -167,13 +197,27 @@ export function names(text: string, name: string): boolean {
   return new RegExp(whole, "iu").test(text);
 }
 
+/** Why `critique/` may not be read for a judgement, when it may not. */
+function foreignFolder(dir: string): string | undefined {
+  const at = posix.join(dir, "critique");
+  if (!lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined;
+  try {
+    if (inside(realpathSync(dir), realpathSync(at))) return undefined;
+  } catch {}
+  return "critique is a link that leads outside the film folder: move it elsewhere";
+}
+
 /** The judgement files' text, and a sentence for each that cannot be read as one. */
 function written(dir: string): { text: string; files: number; faults: string[] } {
+  const foreign = foreignFolder(dir);
+  if (foreign) return { text: "", files: 0, faults: [foreign] };
   const found: string[] = [];
+  let entries = 0;
   const walk = (folder: string) => {
     const at = posix.join(dir, folder);
     if (!statSync(at, { throwIfNoEntry: false })?.isDirectory()) return;
     for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (++entries > JUDGEMENT_MAX_ENTRIES || found.length > JUDGEMENT_MAX_FILES) return;
       if (entry.name.startsWith(".")) continue;
       const path = `${folder}/${entry.name}`;
       if (entry.isDirectory()) walk(path);
@@ -184,6 +228,13 @@ function written(dir: string): { text: string; files: number; faults: string[] }
 
   const texts: string[] = [];
   const faults: string[] = [];
+  if (found.length > JUDGEMENT_MAX_FILES || entries > JUDGEMENT_MAX_ENTRIES) {
+    faults.push(
+      `critique/ holds more than ${JUDGEMENT_MAX_FILES} .md and .txt files, or more than ` +
+        `${JUDGEMENT_MAX_ENTRIES} things: keep the judgement in one file and take the rest out`,
+    );
+    return { text: "", files: found.length, faults };
+  }
   for (const path of found.sort()) {
     const read = readRecord(dir, path, JUDGEMENT_MAX_BYTES);
     if (!read) faults.push(`${path} is a link that leads nowhere`);
@@ -199,6 +250,24 @@ function written(dir: string): { text: string; files: number; faults: string[] }
     }
   }
   return { text: texts.join("\n"), files: found.length, faults };
+}
+
+/**
+ * A sentence for each video that no check can judge and no report can match: found as the check
+ * finds a file (`find`), so the two agree. One too large to read is judged by neither.
+ */
+function refusedVideos(dir: string, videos: readonly string[]): Map<string, string> {
+  return new Map(
+    videos.flatMap((video) => {
+      const found = find(dir, video);
+      if (!found || !("why" in found) || found.why.startsWith("is larger")) return [];
+      const why = found.why.split(";")[0] as string;
+      const said =
+        `${video} ${why}, so it cannot be judged: move it elsewhere (framevise makes it again ` +
+        "at the film step) or put the real file in its place";
+      return [[video, said] as const];
+    }),
+  );
 }
 
 /** The check report when it was made on the present files; else why it does not count. */
@@ -237,9 +306,10 @@ async function report(
     return old;
   }
   for (const video of tooLarge ? [] : videos) {
-    // Only a file is opened: opening a pipe would not return.
-    const there = statSync(posix.join(dir, video), { throwIfNoEntry: false });
-    const now = there?.isFile() ? await fileDigest(posix.join(dir, video)) : null;
+    // As the check reads one: nothing `find` refuses is opened.
+    const found = find(dir, video);
+    if (found && "why" in found) continue;
+    const now = found ? await fileDigest(found.file) : null;
     const judged = stored.reports.flatMap((r) => r.files.filter((f) => f.path === video));
     if ((now !== null && judged.length === 0) || judged.some((f) => f.sha256 !== now)) return old;
   }
@@ -254,6 +324,7 @@ async function judgement(folder: FilmFolder): Promise<Miss[]> {
   );
   const checked = await report(folder, videos);
   const { text, files, faults } = written(dir);
+  const refused = refusedVideos(dir, videos);
 
   const wanted = videos.map((v) => basename(v)).filter((name) => !names(text, name));
   const needs = wanted.length > 0 ? [`each video: ${wanted.join(", ")}`] : [];
@@ -272,15 +343,16 @@ async function judgement(folder: FilmFolder): Promise<Miss[]> {
         .map((f) => `${r.kind} on ${f.subject}`),
     );
     if (failed.length > 0) {
-      needs.push(`each failed finding, by kind and subject: ${[...new Set(failed)].join("; ")}`);
+      needs.push(`each failed finding, by kind and subject: ${some([...new Set(failed)], "; ")}`);
     }
   }
   const stale = "why" in checked;
-  if (!stale && needs.length === 0 && faults.length === 0 && files > 0) return [];
+  const bad = [...refused.values(), ...faults];
+  if (!stale && needs.length === 0 && bad.length === 0 && files > 0) return [];
 
   const gaps = [
     ...(stale ? [checked.why] : []),
-    ...faults,
+    some(bad, "; ") || [],
     files === 0
       ? "there is no written judgement, a .md or .txt file in critique/"
       : needs.length > 0
@@ -288,6 +360,8 @@ async function judgement(folder: FilmFolder): Promise<Miss[]> {
         : [],
   ].flat();
   const steps = [
+    // Before the check: it reads the videos, and writes its report in critique/.
+    ...(refused.size > 0 || foreignFolder(dir) ? ["see to what is named above"] : []),
     ...(stale ? ["run framevise check all"] : []),
     needs.length > 0 || files === 0
       ? `write in critique/judgement.md what you make of the videos, naming ${needs.join(", and ")}`

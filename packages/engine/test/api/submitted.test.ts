@@ -40,8 +40,6 @@ import {
   beatRoots,
   contentHash,
   engineWritten,
-  framesStamp,
-  hashInputs,
   parts,
   pictureInputs,
 } from "../../src/film/picture.ts";
@@ -53,6 +51,7 @@ import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { recordedInputs } from "../../src/process/inputs.ts";
 import { test } from "../helpers/deadline.ts";
+import { keepFrames } from "../helpers/frames.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -872,8 +871,9 @@ function drawing(dir: string, beat: string, format: Format) {
   return pictureInputs(dir, spec, { ...part, roots: beatRoots(dir, part) }, format);
 }
 
-/** Journals a done render of `beat` in every format, as `framevise render <beat>` leaves it. */
+/** A done render of `beat` in every format: its job row and its kept frames. */
 async function draw(r: Awaited<ReturnType<typeof rig>>, beat: string): Promise<void> {
+  await keepFrames(r.journal, r.film, beat);
   for (const format of Object.keys(FORMATS) as Format[]) {
     const written = engineWritten(r.journal, r.film, new Set());
     const picture = await contentHash(drawing(r.dir, beat, format), written, new Map());
@@ -913,15 +913,10 @@ describe("submit build", () => {
     assert.doesNotMatch(said, /b1/);
   });
 
-  test("counts frames stamped with the picture, which a render that drew nothing leaves", async () => {
+  test("counts kept frames with no job row, which a render that drew nothing leaves", async () => {
     const r = await rig({ at: "build" });
     await draw(r, "b1");
-    for (const format of Object.keys(FORMATS) as Format[]) {
-      const written = engineWritten(r.journal, r.film, new Set());
-      const stamp = join(r.dir, framesStamp("b2", format));
-      mkdirSync(dirname(stamp), { recursive: true });
-      writeFileSync(stamp, await hashInputs(drawing(r.dir, "b2", format), written, new Map()));
-    }
+    await keepFrames(r.journal, r.film, "b2");
     assert.equal((await r.submit()).ok, true);
   });
 

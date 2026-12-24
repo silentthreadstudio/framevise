@@ -31,18 +31,12 @@ import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { lockOf, moved, pageLines } from "../../src/film/lock.ts";
 import { pictureOf } from "../../src/film/made.ts";
-import {
-  beatRoots,
-  contentHash,
-  engineWritten,
-  parts,
-  pictureInputs,
-} from "../../src/film/picture.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
+import { keepFrames } from "../helpers/frames.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-lock-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -174,19 +168,7 @@ async function rig(
   };
   /** A done render of each scene in every format, of the files as they are now. */
   const rendered = async () => {
-    const spec = readFilm(dir).film;
-    assert.ok("beats" in spec);
-    for (const part of parts(spec)) {
-      const own = { ...part, roots: beatRoots(dir, part) };
-      for (const format of Object.keys(spec.formats) as Format[]) {
-        const written = engineWritten(journal, film, new Set());
-        const inputs = pictureInputs(dir, spec, own, format);
-        const picture = await contentHash(inputs, written, new Map());
-        const drew = { frames: 10, ms: 100, of: { beat: part.id, format, picture } };
-        const id = `j${++jobs}`;
-        journal.appendJob("demo", { id, kind: "hyperframes", status: "done", drew });
-      }
-    }
+    for (const beat of ["b1", "b2"]) await keepFrames(journal, film, beat);
   };
   /** What a submit of `step` says against it; empty when it was taken. */
   const submit = async (step: string): Promise<string> => {

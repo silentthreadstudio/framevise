@@ -10,6 +10,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1508,5 +1509,255 @@ describe("a film framevise new made", () => {
       await engine.stop();
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+type Made = Awaited<ReturnType<typeof newFilm>>;
+
+/** What `submit` says against the step; empty when it is taken. */
+async function against(f: Made, step: string): Promise<string> {
+  const answer = await f.film.process.submit(step);
+  return answer.ok ? "" : answer.misses.map((m) => m.message).join("\n");
+}
+
+/** `framevise check all` over the film; the report. */
+async function checked(f: Made) {
+  const checks = createChecks();
+  const provenance = { journal: f.journal, slug: f.id, lab: false };
+  let run: string | undefined;
+  for (;;) {
+    const request = { film: f.dir, ...(run ? { run } : {}) };
+    const answer = await checks.check(f.dir, request, provenance);
+    if (answer.status === "done") return answer;
+    run = answer.run;
+  }
+}
+
+/** Writes the judgement a report asks for: its at, every video, what it could not judge or failed. */
+function judgedAll(f: Made, report: Awaited<ReturnType<typeof checked>>): void {
+  const named = report.reports.flatMap(({ kind, verdict, findings }) => [
+    ...(verdict === "not judged" ? [kind] : []),
+    ...findings.filter((x) => x.ok === false).map((x) => `${kind}: ${x.subject}`),
+  ]);
+  mkdirSync(join(f.dir, "critique"), { recursive: true });
+  const videos = `${f.id}-9x16.mp4 and ${f.id}-16x9.mp4`;
+  const text = `Report ${report.at}. ${videos}.\n${named.join("\n")}\n`;
+  writeFileSync(join(f.dir, "critique/judgement.md"), text);
+}
+
+/**
+ * Does what the critique's refusals say, three rounds at most: moves away a video it names as one
+ * it cannot take, checks, writes the judgement and submits. What the last round was told.
+ */
+async function obeyed(f: Made): Promise<string> {
+  let said = await against(f, "critique");
+  for (let round = 0; said !== "" && round < 3; round++) {
+    for (const [, video] of said.matchAll(/(film\/renders\/\S+\.mp4) [^;]*move it elsewhere/g)) {
+      renameSync(join(f.dir, video as string), join(tmp, `${f.id}-moved-${round}`));
+    }
+    if (said.includes("framevise check all")) judgedAll(f, await checked(f));
+    said = await against(f, "critique");
+  }
+  return said;
+}
+
+/** A film at the critique, its videos rendered and assembled. */
+async function atCritique(id: string, prepare: (dir: string) => void = () => {}) {
+  const f = await newFilm(id, "assemble");
+  prepare(f.dir);
+  await f.render();
+  done(await f.assemble());
+  assert.equal(await against(f, "assemble"), "");
+  return f;
+}
+
+/**
+ * That `assemble`, at a step which takes it, and `submit build`, at build, both ask for a render.
+ * What `submit build` says.
+ */
+async function bothAsk(f: Made): Promise<string> {
+  await assert.rejects(f.assemble(), (e: unknown) => {
+    assert.ok(e instanceof RefusalError, String(e));
+    const said = [e.message, ...(e.body.misses ?? []).map((m) => m.message), e.body.hint];
+    assert.match(said.join("\n"), /framevise render|render it again/);
+    return true;
+  });
+  reach(f.journal, f.id, "build");
+  const said = await against(f, "build");
+  assert.match(said, /framevise render/);
+  return said;
+}
+
+const stillPlan = (dir: string) =>
+  json(join(dir, "styleframes/plan.json"), {
+    moments: ["b1", "b2"].map((beat) => ({ id: `m-${beat}`, beat, t: 0, why: "x" })),
+  });
+
+/** Follows `submit build`'s commands until it is taken, three rounds at most. */
+async function built(f: Made): Promise<string> {
+  let said = await against(f, "build");
+  for (let round = 0; said !== "" && round < 3; round++) {
+    for (const [, target] of said.matchAll(/framevise render ([\w-]+)/g)) {
+      await f.render(target);
+    }
+    said = await against(f, "build");
+  }
+  return said;
+}
+
+describe("submit build asks for every frame, as assemble does", () => {
+  const still = async (f: Made) => {
+    stillPlan(f.dir);
+    const response = await settled(() =>
+      f.work.render(f.film, { film: f.dir, target: "styleframes" }),
+    );
+    assert.equal(response.status, "done", JSON.stringify(response));
+  };
+
+  test("a still of each scene, drawn at build, is no render of it", async () => {
+    const f = await newFilm("onestill", "build");
+    await still(f);
+    assert.match(await against(f, "build"), /scene b1 \(9x16, 16x9\) and scene b2/);
+    assert.equal(await built(f), "");
+  });
+
+  test("nor are the stills the styleframes step drew", async () => {
+    const f = await newFilm("oldstill", "styleframes");
+    await still(f);
+    reach(f.journal, "oldstill", "build");
+    assert.match(await against(f, "build"), /scene b1 .* and scene b2/);
+    assert.equal(await built(f), "");
+  });
+
+  test("a scene made longer is asked for again", async () => {
+    const f = await newFilm("longer", "script");
+    await f.render();
+    const spec = JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8"));
+    spec.beats[1].dur = 3;
+    json(join(f.dir, "film.json"), spec);
+    assert.match(await bothAsk(f), /scene b2/);
+    assert.equal(await built(f), "");
+  });
+
+  test("a render in a stand-in font does not count", async () => {
+    const f = await newFilm("standin", "script");
+    await f.render();
+    done(await f.assemble());
+    for (const beat of ["b1", "b2"]) {
+      const folder = join(f.dir, `.fv/frames/${beat}/9x16.noindex`);
+      json(join(folder, ".fonts.json"), { letters: [], standIns: ["Zz is missing"], notes: [] });
+    }
+    assert.match(await bothAsk(f), /scene b1 \(9x16\) and scene b2 \(9x16\).*Zz is missing/);
+    assert.equal(await built(f), "");
+  });
+
+  test("a composition's windows are asked for, each by its own frames", async () => {
+    const f = await newFilm("onecomp", "build");
+    const { beats: _, ...spec } = JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8"));
+    const roots = { "9x16": "beats/b2/9x16.html", "16x9": "beats/b2/16x9.html" };
+    const windows = [
+      { id: "intro", from: 0, to: 0.4 },
+      { id: "rest", from: 0.4, to: 1.4 },
+    ];
+    json(join(f.dir, "film.json"), { ...spec, composition: { roots, windows } });
+    assert.match(await against(f, "build"), /window intro .* and window rest/);
+    assert.equal(await built(f), "");
+  });
+
+  test("deleted frames are asked for again", async () => {
+    const f = await newFilm("nofv", "script");
+    await f.render();
+    rmSync(join(f.dir, ".fv"), { recursive: true });
+    assert.match(await bothAsk(f), /scene b1 .* and scene b2/);
+    assert.equal(await built(f), "");
+  });
+});
+
+describe("the critique's refusals end in acceptance", () => {
+  for (const [name, path, text] of [
+    ["a page", "beats/b1/9x16.html", "<html><p>A critique of pure reason</p></html>"],
+    ["a stylesheet", "beats/b1/beat.css", "/* after the critique: softer */"],
+  ] as const) {
+    test(`with the word critique in ${name}`, async () => {
+      const id = `word-${path.slice(-3).replace(".", "")}`;
+      const f = await atCritique(id, (dir) => writeFileSync(join(dir, path), text));
+      const before = await filmState(f.dir);
+      assert.equal(await obeyed(f), "");
+      assert.equal((await filmState(f.dir)).fingerprint, before.fingerprint);
+    });
+  }
+
+  for (const [name, plant, why] of [
+    ["has a second hard link", (v: string) => linkSync(v, `${v}.kept`), /hard link/],
+    [
+      "is a link out of the film",
+      (v: string) => {
+        renameSync(v, join(tmp, "outside-video.mp4"));
+        symlinkSync(join(tmp, "outside-video.mp4"), v);
+      },
+      /outside the film folder/,
+    ],
+    [
+      "is a folder",
+      (v: string) => {
+        rmSync(v);
+        mkdirSync(v);
+      },
+      /not a (regular )?file/,
+    ],
+  ] as const) {
+    test(`with a video that ${name}, which is named`, async () => {
+      const id = `video-${name.split(" ").at(-1)}`;
+      const f = await atCritique(id);
+      const video = `film/renders/${id}-9x16.mp4`;
+      plant(join(f.dir, video));
+      const said = await against(f, "critique");
+      assert.ok(said.includes(video), said);
+      assert.match(said, why);
+      assert.equal(await obeyed(f), "");
+    });
+  }
+
+  test("with a video missing", async () => {
+    const f = await atCritique("gone");
+    rmSync(join(f.dir, "film/renders/gone-9x16.mp4"));
+    assert.equal(await obeyed(f), "");
+  });
+
+  test("but not by a critique folder that leads out of the film", async () => {
+    const f = await atCritique("leads-out");
+    const outside = join(tmp, "their-notes");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.md"), "not the film's");
+    symlinkSync(outside, join(f.dir, "critique"));
+    assert.match(await against(f, "critique"), /critique is a link that leads outside the film/);
+  });
+
+  test("and reads and lists only so much", async () => {
+    const f = await atCritique("many");
+    mkdirSync(join(f.dir, "critique"));
+    for (let i = 0; i < 60; i++) writeFileSync(join(f.dir, `critique/n${i}.md`), " ");
+    const said = await against(f, "critique");
+    assert.match(said, /more than 20/);
+    assert.ok(said.length < 3000, `${said.length} characters`);
+    for (let i = 20; i < 60; i++) rmSync(join(f.dir, `critique/n${i}.md`));
+    assert.match(await against(f, "critique"), /and 10 more/);
+  });
+});
+
+describe("the grey remark", () => {
+  test("says nothing of a grey film assembled from more than one picture", async () => {
+    const f = await newFilm("regrey", "script");
+    await f.render();
+    done(await f.assemble());
+    for (const beat of ["b1", "b2"]) {
+      for (const page of ["9x16", "16x9"]) {
+        writeFileSync(join(f.dir, `beats/${beat}/${page}.html`), `<html>dressed ${beat}</html>`);
+      }
+    }
+    await f.render();
+    done(await f.assemble());
+    reach(f.journal, "regrey", "build");
+    assert.deepEqual(await f.film.process.submit("build"), { ok: true });
   });
 });
