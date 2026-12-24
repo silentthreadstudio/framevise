@@ -1,6 +1,9 @@
 /** What must hold across a change of page: old requests, cookies, and the page a step measures. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { BrowserContext } from "playwright-core";
+import type { Gate } from "../src/gate.ts";
+import { ORIGIN, serve } from "../src/site.ts";
 import { app, click, html, link, record, same, say, server, skip } from "./pages.ts";
 
 describe("across a change of page", { skip, concurrency: 3 }, () => {
@@ -89,4 +92,59 @@ export async function fetch(request) {
     );
     assert.deepEqual(run.navigations, [["GET", "/two.html"]]);
   });
+});
+
+// No page reaches this order, so the browser is played by hand: it only records what it is given.
+test("an answer given while the page is being replaced is logged as answered", async () => {
+  const folder = app({ "server.mjs": `export const fetch = () => new Response("");` });
+  const events = new Map<string, (request: unknown) => void>();
+  let route: (route: unknown) => Promise<void> = async () => {};
+  const context = {
+    on: (name: string, listener: (request: unknown) => void) => events.set(name, listener),
+    route: async (_: string, handler: typeof route) => {
+      route = handler;
+    },
+    routeWebSocket: async () => {},
+  } as unknown as BrowserContext;
+  const gate = { answerWith() {}, note() {}, blocked: () => undefined } as unknown as Gate;
+  const ends: string[] = [];
+  const given: string[] = [];
+  const site = await serve(context, folder, "main.js", gate, {
+    onCall: () => "request-1",
+    onEnd: (_, end) => ends.push(end.outcome),
+    onSave() {},
+  });
+  try {
+    const request = {
+      url: () => `${ORIGIN}/slow`,
+      method: () => "GET",
+      resourceType: () => "fetch",
+      headers: () => ({}),
+      allHeaders: async () => ({}),
+      redirectedFrom: () => null,
+      isNavigationRequest: () => false,
+      postDataBuffer: () => null,
+      existingResponse: () => ({ status: () => 200, headers: () => ({}) }),
+    };
+    events.get("request")?.(request);
+    const routed = route({
+      request: () => request,
+      fulfill: async () => given.push("fulfilled"),
+      abort: async () => given.push("aborted"),
+    });
+    const until = Date.now() + 10_000;
+    while (site.held().length === 0 && Date.now() < until) {
+      await new Promise((done) => setImmediate(done));
+    }
+    // The page starts to go, the answer is given, and only then is the new document in place.
+    const left = site.leaving();
+    site.held()[0]?.release();
+    await routed;
+    left();
+    events.get("requestfinished")?.(request);
+    assert.deepEqual(given, ["fulfilled"]);
+    assert.deepEqual(ends, ["answered"]);
+  } finally {
+    await site.close();
+  }
 });

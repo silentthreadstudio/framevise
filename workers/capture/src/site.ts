@@ -368,7 +368,8 @@ export async function serve(
       // Those of the old page: the new one does not exist yet, so none is its own.
       const old = [...logged.keys()].filter((request) => !released.has(request));
       return () => {
-        for (const request of old) {
+        // One given its answer since is logged as answered, when the browser says it has it.
+        for (const request of old.filter((request) => !released.has(request))) {
           ended(request, { outcome: "aborted" });
           dropped.add(request);
           held.get(request)?.release();
