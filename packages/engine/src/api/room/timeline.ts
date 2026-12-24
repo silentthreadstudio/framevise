@@ -392,6 +392,12 @@ function unmade(e: unknown, other: string): Unmade {
       RETRY_MS,
     );
   }
+  if (/stopped answering/.test(said)) {
+    return new Unmade(
+      "ffmpeg stopped answering while the timeline was being made: try again; if it happens again, restart framevise",
+      RETRY_MS,
+    );
+  }
   if (/stopped, |timed out/.test(said)) {
     return new Unmade("the timeline took too long to make: open the film again to retry", RETRY_MS);
   }

@@ -20,7 +20,6 @@
  * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts/`),
  * and the frames are stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
  */
-import { execFile } from "node:child_process";
 import {
   constants,
   copyFileSync,
@@ -39,12 +38,11 @@ import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { DEFAULT_HYPERFRAMES_VERSION, Drew, Runners } from "@framevise/spec";
 import { readRecord } from "../checks/run.ts";
 import { filmPath, filmRelative, inside } from "../film/confine.ts";
 import { TEXT_MAX_BYTES } from "../film/fingerprint.ts";
-import { type Exec, localExec } from "../media/exec.ts";
+import { type Exec, localExec, run, withSignal } from "../media/exec.ts";
 import { type Blanks, blanks, frames as decode, ShortReadError } from "../media/measure.ts";
 import { allAsked, withFileNames } from "./fonts/heard.ts";
 import { judge } from "./fonts/judge.ts";
@@ -117,6 +115,8 @@ export type FreeDisk = (dir: string) => number | Promise<number>;
 
 /** How long a volume has to say how much room it has; a network drive may never. */
 const ANSWER_MS = 5_000;
+/** A version is told at once: far less quiet than an encode is allowed. */
+const VERSION_QUIET_MS = 10_000;
 
 /**
  * Asks `read` without ever waiting on a volume that does not answer: undefined where it cannot be
@@ -222,12 +222,13 @@ function notAsked(file: string, version: string): string {
 }
 
 /** The first line of `-version` of the ffmpeg the CLI draws with. */
-async function ffmpegVersion(): Promise<string> {
+async function ffmpegVersion(signal: AbortSignal): Promise<string> {
   const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || "ffmpeg";
   try {
-    const options = { env: childEnv(), timeout: 10_000 };
-    const { stdout } = await promisify(execFile)(ffmpeg, ["-version"], options);
-    return stdout.split("\n")[0] as string;
+    const { lines } = await withSignal(signal, () =>
+      run((argv, o) => localExec(argv, { ...o, quietMs: VERSION_QUIET_MS }), [ffmpeg, "-version"]),
+    );
+    return lines[0] ?? "";
   } catch (e) {
     throw new Error(`${ffmpeg} did not tell its version: ${(e as Error).message}`);
   }
@@ -366,7 +367,7 @@ export function hyperframesRunner(options: HyperframesOptions = {}): Runner {
     const version = input.runners.hyperframes;
     const folder = frameFolder(resolve(input.frames), input.film);
     const own: Own = (name, options) => inFrames(folder, name, input.film, options);
-    claim(own, folder, input, await ffmpegVersion());
+    claim(own, folder, input, await ffmpegVersion(ctx.signal));
     // Left in the frame folder by an engine killed before it could clear them.
     for (const entry of readdirSync(folder)) {
       if (entry.startsWith(".chunk-")) discard(own(entry, { linkItself: true }));

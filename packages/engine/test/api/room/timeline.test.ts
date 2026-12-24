@@ -331,6 +331,19 @@ describe("room timeline", () => {
       await assert.rejects(b.ask("big.mp4"), refused(/picture is too large/));
     }));
 
+  test("says when ffmpeg stopped answering, and tries again later", () =>
+    bench(async (b) => {
+      await video(join(b.film, MP4), 0.5);
+      const error = "ffprobe stopped answering twice while reading toy.mp4, and was stopped";
+      b.exec = async () => ({ code: null, signal: "SIGKILL", stderr: "", error, hung: true });
+      await b.ask();
+      await b.timeline.idle();
+      await assert.rejects(b.ask(), refused(/stopped answering.*try again.*restart framevise/));
+      b.now += 60_000;
+      b.exec = localExec;
+      assert.deepEqual(names(await b.made()), ["sound"]);
+    }));
+
   test("says when ffmpeg is gone or the disk is full, and tries again later", () =>
     bench(async (b) => {
       await video(join(b.film, MP4), 0.5);

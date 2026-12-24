@@ -20,9 +20,10 @@
 import { randomUUID } from "node:crypto";
 import { Drew, type Job, type JobId, type JobRequest, type Resources } from "@framevise/spec";
 import type { Journal } from "../journal/index.ts";
+import { attended } from "../media/exec.ts";
 import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
 import { portPool } from "./ports.ts";
-import { type Exit, type Proc, runtimeSpawn, type Spawn } from "./proc/index.ts";
+import { type Exit, type Proc, runtimeSpawn, type Spawn, type SpawnOptions } from "./proc/index.ts";
 import type { RunContext, Runner, RunOptions } from "./runner.ts";
 
 /** What framevise may use on this machine; `framevise doctor` measures it, the owner confirms. */
@@ -604,11 +605,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       // The runner's own stop, which may have come while the job waited for its turn.
       if (signal?.aborted) return CANCELLED;
-      proc = spawn(argv, spawnOptions);
       signal?.addEventListener("abort", halt, { once: true });
-      job.procs.add(proc);
-      if (job.abort.signal.aborted) stop(job, proc);
-      return await proc.exited;
+      const start = (options: SpawnOptions) => {
+        // A hung try before this one has exited: what it left is reaped before the next.
+        if (proc) {
+          job.procs.delete(proc);
+          reap(proc);
+        }
+        proc = spawn(argv, options);
+        job.procs.add(proc);
+        if (job.abort.signal.aborted) stop(job, proc);
+        return proc;
+      };
+      return await attended(argv, spawnOptions, start, {
+        log: (message) => log(`job ${job.id} (${job.kind}): ${message}`),
+        cancelled: () => (job.abort.signal.aborted || signal?.aborted ? CANCELLED : undefined),
+      });
     } finally {
       signal?.removeEventListener("abort", halt);
       // Whatever threw, the slot goes back, but never while the process still lives.

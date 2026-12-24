@@ -1,13 +1,14 @@
 /**
  * How media work starts its programs (ffmpeg, ffprobe, the audio worker): through an `Exec`, the
  * shape of a scheduler job's `ctx.exec`, so heavy work can run under the scheduler while light
- * probes run directly with `localExec`.
+ * probes run directly with `localExec`. Both ways, an ffmpeg or ffprobe that stops answering is
+ * stopped and tried once more (`attended`).
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, lstatSync, realpathSync, rmSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, extname, resolve } from "node:path";
 import { type Exit, runtimeSpawn, type SpawnOptions } from "../jobs/proc/index.ts";
 import {
   childEnv,
@@ -59,24 +60,237 @@ export function execSignal(): AbortSignal | undefined {
 }
 
 /** Runs a process directly, outside the scheduler: for probes and measurements. */
-export const localExec: Exec = async (argv, options) => {
+export const localExec: Exec = async (argv, options = {}) => {
   const signal = scope.getStore()?.signal;
-  if (!signal) return runtimeSpawn(argv, options).exited;
-  if (signal.aborted) return { code: null, signal: null, stderr: "", error: stopped(signal) };
-  const proc = watched(argv, options);
+  const log = (message: string) => console.error(`framevise engine: ${message}`);
+  if (!signal) {
+    return attended(argv, options, (o) => runtimeSpawn(argv, o), { log });
+  }
+  const given = (): Exit => ({ code: null, signal: null, stderr: "", error: stopped(signal) });
+  if (signal.aborted) return given();
+  let proc: ReturnType<typeof watched> | undefined;
   // Whether the abort found the program running: its exit code does not say it was not cut short.
   let cut = false;
   const kill = () => {
-    cut = proc.kill("SIGKILL") === true;
+    cut = proc?.kill("SIGKILL") === true;
   };
   signal.addEventListener("abort", kill, { once: true });
   try {
-    const exit = await proc.exited;
+    const exit = await attended(
+      argv,
+      options,
+      (o) => {
+        proc = watched(argv, o);
+        return proc;
+      },
+      { log, cancelled: () => (signal.aborted ? given() : undefined) },
+    );
     return cut ? { ...exit, error: stopped(signal) } : exit;
   } finally {
     signal.removeEventListener("abort", kill);
   }
 };
+
+/**
+ * How long an ffmpeg or ffprobe may show no progress before it is taken to hang: long enough for a
+ * slow disk or a file the system is still fetching, and no limit on how long an honest run takes.
+ */
+export const QUIET_MS = 120_000;
+
+/**
+ * Looks in `QUIET_MS`. Quiet looks are counted, not the time passed, so that a Mac that slept, or
+ * an engine too busy to look, does not read as a hang.
+ */
+const LOOKS = 12;
+
+/**
+ * Progress is a line on stdout, the output file changing size, or this much more processor time:
+ * a run may say nothing and write nothing for long (a `select` of late frames) and still work. So
+ * one that hangs while it spins is not caught. ffmpeg's `-progress` is not asked for: it would
+ * change what each caller's command prints.
+ */
+const CPU_MS = 200;
+
+/**
+ * Runs `argv` to its end through `start`. A media program (or any run with `quietMs`) that shows no
+ * progress for that long is stopped with everything it started, and started once more; a second
+ * time, its `Exit` is `hung` and says so for a person. What a stopped try made or changed where
+ * it writes is removed. A program that ends by itself is not started again, and after the
+ * caller's own stop (`cancelled`, whose answer then stands) none is.
+ */
+export async function attended(
+  argv: readonly string[],
+  options: SpawnOptions,
+  start: (options: SpawnOptions) => { pid?: number; exited: Promise<Exit> },
+  { log, cancelled }: { log: (message: string) => void; cancelled?: () => Exit | undefined },
+): Promise<Exit> {
+  const at = argv[0] === "nice" ? 3 : 0;
+  const name = basename(argv[at] ?? "");
+  const program = /^ff(mpeg|probe)([-\d._].*)?$/.test(name) || options.quietMs ? name : undefined;
+  if (!program) return start(options).exited;
+  const output = outputOf(argv.slice(at), options.cwd);
+  const doing = whatItDoes(argv, output);
+  // Where it writes, as it was before any try: a link put there since is not followed to remove.
+  const folder = output === undefined ? undefined : real(dirname(output));
+  for (let again = true; ; again = false) {
+    const before = output === undefined ? undefined : found(output);
+    let said = false;
+    let hung = false;
+    const proc = start({
+      ...options,
+      onLine: (line) => {
+        said = true;
+        options.onLine?.(line);
+      },
+    });
+    let size = before?.size;
+    const moved = () => {
+      const now = output === undefined ? undefined : found(output)?.size;
+      const changed = said || now !== size;
+      [said, size] = [false, now];
+      return changed;
+    };
+    const { pid } = proc;
+    const unwatch = pid
+      ? whenStill(pid, options.quietMs ?? QUIET_MS, moved, () => {
+          hung = killTree(pid);
+        })
+      : undefined;
+    const exit = await proc.exited.finally(unwatch);
+    if (!hung) return exit;
+    const given = cancelled?.();
+    if (given) return given;
+    if (output !== undefined) discard(output, before?.is, folder);
+    log(
+      `${program} stopped answering ${doing}: it was stopped${again ? " and is tried once more" : " again"}`,
+    );
+    if (!again) {
+      const error =
+        `${program} stopped answering twice ${doing}, and was stopped: ` +
+        "try again; if it happens again, restart framevise";
+      return { ...exit, error, hung: true };
+    }
+    options.onRetry?.();
+    const gaveUp = cancelled?.();
+    if (gaveUp) return gaveUp;
+  }
+}
+
+/** The file an ffmpeg command writes: its last argument, unless that is no file or an input. */
+function outputOf(argv: readonly string[], cwd = "."): string | undefined {
+  const last = argv.at(-1) ?? "";
+  if (!basename(argv[0] ?? "").startsWith("ffmpeg") || argv.length < 2) return undefined;
+  if (last.startsWith("-") || argv.at(-2) === "-i") return undefined;
+  return resolve(cwd, last);
+}
+
+/** What a person knows the work by: the media file it makes, or else the one it reads. */
+function whatItDoes(argv: readonly string[], output: string | undefined): string {
+  if (
+    output &&
+    /^\.(mp4|mov|wav|mp3|m4a|png|jpg)$/.test(extname(output)) &&
+    !output.includes("%")
+  ) {
+    // A file being made is under a hidden name of its own until it is whole.
+    return `while making ${basename(output).replace(/^\.(.*)\.[0-9a-f-]{36}\.tmp(?=\.)/, "$1")}`;
+  }
+  const i = argv.indexOf("-i");
+  const input = i >= 0 ? argv[i + 1] : argv.at(-1);
+  return input && !input.startsWith("-") ? `while reading ${basename(input)}` : "while running";
+}
+
+/** A file as it stands: itself, not what a link leads to. */
+function found(path: string) {
+  try {
+    const s = lstatSync(path);
+    const is = `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+    return { is, size: s.size, file: s.isFile() };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where a folder really is, through any link on the way; nothing when it is not there. */
+function real(folder: string): string | undefined {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Removes what a stopped try left at `path`, so that half a file never counts as made: only a
+ * plain file it made or changed, never a link, and never when its folder now leads elsewhere than
+ * it did before the first try.
+ */
+function discard(path: string, before: string | undefined, folder: string | undefined): void {
+  const now = found(path);
+  if (!now?.file || now.is === before || real(dirname(path)) !== folder) return;
+  rmSync(path, { force: true });
+}
+
+/** Calls `still` once `pid` has shown no progress for `quietMs`; answers how to stop looking. */
+function whenStill(pid: number, quietMs: number, moved: () => boolean, still: () => void) {
+  const every = quietMs / LOOKS;
+  let quiet = 0;
+  let mark: number | undefined;
+  let over = false;
+  const look = async () => {
+    if (moved()) {
+      [quiet, mark] = [0, undefined];
+    } else {
+      const cpu = await cpuMs(pid, every / 2);
+      if (over) return;
+      if (cpu !== undefined) {
+        if (mark !== undefined && cpu - mark >= CPU_MS) [quiet, mark] = [0, cpu];
+        else {
+          mark ??= cpu;
+          if (++quiet >= LOOKS) return still();
+        }
+      }
+    }
+    timer = setTimeout(look, every);
+  };
+  let timer = setTimeout(look, every);
+  return () => {
+    over = true;
+    clearTimeout(timer);
+  };
+}
+
+/** One reading of every process's time, shared by all who look at about the same moment. */
+let times: { at: number; all: Promise<Map<number, number>> } | undefined;
+
+/**
+ * The processor time `pid` has taken, ms, from a reading no older than `freshMs`; nothing when
+ * `ps` cannot say. `ps` runs beside the engine, never blocking it.
+ */
+async function cpuMs(pid: number, freshMs: number): Promise<number | undefined> {
+  const now = performance.now();
+  if (!times || now - times.at > freshMs) times = { at: now, all: readTimes() };
+  return (await times.all).get(pid);
+}
+
+function readTimes(): Promise<Map<number, number>> {
+  const options = { env: childEnv(), timeout: 10_000, maxBuffer: 1 << 24 };
+  return new Promise((done) => {
+    execFile("ps", ["-A", "-o", "pid=,time="], options, (error, stdout) => {
+      const all = new Map<number, number>();
+      for (const line of error ? [] : String(stdout).split("\n")) {
+        const [pid, time] = line.trim().split(/\s+/);
+        if (!time) continue;
+        // [[days-]hours:]minutes:seconds
+        const [clock = "", days = "0"] = time.split("-").reverse();
+        const seconds = clock
+          .split(":")
+          .reduce((sum, part) => sum * 60 + Number(part.replace(",", ".")), 0);
+        all.set(Number(pid), (seconds + 86_400 * Number(days)) * 1000);
+      }
+      done(all);
+    });
+  });
+}
 
 /**
  * The shell a scoped program starts as: it starts the watch, then becomes the program, which keeps
@@ -104,7 +318,7 @@ interface ChildEvents {
 function watched(
   argv: readonly string[],
   options: SpawnOptions = {},
-): Pick<Proc, "exited" | "kill"> {
+): Pick<Proc, "exited" | "kill"> & { pid?: number } {
   const [command = "", ...args] = argv;
   // What cannot run is spawned as it is, so that its error names it and not the shell.
   const [file, fileArgs] = runnable(command, options)
@@ -154,6 +368,7 @@ function watched(
     });
   });
   return {
+    ...(child.pid ? { pid: child.pid } : {}),
     exited,
     kill: () => {
       const { pid } = child;
@@ -209,6 +424,7 @@ function tree(pid: number): { exited: boolean; below: number[] } {
     table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,stat="], {
       encoding: "utf8",
       env: childEnv(),
+      timeout: 10_000,
     });
   } catch {
     return { exited: false, below: [] };
@@ -244,7 +460,13 @@ export async function run(
   argv: readonly string[],
 ): Promise<{ lines: string[]; stderr: string }> {
   const lines: string[] = [];
-  const exit = await exec(argv, { onLine: (line) => lines.push(line) });
+  const exit = await exec(argv, {
+    onLine: (line) => lines.push(line),
+    onRetry: () => {
+      lines.length = 0;
+    },
+  });
+  if (exit.hung) throw new Error(exit.error);
   if (exit.code !== 0 || exit.error) {
     const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
     throw new Error(`${argv[0]} failed (${how}): ${exit.stderr.trim() || "no output"}`);

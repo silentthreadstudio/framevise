@@ -11,6 +11,13 @@ export interface SpawnOptions {
   env?: Record<string, string | undefined>;
   /** Called with each line the process writes to stdout. */
   onLine?: (line: string) => void;
+  /**
+   * How long the program may show no progress before it is taken to hang (`attended`). Set, it is
+   * watched whatever its name; unset, only `ffmpeg` and `ffprobe` are.
+   */
+  quietMs?: number;
+  /** Called before a hung program is started again: what `onLine` heard from it does not count. */
+  onRetry?: () => void;
 }
 
 /**
@@ -25,6 +32,8 @@ export interface Exit {
   /** The last few kilobytes of stderr, for the reason a job failed. */
   stderr: string;
   error?: string;
+  /** It stopped answering twice and was stopped: `error` is the sentence for a person. */
+  hung?: true;
 }
 
 export interface Proc {

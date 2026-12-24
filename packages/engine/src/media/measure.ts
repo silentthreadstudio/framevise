@@ -153,7 +153,7 @@ export async function wholeSound(file: string, exec: Exec = localExec): Promise<
   if (soundWhole.has(key)) return;
   const argv = ["ffmpeg", "-v", "error", "-i", file, "-map", "0:a:0", "-f", "null", "-"];
   const exit = await exec(argv);
-  if (exit.error) throw new Error(`ffmpeg failed (${exit.error})`);
+  if (exit.error) throw new Error(exit.hung ? exit.error : `ffmpeg failed (${exit.error})`);
   // Only the end of what it printed is kept, so its first line may be cut: a whole one opens "[".
   const lines = exit.stderr.trim().split("\n");
   const said = lines.find((line) => line.startsWith("[")) ?? lines[0];
