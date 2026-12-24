@@ -120,3 +120,64 @@ export const TextLine = z
   .string()
   .regex(ONE_LINE, "must be one non-empty line with no control character")
   .regex(VISIBLE, "must have a visible character");
+
+/** The latest a segment may read or be placed, in seconds: a day. */
+export const SEGMENT_SECONDS_MAX = 86_400;
+/** How slow and how fast a segment may play. */
+export const RATE_MIN = 0.05;
+export const RATE_MAX = 20;
+
+/**
+ * A piece of something that brings its own time: its seconds `[from, to)`, played from second `at`
+ * of where it is placed, at `rate` (1 when absent; 0.5 is half speed). That `to` comes after `from`
+ * is checked by the film's validation, which JSON Schema cannot say.
+ */
+export const Segment = z.strictObject({
+  from: z.number().nonnegative().max(SEGMENT_SECONDS_MAX),
+  to: z.number().positive().max(SEGMENT_SECONDS_MAX),
+  at: z.number().nonnegative().max(SEGMENT_SECONDS_MAX),
+  rate: z.number().min(RATE_MIN).max(RATE_MAX).optional(),
+});
+export type Segment = z.infer<typeof Segment>;
+
+/** Rounded to six places, so float noise cannot move a time across a frame or a segment's end. */
+const steady = (x: number) => Number(x.toFixed(6));
+
+/** When a segment's playing ends, on the clock it is placed on. */
+export const segmentEnd = (s: Segment): number => s.at + (s.to - s.from) / (s.rate ?? 1);
+
+/** When second `t` of the source plays; undefined when the segment does not hold it. */
+export const placedAt = (s: Segment, t: number): number | undefined =>
+  t >= s.from && t < s.to ? s.at + (t - s.from) / (s.rate ?? 1) : undefined;
+
+/**
+ * What the segments show at second `time`: the one that started last, by its place in the list,
+ * and the source second it is on. `held` is `start` before the first of them, which shows its
+ * first instant, and `end` from a segment's end until the next starts, which keeps its last:
+ * `t` is then its `to`, the instant it never reaches. Undefined for no segments.
+ */
+export function shownAt(
+  segments: readonly Segment[],
+  time: number,
+): { index: number; t: number; held?: "start" | "end" } | undefined {
+  const now = steady(time);
+  let index = -1;
+  let first = -1;
+  for (const [i, s] of segments.entries()) {
+    if (first < 0 || s.at < (segments[first] as Segment).at) first = i;
+    if (steady(s.at) <= now && (index < 0 || s.at >= (segments[index] as Segment).at)) index = i;
+  }
+  if (index < 0) {
+    const s = segments[first];
+    return s && { index: first, t: s.from, held: "start" };
+  }
+  const s = segments[index] as Segment;
+  if (now >= steady(segmentEnd(s))) return { index, t: s.to, held: "end" };
+  return { index, t: s.from + Math.max(0, time - s.at) * (s.rate ?? 1) };
+}
+
+/** The frame of a source of `fps` that is showing at second `t`. */
+export const sourceFrame = (t: number, fps: number): number => Math.floor(steady(t * fps));
+
+/** The first frame at `fps` that starts at or after second `t`. */
+export const frameAtOrAfter = (t: number, fps: number): number => Math.ceil(steady(t * fps));
