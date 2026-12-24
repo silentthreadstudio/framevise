@@ -40,7 +40,13 @@ describe("capsOf", () => {
     ["holds null", "null", /holds no film/],
     ["has a budget that is no record", '{"budget":5}', /^budget in film\.json is not valid/],
     ["has a misspelled credits", '{"budget":{"credit":{}}}', /^budget.* is not valid/],
-    ["has caps that are a list", capped("[1]"), /^budget\.credits in film\.json is not valid/],
+    [
+      "has caps that are a list",
+      capped("[1]"),
+      /^budget\.credits in film\.json is not valid: it holds each provider's cap, such as /,
+    ],
+    ["has a key named __proto__", capped('{"__proto__":1}'), /^budget\.credits in film\.json is/],
+    ["has a note that is no text", '{"budget":{"note":5}}', /^budget\.note .*a note is text$/],
     ["has a cap below zero", capped('{"elevenlabs":-1}'), /^budget\.credits\.elevenlabs in/],
     ["has a cap in quotes", capped('{"elevenlabs":"100"}'), /^budget\.credits\.elevenlabs in/],
     ["has a cap of null", capped('{"elevenlabs":null}'), /^budget\.credits\.elevenlabs in/],
@@ -51,6 +57,40 @@ describe("capsOf", () => {
       assert.throws(() => capsOf(folder(t, json).film), { message: why });
     });
   }
+
+  test("says what is wrong in its own words, never the schema library's", (t) => {
+    const said = (json: string) => {
+      try {
+        capsOf(folder(t, json).film);
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return "";
+    };
+    for (const json of [
+      '{"budget":5}',
+      '{"budget":{"credit":{}}}',
+      capped('{"a":-1}'),
+      capped("[]"),
+    ]) {
+      assert.doesNotMatch(said(json), /expected|received|too small|invalid input|unrecognized/i);
+    }
+    assert.match(said('{"budget":{"credit":{}}}'), /, and not credit$/);
+  });
+
+  test("never prints a key's control codes", (t) => {
+    for (const json of [capped('{"a\\u001b[2J\\u009b":-1}'), '{"budget":{"b\\u001b":1}}']) {
+      assert.throws(
+        () => capsOf(folder(t, json).film),
+        (e: Error) => /\\u001b/.test(e.message) && !/[^ -~]/.test(e.message),
+      );
+    }
+  });
+
+  test("says what to do about a film.json that is missing", (t) => {
+    const { film } = folder(t);
+    assert.throws(() => capsOf(film), { message: /: put the film's film\.json back/ });
+  });
 
   test("refuses a film.json that is a link out of the film", (t) => {
     const { root, film, file } = folder(t);
@@ -68,6 +108,8 @@ describe("capsOf", () => {
 
   test("refuses a folder that is not there", (t) => {
     const { root } = folder(t);
-    assert.throws(() => capsOf(join(root, "gone")), { message: /no film folder/ });
+    assert.throws(() => capsOf(join(root, "gone")), {
+      message: /no film folder.*: put the folder back/,
+    });
   });
 });

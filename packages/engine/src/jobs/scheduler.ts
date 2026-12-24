@@ -34,6 +34,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { Drew, type Job, type JobId, type JobRequest, type Resources } from "@framevise/spec";
+import { shownKey } from "../film/caps.ts";
 import type { Journal } from "../journal/index.ts";
 import { attended } from "../media/exec.ts";
 import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
@@ -496,39 +497,46 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const promise = typeof (caps as PromiseLike<unknown> | undefined)?.then === "function";
     if (promise) void Promise.resolve(caps).catch(() => {});
     if (promise || typeof caps !== "object" || caps === null || Array.isArray(caps)) {
-      const answered = promise ? "a promise" : Array.isArray(caps) ? "a list" : String(caps);
+      let answered = caps === null || caps === undefined ? String(caps) : `a ${typeof caps}`;
+      if (Array.isArray(caps)) answered = "a list";
+      if (promise) answered = "a promise";
       throw new Error(`the cap reader answered ${answered}, not the film's caps`);
     }
-    for (const [name, value] of Object.entries(caps)) {
+    // Each value is read this once: what is checked is what counts, whatever the answer is made of.
+    const found = new Map<string, unknown>(Object.entries(caps));
+    for (const [name, value] of found) {
       if (isFigure(value)) continue;
       const said = typeof value === "number" || value === undefined ? String(value) : typeof value;
-      throw new Error(`the cap for ${name} is ${said}, not a number of zero or more`);
+      throw new Error(`the cap for ${shownKey(name)} is ${said}, not a number of zero or more`);
     }
     const spelled = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const other = Object.keys(caps).find(
+    const other = [...found.keys()].find(
       (name) => name !== provider && spelled(name) === spelled(provider),
     );
     const key = `budget.credits.${provider}`;
-    const own = Object.hasOwn(caps, provider);
+    const own = found.has(provider);
     if (other !== undefined) {
-      const found = `budget.credits.${other}`;
+      const wrong = `budget.credits.${shownKey(other)}`;
       return {
         none: own
-          ? `film.json has ${key} and ${found}, two spellings of one cap, so nothing is sent: ` +
+          ? `film.json has ${key} and ${wrong}, two spellings of one cap, so nothing is sent: ` +
             `keep only ${key}`
-          : `film.json has ${found}, which framevise does not read, so nothing is sent: rename it ` +
+          : `film.json has ${wrong}, which framevise does not read, so nothing is sent: rename it ` +
             `to ${key}`,
       };
     }
     if (!own) {
+      const names = [...found.keys()].slice(0, 5).map(shownKey).join(", ");
+      const more = found.size > 5 ? ` and ${found.size - 5} more` : "";
+      const there = found.size > 0 ? `; under budget.credits it has only ${names}${more}` : "";
       return {
         none:
           `the film has no cap for ${provider}, so nothing is sent: write ` +
           `"budget": {"credits": {"${provider}": <credits>}} in its film.json, <credits> being the ` +
-          "most this film may spend in all",
+          `most this film may spend in all${there}`,
       };
     }
-    const cap = (caps as Record<string, number>)[provider] as number;
+    const cap = found.get(provider) as number;
     if (cap > 0) return { cap };
     return {
       none:

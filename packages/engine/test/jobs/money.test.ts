@@ -155,10 +155,24 @@ describe("no cap, no paid request", () => {
     test(`refuses a cap spelled "${spelling}", naming it`, async (t) => {
       const s = await setup(t, { credits: { [spelling]: 500 } });
       const reason = await refusal(s);
-      assert.ok(reason.includes(`has budget.credits.${spelling}, which`), reason);
+      const shown = spelling.endsWith(" ") ? `"${spelling}"` : spelling;
+      assert.ok(reason.includes(`has budget.credits.${shown}, which`), reason);
       assert.ok(reason.includes("rename it to budget.credits.elevenlabs"), reason);
     });
   }
+
+  test("names what it found instead of a cap, a look-alike letter and control codes shown", async (t) => {
+    const found = { elevnlabs: 500, "\u0435levenlabs": 5, "x\u001b[2J": 1 };
+    const s = await setup(t, { credits: found });
+    const reason = await refusal(s);
+    assert.ok(
+      reason.includes(
+        'under budget.credits it has only elevnlabs, "\\u0435levenlabs", "x\\u001b[2J"',
+      ),
+      reason,
+    );
+    assert.doesNotMatch(reason, /[^ -~]/);
+  });
 
   test("refuses two spellings of one cap", async (t) => {
     const s = await setup(t, { credits: { elevenlabs: 500, ElevenLabs: 0 } });
@@ -238,6 +252,33 @@ describe("a cap that cannot be read sends nothing", () => {
       const reason = await refusal(s);
       assert.match(reason, why);
       assert.match(reason, /nothing was (sent|taken)/);
+    });
+  }
+});
+
+describe("a cap is read once, and that value checked", () => {
+  const sly: [string, () => object, string][] = [
+    [
+      "answers 0 first and 500 after",
+      () => {
+        let reads = 0;
+        return Object.defineProperty({}, "elevenlabs", {
+          enumerable: true,
+          get: () => (reads++ === 0 ? 0 : 500),
+        });
+      },
+      "is 0",
+    ],
+    [
+      "hides the property",
+      () => Object.defineProperty({}, "elevenlabs", { value: 500 }),
+      "has no cap",
+    ],
+  ];
+  for (const [what, answer, why] of sly) {
+    test(`when the answer ${what}`, async (t) => {
+      const s = await setup(t, { creditCaps: () => answer() as never });
+      assert.ok((await refusal(s)).includes(why));
     });
   }
 });

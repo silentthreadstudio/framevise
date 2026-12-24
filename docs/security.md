@@ -166,9 +166,14 @@ with the most the film may spend in all:
 Nothing is sent, and the refusal says why, when:
 
 - the film has no cap for the provider, or a cap of 0;
-- the cap is written under another spelling, such as `ElevenLabs` or `eleven_labs`, even beside the right one;
+- the cap is written with other capitals, spaces or punctuation, such as `ElevenLabs` or `eleven_labs`, even
+  beside the right one;
 - `film.json` is missing, cannot be read, is not whole, is a link that leads out of the film, or holds a cap
   that is not a number of zero or more.
+
+A typo or a look-alike letter, such as `elevnlabs`, is no cap: without the right one nothing is sent, and the
+refusal names what it found under `budget.credits`. Beside the right one it is ignored, and the right one
+counts.
 
 The cap is read from the file when the job is asked for and again right before the paid request, so a cap you
 lower while a job waits is seen. Local work, such as a render or a mix, needs no cap.
