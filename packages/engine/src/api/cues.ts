@@ -122,9 +122,8 @@ function authorsOwn(root: string, times: readonly string[], takes: readonly stri
 /**
  * A miss for each scene whose `times.js` or `take.json` is not what `cues build` would write now:
  * stale, or absent where the scene has something to read. One too for each thing the film asks to
- * be heard or seen that nobody will get: a voice or recording no scene plays, a key sound that
- * sounds for nothing, and a take whose length cannot be read. A film the other checks refuse is
- * left to them.
+ * be heard or seen that nobody will get: a voice or recording no scene plays, and a key sound that
+ * sounds for nothing. A film the other checks refuse is left to them.
  */
 export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
@@ -152,13 +151,6 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
     const lost = [
       ...unplayed(film, then),
       ...silentSounds(film, resolved.beats, resolved.sounded, then),
-      ...(resolved.unmeasured ?? []).map(({ source, path, why }) => ({
-        path: "film.json",
-        message:
-          `film.json/sources (voice-length): source "${source}": the length of its take cannot ` +
-          `be read from ${path} (${why}), so its pieces are not checked against its end: put a ` +
-          `sound file there, or record it again; then ${then("all", true)}`,
-      })),
     ];
     // Each scene on its own, so one that cannot be read hides no other.
     const stale = scenes.flatMap(({ id, path, text, timed }) => {
@@ -277,8 +269,7 @@ function resolveFilm(dir: string) {
   const drawn = takeFiles(film, takes);
   // Placed here too, so a film past the engine's caps is refused before anything is written.
   const sounded = takeSoundCues(film, beats, takes);
-  const { unmeasured } = folder;
-  return { film, beats, takes, root, table, scenes, drawn, sounded, unmeasured };
+  return { film, beats, takes, root, table, scenes, drawn, sounded };
 }
 
 /** Each scene's `take.json`, or no text for a scene that plays no recording. */

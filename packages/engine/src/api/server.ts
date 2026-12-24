@@ -29,6 +29,7 @@ import {
   type StatusResponse,
   SubmitRequest,
 } from "@framevise/spec";
+import { measureTakes } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
@@ -133,10 +134,11 @@ export function createApi(options: ApiOptions): Handler {
       });
       return withAssetWarnings(answer, film, home);
     },
-    "cues/build": (body): CuesBuildResponse => {
+    "cues/build": async (body): Promise<CuesBuildResponse> => {
       const { film } = parseRecord(CuesBuildRequest, body, "request");
       const { dir } = films.byDir(film);
       clearCueLeftovers(dir);
+      await measureTakes(dir);
       return buildCueFile(dir);
     },
     status: (body): StatusResponse => {

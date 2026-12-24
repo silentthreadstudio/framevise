@@ -23,9 +23,10 @@ import {
 } from "@framevise/spec";
 import { fileFault, RECORD_MAX_BYTES, readAtMost } from "../client/registry.ts";
 import {
+  keptLength,
+  measureSounds,
   parseTake,
   parseWords,
-  soundSeconds,
   TAKE_FILES,
   type Take,
   type TakeFile,
@@ -80,8 +81,8 @@ function realDir(dir: string): string {
   }
 }
 
-/** The bytes of the file at `path` inside the film folder `dir`; refuses any path that leaves it. */
-export function readFilmFile(dir: string, path: string, max?: number): Buffer {
+/** The file at `path` inside the film folder `dir`, opened; refuses any path that leaves it. */
+function openFilmFile(dir: string, path: string) {
   if (path.includes("\0")) throw refuse(`${JSON.stringify(path)} holds a NUL byte`);
   const parsed = FilePath.safeParse(path);
   if (!parsed.success) {
@@ -105,6 +106,12 @@ export function readFilmFile(dir: string, path: string, max?: number): Buffer {
     if (fault) throw refuse(`${path} ${fault}`);
     throw new PassingRefusal({ error: "validation", message: `${path} ${source.why}` });
   }
+  return source;
+}
+
+/** The bytes of the file at `path` inside the film folder `dir`; refuses any path that leaves it. */
+export function readFilmFile(dir: string, path: string, max?: number): Buffer {
+  const source = openFilmFile(dir, path);
   try {
     const most = max ?? (CAPPED.has(path) ? RECORD_MAX_BYTES : undefined);
     if (most === undefined) return readFileSync(source.fd);
@@ -197,38 +204,57 @@ function readTake(dir: string, { id, take }: RecordingSource & { take: string })
   }
 }
 
-/**
- * How long the take of each voice a beat plays runs, by source id. A take with no file is left to
- * the mix, which refuses it; one with a file that cannot be measured is listed, not guessed.
- */
-function voiceLengths(dir: string, film: Film | undefined) {
-  const lengths: Record<string, number> = {};
-  const unmeasured: NonNullable<FilmFolder["unmeasured"]> = [];
-  if (!film || !("beats" in film)) return { lengths, unmeasured };
+/** The take file of each voice a beat plays; a voice with none is left to the mix, which refuses it. */
+function voiceTakes(dir: string, film: Film | undefined): { source: string; path: string }[] {
+  if (!film || !("beats" in film)) return [];
   const played = new Set(film.beats.flatMap((b) => beatPlays(b).map((p) => p.source)));
   const voices = filmSources(film)
     .filter((s): s is VoiceSource => s.kind === "voice" && played.has(s.id))
     .slice(0, SOURCES_OF_A_KIND_MAX);
-  if (voices.length === 0) return { lengths, unmeasured };
+  if (voices.length === 0) return [];
   let rows: ReturnType<typeof readManifest>;
   try {
     rows = readManifest(dir);
   } catch (e) {
-    if (e instanceof RefusalError) return { lengths, unmeasured };
+    if (e instanceof RefusalError) return [];
     throw e;
   }
-  for (const { id, take } of voices) {
+  return voices.flatMap(({ id, take }) => {
     const path = rows.find((r) => r.id === take)?.files[0]?.path;
-    if (path === undefined) continue;
-    try {
-      const file = join(dir, path);
-      lengths[id] = soundSeconds(file, () => readFilmFile(dir, path));
-    } catch (e) {
-      const why = (e instanceof RefusalError && e.body.message) || "it cannot be read as sound";
-      unmeasured.push({ source: id, path, why });
-    }
+    return path === undefined ? [] : [{ source: id, path }];
+  });
+}
+
+/** How long each of those takes runs, as far as it is kept; the others are listed, not guessed. */
+function voiceLengths(dir: string, film: Film | undefined) {
+  const lengths: Record<string, number> = {};
+  const unmeasured: NonNullable<FilmFolder["unmeasured"]> = [];
+  for (const { source, path } of voiceTakes(dir, film)) {
+    const found = keptLength(join(dir, path));
+    if ("seconds" in found) lengths[source] = found.seconds;
+    else unmeasured.push({ source, path, why: found.why });
   }
   return { lengths, unmeasured };
+}
+
+/**
+ * Measures the takes of the voices the film at `dir` plays, those not yet measured, without
+ * holding the engine: call it before a `readFilm` that is to judge where the pieces end. It never
+ * refuses: what is wrong with the film is for the read to say.
+ */
+export async function measureTakes(dir: string, budget?: number): Promise<void> {
+  let root: string;
+  let takes: { path: string }[];
+  try {
+    root = realDir(dir);
+    takes = voiceTakes(root, Film.safeParse(readFilmJson(root, "film.json")).data);
+  } catch (e) {
+    if (e instanceof RefusalError) return;
+    throw e;
+  }
+  const files = new Map(takes.map(({ path }) => [join(root, path), path]));
+  const may = (file: string) => closeSync(openFilmFile(root, files.get(file) as string).fd);
+  await measureSounds([...files.keys()], may, budget);
 }
 
 /** A key sound whose asset the manifest does not list would be found out only by a mix. */

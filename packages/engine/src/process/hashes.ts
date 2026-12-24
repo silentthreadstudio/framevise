@@ -17,7 +17,7 @@ import {
   PASSES,
   parts,
 } from "../film/picture.ts";
-import { readFilm, readFilmJson } from "../film/read.ts";
+import { measureTakes, readFilm, readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
@@ -84,6 +84,8 @@ export async function approvalInputs(
   stage: string,
   digests: Digests,
 ): Promise<Inputs> {
+  // Before the film is read for the submit, which judges its pieces against what is measured.
+  await measureTakes(film.dir);
   for (let pass = 1; ; pass++) {
     try {
       return await collect(journal, film, stages, stage, digests);

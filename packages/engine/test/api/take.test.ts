@@ -12,7 +12,7 @@ import { buildCueFile, cueMisses } from "../../src/api/cues.ts";
 import { runChecks } from "../../src/checks/run.ts";
 import { checkWordCuts } from "../../src/checks/words.ts";
 import { differences, lockOf } from "../../src/film/lock.ts";
-import { readFilm } from "../../src/film/read.ts";
+import { measureTakes, readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { soundOf, sounds } from "../../src/media/sound.ts";
@@ -319,12 +319,18 @@ describe("what a film asks to be heard and will not be", () => {
     assert.match(said[0] ?? "", /beat\.json\/takeSounds\/click \(silent-take-sound\): beat "b1"/);
   });
 
-  test("a voice whose length cannot be read is told", () => {
+  test("a voice whose length cannot be read is let through, and the check says so", async () => {
     const dir = folder();
     put(dir, "sound/take.wav", "not a sound");
-    const said = built(dir);
-    assert.equal(said.length, 1);
-    assert.match(said[0] ?? "", /\(voice-length\): source "voice": the length of its take/);
+    await measureTakes(dir);
+    assert.deepEqual(built(dir), []);
+    const [report] = await runChecks(readFilm(dir), ["word-cuts"]);
+    const said = report?.findings.filter((f) => /length could not be read/.test(f.message));
+    assert.deepEqual(
+      said?.map((f) => [f.ok, f.subject]),
+      [[null, "voice"]],
+    );
+    assert.match(said?.[0]?.message ?? "", /so its end is not checked \(ffprobe reads no sound/);
   });
 });
 

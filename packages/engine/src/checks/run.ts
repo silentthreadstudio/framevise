@@ -57,7 +57,7 @@ import {
 } from "../film/fingerprint.ts";
 import type { Origin, SoundOrigin } from "../film/made.ts";
 import { beatRoots, parts, sources } from "../film/picture.ts";
-import type { FilmFolder } from "../film/read.ts";
+import { type FilmFolder, measureTakes, readFilm } from "../film/read.ts";
 import { type PageCopies, type PageFrame, pageCopies } from "../jobs/hyperframes.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
@@ -932,6 +932,20 @@ async function onVoiceFile(
   return findings.map((f) => (f.message.startsWith("one beat:") ? { ...f, ok: null } : f));
 }
 
+/** `check`, and a line for each voice whose take's length is not known: where it ends is unjudged. */
+function andUnjudgedEnds(check: Check): Check {
+  return async (context) => {
+    const findings = await check(context);
+    const { dir, unmeasured } = context.folder;
+    if (!unmeasured?.length) return findings;
+    await measureTakes(dir);
+    const still = (readFilm(dir).unmeasured ?? []).map(({ source, why }) =>
+      unjudged(source, `its length could not be read, so its end is not checked (${why})`),
+    );
+    return [...findings, ...still];
+  };
+}
+
 /**
  * A voice check on the voice part of each format's video, and, where no video has a kept part, on
  * the voice stem. A video whose sound is not the film's is said, and nothing stands in for it.
@@ -1018,8 +1032,10 @@ const CHECKS: Record<CheckKind, Check> = {
     }
     return checkVoiceCuts({ film, stem }, exec);
   }),
-  "word-cuts": onVoice((film, stem, { folder, exec }) =>
-    checkWordCuts({ film, words: folder.words, stem }, exec),
+  "word-cuts": andUnjudgedEnds(
+    onVoice((film, stem, { folder, exec }) =>
+      checkWordCuts({ film, words: folder.words, stem }, exec),
+    ),
   ),
   determinism: notHere("determinism renders the compositions, which check does not do yet"),
   continuity,

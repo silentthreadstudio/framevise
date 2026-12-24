@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { readFilm } from "../../src/film/read.ts";
+import { measureTakes, readFilm } from "../../src/film/read.ts";
 import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 import { SCREEN, takeFiles, wav, writeTake } from "../cues/take.ts";
 
@@ -129,15 +129,19 @@ describe("a film with two voices", () => {
     );
   });
 
-  test("refuses a piece past the end of a take, by the length of its file", () => {
+  test("refuses a piece past the end of a take, by the length of its file", async () => {
+    const dir = voices([speaks("host", 9)]);
+    await measureTakes(dir);
     assert.match(
-      misses(voices([speaks("host", 9)])),
+      misses(dir),
       /source "host": segment 0 reads to 9 s, past the end of its take at 4 s/,
     );
   });
 
-  test("says which take it cannot measure, and does not guess", () => {
-    const read = readFilm(voices([speaks("host", 9)], {}, Buffer.from("not a sound")));
+  test("says which take it cannot measure, and does not guess", async () => {
+    const dir = voices([speaks("host", 9)], {}, Buffer.from("not a sound"));
+    await measureTakes(dir);
+    const read = readFilm(dir);
     assert.deepEqual(
       read.unmeasured?.map((u) => [u.source, u.path]),
       [["host", "sound/take-2.wav"]],

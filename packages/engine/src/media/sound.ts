@@ -19,7 +19,7 @@ import {
 import { buildCues, takeSoundCues } from "../cues/index.ts";
 import { inside } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
-import type { FilmFolder } from "../film/read.ts";
+import { type FilmFolder, measureTakes, readFilm } from "../film/read.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { beatStarts, filmSeconds, type MixPlan, voicePlan } from "./mix.ts";
@@ -115,6 +115,11 @@ export async function soundOf(
 ): Promise<VideoSound> {
   const { dir, beats, words, takes = {} } = folder;
   if (!sounds(folder, beat)) return { hash: SILENT, assets: [] };
+  // The folder was read with the lengths then kept: measure the rest, and let the read judge.
+  if (folder.unmeasured?.length) {
+    await measureTakes(dir);
+    readFilm(dir);
+  }
   const film = folder.film as BeatFilm;
   const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) {
