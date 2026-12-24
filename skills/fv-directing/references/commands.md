@@ -40,7 +40,12 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     `research/facts.json`;
   - on a step that may render, each beat's `times.js` is what `cues build` would write now; a beat with a cue,
     trigger, effect or text and no `times.js` is a miss too;
-  - on such a step, a voice `film.json` lists has at least one beat with a slice of it.
+  - on such a step, a voice `film.json` lists has at least one beat with a slice of it;
+  - on build, every scene has a render of its files as they are now;
+  - on critique, `critique/checks.json` was made on the videos and files the film has now, and a written
+    judgement, a `.md` or `.txt` file in `critique/`, names the report's `at`, each video by its file name,
+    each kind not judged, and each failed finding by its kind and subject. Any other file added or changed
+    in `critique/` after the check makes the report old.
   An `ok` answer may carry `notes[]`: things worth doing that refuse nothing, such as an idea whose sketch is
   missing, failed or older than its page, with the command that answers it, or a link that leads outside the
   film.

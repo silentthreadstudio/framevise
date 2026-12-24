@@ -20,10 +20,12 @@ result back. The owner decides at each gate. These rules hold for the whole sess
 1. **Ask.** Run `{{profile.cli.name}} next --json`. The step names its `stage`, the `skill` to load, the
    `agent` to delegate to, the `refs` to read, the `inputs`, and the files it `expects`. Its `brief`, when
    there is one, is the stage's own rules.
-2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage.
-3. **Do.** Do the step yourself, or delegate it to the named agent with the step id, `refs`, `expects` and
-   `brief`. Write only what `expects` lists or `brief` names. To render, run `{{profile.cli.name}} render` and run the same
-   command again while its `status` is `pending`.
+2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage. A `skill` of `none` has
+   no skill: the `brief` says all.
+3. **Do.** An `agent` of `none` means the step is yours. Otherwise do it yourself, or delegate it to
+   the named agent with the step id, `refs`, `expects` and `brief`. Write only what `expects` lists or
+   `brief` names. To render, run `{{profile.cli.name}} render` and run the same command again while its
+   `status` is `pending`.
 4. **Submit.** Run `{{profile.cli.name}} submit <step> --json`. On misses, fix each one and submit again.
    Do what its `notes` ask and tell the owner what is left.
 5. **Gate.** When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json` and give the
