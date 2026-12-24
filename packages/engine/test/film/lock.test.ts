@@ -24,6 +24,7 @@ import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, DEFAULT_STAGES, type Verdict } from "@framevise/spec";
 import { buildCueFile } from "../../src/api/cues.ts";
 import { openFilms } from "../../src/api/films.ts";
+import { createPage } from "../../src/api/page.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
@@ -186,6 +187,7 @@ async function rig(
     dir,
     journal,
     film,
+    films: openedFilms,
     write,
     change,
     through,
@@ -647,6 +649,33 @@ describe("what a refusal and the page say", () => {
     const lines = pageLines(lock, lockOf({ dir: r.dir }));
     assert.equal(lines.length, 21);
     assert.equal(lines.at(-1), "and 12 more");
+  });
+
+  test("the browser's gate page lists what moved, names from the film escaped", async () => {
+    const r = await rig();
+    await r.greyFilm();
+    r.through("film");
+    await r.made("film/renders");
+    assert.equal(await r.submit("film"), "");
+    await r.decide("film", "changes");
+    r.write("beats/b1/<img src=x onerror=1>.js", "1");
+    await r.made("film/renders");
+    assert.equal(await r.submit("film"), "");
+    r.film.process.openGate("film");
+    const page = createPage({
+      journal: r.journal,
+      films: r.films,
+      token: "t",
+      port: () => 80,
+      maxBody: 1000,
+    });
+    const url = "http://127.0.0.1:80/gate/demo.film?token=t";
+    const answer = await page(new Request(url, { headers: { host: "127.0.0.1:80" } }));
+    const html = await answer.text();
+    assert.match(html, /<strong>Moved since the grey film:<\/strong>/);
+    assert.ok(html.includes("<li>beats/b1/&#60;img src=x onerror=1&#62;.js is new</li>"), "listed");
+    assert.ok(!html.includes("<img src=x"), "not as markup");
+    assert.match(html, /not the picture/);
   });
 });
 

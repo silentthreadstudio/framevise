@@ -801,6 +801,9 @@ function gateBody(view: View, ask: Ask): string {
         }</div>`
       : "";
   const notices = [
+    submission.moved
+      ? `<div class="notice yours"><p><strong>Moved since the grey film:</strong></p><ul>${submission.moved.map((line) => `<li>${text(line)}</li>`).join("")}</ul><p class="meta">This compares the film's files and timing with the grey film you approved, not the picture.</p></div>`
+      : "",
     view.lastAsked
       ? `<p class="notice yours"><strong>Last time you asked:</strong> <span class="pre">${text(view.lastAsked)}</span></p>`
       : "",
