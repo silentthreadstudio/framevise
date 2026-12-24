@@ -126,7 +126,8 @@ async function rig(at: "styleframes" | "beat" | "film", areas: Record<string, ob
     return detail.gates.find((g) => g.gate.gate_id === gate)?.submission?.excused;
   };
   const told = () => excusedIn(journal, film, stage);
-  return { dir, journal, stage, film, name, submit, page, room, told, gate };
+  const decide = () => opened.byGate(gate).process.decide(gate, "approve");
+  return { dir, journal, stage, film, name, submit, page, room, told, gate, decide };
 }
 
 const unescaped = (page: string) =>
@@ -315,17 +316,6 @@ describe("what the owner is told of the areas", () => {
     assert.doesNotMatch(page, /texture”/);
   });
 
-  test("a format with no size is skipped, and the page and the room still answer", async () => {
-    const r = await rig("film", { b1: [area(WHOLE)] });
-    const file = join(r.dir, "film.json");
-    const film = JSON.parse(readFileSync(file, "utf8"));
-    film.formats["9x16"] = null;
-    json(file, film);
-    assert.equal(r.told(), undefined);
-    assert.match(await r.page(), /value="approve"/);
-    assert.equal(await r.room(), undefined);
-  });
-
   for (const areas of [{}, "abc", 5]) {
     test(`submitted areas that are ${JSON.stringify(areas)} are told as changed`, async () => {
       const r = await rig("film");
@@ -359,4 +349,87 @@ describe("what the owner is told of the areas", () => {
     assert.ok(page.includes("cannot be compared with what was sent to you"));
     assert.doesNotMatch(page, /are not the ones/);
   });
+});
+
+/** Damage to `film.json` while a gate waits. */
+type Edit = (film: {
+  formats?: Record<string, Record<string, unknown> | null> | undefined;
+  beats?: unknown[] | undefined;
+}) => void;
+const each =
+  (of: (format: Record<string, unknown>) => Record<string, unknown> | null): Edit =>
+  (film) => {
+    for (const [name, format] of Object.entries(film.formats ?? {})) {
+      (film.formats ?? {})[name] = of(format ?? {});
+    }
+  };
+const tall =
+  (of: (format: Record<string, unknown>) => void): Edit =>
+  (film) =>
+    of(film.formats?.["9x16"] ?? {});
+const EDITS: Record<string, Edit> = {
+  untouched: () => {},
+  "both formats null": each(() => null),
+  "both formats {}": each(() => ({})),
+  "formats {}": (film) => {
+    film.formats = {};
+  },
+  "formats gone": (film) => {
+    delete film.formats;
+  },
+  "the area's format null": (film) => {
+    (film.formats ?? {})["9x16"] = null;
+  },
+  "the area's format gone": (film) => {
+    delete film.formats?.["9x16"];
+  },
+  "w and h gone, both": each(({ w, h, ...rest }) => rest),
+  "w and h gone, the area's format": tall((format) => {
+    delete format.w;
+    delete format.h;
+  }),
+  "w 0": tall((format) => {
+    format.w = 0;
+  }),
+  "w text": tall((format) => {
+    format.w = "100";
+  }),
+  "w huge": tall((format) => {
+    format.w = 1e6;
+  }),
+  "the scene gone": (film) => {
+    film.beats?.shift();
+  },
+  "beats gone": (film) => {
+    delete film.beats;
+  },
+};
+
+describe("no state is both untold and approvable", () => {
+  for (const at of ["styleframes", "beat", "film"] as const) {
+    for (const [name, edit] of Object.entries(EDITS)) {
+      test(`at the ${at} gate, ${name}`, async () => {
+        const r = await rig(at, { b1: [area(WHOLE, "texture")] });
+        const file = join(r.dir, "film.json");
+        const film = JSON.parse(readFileSync(file, "utf8"));
+        edit(film);
+        json(file, film);
+        const excused = r.told();
+        const page = await r.page();
+        await r.room();
+        const told = excused !== undefined && /small text/i.test(page);
+        let approved = true;
+        try {
+          await r.decide();
+        } catch {
+          approved = false;
+        }
+        // Nothing edited, the stills are approved. The other steps want videos, which are not here.
+        if (name === "untouched" && at === "styleframes") assert.ok(approved);
+        assert.ok(told || !approved, `${name}: nothing told, and approved`);
+        // Over the whole picture: what cannot be placed is warned of, not said quietly.
+        if (name !== "w huge") assert.match(page, /id="excused"/, name);
+      });
+    }
+  }
 });

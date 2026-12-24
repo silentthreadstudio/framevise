@@ -4,7 +4,8 @@
  *
  * A submit records only a hash of each scene's areas (`hashes.ts`), so the areas are read from
  * `beat.json` now and a scene's are listed only when they hash to what was recorded. One whose
- * areas do not, or are no list, is named and nothing of it is listed.
+ * areas do not is named and nothing of it is listed. So is one with an area that cannot be placed:
+ * every scene with areas is listed whole or named, never passed over.
  */
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
@@ -30,7 +31,7 @@ const WITH_AREAS = new Set(["styleframes", "beat", "film"]);
 
 /** The name a scene's areas are recorded under, up to the command that reads them. */
 const recordedAs = (scene: string) => `scene ${scene}'s areas, `;
-const ANY_RECORDED = /^scene \S+'s areas, /;
+const ANY_RECORDED = /^scene (\S+)'s areas, /;
 
 /** As `hashes.ts` hashes a scene's areas; a test holds the two to each other. */
 const hashOf = (areas: unknown) =>
@@ -144,16 +145,19 @@ export function excusedIn(
 ): RoomExcused | undefined {
   if (!WITH_AREAS.has(stage.id) || !stage.gate) return undefined;
   const spec = read(film.dir, "film.json");
-  if (!spec || !Array.isArray(spec.beats)) return undefined;
-  const scenes = spec.beats.filter(
-    (ref): ref is Scene => Slug.safeParse(ref?.id).success && typeof ref.dir === "string",
-  );
+  const beats: unknown[] = Array.isArray(spec?.beats) ? spec.beats : [];
+  const scenes = beats.filter((ref): ref is Scene => {
+    const { id, dir } = (ref ?? {}) as Partial<Scene>;
+    return Slug.safeParse(id).success && typeof dir === "string";
+  });
+  const sizes = sizesOf(spec?.formats);
   const { inputs, open } = heldTo(journal, film.slug, `${film.slug}.${stage.gate}`);
   // A record that names no area at all was made before areas were: an approval of then says
   // nothing of them, and a gate that waits was not submitted with any.
   const aware = Object.keys(inputs ?? {}).some((name) => ANY_RECORDED.test(name));
   if (!aware && !open) return undefined;
 
+  const none = hashOf([]);
   const changed: string[] = [];
   const listed: { scene: Scene; areas: unknown[] }[] = [];
   for (const scene of scenes) {
@@ -163,13 +167,19 @@ export function excusedIn(
     const was = Object.entries(inputs ?? {}).find(([name]) => name.startsWith(prefix))?.[1];
     const same = beat !== undefined && was === hashOf(areas);
     const list: unknown[] | undefined = Array.isArray(areas) ? areas : undefined;
-    if (same && list) {
+    if (same && list?.every((area) => placeable(area, sizes))) {
       if (list.length > 0) listed.push({ scene, areas: list });
     }
     // With no record of a scene, one that names no area has nothing to tell.
     else if (was !== undefined || (beat !== undefined && list?.length !== 0)) {
       changed.push(nameOf(scene.id, scene.title));
     }
+  }
+  // A scene the record gave areas and the film no longer names.
+  for (const [name, hash] of Object.entries(inputs ?? {})) {
+    const id = ANY_RECORDED.exec(name)?.[1];
+    if (id && hash !== none && !scenes.some((s) => s.id === id))
+      changed.push(nameOf(id, undefined));
   }
   const told: Pick<RoomExcused, "changed" | "uncompared"> =
     changed.length > 0 ? { changed, ...(aware ? {} : { uncompared: true }) } : {};
@@ -184,7 +194,7 @@ export function excusedIn(
       folder = undefined;
     }
   }
-  const { areas, wide } = measured(folder, spec, scenes, listed, moments);
+  const { areas, wide } = measured(folder, { sizes, fps: spec?.fps }, scenes, listed, moments);
   // Wide ones first, so that none of them is among those past the most listed.
   areas.sort((a, b) => Number(b.wide) - Number(a.wide));
   if (areas.length === 0 && changed.length === 0) return undefined;
@@ -194,6 +204,29 @@ export function excusedIn(
     ...(wide ? { wide: true as const } : {}),
     ...told,
   };
+}
+
+/** The formats of the film with a size to place a box in: a film file being edited may lack it. */
+function sizesOf(formats: unknown): Map<FormatId, Size> {
+  return new Map(
+    Object.entries(Object(formats) as Record<string, Partial<Size> | null>).flatMap(
+      ([format, size]): [FormatId, Size][] => {
+        const { w, h } = size ?? {};
+        const sized = Number.isFinite(w) && Number.isFinite(h) && Number(w) > 0 && Number(h) > 0;
+        const id = FormatId.safeParse(format);
+        return id.success && sized ? [[id.data, { w, h } as Size]] : [];
+      },
+    ),
+  );
+}
+
+/** Whether each box the area names, one at least, can be told in its format. */
+function placeable(area: unknown, sizes: Map<FormatId, Size>): boolean {
+  const boxes = Object.entries(Object((area as { box?: unknown } | null)?.box));
+  return (
+    boxes.length > 0 &&
+    boxes.every(([format, box]) => sizes.has(format as FormatId) && Box.safeParse(box).success)
+  );
 }
 
 /** Whether the engine's own rule calls the areas of `folder` wide in `format`. */
@@ -218,19 +251,15 @@ function only(folder: FilmFolder, scene: string): FilmFolder {
  */
 function measured(
   folder: FilmFolder | undefined,
-  spec: Record<string, unknown>,
+  film: { sizes: Map<FormatId, Size>; fps: unknown },
   scenes: readonly Scene[],
   listed: readonly { scene: Scene; areas: unknown[] }[],
   moments: readonly StyleframeMoment[] | undefined,
 ): { areas: ExcusedArea[]; wide: boolean } {
-  // A format with no size, in a film file being edited, has no place to tell.
-  const formats = Object.entries(Object(spec.formats) as Record<string, Partial<Size> | null>)
-    .filter(([format]) => FormatId.safeParse(format).success)
-    .filter(([, size]) => Number(size?.w) > 0 && Number(size?.h) > 0);
   const out: ExcusedArea[] = [];
   let wide = false;
-  const fps = typeof spec.fps === "number" ? spec.fps : 0;
-  for (const [format, size] of formats as [FormatId, Size][]) {
+  const fps = typeof film.fps === "number" ? film.fps : 0;
+  for (const [format, size] of film.sizes) {
     const whole = folder ? isWide(folder, format) : true;
     const placed = folder && moments ? placedAreas(folder, format).areas : [];
     for (const { scene, areas } of listed) {
