@@ -6,7 +6,68 @@ It is not an AI video generator. It ships the process: research, a concept with 
 styleframes, one beat, script and voice, the film in 16:9, 9:16, 1:1 and 4:5, and packaging, with the director's
 approval between stages. You bring the host (Claude Code or OpenCode) and the model.
 
-> **Status: pre-alpha.** Nothing runs yet. This repository holds the skeleton the first proofs are built in.
+> **Status: pre-alpha.** It runs from a source checkout and changes often.
+
+- **Works:** the `framevise` command and its engine, the stages and approvals, the setup for Claude Code and
+  OpenCode, rendering with HyperFrames, the checks and the sound mix.
+- **Does not yet:** voice is not connected, so a film has no voice unless you bring a recording. No package is
+  published, neither the command nor the desktop app.
+- **Tested on:** a Mac with Apple silicon. Other machines are untested.
+
+## What you need
+
+- git, to get the source.
+- [Bun](https://bun.sh) 1.5 or later, which runs framevise.
+- [Node](https://nodejs.org) 24 or later, which runs HyperFrames, the renderer. The first render fetches
+  HyperFrames from npm.
+- [uv](https://docs.astral.sh/uv/), which runs the audio worker that mixes the sound.
+- `ffmpeg`, which reads and writes picture and sound.
+- [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai) 2.6.4 or later, which does
+  the work with the model you choose.
+
+## Start
+
+From the source to the first approval:
+
+```sh
+git clone https://github.com/silentthreadstudio/framevise.git
+cd framevise
+bun install
+cd packages/cli
+bun link
+export PATH="$(bun pm bin -g):$PATH"
+mkdir -p ~/framevise-films
+cd ~/framevise-films
+framevise install --host claude
+claude
+```
+
+For OpenCode, the last two lines are `framevise install --host opencode` and `opencode`.
+
+- `bun link` puts `framevise` in Bun's global bin folder as a link to your checkout, so keep the checkout.
+- The `export` line lasts for that terminal. To keep it, add it to your shell's profile yourself: framevise
+  never edits one.
+- `framevise install` writes the agents and skills into the folder you are in. Claude Code asks whether you
+  trust the folder; until you do, it asks before each `framevise` call.
+
+Then tell the host your idea, in your own words. It makes a folder for the film with `framevise new`, does the
+research and opens the first approval. It gives you a link: open it in a browser, read the research, and
+approve it or ask for changes. Nothing moves on until you do.
+
+`framevise status --film <film folder>` shows where a film stands, and `framevise --help` lists the commands.
+
+## Remove
+
+```sh
+cd ~/framevise-films
+framevise uninstall
+[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"
+cd /path/to/framevise/packages/cli
+bun unlink
+```
+
+`uninstall` removes what `install` wrote and leaves your films. The third line removes the short name `fv`, if
+`install` made it.
 
 ## What is in v1
 

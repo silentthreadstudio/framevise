@@ -1,18 +1,27 @@
-# Install the desktop app on macOS
+# Install framevise
 
-The framevise desktop app is called Framevise. It needs a Mac with Apple silicon and macOS 13 or later.
+## The command line
+
+The `framevise` command is what makes films. It installs from a source checkout: follow
+[Start](../README.md#start) in the README. No package is published.
+
+## The desktop app on macOS
+
+The desktop app, called Framevise, is for reviewing a film. It is optional: every approval also opens in a
+browser. It needs a Mac with Apple silicon and macOS 13 or later.
 
 The app is **unsigned for now**. It has no Apple Developer ID signature and Apple has not notarised it, so
 macOS blocks it the first time you open it, until you allow it once. [security.md](security.md) explains why
 and how to check that your download is the one that was built.
 
-There are three ways to install it:
+No download is published yet, so today you build it on your own Mac:
 
-- [From the DMG](#from-the-dmg)
-- [From a local Homebrew cask](#from-a-local-homebrew-cask), built on your own Mac
 - [From source](#build-from-source)
+- [From a local Homebrew cask](#from-a-local-homebrew-cask)
 
-## From the DMG
+The DMG steps below are for a release that publishes one.
+
+### From the DMG
 
 1. Download `Framevise-<version>-arm64.dmg`.
 2. Check its SHA-256 in Terminal:
@@ -26,7 +35,7 @@ There are three ways to install it:
 3. Open the DMG and drag **Framevise** onto **Applications**. Eject the DMG.
 4. Open Framevise from Applications, then allow it as described in [First open](#first-open).
 
-## First open
+### First open
 
 You do this once for each version you install.
 
@@ -47,7 +56,7 @@ opens without the prompt:
 xattr -dr com.apple.quarantine /Applications/Framevise.app
 ```
 
-## From a local Homebrew cask
+### From a local Homebrew cask
 
 framevise has no cask in Homebrew's official repository, which disables casks that fail Gatekeeper's
 checks. You can build the app and install it through a cask in a local tap. The tap is a folder in your own
@@ -65,7 +74,7 @@ bun run cask check    # the installed app's bundle id, version and CDHash must m
 Homebrew marks the installed app as quarantined, so the first open goes through [First open](#first-open).
 Uninstall with `brew uninstall --cask framevise`.
 
-## Build from source
+### Build from source
 
 You need [Bun](https://bun.sh) 1.5 or later and git.
 
