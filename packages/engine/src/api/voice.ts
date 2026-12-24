@@ -335,6 +335,7 @@ function described(row: Asset): VoiceTake | undefined {
     credits: row.cost.credits,
     amounts: params.amounts,
     numbers: params.numbers,
+    forms: params.forms,
   }).data;
 }
 
@@ -360,10 +361,10 @@ function done({ dir }: Film, take: VoiceTake, row: Asset) {
     },
   };
   const sources = own ? listed.map((s) => (s === own ? entry : s)) : [...listed, entry];
-  const heard = take.amounts.length + take.numbers.length > 0;
+  const heard = take.amounts.length + take.numbers.length + take.forms.length > 0;
   const note = [
     heard
-      ? "read each amount and number as said; where one is wrong, say it in voice/lines.json under spoken and run again"
+      ? "read each line under amounts, numbers and forms as written and as said; where one is wrong, mend voice/lines.json under spoken and run again"
       : undefined,
     `listen to ${take.audio}`,
     'make "sources" in film.json the list given here',

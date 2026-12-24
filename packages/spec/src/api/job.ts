@@ -46,7 +46,7 @@ export const VoiceJobRequest = z.strictObject({
 });
 export type VoiceJobRequest = z.infer<typeof VoiceJobRequest>;
 
-/** A line with an amount or a number, as written and as it is said. */
+/** A line as it is written and as it is said. */
 export const SaidLine = z.strictObject({ line: z.string().min(1), said: z.string().min(1) });
 export type SaidLine = z.infer<typeof SaidLine>;
 
@@ -60,6 +60,8 @@ export const VoiceTake = z.strictObject({
   credits: z.number().nonnegative(),
   amounts: z.array(SaidLine),
   numbers: z.array(SaidLine),
+  /** Each line that a form of `voice/lines.json` changed. */
+  forms: z.array(SaidLine),
 });
 export type VoiceTake = z.infer<typeof VoiceTake>;
 

@@ -209,6 +209,7 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
             aligner: { model: found.model, revision: found.revision, stepMs: ALIGNER_STEP_MS },
             amounts: both(made.amounts, found.amounts),
             numbers: both(made.numbers, found.numbers),
+            forms: formsHeard(lines, spoken),
           },
           cost: { credits: 0 },
           licence: { id: "Apache-2.0", commercial: "yes" },
@@ -232,6 +233,53 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
       }
     },
   };
+}
+
+// How the worker takes a word apart and matches a key of `spoken` (`fv_audio/spoken.py`).
+const OPENING = "[]{}()`\"'“”‘’";
+const CLOSING = `${OPENING}.,;:!?…—–`;
+const HEARD_MARKS = '.,;:!?…—“”"()';
+
+function split(word: string): [string, string, string] {
+  let start = 0;
+  let end = word.length;
+  while (start < end && OPENING.includes(word.charAt(start))) start++;
+  while (end > start && CLOSING.includes(word.charAt(end - 1))) end--;
+  return [word.slice(0, start), word.slice(start, end), word.slice(end)];
+}
+
+const keyOf = (words: string) =>
+  split(words)[1]
+    .normalize("NFC")
+    .replace(/[\u2010\u2011]/g, "-")
+    .toLowerCase();
+
+/** The form in place of `written`, between the punctuation around it that the voice hears. */
+function around(written: string, form: string): string {
+  const [lead, , tail] = split(written.replace(/^[[\]{}`]+|[[\]{}`]+$/g, ""));
+  const kept = (marks: string) => [...marks].filter((c) => HEARD_MARKS.includes(c)).join("");
+  return `${kept(lead)}${form}${kept(tail)}`;
+}
+
+/** Each line that a form of `spoken` changes, as written and as heard: the longest key first. */
+export function formsHeard(lines: string[], spoken: Record<string, string> = {}): SaidLine[] {
+  const forms = new Map(Object.entries(spoken).map(([key, form]) => [keyOf(key), form]));
+  const longest = Math.max(1, ...[...forms.keys()].map((key) => key.split(" ").length));
+  return lines.flatMap((line) => {
+    const words = line.trim().split(/\s+/);
+    const said: string[] = [];
+    let used = false;
+    for (let i = 0; i < words.length; ) {
+      let n = Math.min(longest, words.length - i);
+      let written = words.slice(i, i + n).join(" ");
+      while (n > 1 && !forms.has(keyOf(written))) written = words.slice(i, i + --n).join(" ");
+      const form = forms.get(keyOf(written));
+      said.push(form === undefined ? written : around(written, form));
+      used ||= form !== undefined;
+      i += n;
+    }
+    return used ? [{ line, said: said.join(" ") }] : [];
+  });
 }
 
 /** The lines of the two tasks, each once: `align` also lists a word it has no words for. */

@@ -286,12 +286,27 @@ describe("job run voice", () => {
     json(join(f.dir, "voice/lines.json"), { lines: LINES, spoken: { $5: "five dollars" } });
     const { take, note } = done(await f.ask());
     assert.deepEqual([take.amounts, take.numbers], [amounts, numbers]);
-    assert.match(note, /read each amount and number as said/);
+    assert.match(note, /read each line under amounts, numbers and forms/);
     const params = readManifest(f.dir)[0]?.params as Record<string, unknown>;
     assert.deepEqual([params.amounts, params.numbers], [amounts, numbers]);
     assert.deepEqual(f.asked()[0]?.input.spoken, { $5: "five dollars" });
   });
 
+  test("prints and keeps each line a spoken form changes, as written and as heard", async () => {
+    const f = await rig("forms");
+    const lines = ["It is not safe.", "It pays.", "Ask GPT-4o (twice), then stop."];
+    const spoken = { NOT: "always", "gpt-4o": "gee pee tee four oh", "then stop": "go on" };
+    json(join(f.dir, "voice/lines.json"), { lines, spoken });
+    const { take, note } = done(await f.ask());
+    const forms = [
+      { line: lines[0], said: "It is always safe." },
+      { line: lines[2], said: "Ask gee pee tee four oh (twice), go on." },
+    ];
+    assert.deepEqual(take.forms, forms);
+    const params = readManifest(f.dir)[0]?.params as Record<string, unknown>;
+    assert.deepEqual(params.forms, forms);
+    assert.match(note, /forms as written and as said/);
+  });
   test("keeps the other sources of the film in the list it prints", async () => {
     const f = await rig("others");
     const screen = { id: "screen", kind: "recording", tape: "tape.json" };
