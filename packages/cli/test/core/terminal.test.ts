@@ -39,7 +39,9 @@ test("status with no film says so in words at a terminal, and in JSON to a pipe"
     assert.equal(shown.code, 2);
     assert.equal(
       shown.stdout,
-      "No film here yet.\nAsk Claude Code or OpenCode for your first one, or run: framevise new <slug>\n",
+      "No film in this folder or above it.\n" +
+        "For a film you have, run this in its folder. For a new one, ask Claude Code or OpenCode,\n" +
+        "or run: framevise new <slug>\n",
     );
     assert.equal(shown.stderr, "");
 

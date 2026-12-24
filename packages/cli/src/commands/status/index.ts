@@ -5,8 +5,9 @@ import { failure, UsageError } from "../../output/index.ts";
 
 /** What a person at a terminal reads instead of the refusal where there is no film to show. */
 const NO_FILM = [
-  "No film here yet.",
-  "Ask Claude Code or OpenCode for your first one, or run: framevise new <slug>",
+  "No film in this folder or above it.",
+  "For a film you have, run this in its folder. For a new one, ask Claude Code or OpenCode,",
+  "or run: framevise new <slug>",
 ];
 
 const status: Command = {
