@@ -7,7 +7,16 @@
  * by name. The old folder is read and never written. The app moves to the new folder only once that
  * store is whole there; until then, and whenever something is in the way, it stays where it was.
  */
-import { cpSync, lstatSync, mkdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { App } from "electron";
 
@@ -33,6 +42,8 @@ export function takeOwnData(app: DataApp): void {
       copyWhole(join(old, STORE), join(own, STORE));
     }
     mkdirSync(own, { recursive: true, mode: 0o700 });
+    // Chromium cannot take its lock in a folder it cannot write, and the app would quit at once.
+    accessSync(own, constants.W_OK);
     app.setPath("userData", own);
   } catch (error) {
     console.error(

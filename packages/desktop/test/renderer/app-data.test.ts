@@ -110,6 +110,35 @@ describe("the app's data folder", () => {
     expect(readFileSync(join(own, "Local Storage/leveldb/CURRENT"), "utf8")).toBe("x");
   });
 
+  test.skipIf(process.getuid?.() === 0)(
+    "stays where it was when its folder cannot be written",
+    () => {
+      for (const taken of [false, true]) {
+        const { appData, old, own } = support();
+        if (taken) move(appData);
+        else mkdirSync(own);
+        chmodSync(own, 0o500);
+        try {
+          expect(move(appData)).toBe(old);
+        } finally {
+          chmodSync(own, 0o700);
+        }
+      }
+    },
+  );
+
+  test("follows no link standing where its folder or store goes", () => {
+    for (const at of ["", "Local Storage"]) {
+      const { appData, old, own } = support();
+      const elsewhere = join(appData, "elsewhere");
+      mkdirSync(elsewhere);
+      if (at) mkdirSync(own);
+      symlinkSync(elsewhere, join(own, at));
+      expect(move(appData)).toBe(old);
+      expect(readdirSync(elsewhere)).toEqual([]);
+    }
+  });
+
   test("follows no link standing where its folder or store goes", () => {
     for (const at of ["", "Local Storage"]) {
       const { appData, old, own } = support();
