@@ -384,8 +384,9 @@ describe("a scene starts on the frame the engine starts it on", () => {
     expect(covered(103 / 30, 30, 104 / 30)).toBe(104 / 30);
     // It drops a longer render's last frame: that moment is the next scene's.
     expect(covered(104 / 30, 30, 103 / 30)).toBe(103 / 30);
-    // A render of some other length is bounded by what it has, and one frame held.
-    expect(covered(60 / 30, 30, 104 / 30)).toBe(61 / 30);
+    // One frame short is all the film holds: a render shorter than that ends where it ends.
+    expect(covered(102 / 30, 30, 104 / 30)).toBe(102 / 30);
+    expect(covered(60 / 30, 30, 104 / 30)).toBe(60 / 30);
     // Every other video is bounded by itself, and one not yet read by nothing.
     expect(covered(8, 30, undefined)).toBe(8);
     expect(covered(0, 30, 104 / 30)).toBe(0);

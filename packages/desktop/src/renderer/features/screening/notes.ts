@@ -23,8 +23,11 @@ export function numbered(notes: readonly Note[]): Numbered[] {
  * its length's frames and its `share` of the film can be one more or less: the film holds the last
  * frame or drops it.
  */
-export const covered = (total: number, rate: number, share: number | undefined) =>
-  total > 0 && share !== undefined ? Math.min(share, (Math.round(total * rate) + 1) / rate) : total;
+export function covered(total: number, rate: number, share: number | undefined): number {
+  if (!(total > 0) || share === undefined) return total;
+  const short = Math.round(share * rate) - Math.round(total * rate);
+  return short === 1 ? share : Math.min(share, total);
+}
 
 /** A note's place on a video of `total` seconds that starts `offset` seconds into the film. */
 export function placed(note: Note, offset: number, total: number) {
