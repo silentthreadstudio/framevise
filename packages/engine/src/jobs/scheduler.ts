@@ -425,12 +425,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ? `${round(pending)} of the count is for jobs still waiting or under way, which may end up ` +
           "costing less"
         : undefined,
+      some && wait
+        ? "wait for them to end and ask again before you raise the cap: that may be enough"
+        : undefined,
       guessed > 0
         ? `${round(guessed)} of the count is only an estimate, for jobs that ended with no figure ` +
           `from ${provider}: they may already be charged, and waiting will not change that`
-        : undefined,
-      some && wait
-        ? "wait for them to end and ask again before you raise the cap: that may be enough"
         : undefined,
     ];
   };

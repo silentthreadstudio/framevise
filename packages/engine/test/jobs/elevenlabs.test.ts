@@ -1950,3 +1950,23 @@ describe("voice-elevenlabs a place that cannot be written", () => {
     assert.deepEqual(readdirSync(join(s.dir, "film")), ["take-1"]);
   });
 });
+
+describe("voice-elevenlabs the order of a refusal", () => {
+  test("advises waiting right after the takes that can be waited for", async (t) => {
+    let calls = 0;
+    const s = await setup(t, {
+      cap: 70,
+      speak: (_, res) => {
+        if (calls++ === 0) res.destroy();
+      },
+    });
+    const take = (n: number) => s.speak({ out: join(s.dir, "film", `take-${n}`) });
+    await take(1).done;
+    take(2);
+    const { job } = await take(3).done;
+    assert.match(
+      job.reason ?? "",
+      /may end up costing less; wait for them to end and ask again before you raise the cap: that may be enough; 25 of the count is only an estimate/,
+    );
+  });
+});
