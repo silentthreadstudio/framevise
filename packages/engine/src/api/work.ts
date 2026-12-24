@@ -52,6 +52,7 @@ import {
   type RenderResponse,
   StyleframePlan,
 } from "@framevise/spec";
+import { type PlacedArea, placedAreas } from "../checks/reading.ts";
 import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
@@ -163,6 +164,8 @@ export interface Unit {
 export interface Asked {
   picture: (unit: Unit) => string;
   now: (unit: Unit) => Promise<string>;
+  /** That, and the picture with every byte of `beat.json` (`pictureHash`). */
+  prints: (unit: Unit) => Promise<{ hash: string; whole: string }>;
   /** The film folder as the command found it, which no page copy goes outside. */
   border: FilmBorder;
 }
@@ -273,10 +276,14 @@ export function createWork({
     const what = `${nameOfUnit(unit)} in ${format}`;
     // A render answers for the picture as it was asked about, or not at all.
     const hash = asked.picture(unit);
+    /** `beat.json` whole as the drawing began, so that no edit of it goes unseen meanwhile. */
+    let whole: string | undefined;
     // A folder that would not hold still long enough to be hashed has changed.
     const changed = async () => {
       try {
-        return (await asked.now(unit)) !== hash;
+        const now = await asked.prints(unit);
+        whole ??= now.whole;
+        return now.hash !== hash || now.whole !== whole;
       } catch (e) {
         if (e instanceof Moved) return true;
         throw e;
@@ -297,7 +304,8 @@ export function createWork({
     // Nor are frames drawn with a stand-in, or letter by letter from a family since got whole.
     const fontsChanged =
       replacedSince(film.dir, frames).length > 0 || drawnWith(frames).standIns.length > 0;
-    if (!framesMatch(stamp(), hash) || fontsChanged) {
+    const kept = framesMatch(stamp(), hash) || framesMatch(stamp(), whole as string);
+    if (!kept || fontsChanged) {
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
     }
@@ -364,6 +372,7 @@ export function createWork({
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
     }
+    const seen = areasUp(film.dir, unit);
     const still = await saveStill({
       dir: film.dir,
       film: spec,
@@ -373,6 +382,7 @@ export function createWork({
       format,
       frame: join(frames, frameFile(unit.from)),
       job: handle.id,
+      seen: { frame: part.offset + unit.from, fps: spec.fps, areas: seen },
       page: pageCopies(
         () => ({ film: asked.border, project, composition, frame: unit.from }),
         { version: spec.runners.hyperframes, fps: spec.fps },
@@ -392,6 +402,8 @@ export function createWork({
       picture: hash,
       fonts: FONTS_ASKED,
       floors: floorsOf(spec, format),
+      areas: areasOf(unit, seen),
+      ...(still.excused ? { excused: still.excused } : {}),
       // A still in a stand-in font is not one to show the owner.
       ...(still.ok && !standIn
         ? { sha256: await fileDigest(join(frames, frameFile(unit.from))) }
@@ -489,7 +501,8 @@ export function createWork({
         units = [found];
       } else units = plan(film.dir, spec, request);
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
-      const now = askedOf(journal, film, spec, units, digests, options.onListed);
+      const prints = askedOf(journal, film, spec, units, digests, options.onListed);
+      const now = async (unit: Unit) => (await prints(unit)).hash;
       const pictures = new Map<Unit, string>();
       // One at a time, so the units of one folder read each of its files once.
       const hashed = (async () => {
@@ -504,7 +517,10 @@ export function createWork({
         film.dir,
         request.target,
         request.format ?? null,
-        units.map((u) => [u.moment, u.from, pictures.get(u)]),
+        units.map((u) => [
+          ...[u.moment, u.from, pictures.get(u)],
+          u.moment ? areasOf(u, areasUp(film.dir, u)) : null,
+        ]),
       ]);
       // Asked before the look-up, so the same request made twice still starts one render.
       if (!renders.has(key)) await ensureFits(film.dir);
@@ -514,7 +530,7 @@ export function createWork({
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
         const picture = (unit: Unit) => pictures.get(unit) as string;
-        render = start(film, spec, units, { picture, now, border });
+        render = start(film, spec, units, { picture, now, prints, border });
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -543,7 +559,7 @@ function askedOf(
   units: Unit[],
   digests: Digests,
   onListed: (() => void) | undefined,
-): Asked["now"] {
+): Asked["prints"] {
   const own = ownOutputs(units);
   return async ({ part, format }) => {
     const written = engineWritten(journal, film, own);
@@ -604,12 +620,30 @@ const drawn = ({ part, from }: Unit) => ({ beat: part.id, frame: from });
 
 const floorsOf = (spec: FilmSpec, format: FormatId) => JSON.stringify(spec.formats[format]?.floors);
 
+/** The areas of a unit's scene that are up in the frame its still is. */
+function areasUp(dir: string, { part, from, format }: Unit): PlacedArea[] {
+  const at = part.offset + from;
+  return placedAreas(readFilm(dir), format).areas.filter(
+    (a) => a.beat === part.id && a.from <= at && at < a.to,
+  );
+}
+
+/** Those areas as a still is held to them: a change to one has the check asked again. */
+const areasOf = ({ part, from }: Unit, areas: readonly PlacedArea[]) => {
+  const at = part.offset + from;
+  return JSON.stringify(areas.map((a) => ({ ...a, from: a.from - at, to: a.to - at })));
+};
+
 /** What a still was checked as; empty while its last render has not reached the floor check. */
 type Checked = Partial<{
   beat: string;
   frame: number;
   picture: string;
   floors: string;
+  /** The areas it was checked with (`areasOf`); absent from a record made before stills read any. */
+  areas: string;
+  /** What those areas left out of the floor. */
+  excused: string[];
   /** Whether the pages were asked about their fonts. */
   fonts: string;
   /** The digest of a still that passed. */
@@ -645,7 +679,7 @@ function stillFault(
   spec: FilmSpec,
   unit: Unit,
   moment: string,
-  picture: (unit: Unit) => string,
+  picture: (unit: Unit, whole?: true) => string,
   digest: (path: string, stat: BigIntStats) => string,
 ): string | undefined {
   const checked = readStill(dir, moment, unit.format);
@@ -662,7 +696,10 @@ function stillFault(
   const { beat, frame } = drawn(unit);
   const stale = `no longer matches the film; ${AGAIN}`;
   if (checked.beat !== beat || checked.frame !== frame) return stale;
-  if (checked.picture !== picture(unit)) return stale;
+  if (checked.picture !== picture(unit) && checked.picture !== picture(unit, true)) return stale;
+  if ((checked.areas ?? "[]") !== areasOf(unit, areasUp(dir, unit))) {
+    return `was checked with other areas than the film names now; ${AGAIN}`;
+  }
   if (checked.missed) {
     return `is under its floor (${checked.missed}); fix the composition first, then ${AGAIN}`;
   }
@@ -746,11 +783,11 @@ function stillMisses(
       });
     }
     const own = ownStills(units);
-    const picture = (unit: Unit) => {
+    const picture = (unit: Unit, whole?: true) => {
       // What is hashed is what the key was made from, never a second listing of the folder.
       const inputs = pictureInputs(dir, spec, unit.part, unit.format);
-      return lookup(JSON.stringify(inputs), () =>
-        hashInputs(inputs, engineWritten(journal, film, own), digests),
+      return lookup(JSON.stringify([whole ?? false, inputs]), () =>
+        hashInputs(inputs, engineWritten(journal, film, own), digests, true, whole),
       );
     };
     const digest = (path: string, stat: BigIntStats) =>

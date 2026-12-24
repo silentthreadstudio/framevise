@@ -391,6 +391,49 @@ describe("render styleframes", () => {
   });
 });
 
+describe("stills of a scene with a named area", () => {
+  const all = { x: 0, y: 0, w: 270, h: 200 };
+  const area = { box: { "9x16": all, "16x9": { ...all, w: 480 } }, glance: "a drawn screen" };
+  const name = (film: Film, areas?: object[]) => {
+    const file = join(film.dir, "beats/b1/beat.json");
+    const beat = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...beat, glanceAreas: areas });
+  };
+  const record = (film: Film) =>
+    JSON.parse(readFileSync(join(film.dir, ".fv/frames/.stills/hook/9x16.json"), "utf8"));
+
+  test("passes, records what was excused, and is asked again when the area changes", async () => {
+    const film = makeFilm("demo");
+    for (const beat of ["b1", "b2"]) paint(film.dir, beat, art.text);
+    paint(film.dir, "b1", art.small);
+    const doer = work();
+    const stills = () => doer.render(film, request(film, "styleframes"));
+    failed(await stills());
+    const drawn = renders().length;
+
+    name(film, [area]);
+    const passed = await stills();
+    assert.equal(passed.status, "done", JSON.stringify(passed));
+    assert.equal(renders().length, drawn, "naming an area draws nothing");
+    assert.match(record(film).excused?.[0] ?? "", /^glanceAreas 0 of beat b1, "a drawn screen": /);
+
+    name(film, [{ ...area, glance: "another screen" }]);
+    const late = await film.process.submit("styleframes");
+    assert.ok(!late.ok);
+    assert.match(late.misses[0]?.message ?? "", /other areas .*render styleframes$/);
+    assert.equal((await stills()).status, "done");
+    assert.equal(renders().length, drawn, "a new reason draws nothing");
+
+    name(film);
+    failed(await stills());
+    assert.equal(renders().length, drawn, "removing it draws nothing");
+
+    name(film, [area]);
+    assert.equal((await stills()).status, "done");
+    assert.deepEqual(await film.process.submit("styleframes"), { ok: true, gate: "styleframes" });
+  });
+});
+
 describe("submit styleframes after the renders", () => {
   const stills = (film: Film, format?: Id) =>
     request(film, "styleframes", format ? { format } : {});
@@ -464,7 +507,9 @@ describe("submit styleframes after the renders", () => {
         const path = join(film.dir, "beats/b1", name);
         const s = statSync(path, { bigint: true });
         const id = `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
-        lines.push([`beats/b1/${name}`, id, sha(path)]);
+        // `beat.json` counts without its identity.
+        const own = name === "beat.json" ? [] : [id];
+        lines.push([`beats/b1/${name}`, ...own, sha(path)]);
       }
       const text = lines.map((line) => `${JSON.stringify(line)}\n`).join("");
       return createHash("sha256").update(text).digest("hex");

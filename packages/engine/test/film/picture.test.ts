@@ -164,7 +164,8 @@ describe("the frame cache's hash", () => {
       file("beats/b1/9x16.html"),
       file("beats/b1/9x16.html.png"),
       link("beats/b1/art"),
-      file("beats/b1/beat.json"),
+      // Without its identity: an edit of its areas alone is no change.
+      ["beats/b1/beat.json", bytes(at("beats/b1/beat.json"))],
       file("beats/b1/clip.mp4"),
       link("beats/b1/logo.png"),
       // A link that leads out of the project is read through it.
@@ -186,6 +187,88 @@ async function redraws(film: Awaited<ReturnType<typeof newFilm>>, change: () => 
   await film.render("b1");
   return stamp() !== before;
 }
+
+describe("the areas a beat names as seen and not read", () => {
+  const beatFile = "beats/b1/beat.json";
+  const area = { box: { "9x16": { x: 0, y: 0, w: 9, h: 9 } }, glance: "a drawn screen" };
+  const member = (areas: object[]) => `,\n  "glanceAreas": ${JSON.stringify(areas)}`;
+
+  test("are no part of the picture: named, moved, given a reason or removed", async () => {
+    const film = await newFilm("areas");
+    const file = join(film.dir, beatFile);
+    const plain = readFileSync(file, "utf8");
+    const named = (areas: object[]) =>
+      writeFileSync(file, plain.replace(/\}$/, `${member(areas)}}`));
+    const inMiddle = () =>
+      writeFileSync(
+        file,
+        plain.replace('"cues"', `"glanceAreas":[${JSON.stringify(area)}],"cues"`),
+      );
+    for (const [what, change] of [
+      ["named", () => named([area])],
+      ["moved", () => named([{ ...area, box: { "9x16": { x: 1, y: 2, w: 9, h: 9 } } }])],
+      ["reason", () => named([{ ...area, glance: "another screen" }])],
+      ["elsewhere in the file", inMiddle],
+      ["removed", () => writeFileSync(file, plain)],
+    ] as const) {
+      const print = (await filmState(film.dir)).fingerprint;
+      assert.equal(await redraws(film, change), false, what);
+      // A check is asked again all the same.
+      assert.notEqual((await filmState(film.dir)).fingerprint, print, what);
+    }
+  });
+
+  test("leave every other change to beat.json a change of the picture", async () => {
+    const film = await newFilm("areas-else");
+    const file = join(film.dir, beatFile);
+    const beat = JSON.parse(readFileSync(file, "utf8"));
+    const write = (value: object) => () => writeFileSync(file, JSON.stringify(value));
+    let now = { ...beat, glanceAreas: [area] };
+    write(now)();
+    for (const [what, change] of [
+      ["cues", { cues: { go: { t: 0.1 } } }],
+      ["triggers", { triggers: { go: { t: 0.1 } } }],
+    ] as const) {
+      now = { ...now, ...change };
+      assert.equal(await redraws(film, write(now)), true, what);
+    }
+    const spaced = () => writeFileSync(file, `${JSON.stringify(now)}\n`);
+    assert.equal(await redraws(film, spaced), true, "a byte outside the areas");
+  });
+
+  test("are part of it when a page of the project reads them", async () => {
+    const film = await newFilm("areas-read");
+    put(film.dir, "beats/b1/screen.js", "draw(beat.glanceAreas)");
+    const file = join(film.dir, beatFile);
+    const beat = JSON.parse(readFileSync(file, "utf8"));
+    const named = () => writeFileSync(file, JSON.stringify({ ...beat, glanceAreas: [area] }));
+    assert.equal(await redraws(film, named), true);
+  });
+
+  test("do not have frames stamped before this drawn again", async () => {
+    const film = await newFilm("areas-old");
+    await film.render("b1");
+    const at = (path: string) => join(film.dir, path);
+    const stamp = at(".fv/frames/b1/9x16.inputs");
+    const now = readFileSync(stamp, "utf8");
+    // The stamp as it was written when `beat.json` counted whole, with its identity.
+    const old = createHash("sha256");
+    const settings = [
+      ...["9x16", 64, 96, 25, [], DEFAULT_HYPERFRAMES_VERSION, "beats/b1", "9x16.html"],
+      CLIP_FRAME_FORMAT,
+    ];
+    old.update(`${JSON.stringify(settings)}\n`);
+    for (const path of ["beats/b1/9x16.html", "beats/b1/9x16.html.png", beatFile]) {
+      old.update(`${JSON.stringify([path, identity(at(path)), bytes(at(path))])}\n`);
+    }
+    writeFileSync(stamp, old.digest("hex"));
+    const frame = at(".fv/frames/b1/9x16.noindex/frame_000001.png");
+    const drawn = identity(frame);
+    await film.render("b1");
+    assert.equal(identity(frame), drawn);
+    assert.equal(readFileSync(stamp, "utf8"), now);
+  });
+});
 
 const put = (dir: string, path: string, content: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true });

@@ -31,7 +31,8 @@
  *
  * A line under the floor whose whole box lies inside one of the film's `glanceAreas`, while that
  * area is up, is left out: each area is listed with its reason and, where there is a page, the
- * words of what it left out. A line the area only touches is judged.
+ * words of what it left out. A line the area only touches is judged. A still is held to the same
+ * areas as the film's frame it is.
  *
  * Where framevise draws the frame itself, a line under the floor is looked up in its page. The frame
  * is drawn again with every text unpainted: if the line's place changes it is text and fails, with
@@ -1254,6 +1255,9 @@ function names(all: readonly string[]): string[] {
 /** The most of the reason words were not read for that an area's line gives. */
 const WHY_CHARS = 200;
 
+/** The note of an area's finding: what it excused. */
+export const SEEN_NOT_READ = "seen, not read: left out of the text floor";
+
 /** One finding per area: what it is for, and what it left out. */
 async function listed(
   areas: readonly PlacedArea[],
@@ -1319,8 +1323,8 @@ async function listed(
     const message =
       `glanceAreas ${area.index} of beat ${area.beat}, ${JSON.stringify(area.reason)}: ` +
       `${x},${y} (${w}x${h}) from ${span} left ${count} different text${count === 1 ? "" : "s"} under the floor out${named}`;
-    const note = "seen, not read: left out of the text floor";
-    return { ok: true, subject: `${area.beat} glanceAreas ${area.index}`, format, message, note };
+    const subject = `${area.beat} glanceAreas ${area.index}`;
+    return { ok: true, subject, format, message, note: SEEN_NOT_READ };
   });
 }
 
@@ -1338,6 +1342,8 @@ export async function checkFloors(
     pages?: Partial<Record<FormatId, PageCopies>>;
     /** Where small text is seen and not read, in frames of these files. */
     areas?: Partial<Record<FormatId, readonly PlacedArea[]>>;
+    /** The files are one frame of the film, a still: its number there, and the film's rate. */
+    still?: { frame: number; fps: number };
   },
   exec: Exec = localExec,
 ): Promise<CheckReport> {
@@ -1373,7 +1379,8 @@ export async function checkFloors(
       for (const frame of sample) {
         const rgb = decoded.read(frame);
         for (const l of textLines(rgb, decoded.w, decoded.h)) {
-          const at = areas.findIndex((a) => a.from <= frame && frame < a.to && holds(a.box, l));
+          const film = (input.still?.frame ?? 0) + frame;
+          const at = areas.findIndex((a) => a.from <= film && film < a.to && holds(a.box, l));
           if (under(l)) sight(left[at] ?? small, l, frame, rgb, decoded.w);
           else {
             tally(l);
@@ -1427,7 +1434,8 @@ export async function checkFloors(
     };
     const failures = byFrame(small, format, failed, named);
     findings.push(...failures, ...doubts, ...warning(doubtful, format, floor, time));
-    findings.push(...(await listed(areas, left, { format, file, fps: v.fps, page }, exec)));
+    const fps = input.still?.fps ?? v.fps;
+    findings.push(...(await listed(areas, left, { format, file, fps, page }, exec)));
     if (failures.length > 0) continue;
     const measured = least
       ? `the least headroom ${described(least, floor, true)}`

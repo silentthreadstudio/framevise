@@ -15,7 +15,7 @@ import {
   statSync,
 } from "node:fs";
 import { open } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, posix, relative } from "node:path";
 import type { Film as FilmSpec, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
@@ -395,6 +395,8 @@ export function pictureInputs(
   const black = blackFrames(spec, part.offset);
   const served = relative(dir, project);
   return {
+    /** Each scene's `beat.json`, by its path in the film. */
+    beatFiles: "beats" in spec ? spec.beats.map((b) => posix.join(b.dir, "beat.json")) : [],
     settings: [
       ...[format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
       CLIP_FRAME_FORMAT,
@@ -403,23 +405,136 @@ export function pictureInputs(
   };
 }
 
+/** A file's bytes, held to its identity when it was listed, as `fileDigest` holds it. */
+async function listedBytes(path: string, listed: string): Promise<Buffer> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT" || e.code === "ENOTDIR") throw new Moved();
+      throw e;
+    },
+  );
+  const check = async () => {
+    if (identity(await file.stat({ bigint: true })) !== listed) throw new Moved();
+  };
+  try {
+    await check();
+    const bytes = await file.readFile();
+    await check();
+    return bytes;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Where the JSON value that begins at `at` ends, in a text that parses. */
+function valueEnd(text: string, at: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = at; i < text.length; i++) {
+    const c = text[i] as string;
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') {
+        quoted = false;
+        if (depth === 0) return i + 1;
+      }
+    } else if (c === '"') quoted = true;
+    else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") {
+      if (depth === 0) return i;
+      if (--depth === 0) return i + 1;
+    } else if (depth === 0 && /[,\s]/.test(c)) return i;
+  }
+  return text.length;
+}
+
+/**
+ * A `beat.json` without its `glanceAreas`: that member and the comma that joined it are cut from
+ * the text, and every other byte stays, so a file that names none is as it is.
+ */
+export function withoutAreas(bytes: Buffer): Buffer {
+  let text = bytes.toString("utf8");
+  if (!text.includes('"glanceAreas"')) return bytes;
+  try {
+    if (Object.getPrototypeOf(JSON.parse(text)) !== Object.prototype) return bytes;
+  } catch {
+    return bytes;
+  }
+  const past = (at: number) => {
+    let i = at;
+    while (/\s/.test(text[i] ?? "")) i++;
+    return i;
+  };
+  const members: { from: number; to: number; areas: boolean }[] = [];
+  for (let at = past(past(0) + 1); text[at] === '"'; ) {
+    const key = valueEnd(text, at);
+    const to = valueEnd(text, past(past(key) + 1));
+    members.push({ from: at, to, areas: JSON.parse(text.slice(at, key)) === "glanceAreas" });
+    const next = past(to);
+    at = text[next] === "," ? past(next + 1) : next;
+  }
+  // From the last, so the places of those before it still hold.
+  for (let i = members.length - 1; i >= 0; i--) {
+    const { from, to, areas } = members[i] as (typeof members)[number];
+    if (!areas) continue;
+    const before = members[i - 1];
+    const after = members[i + 1];
+    const [a, b] = before ? [before.to, to] : [from, after?.from ?? to];
+    text = text.slice(0, a) + text.slice(b);
+    members.splice(i, 1);
+    if (!before && after) Object.assign(after, { from: a, to: after.to - (b - a) });
+  }
+  return Buffer.from(text);
+}
+
+/**
+ * The `beat.json` files whose `glanceAreas` can change no pixel: all of them, unless a file of the
+ * project that draws names `glanceAreas`, and so may read them.
+ */
+async function areasApart(
+  beatFiles: readonly string[],
+  entries: readonly Entry[],
+  digests: Digests,
+): Promise<ReadonlySet<string>> {
+  const own = new Set(beatFiles);
+  for (const entry of entries) {
+    if ("link" in entry || own.has(entry.path) || !DRAWS.test(entry.path)) continue;
+    const { full, id } = entry;
+    const key = `names areas\0${full}\0${id}`;
+    const known =
+      digests.get(key) ??
+      listedBytes(full, id).then((bytes) => (bytes.includes("glanceAreas") ? "yes" : ""));
+    digests.set(key, known);
+    known.catch(() => digests.delete(key));
+    if (await known) return new Set();
+  }
+  return own;
+}
+
 /**
  * A hash of what draws a part in a format (`pictureInputs`), which kept frames are matched against
  * (`framesMatch`): the settings and every file but the ones the engine writes. A file counts with
  * its inode and times as well as its bytes, so an edit later undone still changes the hash, and a
  * link with where it points. `digests` keeps each file's digest until the file is touched.
+ *
+ * A scene's `beat.json` counts by its bytes without its `glanceAreas` (`areasApart`) and without
+ * its identity, which any edit changes: what a viewer need not read is checked, never drawn.
+ * With `whole` it counts as any other file, as engines before this counted it.
  */
 export async function hashInputs(
-  { settings, entries }: ReturnType<typeof pictureInputs>,
+  { beatFiles, settings, entries }: ReturnType<typeof pictureInputs>,
   written: Written,
   digests: Digests,
   /** Whether a file counts with its inode and times, and a link with its own. */
   identified = true,
+  whole = false,
 ): Promise<string> {
   const hash = createHash("sha256");
   const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
   add(settings);
-  for (const entry of await counted(entries)) {
+  const drawn = await counted(entries);
+  const apart = whole ? new Set<string>() : await areasApart(beatFiles, drawn, digests);
+  for (const entry of drawn) {
     if ("link" in entry) {
       // A link's line is its path, its identity, the arrow and where it points.
       add(identified ? entry.link : entry.link.filter((_, i) => i !== 1));
@@ -433,7 +548,17 @@ export async function hashInputs(
       known.catch(() => digests.delete(key));
       return known;
     };
-    if (!(await written(path, digest))) {
+    if (apart.has(path)) {
+      const key = `without areas\0${full}\0${id}`;
+      const known =
+        digests.get(key) ??
+        listedBytes(full, id).then((bytes) =>
+          createHash("sha256").update(withoutAreas(bytes)).digest("hex"),
+        );
+      digests.set(key, known);
+      known.catch(() => digests.delete(key));
+      add([path, await known]);
+    } else if (!(await written(path, digest))) {
       add(identified ? [path, id, await digest()] : [path, await digest()]);
     }
   }
@@ -485,18 +610,22 @@ export async function keptFrames(
   const whole = Array.from({ length: part.count }, (_, f) => frameFile(part.first + f)).every(
     (file) => existsSync(join(folder, file)),
   );
-  const hash = whole
+  const now = whole
     ? await pictureHash(dir, spec, part, format, written, digests, undefined)
     : undefined;
   return {
-    current: hash !== undefined && hash === stamped,
+    current: now !== undefined && (stamped === now.hash || stamped === now.whole),
     asked: askedAbout(folder),
     replaced: replacedSince(dir, folder),
     standIns: drawnWith(folder).standIns,
   };
 }
 
-/** `hashInputs` of a part as it is now, listed again while its files move under the reading. */
+/**
+ * `hashInputs` of a part as it is now, listed again while its files move under the reading. `whole`
+ * counts every byte of `beat.json`: what was kept by an engine before this is matched against it,
+ * and a render holds the film to it while it draws.
+ */
 export async function pictureHash(
   dir: string,
   spec: FilmSpec,
@@ -505,12 +634,13 @@ export async function pictureHash(
   written: Written,
   digests: Digests,
   onListed: (() => void) | undefined,
-): Promise<string> {
+): Promise<{ hash: string; whole: string }> {
   for (let pass = 1; ; pass++) {
     try {
       const inputs = pictureInputs(dir, spec, part, format);
       onListed?.();
-      return await hashInputs(inputs, written, digests);
+      const hash = await hashInputs(inputs, written, digests);
+      return { hash, whole: await hashInputs(inputs, written, digests, true, true) };
     } catch (e) {
       if (!(e instanceof Moved) || pass === PASSES) throw e;
     }

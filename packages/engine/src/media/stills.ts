@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Film, FormatId } from "@framevise/spec";
-import { checkFloors, PAGE_UNSEEN } from "../checks/floors.ts";
+import { checkFloors, PAGE_UNSEEN, SEEN_NOT_READ } from "../checks/floors.ts";
+import type { PlacedArea } from "../checks/reading.ts";
 import { filmPath } from "../film/confine.ts";
 import type { PageCopies } from "../jobs/hyperframes.ts";
 import { appendAssets, MANIFEST, readManifest } from "../manifest/index.ts";
@@ -27,6 +28,8 @@ export interface StillInput {
   job: string;
   /** The page it was drawn from, asked about anything under the floor. */
   page?: PageCopies;
+  /** The film's frame this is, the film's rate, and the areas up then, in the film's frames. */
+  seen?: { frame: number; fps: number; areas: readonly PlacedArea[] };
 }
 
 export interface SavedStill {
@@ -38,6 +41,8 @@ export interface SavedStill {
   message: string;
   /** What could not be told from text, for the owner to look at. */
   doubt?: string;
+  /** What each area up in it left out of the floor, in the words of the film's check. */
+  excused?: string[];
 }
 
 export async function saveStill(input: StillInput): Promise<SavedStill> {
@@ -53,12 +58,15 @@ export async function saveStill(input: StillInput): Promise<SavedStill> {
   record(input, path, createHash("sha256").update(bytes).digest("hex"));
   const files = { [format]: filmPath(dir, path) };
   const pages = input.page ? { pages: { [format]: input.page } } : {};
-  const floors = await checkFloors({ film: input.film, files, every: 1, ...pages });
+  const seen = input.seen ? { areas: { [format]: input.seen.areas }, still: input.seen } : {};
+  const floors = await checkFloors({ film: input.film, files, every: 1, ...pages, ...seen });
   const said = floors.findings.map((f) => f.message).join("; ");
   const doubt = floors.findings.flatMap((f) => (f.ok === null ? [f.message] : [])).join("; ");
   // A page that was not seen says nothing for the line: the still stays as its pixels judge it.
   const ok = !floors.findings.some((f) => f.ok === false || f.note === PAGE_UNSEEN);
-  return { path, ok, message: said, ...(doubt ? { doubt } : {}) };
+  const excused = floors.findings.flatMap((f) => (f.note === SEEN_NOT_READ ? [f.message] : []));
+  const told = { ...(doubt ? { doubt } : {}), ...(excused.length > 0 ? { excused } : {}) };
+  return { path, ok, message: said, ...told };
 }
 
 /** A manifest row for the still, unless its latest row already holds these bytes. */

@@ -76,6 +76,34 @@ describe("saveStill", () => {
     assert.match(saved.message, /20 px cap .*the floor is 40 px cap/);
   });
 
+  test("leaves out small text inside a named area, and lists what was excused", async () => {
+    const frame = await png("area.png", 20);
+    // The still is the film's frame 90; the area is up around it, in film frames.
+    const area = {
+      beat: "b1",
+      index: 0,
+      from: 60,
+      to: 120,
+      box: { x: 10, y: 90, w: 200, h: 40 },
+      reason: "a drawn screen",
+    };
+    const seen = { frame: 90, fps: 30, areas: [area] };
+    const saved = await saveStill({ ...still("area", frame), seen });
+    assert.equal(saved.ok, true, saved.message);
+    assert.equal(saved.excused?.length, 1);
+    assert.match(
+      saved.excused?.[0] ?? "",
+      /^glanceAreas 0 of beat b1, "a drawn screen": 10,90 \(200x40\) from 2\.00 s to 4\.00 s left 1 different text under the floor out/,
+    );
+    const beside = { ...area, box: { x: 300, y: 90, w: 100, h: 40 } };
+    const out = await saveStill({
+      ...still("beside", frame),
+      seen: { ...seen, areas: [beside] },
+    });
+    assert.equal(out.ok, false, out.message);
+    assert.match(out.message, /20 px cap .*the floor is 40 px cap/);
+  });
+
   test("keeps a still whose only trouble is a doubt, and says the doubt", async () => {
     const frame = await png("doubt.png", 20);
     const decoded = await frames(frame, [0]);
