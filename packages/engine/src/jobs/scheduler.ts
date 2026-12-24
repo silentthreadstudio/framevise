@@ -33,7 +33,7 @@ import { attended } from "../media/exec.ts";
 import { DEFAULT_HEADROOM, type Headroom, pauseReason } from "./headroom.ts";
 import { portPool } from "./ports.ts";
 import { type Exit, type Proc, runtimeSpawn, type Spawn, type SpawnOptions } from "./proc/index.ts";
-import type { RunContext, Runner, RunOptions } from "./runner.ts";
+import { PaidError, type RunContext, type Runner, type RunOptions } from "./runner.ts";
 
 /** What framevise may use on this machine; `framevise doctor` measures it, the owner confirms. */
 export interface Machine {
@@ -649,8 +649,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const run = async (job: LiveJob, runner: Runner, input: unknown): Promise<JobResult> => {
     const end = (next: Omit<Job, "id" | "kind">): JobResult => ({ job: writeLast(job, next) });
-    const stopped = () =>
-      end(job.failure ? { status: "failed", reason: job.failure } : { status: "cancelled" });
+    /** The end of a job that was stopped; `said` is what its runner says became of its payment. */
+    const stopped = (said?: string) => {
+      if (job.failure) return end({ status: "failed", reason: job.failure });
+      const unknown =
+        job.provider !== undefined && job.spent?.estimated
+          ? `cancelled while its request was under way: it may already be charged; check your ${job.provider} usage page before you ask for it again`
+          : undefined;
+      const reason = said ?? unknown;
+      return end({ status: "cancelled", ...(reason ? { reason } : {}) });
+    };
     const ctx: RunContext = {
       job: job.id,
       film: job.film,
@@ -725,7 +733,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (done.job.status !== "done" || result.output === undefined) return done;
       return { ...done, output: result.output };
     } catch (e) {
-      if (job.abort.signal.aborted) return stopped();
+      if (job.abort.signal.aborted) {
+        return stopped(e instanceof PaidError ? e.message : undefined);
+      }
       if (job.unsent) return end({ status: "refused", reason: job.unsent });
       return end({ status: "failed", reason: messageOf(e) });
     } finally {

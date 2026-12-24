@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -147,6 +148,7 @@ async function setup(
     creditCaps: () => (options.cap === undefined ? {} : { elevenlabs: options.cap }),
   });
   const out = join(dir, "film", "take-1");
+  mkdirSync(join(dir, "film"));
   t.after(async () => {
     await scheduler.close();
     journal.close();
@@ -186,7 +188,6 @@ describe("voice-elevenlabs", () => {
     const s = await setup(t);
     const away = join(s.dir, "outside");
     mkdirSync(away);
-    mkdirSync(join(s.dir, "film"));
     symlinkSync(away, join(s.dir, "film", "voice"));
     for (const out of [join(s.dir, "film", "voice", "take-1"), away, join(s.dir, "film")]) {
       const { job } = await s.speak({ out }).done;
@@ -320,7 +321,7 @@ describe("voice-elevenlabs", () => {
         assert.ok(job.reason?.includes(`kept in ${failed};`), job.reason);
         assert.match(
           job.reason ?? "",
-          cost ? /charged 21 credits$/ : /charged an estimated 25 credits \(no character-cost/,
+          cost ? /charged 21 credits$/ : /may already be charged \(an estimated 25 credits/,
         );
         assert.ok(!existsSync(s.out));
         assert.deepEqual(readdirSync(failed).sort(), Object.keys(files).sort());
@@ -338,7 +339,7 @@ describe("voice-elevenlabs", () => {
     const s = await setup(t, { speak: (_, res) => send(res, 200, {}) });
     const { job } = await s.speak().done;
     assert.match(job.reason ?? "", /no audio; nothing arrived that could be kept/);
-    assert.deepEqual(readdirSync(s.dir), ["home"]);
+    assert.deepEqual(readdirSync(join(s.dir, "film")), []);
   });
 
   test("keeps the audio of a response that breaks off", async (t) => {
@@ -414,7 +415,10 @@ describe("voice-elevenlabs", () => {
     const s = await setup(t, { speak: () => {}, timeoutMs: 200 });
     const { job } = await s.speak().done;
     assert.equal(job.status, "failed");
-    assert.match(job.reason ?? "", /timed out after 0.2 s; nothing arrived.*may be charged/);
+    assert.match(
+      job.reason ?? "",
+      /timed out after 0.2 s; nothing arrived.*may already be charged/,
+    );
     assert.equal(s.seen.filter((r) => r.method === "POST").length, 1);
   });
 
@@ -1400,4 +1404,183 @@ describe("voice-elevenlabs a place taken while its take waits", () => {
       assert.equal(posts(s.seen).length, 2);
     });
   }
+});
+
+/** Takes submitted against a server that holds each speech request until the test answers it. */
+async function held(t: TestContext, options: Parameters<typeof setup>[1] = {}) {
+  const answers: ((cost?: string) => void)[] = [];
+  const s = await setup(t, {
+    ...options,
+    speak: (text, res) => {
+      answers.push((cost = "21") =>
+        send(
+          res,
+          200,
+          { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
+          { "character-cost": cost },
+        ),
+      );
+    },
+  });
+  const take = (n: number) => s.speak({ out: join(s.dir, "film", `take-${n}`) });
+  return { s, answers, take };
+}
+
+/** Moves the film folder away, as a person who renames it does. */
+const move = (dir: string) => renameSync(join(dir, "film"), join(dir, "moved"));
+
+describe("voice-elevenlabs a film folder that is gone or moved", () => {
+  test("sends nothing for a film folder that is not there", async (t) => {
+    const s = await setup(t);
+    move(s.dir);
+    const { job } = await s.speak().done;
+    assert.equal(job.status, "failed");
+    assert.match(job.reason ?? "", /no film folder at .*film: nothing was sent$/);
+    assert.equal(s.seen.length, 0);
+    assert.equal(existsSync(join(s.dir, "film")), false);
+  });
+
+  const befores: [string, (dir: string) => void][] = [
+    ["moved", move],
+    [
+      "moved, with another folder at its path",
+      (dir) => {
+        move(dir);
+        mkdirSync(join(dir, "film"));
+      },
+    ],
+    ["deleted", (dir) => rmSync(join(dir, "film"), { recursive: true })],
+  ];
+  for (const [name, gone] of befores) {
+    test(`sends no waiting take once the film is ${name}`, { timeout: 30_000 }, async (t) => {
+      const { s, answers, take } = await held(t);
+      const jobs = [1, 2, 3].map(take);
+      assert.ok(await until(() => answers.length === 2));
+      gone(s.dir);
+      for (const answer of answers) answer();
+      const third = (await jobs[2]?.done)?.job;
+      await Promise.all(jobs.map((j) => j.done));
+      assert.equal(third?.status, "failed");
+      assert.match(third?.reason ?? "", /film folder .* moved or deleted.*nothing was sent$/);
+      assert.equal(third?.credits, undefined);
+      assert.equal(posts(s.seen).length, 2);
+    });
+
+    test(`sends nothing when the film is ${name} while the models are listed`, async (t) => {
+      const s: Awaited<ReturnType<typeof setup>> = await setup(t, {
+        models: (res) => {
+          gone(s.dir);
+          send(res, 200, [{ model_id: "eleven_v4" }]);
+        },
+      });
+      const { job } = await s.speak().done;
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", /moved or deleted; nothing was sent$/);
+      assert.equal(posts(s.seen).length, 0);
+    });
+  }
+
+  /** The audio is in the engine home, its owner's only, and nothing is made at the old path. */
+  const inHome = (s: { dir: string; home: string }, id: string, reason: string) => {
+    const kept = join(s.home, "failed-voice", id);
+    assert.ok(reason.includes(`what arrived is kept in ${kept};`), reason);
+    assert.deepEqual(readFileSync(join(kept, "audio.mp3")), AUDIO);
+    assert.equal(statSync(kept).mode & 0o777, 0o700);
+    assert.equal(statSync(join(s.home, "failed-voice")).mode & 0o777, 0o700);
+    assert.equal(statSync(join(kept, "audio.mp3")).mode & 0o777, 0o600);
+    assert.equal(existsSync(join(s.dir, "film")), false);
+  };
+
+  for (const [name, gone] of [
+    ["moved", move],
+    ["deleted", (dir: string) => rmSync(join(dir, "film"), { recursive: true })],
+  ] as const) {
+    test(`keeps the take at home when the film is ${name} before the answer`, async (t) => {
+      const { s, answers, take } = await held(t);
+      const handle = take(1);
+      assert.ok(await until(() => answers.length === 1));
+      gone(s.dir);
+      answers[0]?.();
+      const { job } = await handle.done;
+      assert.equal(job.status, "failed");
+      assert.match(job.reason ?? "", /moved or deleted.*ElevenLabs charged 21 credits$/);
+      inHome(s, handle.id, job.reason ?? "");
+    });
+  }
+
+  test("keeps the take at home when the film moves while the answer arrives", async (t) => {
+    let end = () => {};
+    const s = await setup(t, {
+      speak: (text, res) => {
+        half(res);
+        end = () => void res.end(`"alignment":${JSON.stringify(alignment(text))}}`);
+      },
+    });
+    const handle = s.speak();
+    assert.ok(await until(() => s.journal.jobs(FILM)[0]?.credits === 21));
+    move(s.dir);
+    end();
+    const { job } = await handle.done;
+    assert.match(job.reason ?? "", /moved or deleted/);
+    inHome(s, handle.id, job.reason ?? "");
+  });
+
+  for (const how of ["cancel", "close"] as const) {
+    test(`still says where the take is after a ${how}`, async (t) => {
+      const s = await setup(t, { speak: (_, res) => half(res) });
+      const handle = s.speak();
+      assert.ok(await until(() => s.journal.jobs(FILM)[0]?.credits === 21));
+      // Long enough for the audio sent with the headers to be read.
+      await new Promise((done) => setTimeout(done, 100));
+      move(s.dir);
+      if (how === "cancel") handle.cancel();
+      else await s.scheduler.close();
+      const { job } = await handle.done;
+      assert.equal(job.status, "cancelled");
+      inHome(s, handle.id, job.reason ?? "");
+    });
+  }
+});
+
+describe("voice-elevenlabs an outcome that is not known", () => {
+  const unknown: [string, Speak][] = [
+    ["a 500 with no charge", (_, res) => void send(res, 500, {})],
+    ["a redirect", (_, res) => void res.writeHead(307, { location: "/x" }).end()],
+    ["a dropped connection", (_, res) => void res.destroy()],
+    [
+      "a 400 with a charge that cannot be read",
+      (_, res) => {
+        send(res, 400, {}, { "character-cost": "many" });
+      },
+    ],
+    ["a 200 with no charge that breaks off", (_, res) => void res.end("{")],
+  ];
+  for (const [name, speak] of unknown) {
+    test(`says it may already be charged after ${name}`, async (t) => {
+      const s = await setup(t, { speak });
+      const { job } = await s.speak().done;
+      assert.match(job.reason ?? "", /may already be charged/);
+      assert.doesNotMatch(job.reason ?? "", /ElevenLabs charged/);
+    });
+  }
+
+  test("says so of a take cancelled with no answer yet", async (t) => {
+    const { answers, take } = await held(t);
+    const handle = take(1);
+    assert.ok(await until(() => answers.length === 1));
+    handle.cancel();
+    const { job } = await handle.done;
+    assert.equal(job.status, "cancelled");
+    assert.match(job.reason ?? "", /may already be charged.*elevenlabs usage page/);
+  });
+
+  test("says nothing of a charge on a take cancelled before it was sent", async (t) => {
+    const { s, answers, take } = await held(t);
+    const jobs = [1, 2, 3].map(take);
+    assert.ok(await until(() => answers.length === 2));
+    jobs[2]?.cancel();
+    assert.equal((await jobs[2]?.done)?.job.reason, undefined);
+    for (const answer of answers) answer();
+    await s.scheduler.close();
+  });
 });

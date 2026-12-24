@@ -57,6 +57,12 @@ export interface RunContext {
   waiting(why: string | undefined): void;
 }
 
+/**
+ * A failure that says what became of something paid for, such as where it is kept. The job keeps
+ * these words even when it was cancelled.
+ */
+export class PaidError extends Error {}
+
 /** What a run returns: its output and the credits it spent (A19; 0 for local work). */
 export interface RunResult {
   /**

@@ -11,8 +11,12 @@
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
  * go to `<out>.failed-<job id>`, or, when that cannot be written without a link, to
- * `failed-voice/<job id>` in the engine home, and the error says why, where and what it cost.
- * Nothing is retried.
+ * `failed-voice/<job id>` in the engine home, readable by its owner only, and the error says why,
+ * where and what it cost. Nothing is retried.
+ *
+ * The film folder must be the one the take was asked for, by the disk's own identity of it: one
+ * that was moved or deleted before the speech request sends nothing, and after it the take goes to
+ * the engine home, so nothing is made at the old path.
  *
  * At most `REQUESTS_AT_ONCE` jobs ask at once; the rest wait in the order they were submitted, and
  * a second job for a folder that one already asks for is refused with nothing sent.
@@ -26,13 +30,13 @@
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
  * https://elevenlabs.io/docs/api-reference/models/list
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
 import { filmPath, filmRelative, realTarget } from "../film/confine.ts";
 import { declared, PEAKS } from "./peaks.ts";
-import type { RunContext, Runner } from "./runner.ts";
+import { PaidError, type RunContext, type Runner } from "./runner.ts";
 import { ELEVENLABS_KEY, ELEVENLABS_VOICE, readSecrets } from "./secrets.ts";
 
 export const ELEVENLABS_KIND = "voice-elevenlabs";
@@ -116,12 +120,23 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
       const folder = resolve(input.out);
       const take = join(folder, "take.mp3");
       const words = join(folder, "words.json");
+      const filmAsked = folderId(input.film);
+      if (filmAsked === undefined) {
+        throw new Error(`there is no film folder at ${input.film}: nothing was sent`);
+      }
+      /** Throws once the film folder is no longer the one this take was asked for. */
+      const here = () => {
+        if (folderId(input.film) !== filmAsked) {
+          throw new Error(`the film folder ${input.film} was moved or deleted`);
+        }
+      };
       const under = filmRelative(input.film, folder);
       if (under === "") throw new Error("give the take a folder in the film folder, not itself");
       /** Where to write `path` of the film; asked before the request, so a refusal costs nothing. */
       const own = (path: string) => filmPath(input.film, path);
       /** Throws when the take cannot go to its folder; nothing is charged for asking. */
       const free = () => {
+        here();
         for (const file of [take, words]) {
           own(join(under, basename(file)));
           // Refuses a file where a folder of the way goes.
@@ -190,6 +205,7 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         const charged = costOf(response);
         const arrived = await receive(response, speech);
         try {
+          here();
           const spoken = read(arrived, text);
           ctx.signal.throwIfAborted();
           mkdirSync(own(under), { recursive: true });
@@ -199,19 +215,18 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         } catch (e) {
           const spent =
             charged === null
-              ? `an estimated ${estimate(text, input.model)} credits (no character-cost header)`
-              : `${charged} credits`;
+              ? `it may already be charged (an estimated ${estimate(text, input.model)} credits; ElevenLabs sent no character-cost header)`
+              : `ElevenLabs charged ${charged} credits`;
           const aside = `${under}.failed-${ctx.job}`;
           const home = join(engineHome(options.env), "failed-voice", ctx.job);
-          const kept = keepSomewhere(
-            [
-              [`${folder}.failed-${ctx.job}`, (name) => own(join(aside, name))],
-              [home, (name) => join(home, name)],
-            ],
-            arrived,
-            [key, voice],
-          );
-          throw new Error(`${(e as Error).message}; ${kept}; ElevenLabs charged ${spent}`);
+          const places: Place[] = [{ folder: home, into: (name) => join(home, name), owner: true }];
+          // Beside the take, unless that would make a film folder where this one was.
+          if (folderId(input.film) === filmAsked) {
+            const into = (name: string) => own(join(aside, name));
+            places.unshift({ folder: `${folder}.failed-${ctx.job}`, into });
+          }
+          const kept = keepSomewhere(places, arrived, [key, voice]);
+          throw new PaidError(`${(e as Error).message}; ${kept}; ${spent}`);
         }
 
         const output: ElevenLabsOutput = {
@@ -347,16 +362,20 @@ async function call(
     const unsent = neverSent(e);
     if (unsent) bill?.spend(0);
     // A speech request that was sent may be billed even with no answer.
-    const charge = bill && !unsent ? "; it may be charged" : "";
+    const charge = bill && !unsent ? "; it may already be charged" : "";
     const late = limit.late();
     if (!late) throw new Error(`could not reach ElevenLabs${charge}`);
-    throw new Error(charge ? `${late}; nothing arrived to keep, but it may be charged` : late);
+    throw new Error(
+      charge ? `${late}; nothing arrived to keep, but it may already be charged` : late,
+    );
   }
   const cost = costOf(response);
   const refused = response.status >= 400 && response.status < 500;
+  /** A 4xx with no charge header took nothing; after any other answer with no figure, who knows. */
+  const nothing = refused && !response.headers.get("character-cost");
   try {
     if (cost !== null) bill?.spend(cost);
-    else if (refused && !response.headers.get("character-cost")) bill?.spend(0);
+    else if (nothing) bill?.spend(0);
   } catch {
     // The estimate is journaled already, and what was paid for must still be read and kept.
   }
@@ -368,7 +387,8 @@ async function call(
         : response.status === 404
           ? `: check ${ELEVENLABS_VOICE}`
           : "";
-    throw new Error(`ElevenLabs answered HTTP ${response.status}${hint}`);
+    const unknown = bill && cost === null && !nothing ? "; it may already be charged" : "";
+    throw new Error(`ElevenLabs answered HTTP ${response.status}${hint}${unknown}`);
   }
   return response;
 }
@@ -436,15 +456,33 @@ function mp3(audio: Buffer): boolean {
   );
 }
 
-/** A folder to keep leftovers in: how to name it, and the path of a name in it, its own for "". */
-type Place = [string, (name: string) => string];
+/** The disk's identity of the folder at `path`, which a rename keeps; undefined for no folder. */
+function folderId(path: string): string | undefined {
+  try {
+    const stat = statSync(path, { bigint: true });
+    return stat.isDirectory() ? `${stat.dev}:${stat.ino}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A folder to keep leftovers in. */
+interface Place {
+  /** How to name it. */
+  folder: string;
+  /** The path of a name in it, the folder's own for "". */
+  into: (name: string) => string;
+  /** Written readable by its owner only, as all the engine home holds of a take is. */
+  owner?: boolean;
+}
 
 /** `keep` in the first of `places` that takes it, and what to say of it: paid audio is not lost. */
 function keepSomewhere(places: Place[], arrived: Arrived, secrets: string[]): string {
   let why = "";
-  for (const [folder, into] of places) {
+  for (const place of places) {
+    const { folder } = place;
     try {
-      if (!keep(into, arrived, secrets)) return "nothing arrived that could be kept";
+      if (!keep(place, arrived, secrets)) return "nothing arrived that could be kept";
       return `what arrived is kept in ${folder}`;
     } catch (failure) {
       const { code, message } = failure as NodeJS.ErrnoException;
@@ -455,11 +493,11 @@ function keepSomewhere(places: Place[], arrived: Arrived, secrets: string[]): st
 }
 
 /**
- * Writes the audio and the alignment that arrived into a folder, and nothing else of the response;
- * `into` gives the path of a name in it, the folder's own for "". A part that quotes the start of a
- * secret is left out. False when there is nothing to keep.
+ * Writes the audio and the alignment that arrived into a folder, and nothing else of the response.
+ * A part that quotes the start of a secret is left out, and no file is written over. False when
+ * there is nothing to keep.
  */
-function keep(into: (name: string) => string, arrived: Arrived, secrets: string[]): boolean {
+function keep({ into, owner }: Place, arrived: Arrived, secrets: string[]): boolean {
   const quotes = (text: string) => secrets.some((secret) => text.includes(secret.slice(0, 8)));
   const files: [string, string | Buffer][] = [];
   const { audio, body } = arrived;
@@ -476,8 +514,10 @@ function keep(into: (name: string) => string, arrived: Arrived, secrets: string[
     if (![text, ...spelled].some(quotes)) files.push(["alignment.json", `${text}\n`]);
   }
   if (files.length === 0) return false;
-  mkdirSync(into(""), { recursive: true });
-  for (const [name, data] of files) writeFileSync(into(name), data, { flag: "wx" });
+  mkdirSync(into(""), { recursive: true, ...(owner ? { mode: 0o700 } : {}) });
+  for (const [name, data] of files) {
+    writeFileSync(into(name), data, { flag: "wx", ...(owner ? { mode: 0o600 } : {}) });
+  }
   return true;
 }
 
