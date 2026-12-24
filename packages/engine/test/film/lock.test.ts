@@ -734,6 +734,32 @@ describe("the owner's list speaks plainly; the refusal names the file", () => {
     assert.deepEqual(owner, ['the moment "land" in scene 1 comes 0.04 s later']);
   });
 
+  test("a key sound changed with a cue is not told as movement", async () => {
+    const { owner } = await said(
+      (r) =>
+        beat(r, "b1", (b) => {
+          b.cues.land = { t: 0.24 };
+          Object.assign(b, { takeSounds: { key: { asset: "tick", gainDb: -6 } } });
+        }),
+      (dir) => {
+        put(dir, "sound/tick.wav", "tick");
+        const row = {
+          id: "tick",
+          kind: "audio",
+          files: [{ path: "sound/tick.wav", sha256: "0".repeat(64) }],
+          tool: "test",
+          capability: "sfx",
+          provider: "user",
+          cost: { credits: 0 },
+          licence: { id: "own", commercial: "yes" },
+          made: { at: "2026-12-23T00:00:00Z" },
+        };
+        put(dir, "manifest.jsonl", `${JSON.stringify(row)}\n`);
+      },
+    );
+    assert.deepEqual(owner, ['the moment "land" in scene 1 comes 0.04 s later']);
+  });
+
   test("a scene's movement is not left out past the last line", async () => {
     const { owner } = await said((r) => {
       film(r, (f) => {
