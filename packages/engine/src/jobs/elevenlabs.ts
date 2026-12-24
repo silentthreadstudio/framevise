@@ -12,7 +12,7 @@
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived
  * go to `<out>.failed-<job id>`, or, when that cannot be written without a link, to
  * `failed-voice/<job id>` in the engine home, readable by its owner only, and the error says why,
- * where and what it cost. Nothing is retried.
+ * where and what it cost. Nothing is retried. A file left empty or half written is removed.
  *
  * The film folder must be the one the take was asked for, by the disk's own identity of it: one
  * that was moved or deleted before the speech request sends nothing, and after it the take goes to
@@ -30,7 +30,16 @@
  * API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps and
  * https://elevenlabs.io/docs/api-reference/models/list
  */
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { engineHome } from "../client/paths.ts";
 import { parseWords, type Word } from "../cues/index.ts";
@@ -96,11 +105,17 @@ export interface ElevenLabsOptions {
   env?: NodeJS.ProcessEnv;
   /** Each request's time limit; `REQUEST_TIMEOUT_MS` by default. */
   timeoutMs?: number;
+  /** How a file's bytes are written; a test fails it as a full disk would. */
+  write?: Write;
 }
+
+/** Writes `data` to `fd`, the file just opened at `path`. */
+type Write = (path: string, fd: number, data: string | Uint8Array) => void;
 
 export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
   const api = options.api ?? API;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const write: Write = options.write ?? ((_, fd, data) => writeFileSync(fd, data));
   const turn = turns(REQUESTS_AT_ONCE);
   /** The folders being asked for, by the job that asks: each as the disk has it. */
   const asked = new Map<string, string>();
@@ -204,14 +219,16 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
         );
         const charged = costOf(response);
         const arrived = await receive(response, speech);
+        let landed = false;
         try {
           here();
           const spoken = read(arrived, text);
           ctx.signal.throwIfAborted();
           mkdirSync(own(under), { recursive: true });
-          writeFileSync(own(join(under, "take.mp3")), spoken.audio, { flag: "wx" });
+          writeNew(write, own(join(under, "take.mp3")), spoken.audio);
+          landed = true;
           const list = `${JSON.stringify(spoken.words, null, 2)}\n`;
-          writeFileSync(own(join(under, "words.json")), list, { flag: "wx" });
+          writeNew(write, own(join(under, "words.json")), list);
         } catch (e) {
           const spent =
             charged === null
@@ -225,8 +242,13 @@ export function elevenLabsRunner(options: ElevenLabsOptions = {}): Runner {
             const into = (name: string) => own(join(aside, name));
             places.unshift({ folder: `${folder}.failed-${ctx.job}`, into });
           }
-          const kept = keepSomewhere(places, arrived, [key, voice]);
-          throw new PaidError(`${(e as Error).message}; ${kept}; ${spent}`);
+          const copy = keepSomewhere(write, places, arrived, [key, voice]);
+          // A whole take in its own folder is what to say first: it must not be paid for again.
+          const said = landed
+            ? [`the whole take is at ${take}, without its words`, copy.kept && copy.said]
+            : [copy.said];
+          const parts = [(e as Error).message, ...said, spent].filter(Boolean);
+          throw new PaidError(parts.join("; "));
         }
 
         const output: ElevenLabsOutput = {
@@ -478,28 +500,67 @@ interface Place {
   owner?: boolean;
 }
 
-/** `keep` in the first of `places` that takes it, and what to say of it: paid audio is not lost. */
-function keepSomewhere(places: Place[], arrived: Arrived, secrets: string[]): string {
-  let why = "";
-  for (const place of places) {
-    const { folder } = place;
+/**
+ * Writes a file that must not be there yet. One left empty or half written, as a full disk leaves
+ * it, is removed, so it blocks nothing; a file that was there, or that is whole, never is.
+ */
+function writeNew(write: Write, path: string, data: string | Uint8Array, mode?: number): void {
+  const fd = openSync(path, "wx", mode);
+  try {
+    write(path, fd, data);
+  } catch (e) {
     try {
-      if (!keep(place, arrived, secrets)) return "nothing arrived that could be kept";
-      return `what arrived is kept in ${folder}`;
-    } catch (failure) {
-      const { code, message } = failure as NodeJS.ErrnoException;
-      why = code ?? message;
+      if (fstatSync(fd).size < Buffer.byteLength(data)) rmSync(path);
+    } catch {
+      // The write's own error is the one to tell.
     }
+    throw e;
+  } finally {
+    closeSync(fd);
   }
-  return `what arrived could not be kept (${why})`;
 }
 
 /**
- * Writes the audio and the alignment that arrived into a folder, and nothing else of the response.
- * A part that quotes the start of a secret is left out, and no file is written over. False when
- * there is nothing to keep.
+ * Keeps what arrived in the first of `places` that takes all of it, and says of it: paid audio is
+ * not lost. `kept` is whether any of it is somewhere.
  */
-function keep({ into, owner }: Place, arrived: Arrived, secrets: string[]): boolean {
+function keepSomewhere(
+  write: Write,
+  places: Place[],
+  arrived: Arrived,
+  secrets: string[],
+): { kept: boolean; said: string } {
+  const files = worthKeeping(arrived, secrets);
+  if (files.length === 0) return { kept: false, said: "nothing arrived that could be kept" };
+  let why = "";
+  /** Where the audio is, when it was written and the rest could not be. */
+  let audioAt: string | undefined;
+  for (const { folder, into, owner } of places) {
+    let written = 0;
+    try {
+      mkdirSync(into(""), { recursive: true, ...(owner ? { mode: 0o700 } : {}) });
+      for (const [name, data] of files) {
+        writeNew(write, into(name), data, owner ? 0o600 : undefined);
+        written++;
+      }
+      return { kept: true, said: `what arrived is kept in ${folder}` };
+    } catch (failure) {
+      const { code, message } = failure as NodeJS.ErrnoException;
+      why = code ?? message;
+      if (written > 0 && files[0]?.[0].startsWith("audio")) audioAt ??= folder;
+    }
+  }
+  if (audioAt !== undefined) {
+    return { kept: true, said: `the audio is kept in ${audioAt}, without its alignment (${why})` };
+  }
+  return { kept: false, said: `what arrived could not be kept (${why})` };
+}
+
+/**
+ * The audio and the alignment that arrived, the audio first, and nothing else of the response. A
+ * part that quotes the start of a secret is left out.
+ */
+function worthKeeping(arrived: Arrived, secrets: string[]): [string, string | Buffer][] {
   const quotes = (text: string) => secrets.some((secret) => text.includes(secret.slice(0, 8)));
   const files: [string, string | Buffer][] = [];
   const { audio, body } = arrived;
@@ -515,12 +576,7 @@ function keep({ into, owner }: Place, arrived: Arrived, secrets: string[]): bool
     });
     if (![text, ...spelled].some(quotes)) files.push(["alignment.json", `${text}\n`]);
   }
-  if (files.length === 0) return false;
-  mkdirSync(into(""), { recursive: true, ...(owner ? { mode: 0o700 } : {}) });
-  for (const [name, data] of files) {
-    writeFileSync(into(name), data, { flag: "wx", ...(owner ? { mode: 0o600 } : {}) });
-  }
-  return true;
+  return files;
 }
 
 /** The take and its words from a response; a word is a run of characters with no space. */

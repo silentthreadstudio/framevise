@@ -16,6 +16,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -96,6 +97,8 @@ async function setup(
     /** The engine's journal, wrapped so a test can make it refuse a write. */
     wrap?: (journal: Journal) => Journal;
     recheckMs?: number;
+    /** How the runner writes a file; a test fails it as a full disk would. */
+    write?: (path: string, fd: number, data: string | Uint8Array) => void;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -138,6 +141,7 @@ async function setup(
         api: `http://127.0.0.1:${port}`,
         env: { FRAMEVISE_HOME: home, ...env },
         ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.write ? { write: options.write } : {}),
       }),
       ...(options.runners ?? []),
     ],
@@ -1794,4 +1798,90 @@ describe("voice-elevenlabs an error answer with a charge", () => {
       assert.match(job.reason ?? "", new RegExp(`HTTP ${status}; ElevenLabs charged 12 credits$`));
     });
   }
+});
+
+/** Fails the writes `bad` picks, each after half of its bytes, as a disk that fills up does. */
+const filling =
+  (bad: (path: string) => boolean) =>
+  (path: string, fd: number, data: string | Uint8Array): void => {
+    if (!bad(path)) {
+      writeFileSync(fd, data);
+      return;
+    }
+    const bytes = Buffer.from(data);
+    writeSync(fd, bytes.subarray(0, bytes.length >> 1));
+    throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+  };
+
+/** The names of every file under `dir`. */
+const filesUnder = (dir: string) =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) =>
+    statSync(join(dir, f)).isFile(),
+  );
+
+const elsewhere = (path: string) => /\.failed-|failed-voice/.test(path);
+
+describe("voice-elevenlabs a take that cannot be written whole", () => {
+  test("names the take that is there when only its words could not be written", async (t) => {
+    const s = await setup(t, {
+      write: filling((path) => path.endsWith("words.json") || elsewhere(path)),
+    });
+    const { job } = await s.speak().done;
+    const take = join(s.out, "take.mp3");
+    assert.equal(job.status, "failed");
+    assert.ok(job.reason?.includes(`the whole take is at ${take}, without its words`), job.reason);
+    assert.doesNotMatch(job.reason ?? "", /could not be kept/);
+    assert.deepEqual(readFileSync(take), AUDIO);
+    assert.deepEqual(filesUnder(s.dir), [join("film", "take-1", "take.mp3")]);
+  });
+
+  test("never removes or names over a words file that arrived", async (t) => {
+    const s: Awaited<ReturnType<typeof setup>> = await setup(t, {
+      speak: (text, res) => {
+        mkdirSync(s.out, { recursive: true });
+        writeFileSync(join(s.out, "words.json"), "someone else's");
+        spoken(text, res);
+      },
+    });
+    const { job } = await s.speak().done;
+    assert.ok(job.reason?.includes(`the whole take is at ${join(s.out, "take.mp3")}`), job.reason);
+    assert.equal(readFileSync(join(s.out, "words.json"), "utf8"), "someone else's");
+  });
+
+  test("leaves no half take to block the next try", async (t) => {
+    let full = true;
+    const s = await setup(t, {
+      write: filling((path) => full && path.endsWith("take.mp3")),
+    });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /ENOSPC.*what arrived is kept in/);
+    assert.equal(existsSync(join(s.out, "take.mp3")), false);
+    full = false;
+    const next = (await s.speak().done).job;
+    assert.equal(next.status, "done", next.reason);
+  });
+
+  test("leaves no empty file where the audio could not be kept", async (t) => {
+    const s = await setup(t, {
+      write: filling((path) => path.endsWith("take.mp3") || elsewhere(path)),
+    });
+    const { job } = await s.speak().done;
+    assert.match(job.reason ?? "", /what arrived could not be kept \(ENOSPC\)/);
+    assert.deepEqual(filesUnder(s.dir), []);
+  });
+
+  test("says the audio is kept when only its alignment could not be", async (t) => {
+    const s = await setup(t, {
+      write: filling((path) => path.endsWith("take.mp3") || path.endsWith("alignment.json")),
+    });
+    const handle = s.speak();
+    const { job } = await handle.done;
+    const kept = `${s.out}.failed-${handle.id}`;
+    assert.ok(
+      job.reason?.includes(`the audio is kept in ${kept}, without its alignment`),
+      job.reason,
+    );
+    assert.deepEqual(readFileSync(join(kept, "audio.mp3")), AUDIO);
+    assert.equal(existsSync(join(kept, "alignment.json")), false);
+  });
 });
