@@ -344,3 +344,157 @@ describe("what a take cannot time", { skip }, () => {
     }
   });
 });
+
+// Such a page may draw a moving edge differently from take to take beside a CSS movement, so one
+// take each: what is asked is that the film is right.
+describe("a page that moves by its own animation frames", { skip }, () => {
+  const run = async (script: string, ms: number, more: { answerMs?: { "/part": number } } = {}) => {
+    const page = html(`<button id="go">go</button><div id="b" style="width:0;height:40px;
+background:#c33"></div><script>const said = (what) => ${say("what")};
+${script}</script>`);
+    const files = { "index.html": page, "two.html": BLACK, "server.mjs": server("") };
+    const took = await record(app(files), [...click("#go"), hold(ms)], more);
+    assert.deepEqual(took.errors, []);
+    return took;
+  };
+
+  // What a click that awaits an answer starts begins on a frame, just after the page has read
+  // the time.
+  test("one started by an answer drops nothing born just before it", async () => {
+    const { said } = await run(
+      `let sparks = [];
+// Sparks live for 500 ms; one whose age is outside that is thrown out.
+const f = () => {
+  const now = performance.now();
+  sparks = sparks.filter((born) => now - born >= 0 && now - born < 500);
+  b.style.width = sparks.length * 30 + "px";
+  requestAnimationFrame(f);
+};
+requestAnimationFrame(f);
+go.onclick = async () => {
+  await fetch("/data");
+  for (let i = 0; i < 5; i++) sparks.push(performance.now());
+  setTimeout(() => said(sparks.length), 200);
+};`,
+      500,
+    );
+    assert.deepEqual(said, [5]);
+  });
+
+  test("one started by an answer adds each letter once", async () => {
+    const { said } = await run(
+      `const word = "Saved to the library";
+go.onclick = async () => {
+  await fetch("/data");
+  const start = performance.now();
+  let shown = 0;
+  const f = () => {
+    const letters = Math.floor((performance.now() - start) / 40);
+    if (letters !== shown) {
+      b.textContent += word.slice(shown, letters);
+      shown = letters;
+    }
+    if (shown < word.length) requestAnimationFrame(f);
+  };
+  requestAnimationFrame(f);
+  setTimeout(() => said(b.textContent), 900);
+};`,
+      1200,
+    );
+    assert.deepEqual(said, ["Saved to the library"]);
+  });
+
+  test("a bar redrawn as each answer comes fills while they come", async () => {
+    const { said } = await run(
+      `let id, answered = 0, drawn = 0;
+go.onclick = async () => {
+  setTimeout(() => said({ answered, drawn }), 600);
+  for (let k = 1; k <= 20; k++) {
+    await fetch("/part");
+    answered = k;
+    cancelAnimationFrame(id);
+    id = requestAnimationFrame(() => { drawn = k; b.style.width = k * 16 + "px"; });
+  }
+};`,
+      900,
+      { answerMs: { "/part": 33 } },
+    );
+    const [{ answered, drawn }] = said as [{ answered: number; drawn: number }];
+    assert.ok(answered > 10, `${answered} answers`);
+    near(drawn, answered, 1, "drawn");
+  });
+
+  const SPRING = `let x = 0, v = 0, steps = 0;
+const spring = () => {
+  v = (v + (300 - x) * 0.01) * 0.94;
+  x += v;
+  steps++;
+  b.style.width = x + "px";
+  requestAnimationFrame(spring);
+};`;
+  for (const [beside, work] of [
+    ["nothing", ""],
+    ["a stream of answers", `for (let k = 0; k < 35; k++) { await fetch("/part"); READ }`],
+    [
+      "an answer polled",
+      `for (let k = 0; k < 9; k++) {
+    await fetch("/part");
+    READ
+    await new Promise((done) => setTimeout(done, 60));
+  }`,
+    ],
+  ] as const) {
+    test(`a spring steps about 60 times a second beside ${beside}`, async () => {
+      const { said } = await run(
+        `${SPRING}
+go.onclick = async () => {
+  requestAnimationFrame(spring);
+  setTimeout(() => said(steps), 1000);
+  // Each answer is shown with the time it came at.
+  ${work.replace("READ", "go.textContent = performance.now();")}
+};`,
+        1500,
+        work ? { answerMs: { "/part": 33 } } : {},
+      );
+      near(said[0], 61, 5, "steps");
+    });
+  }
+
+  test("a loop that awaits each frame runs as fast as one that does not", async () => {
+    const { said } = await run(
+      `let plain = 0, awaited = 0;
+const f = () => { plain++; requestAnimationFrame(f); };
+go.onclick = async () => {
+  requestAnimationFrame(f);
+  setTimeout(() => said({ plain, awaited }), 500);
+  for (;;) {
+    await new Promise(requestAnimationFrame);
+    awaited++;
+  }
+};`,
+      700,
+    );
+    const [{ plain, awaited }] = said as [{ plain: number; awaited: number }];
+    near(plain, 31, 3, "in half a second");
+    near(awaited, plain, 1, "awaited");
+  });
+
+  for (const [to, path, navigations] of [
+    ["#there", "/#there", []],
+    ["?page=2", "/?page=2", [["GET", "/?page=2"]]],
+  ] as const) {
+    test(`an address set in one stays on the page's own: ${to}`, async () => {
+      const took = await run(
+        `go.onclick = () => {
+  requestAnimationFrame(() => { location.href = "${to}"; });
+  // Not heard when the page was left: the document that asked is gone.
+  setTimeout(() => said(location.pathname + location.search + location.hash), 300);
+};`,
+        900,
+      );
+      assert.deepEqual(took.navigations, navigations);
+      // A part of the page is the one address that keeps the document.
+      if (to === "#there") assert.deepEqual(took.said, [path]);
+    });
+  }
+});
