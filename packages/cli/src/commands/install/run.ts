@@ -15,7 +15,17 @@ import {
   type InstallScope,
   validateInstall,
 } from "@framevise/spec";
-import { type Cli, checkFloor, hostVersion, linkCli, probeCli, readRelease } from "./host.ts";
+import { quoted } from "../../control/index.ts";
+import {
+  type Cli,
+  checkFloor,
+  hostVersion,
+  linkCli,
+  NAMES,
+  pathFix,
+  probeCli,
+  readRelease,
+} from "./host.ts";
 import { firstMissing, guard, type Layout, layout, pin, Refusal, shown, toScope } from "./scope.ts";
 import {
   type Ask,
@@ -236,14 +246,24 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
+  const fix = pathFix(ctx.env, ctx.home, ctx.source);
+  const notes = notesFor(host, scope, answers);
+  if (fix !== undefined) {
+    const lasts = fix.includes("export PATH=")
+      ? " (an export lasts for this terminal; framevise edits no shell profile)"
+      : "";
+    notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run ${fix}${lasts}`);
+  }
+  const open = `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
   return {
     ok: true,
     scope,
     host,
     host_version: version,
     cli: CLI,
-    notes: notesFor(host, scope, answers),
+    notes,
     ...out,
+    next: fix === undefined ? open : `run the command in notes, then from that terminal ${open}`,
   };
 }
 

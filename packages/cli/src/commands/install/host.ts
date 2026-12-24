@@ -1,6 +1,7 @@
 /**
  * What the installer reads from the machine: the host's version (D28 refuses OpenCode below its
- * floor), the shipped `release.json` when there is one, and the CLI name to write (D15).
+ * floor), the shipped `release.json` when there is one, the CLI name to write (D15) and whether
+ * `framevise` is on the PATH.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -10,6 +11,7 @@ import {
   lstatSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   statSync,
   unlinkSync,
 } from "node:fs";
@@ -31,7 +33,7 @@ export function which(name: string, path: string): string | undefined {
   return undefined;
 }
 
-const NAMES: Record<Host, string> = { claude: "Claude Code", opencode: "OpenCode" };
+export const NAMES: Record<Host, string> = { claude: "Claude Code", opencode: "OpenCode" };
 
 /** The host's MAJOR.MINOR.PATCH from `<host> --version`; OpenCode is also looked for in ~/.opencode/bin. */
 export function hostVersion(host: Host, env: NodeJS.ProcessEnv, home: string): string {
@@ -98,6 +100,51 @@ export function readRelease(source: string): ReleaseManifest | undefined {
     throw new Refusal(`${file}: ${issues.map((i) => `${i.path} ${i.message}`).join("; ")}`);
   }
   return json as ReleaseManifest;
+}
+
+/** `text` as one word of a shell command. */
+const word = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+
+const realOf = (dir: string) => {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+};
+
+/** Where `bun link` puts a command, as Bun says it; its default when no Bun answers. */
+function bunBin(env: NodeJS.ProcessEnv, home: string): string {
+  const bun = process.versions.bun ? process.execPath : which("bun", env.PATH ?? "");
+  if (bun !== undefined) {
+    try {
+      const out = execFileSync(bun, ["pm", "bin", "-g"], {
+        cwd: home,
+        encoding: "utf8",
+        env,
+        timeout: 15_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      if (out !== "") return out;
+    } catch {}
+  }
+  return join(home, ".bun", "bin");
+}
+
+/**
+ * The one command that puts `framevise` on this PATH, the one a host started from here gets;
+ * undefined when it is there already. It links the checkout at `source`, adds Bun's global bin to
+ * the PATH, or both. No shell profile is read or written.
+ */
+export function pathFix(env: NodeJS.ProcessEnv, home: string, source: string): string | undefined {
+  const path = env.PATH ?? "";
+  if (which("framevise", path) !== undefined) return undefined;
+  const bin = bunBin(env, home);
+  const link = `bun link --cwd=${word(join(source, "packages", "cli"))}`;
+  const reached = path.split(delimiter).some((dir) => dir !== "" && realOf(dir) === realOf(bin));
+  const add = `export PATH=${word(bin)}:"$PATH"`;
+  if (reached) return link;
+  return existsSync(join(bin, "framevise")) ? add : `${link} && ${add}`;
 }
 
 export interface Cli {
