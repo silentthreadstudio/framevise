@@ -9,7 +9,8 @@ director's approval along the way. You bring the host (Claude Code or OpenCode) 
 > **Status: pre-alpha.** It runs from a source checkout and changes often. No new film has yet gone from an
 > idea to a finished film.
 
-- **How far it has been taken:** a script has walked the first approvals.
+- **How far it has been taken:** in a test, a new film from a clean install has passed its first approval,
+  research.
 - **In place:** the `framevise` command and its engine, the approvals, the setup for Claude Code and OpenCode,
   rendering with HyperFrames, the checks and the sound mix.
 - **Not ready:** the steps after the scenes are built (putting the film together, the review and the final
