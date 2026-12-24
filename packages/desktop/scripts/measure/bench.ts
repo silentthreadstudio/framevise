@@ -488,19 +488,53 @@ async function seeks(page: Page, parts: Parts, random: () => number) {
   return seekValues(times, SEEKS);
 }
 
-/** Space, timed to the first new picture and to the first sound above silence in the audio graph. */
-async function keys(page: Page, parts: Parts, file: string, random: () => number) {
+/** The film's sound as one channel of 2 kHz samples; none for a film with no sound track. */
+function samplesOf(file: string): Int16Array {
+  const listed = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "a",
+      "-show_entries",
+      "stream=index",
+      "-of",
+      "csv=p=0",
+      file,
+    ],
+    { encoding: "utf8" },
+  );
+  if (!listed.trim()) return new Int16Array(0);
   const pcm = execFileSync(
     "ffmpeg",
     ["-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "2000", "-f", "s16le", "-"],
     { maxBuffer: 1 << 28 },
   );
-  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1);
+  return new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1);
+}
+
+const SOUND_ROWS = ["space to sound: median, ms", "space to sound: p95, ms"];
+
+/** A film with no sound keeps its picture timing, and only its picture's presses can go unheard. */
+export function silentKeyValues(picture: readonly number[], asked: number): Values {
+  const values = keyValues(picture, [], asked);
+  for (const row of SOUND_ROWS) delete values[row];
+  return { ...values, "space: presses unanswered": asked - picture.length };
+}
+
+/** Space, timed to the first new picture and to the first sound above silence in the audio graph. */
+async function keys(page: Page, parts: Parts, file: string, random: () => number) {
+  const samples = samplesOf(file);
   const starts = loudStarts(samples, 2000);
-  if (starts.length === 0) throw new Error("the film is never loud: no sound to time");
+  const silent = !samples.some((v) => Math.abs(v) > 600);
+  if (!silent && starts.length === 0) {
+    throw new Error("the film is never loud for half a second: no sound to time");
+  }
   const seconds = samples.length / 2000;
   // The element's sound goes into a graph that is silent past the probe, so nothing is heard.
-  await page.js(`(async () => {
+  if (!silent) {
+    await page.js(`(async () => {
     const context = new AudioContext();
     const source = context.createMediaElementSource(${parts.video});
     const probe = context.createScriptProcessor(256, 2, 2);
@@ -514,10 +548,14 @@ async function keys(page: Page, parts: Parts, file: string, random: () => number
     };
     await context.resume();
   })()`);
+  }
   const picture: number[] = [];
   const sound: number[] = [];
   for (let i = 0; i < KEY_PRESSES; i++) {
-    await click(page, parts, (starts[Math.floor(random() * starts.length)] as number) / seconds);
+    const at = silent
+      ? random() * 0.8
+      : (starts[Math.floor(random() * starts.length)] as number) / seconds;
+    await click(page, parts, at);
     await sleep(700);
     await page.js(`(() => {
       const video = ${parts.video};
@@ -527,7 +565,7 @@ async function keys(page: Page, parts: Parts, file: string, random: () => number
         const before = video.currentTime;
         const late = setTimeout(() => resolve({ picture: seen ?? null, sound: heard ?? null }), 5000);
         const both = () => {
-          if (seen === undefined || heard === undefined) return;
+          if (seen === undefined || (heard === undefined && !${silent})) return;
           clearTimeout(late);
           resolve({ picture: seen, sound: heard });
         };
@@ -552,7 +590,10 @@ async function keys(page: Page, parts: Parts, file: string, random: () => number
     await page.js(`${parts.video}.pause()`);
     await sleep(300);
   }
-  return keyValues(picture, sound, KEY_PRESSES);
+  const values = silent
+    ? silentKeyValues(picture, KEY_PRESSES)
+    : keyValues(picture, sound, KEY_PRESSES);
+  return { values, silent };
 }
 
 /** Summed footprint of every process of the hidden app, in MB. */
@@ -580,6 +621,7 @@ async function measureOnce(
   const url = name.startsWith("proto") ? prototypePage(options, scratch, name) : undefined;
   const values: Values = {};
   const notes: string[] = [];
+  let silent = false;
   const load = loadavg()[0] as number;
   const { page, stop } = await launch(electron, home);
   let said: string[] = [];
@@ -595,7 +637,7 @@ async function measureOnce(
     if (url) await page.send("Page.navigate", { url });
     else {
       await page.send("Page.reload");
-      await until(page, "document.querySelector('.engine-state')", "drawn");
+      await until(page, "document.querySelector('[data-part=bar]')", "drawn");
     }
     if (url) {
       await until(page, `${parts.video}?.readyState >= 2`, "ready");
@@ -634,7 +676,9 @@ async function measureOnce(
             ? join(scratch, "proto/proto/media/film.webm")
             : (media(options, name)[0] as string);
         try {
-          Object.assign(values, await keys(page, parts, heard, random));
+          const timed = await keys(page, parts, heard, random);
+          Object.assign(values, timed.values);
+          silent = timed.silent;
         } catch (error) {
           // No sound to time: the rest of the run stands.
           Object.assign(values, keyValues([], [], KEY_PRESSES));
@@ -651,7 +695,7 @@ async function measureOnce(
     await stop();
   }
   const loads = [load, loadavg()[0] as number];
-  return { target: name, run, load: Math.max(...loads), values, said, notes };
+  return { target: name, run, load: Math.max(...loads), values, said, notes, silent };
 }
 
 const BUDGETS: Record<string, Budget> = {
@@ -702,7 +746,11 @@ export function missingInputs(options: BenchOptions, targets: readonly string[])
 type Run = Awaited<ReturnType<typeof measureOnce>>;
 
 /** The table's rows for one target's runs. */
-function rowsOf(name: string, runs: readonly Run[], asked: number): string[] {
+export function rowsOf(
+  name: string,
+  runs: readonly Pick<Run, "values" | "load" | "notes" | "silent">[],
+  asked: number,
+): string[] {
   const shown = (v: number | null) => (v === null ? "-" : `${+v.toFixed(1)}`);
   const measures = [...new Set(runs.flatMap((r) => Object.keys(r.values)))];
   const rows = measures.map((measure) => {
@@ -713,6 +761,9 @@ function rowsOf(name: string, runs: readonly Run[], asked: number): string[] {
     return `| ${name} | ${measure} | ${shown(mid)} | ${listed} | ${verdict} |`;
   });
   const notes = [...new Set(runs.flatMap((r) => r.notes))];
+  if (runs.some((r) => r.silent)) {
+    rows.push(...SOUND_ROWS.map((measure) => `| ${name} | ${measure} | no sound | | |`));
+  }
   return [...rows, ...notes.map((note) => `| ${name} | note | ${note} | | |`)];
 }
 

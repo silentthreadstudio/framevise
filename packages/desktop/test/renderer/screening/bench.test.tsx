@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Note } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
+import { rowsOf, silentKeyValues } from "../../../scripts/measure/bench.ts";
 import { foldKey, useFold } from "../../../src/renderer/features/screening/fold.ts";
 import { command } from "../../../src/renderer/features/screening/keys.ts";
 import { readFilm } from "../../../src/renderer/features/screening/load.ts";
@@ -238,4 +239,17 @@ describe("lanes that are not there to draw", () => {
     expect(html).not.toContain("data-scene");
     expect(draw({ lanes: [] })).toContain("This video has no sound.");
   });
+});
+
+test("a film with no sound reads so, and keeps its picture timing", () => {
+  const values = silentKeyValues([20, 30, 40], 3);
+  expect(values).toEqual({
+    "space to picture: median, ms": 30,
+    "space to picture: p95, ms": expect.any(Number),
+    "space: presses unanswered": 0,
+  });
+  const run = { values, load: 1, notes: [], silent: true };
+  const rows = rowsOf("tall", [run], 1).join("\n");
+  expect(rows).toContain("| tall | space to sound: median, ms | no sound |");
+  expect(rows).toContain("| tall | space to picture: median, ms | 30 |");
 });
