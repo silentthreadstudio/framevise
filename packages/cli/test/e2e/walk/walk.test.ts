@@ -13,11 +13,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { enginePaths } from "@framevise/engine/client";
-import { under } from "./reaper.ts";
+import { isEngine, mine } from "./reaper.ts";
 import {
   decideInRoom,
   type Film,
@@ -26,6 +32,7 @@ import {
   openSession,
   type Session,
 } from "./session.ts";
+import { checkVideo } from "./video.ts";
 
 const TOKENS = {
   ground: "#101a2b",
@@ -43,7 +50,6 @@ test("a new film is walked from new to the approved film", {
 }, async () => {
   const started = Date.now();
   const session = openSession();
-  let engine: number | undefined;
   try {
     const film = await newFilm(session, "walk");
     await research(film);
@@ -59,8 +65,8 @@ test("a new film is walked from new to the approved film", {
     await again(film, session);
     // Looked at before the cleanup, which would hide one: nothing of the killed engine's renderer,
     // or of any job, is still running. The engine's own command line does not name the folder.
-    assert.deepEqual(under(session.root), [], "a job's process outlived the walk");
-    engine = enginePid(session);
+    const jobs = mine(session.root).filter((p) => !isEngine(p));
+    assert.deepEqual(jobs, [], "a job's process outlived the walk");
   } finally {
     const peak = session.peakKb();
     await session.close();
@@ -70,28 +76,27 @@ test("a new film is walked from new to the approved film", {
     );
   }
   assert.equal(existsSync(session.root), false, "the walk's folder is left");
-  assert.throws(() => process.kill(engine as number, 0), "the walk's engine is left");
-  assert.deepEqual(under(session.root), [], "a process of the walk is left");
+  assert.deepEqual(mine(session.root), [], "a process of the walk is left");
 });
-
-function enginePid(session: Session): number {
-  const { lock } = enginePaths(session.home);
-  return (JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid;
-}
 
 const expectStep = async (film: Film, step: string) =>
   assert.equal((await film.ok("next")).step, step);
 
 async function research(film: Film): Promise<void> {
   await expectStep(film, "research");
-  // Out of order: the script step is three steps away.
+  // Out of order: the script step is two steps away.
   const early = await film.refused(3, "submit", "script");
   assert.equal(early.error, "out_of_order");
   film.write("1-research");
   const gate = await film.gate("research");
   assert.equal((await film.ok("gate", "wait", gate.id, "--max", "1")).status, "pending");
-  await film.ok("gate", "decide", gate.id, "approve");
-  assert.equal((await film.ok("gate", "wait", gate.id)).status, "decided");
+  // A file changed while the gate waits: the owner would approve what he did not read.
+  appendFileSync(join(film.dir, "research/subject.md"), "A line added after the submit.\n");
+  const stale = await film.refused(3, "gate", "decide", gate.id, "approve");
+  assert.match(JSON.stringify(stale), /subject\.md changed/);
+  const fresh = await film.gate("research");
+  await film.ok("gate", "decide", fresh.id, "approve");
+  assert.equal((await film.ok("gate", "wait", fresh.id)).status, "decided");
 }
 
 /** The options of concept.json, as the concept step offers them. */
@@ -162,9 +167,25 @@ async function killedMidRender(film: Film, session: Session): Promise<void> {
     assert.ok(Date.now() < deadline, "no frame was drawn in two minutes");
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  process.kill(enginePid(session), "SIGKILL");
+  const [engine, ...others] = mine(session.root).filter(isEngine);
+  assert.ok(engine && others.length === 0, "the walk has one engine");
+  process.kill(engine.pid, "SIGKILL");
   const cut = await asked;
   assert.equal(cut.code, 5, `the render outlived its engine: ${cut.stdout}`);
+}
+
+/** A cue moved after the grey film is refused at `step`; the scene's file is put back. */
+async function movedCue(film: Film, step: string, scene: string, nth: number): Promise<void> {
+  const path = `beats/${scene}/beat.json`;
+  const approved = readFileSync(join(film.dir, path), "utf8");
+  film.edit<{ cues: { hit: { t: number } } }>(path, (beat) => {
+    beat.cues.hit.t = 0.8;
+  });
+  await film.ok("cues", "build");
+  const moved = await film.refused(4, "submit", step);
+  assert.match(JSON.stringify(moved.misses), new RegExp(`hit.*scene ${nth}.*later`));
+  writeFileSync(join(film.dir, path), approved);
+  await film.ok("cues", "build");
 }
 
 async function look(film: Film): Promise<void> {
@@ -176,14 +197,7 @@ async function look(film: Film): Promise<void> {
   });
 
   // After the grey film the look may move nothing.
-  const beat = join(film.dir, "beats/grow/beat.json");
-  const approved = readFileSync(beat, "utf8");
-  film.edit<{ cues: { hit: { t: number } } }>("beats/grow/beat.json", (b) => {
-    b.cues.hit.t = 0.8;
-  });
-  const moved = await film.refused(4, "submit", "look");
-  assert.match(JSON.stringify(moved.misses), /hit.*scene 1.*later/);
-  writeFileSync(beat, approved);
+  await movedCue(film, "look", "grow", 1);
   // A new file in look/ is not movement.
   writeFileSync(join(film.dir, "beats/grow/look/extra.css"), "/* paint only */\n");
 
@@ -216,6 +230,8 @@ async function build(film: Film): Promise<void> {
   film.write("7-build");
   await film.ok("cues", "build");
   assert.equal((await film.job("render", "split")).status, "done");
+  // Still refused two approvals later, on a step with no gate.
+  await movedCue(film, "build", "split", 2);
   assert.equal((await film.ok("submit", "build")).ok, true);
 }
 
@@ -269,6 +285,29 @@ async function finished(film: Film): Promise<void> {
   const gate = await film.gate("film");
   await film.ok("gate", "decide", gate.id, "approve");
   await expectStep(film, "package");
+  watch(film);
+}
+
+/**
+ * The finished videos, looked at: 4 s of 30 fps, the amber dot for 2 s and then the mint pieces,
+ * and a tick 0.2 s into each scene (its cue in `beat.json`).
+ */
+function watch(film: Film): void {
+  for (const [format, h] of [
+    ["9x16", 1920],
+    ["1x1", 1080],
+  ] as const) {
+    checkVideo(join(film.dir, `film/renders/walk-${format}.mp4`), {
+      w: 1080,
+      h,
+      fps: 30,
+      scenes: [
+        { id: "grow", seconds: 2, colour: TOKENS.dot },
+        { id: "split", seconds: 2, colour: TOKENS.piece },
+      ],
+      onsets: [0.2, 2.2],
+    });
+  }
 }
 
 /** The hash of every frame of the film, by its path under `.fv/frames`. */

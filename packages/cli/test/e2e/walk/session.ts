@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { ROOM_ORIGIN } from "@framevise/spec";
 import { framevise, type Run } from "../../core/helpers.ts";
+import { MARK } from "./reaper.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -51,14 +52,17 @@ export function openSession(): Session {
 
   // Inherited by the CLI, the engine and everything it starts. The proxy leads nowhere, so a
   // step that needs the network fails instead of downloading.
-  Object.assign(process.env, {
+  const inherited: Record<string, string> = {
+    [MARK]: root,
     TMPDIR: join(root, "tmp"),
     UV_OFFLINE: "1",
     NODE_USE_ENV_PROXY: "1",
     HTTP_PROXY: "http://127.0.0.1:9",
     HTTPS_PROXY: "http://127.0.0.1:9",
     NO_PROXY: "127.0.0.1,localhost",
-  });
+  };
+  const before = Object.keys(inherited).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, inherited);
 
   let peak = 0;
   const look = setInterval(() => {
@@ -76,6 +80,11 @@ export function openSession(): Session {
       clearInterval(look);
       reaper.stdin?.end();
       await reaped;
+      // Another test file may share this process: it must not find a folder that is gone.
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     },
   };
 }

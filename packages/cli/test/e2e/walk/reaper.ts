@@ -1,48 +1,65 @@
 /**
  * Cleans up after the walk, however it ends. The walk starts this file as a process of its own
  * group and holds its stdin open: when stdin closes, because the walk finished, failed or was
- * killed, everything under the walk's folder is stopped and the folder removed. It signals only
- * processes whose command line names that folder, and the engine in its own engine home.
+ * killed, what the walk started is stopped and its folder removed.
+ *
+ * A process is the walk's only when its own environment holds the walk's mark (`MARK` set to the
+ * walk's folder), which everything the walk starts inherits. A recorded PID is never trusted, and
+ * a program that only names a file of the folder (a `tail` on a log) is left alone. macOS shows
+ * the environment of `bun`, `node`, `ffmpeg`, `uv` and Chrome, not of Apple's own programs
+ * (`sh`, `du`, `ps`): the walk leaves none of those running. Killing this file too leaves
+ * whatever was running.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { enginePaths } from "@framevise/engine/client";
-import { stopEngine } from "../../core/helpers.ts";
+import { rmSync } from "node:fs";
 
-/** The processes whose command line names `root`, this one left out. */
-export function under(root: string): { pid: number; command: string }[] {
-  const out = execFileSync("ps", ["-axww", "-o", "pid=,command="], {
+export const MARK = "FV_WALK_ROOT";
+
+export interface Own {
+  pid: number;
+  /** The command line, then the environment, as `ps` prints them. */
+  command: string;
+}
+
+/** The running processes the walk in `root` started, this one left out. */
+export function mine(root: string): Own[] {
+  // No environment for `ps`, so it never lists itself.
+  const out = execFileSync("/bin/ps", ["axeww", "-o", "pid=,command="], {
+    env: {},
     encoding: "utf8",
     maxBuffer: 1 << 26,
   });
+  const mark = ` ${MARK}=${root}`;
   return out.split("\n").flatMap((line) => {
     const [, pid, command] = /^\s*(\d+) (.*)$/.exec(line) ?? [];
-    if (!command?.includes(root) || command.includes("reaper.ts")) return [];
+    if (!command || !`${command} `.includes(`${mark} `)) return [];
     return Number(pid) === process.pid ? [] : [{ pid: Number(pid), command }];
   });
 }
 
+export const isEngine = ({ command }: Own) => /\/engine\/src\/main\.ts serve( |$)/.test(command);
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function kill(root: string): void {
-  for (const { pid } of under(root)) {
+function signal(processes: Own[], name: NodeJS.Signals): void {
+  for (const { pid } of processes) {
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(pid, name);
     } catch {}
   }
 }
 
 export async function cleanUp(root: string): Promise<void> {
-  const home = join(root, "fv");
   // The commands first, so that none starts another engine behind our back.
-  kill(root);
-  // An engine that is still starting has no lock to be stopped by yet.
-  const { lock, starting } = enginePaths(home);
-  for (let i = 0; i < 50 && existsSync(starting) && !existsSync(lock); i++) await sleep(100);
-  await stopEngine(home);
-  for (let i = 0; i < 20 && under(root).length > 0; i++) {
-    kill(root);
+  signal(
+    mine(root).filter((p) => !isEngine(p)),
+    "SIGKILL",
+  );
+  // The engine is asked to stop, so that it ends its jobs itself.
+  signal(mine(root).filter(isEngine), "SIGTERM");
+  for (let i = 0; i < 50 && mine(root).some(isEngine); i++) await sleep(100);
+  for (let i = 0; i < 20 && mine(root).length > 0; i++) {
+    signal(mine(root), "SIGKILL");
     await sleep(100);
   }
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });

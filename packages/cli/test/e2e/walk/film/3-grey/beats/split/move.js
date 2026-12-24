@@ -6,15 +6,15 @@ const tall = root.dataset.format === "9x16";
 const centre = tall ? 900 : 590;
 
 function renderAt(t) {
-  const apart = 180 * Math.min(1, t / 2);
+  const apart = 160 * Math.min(1, t / 2);
   const fall = 60 * Math.min(1, t / 2);
   for (const [id, side, drop] of [
     ["left", -1, -1],
     ["right", 1, 1],
   ]) {
     const piece = document.getElementById(id);
-    piece.style.left = `${540 + side * (170 + apart) - 170}px`;
-    piece.style.top = `${centre - 170 + drop * fall}px`;
+    piece.style.left = `${540 + side * (150 + apart) - 150}px`;
+    piece.style.top = `${centre - 150 + drop * fall}px`;
   }
   words.style.opacity = T.text.split.some((s) => t >= s.on && t < s.off) ? 1 : 0;
 }
