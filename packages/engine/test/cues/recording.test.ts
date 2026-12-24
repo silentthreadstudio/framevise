@@ -1,10 +1,12 @@
 /** Recordings in the cue table: event marks, `take.json` and key sounds. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { Beat, BeatRef } from "@framevise/spec";
 import { beatTakes, buildCues, parseTake, takeSoundCues, type Word } from "../../src/cues/index.ts";
 import { beat, beatRef } from "./film.ts";
-import { screenFilm, take, takeFiles } from "./take.ts";
+import { type Logged, screenFilm, take, takeFiles } from "./take.ts";
 
 type Segments = NonNullable<BeatRef["plays"]>[number]["segments"];
 
@@ -261,4 +263,65 @@ describe("a take read from its files", () => {
     assert.throws(events({ ...key, frame: 11 }), /"key-1" needs a frame from 0 to 10/);
     assert.throws(events({ ...key, frame: Number.NaN }), /needs a frame/);
   });
+});
+
+/** A take as the debounce tape would log it: an event for each key, click and save it lists. */
+function debounce() {
+  const tape = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../../../workers/capture/test/fixtures/debounce/tape.json"),
+      "utf8",
+    ),
+  ) as { fps: number; steps: { do: string; text?: string; key?: string }[] };
+  const events: Logged[] = [];
+  const counts = new Map<string, number>();
+  let frame = 0;
+  const log = (kind: string, key?: string) => {
+    const n = (counts.get(kind) ?? 0) + 1;
+    counts.set(kind, n);
+    const id = `${kind}-${n}`;
+    events.push(key === undefined ? [id, frame] : [id, frame, key]);
+  };
+  for (const step of tape.steps) {
+    for (const key of step.text ?? (step.key ? [step.key] : [])) {
+      log("key", key);
+      if (step.key === "ControlOrMeta+s") log("save");
+      frame += 3;
+    }
+    if (step.do === "click") log("click");
+    frame += 2;
+  }
+  return { events, frames: frame + 30, fps: tape.fps };
+}
+
+describe("the debounce tape's key sounds", () => {
+  const made = debounce();
+  const screen = take(made.frames, made.events, made.fps);
+  const seconds = made.frames / made.fps;
+  const sound = { asset: "tick", gainDb: -12 };
+  const own = { ...beat("b1", {}), takeSounds: { key: sound, click: sound, save: sound } };
+
+  for (const fps of [24, 25, 30, 60] as const) {
+    test(`each lands one frame after its picture at ${fps} fps, the slowed replay too`, () => {
+      // Off a film frame, then the typing of the function again at quarter speed.
+      const ref = playing(Math.ceil(seconds) + 14, [
+        { from: 0, to: seconds, at: 0.013 },
+        { from: 3, to: 6, at: seconds + 1, rate: 0.25 },
+      ]);
+      const made = screenFilm([ref], fps);
+      const cues = takeSoundCues(made, { b1: own }, { screen });
+      const drawn = beatTakes(made, { screen }).get("b1")?.sources.screen?.frames ?? [];
+      const replayed = screen.events.filter((e) => e.frame / 30 >= 3 && e.frame / 30 < 6);
+      assert.ok(replayed.length > 10);
+      assert.equal(cues.length, screen.events.length + replayed.length);
+      for (const c of cues) {
+        const n = Math.round(c.cue * fps);
+        const logged = screen.events.find((e) => `screen:${e.id}` === c.mark)?.frame ?? -1;
+        const before = drawn[n - 1]?.plate ?? -1;
+        const here = drawn[n]?.plate ?? -1;
+        assert.ok(here >= logged, `${c.mark} shows on frame ${n}`);
+        assert.ok(before < logged || before > here, `${c.mark} is not new on frame ${n}`);
+      }
+    });
+  }
 });
