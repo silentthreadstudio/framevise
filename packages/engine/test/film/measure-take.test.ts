@@ -9,12 +9,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { measureSounds } from "../../src/cues/index.ts";
 import { measureTakes, readFilm } from "../../src/film/read.ts";
 import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 
@@ -135,10 +137,23 @@ describe("measuring a voice's take", () => {
   test("keeps as failed a take that had all the film's time and gave nothing", async () => {
     const dir = folder(["ok 2"]);
     const before = calls().length;
-    await measureTakes(dir, 300);
-    await measureTakes(dir, 300);
+    await measureTakes(dir, 1000);
+    await measureTakes(dir, 1000);
     assert.equal(calls().length, before + 1);
     assert.match(unmeasured(dir)[0]?.[1] ?? "", noSound);
+  });
+
+  test("does not keep as failed a take whose time went on reading it", async () => {
+    const dir = folder(["ok 0.7"]);
+    const file = join(realpathSync(dir), "v0.wav");
+    const slow = () => {
+      const until = Date.now() + 500;
+      while (Date.now() < until);
+    };
+    await measureSounds([file], slow, 1000);
+    assert.match(unmeasured(dir)[0]?.[1] ?? "", ranOut);
+    await measureTakes(dir);
+    assert.deepEqual(unmeasured(dir), []);
   });
 
   test("gives a film that waits its turn all of its own time", async () => {

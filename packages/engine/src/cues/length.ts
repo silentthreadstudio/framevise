@@ -106,7 +106,6 @@ export function measureSounds(
   if (files.every(isKept)) return Promise.resolve();
   const run = async () => {
     const end = Date.now() + budget;
-    let first = true;
     for (const file of files) {
       const at = now(file);
       if ("why" in at || isKept(file)) continue;
@@ -116,9 +115,6 @@ export function measureSounds(
         late.add(at.id);
         continue;
       }
-      // Only a file that had all of the time, and gave nothing in it, is one that never will.
-      const whole = first;
-      first = false;
       try {
         may(file);
         let digest = digests.get(at.id);
@@ -128,7 +124,10 @@ export function measureSounds(
           digests.set(at.id, digest);
         }
         if (known.has(digest)) continue;
-        const found = await probed(file, Math.max(1, end - Date.now()));
+        // Only a file ffprobe had nearly all the time for, and gave nothing, is one that never will.
+        const rest = Math.max(1, end - Date.now());
+        const whole = rest > budget * 0.8;
+        const found = await probed(file, rest);
         if (found !== "stopped") known.set(digest, found);
         else if (whole) known.set(digest, NO_SOUND);
         else late.add(at.id);
