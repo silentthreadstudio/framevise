@@ -27,7 +27,7 @@ export const spawn: Spawn = (argv, options = {}) => {
     return { pid: 0, exited, kill: () => true };
   }
 
-  const lines = lineReader(options.onLine);
+  const lines = lineReader(options.onLine, options.onOutput);
   let err = "";
   const stdout = read(sub.stdout, (text) => lines.push(text));
   const stderr = read(sub.stderr, (text) => {

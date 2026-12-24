@@ -3,14 +3,7 @@
  * takes them for it. Each notes its pid, which leads its process group, in `pids`.
  */
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface StandIn {
@@ -21,7 +14,6 @@ export interface StandIn {
 
 export function standIn(dir: string, body: string): StandIn {
   const own = mkdtempSync(join(dir, "s-"));
-  mkdirSync(own, { recursive: true });
   const path = join(own, "ffmpeg");
   const pids = join(own, "pids");
   // `$last` is where an ffmpeg writes; `$here` is the stand-in's own folder.

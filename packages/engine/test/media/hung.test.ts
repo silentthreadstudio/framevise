@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
-import { localExec, run, withSignal } from "../../src/media/exec.ts";
+import { attended, localExec, run, withSignal } from "../../src/media/exec.ts";
+import { lanesOf } from "../../src/media/timeline.ts";
 import { scratch } from "./fixtures.ts";
 import { FULL_PIPE, HANGS, HANGS_ONCE, noneLeft, standIn } from "./stand-ins.ts";
 
@@ -33,7 +34,7 @@ describe("a media program that hangs", () => {
     test(`is stopped, tried once more and named, ${way}`, limit, async () => {
       const s = standIn(tmp.dir, HANGS);
       const out = join(tmp.dir, "film.mp4");
-      const exit = await under(() => localExec([s.path, "-y", out], { quietMs: 600 }));
+      const exit = await under(() => localExec([s.path, "-y", out], { quietMs: 1500 }));
       assert.match(exit.error ?? "", SENTENCE);
       assert.equal(s.pids().length, 2);
       await noneLeft(s);
@@ -54,7 +55,7 @@ describe("a media program that hangs", () => {
 
     test(`holding a full pipe leaves no child, ${way}`, limit, async () => {
       const s = standIn(tmp.dir, FULL_PIPE);
-      const exit = await under(() => localExec([s.path, "-f", "null", "-"], { quietMs: 600 }));
+      const exit = await under(() => localExec([s.path, "-f", "null", "-"], { quietMs: 1500 }));
       assert.match(exit.error ?? "", /stopped answering twice/);
       await noneLeft(s);
     });
@@ -62,33 +63,40 @@ describe("a media program that hangs", () => {
 
   test("is known behind `nice` too, by its name", limit, async () => {
     const s = standIn(tmp.dir, HANGS);
-    const exit = await localExec(["nice", "-n", "10", s.path, "-f", "null", "-"], { quietMs: 600 });
+    const exit = await localExec(["nice", "-n", "10", s.path, "-f", "null", "-"], {
+      quietMs: 1500,
+    });
     assert.match(exit.error ?? "", /^ffmpeg stopped answering/);
     await noneLeft(s);
   });
 });
 
+/** A third of one processor for 4 s, with nothing said or written. */
+const WORKS =
+  "const end = Date.now() + 6000; const turn = () => { const t = Date.now() + 30; while (Date.now() < t); if (Date.now() < end) setTimeout(turn, 60); }; turn()";
+
 describe("a media program that is slow but moves is never stopped", () => {
   const moving: [string, string][] = [
-    ["by what it says", "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo $i; sleep 0.25; done"],
+    ["by what it says", "i=0; while [ $i -lt 20 ]; do i=$((i+1)); echo $i; sleep 0.25; done"],
     [
       "by its output growing",
-      'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf x >> "$last"; sleep 0.25; done',
+      'i=0; while [ $i -lt 20 ]; do i=$((i+1)); printf x >> "$last"; sleep 0.25; done',
     ],
-    [
-      "by the processor time it takes",
-      // A third of one processor for 4 s, with nothing said or written.
-      `exec '${process.execPath}' -e 'const end = Date.now() + 4000; const turn = () => { const t = Date.now() + 30; while (Date.now() < t); if (Date.now() < end) setTimeout(turn, 60); }; turn()'`,
-    ],
+    ["by the processor time it takes", `exec '${process.execPath}' -e '${WORKS}'`],
   ];
+  moving.push([
+    "by the processor time its child takes, as under a wrapper script",
+    // No `exec`: the shell waits, idle, while its child works.
+    `'${process.execPath}' -e '${WORKS}'; exit 0`,
+  ]);
   for (const [how, body] of moving) {
     test(how, limit, async () => {
       const s = standIn(tmp.dir, body);
       const out = join(tmp.dir, `slow-${s.path.split("/").at(-2)}.mp4`);
       const began = performance.now();
-      const exit = await localExec([s.path, out], { quietMs: 1800 });
+      const exit = await localExec([s.path, out], { quietMs: 3000 });
       assert.deepEqual([exit.code, exit.error], [0, undefined]);
-      assert.ok(performance.now() - began > 2500, "it ran for longer than the quiet limit");
+      assert.ok(performance.now() - began > 4000, "it ran for longer than the quiet limit");
       assert.equal(s.pids().length, 1);
     });
   }
@@ -106,7 +114,7 @@ describe("what a stopped try leaves", () => {
     const s = standIn(tmp.dir, HANGS);
     const out = join(tmp.dir, "kept.mp4");
     writeFileSync(out, "mine");
-    await localExec([s.path, "-n", out], { quietMs: 600 });
+    await localExec([s.path, "-n", out], { quietMs: 1500 });
     assert.equal(readFileSync(out, "utf8"), "mine");
   });
 
@@ -138,7 +146,7 @@ describe("a folder that became a link while the program ran", () => {
 describe("no second try", () => {
   test("for a program that fails by itself", limit, async () => {
     const s = standIn(tmp.dir, "echo broken >&2; exit 3");
-    const exit = await localExec([s.path, "-f", "null", "-"], { quietMs: 600 });
+    const exit = await localExec([s.path, "-f", "null", "-"], { quietMs: 1500 });
     assert.deepEqual([exit.code, exit.error], [3, undefined]);
     assert.equal(s.pids().length, 1);
   });
@@ -156,7 +164,7 @@ describe("no second try", () => {
       }, 20);
       const exit = await withSignal(caller.signal, () =>
         localExec([s.path, "-f", "null", "-"], {
-          quietMs: abortAt === "run" ? 30_000 : 600,
+          quietMs: abortAt === "run" ? 30_000 : 1500,
           onRetry: () => caller.abort(new Error("enough")),
         }),
       );
@@ -167,4 +175,46 @@ describe("no second try", () => {
       await noneLeft(s);
     });
   }
+});
+
+describe("what is heard of a program", () => {
+  test("is only its second try's in the timeline's peaks", limit, async () => {
+    const level = (at: string, db: string) =>
+      `echo 'frame:0 pts:0 pts_time:${at}'; echo 'lavfi.astats.Overall.Peak_level=${db}'`;
+    const whole = `${level("0", "-12.000000")}; ${level("0.5", "-32.500000")}`;
+    const peaks = async (body: string) => {
+      const s = standIn(tmp.dir, body);
+      const [lane] = await lanesOf(
+        [{ part: "voice", file: "x.wav", format: "wav" }],
+        1,
+        (argv, o) =>
+          localExec(
+            argv.map((a) => (a === "ffmpeg" ? s.path : a)),
+            { ...o, quietMs: 1500 },
+          ),
+      );
+      return { peaks: lane?.peaks, starts: s.pids().length };
+    };
+    const clean = await peaks(whole);
+    // The first try is stopped in mid-line: `-32.5` has come as far as `-3`, a loud peak.
+    const again =
+      await peaks(`if [ -e "$here/again" ]; then ${whole}; exit 0; fi; touch "$here/again"
+${level("0", "-12.000000")}; echo 'frame:1 pts:0 pts_time:0.5'; printf 'lavfi.astats.Overall.Peak_level=-3'; sleep 20`);
+    assert.equal(again.starts, 2);
+    assert.deepEqual(again.peaks, clean.peaks);
+  });
+
+  test("is not gathered when nobody asked for lines", limit, async () => {
+    let asked: unknown = "never started";
+    await attended(
+      ["ffmpeg", "-version"],
+      {},
+      (o) => {
+        asked = o.onLine;
+        return { exited: Promise.resolve({ code: 0, signal: null, stderr: "" }) };
+      },
+      { log: () => {} },
+    );
+    assert.equal(asked, undefined);
+  });
 });

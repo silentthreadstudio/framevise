@@ -36,7 +36,7 @@ export const spawn: Spawn = (argv, options = {}) => {
   }
   const pid = child.pid ?? 0;
 
-  const lines = lineReader(options.onLine);
+  const lines = lineReader(options.onLine, options.onOutput);
   let err = "";
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");

@@ -104,10 +104,15 @@ export const QUIET_MS = 120_000;
 const LOOKS = 12;
 
 /**
- * Progress is a line on stdout, the output file changing size, or this much more processor time:
- * a run may say nothing and write nothing for long (a `select` of late frames) and still work. So
- * one that hangs while it spins is not caught. ffmpeg's `-progress` is not asked for: it would
- * change what each caller's command prints.
+ * Progress is output on stdout, the output file changing size, or this much more processor time,
+ * of the program and all it started (ffmpeg may be a wrapper script): a run may say nothing and
+ * write nothing for long (a `select` of late frames) and still work. ffmpeg's `-progress` is not
+ * asked for: it would change what each caller's command prints.
+ *
+ * Three hangs are not ended. One that spins looks like work. One while `ps` cannot say (a look
+ * that learns nothing is not counted): the only other bound would be on how long a silent run may
+ * take, and the decode of a long film is honestly silent. One the system cannot kill (stuck on a
+ * dead drive): its exit is waited for.
  */
 const CPU_MS = 200;
 
@@ -138,9 +143,8 @@ export async function attended(
     let hung = false;
     const proc = start({
       ...options,
-      onLine: (line) => {
+      onOutput: () => {
         said = true;
-        options.onLine?.(line);
       },
     });
     let size = before?.size;
@@ -234,20 +238,22 @@ function discard(path: string, before: string | undefined, folder: string | unde
 function whenStill(pid: number, quietMs: number, moved: () => boolean, still: () => void) {
   const every = quietMs / LOOKS;
   let quiet = 0;
-  let mark: number | undefined;
+  // The processor times at the last look, and what was taken since the last progress.
+  let seen: Map<number, number> | undefined;
+  let gained = 0;
   let over = false;
   const look = async () => {
     if (moved()) {
-      [quiet, mark] = [0, undefined];
+      [quiet, seen, gained] = [0, undefined, 0];
     } else {
-      const cpu = await cpuMs(pid, every / 2);
+      const now = await timesBelow(pid, every / 2);
       if (over) return;
-      if (cpu !== undefined) {
-        if (mark !== undefined && cpu - mark >= CPU_MS) [quiet, mark] = [0, cpu];
-        else {
-          mark ??= cpu;
-          if (++quiet >= LOOKS) return still();
-        }
+      if (now) {
+        // One by one, since a child that ended takes its time out of the sum.
+        for (const [p, ms] of seen ? now : []) gained += Math.max(0, ms - (seen?.get(p) ?? 0));
+        seen = now;
+        if (gained >= CPU_MS) [quiet, gained] = [0, 0];
+        else if (++quiet >= LOOKS) return still();
       }
     }
     timer = setTimeout(look, every);
@@ -259,33 +265,43 @@ function whenStill(pid: number, quietMs: number, moved: () => boolean, still: ()
   };
 }
 
-/** One reading of every process's time, shared by all who look at about the same moment. */
-let times: { at: number; all: Promise<Map<number, number>> } | undefined;
+/** One reading of every process, shared by all who look at about the same moment. */
+let table: { at: number; all: Promise<Processes> } | undefined;
+type Processes = Map<number, { parent: number; ms: number }>;
 
 /**
- * The processor time `pid` has taken, ms, from a reading no older than `freshMs`; nothing when
- * `ps` cannot say. `ps` runs beside the engine, never blocking it.
+ * The processor time, ms, of `pid` and of each process below it, from a reading no older than
+ * `freshMs`; nothing when `ps` cannot say. `ps` runs beside the engine, never blocking it.
  */
-async function cpuMs(pid: number, freshMs: number): Promise<number | undefined> {
+async function timesBelow(pid: number, freshMs: number): Promise<Map<number, number> | undefined> {
   const now = performance.now();
-  if (!times || now - times.at > freshMs) times = { at: now, all: readTimes() };
-  return (await times.all).get(pid);
+  if (!table || now - table.at > freshMs) table = { at: now, all: readProcesses() };
+  const all = await table.all;
+  if (!all.has(pid)) return undefined;
+  const children = new Map<number, number[]>();
+  for (const [p, { parent }] of all) children.set(parent, [...(children.get(parent) ?? []), p]);
+  const tree = [pid];
+  for (const p of tree) tree.push(...(children.get(p) ?? []));
+  return new Map(tree.map((p) => [p, all.get(p)?.ms ?? 0]));
 }
 
-function readTimes(): Promise<Map<number, number>> {
+function readProcesses(): Promise<Processes> {
   const options = { env: childEnv(), timeout: 10_000, maxBuffer: 1 << 24 };
   return new Promise((done) => {
-    execFile("ps", ["-A", "-o", "pid=,time="], options, (error, stdout) => {
-      const all = new Map<number, number>();
+    execFile("ps", ["-A", "-o", "pid=,ppid=,time="], options, (error, stdout) => {
+      const all: Processes = new Map();
       for (const line of error ? [] : String(stdout).split("\n")) {
-        const [pid, time] = line.trim().split(/\s+/);
+        const [pid, parent, time] = line.trim().split(/\s+/);
         if (!time) continue;
         // [[days-]hours:]minutes:seconds
         const [clock = "", days = "0"] = time.split("-").reverse();
         const seconds = clock
           .split(":")
           .reduce((sum, part) => sum * 60 + Number(part.replace(",", ".")), 0);
-        all.set(Number(pid), (seconds + 86_400 * Number(days)) * 1000);
+        all.set(Number(pid), {
+          parent: Number(parent),
+          ms: (seconds + 86_400 * Number(days)) * 1000,
+        });
       }
       done(all);
     });
@@ -339,7 +355,7 @@ function watched(
       kill: () => false,
     };
   }
-  const lines = lineReader(options.onLine);
+  const lines = lineReader(options.onLine, options.onOutput);
   let err = "";
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");

@@ -59,7 +59,7 @@ describe("a job whose ffmpeg hangs", () => {
     limit,
     async () => {
       const s = standIn(tmp.dir, HANGS);
-      const { job: ended, logs } = await job(s, 600);
+      const { job: ended, logs } = await job(s, 1500);
       assert.equal(ended.status, "failed");
       assert.match(ended.reason ?? "", /^ffmpeg stopped answering twice while making film\.mp4/);
       assert.equal(s.pids().length, 2);

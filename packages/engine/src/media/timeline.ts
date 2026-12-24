@@ -116,7 +116,17 @@ async function peaksOf(
   ];
   // The lines are read as they come, so that an hour of them is never held.
   await run(
-    (argv, options) => exec(argv, { ...options, onLine: hear }),
+    (argv, options) =>
+      exec(argv, {
+        ...options,
+        onLine: hear,
+        // What a try that hung had said does not count: its last line may be cut short.
+        onRetry: () => {
+          peaks.fill(0);
+          at = 0;
+          options?.onRetry?.();
+        },
+      }),
     [
       ...QUIETLY,
       ...["ffmpeg", "-v", "error", "-threads", "1"],

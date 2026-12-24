@@ -11,6 +11,8 @@ export interface SpawnOptions {
   env?: Record<string, string | undefined>;
   /** Called with each line the process writes to stdout. */
   onLine?: (line: string) => void;
+  /** Called whenever the process writes to stdout, whole lines or not; nothing is kept for it. */
+  onOutput?: () => void;
   /**
    * How long the program may show no progress before it is taken to hang (`attended`). Set, it is
    * watched whatever its name; unset, only `ffmpeg` and `ffprobe` are.
@@ -106,10 +108,11 @@ export function killGroup(pid: number, signal: NodeJS.Signals): boolean {
 }
 
 /** Splits a text stream into lines for `onLine`, keeping a stderr tail. */
-export function lineReader(onLine?: (line: string) => void) {
+export function lineReader(onLine?: (line: string) => void, onOutput?: () => void) {
   let rest = "";
   return {
     push(text: string) {
+      onOutput?.();
       if (!onLine) return;
       rest += text;
       const lines = rest.split("\n");
