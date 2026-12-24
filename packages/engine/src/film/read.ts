@@ -224,7 +224,7 @@ function voiceLengths(dir: string, film: Film | undefined) {
       const file = join(dir, path);
       lengths[id] = soundSeconds(file, () => readFilmFile(dir, path));
     } catch (e) {
-      const why = e instanceof RefusalError ? e.body.message : "it cannot be read as sound";
+      const why = (e instanceof RefusalError && e.body.message) || "it cannot be read as sound";
       unmeasured.push({ source: id, path, why });
     }
   }
@@ -234,7 +234,9 @@ function voiceLengths(dir: string, film: Film | undefined) {
 /** A key sound whose asset the manifest does not list would be found out only by a mix. */
 function unknownSounds(dir: string, beats: Readonly<Record<string, Beat>>): void {
   const asked = Object.entries(beats).flatMap(([beat, b]) =>
-    Object.entries(b.takeSounds ?? {}).map(([kind, sound]) => ({ beat, kind, ...sound })),
+    Object.entries(b.takeSounds ?? {}).flatMap(([kind, s]) =>
+      s ? [{ beat, kind, asset: s.asset }] : [],
+    ),
   );
   if (asked.length === 0) return;
   const listed = new Set(readManifest(dir).map((r) => r.id));
