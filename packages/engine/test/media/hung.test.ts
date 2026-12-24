@@ -72,6 +72,15 @@ describe("a media program that hangs", () => {
   });
 });
 
+describe("a look that learns nothing", () => {
+  test("is not counted: what never says it is up ends by itself, started once", limit, async () => {
+    const s = standIn(tmp.dir, "sleep 5; exit 0");
+    const exit = await localExec([s.path, "-f", "null", "-"], { quietMs: 600 });
+    assert.deepEqual([exit.code, exit.error], [0, undefined]);
+    assert.equal(s.pids().length, 1);
+  });
+});
+
 /**
  * Says it is up, then takes 30 turns of 100 ms of processor time each, saying and writing nothing.
  * Its length is in its own turns, not by the clock.

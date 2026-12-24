@@ -143,6 +143,13 @@ def test_a_slow_program_that_moves_is_never_stopped(stand_in, body):
     assert len(starts()) == 1
 
 
+def test_a_look_that_learns_nothing_is_not_counted(stand_in):
+    # It never says it is up, so no look at it learns a processor time.
+    starts = stand_in("sleep 5; exit 0", quiet=0.6)
+    assert shell_of(["ffmpeg"]).returncode == 0
+    assert len(starts()) == 1
+
+
 def test_one_that_fails_by_itself_is_not_tried_again(stand_in):
     starts = stand_in("echo broken >&2; exit 3")
     done = shell_of(["ffmpeg"])
