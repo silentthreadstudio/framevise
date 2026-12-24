@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { EXCUSED_WARNING, type RoomExcused } from "@framevise/spec";
+import { EXCUSED_WARNING, type RoomExcused, UNLISTED_WARNING } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ExcusedScenes, ExcusedWarning } from "../../../src/renderer/shared/review/Excused.tsx";
+import {
+  describedBy,
+  EXCUSED_ID,
+  ExcusedScenes,
+  ExcusedWarning,
+} from "../../../src/renderer/shared/review/Excused.tsx";
 
 const area = {
   scene: "b1",
@@ -40,5 +45,14 @@ describe("where small text is not checked", () => {
     const html = shown({ areas: [{ ...area, wide: true }], wide: true });
     expect(html).toContain(`<strong>${EXCUSED_WARNING}</strong>`);
     expect(html).toContain("notice bad excused-wide");
+  });
+
+  test("warns of scenes it cannot list, and Approve is described by the warning", () => {
+    const excused: RoomExcused = { areas: [], changed: ["The phone"] };
+    const html = shown(excused);
+    expect(html).toContain(`<strong>${UNLISTED_WARNING}</strong>`);
+    expect(html).toContain("notice bad excused-wide");
+    expect(describedBy("why-not", excused)).toBe(`why-not ${EXCUSED_ID}`);
+    expect(describedBy("why-not", { areas: [area] })).toBe("why-not");
   });
 });

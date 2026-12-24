@@ -14,7 +14,7 @@ import { type ComponentProps, Fragment, type ReactNode } from "react";
 import { Button, Field, Notice } from "../../shared/ui/index.ts";
 import { doubt, formatName, ideaTitle } from "../words.ts";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
-import { EXCUSED_ID, ExcusedScenes, ExcusedWarning } from "./Excused.tsx";
+import { describedBy, ExcusedScenes, ExcusedWarning } from "./Excused.tsx";
 import { type Hold, type Readiness, TICK_DUE } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
 
@@ -194,7 +194,7 @@ export function Decision(props: DecisionProps) {
           <Button
             variant="decide"
             disabled={Boolean(blocked || readiness.approve || needsPick)}
-            aria-describedby={excused?.wide ? `why-not ${EXCUSED_ID}` : "why-not"}
+            aria-describedby={describedBy("why-not", excused)}
             onClick={() => props.onDecide("approve")}
           >
             {choice ? "Approve this idea" : "Approve"}

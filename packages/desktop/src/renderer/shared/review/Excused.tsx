@@ -23,7 +23,7 @@ export function ExcusedScenes({ excused }: { excused: RoomExcused | undefined })
   );
 }
 
-/** Only for wide areas: it stands over Approve and holds nothing back. */
+/** For wide areas and unlisted ones: it stands over Approve and holds nothing back. */
 export function ExcusedWarning({ excused }: { excused: RoomExcused | undefined }) {
   const warning = excused && excusedWords(excused).warning;
   if (!warning) return null;
@@ -38,6 +38,10 @@ export function ExcusedWarning({ excused }: { excused: RoomExcused | undefined }
 }
 
 export const EXCUSED_ID = "excused-wide";
+
+/** `ids`, and the warning's while there is one, so that Approve is read out with it. */
+export const describedBy = (ids: string, excused: RoomExcused | undefined) =>
+  excused && excusedWords(excused).warning ? `${ids} ${EXCUSED_ID}` : ids;
 
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
