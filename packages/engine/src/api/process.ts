@@ -47,6 +47,8 @@ export const JUDGEMENT_MAX_FILES = 20;
 const JUDGEMENT_MAX_ENTRIES = 1000;
 /** The most items of one kind a refusal lists by name. */
 const LISTED = 10;
+/** The most characters of failed findings a refusal lists; the report holds them all. */
+const FINDINGS_LENGTH = 8000;
 
 export interface Evidence {
   /** What is missing; none when the step may be submitted. */
@@ -95,6 +97,20 @@ const some = (items: readonly string[], between: string) =>
   items.length <= LISTED
     ? items.join(between)
     : `${items.slice(0, LISTED).join(between)} and ${items.length - LISTED} more`;
+
+/** Every failed finding, or as many as fit and where the rest stand. */
+function everyFinding(findings: readonly string[]): string {
+  let length = 0;
+  const past = findings.findIndex((f) => {
+    length += f.length + 2;
+    return length > FINDINGS_LENGTH;
+  });
+  if (past < 0) return findings.join("; ");
+  return (
+    `${findings.slice(0, past).join("; ")} and ${findings.length - past} more. All of them must ` +
+    `be named, and every one stands in ${CHECKS_REPORT}, in each report's findings with "ok": false`
+  );
+}
 
 /**
  * The scenes the grey film was drawn from, by `<scene> <format>`: the picture of the last render of
@@ -197,20 +213,36 @@ export function names(text: string, name: string): boolean {
   return new RegExp(whole, "iu").test(text);
 }
 
-/** Why `critique/` may not be read for a judgement, when it may not. */
-function foreignFolder(dir: string): string | undefined {
-  const at = posix.join(dir, "critique");
-  if (!lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined;
-  try {
-    if (inside(realpathSync(dir), realpathSync(at))) return undefined;
-  } catch {}
-  return "critique is a link that leads outside the film folder: move it elsewhere";
+/**
+ * What stands where the critique writes and cannot be written over: `critique/` when it is no folder
+ * of the film's, which also keeps it from being read, else the report or the judgement.
+ */
+function inTheWay(dir: string): { folder?: string; files: string[] } {
+  const at = (path: string) => lstatSync(posix.join(dir, path), { throwIfNoEntry: false });
+  const said = (path: string, is: string) => `${path} is ${is}: move it elsewhere`;
+  const folder = at("critique");
+  if (folder && !folder.isDirectory()) {
+    if (!folder.isSymbolicLink()) return { folder: said("critique", "not a folder"), files: [] };
+    let outside = true;
+    try {
+      outside = !inside(realpathSync(dir), realpathSync(posix.join(dir, "critique")));
+    } catch {}
+    const link = outside ? "a link that leads outside the film folder" : "a link";
+    return { folder: said("critique", link), files: [] };
+  }
+  const files: string[] = [];
+  const report = at(CHECKS_REPORT);
+  if (report && !report.isFile()) {
+    files.push(said(CHECKS_REPORT, report.isSymbolicLink() ? "a link" : "not a file"));
+  }
+  if (at("critique/judgement.md")?.isDirectory()) {
+    files.push(said("critique/judgement.md", "a folder"));
+  }
+  return { files };
 }
 
 /** The judgement files' text, and a sentence for each that cannot be read as one. */
 function written(dir: string): { text: string; files: number; faults: string[] } {
-  const foreign = foreignFolder(dir);
-  if (foreign) return { text: "", files: 0, faults: [foreign] };
   const found: string[] = [];
   let entries = 0;
   const walk = (folder: string) => {
@@ -319,6 +351,13 @@ async function report(
 /** What keeps the critique from being submitted, all of it in one sentence. */
 async function judgement(folder: FilmFolder): Promise<Miss[]> {
   const { dir, film: spec } = folder;
+  const blocked = inTheWay(dir);
+  if (blocked.folder) {
+    const message =
+      `the critique is not done: ${blocked.folder}. Next, see to that, then run ` +
+      "framevise submit critique";
+    return [{ path: "critique/", message }];
+  }
   const videos = Object.keys(spec.formats).map(
     (format) => `${DELIVERABLE_RENDERS}/${spec.id}-${format}.mp4`,
   );
@@ -343,11 +382,11 @@ async function judgement(folder: FilmFolder): Promise<Miss[]> {
         .map((f) => `${r.kind} on ${f.subject}`),
     );
     if (failed.length > 0) {
-      needs.push(`each failed finding, by kind and subject: ${some([...new Set(failed)], "; ")}`);
+      needs.push(`each failed finding, by kind and subject: ${everyFinding([...new Set(failed)])}`);
     }
   }
   const stale = "why" in checked;
-  const bad = [...refused.values(), ...faults];
+  const bad = [...blocked.files, ...refused.values(), ...faults];
   if (!stale && needs.length === 0 && bad.length === 0 && files > 0) return [];
 
   const gaps = [
@@ -361,11 +400,14 @@ async function judgement(folder: FilmFolder): Promise<Miss[]> {
   ].flat();
   const steps = [
     // Before the check: it reads the videos, and writes its report in critique/.
-    ...(refused.size > 0 || foreignFolder(dir) ? ["see to what is named above"] : []),
+    ...(refused.size > 0 || blocked.files.length > 0 ? ["see to what is named above"] : []),
+    ...(faults.length > 0 ? ["mend or remove the notes named"] : []),
     ...(stale ? ["run framevise check all"] : []),
-    needs.length > 0 || files === 0
-      ? `write in critique/judgement.md what you make of the videos, naming ${needs.join(", and ")}`
-      : "mend or remove the files named",
+    ...(needs.length > 0 || files === 0
+      ? [
+          `write in critique/judgement.md what you make of the videos, naming ${needs.join(", and ")}`,
+        ]
+      : []),
     "run framevise submit critique",
   ];
   const message =

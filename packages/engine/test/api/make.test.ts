@@ -1744,3 +1744,134 @@ describe("the grey remark", () => {
     assert.deepEqual(await f.film.process.submit("build"), { ok: true });
   });
 });
+
+/** Puts `count` failed findings of `floors` into the report `check all` wrote. */
+async function failing(f: Made, count: number): Promise<void> {
+  await checked(f);
+  const path = join(f.dir, "critique/checks.json");
+  const report = JSON.parse(readFileSync(path, "utf8"));
+  const cell = report.reports.find((r: { kind: string }) => r.kind === "floors");
+  cell.verdict = "failed";
+  cell.findings = Array.from({ length: count }, (_, i) => {
+    const subject = `b1 line number ${i}`;
+    return { verdict: "failed", ok: false, subject, message: "too small" };
+  });
+  json(path, report);
+}
+
+/**
+ * Follows the critique's refusals by their words alone, three rounds at most: what to move or mend,
+ * to check, and to name. How many rounds it took, or what the last refusal said.
+ */
+async function followed(f: Made): Promise<number | string> {
+  const failed: string[] = [];
+  let said = await against(f, "critique");
+  for (let round = 1; said !== "" && round <= 3; round++) {
+    for (const [, path] of said.matchAll(/(critique\S*) is [^;.]*?move it elsewhere/g)) {
+      renameSync(join(f.dir, path as string), join(tmp, `${f.id}-moved-${round}`));
+    }
+    if (said.includes("mend or remove")) {
+      for (const [, path] of said.matchAll(/(critique\/\S+) is (?:empty|not text)/g)) {
+        rmSync(join(f.dir, path as string));
+      }
+    }
+    const report = said.includes("run framevise check all") ? await checked(f) : undefined;
+    // What `check all` answers lists every finding.
+    for (const { kind, findings } of report?.reports ?? []) {
+      failed.push(...findings.filter((x) => x.ok === false).map((x) => `${kind} on ${x.subject}`));
+    }
+    const rest = /every one stands in (critique\/checks\.json)/.exec(said)?.[1];
+    if (rest) {
+      const stored = JSON.parse(readFileSync(join(f.dir, rest), "utf8"));
+      for (const { kind, findings } of stored.reports) {
+        failed.push(...findings.map((x: { subject: string }) => `${kind} on ${x.subject}`));
+      }
+    }
+    const listed = /by kind and subject: (.*?)(?: and \d+ more\b|, then run)/.exec(said)?.[1];
+    failed.push(...(listed?.split("; ") ?? []));
+    if (said.includes("write in critique/judgement.md")) {
+      const at = report?.at ?? /the report's at: (\S+?)[,;]/.exec(said)?.[1] ?? "";
+      const unjudged = report?.reports.filter((r) => r.verdict === "not judged") ?? [];
+      const kinds = [
+        ...unjudged.map((r) => r.kind),
+        ...(/each kind not judged: ([\w, -]+?)(?:, and |, then)/.exec(said)?.[1]?.split(", ") ??
+          []),
+      ];
+      mkdirSync(join(f.dir, "critique"), { recursive: true });
+      const videos = `${f.id}-9x16.mp4 and ${f.id}-16x9.mp4`;
+      const text = [`Report ${at}. ${videos}.`, ...kinds, ...failed].join("\n");
+      writeFileSync(join(f.dir, "critique/judgement.md"), `${text}\n`);
+    }
+    said = await against(f, "critique");
+    if (said === "") return round;
+  }
+  return said;
+}
+
+describe("the critique's refusal gives all it asks for at once", () => {
+  for (const count of [45, 600]) {
+    test(`${count} failed findings are named within three rounds`, async () => {
+      const f = await atCritique(`failed-${count}`);
+      await failing(f, count);
+      const first = await against(f, "critique");
+      assert.ok(first.length < 12_000, `${first.length} characters`);
+      if (count === 45) assert.match(first, /line number 44/);
+      else assert.match(first, /and \d+ more.*every one stands in critique\/checks\.json/);
+      assert.equal(typeof (await followed(f)), "number");
+    });
+  }
+
+  test("empty and binary notes are mended within two rounds", async () => {
+    const f = await atCritique("junk-notes");
+    mkdirSync(join(f.dir, "critique"), { recursive: true });
+    writeFileSync(join(f.dir, "critique/empty.md"), " ");
+    writeFileSync(join(f.dir, "critique/binary.txt"), Buffer.from([0, 1, 2, 255]));
+    assert.match(await against(f, "critique"), /Next, mend or remove/);
+    const rounds = await followed(f);
+    assert.ok(typeof rounds === "number" && rounds <= 2, String(rounds));
+  });
+
+  const elsewhere = (f: Made) => {
+    const other = join(f.dir, "reviews");
+    mkdirSync(other);
+    return other;
+  };
+  for (const [name, plant, path] of [
+    [
+      "critique as a link in the film",
+      (f: Made) => symlinkSync(elsewhere(f), join(f.dir, "critique")),
+      "critique is a link",
+    ],
+    [
+      "critique as a file",
+      (f: Made) => writeFileSync(join(f.dir, "critique"), "x"),
+      "critique is not a folder",
+    ],
+    [
+      "checks.json as a folder",
+      (f: Made) => mkdirSync(join(f.dir, "critique/checks.json"), { recursive: true }),
+      "critique/checks.json is not a file",
+    ],
+    [
+      "checks.json as a link",
+      (f: Made) => {
+        mkdirSync(join(f.dir, "critique"));
+        symlinkSync(join(elsewhere(f), "checks.json"), join(f.dir, "critique/checks.json"));
+      },
+      "critique/checks.json is a link",
+    ],
+    [
+      "judgement.md as a folder",
+      (f: Made) => mkdirSync(join(f.dir, "critique/judgement.md"), { recursive: true }),
+      "critique/judgement.md is a folder",
+    ],
+  ] as const) {
+    test(`${name} is named and can be moved`, async () => {
+      const id = `odd-${path.replace(/\W+/g, "-")}`;
+      const f = await atCritique(id);
+      plant(f);
+      assert.ok((await against(f, "critique")).includes(path));
+      assert.equal(typeof (await followed(f)), "number");
+    });
+  }
+});
