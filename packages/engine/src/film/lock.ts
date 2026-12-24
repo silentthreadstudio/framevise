@@ -340,20 +340,6 @@ export function lockOf({ dir }: { dir: string }, hashed?: ReadonlyMap<string, st
     if (digest === undefined) throw new Moved();
     return digest;
   };
-  const filesOf = (found: readonly Found[]) =>
-    Object.fromEntries(
-      found.flatMap((f): [string, string][] => {
-        const whole: [string, string] = [f.path, hashOfFile(f)];
-        if (!folders.has(f.path) || f.real === undefined) return [whole];
-        const split = apart(readFilmFile(root, f.path));
-        if (!split) return [whole];
-        return [
-          whole,
-          [beside(f.path, "bare"), split.bare],
-          [beside(f.path, "notes"), split.notes],
-        ];
-      }),
-    );
   const scenes = refs.map((ref, i) => {
     const { id, dur, ...entry } = ref;
     const cues: Record<string, Record<string, number>> = {};
@@ -368,25 +354,33 @@ export function lockOf({ dir }: { dir: string }, hashed?: ReadonlyMap<string, st
       dur,
       entry: hashes(entry),
       cues,
-      files: filesOf(files[i] ?? []),
+      files: Object.fromEntries((files[i] ?? []).map((f) => [f.path, hashOfFile(f)])),
     };
   });
 
   return {
     fps,
     formats: Object.fromEntries(
-      Object.entries(formats).flatMap(([id, { floors: _, ...format }]) => {
-        const { camera, ...size } = format;
-        return [
-          [id, hashOf(format)],
-          [beside(id, "size"), hashOf(size)],
-          [beside(id, "camera"), hashOf(camera)],
-        ];
-      }),
+      Object.entries(formats).map(([id, { floors: _, ...format }]) => [id, hashOf(format)]),
     ),
     text: hashes(text),
     other: hashes(Object.fromEntries(other)),
     scenes,
+    apart: {
+      formats: Object.fromEntries(
+        Object.entries(formats).map(([id, { floors: _, camera, ...size }]) => [
+          id,
+          { size: hashOf(size), camera: hashOf(camera) },
+        ]),
+      ),
+      beats: Object.fromEntries(
+        refs.flatMap((ref) => {
+          const file = posix.join(ref.dir, "beat.json");
+          const parts = partsOfBeat(readFilmFile(root, file));
+          return parts ? [[ref.id, { file, ...parts }]] : [];
+        }),
+      ),
+    },
   };
 }
 
@@ -396,27 +390,19 @@ const hashes = (of: object) =>
 const prefixed = (name: string, of: object) =>
   Object.fromEntries(Object.entries(of).map(([key, value]) => [`${name}.${key}`, value]));
 
-/**
- * The key of a hash of a part of what `name` hashes whole, which only the owner's list reads. No
- * path or format holds the NUL, and a fingerprint kept before these has none of them.
- */
-const beside = (name: string, part: "bare" | "notes" | "size" | "camera") => `${name}\0${part}`;
-const isBeside = (key: string) => key.includes("\0");
-
-/**
- * `beat.json` without its effects, in two: its notes on what is seen and not read, and the rest,
- * which can move something. None for a file that cannot be read so.
- */
-function apart(bytes: Buffer): { bare: string; notes: string } | undefined {
+/** A `beat.json` in the parts `FilmLock.apart` names; none for a file that cannot be read so. */
+function partsOfBeat(bytes: Buffer): { times: string; notes: string; rest: string } | undefined {
   try {
-    const { sfx: _, glanceAreas, text, ...beat } = JSON.parse(bytes.toString("utf8"));
+    const beat = JSON.parse(bytes.toString("utf8"));
+    const { sfx: _, cues, triggers, glanceAreas, text, ...rest } = beat;
     const shown = text?.map(({ glance, ...entry }: Noted) => ({ entry, glance }));
     return {
-      bare: hashOf({ ...beat, text: shown?.map((t: Shown) => t.entry) }),
+      times: hashOf({ cues, triggers }),
       notes: hashOf({
         glanceAreas,
         glances: shown?.flatMap((t: Shown) => (t.glance ? [[t.entry.id, t.glance]] : [])) ?? [],
       }),
+      rest: hashOf({ ...rest, text: shown?.map((t: Shown) => t.entry) }),
     };
   } catch {
     return undefined;
@@ -463,6 +449,8 @@ interface Difference {
   owner?: string;
   /** His line saying that a scene's page or movement files differ. */
   moves?: true;
+  /** His line saying that a scene's notes differ, which moves nothing. */
+  note?: true;
 }
 
 /** A field of `film.json` that moves something, as the owner reads it. */
@@ -496,7 +484,6 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
   const say = (said: string, scene?: number, owner = said) => add({ said, owner }, scene);
   if (was.fps !== is.fps) say(`the film runs at ${is.fps} fps, not ${was.fps}`);
   for (const [id, how] of changes(was.formats, is.formats)) {
-    if (isBeside(id)) continue;
     const said = {
       new: `a new format ${id}`,
       gone: `format ${id} was taken out`,
@@ -507,15 +494,24 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
       continue;
     }
     add({ said });
-    for (const owner of formatWords(was.formats, is.formats, id)) add({ owner });
+    for (const owner of formatWords(was, is, id)) add({ owner });
   }
-  for (const [id, how] of changes(was.text, is.text)) {
-    say(`the words on screen "${id}" ${FIELD_SAID[how]}`);
-  }
+  const words = changes(was.text, is.text);
+  for (const [id, how] of words) add({ said: `the words on screen "${id}" ${FIELD_SAID[how]}` });
+  for (const owner of wordLines(words)) add({ owner });
   for (const [name, how] of changes(was.other, is.other)) {
     const owner = `${FILM_FIELDS[name] ?? "one of the film's settings"} ${FIELD_SAID[how]}`;
     say(`film.json's ${name} changed`, undefined, owner);
   }
+
+  const byFile = (lock: FilmLock) =>
+    new Map(Object.values(lock.apart?.beats ?? {}).map((b) => [b.file, b]));
+  const parted = [byFile(was), byFile(is)] as const;
+  /** Whether a part of a `beat.json` is as it was; unknown where a fingerprint kept none. */
+  const same = (path: string, part: "times" | "notes" | "rest") => {
+    const [old, now] = parted.map((of) => of.get(path)?.[part]);
+    return old === undefined || now === undefined ? undefined : old === now;
+  };
 
   const before = new Map(was.scenes.map((s) => [s.id, s]));
   const now = new Set(is.scenes.map((s) => s.id));
@@ -539,30 +535,32 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
     }
     const cued = cueDifferences(old.cues, scene.cues, name);
     const moments = cueWords(old.cues, scene.cues, { was: was.fps, is: is.fps }, name);
-    const changed = changes(old.files, scene.files).filter(([path]) => !isBeside(path));
-    /** Whether a part of a `beat.json` is as it was; unknown in a fingerprint that kept none. */
-    const same = (path: string, part: "bare" | "notes") => {
-      const [before, after] = [old.files, scene.files].map((of) => of[beside(path, part)]);
-      return before === undefined ? undefined : before === after;
-    };
+    const changed = changes(old.files, scene.files);
     // A cue already named says what changed in its own file.
-    const toldBy = (cues: string[]) =>
-      changed.filter(
-        ([path, how]) => !(cues.length > 0 && path.endsWith("/beat.json") && how === "changed"),
-      );
-    const files = toldBy(cued);
+    const files = changed.filter(
+      ([path, how]) => !(cued.length > 0 && path.endsWith("/beat.json") && how === "changed"),
+    );
+    /**
+     * Whether a file that differs can move more than the moments tell. At another frame rate a
+     * moment may be held back as rounding, so a `beat.json` with other times is told all the same.
+     */
+    const untold = ([path, how]: [string, How]) => {
+      if (how !== "changed" || !path.endsWith("/beat.json")) return true;
+      if (same(path, "rest") === false) return true;
+      return same(path, "times") !== true && (moments.length === 0 || was.fps !== is.fps);
+    };
     // Before the fields and cues, so that a cut line never leaves it out.
-    if (toldBy(moments).some(([path, how]) => !(how === "changed" && same(path, "bare")))) {
-      add({ owner: `${name}'s page or movement changed`, moves: true }, i);
-    }
+    if (changed.some(untold)) add({ owner: `${name}'s page or movement changed`, moves: true }, i);
     for (const [field, how] of changes(old.entry, scene.entry)) {
       const owner = SCENE_FIELDS[field]?.(name) ?? `one of ${name}'s settings`;
       say(`${name}'s ${field} in film.json ${FIELD_SAID[how]}`, i, `${owner} ${FIELD_SAID[how]}`);
     }
     for (const said of cued) add({ said }, i);
     for (const owner of moments) add({ owner }, i);
-    if (changed.some(([path, how]) => how === "changed" && same(path, "notes") === false)) {
-      add({ owner: `${name}'s notes on what is seen and not read changed` }, i);
+    // Its own notes alone: a scene served another's file has none of its own in it.
+    const own = is.apart?.beats[scene.id]?.file;
+    if (own && changed.some(([path]) => path === own) && same(own, "notes") === false) {
+      add({ owner: `${name}'s notes on what is seen and not read changed`, note: true }, i);
     }
     for (const [path, how] of files) {
       const said = { new: "is new", gone: "is gone", changed: "changed" };
@@ -592,6 +590,8 @@ interface Line {
   scene?: number;
   /** It says that a scene's page or movement changed. */
   moves?: true;
+  /** That the scene's notes changed, said after the rest. */
+  note?: string;
 }
 
 /** Numbers in their order, three or more in a row as one: "1 to 3, 5 and 6". */
@@ -620,43 +620,75 @@ function joined(lines: readonly Line[]): readonly Line[] {
 
 /**
  * The differences for the owner: one line for each scene, and one for each of the film's own. A
- * list too long joins the scenes of which only the page or movement changed. Neither a line of the
+ * list too long takes the notes out of the scenes' lines into one line, which takes no place from
+ * another, and joins the scenes of which only the page or movement changed. Neither a line of the
  * film's own nor one that says a page or movement changed is left out, however many there are.
  */
 export function pageLines(was: FilmLock, is: FilmLock): string[] {
   let lines: readonly Line[] = [];
   const scenes = new Map<number, Line>();
   const ofFilm = new Set<string>();
-  for (const { scene, owner, moves } of compare(was, is)) {
+  for (const { scene, owner, moves, note } of compare(was, is)) {
     // Two fields may read the same to him.
     if (owner === undefined || (scene === undefined && ofFilm.has(owner))) continue;
     if (scene === undefined) ofFilm.add(owner);
     let line = scene === undefined ? undefined : scenes.get(scene);
-    if (line) line.said.push(owner);
-    else {
-      line = { said: [owner], ...(scene === undefined ? {} : { scene }) };
+    if (!line) {
+      line = { said: [], ...(scene === undefined ? {} : { scene }) };
       lines = [...lines, line];
       if (scene !== undefined) scenes.set(scene, line);
     }
+    if (note) line.note = owner;
+    else line.said.push(owner);
     if (moves) line.moves = true;
   }
-  if (lines.length > LINES_MAX) lines = joined(lines);
+  let notes: string[] = [];
+  if (lines.length > LINES_MAX) {
+    notes = notesLine(lines);
+    for (const line of lines) delete line.note;
+    lines = joined(lines.filter((line) => line.said.length > 0));
+  }
   const must = (line: Line) => line.scene === undefined || line.moves === true;
   let spare = Math.max(0, LINES_MAX - lines.filter(must).length);
   const kept = lines.filter((line) => must(line) || spare-- > 0);
-  const said = kept.map((line) => capped(line.said, ON_LINE_MAX).join("; "));
+  const said = kept.map(({ said, note }) =>
+    capped(note ? [...said, note] : said, ON_LINE_MAX).join("; "),
+  );
   const left = lines.length - kept.length;
-  return left > 0 ? [...said, `and ${left} more`] : said;
+  return [...said, ...notes, ...(left > 0 ? [`and ${left} more`] : [])];
+}
+
+/** The scenes' notes as one line, or none. */
+function notesLine(lines: readonly Line[]): string[] {
+  const noted = lines.filter((line) => line.note !== undefined);
+  if (noted.length < 2) return noted.flatMap((line) => line.note ?? []);
+  const scenes = numbered(noted.map((line) => (line.scene ?? 0) + 1));
+  return [`the notes on what is seen and not read changed in scenes ${scenes}`];
+}
+
+const WORDS_SAID = { new: "are new", gone: "were taken out", changed: "changed" };
+
+/** The words on screen that differ, a line each; many new or removed ones are one line. */
+function wordLines(words: readonly [id: string, how: How][]): string[] {
+  return (["new", "gone", "changed"] as const).flatMap((kind) => {
+    const ids = words.filter(([, how]) => how === kind).map(([id]) => `"${id}"`);
+    if (kind === "changed" || ids.length <= ON_LINE_MAX) {
+      return ids.map((id) => `the words on screen ${id} ${WORDS_SAID[kind]}`);
+    }
+    const some = capped(ids, ON_LINE_MAX);
+    const named = `${some.slice(0, -1).join(", ")} ${some.at(-1)}`;
+    return [`${ids.length} words on screen ${WORDS_SAID[kind]}: ${named}`];
+  });
 }
 
 /** What changed of a format that is in both, as the owner reads it. */
-function formatWords(was: FilmLock["formats"], is: FilmLock["formats"], id: string): string[] {
-  const differs = (part: "size" | "camera") => was[beside(id, part)] !== is[beside(id, part)];
+function formatWords(was: FilmLock, is: FilmLock, id: string): string[] {
+  const [old, now] = [was.apart?.formats[id], is.apart?.formats[id]];
   // A fingerprint kept before the two were told apart.
-  if (was[beside(id, "size")] === undefined) return [`the settings of format ${id} changed`];
+  if (!old || !now) return [`the settings of format ${id} changed`];
   return [
-    ...(differs("size") ? [`the size or safe zones of format ${id} changed`] : []),
-    ...(differs("camera") ? [`the camera's limit in format ${id} changed`] : []),
+    ...(old.size === now.size ? [] : [`the size or safe zones of format ${id} changed`]),
+    ...(old.camera === now.camera ? [] : [`the camera's limit in format ${id} changed`]),
   ];
 }
 

@@ -134,3 +134,21 @@ describe("a timeline", () => {
     }
   });
 });
+
+describe("a submission's film fingerprint", () => {
+  const scene = { id: "b1", dur: 2, entry: {}, cues: {}, files: {} };
+  const lock = { fps: 25, formats: {}, text: {}, other: {}, scenes: [scene] };
+  const stage = { id: "script", agent: "a", skill: "s", refs: [], expects: [], allowedJobs: [] };
+  const apart = {
+    formats: { "9x16": { size: "a", camera: "b" } },
+    beats: { b1: { file: "beats/b1/beat.json", times: "a", notes: "b", rest: "c" } },
+  };
+
+  test("reads with its parts and without them, and takes no part it does not name", () => {
+    assert.ok(ok(Submission, { ...stage, lock }));
+    assert.ok(ok(Submission, { ...stage, lock: { ...lock, apart } }));
+    const more = { ...apart, other: {} };
+    assert.ok(!ok(Submission, { ...stage, lock: { ...lock, apart: more } }));
+    assert.ok(!ok(Submission, { ...stage, lock: { ...lock, apart: { formats: {} } } }));
+  });
+});

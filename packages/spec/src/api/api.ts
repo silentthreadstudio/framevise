@@ -101,6 +101,29 @@ export const FilmLock = z.strictObject({
       files: Hashes,
     }),
   ),
+  /**
+   * Parts of what `formats` and each scene's `beat.json` hash whole above, so that the owner's list
+   * can say what of them differs; nothing is refused by these. A format is its `camera` and the rest
+   * (`size`, floors left out). A scene's own `beat.json`, by scene id with its path, is its cues and
+   * triggers (`times`), its notes on what is seen and not read (`notes`: each text's `glance` and
+   * `glanceAreas`) and the `rest`, effects left out. The path says whose notes a file holds, where
+   * one scene is served another's. A fingerprint kept before this field has none, and an engine that
+   * does not know it skips it.
+   */
+  apart: z
+    .strictObject({
+      formats: z.record(z.string(), z.strictObject({ size: z.string(), camera: z.string() })),
+      beats: z.record(
+        z.string(),
+        z.strictObject({
+          file: z.string(),
+          times: z.string(),
+          notes: z.string(),
+          rest: z.string(),
+        }),
+      ),
+    })
+    .optional(),
   /** What differed from the grey film at this submit, as the page lists it: a line each. */
   since: z.array(z.string()).optional(),
 });

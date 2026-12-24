@@ -22,7 +22,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { after, describe } from "node:test";
-import { DEFAULT_HYPERFRAMES_VERSION, DEFAULT_STAGES, type Verdict } from "@framevise/spec";
+import {
+  DEFAULT_HYPERFRAMES_VERSION,
+  DEFAULT_STAGES,
+  type FilmLock,
+  type Verdict,
+} from "@framevise/spec";
 import { buildCueFile } from "../../src/api/cues.ts";
 import { openFilms } from "../../src/api/films.ts";
 import { createPage } from "../../src/api/page.ts";
@@ -656,8 +661,8 @@ describe("what a refusal and the page say", () => {
     });
     // The film's own lines all show; only a scene's line without movement gives way.
     const lines = pageLines(lock, lockOf({ dir: r.dir }));
-    assert.equal(lines.length, 32);
-    assert.doesNotMatch(lines.join(), / more/);
+    assert.equal(lines.length, 3);
+    assert.equal(lines[0], '30 words on screen are new: "w0", "w1", "w2", "w3" and 26 more');
   });
 
   test("the browser's gate page lists what moved, names from the film escaped", async () => {
@@ -737,7 +742,7 @@ describe("the owner's list speaks plainly; the refusal names the file", () => {
       });
       r.write("beats/b2/move.js", "// moved");
     });
-    assert.equal(owner.length, 31);
+    assert.equal(owner.length, 2);
     assert.equal(owner.at(-1), "scene 2's page or movement changed");
   });
 
@@ -1024,28 +1029,40 @@ describe("a long list", () => {
     assert.ok(agent.includes("beats/b24/move.js changed"), "the refusal names each file");
   });
 
+  /** A film of `n` scenes with `words` more words on screen. */
+  const worded = (n: number, words: number) => (dir: string) => {
+    scenes(n)(dir);
+    const file = join(dir, "film.json");
+    const json = JSON.parse(readFileSync(file, "utf8"));
+    for (let i = 0; i < words; i++) json.world.text[`w${i}`] = { en: "x" };
+    writeFileSync(file, JSON.stringify(json));
+  };
+
   test("joins around a scene with more to tell, which keeps its own line", async () => {
-    const { owner } = await since((r) => {
-      move(r, [1, 2, 3, 5, 6, ...upTo(24).slice(7)]);
-      film(r, (f) => {
-        f.beats[1].dur = 0.8;
-        const text = f.world.text as Record<string, { en: string }>;
-        for (let i = 0; i < 13; i++) text[`w${i}`] = { en: "x" };
-      });
-      for (let n = 4; n <= 24; n += 3) {
-        r.change("film.json", (value) => {
-          const all = value.beats as { dur: number }[];
-          (all[n - 1] as { dur: number }).dur = 0.8;
+    const { owner } = await since(
+      (r) => {
+        move(r, [1, 2, 3, 5, 6, ...upTo(24).slice(7)]);
+        film(r, (f) => {
+          f.beats[1].dur = 0.8;
+          const text = f.world.text as Record<string, { en: string }>;
+          for (let i = 0; i < 13; i++) text[`w${i}`] = { en: "y" };
         });
-      }
-    }, scenes(24));
+        for (let n = 4; n <= 24; n += 3) {
+          r.change("film.json", (value) => {
+            const all = value.beats as { dur: number }[];
+            (all[n - 1] as { dur: number }).dur = 0.8;
+          });
+        }
+      },
+      worded(24, 13),
+    );
     const plain = owner.find((l) => l.startsWith("the page or movement of"));
     assert.equal(
       plain,
       "the page or movement of scenes 1, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23 and 24 changed",
     );
     assert.ok(owner.includes("scene 2 is 0.4 s longer; scene 2's page or movement changed"));
-    // 13 words, the joined line and 6 scenes with more: scenes 4 and 7 moved nothing.
+    // 13 changed words, the joined line and 6 scenes with more: scenes 4 and 7 moved nothing.
     assert.equal(owner.at(-1), "and 2 more", "a scene without movement gives way");
     assert.equal(owner.length, 21);
   });
@@ -1123,14 +1140,157 @@ describe("a note and a camera are not told as movement or size", () => {
       camera(r, false);
       edit(r, (b) => Object.assign(b.text[0] as Json, { glance: "another" }));
     }, noted);
-    for (const of of [lock.formats, ...lock.scenes.map((s) => s.files)]) {
-      for (const key of Object.keys(of)) if (key.includes("\0")) delete of[key];
-    }
+    delete lock.apart;
     assert.deepEqual(pageLines(lock, now), [
       "the settings of format 9x16 changed",
       "scene 1's page or movement changed",
     ]);
     assert.deepEqual(differences(lock, now), [SIZE, "beats/b1/beat.json changed"]);
+  });
+});
+
+describe("a moment held back as rounding", () => {
+  /** At 24 fps before, then "land" moved by 0.08 s, and "go" by `go` seconds. */
+  const at24 = (dir: string) => {
+    const file = join(dir, "film.json");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"fps":25', '"fps":24'));
+    const json = JSON.parse(readFileSync(join(dir, "beats/b1/beat.json"), "utf8"));
+    json.cues = { land: { t: 0.08 }, go: { t: 0.2 } };
+    writeFileSync(join(dir, "beats/b1/beat.json"), JSON.stringify(json));
+  };
+  const moving = (go: number) => (r: Rig) => {
+    film(r, (f) => Object.assign(f, { fps: 25 }));
+    beat(r, "b1", (b) => {
+      b.cues.land = { t: 0.16 };
+      b.cues.go = { t: 0.2 + go };
+    });
+  };
+  const WANT = [
+    "the film runs at 25 fps, not 24",
+    `scene 1's page or movement changed; the moment "go" in scene 1 comes 0.19 s later`,
+  ];
+
+  test("does not vanish because another moment of its scene is told", async () => {
+    const { owner } = await since(moving(0.2), at24);
+    assert.deepEqual(owner, WANT);
+  });
+
+  test("nor against a fingerprint that kept no parts", async () => {
+    const { lock, now } = await since(moving(0.2), at24);
+    delete lock.apart;
+    assert.deepEqual(pageLines(lock, now), WANT);
+  });
+});
+
+describe("a told moment hides nothing else of its beat.json", () => {
+  test("a text that leaves later beside a moved moment", async () => {
+    const shown = (dir: string) => {
+      const file = join(dir, "beats/b1/beat.json");
+      const json = JSON.parse(readFileSync(file, "utf8"));
+      json.text = [{ id: "hook", on: { t: 0 }, off: { t: 0.2 } }];
+      writeFileSync(file, JSON.stringify(json));
+    };
+    const { owner } = await since(
+      (r) =>
+        r.change("beats/b1/beat.json", (b) => {
+          (b.cues as Json).land = { t: 0.24 };
+          Object.assign((b.text as Json[])[0] as Json, { off: { t: 0.3 } });
+        }),
+      shown,
+    );
+    assert.deepEqual(owner, [
+      `scene 1's page or movement changed; the moment "land" in scene 1 comes 0.04 s later`,
+    ]);
+  });
+});
+
+describe("a scene served another scene's beat.json", () => {
+  /** b2's page lies in b1's folder. */
+  const shared = (dir: string) => {
+    const file = join(dir, "beats/b1/beat.json");
+    const json = JSON.parse(readFileSync(file, "utf8"));
+    json.glanceAreas = [{ box: { "9x16": { x: 0, y: 0, w: 9, h: 9 } }, glance: "code" }];
+    writeFileSync(file, JSON.stringify(json));
+    repage(dir, "b2", "beats/b1");
+  };
+
+  test("is not told the other's note as its own", async () => {
+    const { owner, agent } = await since(
+      (r) =>
+        r.change("beats/b1/beat.json", (b) => {
+          Object.assign((b.glanceAreas as Json[])[0] as Json, { glance: "a sign" });
+        }),
+      shared,
+    );
+    assert.deepEqual(owner, ["scene 1's notes on what is seen and not read changed"]);
+    assert.ok(agent.includes("beats/b1/beat.json changed"));
+  });
+});
+
+describe("notes and many words take no place from a change", () => {
+  test("notes in 23 scenes leave the length of the 24th", async () => {
+    const noted = (dir: string) => {
+      scenes(24)(dir);
+      for (let i = 1; i <= 24; i++) {
+        const file = join(dir, `beats/b${i}/beat.json`);
+        const json = JSON.parse(readFileSync(file, "utf8"));
+        json.glanceAreas = [];
+        writeFileSync(file, JSON.stringify(json));
+      }
+    };
+    const { owner } = await since((r) => {
+      for (let i = 1; i <= 23; i++) r.change(`beats/b${i}/beat.json`, (b) => delete b.glanceAreas);
+      r.change("film.json", (f) => Object.assign((f.beats as Json[])[23] as Json, { dur: 9 }));
+    }, noted);
+    assert.deepEqual(owner, [
+      "scene 24 is 8.6 s longer",
+      "the notes on what is seen and not read changed in scenes 1 to 23",
+    ]);
+  });
+
+  test("many removed words are one line, a few a line each", async () => {
+    const worded = (dir: string) => {
+      const file = join(dir, "film.json");
+      const json = JSON.parse(readFileSync(file, "utf8"));
+      for (let i = 0; i < 6; i++) json.world.text[`w${i}`] = { en: "x" };
+      writeFileSync(file, JSON.stringify(json));
+    };
+    const { owner, agent } = await since(
+      (r) =>
+        r.change("film.json", (f) => {
+          const text = (f.world as { text: Json }).text;
+          for (let i = 0; i < 6; i++) delete text[`w${i}`];
+          text.one = { en: "x" };
+        }),
+      worded,
+    );
+    assert.deepEqual(owner, [
+      'the words on screen "one" are new',
+      '6 words on screen were taken out: "w0", "w1", "w2", "w3" and 2 more',
+    ]);
+    assert.ok(agent.includes('the words on screen "one" is new'), "the refusal is as it was");
+  });
+});
+
+describe("the fingerprint's parts in the journal", () => {
+  test("are read back, and one kept without them says nothing moved", async () => {
+    const r = await rig();
+    const now = lockOf({ dir: r.dir });
+    const { apart: _, ...without } = now;
+    for (const [id, lock] of [
+      ["script", now],
+      ["look", without],
+    ] as const) {
+      const stage = stageGraph().stages.find((s) => s.id === id);
+      assert.ok(stage);
+      r.journal.appendStage("demo", { ...stage, lock });
+    }
+    const [kept, older] = r.journal.submissions("demo").map((s) => s.stage.lock as FilmLock);
+    assert.deepEqual(kept, now);
+    assert.deepEqual(differences(older as FilmLock, now), []);
+    assert.deepEqual(pageLines(older as FilmLock, now), []);
+    assert.deepEqual(differences(now, older as FilmLock), []);
+    assert.ok(Object.keys(now.formats).every((id) => !id.includes("\0")));
   });
 });
 
@@ -1159,7 +1319,8 @@ describe("the owner reads a moment in seconds", () => {
     });
     assert.deepEqual(owner, [
       "the film runs at 60 fps, not 25",
-      'the moment "land" in scene 1 comes 0.1 s later',
+      // At another rate a changed time is also told as movement: one held back as rounding may be in it.
+      `scene 1's page or movement changed; the moment "land" in scene 1 comes 0.1 s later`,
     ]);
   });
 });
