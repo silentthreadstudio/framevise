@@ -35,6 +35,7 @@ import { publishing } from "../../src/api/room/events.ts";
 import { createRoom } from "../../src/api/room/index.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
 import { createApi } from "../../src/api/server.ts";
+import { judgesMade } from "../../src/api/submitted.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { pictureOf } from "../../src/film/made.ts";
@@ -1682,5 +1683,68 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     const said = await approval(r, "beat");
     assert.match(said, /beats\/b1\/idea\.md and beats\/b1\/my\?shot\.png were saved/);
     assert.match(said, /Then press approve again/);
+  });
+});
+
+describe("a file framevise did not make is never one to delete", () => {
+  const judged = stageGraph().stages.filter(judgesMade);
+  /** A video's place in the step, and a name beside it that is no video of the film. */
+  const places: Record<string, [string, string]> = {
+    script: ["film/animatic/demo-9x16.mp4", "film/animatic/mine.mp4"],
+    assemble: ["film/renders/demo-9x16.mp4", "film/renders/mine.mp4"],
+    beat: ["beats/b2/renders/b2-9x16.mp4", "beats/b2/renders/mine.mp4"],
+    film: ["film/renders/demo-9x16.mp4", "film/renders/mine.mp4"],
+  };
+  const contents = {
+    "a video of the film's size": () => video(64, 96, 25, "green"),
+    "a video of another size": () => video(32, 32, 25, "green"),
+    "no video at all": () => {
+      const file = join(tmp, "mine.txt");
+      writeFileSync(file, "mine");
+      return file;
+    },
+  };
+
+  test("every step that judges videos is covered", () => {
+    assert.deepEqual(judged.map((s) => s.id).sort(), Object.keys(places).sort());
+  });
+
+  for (const { id: step } of judged) {
+    test(`at the ${step} step, under any name, linked or not`, async () => {
+      const r = await rig({ at: step });
+      for (const id of ["b1", "b2"]) await draw(r, id);
+      if (step === "script") await r.deliverables("film/animatic");
+      if (step === "assemble" || step === "film") await r.deliverables();
+      const own = join(dirname(r.dir), "original.mp4");
+      for (const path of places[step] ?? []) {
+        for (const [kind, content] of Object.entries(contents)) {
+          for (const linked of [false, true]) {
+            const what = `${path}: ${kind}${linked ? ", linked" : ""}`;
+            mkdirSync(dirname(join(r.dir, path)), { recursive: true });
+            rmSync(join(r.dir, path), { force: true });
+            rmSync(own, { force: true });
+            if (linked) {
+              copyFileSync(content(), own);
+              linkSync(own, join(r.dir, path));
+            } else copyFileSync(content(), join(r.dir, path));
+            const miss = (await r.misses()).find((m) => m.message.includes(path));
+            assert.ok(miss, what);
+            assert.match(miss.message, /move it elsewhere/, what);
+            assert.doesNotMatch(miss.message, /delete|Removing|hard link/, what);
+            rmSync(join(r.dir, path));
+          }
+        }
+      }
+    });
+  }
+
+  test("a video framevise made and a person changed is not one to delete, linked too", async () => {
+    const r = await rig();
+    await r.deliverables();
+    copyFileSync(video(64, 96, 25, "green"), join(r.dir, DELIVERABLE));
+    linkSync(join(r.dir, DELIVERABLE), join(r.dir, "second-name.mp4"));
+    const said = await r.said();
+    assert.match(said, /framevise did not make .*move it elsewhere/);
+    assert.doesNotMatch(said, /delete|Removing|hard link/);
   });
 });

@@ -385,16 +385,17 @@ async function judge(
         `${path} is no video of the film as it is now, which framevise makes under its own names: ${away}`,
       );
     }
-    // The gate's page does not serve such a file, so it is not sent to the owner either.
-    if (lstatSync(file).nlink > 1) {
-      return inFolder(
-        `${path} is also saved somewhere else under a second name (a hard link), so framevise cannot show it. Removing the other name is enough; or else delete ${path}, then run ${await make(video, true)}`,
-      );
-    }
     const sized = await sizeFault(file, path, spec as BeatFilm, video);
     if (sized !== undefined) return `${sized}: ${keep}run ${await make(video, true)}`;
     if (!made) {
       return `framevise did not make ${path}, or it was changed since: ${keep}run ${await make(video, true)}`;
+    }
+    // The gate's page does not serve such a file, so it is not sent to the owner either. Only of
+    // framevise's own: another's second name may be the only one a person knows it by.
+    if (lstatSync(file).nlink > 1) {
+      return inFolder(
+        `${path} is also saved somewhere else under a second name (a hard link), so framevise cannot show it. Removing the other name is enough; or else delete ${path}, then run ${await make(video, true)}`,
+      );
     }
     const why = await stale(folder, video, made.from, sha256);
     if (typeof why === "object") return why;
