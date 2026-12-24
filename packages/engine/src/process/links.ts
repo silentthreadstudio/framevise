@@ -1,8 +1,9 @@
-/** What a submit tells of the film folder's links. */
+/** What a submit tells of the film folder and refuses nothing for: its links, its title. */
 import { readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { said } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
+import { readFilmJson } from "../film/read.ts";
 
 /** The entries looked at and the links named at most, so a big folder stays quick. */
 const LINKS_LOOKED = 5000;
@@ -47,4 +48,17 @@ export function linkNotes(dir: string): string[] {
     walk(realpathSync(dir), "");
   } catch {}
   return cut ? [...notes, LINKS_CUT] : notes;
+}
+
+export const TITLE_NOTE =
+  "film.json \"title\" is still the folder's name: set it to the film's name, a few words from idea.md";
+
+/** Said when `film.json` still names the film as its folder does; nothing when it cannot be read. */
+export function titleNotes(dir: string): string[] {
+  try {
+    const film = readFilmJson(dir, "film.json") as { title?: unknown } | null;
+    return film?.title === basename(dir) ? [TITLE_NOTE] : [];
+  } catch {
+    return [];
+  }
 }

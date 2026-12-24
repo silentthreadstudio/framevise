@@ -25,11 +25,13 @@ import {
   type GateOption,
   ROOM_ORIGIN,
   ROOM_TEXT_MAX,
+  ROOM_TITLE_MAX,
   type RoomFile,
   type RoomSubmission,
   sketchVideo,
   sketchWords,
 } from "@framevise/spec";
+import { printable } from "../client/registry.ts";
 import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
@@ -936,7 +938,7 @@ function gateBody(view: View, ask: Ask): string {
 
   return `<a class="skip" href="#decision">Go to the decision</a>
 <header>
-<p class="meta">framevise · ${text(film.slug)}${film.process.mode === "lab" ? " · lab" : ""}</p>
+<p class="meta">framevise · ${text(named(film))}${film.process.mode === "lab" ? " · lab" : ""}</p>
 <h1>${read ? "Approve the research" : `Review ${text(gate.stage)}`}</h1>
 <p class="meta">${read ? standing(gate) : `Stage <b>${text(gate.stage)}</b>: ${gate.status}`}</p>
 <p class="folder${read ? " meta" : ""}"><span class="meta">Film folder</span> <code${read ? ' class="path"' : ""}>${read ? pathed(film.dir) : text(film.dir)}</code></p>
@@ -1212,6 +1214,17 @@ function size(bytes: number): string {
 
 const fileId = (path: string) =>
   `file-${createHash("sha256").update(path).digest("hex").slice(0, 16)}`;
+
+/** The film's title with its slug beside it, or the slug when `film.json` has no other to read. */
+function named(film: Film): string {
+  try {
+    const { title } = readFilmJson(film.dir, "film.json") as { title?: unknown };
+    const said = typeof title === "string" ? printable(title.trim()).slice(0, ROOM_TITLE_MAX) : "";
+    return said && said !== film.slug ? `${said} (${film.slug})` : film.slug;
+  } catch {
+    return film.slug;
+  }
+}
 
 /** A name or a line of a film, safe to put in the page: what turns text round is spelled out. */
 const text = (value: string) => escapeHtml(spelled(value));

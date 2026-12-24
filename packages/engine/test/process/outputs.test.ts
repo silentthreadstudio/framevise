@@ -27,7 +27,7 @@ import { briefFor } from "../../src/film/briefs/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
-import { LINKS_CUT, linkNotes } from "../../src/process/links.ts";
+import { LINKS_CUT, linkNotes, TITLE_NOTE } from "../../src/process/links.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 
 const option = {
@@ -213,6 +213,7 @@ describe("submit on a new film", () => {
   test("tells the agent at submit of a link that leads outside the film", () =>
     withFilm("film", async (rig) => {
       research(rig);
+      rig.put("film.json", JSON.stringify({ ...FILM, title: "Named" }));
       rig.put("research/kept.md", "x");
       rig.link("research/inside.md", "kept.md");
       rig.link("research/elsewhere", tmpdir());
@@ -227,6 +228,7 @@ describe("submit on a new film", () => {
   test("takes a link to the film's own folder as inside it", () =>
     withFilm("film", async (rig) => {
       research(rig);
+      rig.put("film.json", JSON.stringify({ ...FILM, title: "Named" }));
       rig.link("research/self", "..");
       const answer = await rig.process.submit("research");
       assert.ok(answer.ok);
@@ -270,8 +272,34 @@ describe("submit on a new film", () => {
     }));
 
   test("asks the research step to title the film", () => {
-    assert.ok(briefFor("research")?.some((line) => line.includes('"title"')));
+    const line = briefFor("research")?.find((l) => l.includes('"title"'));
+    assert.match(line ?? "", /film\.json.*Keep one the owner gave\./);
+    assert.ok(!briefFor("script")?.some((l) => l.includes('"title"')));
   });
+
+  test("notes at the research submit a title that is still the folder's name", () =>
+    withFilm("film", async (rig) => {
+      research(rig);
+      const answer = await rig.process.submit("research");
+      assert.ok(answer.ok);
+      assert.deepEqual(answer.notes, [TITLE_NOTE]);
+    }));
+
+  test("has no title note once the film is named, nor at a later step", () =>
+    withFilm("film", async (rig) => {
+      research(rig);
+      rig.put("film.json", JSON.stringify({ ...FILM, title: "Where a request goes" }));
+      const answer = await rig.process.submit("research");
+      assert.ok(answer.ok);
+      assert.equal(answer.notes, undefined);
+      await rig.process.decide(rig.process.openGate("research").gate_id, "approve", "ok");
+      rig.put("film.json", JSON.stringify(FILM));
+      rig.put("concepts.md", "One option.");
+      concept(rig, option);
+      const later = await rig.process.submit("concept", [{ id: option.id, line: option.sentence }]);
+      assert.ok(later.ok);
+      assert.ok(!later.notes?.includes(TITLE_NOTE));
+    }));
 
   test("a title set later asks for no research or concept approval again", () =>
     withFilm("film", async (rig) => {

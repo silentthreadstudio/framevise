@@ -134,6 +134,29 @@ describe("the research page", () => {
       assert.match((await read()).text, /You approved this\./);
     }));
 
+  const titled = (title: string) => JSON.stringify({ id: "one-bit", title });
+
+  test("heads the page with the film's title, and the slug beside it", () =>
+    withResearch({ ...FILM, "film.json": titled("Back to the shelf") }, async ({ film, read }) => {
+      assert.match((await read()).text, /framevise · Back to the shelf \(one-bit\)/);
+      put(film, "film.json", titled("one-bit"));
+      assert.match((await read()).text, /framevise · one-bit( · lab)?<\/p>/);
+      put(film, "film.json", "{");
+      assert.match((await read()).text, /framevise · one-bit( · lab)?<\/p>/);
+    }));
+
+  test("escapes an odd title as it does the rest of the page", () =>
+    withResearch(
+      { ...FILM, "film.json": titled('<img src=x> & "q"\n\u202eend') },
+      async ({ read }) => {
+        const { text } = await read();
+        const written = "&#60;img src=x&#62; &#38; &#34;q&#34;??end (one-bit)";
+        assert.ok(text.includes(`framevise · ${written}`), "title");
+        assert.equal(text.includes("<img src=x>"), false);
+        assert.equal(text.includes("\u202e"), false);
+      },
+    ));
+
   test("shows what a film has, and says nothing of what it lacks", () =>
     withResearch(
       { "research/subject.md": "# S\n\nOnly this.\n", ...measured },

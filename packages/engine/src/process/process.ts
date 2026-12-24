@@ -40,7 +40,7 @@ import { gateId, MAX_WAIT_MS, openGates, SKIPPED_HINT } from "../gates/index.ts"
 import type { Journal } from "../journal/index.ts";
 import { type GateState, listed, openApprovals, type View } from "./approvals.ts";
 import { approvalsOf, type Inputs, SKETCHES, SKETCHES_TOLD } from "./inputs.ts";
-import { linkNotes } from "./links.ts";
+import { linkNotes, titleNotes } from "./links.ts";
 import { parseRecord, RefusalError } from "./refusal.ts";
 import { sketchNotes, sketchRound, sketchTold, toldOf, toldUnlooked } from "./sketches.ts";
 
@@ -367,6 +367,7 @@ export function openProcess({
         : [
             ...sketchNotes(dir, record, sketchRound(journal, film), live, unlooked),
             ...linkNotes(dir),
+            ...(id === "research" ? titleNotes(dir) : []),
           ];
       // The notes marked the records: what is held is what they tell now.
       if (made && SKETCHES_TOLD in made) made[SKETCHES_TOLD] = sketchTold(dir);
