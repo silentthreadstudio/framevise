@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { Beat, BeatRef } from "@framevise/spec";
+import { type Beat, type BeatRef, frameAtOrAfter, sourceFrame } from "@framevise/spec";
 import { beatTakes, buildCues, parseTake, takeSoundCues, type Word } from "../../src/cues/index.ts";
 import { beat, beatRef } from "./film.ts";
 import { type Logged, screenFilm, take, takeFiles } from "./take.ts";
@@ -599,6 +599,234 @@ describe("a take cut at random into pieces and beats", () => {
             [first, second].filter((n) => n >= 0),
             `${e.id} on take frame ${e.frame}, ${what}`,
           );
+        }
+      }
+    });
+  }
+});
+
+describe("the wait before a scene's first piece", () => {
+  const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  const T = take(300, [
+    ["key-1", 30, "a"],
+    ["key-2", 60, "b"],
+    ["key-3", 270, "c"],
+  ]);
+  const of = (refs: BeatRef[], fps: 24 | 25 | 30 | 60 = 30) => {
+    const film = screenFilm(refs, fps);
+    const beats = Object.fromEntries(refs.map((r) => [r.id, { ...beat(r.id, {}), ...sounds }]));
+    const drawn = beatTakes(film, { screen: T });
+    const cues = takeSoundCues(film, beats, { screen: T });
+    const start = (id: string) =>
+      refs
+        .slice(
+          0,
+          refs.findIndex((r) => r.id === id),
+        )
+        .reduce((s, r) => s + r.dur, 0);
+    return {
+      plates: (id: string) => drawn.get(id)?.sources.screen?.frames.map((f) => f.plate) ?? [],
+      heard: (id: string) =>
+        cues
+          .filter((c) => c.beat === id)
+          .map((c) => [c.mark.slice(7), Math.round((c.cue - start(id)) * fps)]),
+    };
+  };
+  /** The end of the recording, a title, then the whole of it told from the start. */
+  const coldOpen = [
+    playing(2, [{ from: 8, to: 10, at: 0 }]),
+    beatRef("title", 3),
+    playing(4, [{ from: 0, to: 3, at: 0.8 }], "b2"),
+  ];
+
+  test("never shows a later part that an earlier scene showed: a cold open", () => {
+    const { plates, heard } = of(coldOpen);
+    assert.deepEqual(plates("b2").slice(0, 26), [...Array(25).fill(0), 1]);
+    assert.deepEqual(heard("b2"), [
+      ["key-1", 54],
+      ["key-2", 84],
+    ]);
+  });
+
+  for (const fps of [24, 25, 30, 60] as const) {
+    test(`brings a replayed key on when it sounds, at ${fps} fps`, () => {
+      const refs = [
+        playing(4, [{ from: 0, to: 4, at: 0 }]),
+        playing(3, [{ from: 2, to: 4, at: 1 }], "b2"),
+      ];
+      const { plates, heard } = of(refs, fps);
+      assert.deepEqual(plates("b2").slice(0, fps), Array(fps).fill(59));
+      assert.deepEqual(heard("b2"), [["key-2", fps]]);
+      assert.equal(plates("b2")[fps], 60);
+    });
+  }
+
+  test("holds the frame the scene before left, where the scene takes it up", () => {
+    // b1 ends inside take frame 60, which has the key; b2 goes on from the key's second.
+    const refs = [
+      playing(1.0334, [{ from: 1, to: 2.0334, at: 0 }]),
+      playing(5, [{ from: 2, to: 4, at: 1.5 }], "b2"),
+    ];
+    const { plates, heard } = of(refs);
+    assert.deepEqual(plates("b2").slice(0, 46), Array(46).fill(60));
+    assert.deepEqual(heard("b2"), []);
+  });
+
+  test("places a mark on a key that it shows at the scene's first frame", () => {
+    const refs = [
+      playing(1.0334, [{ from: 1, to: 2.0334, at: 0 }]),
+      playing(5, [{ from: 2, to: 4, at: 1.5 }], "b2"),
+    ];
+    const { table, issues } = buildCues({
+      film: screenFilm(refs),
+      beats: { b1: beat("b1", {}), b2: beat("b2", { cues: { x: { mark: "screen:key-2" } } }) },
+      takes: { screen: T },
+    });
+    assert.deepEqual(issues, []);
+    assert.equal(table.cues[0]?.frames["16x9"], 31);
+  });
+
+  test("does not sound again a key still on screen where the scene starts at once", () => {
+    // b1 leaves take frame 60; b2 is written from just before it and draws it at once.
+    const refs = [
+      playing(1.0334, [{ from: 1, to: 2.0334, at: 0 }]),
+      playing(2, [{ from: 1.999667, to: 3, at: 0 }], "b2"),
+    ];
+    const { plates, heard } = of(refs, 24);
+    assert.equal(plates("b2")[0], 60);
+    assert.deepEqual(heard("b2"), []);
+  });
+
+  test("does not step back for a wait where the piece takes up what is on screen", () => {
+    // b2's `from` is just before take frame 60, which b1 left; its piece draws past it at once.
+    const refs = [
+      playing(1.0334, [{ from: 1, to: 2.0334, at: 0 }]),
+      playing(2, [{ from: 1.999667, to: 3, at: 0.01 }], "b2"),
+    ];
+    const { plates, heard } = of(refs, 24);
+    assert.deepEqual(plates("b2").slice(0, 2), [60, 61]);
+    assert.deepEqual(heard("b2"), []);
+  });
+
+  test("shows the frame before the earliest piece of a start too short to be seen", () => {
+    // The first piece is over between two film frames; the second goes back in the take.
+    const refs = [
+      playing(3, [
+        { from: 5, to: 5.001, at: 0.501 },
+        { from: 2, to: 3, at: 0.503 },
+      ]),
+    ];
+    const seen = of(refs).plates("b1");
+    assert.ok(
+      seen.every((p, n) => n === 0 || p >= (seen[n - 1] as number)),
+      `${seen.slice(0, 20)}`,
+    );
+  });
+});
+
+describe("a take told by scenes in any order", () => {
+  const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  /** A key on every second frame of 20 s at 30 fps, the first frame's too. */
+  const EVERY = take(
+    600,
+    Array.from({ length: 300 }, (_, i): Logged => [`key-${i + 1}`, 2 * i, "a"]),
+  );
+  const six = (x: number) => Number(x.toFixed(6));
+
+  interface Scene {
+    ref: BeatRef;
+    /** Film seconds into the scene that the first piece starts. */
+    wait: number;
+    /** The take frames `[lo, hi)` of each piece. */
+    own: [number, number][];
+  }
+
+  /** Scenes that start anywhere in the take and go forward in it, among scenes with none of it. */
+  function film(rnd: () => number): Scene[] {
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)] as T;
+    const scenes: Scene[] = [];
+    let left = 0;
+    for (let b = 0; b < 2 + Math.floor(rnd() * 5); b++) {
+      if (rnd() < 0.2) scenes.push({ ref: beatRef(`t${b}`, pick([0.5, 1.02])), wait: 0, own: [] });
+      // Where the last one ended, just beside it, at the start or anywhere.
+      let from = six(
+        Math.max(0, pick([left, left, left + 1 / 30, left - 1 / 30, left - 1, 0, rnd() * 12])),
+      );
+      const segments: Segments = [];
+      const own: [number, number][] = [];
+      const wait = pick([0, 0, 0.02, 0.8, six(rnd())]);
+      let at = wait;
+      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
+        if (k > 0) from = six(from + pick([0, 0, 0.001, 1 / 30, rnd() * 0.3]));
+        const to = six(from + pick([0.005, 0.02, rnd() * 0.6, 0.5]) + 0.001);
+        const rate = pick([1, 1, 0.5, 2, 4, 0.25]);
+        segments.push({ from, to, at, rate });
+        own.push([sourceFrame(from, 30), frameAtOrAfter(to, 30)]);
+        at = six(at + (to - from) / rate + pick([0, 0, rnd() * 0.1]) + 0.000001);
+        from = to;
+      }
+      left = from;
+      // Long enough after the last piece for its last frame to be drawn.
+      scenes.push({ ref: playing(six(at + pick([0.2, 0.5])), segments, `b${b}`), wait, own });
+    }
+    return scenes;
+  }
+
+  for (const fps of [24, 25, 30, 60] as const) {
+    test(`keeps each scene going forward and every key with its picture, at ${fps} fps`, () => {
+      let seed = 4099 + fps;
+      const rnd = () => {
+        seed = (seed * 48271) % 2147483647;
+        return seed / 2147483647;
+      };
+      for (let trial = 0; trial < 600; trial++) {
+        const scenes = film(rnd);
+        const refs = scenes.map((s) => s.ref);
+        const made = screenFilm(refs, fps);
+        const beats = Object.fromEntries(refs.map((r) => [r.id, { ...beat(r.id, {}), ...sounds }]));
+        const drawn = beatTakes(made, { screen: EVERY });
+        const said = new Map<string, number[]>();
+        for (const c of takeSoundCues(made, beats, { screen: EVERY })) {
+          const key = `${c.beat} ${c.mark}`;
+          said.set(key, [...(said.get(key) ?? []), Math.round(c.cue * fps)]);
+        }
+        const what = () =>
+          `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.id, r.dur, r.plays]))}`;
+        let start = 0;
+        let film0 = 0;
+        /** The take frame the recording was last left on. */
+        let left = -1;
+        for (const { ref, wait, own } of scenes) {
+          start += ref.dur;
+          const from = film0;
+          film0 = Math.round(start * fps);
+          const plates = drawn.get(ref.id)?.sources.screen?.frames.map((f) => f.plate);
+          if (!plates) continue;
+          assert.ok(
+            plates.every((p, n) => n === 0 || p >= (plates[n - 1] as number)),
+            `${ref.id} jumps back: ${plates}, ${what()}`,
+          );
+          const [lo] = own[0] as [number, number];
+          const goesOn = left >= 0 && (left === lo || left === lo - 1);
+          // Six take frames are the most a piece draws past its `from` on its first film frame.
+          const beside = left >= lo - 1 && left <= lo + 6;
+          if (wait >= 2 / fps && (goesOn || !beside)) {
+            const held = goesOn ? left : Math.max(0, lo - 1);
+            assert.equal(plates[0], held, `${ref.id} waits on the wrong frame, ${what()}`);
+          }
+          // A picture that went back at the cut shows again all it plays; else only what is new.
+          const above = (plates[0] as number) < left ? -1 : left;
+          for (const e of EVERY.events) {
+            const covered = own.some(([a, b]) => e.frame >= a && e.frame < b);
+            const n: number = plates.findIndex((p) => p >= e.frame);
+            const expected: number[] = covered && e.frame > above && n >= 0 ? [from + n] : [];
+            assert.deepEqual(
+              said.get(`${ref.id} screen:${e.id}`) ?? [],
+              expected,
+              `${ref.id} ${e.id} on take frame ${e.frame}, ${what()}`,
+            );
+          }
+          left = plates.at(-1) as number;
         }
       }
     });

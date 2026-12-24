@@ -122,16 +122,29 @@ interface Seen {
 const notYet = (): Seen => ({ on: -1, plate: -1, unseen: [] });
 
 /**
- * A beat's pieces, led by what holds until the first of them starts: the take frame before its
- * `from`, so nothing that happens at `from` is seen before the piece starts and is heard; or the
- * last plate of the beat before, where that ended there or past it, so the picture never steps back.
+ * A beat's pieces, led by what holds until the first of them starts. A beat **goes on** where the
+ * recording was last left no earlier than the frame before its first piece's `from` and no later
+ * than the first frame that piece draws: that frame holds, and nothing on it is brought on again.
+ * Otherwise it is a **new telling**: the frame before `from` holds, so nothing that happens at
+ * `from` is seen before the piece starts and is heard, and where that takes the picture back, what
+ * the beat plays is brought on anew. At `from` 0 there is no frame before: the take's first holds,
+ * and what is on it is brought on with the wait.
  */
 function held(span: Span, list: readonly Piece[], seen: Seen): Piece[] {
   const [first] = list;
+  // With no wait, the walk sees from the first piece's own frame whether the picture goes back.
   if (!first || first.from <= span.from) return [...list];
-  const before = first.lo - 1;
-  const at = seen.on >= before ? seen.on : Math.max(0, before);
-  return [{ from: span.from, to: first.from, lo: at, hi: at, plate: () => at }, ...list];
+  // A piece too short to have a film frame comes on with the next: the earlier of the two holds.
+  const shown = list.find((p) => p.from < p.to);
+  const lead = shown ? list.slice(0, list.indexOf(shown) + 1) : list;
+  const lo = Math.min(...lead.map((p) => p.lo));
+  const drawn = shown ? shown.plate(shown.from) : lo;
+  const goesOn = seen.on >= 0 && seen.on >= lo - 1 && seen.on <= drawn;
+  const at = goesOn ? seen.on : Math.max(0, lo - 1);
+  // The wait takes the picture back: what was shown from `lo` on is to be shown again.
+  if (at < seen.on) seen.plate = Math.min(lo, ...seen.unseen.map(([from]) => from)) - 1;
+  const hi = lo === 0 && !goesOn ? 1 : at;
+  return [{ from: span.from, to: first.from, lo: at, hi, plate: () => at }, ...list];
 }
 
 /** The place in `events`, which are in frame order, of the first at or after `frame`. */
@@ -264,6 +277,30 @@ function filmWalk(fps: number) {
 const EVENT_MARK = /^([a-z0-9]+(?:-[a-z0-9]+)*):(.+)$/;
 
 /**
+ * The frame each beat that goes on holds before its first piece, where that is the frame the piece
+ * starts from: what it shows is on screen from the beat's first frame, and the walk, which brought
+ * it on in an earlier beat, does not show it here. By beat, then source.
+ */
+function carriedOver(film: BeatFilm, takes: Takes): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  const sources = new Map<string, Seen>();
+  for (const [i, span] of spans(film).entries()) {
+    const holds = new Map<string, number>();
+    for (const play of playing(film.beats[i] as BeatFilm["beats"][number], takes)) {
+      const seen = sources.get(play.source) ?? notYet();
+      sources.set(play.source, seen);
+      const own = pieces(film.fps, span, play);
+      const list = held(span, own, seen);
+      const wait = list.length > own.length ? (list[0] as Piece) : undefined;
+      if (wait && wait.lo === own[0]?.lo) holds.set(play.source, wait.lo);
+      walk(list, [], seen, () => {});
+    }
+    out.set(span.id, holds);
+  }
+  return out;
+}
+
+/**
  * The recordings as a mark source. An event's mark is placed by the beat that names it: the first
  * film frame of that beat that shows the event. One shown twice there, or by no segment, has no
  * place.
@@ -274,6 +311,7 @@ export function recordingMarks(film: BeatFilm, takes: Takes): MarkSource {
   );
   const beats = new Map(spans(film).map((span, i) => [span.id, { span, ref: film.beats[i] }]));
   const events = new Map<string, Map<string, TakeEvent>>();
+  let carried: ReturnType<typeof carriedOver> | undefined;
   return {
     marks: new Map(),
     missing: () => undefined,
@@ -303,6 +341,11 @@ export function recordingMarks(film: BeatFilm, takes: Takes): MarkSource {
         walk(pieces(film.fps, own.span, play), [event], notYet(), (_, n) => frames.push(n));
       }
       const where = `beat "${shortName(beat)}"`;
+      carried ??= carriedOver(film, takes);
+      // Already on the frame the beat waits on: its place is the beat's first frame.
+      if (own && frames.length > 0 && carried.get(beat)?.get(source) === event.frame) {
+        frames[0] = own.span.from;
+      }
       const [frame] = frames;
       if (frame === undefined) {
         const why =
@@ -339,8 +382,7 @@ const KEYS: ReadonlySet<EventKind> = new Set(["key"]);
 
 /**
  * What each beat that plays a recording draws, by its id. Before a beat's first segment of a source
- * the take frame before its `from` holds, or the last one the beat before showed, where that is as
- * far; after a segment, its last frame holds.
+ * one frame holds (`held`); after a segment, its last frame holds.
  */
 export function beatTakes(film: BeatFilm, takes: Takes): Map<string, BeatTake> {
   const out = new Map<string, BeatTake>();
