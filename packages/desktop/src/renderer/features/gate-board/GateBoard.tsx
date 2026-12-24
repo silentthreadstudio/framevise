@@ -527,6 +527,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
             moments={moments}
             formats={formats}
             shape={known}
+            areas={submission?.excused?.areas}
             files={source}
             scale={scale}
             onScale={setScale}
@@ -586,6 +587,7 @@ function Board(props: BoardViewProps & { row: RoomGate }) {
         {sketches > 1 && <PlayAll count={sketches} />}
         <Decision
           gate={row}
+          excused={submission?.excused}
           draft={draft}
           onDraft={update}
           readiness={waits}

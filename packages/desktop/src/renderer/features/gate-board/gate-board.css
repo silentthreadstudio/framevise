@@ -289,6 +289,15 @@
   border-style: dashed;
 }
 
+/* Where small text is not checked: dashed and hueless, so it is no note of his. */
+.area {
+  position: absolute;
+  border: 2px dashed var(--text);
+  box-shadow:
+    0 0 0 1px var(--mark-edge),
+    inset 0 0 0 1px var(--mark-edge);
+}
+
 .note-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -5,6 +5,7 @@
 import {
   type GateOption,
   ROOM_TEXT_MAX,
+  type RoomExcused,
   type RoomGate,
   type RoomSubmission,
   type Verdict,
@@ -13,6 +14,7 @@ import { type ComponentProps, Fragment, type ReactNode } from "react";
 import { Button, Field, Notice } from "../../shared/ui/index.ts";
 import { doubt, formatName, ideaTitle } from "../words.ts";
 import type { Draft, DraftNote, Earlier, Update } from "./draft.ts";
+import { EXCUSED_ID, ExcusedScenes, ExcusedWarning } from "./Excused.tsx";
 import { type Hold, type Readiness, TICK_DUE } from "./model.ts";
 import { LoadAgain } from "./Notices.tsx";
 
@@ -27,6 +29,8 @@ export interface DecisionProps {
   onShowOpen(): void;
   /** Where a kept note's region is, in words. */
   where(note: DraftNote): string | undefined;
+  /** Where small text is not checked in what is decided on. */
+  excused?: RoomExcused | undefined;
   /** What scrolls with the decision, above the verdicts. */
   children?: ReactNode;
   /** Files that cannot be shown or checked here, which the owner must say they have seen. */
@@ -61,7 +65,7 @@ const still = (moment: string, format: string) => `${moment}, ${formatName(forma
 export function Decision(props: DecisionProps) {
   const { gate, draft, readiness, onDraft } = props;
   const { gate: row, options = [] } = gate;
-  const { holds, loadAgain, reloaded } = props;
+  const { holds, loadAgain, reloaded, excused } = props;
   const notice = { holds, loadAgain, reloaded };
   const { choice, label = still } = props;
   if (row.status !== "pending") {
@@ -74,6 +78,8 @@ export function Decision(props: DecisionProps) {
             This gate was skipped in lab mode. There is nothing to decide.
           </p>
         )}
+        <ExcusedWarning excused={excused} />
+        <ExcusedScenes excused={excused} />
         <WhyNot {...notice} reasons={[]} />
         <EarlierWords {...props} />
         {props.children}
@@ -157,6 +163,7 @@ export function Decision(props: DecisionProps) {
           </div>
         )}
         <EarlierWords {...props} />
+        <ExcusedScenes excused={excused} />
         {props.toLook.length > 0 && (
           <label className="check">
             <input
@@ -182,11 +189,12 @@ export function Decision(props: DecisionProps) {
             {props.error}
           </Notice>
         )}
+        <ExcusedWarning excused={excused} />
         <div className="verdicts">
           <Button
             variant="decide"
             disabled={Boolean(blocked || readiness.approve || needsPick)}
-            aria-describedby="why-not"
+            aria-describedby={excused?.wide ? `why-not ${EXCUSED_ID}` : "why-not"}
             onClick={() => props.onDecide("approve")}
           >
             {choice ? "Approve this idea" : "Approve"}

@@ -30,13 +30,15 @@ export function Still(props: {
   /** The format's size in source pixels. */
   size: Size;
   marks: readonly Mark[];
+  /** Where small text is not checked. */
+  areas?: readonly Box[];
   drawing?: Box;
   onBox?: (box: Box) => void;
   media: Source;
   scale: Scale;
   ratio: number;
 }) {
-  const { still, name, size, marks, drawing, onBox, media, scale, ratio } = props;
+  const { still, name, size, marks, areas = [], drawing, onBox, media, scale, ratio } = props;
   const url = media.client.mediaUrl(media.film, still.path, media.revision);
   const { onShown, onFailed, broken } = useWhole(
     async () => wholePicture(await media.client.bytes(media.film, still.path, media.revision)),
@@ -116,6 +118,9 @@ export function Still(props: {
                 onBox?.(box);
             }}
           >
+            {areas.map((box) => (
+              <span key={JSON.stringify(box)} className="area" style={percent(box, size)} />
+            ))}
             {marks.map((mark) => (
               <span
                 key={mark.key}

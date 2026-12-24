@@ -827,6 +827,7 @@ export function Room(props: RoomProps) {
         <Decision
           // While it can be picked, the takes above are where it is picked.
           gate={pending ? { gate: row.gate } : row}
+          excused={submission?.excused}
           draft={draft}
           onDraft={update}
           readiness={ready}

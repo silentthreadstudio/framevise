@@ -3,7 +3,7 @@
  * compared, or at true pixels (one still pixel on one screen pixel). A region dragged on one becomes
  * a note.
  */
-import type { Box, FormatId, Note, RoomMoment } from "@framevise/spec";
+import type { Box, ExcusedArea, FormatId, Note, RoomMoment } from "@framevise/spec";
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { DraftNote, OpenNote } from "../../shared/review/draft.ts";
 import type { Source } from "../../shared/review/Files.tsx";
@@ -20,6 +20,8 @@ export interface StyleframesProps {
   moments: readonly RoomMoment[];
   formats: readonly FormatId[];
   shape: FilmShape | undefined;
+  /** Where small text is not checked, to be outlined on the stills it is up in. */
+  areas?: readonly ExcusedArea[] | undefined;
   files: Source;
   scale: Scale;
   onScale(scale: Scale): void;
@@ -287,6 +289,9 @@ function Moment(
                 d.region ? [{ key: d.key, box: d.region, old: false, text: d.text }] : [],
               ),
           ];
+          const outlined = (props.areas ?? [])
+            .filter((a) => a.format === format && a.moments?.includes(moment.id))
+            .map((a) => a.box);
           return (
             <figure
               key={format}
@@ -324,10 +329,14 @@ function Moment(
                 still={still}
                 size={size}
                 marks={marks}
+                areas={outlined}
                 {...(onNote && shape ? { onBox: (box: Box) => begin(format, box) } : {})}
                 {...(mine?.format === format && drawing ? { drawing } : {})}
                 media={files}
               />
+              {outlined.length > 0 && (
+                <p className="muted">Outlined: small text in there was not checked.</p>
+              )}
             </figure>
           );
         })}
