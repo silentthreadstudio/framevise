@@ -168,6 +168,13 @@
   text-align: center;
 }
 
+/* The shared placeholder holds a picture's room: here the frame does, and it is as big as its words. */
+.screen-frame .absent .missing {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
 .controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
