@@ -550,7 +550,7 @@ button.scene:is(:hover, :focus-visible) {
 }
 
 .tl-lane[data-dim] .tl-track {
-  opacity: 0.55;
+  opacity: 0.66;
 }
 
 .tl-lane p {
