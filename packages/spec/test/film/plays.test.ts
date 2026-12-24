@@ -155,3 +155,50 @@ describe("a beat's plays", () => {
     assert.deepEqual(shape(loud), ["shape"]);
   });
 });
+
+describe("a piece that could not be heard or seen", () => {
+  const said = (input: FilmInput, lengths: Record<string, number> = {}) =>
+    validateFilm(input, lengths).map((i) => i.message);
+  const id = String((loadFixture("valid/beat-film").film as { beats: Fields[] }).beats[0]?.id);
+  const dur = Number((loadFixture("valid/beat-film").film as { beats: Fields[] }).beats[0]?.dur);
+  const piece = (source: string, ...segments: Fields[]) => ({ plays: [{ source, segments }] });
+
+  test("a voice piece past its take's end is refused by name, listed or a slice", () => {
+    const listed = piece("voice", { from: 1, to: 25, at: 0 });
+    assert.deepEqual(said(playing(listed), { voice: 20 }), [
+      `beat "${id}" source "voice": segment 0 reads to 25 s, past the end of its take at 20 s: lower "to"`,
+    ]);
+    const slice = { voice: { slice: [1, 25], at: 0 } };
+    assert.deepEqual(said(playing(slice), { voice: 20 }), [
+      `beat "${id}" source "voice": its "voice" slice reads to 25 s, past the end of its take at 20 s: lower the slice's end`,
+    ]);
+  });
+
+  test("half a millisecond past the end, or into the piece before, is let through", () => {
+    const near = piece("voice", { from: 0, to: 20.0004, at: 0 });
+    assert.deepEqual(said(playing(near), { voice: 20 }), []);
+    const touching = piece(
+      "screen",
+      { from: 0, to: 1, at: 0, rate: 0.3 },
+      { from: 1, to: 2, at: 3.333 },
+    );
+    assert.deepEqual(said(playing(touching)), []);
+    const over = piece("screen", { from: 0, to: 1, at: 0, rate: 0.3 }, { from: 1, to: 2, at: 3.3 });
+    assert.match(
+      said(playing(over))[0] ?? "",
+      /starts at 3\.3 s, before segment 0 ends at 3\.333333 s/,
+    );
+  });
+
+  test("a piece that starts at or after its beat's end is refused by name", () => {
+    for (const at of [dur, dur + 3]) {
+      assert.deepEqual(said(playing(piece("screen", { from: 0, to: 1, at }))), [
+        `beat "${id}" source "screen": segment 0 starts at ${at} s, at or after the beat's end at ${dur} s: lower its "at" or lengthen the beat`,
+      ]);
+    }
+    assert.match(
+      said(playing({ voice: { slice: [0, 1], at: dur } }))[0] ?? "",
+      /"voice" slice starts at/,
+    );
+  });
+});

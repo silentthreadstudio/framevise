@@ -102,3 +102,14 @@ describe("frames", () => {
     assert.equal(frameAtOrAfter(5.1, 30), 153);
   });
 });
+
+describe("two segments placed at one instant", () => {
+  test("show the one listed later", () => {
+    const tie = [
+      { from: 0, to: 1, at: 1 },
+      { from: 5, to: 6, at: 1 },
+    ];
+    assert.equal(shownAt(tie, 1.5)?.index, 1);
+    assert.equal(shownAt(tie, 1.5)?.t, 5.5);
+  });
+});

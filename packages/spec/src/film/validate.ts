@@ -4,10 +4,11 @@
  */
 import type { z } from "zod";
 import { Beat } from "./beat.ts";
-import { type CueTime, type FormatId, segmentEnd } from "./common.ts";
+import { type CueTime, type FormatId, type Segment, segmentEnd } from "./common.ts";
 import {
   BeatFilm,
   type BlackSpan,
+  beatPlays,
   type Film,
   filmSources,
   SOURCES_OF_A_KIND_MAX,
@@ -382,12 +383,34 @@ function sourceIssues({ timeline, sources }: Film): Issue[] {
   return issues;
 }
 
-/** A time as a message says it. */
-const seconds = (t: number) => `${Math.round(t * 1000) / 1000} s`;
+/** A time as a message says it: enough places that two that differ read as different. */
+const seconds = (t: number) => `${Number(t.toFixed(6))} s`;
+
+/** Half a millisecond: less than this past an end, or into the piece before, is rounding. */
+const GRACE = 0.0005;
+
+/**
+ * What one piece of a beat may not ask: to read past its take's end, or to start when its beat is
+ * over. Either would be heard or seen by nobody, and nobody would be told.
+ */
+function pieceFaults(
+  { to, at }: Segment,
+  length: number | undefined,
+  dur: number,
+): { past?: string; late?: string } {
+  return {
+    ...(length !== undefined && to > length + GRACE
+      ? { past: `reads to ${seconds(to)}, past the end of its take at ${seconds(length)}` }
+      : {}),
+    ...(at >= dur - 1e-6
+      ? { late: `starts at ${seconds(at)}, at or after the beat's end at ${seconds(dur)}` }
+      : {}),
+  };
+}
 
 /**
  * What one beat plays: sources the film lists, once each, a recording with its take, a voice at
- * rate 1, and segments that end after they start, within the take, and never two at once.
+ * rate 1, and segments that end after they start, within the take and the beat, never two at once.
  */
 function playIssues(
   film: BeatFilm,
@@ -405,6 +428,16 @@ function playIssues(
   if (ref.voice && (voiced || sources.has("voice")) && sources.get("voice")?.kind !== "voice") {
     const why = 'has a "voice" slice, which is of the voice with the id voice, and there is none';
     issue("/voice", `${beat} ${why}: place the source you mean in the beat's "plays"`);
+  }
+  const lengthOf = (source: string) =>
+    Object.hasOwn(lengths, source) ? lengths[source] : undefined;
+  // The old slice is held to the same two ends as a listed piece.
+  const [slice] = beatPlays({ voice: ref.voice });
+  if (slice && sources.get("voice")?.kind === "voice") {
+    const who = `${beat} source "voice": its "voice" slice`;
+    const { past, late } = pieceFaults(slice.segments[0] as Segment, lengthOf("voice"), ref.dur);
+    if (past) issue("/voice", `${who} ${past}: lower the slice's end`);
+    if (late) issue("/voice", `${who} ${late}: lower its "at" or lengthen the beat`);
   }
   const seen = new Set(ref.voice ? ["voice"] : []);
   (ref.plays ?? []).forEach(({ source, segments }, j) => {
@@ -428,8 +461,8 @@ function playIssues(
         'has no take, so it cannot be placed: record it, then name it in the source\'s "take"';
       issue(at, `${who}: ${why}`);
     }
-    const length = Object.hasOwn(lengths, source) ? lengths[source] : undefined;
-    segments.forEach(({ from, to, rate }, k) => {
+    segments.forEach((segment, k) => {
+      const { from, to, rate } = segment;
       const where = `${at}/segments/${k}`;
       if (to <= from) {
         const why = `ends at ${seconds(to)}, not after its start at ${seconds(from)}`;
@@ -438,10 +471,9 @@ function playIssues(
       if (found.kind === "voice" && rate !== undefined && rate !== 1) {
         issue(where, `${who}: segment ${k}: a voice plays at rate 1 only: take out "rate"`);
       }
-      if (length !== undefined && to > length + 1e-6) {
-        const why = `reads to ${seconds(to)}, past the end of its take at ${seconds(length)}`;
-        issue(where, `${who}: segment ${k} ${why}: lower "to"`);
-      }
+      const { past, late } = pieceFaults(segment, lengthOf(source), ref.dur);
+      if (past) issue(where, `${who}: segment ${k} ${past}: lower "to"`);
+      if (late) issue(where, `${who}: segment ${k} ${late}: lower its "at" or lengthen the beat`);
     });
     // In the order they are placed, one overlaps when it starts before the furthest end so far.
     let reach = 0;
@@ -449,7 +481,7 @@ function playIssues(
     const placed = segments.map((s, k) => ({ s, k })).sort((a, b) => a.s.at - b.s.at);
     for (const { s, k } of placed) {
       if (s.to <= s.from) continue;
-      if (s.at < reach - 1e-6) {
+      if (s.at < reach - GRACE) {
         const why = `starts at ${seconds(s.at)}, before segment ${by} ends at ${seconds(reach)}`;
         issue(`${at}/segments/${k}`, `${who}: segment ${k} ${why}: move its "at" or cut one short`);
       }
