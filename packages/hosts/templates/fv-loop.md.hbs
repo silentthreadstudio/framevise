@@ -12,7 +12,8 @@ any session can pick up where the last one stopped. For film work, follow this l
 2. Load the skill the step names (`fv-…`) before you work. If it names an agent, delegate the step to
    that agent. At the `research` step, first do fv-research's "Before research" yourself: it says
    when to ask the owner about the idea.
-3. Do the step, following `brief`. Write only what `expects` lists. When you run
+3. Do the step, following `brief`. Write only what `expects` lists or `brief` names (and the
+   owner's answers in `idea.md`). When you run
    `{{profile.cli.name}} render`, run the same command again while its `status` is `pending`.
 4. Run `{{profile.cli.name}} submit <step> --json`. It checks the `expects` paths, `film.json`,
    `concept.json`, `idea.md`, and that every number in `script.md` and `world.text` has a source, a
@@ -26,8 +27,8 @@ any session can pick up where the last one stopped. For film work, follow this l
 Rules that always hold:
 
 - A film is a folder holding `film.json`. When it is a subfolder of where you are, add
-  `--film <folder>` to every command except `new`; `idea.md`, `expects` and every film path are
-  inside that folder.
+  `--film <folder>` to every command except `new`; `idea.md` and `expects` are inside that folder.
+  A file you name to `asset add` is read from where you are.
 - Only the main session opens gates, polls `gate wait` and talks to the owner. A subagent does a
   step's work and returns.
 - Exit code 3 means the engine refused the call as out of order. Do what the `hint` in the JSON says;

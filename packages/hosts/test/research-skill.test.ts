@@ -31,6 +31,15 @@ describe("the research skill", () => {
       "do not ask again",
     ));
 
+  test("leaves no case of the questions unanswered", () =>
+    says(
+      "in their language",
+      "A question they skip gets `not said`",
+      "their latest words win",
+      "unless they already told you to choose",
+      "Chosen by the agent, not said by the owner",
+    ));
+
   test("reads the earlier notes once the research is asked again", () =>
     says("asked again", "`decisions/research.json`"));
 

@@ -22,10 +22,10 @@ result back. The owner decides at each gate. These rules hold for the whole sess
    there is one, is the stage's own rules.
 2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage.
 3. **Do.** Do the step yourself, or delegate it to the named agent with the step id, `refs`, `expects` and
-   `brief`. Write only what `expects` lists. To render, run `{{profile.cli.name}} render` and run the same
+   `brief`. Write only what `expects` lists or `brief` names. To render, run `{{profile.cli.name}} render` and run the same
    command again while its `status` is `pending`.
 4. **Submit.** Run `{{profile.cli.name}} submit <step> --json`. On misses, fix each one and submit again.
-   Tell the owner what its `notes` say.
+   Do what its `notes` ask and tell the owner what is left.
 5. **Gate.** When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json` and give the
    owner the `url`. Then run `{{profile.cli.name}} gate wait <gate_id> --json` again while `status` is
    `pending`. Each wait returns within 45 seconds, inside both hosts' shell timeouts.
@@ -44,8 +44,8 @@ The exit codes and the JSON each command returns are in
 
 A subagent cannot reach the owner, so it does the work and returns. Give it the step id, the `refs`,
 the `expects`, the `brief` and the owner's words about that step: for research, the notes in
-`decisions/research.json`, when there are any. When it returns, check its files against `expects`,
-then submit from the main session.
+`decisions/research.json`, when there are any. When it returns, check its files against `expects`
+(`research/references.md` is there only with a reference), then submit from the main session.
 
 ## Talking to the owner
 
