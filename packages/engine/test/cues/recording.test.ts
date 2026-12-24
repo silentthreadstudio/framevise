@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { type Beat, type BeatRef, frameAtOrAfter, sourceFrame } from "@framevise/spec";
+import { type Beat, type BeatRef, frameAtOrAfter, shownAt, sourceFrame } from "@framevise/spec";
 import { beatTakes, buildCues, parseTake, takeSoundCues, type Word } from "../../src/cues/index.ts";
 import { beat, beatRef } from "./film.ts";
 import { type Logged, screenFilm, take, takeFiles } from "./take.ts";
@@ -887,12 +887,105 @@ describe("a take told by scenes in any order", () => {
   }
 });
 
-describe("event marks in scenes that take each other up", () => {
+describe("a mark and its key sound in one scene that tells more than once", () => {
   const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
-  /** A key on every second frame of 20 s at 30 fps. */
+  const T = take(300, [
+    ["key-1", 30, "a"],
+    ["key-2", 60, "b"],
+  ]);
+  /** The last scene's frames where `key` is marked and where it is heard. */
+  const both = (refs: BeatRef[], key: string) => {
+    const film = screenFilm(refs);
+    const last = refs.at(-1) as BeatRef;
+    const start = Math.round(refs.slice(0, -1).reduce((s, r) => s + r.dur, 0) * 30);
+    const beats = Object.fromEntries(
+      refs.map((r) => {
+        const cues = r === last ? { x: { mark: `screen:${key}` } } : {};
+        return [r.id, { ...beat(r.id, { cues }), ...sounds }];
+      }),
+    );
+    const { table } = buildCues({ film, beats, takes: { screen: T } });
+    return {
+      marked: table.cues.map((c) => (c.frames["16x9"] as number) - start),
+      heard: takeSoundCues(film, beats, { screen: T })
+        .filter((c) => c.beat === last.id && c.mark === `screen:${key}`)
+        .map((c) => Math.round(c.cue * 30) - start),
+    };
+  };
+  /** The end of the recording, then the whole of it from the start, `wait` seconds in. */
+  const again = (wait: number) =>
+    playing(7 + wait, [
+      { from: 8, to: 10, at: wait },
+      { from: 0, to: 3, at: 3 + wait },
+    ]);
+
+  for (const [name, refs] of [
+    ["from the scene's start", [again(0)]],
+    ["after a wait that holds a later frame", [again(0.5)]],
+    ["after a title", [beatRef("t", 2), again(0.5)]],
+  ] as const) {
+    test(`lands on the later piece's telling, ${name}`, () => {
+      for (const key of ["key-1", "key-2"]) {
+        const { marked, heard } = both([...refs], key);
+        assert.equal(heard.length, 1);
+        assert.deepEqual(marked, heard, key);
+      }
+    });
+  }
+
+  /** Stops on the second key. */
+  const toKey = playing(1.0334, [{ from: 1, to: 2.0334, at: 0 }], "b0");
+
+  test("lands on the first frame after a piece too short to be seen", () => {
+    const next = playing(4, [
+      { from: 5, to: 5.001, at: 0.801 },
+      { from: 2, to: 4, at: 0.803 },
+    ]);
+    assert.deepEqual(both([toKey, next], "key-2"), { marked: [0], heard: [] });
+  });
+
+  test("lands on the replay of a key, in a scene that goes on and then back", () => {
+    const next = playing(6, [
+      { from: 2.0334, to: 3, at: 0.8 },
+      { from: 0.5, to: 1.5, at: 3 },
+    ]);
+    const { marked, heard } = both([toKey, next], "key-1");
+    assert.deepEqual(marked, heard);
+    assert.equal(heard.length, 1);
+  });
+});
+
+describe("what a mark costs", () => {
+  test("is one walk of the film, however many marks ask", () => {
+    // 198,000 showings: just under the cap, which a second walk counted with the first would pass.
+    const crowd = take(
+      30,
+      Array.from({ length: 18000 }, (_, i): Logged => [`key-${i + 1}`, 3, "a"]),
+    );
+    const refs = Array.from({ length: 11 }, (_, i) =>
+      playing(2, [{ from: 0, to: 1, at: 0 }], `b${i}`),
+    );
+    const beats = Object.fromEntries(
+      refs.map((r, i) => {
+        const cues = Object.fromEntries(
+          Array.from({ length: 1000 }, (_, k) => [`m${k}`, { mark: `screen:key-${i + k + 1}` }]),
+        );
+        return [r.id, beat(r.id, { cues })];
+      }),
+    );
+    const film = screenFilm(refs);
+    const { table, issues } = buildCues({ film, beats, takes: { screen: crowd } });
+    assert.deepEqual(issues, []);
+    assert.equal(table.cues.length, 11000);
+  });
+});
+
+describe("a mark, its key sound and its key in take.json", () => {
+  const sounds = { takeSounds: { key: { asset: "tick", gainDb: 0 } } };
+  /** A key on every second frame of 20 s at 30 fps, each with a name of its own. */
   const EVERY = take(
     600,
-    Array.from({ length: 300 }, (_, i): Logged => [`key-${i + 1}`, 2 * i, "a"]),
+    Array.from({ length: 300 }, (_, i): Logged => [`key-${i + 1}`, 2 * i, `k${i + 1}`]),
   );
   const six = (x: number) => Number(x.toFixed(6));
 
@@ -902,21 +995,61 @@ describe("event marks in scenes that take each other up", () => {
     own: [number, number][];
   }
 
-  /** Scenes of pieces that go forward, most starting a few frames before the last one stopped. */
+  /**
+   * The take frames on screen already as the scene goes on from them: of each drawn piece that
+   * does not take the picture back, those it plays up to the frame it starts on, and no later than
+   * the scene's first. A piece too short to be drawn counts with the next. `before` is the frame the
+   * recording was last left on.
+   */
+  function onScreen(
+    ref: BeatRef,
+    plates: readonly number[],
+    before: number,
+    start: number,
+    fps: number,
+  ): [number, number][] {
+    const segments = [...(ref.plays?.[0]?.segments ?? [])].sort((a, b) => a.at - b.at);
+    const from = Math.round(start * fps);
+    const begins = segments.map((g) => {
+      let n = 0;
+      while (n < plates.length && shownAt([g], (from + n) / fps - start)?.held === "start") n++;
+      return n;
+    });
+    const out: [number, number][] = [];
+    let short: [number, number][] = [];
+    for (const [k, g] of segments.entries()) {
+      short.push([sourceFrame(g.from, 30), frameAtOrAfter(g.to, 30)]);
+      const n = begins[k] as number;
+      if (n >= (begins[k + 1] ?? plates.length)) continue;
+      const first = plates[n] as number;
+      if (first >= (n === 0 ? before : (plates[n - 1] as number))) {
+        const upTo = Math.min(first, plates[0] as number) + 1;
+        out.push(...short.map(([a, b]): [number, number] => [a, Math.min(b, upTo)]));
+      }
+      short = [];
+    }
+    return out;
+  }
+
+  /** Scenes and titles, whose pieces go on and back within a scene and from one to the next. */
   function film(rnd: () => number): Scene[] {
     const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)] as T;
     const scenes: Scene[] = [];
     let left = 1;
     for (let b = 0; b < 2 + Math.floor(rnd() * 4); b++) {
-      const back = pick([0, 1, 1, 2, 3, 5, 30]) / 30;
-      let from = six(Math.max(0, left - back + pick([0, 0, 0.001])));
+      if (rnd() < 0.2) scenes.push({ ref: beatRef(`t${b}`, pick([0.5, 1.02])), own: [] });
+      const back = pick([0, 1, 2, 3, 5, 30]) / 30;
+      let from = six(Math.max(0, pick([left - back, left - back, left, 0, rnd() * 8])));
       const segments: Segments = [];
       const own: [number, number][] = [];
-      let at = pick([0, 0.02, 0.8, six(rnd())]);
-      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
-        if (k > 0) from = six(from + pick([0, 0, 1 / 30, rnd() * 0.2]));
-        const to = six(from + pick([0.02, 0.05, rnd() * 0.6, 0.5]) + 0.001);
-        const rate = pick([1, 1, 1.5, 2, 4, 0.5, 0.25]);
+      let at = pick([0, 0, 0.02, 0.8, six(rnd())]);
+      for (let k = 0; k < 1 + Math.floor(rnd() * 4); k++) {
+        if (k > 0) {
+          const step = pick([0, 0, 1 / 30, rnd() * 0.2, -0.1, -0.6, -from]);
+          from = six(Math.max(0, from + step));
+        }
+        const to = six(from + pick([0.005, 0.05, rnd() * 0.6, 0.5, 1]) + 0.001);
+        const rate = pick([1, 1, 1.37, 2, 4, 0.5, 0.25]);
         segments.push({ from, to, at, rate });
         own.push([sourceFrame(from, 30), frameAtOrAfter(to, 30)]);
         at = six(at + (to - from) / rate + pick([0, 0, rnd() * 0.1]) + 0.000001);
@@ -929,7 +1062,7 @@ describe("event marks in scenes that take each other up", () => {
   }
 
   for (const fps of [24, 25, 30, 60] as const) {
-    test(`each lands on the first film frame drawn at or past its event, at ${fps} fps`, () => {
+    test(`agree, or the mark is the first frame of a scene that already shows it, ${fps} fps`, () => {
       let seed = 911 + fps;
       const rnd = () => {
         seed = (seed * 48271) % 2147483647;
@@ -939,42 +1072,53 @@ describe("event marks in scenes that take each other up", () => {
         const scenes = film(rnd);
         const refs = scenes.map((s) => s.ref);
         const made = screenFilm(refs, fps);
-        const covered = scenes.map(({ own }) =>
-          EVERY.events.filter((e) => own.some(([a, b]) => e.frame >= a && e.frame < b)),
-        );
+        /** The events around what each scene plays, played by it or not. */
+        const asked = scenes.map(({ own }) => {
+          const lo = Math.min(...own.map(([a]) => a)) - 6;
+          const hi = Math.max(...own.map(([, b]) => b)) + 6;
+          return EVERY.events.filter((e) => e.frame >= lo && e.frame < hi);
+        });
         const beats = Object.fromEntries(
           refs.map((r, i) => {
             const cues = Object.fromEntries(
-              (covered[i] ?? []).map((e) => [e.id, { mark: `screen:${e.id}` }]),
+              (asked[i] ?? []).map((e) => [e.id, { mark: `screen:${e.id}` }]),
             );
             return [r.id, { ...beat(r.id, { cues }), ...sounds }];
           }),
         );
         const takes = { screen: EVERY };
         const drawn = beatTakes(made, takes);
-        const heard = new Map(
-          takeSoundCues(made, beats, takes).map((c) => [
-            `${c.beat} ${c.mark}`,
-            Math.round(c.cue * fps),
-          ]),
-        );
-        const { table, issues } = buildCues({ film: made, beats, takes });
-        const what = `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.dur, r.plays]))}`;
-        assert.deepEqual(issues, [], what);
+        const heard = new Map<string, number[]>();
+        for (const c of takeSoundCues(made, beats, takes)) {
+          const key = `${c.beat} ${c.mark}`;
+          heard.set(key, [...(heard.get(key) ?? []), Math.round(c.cue * fps)]);
+        }
+        const { table } = buildCues({ film: made, beats, takes });
         const marked = new Map(table.cues.map((c) => [`${c.beat} ${c.name}`, c.frames["16x9"]]));
+        const what = () => `trial ${trial}: ${JSON.stringify(refs.map((r) => [r.dur, r.plays]))}`;
         let start = 0;
+        /** The take frame the recording was last left on. */
+        let left = -1;
         for (const [i, ref] of refs.entries()) {
           const from = Math.round(start * fps);
+          const at = start;
           start += ref.dur;
-          const plates = drawn.get(ref.id)?.sources.screen?.frames.map((f) => f.plate) ?? [];
-          for (const e of covered[i] ?? []) {
-            let n = 0;
-            while (n < plates.length && (plates[n] as number) < e.frame) n++;
-            const mark = marked.get(`${ref.id} ${e.id}`);
-            const where = `${ref.id} ${e.id} on take frame ${e.frame}, ${what}`;
-            assert.equal(mark, from + n, where);
-            // One that does not sound was on screen before the scene.
-            assert.equal(heard.get(`${ref.id} screen:${e.id}`) ?? from, mark, where);
+          const frames = drawn.get(ref.id)?.sources.screen?.frames ?? [];
+          const plates = frames.map((f) => f.plate);
+          const kept = onScreen(ref, plates, left, at, fps);
+          left = plates.at(-1) ?? left;
+          for (const e of asked[i] ?? []) {
+            const where = () => `${ref.id} ${e.id} on take frame ${e.frame}, ${what()}`;
+            const sounded = heard.get(`${ref.id} screen:${e.id}`) ?? [];
+            const named: number[] = [];
+            for (let n = 0; n < frames.length; n++) {
+              if (frames[n]?.keys.includes(e.key as string)) named.push(from + n);
+            }
+            assert.deepEqual(sounded, named, where());
+            const there = kept.some(([a, b]) => e.frame >= a && e.frame < b);
+            const once = sounded.length === 1 ? sounded[0] : undefined;
+            const carried = sounded.length === 0 && there ? from : undefined;
+            assert.equal(marked.get(`${ref.id} ${e.id}`), once ?? carried, where());
           }
         }
       }
