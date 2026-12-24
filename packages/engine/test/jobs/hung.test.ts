@@ -6,11 +6,19 @@ import { createScheduler, type Runner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { run } from "../../src/media/exec.ts";
 import { scratch } from "../media/fixtures.ts";
-import { HANGS, HANGS_ONCE, noneLeft, type StandIn, standIn } from "../media/stand-ins.ts";
+import {
+  HANGS,
+  HANGS_ONCE,
+  holdLooks,
+  noneLeft,
+  type StandIn,
+  standIn,
+} from "../media/stand-ins.ts";
 import { IDLE } from "./helpers.ts";
 
 const tmp = scratch("fv-hung-job-");
 after(tmp.cleanup);
+holdLooks(tmp.dir);
 
 const limit = { timeout: 60_000 };
 
@@ -78,11 +86,20 @@ describe("a job whose ffmpeg hangs", () => {
 
   test("that is cancelled ends at once and is not started again", limit, async () => {
     const s = standIn(tmp.dir, HANGS);
-    const began = performance.now();
-    const { job: ended } = await job(s, 30_000, (cancel) => setTimeout(cancel, 500));
+    // Cancelled once it has started, and timed from then.
+    let cancelled = 0;
+    let waiting: ReturnType<typeof setInterval> | undefined;
+    const { job: ended } = await job(s, 30_000, (cancel) => {
+      waiting = setInterval(() => {
+        if (cancelled || s.pids().length === 0) return;
+        cancelled = performance.now();
+        cancel();
+      }, 20);
+    });
+    clearInterval(waiting);
     assert.equal(ended.status, "cancelled");
     assert.equal(s.pids().length, 1);
-    assert.ok(performance.now() - began < 10_000);
+    assert.ok(performance.now() - cancelled < 10_000);
     await noneLeft(s);
   });
 });

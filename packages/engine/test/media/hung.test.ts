@@ -13,10 +13,11 @@ import { after, describe, test } from "node:test";
 import { attended, localExec, run, withSignal } from "../../src/media/exec.ts";
 import { lanesOf } from "../../src/media/timeline.ts";
 import { scratch } from "./fixtures.ts";
-import { FULL_PIPE, HANGS, HANGS_ONCE, noneLeft, standIn } from "./stand-ins.ts";
+import { FULL_PIPE, HANGS, HANGS_ONCE, holdLooks, noneLeft, standIn } from "./stand-ins.ts";
 
 const tmp = scratch("fv-hung-");
 after(tmp.cleanup);
+holdLooks(tmp.dir);
 
 /** The two ways a program is started here: on its own, and under a caller's signal. */
 const WAYS = [
@@ -71,24 +72,29 @@ describe("a media program that hangs", () => {
   });
 });
 
-/** A third of one processor for 4 s, with nothing said or written. */
+/**
+ * Says it is up, then takes 30 turns of 100 ms of processor time each, saying and writing nothing.
+ * Its length is in its own turns, not by the clock.
+ */
 const WORKS =
-  "const end = Date.now() + 6000; const turn = () => { const t = Date.now() + 30; while (Date.now() < t); if (Date.now() < end) setTimeout(turn, 60); }; turn()";
+  'require("node:fs").writeFileSync(process.env.UP, String(process.pid)); let n = 0; const turn = () => { const from = process.cpuUsage(); let took; do took = process.cpuUsage(from); while (took.user + took.system < 100000); if (++n < 30) setTimeout(turn, 60); }; turn()';
 
+/**
+ * Their room under the 3 s limit: a step of 0.25 s may take 12 times that; the processor ones need
+ * 0.2 s of it in 3 s, under a tenth of one processor.
+ */
 describe("a media program that is slow but moves is never stopped", () => {
+  const STEPS = "i=0; while [ $i -lt 20 ]; do i=$((i+1));";
   const moving: [string, string][] = [
-    ["by what it says", "i=0; while [ $i -lt 20 ]; do i=$((i+1)); echo $i; sleep 0.25; done"],
-    [
-      "by its output growing",
-      'i=0; while [ $i -lt 20 ]; do i=$((i+1)); printf x >> "$last"; sleep 0.25; done',
-    ],
+    ["by what it says", `up; ${STEPS} echo $i; sleep 0.25; done`],
+    ["by its output growing", `up; ${STEPS} printf x >> "$last"; sleep 0.25; done`],
     ["by the processor time it takes", `exec '${process.execPath}' -e '${WORKS}'`],
+    [
+      "by the processor time its child takes, as under a wrapper script",
+      // No `exec`: the shell waits, idle, while its child works.
+      `'${process.execPath}' -e '${WORKS}'; exit 0`,
+    ],
   ];
-  moving.push([
-    "by the processor time its child takes, as under a wrapper script",
-    // No `exec`: the shell waits, idle, while its child works.
-    `'${process.execPath}' -e '${WORKS}'; exit 0`,
-  ]);
   for (const [how, body] of moving) {
     test(how, limit, async () => {
       const s = standIn(tmp.dir, body);
@@ -96,7 +102,7 @@ describe("a media program that is slow but moves is never stopped", () => {
       const began = performance.now();
       const exit = await localExec([s.path, out], { quietMs: 3000 });
       assert.deepEqual([exit.code, exit.error], [0, undefined]);
-      assert.ok(performance.now() - began > 4000, "it ran for longer than the quiet limit");
+      assert.ok(performance.now() - began > 3000, "it ran for longer than the quiet limit");
       assert.equal(s.pids().length, 1);
     });
   }
@@ -104,9 +110,12 @@ describe("a media program that is slow but moves is never stopped", () => {
 
 describe("what a stopped try leaves", () => {
   test("is removed: a half file never counts as made", limit, async () => {
-    const s = standIn(tmp.dir, 'printf half > "$last"; sleep 20');
+    const s = standIn(tmp.dir, 'printf half > "$last"; cp "$last" "$here/wrote"; up; sleep 20');
     const out = join(tmp.dir, "half.mp4");
-    await localExec([s.path, out], { quietMs: 1500 });
+    const exit = await localExec([s.path, out], { quietMs: 1500 });
+    // It did begin and write before it was stopped.
+    assert.equal(exit.hung, true);
+    assert.equal(readFileSync(join(dirname(s.path), "wrote"), "utf8"), "half");
     assert.equal(existsSync(out), false);
   });
 
@@ -114,19 +123,22 @@ describe("what a stopped try leaves", () => {
     const s = standIn(tmp.dir, HANGS);
     const out = join(tmp.dir, "kept.mp4");
     writeFileSync(out, "mine");
-    await localExec([s.path, "-n", out], { quietMs: 1500 });
+    const exit = await localExec([s.path, "-n", out], { quietMs: 1500 });
+    assert.equal(exit.hung, true);
     assert.equal(readFileSync(out, "utf8"), "mine");
   });
 
   test("leaves a link, and what it leads to", limit, async () => {
-    const s = standIn(tmp.dir, 'printf half > "$last"; sleep 20');
+    const s = standIn(tmp.dir, 'printf half > "$last"; up; sleep 20');
     const target = join(tmp.dir, "elsewhere.mp4");
     const out = join(tmp.dir, "link.mp4");
     writeFileSync(target, "mine");
     symlinkSync(target, out);
-    await localExec([s.path, "-y", out], { quietMs: 1500 });
+    const exit = await localExec([s.path, "-y", out], { quietMs: 1500 });
+    assert.equal(exit.hung, true);
     assert.equal(lstatSync(out).isSymbolicLink(), true);
-    assert.equal(existsSync(target), true);
+    // It did write, through the link.
+    assert.equal(readFileSync(target, "utf8"), "half");
   });
 });
 
@@ -134,12 +146,13 @@ describe("a folder that became a link while the program ran", () => {
   test("is not removed through", limit, async () => {
     const s = standIn(
       tmp.dir,
-      'd=$(dirname "$last"); mv "$d" "$d.was"; ln -s "$here" "$d"; printf half > "$last"; sleep 20',
+      'd=$(dirname "$last"); mv "$d" "$d.was"; ln -s "$here" "$d"; printf half > "$last"; up; sleep 20',
     );
     const folder = join(tmp.dir, "swapped");
     mkdirSync(folder);
-    await localExec([s.path, join(folder, "out.mp4")], { quietMs: 1500 });
-    assert.equal(existsSync(join(dirname(s.path), "out.mp4")), true);
+    const exit = await localExec([s.path, join(folder, "out.mp4")], { quietMs: 1500 });
+    assert.equal(exit.hung, true);
+    assert.equal(readFileSync(join(dirname(s.path), "out.mp4"), "utf8"), "half");
   });
 });
 
@@ -158,20 +171,25 @@ describe("no second try", () => {
     test(`after the caller gave up ${when}`, limit, async () => {
       const s = standIn(tmp.dir, HANGS);
       const caller = new AbortController();
-      const began = performance.now();
+      // How long it takes to end, from the moment the caller gives up.
+      let gaveUp = 0;
+      const giveUp = () => {
+        gaveUp ||= performance.now();
+        caller.abort(new Error("enough"));
+      };
       const running = setInterval(() => {
-        if (abortAt === "run" && s.pids().length > 0) caller.abort(new Error("enough"));
+        if (abortAt === "run" && s.pids().length > 0) giveUp();
       }, 20);
       const exit = await withSignal(caller.signal, () =>
         localExec([s.path, "-f", "null", "-"], {
           quietMs: abortAt === "run" ? 30_000 : 1500,
-          onRetry: () => caller.abort(new Error("enough")),
+          onRetry: giveUp,
         }),
       );
       clearInterval(running);
       assert.equal(exit.error, "stopped, enough");
       assert.equal(s.pids().length, 1);
-      assert.ok(performance.now() - began < 10_000);
+      assert.ok(performance.now() - gaveUp < 10_000);
       await noneLeft(s);
     });
   }
@@ -199,7 +217,7 @@ describe("what is heard of a program", () => {
     // The first try is stopped in mid-line: `-32.5` has come as far as `-3`, a loud peak.
     const again =
       await peaks(`if [ -e "$here/again" ]; then ${whole}; exit 0; fi; touch "$here/again"
-${level("0", "-12.000000")}; echo 'frame:1 pts:0 pts_time:0.5'; printf 'lavfi.astats.Overall.Peak_level=-3'; sleep 20`);
+${level("0", "-12.000000")}; echo 'frame:1 pts:0 pts_time:0.5'; printf 'lavfi.astats.Overall.Peak_level=-3'; up; sleep 20`);
     assert.equal(again.starts, 2);
     assert.deepEqual(again.peaks, clean.peaks);
   });

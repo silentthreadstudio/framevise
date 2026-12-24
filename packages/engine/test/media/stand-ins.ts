@@ -1,10 +1,15 @@
 /**
  * Stand-ins for a media program that stops answering: shell scripts named `ffmpeg`, so the engine
  * takes them for it. Each notes its pid, which leads its process group, in `pids`.
+ *
+ * A stand-in may start late on a busy Mac, later than a test's quiet limit. So no look at it counts
+ * as quiet until it says it is up (`holdLooks`), which it does when it has done all it does before
+ * it hangs.
  */
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { after, before } from "node:test";
 
 export interface StandIn {
   path: string;
@@ -16,10 +21,12 @@ export function standIn(dir: string, body: string): StandIn {
   const own = mkdtempSync(join(dir, "s-"));
   const path = join(own, "ffmpeg");
   const pids = join(own, "pids");
-  // `$last` is where an ffmpeg writes; `$here` is the stand-in's own folder.
+  // `$last` is where an ffmpeg writes; `$here` is the stand-in's own folder. `up` says this try is
+  // up, and `$UP` is where, for a program that says so itself.
   writeFileSync(
     path,
-    `#!/bin/sh\nhere='${own}'\nfor last; do :; done\necho $$ >> "$here/pids"\n${body}\n`,
+    `#!/bin/sh\nhere='${own}'\nexport UP='${join(dir, "up")}'\nup() { echo $$ > "$UP"; }\n` +
+      `for last; do :; done\necho $$ >> "$here/pids"\n${body}\n`,
   );
   chmodSync(path, 0o755);
   return {
@@ -28,13 +35,33 @@ export function standIn(dir: string, body: string): StandIn {
   };
 }
 
+/**
+ * For the tests of one file: puts first on the PATH a `ps` that cannot say a processor time until a
+ * stand-in of `dir` is up, and still lives. The engine does not count a look that learns nothing.
+ */
+export function holdLooks(dir: string): void {
+  const path = process.env.PATH;
+  before(() => {
+    const bin = mkdtempSync(join(dir, "ps-"));
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/sh\ncase "$*" in *time=*) p=$(cat '${join(dir, "up")}' 2>/dev/null) && kill -0 "$p" 2>/dev/null || exit 1;; esac\nexec /bin/ps "$@"\n`,
+    );
+    chmodSync(join(bin, "ps"), 0o755);
+    process.env.PATH = `${bin}:${path}`;
+  });
+  after(() => {
+    process.env.PATH = path;
+  });
+}
+
 /** Says nothing and does nothing. Ends by itself after 20 s, should a test fail to stop it. */
-export const HANGS = "sleep 20";
+export const HANGS = "up; sleep 20";
 /** Hangs the first time only, having written half of its output. */
 export const HANGS_ONCE = `if [ -e "$here/again" ]; then echo whole > "$last"; echo done; exit 0; fi
-touch "$here/again"; printf half > "$last"; echo begun; sleep 20`;
+touch "$here/again"; printf half > "$last"; echo begun; up; sleep 20`;
 /** Hangs with a child blocked on a pipe nothing reads. */
-export const FULL_PIPE = "yes | sleep 20";
+export const FULL_PIPE = "up; yes | sleep 20";
 
 /** Fails when any start of `s` left a process in its group. */
 export async function noneLeft(s: StandIn): Promise<void> {

@@ -1,5 +1,9 @@
 """An ffmpeg or ffprobe that stops answering is stopped, tried once more, and then named. Stand-ins:
-shell scripts put first on the PATH, each noting its pid."""
+shell scripts put first on the PATH, each noting its pid.
+
+A stand-in may start late on a busy Mac, later than a test's quiet limit. So no look at it counts as
+quiet until it says it is up, by writing its pid: the shell's `up`, when it has done all it does before
+it hangs."""
 
 import gc
 import os
@@ -19,30 +23,49 @@ from fv_audio.task import JobError
 
 SENTENCE = "stopped answering twice while .*try again; if it happens again, restart framevise"
 # Ends by itself after 20 s, should a test fail to stop it.
-HANGS = "sleep 20"
+HANGS = "up; sleep 20"
 # Hangs the first time only, having written half of its output.
-HANGS_ONCE = 'if [ -e "$here/again" ]; then printf whole; exit 0; fi; touch "$here/again"; printf half; sleep 20'
+HANGS_ONCE = 'if [ -e "$here/again" ]; then printf whole; exit 0; fi; touch "$here/again"; printf half; up; sleep 20'
 # Hangs with a child blocked on a pipe nothing reads.
-FULL_PIPE = "yes | sleep 20"
+FULL_PIPE = "up; yes | sleep 20"
+
+
+def works(whose: str) -> str:
+    """Python that says `whose` pid is up, then takes 30 turns of 0.1 s of processor time each."""
+    return (
+        f"'{sys.executable}' -c 'import os, time\nopen(os.environ[\"UP\"], \"w\").write(str(os.{whose}()))\n"
+        "for _ in range(30):\n t=time.process_time()+0.1\n while time.process_time()<t: pass\n time.sleep(0.06)'"
+    )
 
 
 @pytest.fixture
 def stand_in(tmp_path, monkeypatch):
     """`make(body, name)` puts a program of that name first on the PATH and returns its starts' pids."""
-    pids: list[int] = []
+    cpu_seconds = audio_io._cpu_seconds
 
     def make(body: str, name: str = "ffmpeg", quiet: float = 1.5):
         here = tmp_path / "bin"
         here.mkdir(exist_ok=True)
-        (here / name).write_text(f"#!/bin/sh\nhere='{here}'\necho $$ >> \"$here/pids\"\n{body}\n")
+        (here / name).write_text(
+            f"#!/bin/sh\nhere='{here}'\nexport UP=\"$here/up\"\nup() {{ echo $$ > \"$UP\"; }}\n"
+            f'echo $$ >> "$here/pids"\n{body}\n'
+        )
         (here / name).chmod(0o755)
         monkeypatch.setenv("PATH", f"{here}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(audio_io, "QUIET_SECONDS", quiet)
 
+        def cpu_of_one_that_is_up(pid: int):
+            try:
+                up = int((here / "up").read_text())
+            except (OSError, ValueError):
+                return None
+            return cpu_seconds(pid) if up == pid else None  # a look that learns nothing is not counted
+
+        monkeypatch.setattr(audio_io, "_cpu_seconds", cpu_of_one_that_is_up)
+
         def starts() -> list[int]:
             return [int(line) for line in (here / "pids").read_text().split()]
 
-        pids.append(starts)
         return starts
 
     return make
@@ -82,31 +105,32 @@ def test_one_that_hangs_only_the_first_time_ends_well(stand_in):
 
 
 def test_a_file_it_wrote_to_is_as_it_was_before_the_second_try(stand_in, tmp_path):
-    stand_in(HANGS_ONCE, quiet=2.0)
+    starts = stand_in(HANGS_ONCE, quiet=2.0)
     with open(tmp_path / "out", "wb+", buffering=0) as out:
         out.write(b"before:")
         shell_of(["ffmpeg"], stdout=out)
         out.seek(0)
         assert out.read() == b"before:whole"
+    assert len(starts()) == 2  # the first did begin: it is stopped only once it has written its half
 
 
+# Their room under the 3 s limit: a step of 0.25 s may take 12 times that; the processor ones need 0.2 s
+# of it in 3 s, under a tenth of one processor.
 @pytest.mark.parametrize(
     "body",
     [
-        "i=0; while [ $i -lt 20 ]; do i=$((i+1)); echo $i; sleep 0.25; done",
-        # A third of one processor for 4 s, with nothing said or written.
-        f"exec '{sys.executable}' -c 'import time\nend=time.time()+6\nwhile time.time()<end:\n"
-        " t=time.time()+0.03\n while time.time()<t: pass\n time.sleep(0.06)'",
+        "up; i=0; while [ $i -lt 20 ]; do i=$((i+1)); echo $i; sleep 0.25; done",
+        f"exec {works('getpid')}",
         # The same in a child of a wrapper script, which itself only waits.
-        f"'{sys.executable}' -c 'import time\nend=time.time()+6\nwhile time.time()<end:\n"
-        " t=time.time()+0.03\n while time.time()<t: pass\n time.sleep(0.06)'; exit 0",
+        f"{works('getppid')}; exit 0",
     ],
+    ids=["says", "works", "wrapped"],
 )
 def test_a_slow_program_that_moves_is_never_stopped(stand_in, body):
     starts = stand_in(body, quiet=3.0)
     began = time.monotonic()
     assert shell_of(["ffmpeg"]).returncode == 0
-    assert time.monotonic() - began > 4
+    assert time.monotonic() - began > 3
     assert len(starts()) == 1
 
 
