@@ -3,7 +3,7 @@ name: fv-concept
 description: Writes a framevise film's concept options as concepts.md and concept.json, after checking that the bar, the medium and the limits can hold together. Use on the concept step, or when the owner asks to rework a concept. It has a critic judge each option before the gate. Not for research, the look or the script.
 license: Apache-2.0
 metadata:
-  version: 0.3.0
+  version: 0.4.0
 ---
 
 # Concept
@@ -95,7 +95,50 @@ together; a clash there gets the same question.
    option's `failed`, on a passing option too. It is a flag for the owner, not a failure: never drop
    or rewrite an option for it. The owner decides whether to cut.
 
+## A moving sketch of each option
+
+After the critic, write one page for each option: `sketches/<id>/<format>.html`, `<format>` being the
+first key of `film.json` `formats`.
+
+```html
+<!doctype html>
+<html lang="en">
+  <body style="margin: 0">
+    <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="6"
+         data-width="1080" data-height="1920" style="position: relative; width: 1080px;
+         height: 1920px; overflow: hidden; background: #16181d">
+      <div id="a" style="position: absolute; left: 340px; top: 200px; width: 400px;
+           height: 400px; background: #e8a33d"></div>
+    </div>
+    <script>
+      const draw = (t) => {
+        document.getElementById("a").style.top = `${200 + 200 * Math.min(t, 5)}px`;
+      };
+      window.addEventListener("hf-seek", (e) => draw(e.detail.time));
+      draw(0);
+    </script>
+  </body>
+</html>
+```
+
+- `data-width` and `data-height` are the format's `w` and `h`. `data-duration` is 5 to 8.
+- Show one thing: the option's main change (its `carrier`).
+- Plain shapes in `#3a3f47`, `#8b929c` and `#eceef1`, and one accent, `#e8a33d`. No words, pictures,
+  files or sound.
+- Draw what changes large: at least 150 by 150 px.
+- Move things from `t` alone: no CSS animation, timer, clock or random.
+- The last frame stays on screen, so it must read by itself.
+
+Then run `{{profile.cli.name}} render sketches/<id> --json`, again while it is `pending`. Open
+`sketches/<id>/strip.png`, eight frames from first to last. If the change does not show, fix the
+page and render again. If it `failed`, fix what the miss says. An option whose sketch still fails is
+submitted all the same.
+
+A sketch is never picture of the film. The picked one's page may start its scene.
+
 ## Submit
 
 Offer every `concept.json` option once, by its `id` and `sentence`:
 `{{profile.cli.name}} submit <step> --option <id>=<sentence> --json`
+
+`notes` in the answer names each option with no sketch: make it, then submit again.

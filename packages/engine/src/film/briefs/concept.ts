@@ -14,5 +14,5 @@ export const BRIEF: readonly string[] = [
   "Each field is one line of text, except id (words joined by -) and material (a list).",
   "material: real footage, images, data or recordings the film will show; [] when there are none.",
   'Each item is {"what", "path"} or {"what", "url"}; a path is a file in the film folder.',
-  "Before submit, run the fv-concept critic. Add critic: {by: critic|author, failed: [{question, why}] or []}.",
+  "Before submit: the fv-concept critic (critic: {by: critic|author, failed: [{question, why}] or []}), sketches.",
 ];

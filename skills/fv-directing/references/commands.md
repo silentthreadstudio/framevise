@@ -41,14 +41,19 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   - on a step that may render, each beat's `times.js` is what `cues build` would write now; a beat with a cue,
     trigger, effect or text and no `times.js` is a miss too;
   - on such a step, a voice `film.json` lists has at least one beat with a slice of it.
+  An `ok` answer may carry `notes[]`: things worth doing that refuse nothing, such as an idea with no sketch.
 - `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.
-- `{{profile.cli.name}} render <beat|all|styleframes> [--format <id>] --json`: renders from the film's own
-  compositions, one format after the other (`--format` picks one). It is allowed on the script, styleframes,
-  beat, build, assemble and film steps. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
+- `{{profile.cli.name}} render <beat|all|styleframes|sketches/<idea>> [--format <id>] --json`: renders from the
+  film's own compositions, one format after the other (`--format` picks one). It is allowed on the concept, script,
+  styleframes, beat, build, assemble and film steps. It answers within 45 seconds with `{status: "pending", job, progress, done, total, reason?}`: run the
   same command again until `status` changes, and tell the owner how far it is. The same command waits on the same
   render; it starts no second one. `done` returns `outputs[]`; `failed` exits 4 with `misses[]`.
+  - `sketches/<idea>` is the one thing the concept step renders, and no other step does: the idea's moving sketch,
+    from `sketches/<idea>/<format>.html` in the film's first format, 5 to 8 s by the root's `data-duration`. It
+    makes `sketches/<idea>/sketch.mp4`, silent, `strip.png` (eight of its frames) and `sketch.json` (how it went and
+    how long it took). Each round's copy stays in `.fv/sketches/r<n>/`.
   - `<beat>` is a beat id, or a window id in a one-composition film. `all` renders every one. Frames go to
     `.fv/frames/<beat>/<format>.noindex`. A frame is rendered again when a file in its composition's own folder (the
     beat's folder, or the whole film), or its composition, size, fps, intended black or renderer pin, changes.
