@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  excusedWords,
   ROOM_ORIGIN,
   ROOM_TEXT_MAX,
   RoomDecideRequest,
   RoomEvent,
+  RoomExcused,
   RoomFilmSummary,
   RoomNoteRequest,
   RoomSubmission,
@@ -150,5 +152,48 @@ describe("a submission's film fingerprint", () => {
     const more = { ...apart, other: {} };
     assert.ok(!ok(Submission, { ...stage, lock: { ...lock, apart: more } }));
     assert.ok(!ok(Submission, { ...stage, lock: { ...lock, apart: { formats: {} } } }));
+  });
+});
+
+describe("what is excused, in words", () => {
+  const area = {
+    scene: "b1",
+    name: "The phone",
+    format: "9x16" as const,
+    where: "the whole picture",
+    reason: "texture",
+    wide: true,
+    box: { x: 0, y: 0, w: 9, h: 9 },
+  };
+  const excused = (areas: (typeof area)[], rest = {}) => RoomExcused.parse({ areas, ...rest });
+
+  test("warns only of wide areas, and names three at most", () => {
+    const small = excusedWords(excused([{ ...area, wide: false }]));
+    assert.equal(small.warning, undefined);
+    assert.equal(small.scenes[0]?.line, "The phone: small text was not checked in one area");
+    const many = [1, 2, 3, 4, 5].map((w) => ({ ...area, box: { x: 0, y: 0, w, h: 9 } }));
+    const warned = excusedWords(excused(many, { wide: true }));
+    assert.equal(warned.warning?.lines.length, 4);
+    assert.equal(warned.warning?.lines[3], "And 2 more like this, in the list of its scene.");
+    assert.equal(warned.scenes[0]?.line, "The phone: small text was not checked in 5 areas");
+  });
+
+  test("says what is wide only together, what is not listed and what changed", () => {
+    const told = excusedWords(
+      excused([{ ...area, wide: false }], { wide: true, more: 2, changed: ["The call"] }),
+    );
+    assert.deepEqual(told.warning?.lines, ["Together, the areas cover a large part of the film."]);
+    assert.equal(told.also[0], "2 more areas are not listed here.");
+    assert.match(
+      told.also[1] ?? "",
+      /^The call: .*are not the ones that were sent to you, so they are not listed/,
+    );
+  });
+
+  test("a submission may hold it, and one without it is as before", () => {
+    const bare = { files: [], truncated: false };
+    assert.ok(ok(RoomSubmission, bare));
+    assert.ok(ok(RoomSubmission, { ...bare, excused: { areas: [area] } }));
+    assert.equal(ok(RoomSubmission, { ...bare, excused: { areas: [area], wide: false } }), false);
   });
 });

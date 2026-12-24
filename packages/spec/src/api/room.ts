@@ -95,6 +95,106 @@ export const RoomMoment = StyleframeMoment.extend({
 });
 export type RoomMoment = z.infer<typeof RoomMoment>;
 
+/** The most areas one gate lists; `more` counts the rest. */
+export const EXCUSED_MAX = 40;
+
+/** One area of a scene where the check did not look at small text, in one format. */
+export const ExcusedArea = z.strictObject({
+  scene: Slug,
+  /** The scene as the owner knows it. */
+  name: z.string(),
+  format: FormatId,
+  /** Where in the picture and how much of it, in plain words. */
+  where: z.string(),
+  /** Why, as the agent wrote it: one printable line, cut short. A stranger's text. */
+  reason: z.string(),
+  /** A large part of the picture, alone or with the scene's other areas, or of the film's time. */
+  wide: z.boolean(),
+  /** In the format's source pixels. */
+  box: Box,
+  /** The moments of the styleframe plan whose still the area is up in. */
+  moments: z.array(Slug).optional(),
+});
+export type ExcusedArea = z.infer<typeof ExcusedArea>;
+
+/**
+ * Where small text is seen and not read in what was submitted, for the owner to judge before he
+ * approves. An area is listed only while its scene's areas are those that were submitted; a scene
+ * whose areas are not is named in `changed`.
+ */
+export const RoomExcused = z.strictObject({
+  areas: z.array(ExcusedArea).max(EXCUSED_MAX),
+  more: z.int().positive().optional(),
+  /** The areas are wide, one or together. */
+  wide: z.literal(true).optional(),
+  /** The names of the scenes. */
+  changed: z.array(z.string()).optional(),
+});
+export type RoomExcused = z.infer<typeof RoomExcused>;
+
+const FORMAT_WORDS: Record<FormatId, string> = {
+  "16x9": "Wide 16:9",
+  "9x16": "Tall 9:16",
+  "1x1": "Square 1:1",
+  "4x5": "Upright 4:5",
+};
+
+/** The most wide areas the warning names, so that it stays short over Approve. */
+const WARNED_MAX = 3;
+
+/** What the warning over Approve says, on the page and in the app. */
+export const EXCUSED_WARNING = "Text here may be too small to read, and the check did not look.";
+
+/** What is said of one scene: a line that opens to its areas. */
+export interface ExcusedScene {
+  scene: string;
+  line: string;
+  areas: string[];
+}
+
+/** The words of `excused`, the same wherever the owner decides. */
+export function excusedWords({ areas, more, wide, changed }: RoomExcused): {
+  /** Only when the areas are wide: what to say over Approve. */
+  warning?: { lead: string; lines: string[] };
+  scenes: ExcusedScene[];
+  /** Areas past those listed, and scenes whose areas cannot be listed. */
+  also: string[];
+} {
+  const said = (a: ExcusedArea) =>
+    `${FORMAT_WORDS[a.format]}, ${a.where}. The agent's reason: “${a.reason}”`;
+  const byScene = new Map<string, ExcusedArea[]>();
+  for (const area of areas) byScene.set(area.scene, [...(byScene.get(area.scene) ?? []), area]);
+  const scenes = [...byScene.values()].map((own) => {
+    const [first] = own as [ExcusedArea, ...ExcusedArea[]];
+    // An area has a box in each format, so the count is that of the format with the most.
+    const places = Math.max(
+      ...FormatId.options.map((f) => own.filter((a) => a.format === f).length),
+    );
+    const where = places === 1 ? "one area" : `${places} areas`;
+    return {
+      scene: first.scene,
+      line: `${first.name}: small text was not checked in ${where}`,
+      areas: own.map(said),
+    };
+  });
+  const also = [
+    ...(more ? [`${more} more ${more === 1 ? "area is" : "areas are"} not listed here.`] : []),
+    ...(changed ?? []).map(
+      (name) =>
+        `${name}: the parts where small text is not checked are not the ones that were sent to you, so they are not listed.`,
+    ),
+  ];
+  if (!wide) return { scenes, also };
+  const broad = areas.filter((a) => a.wide);
+  const lines =
+    broad.length > 0
+      ? broad.slice(0, WARNED_MAX).map((a) => `${a.name}, ${said(a)}`)
+      : ["Together, the areas cover a large part of the film."];
+  const rest = broad.length - WARNED_MAX;
+  if (rest > 0) lines.push(`And ${rest} more like this, in the list of its scene.`);
+  return { warning: { lead: EXCUSED_WARNING, lines }, scenes, also };
+}
+
 /**
  * The files the `expects` of the stage's latest submission name, folders expanded, sorted by path.
  * They are today's disk, not a record of the submit: a file added, changed or removed since shows
@@ -107,6 +207,8 @@ export const RoomSubmission = z.strictObject({
    * nothing did. It is of the film's files and times, not of the picture.
    */
   moved: z.array(z.string()).optional(),
+  /** Where small text is not checked; absent when nowhere. */
+  excused: RoomExcused.optional(),
   /** The list, or the moments' stills, is not all of them. */
   truncated: z.boolean(),
   /** On the styleframes gate only, from `styleframes/plan.json`, when it reads. */
