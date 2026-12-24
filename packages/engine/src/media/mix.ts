@@ -207,18 +207,43 @@ export function voicePlan(film: BeatFilm, table: CueTable, beat?: string) {
   if (clips.length === 0) return undefined;
   const words = Object.entries(table.marks)
     .filter(([mark]) => voices.has(mark.slice(0, mark.indexOf(":"))) && mark.endsWith(".start"))
-    .map(([mark, start]) => ({ start: start.t, end: table.marks[`${mark.slice(0, -6)}.end`]?.t }))
-    .filter((w): w is { start: number; end: number } => w.end !== undefined)
-    .sort((a, b) => a.start - b.start);
-  // The worker ducks the music under words; slices that hold none are held to be spoken whole.
-  const spoken = clips.map((c) => ({ start: c.at, end: c.at + (c.to - c.from) }));
-  if (!only) return { clips, words: words.length > 0 ? words : spoken };
+    .map(([mark, start]) => ({
+      source: mark.slice(0, mark.indexOf(":")),
+      start: start.t,
+      end: table.marks[`${mark.slice(0, -6)}.end`]?.t,
+    }))
+    .filter((w): w is Spoken => w.end !== undefined);
+  const whole = clips.map((c) => ({
+    source: c.source ?? "voice",
+    start: c.at,
+    end: c.at + (c.to - c.from),
+  }));
+  if (!only) return { clips, words: ducked(words, whole) };
   const own = words.flatMap((w) => {
     const start = Math.max(0, w.start - from);
     const end = Math.min(only.dur, w.end - from);
-    return end > start ? [{ start, end }] : [];
+    return end > start ? [{ source: w.source, start, end }] : [];
   });
-  return { clips, words: own.length > 0 ? own : spoken };
+  return { clips, words: ducked(own, whole) };
+}
+
+/** A stretch of the mix one voice speaks over. */
+interface Spoken {
+  source: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * What the worker ducks the music under: each voice's words, and the whole pieces of a voice that
+ * has none, so a voice nobody timed is not drowned beside one somebody did.
+ */
+function ducked(words: readonly Spoken[], whole: readonly Spoken[]) {
+  const timed = new Set(words.map((w) => w.source));
+  const untimed = whole.filter((s) => !timed.has(s.source));
+  const spans =
+    words.length === 0 ? untimed : [...words, ...untimed].sort((a, b) => a.start - b.start);
+  return spans.map(({ start, end }) => ({ start, end }));
 }
 
 /** The worker job that mixes `plan`: `{id, task: "mix", input}`. */

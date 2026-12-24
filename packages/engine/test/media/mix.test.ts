@@ -7,7 +7,7 @@ import { buildCues, takeSoundCues } from "../../src/cues/index.ts";
 import type { Exit } from "../../src/jobs/index.ts";
 import type { Exec } from "../../src/media/exec.ts";
 import { peakOffset, probe } from "../../src/media/measure.ts";
-import { type MixPlan, mixJob, placeEffects, runMix } from "../../src/media/mix.ts";
+import { type MixPlan, mixJob, placeEffects, runMix, voicePlan } from "../../src/media/mix.ts";
 import { wav } from "../../src/media/synth.ts";
 import { beat, VOICE } from "../cues/film.ts";
 import { SCREEN, take } from "../cues/take.ts";
@@ -406,6 +406,29 @@ describe("a mix with a recording and two voices", () => {
       ],
     );
     assert.equal(voice.words.length, 3);
+  });
+
+  test("ducks under the whole pieces of a voice with no word timings, beside one with", async () => {
+    const p = await twice();
+    const table = {
+      ...p.table,
+      marks: Object.fromEntries(
+        Object.entries(p.table.marks).filter(([mark]) => !mark.startsWith("host:")),
+      ),
+    };
+    for (const beat of [undefined, "a"]) {
+      const words = voicePlan(p.film, table, beat)?.words ?? [];
+      // Two words of `voice`, then the host's piece: 0.5 s from 1.4 s.
+      assert.deepEqual(
+        words.map((w) => [w.start, w.end].map((t) => Number(t.toFixed(3)))),
+        [
+          [0.5, 0.8],
+          [1, 1.4],
+          [1.4, 1.9],
+        ],
+        String(beat),
+      );
+    }
   });
 
   test("is mixed by the worker", async () => {
