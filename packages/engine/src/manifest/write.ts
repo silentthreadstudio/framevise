@@ -9,8 +9,9 @@ import { Asset } from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { fromOldLine } from "./legacy.ts";
+import { MANIFEST } from "./name.ts";
 
-export const MANIFEST = "manifest.jsonl";
+export { MANIFEST };
 
 /**
  * Every row of the film's manifest, each checked with the spec's schema; none when it is absent.

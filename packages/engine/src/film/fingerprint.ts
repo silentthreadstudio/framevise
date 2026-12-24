@@ -25,7 +25,7 @@ import {
 import { join, posix } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { RECORD_MAX_BYTES } from "../client/registry.ts";
-import { MANIFEST } from "../manifest/index.ts";
+import { MANIFEST } from "../manifest/name.ts";
 import { RefusalError } from "../process/index.ts";
 import { inside } from "./confine.ts";
 
