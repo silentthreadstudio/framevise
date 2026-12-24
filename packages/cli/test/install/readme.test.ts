@@ -4,7 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { stopEngine } from "../core/helpers.ts";
@@ -73,7 +81,8 @@ function inline(part: string): string[] {
 test("the line that keeps framevise in new terminals does so", () => {
   const line = /\n {2}```sh\n {2}(bun pm bin -g [^\n]*)\n/.exec(section("Start"))?.[1];
   assert.ok(line, "no echo line under Start");
-  const root = mkdtempSync(join(tmpdir(), "fv-profile-"));
+  // Real: bun answers with the real path, and macOS's own temporary folder is behind a link.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-profile-")));
   try {
     const env = {
       HOME: root,
@@ -84,10 +93,9 @@ test("the line that keeps framevise in new terminals does so", () => {
     mkdirSync(bin, { recursive: true });
     script(join(bin, "framevise"), "exit 0");
     execFileSync("/bin/sh", ["-e", "-c", line], { env });
-    const found = execFileSync("/bin/sh", ["-e", "-c", '. "$HOME/.zshrc"; command -v framevise'], {
-      env,
-      encoding: "utf8",
-    });
+    // `ls` too: the line adds to PATH and takes nothing from it.
+    const then = '. "$HOME/.zshrc"; command -v framevise; command -v ls >/dev/null';
+    const found = execFileSync("/bin/sh", ["-e", "-c", then], { env, encoding: "utf8" });
     assert.equal(found.trim(), join(bin, "framevise"));
 
     // Where bun is not found, the line writes nothing.
