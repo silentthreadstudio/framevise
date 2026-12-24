@@ -39,7 +39,7 @@ import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
-import { judgesMade, showsVideo, takenAway, withMadeMisses } from "./submitted.ts";
+import { judgesMade, showsVideo, takenAway, unsettled, withMadeMisses } from "./submitted.ts";
 import { withStillMisses } from "./work.ts";
 
 export interface Film {
@@ -354,6 +354,11 @@ export function openFilms(options: FilmsOptions): Films {
         const message = `${id} changed while ${what}: look again, then decide`;
         throw new RefusalError({ error: "out_of_order", message });
       };
+      const unread = (e: unknown): never => {
+        if (!(e instanceof Moved)) throw e;
+        const message = `${id} cannot be approved yet: the film kept changing while it was read; press approve again once nothing writes to it`;
+        throw new RefusalError({ error: "validation", message });
+      };
       return inputsOf([stage, ...recorded()]).then((now) => {
         // Decided meanwhile: the journal refuses the second decision in its own words.
         if (journal.gates(slug).find((g) => g.gate_id === id)?.status !== "pending") {
@@ -366,6 +371,8 @@ export function openFilms(options: FilmsOptions): Films {
           askAgain();
           return record(now);
         }
+        // A step asked again may be submitted, so its sentences may say so.
+        const asked = process.awaitsSubmission(id);
         return withMadeMisses(
           journal,
           film,
@@ -376,18 +383,21 @@ export function openFilms(options: FilmsOptions): Films {
             const onlySaved = misses.length > 0 && misses.every((m) => takenAway.has(m));
             if (!onlySaved) askAgain();
             if (misses.length === 0) return record(now);
+            // One that only waits for the writing to end says that itself, and nothing more.
+            const moving = misses.some((m) => unsettled.has(m));
             const after = onlySaved
               ? "Take it out of that folder and press approve again, or ask for changes, and the " +
                 "agent does the rest"
               : "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
                 "for changes, and the agent then runs that and submits again";
             const why = misses.map((m) => m.message).join("; ");
-            const message = `${id} cannot be approved: ${why}. ${after}`;
+            const message = `${id} cannot be approved: ${why}${moving ? "" : `. ${after}`}`;
             throw new RefusalError({ error: "validation", message });
           },
           onStillRead,
+          !asked,
         );
-      });
+      }, unread);
     };
     // The gate's page lists by the same record the submit judges by; a lab film's is not judged.
     keepRecord(dir, () => (process.mode === "lab" ? undefined : madeRecord(journal, slug)));

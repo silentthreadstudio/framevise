@@ -1347,4 +1347,19 @@ describe("what a person meets at a gate that waits", () => {
     await videos();
     assert.deepEqual(await r.misses(), []);
   });
+
+  test("a film written during an approval says to press approve again", async () => {
+    let write = () => {};
+    const r = await rig({ onRead: () => write() });
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("film");
+    let n = 0;
+    write = () => writeFileSync(join(r.dir, "busy"), String(n++));
+    const said = await approval(r, "film");
+    assert.match(said, /press approve again once nothing writes to it/);
+    assert.doesNotMatch(said, /submit/);
+    write = () => {};
+    assert.match(await approval(r, "film"), /"decided"/);
+  });
 });

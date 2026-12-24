@@ -56,6 +56,8 @@ interface Video {
 
 /** The misses that taking a file away again answers: nothing has to be made for them. */
 export const takenAway = new WeakSet<Miss>();
+/** The miss of a film that was still being written: it says all there is to do. */
+export const unsettled = new WeakSet<Miss>();
 
 /** What a person saves beside a scene by hand: a note, an idea. */
 const DOCUMENT = /\.(?:md|txt|rtf|json)$/i;
@@ -166,6 +168,8 @@ export async function withMadeMisses<T>(
   stage: Stage,
   then: (misses: Miss[]) => T,
   onRead: () => void = () => {},
+  /** An approval is being made: a submit is refused while its gate waits, so none is sent to it. */
+  approving = false,
 ): Promise<T> {
   const digests: Digests = new Map();
   for (let pass = 1; pass <= PASSES; pass++) {
@@ -176,20 +180,23 @@ export async function withMadeMisses<T>(
       misses = await judge(journal, film, stage, digests, onRead);
     } catch (e) {
       if (e instanceof Moved) continue;
-      return then(failed(e, stage));
+      return then(failed(e, stage, approving));
     }
     if (stamps(film.dir) === before) return then(misses);
   }
   const moving = "the film kept changing while its videos were checked";
-  return then([{ message: `${moving}; submit ${stage.id} again once nothing writes to it` }]);
+  const again = approving ? "press approve again" : `submit ${stage.id} again`;
+  const miss = { message: `${moving}; ${again} once nothing writes to it` };
+  unsettled.add(miss);
+  return then([miss]);
 }
 
 /** Why the film could not be judged, as misses. */
-function failed(e: unknown, stage: Stage): Miss[] {
+function failed(e: unknown, stage: Stage, approving: boolean): Miss[] {
   if (!(e instanceof RefusalError) && typeof (e as { code?: unknown }).code !== "string") throw e;
   const own = e instanceof RefusalError ? e.body.misses : undefined;
   return (own ?? [{ message: (e as Error).message }]).map(({ message }) => ({
-    message: `${message}; fix it, then run framevise submit ${stage.id}`,
+    message: `${message}; fix it, then ${approving ? "press approve again" : `run framevise submit ${stage.id}`}`,
   }));
 }
 
