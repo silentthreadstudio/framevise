@@ -6,6 +6,23 @@ import type { Gate } from "../src/gate.ts";
 import { ORIGIN, serve } from "../src/site.ts";
 import { app, click, html, link, record, same, say, server, skip } from "./pages.ts";
 
+const SYNC = (url: string) =>
+  `{ const x = new XMLHttpRequest(); x.open("GET", "${url}", false); x.send(); }`;
+const COOKIES = `setTimeout(() => { ${say("document.cookie")}; }, 200);`;
+/** `/slow?<name>` is answered, with a cookie of that name, once `/release?<name>` has been asked. */
+const LATE = `const gates = new Map();
+const gate = (name) => {
+  if (!gates.has(name)) gates.set(name, Promise.withResolvers());
+  return gates.get(name);
+};
+export async function fetch(request) {
+  const { pathname, search } = new URL(request.url);
+  if (pathname === "/release") gate(search).resolve();
+  if (pathname !== "/slow") return new Response("ok");
+  await gate(search).promise;
+  return new Response("", { headers: { "set-cookie": search.slice(1) + "=1; path=/" } });
+}`;
+
 describe("across a change of page", { skip, concurrency: 3 }, () => {
   test("what the old page was still waiting for ends as aborted and is never given", async () => {
     // A `keepalive` request outlives its page: the browser reports it cancelled when the page goes,
@@ -58,6 +75,61 @@ export async function fetch(request) {
     assert.equal(run.events.find((e) => e.request === slow?.id)?.outcome, "aborted");
     assert.deepEqual(run.said, [""]);
   });
+
+  test("a reload and a step back give nothing of what the old page asked for", async () => {
+    const files = {
+      "index.html": html(`<button id="go">go</button><script>
+go.onclick = () => {
+  sessionStorage.step = 1;
+  fetch("/slow?reload", { keepalive: true });
+  location.reload();
+};
+if (sessionStorage.step === "1") {
+  ${SYNC("/release?reload")}
+  setTimeout(() => { location.href = "two.html"; }, 100);
+}
+if (sessionStorage.step === "2") {
+  ${SYNC("/release?back")}
+  ${COOKIES}
+}
+</script>`),
+      "two.html": html(`<script>
+sessionStorage.step = 2;
+fetch("/slow?back", { keepalive: true });
+history.back();
+</script>`),
+      "server.mjs": LATE,
+    };
+    const run = await record(app(files), [...click("#go"), { do: "hold", ms: 800 }]);
+    assert.deepEqual(run.said, [""]);
+  });
+
+  // Each in a take of its own: in one, the removed frame's order does not come about.
+  for (const [name, then, onTold] of [
+    ["leaves", `location.href = "g.html";`, ""],
+    ["is removed", `parent.postMessage("asked", "*");`, "f.remove();"],
+  ] as const) {
+    test(`a frame that ${name} is given nothing of what it asked for`, async () => {
+      const files = {
+        "index.html": html(`<iframe id="f" src="f.html"></iframe><script>
+onmessage = () => {
+  ${onTold}
+  ${SYNC("/release?frame")}
+  ${COOKIES}
+};
+setTimeout(() => f.contentWindow.postMessage(1, "*"), 700);
+</script>`),
+        "f.html": html(`<script>onmessage = () => {
+  fetch("/slow?frame", { keepalive: true });
+  ${then}
+};</script>`),
+        "g.html": html(`<script>parent.postMessage("gone", "*");</script>`),
+        "server.mjs": LATE,
+      };
+      const run = await record(app(files), [{ do: "hold", ms: 1200 }]);
+      assert.deepEqual(run.said, [""]);
+    });
+  }
 
   test("two cookies on one answer are both set, on a redirect's next page too", async () => {
     const two = (a: string, b: string) =>
