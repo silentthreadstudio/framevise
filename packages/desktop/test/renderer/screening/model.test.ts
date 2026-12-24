@@ -300,12 +300,12 @@ test("a silent film.json is no answer where the film was already read", async ()
   await expect(read(true)).rejects.toThrow(NO_ANSWER);
 });
 
-test("the film gate reads its renders from the declared formats", async () => {
+test("an imported film's gate reads its renders from the declared formats", async () => {
   const gate = { gate_id: "tide.film", stage: "film", status: "pending" as const };
   const client = {
     film: async () => ({
       film: "tide",
-      mode: "film" as const,
+      mode: "lab" as const,
       stage: "film",
       gates: [{ gate, submission: { files: [], truncated: false } }],
       decisions: [],

@@ -46,7 +46,7 @@ import {
   pictureInputs,
 } from "../../src/film/picture.ts";
 import { readFilm } from "../../src/film/read.ts";
-import { stageGraph } from "../../src/film/stages.ts";
+import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
@@ -1408,5 +1408,45 @@ describe("what a person meets at a gate that waits", () => {
     assert.match(await approval(r, "film"), /demo-9x16\.mp4 is missing: put it back and press/);
     writeFileSync(video, kept);
     assert.match(await approval(r, "film"), /"decided"/);
+  });
+});
+
+describe("what the app is given to play at the film gate", () => {
+  /** The files of the waiting film gate, as the app's room reads them. */
+  async function listedAtGate(r: Awaited<ReturnType<typeof rig>>): Promise<string[]> {
+    const room = createRoom({
+      journal: r.journal,
+      films: r.films,
+      events: {} as never,
+      home: r.home,
+      token: "t",
+      port: () => 1,
+      maxBody: 100_000,
+      log: (m) => assert.fail(m),
+    });
+    const headers = { host: "127.0.0.1:1" };
+    const url = "http://127.0.0.1:1/room/v0/films/demo?token=t";
+    const { gates } = await (await room(new Request(url, { headers }))).json();
+    const film = gates.find((g: { gate: { gate_id: string } }) => g.gate.gate_id === "demo.film");
+    return film.submission.files.map((f: { path: string }) => f.path);
+  }
+
+  test("a new film lists its video in every declared format", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("film");
+    assert.deepEqual(await listedAtGate(r), [
+      "film/renders/demo-16x9.mp4",
+      "film/renders/demo-9x16.mp4",
+    ]);
+  });
+
+  test("an imported film's film step lists none, so the app finds its videos by name", async () => {
+    const r = await rig();
+    await r.deliverables();
+    const stage = importedDefinition().stages.find((s) => s.id === "film");
+    assert.ok(stage);
+    assert.deepEqual((await readSubmission(r.dir, stage)).files, []);
   });
 });

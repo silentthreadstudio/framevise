@@ -54,7 +54,7 @@ export async function readScreening(
   }
   // Never shown as a size: `bytes` is where the stamp looks for a change.
   const added: RoomFile[] = [{ path: "film.json", kind: "document", bytes: hashed(text) }];
-  if (gate === "film") {
+  if (gate === "film" && detail.mode === "lab") {
     const found = await Promise.all(
       formatsIn(shape).map(async (format): Promise<RoomFile[]> => {
         const path = filmDeliverable(film, format);
