@@ -56,10 +56,12 @@ import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
 import { DRAWS } from "../film/fingerprint.ts";
+import { LOOK_TEST } from "../film/look-test.ts";
 import {
   ANY_STILL,
   beatRoots,
   blackFrames,
+  contentHash,
   type Digests,
   engineWritten,
   fileDigest,
@@ -286,6 +288,7 @@ export function createWork({
           "run the command again",
       );
     if (await changed()) throw stale();
+    const picture = await timedPicture(journal, film, spec, unit, digests, options.onListed);
     const { project, composition } = sources(film.dir, part, format);
     const folder = framesFolder(part.id, format);
     const frames = filmPath(film.dir, folder);
@@ -316,6 +319,7 @@ export function createWork({
       frames,
       film: film.dir,
       ...(black.length > 0 ? { intendedBlack: black } : {}),
+      ...(picture === undefined ? {} : { of: { beat: part.id, format, picture } }),
     };
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
@@ -545,6 +549,32 @@ function askedOf(
     const written = engineWritten(journal, film, own);
     return pictureHash(film.dir, spec, part, format, written, digests, onListed);
   };
+}
+
+/**
+ * The picture a job's drawing time is filed under: of a scene, the hash `testSources` gives it, by
+ * content alone, so the figure is found again. It reads the digests the render's own hash has just
+ * kept. Undefined where the hash cannot be settled, since a time record never stops a render:
+ * `pictureHash` alone says whether the film changed.
+ */
+async function timedPicture(
+  journal: Journal,
+  film: Film,
+  spec: FilmSpec,
+  { part, format }: Unit,
+  digests: Digests,
+  onListed: (() => void) | undefined,
+): Promise<string | undefined> {
+  for (let pass = 1; ; pass++) {
+    try {
+      const written = engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+      const inputs = pictureInputs(film.dir, spec, part, format);
+      onListed?.();
+      return await contentHash(inputs, written, digests);
+    } catch (e) {
+      if (!(e instanceof Moved) || pass === PASSES) return undefined;
+    }
+  }
 }
 
 const stillPath = (moment: string, format: string) => `styleframes/${moment}/${format}.png`;
