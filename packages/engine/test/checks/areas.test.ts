@@ -23,16 +23,20 @@ const W = 480;
 const H = 270;
 const FPS = 30;
 
-/** A light frame with a row of five 20 px capital E's (under the 40 px floor) at 40,`top`. */
-function picture(top = 40): Uint8Array {
+/** A light frame with a row of 20 px capital E's (under the 40 px floor) at each of `at`. */
+function picture(top = 40, letters = 5, lefts = [40], tops = [top]): Uint8Array {
   const rgb = new Uint8Array(W * H * 3).fill(225);
   const rect = (x: number, y: number, w: number, h: number) => {
     for (let yy = y; yy < y + h; yy++) rgb.fill(30, (yy * W + x) * 3, (yy * W + x + w) * 3);
   };
-  for (let k = 0; k < 5; k++) {
-    const x = 40 + k * 17;
-    rect(x, top, 3, 20);
-    for (const at of [0, 10, 17]) rect(x, top + at, 12, 3);
+  for (const left of lefts) {
+    for (const y of tops) {
+      for (let k = 0; k < letters; k++) {
+        const x = left + k * 17;
+        rect(x, y, 3, 20);
+        for (const at of [0, 10, 17]) rect(x, y + at, 12, 3);
+      }
+    }
   }
   return rgb;
 }
@@ -200,13 +204,99 @@ describe("checkFloors with glanceAreas", () => {
       pages: { "16x9": pages },
     });
     const said = r.findings.find((f) => f.note)?.message ?? "";
-    // The two that a cut would make one are named whole; the other stays cut.
-    const names = [`${start}one`, `${start}two`, `${alone.slice(0, 59)}…`];
+    // The two that a cut would make one show where they differ; the other stays cut.
+    const apart = (end: string) => `${start.slice(0, 19)}…${start.slice(-20)}${end}`;
+    const names = [apart("one"), apart("two"), `${alone.slice(0, 59)}…`];
     const listed = names.map((n) => JSON.stringify(n)).join(", ");
     assert.ok(
       said.endsWith(`left 3 different texts under the floor out, with the words ${listed}`),
       said,
     );
+  });
+
+  /** The area's line for stills of a second each, the page listing `copies[i]` on the i-th. */
+  const listedOver = async (
+    name: string,
+    stills: Uint8Array[],
+    copies: (PageCopy["elements"] | { why: string })[],
+  ) => {
+    const seconds = stills.length;
+    const file = await video(join(tmp.dir, `${name}.mp4`), seconds, ...stills);
+    const pages: PageCopies = async (_unpaint, frames) =>
+      frames.map((frame) => {
+        const listed = copies[Math.floor(frame / FPS)] ?? [];
+        return "why" in listed ? listed : { rgb: picture(), w: W, h: H, elements: listed };
+      });
+    const box = { x: 5, y: 5, w: 470, h: 260 };
+    const r = await checkFloors({
+      film: spec,
+      files: { "16x9": file },
+      areas: { "16x9": [area({ box, to: seconds * FPS })] },
+      pages: { "16x9": pages },
+    });
+    return r.findings.find((f) => f.note)?.message ?? "";
+  };
+  const text = (label: string, box = [0, 0, 1, 1]) => ({ kind: "text", tag: "div", label, box });
+  const moving = [picture(40), picture(80), picture(120)];
+
+  test("shows where two long texts differ, far into them", async () => {
+    const head = "a sentence of the screen that goes on ".repeat(6);
+    const tail = " and then goes on for a while after it".repeat(4);
+    const said = await listedOver("middle", moving.slice(0, 2), [
+      [text(`${head}alpha${tail}`)],
+      [text(`${head}omega${tail}`)],
+    ]);
+    const apart = (word: string) =>
+      JSON.stringify(`${head.slice(0, 19)}…${head.slice(-20)}${word}${tail.slice(0, 14)}…`);
+    assert.ok(said.endsWith(`with the words ${apart("alpha")}, ${apart("omega")}`), said);
+  });
+
+  test("stays short with 5000 labels on a line", async () => {
+    const label = "x".repeat(110);
+    const line = (end: string) =>
+      Array.from({ length: 5000 }, (_, i) => text(i === 4999 ? `${label}${end}` : label));
+    const said = await listedOver("stacked", moving.slice(0, 2), [line("W"), line("M")]);
+    assert.ok(said.length < 400, `${said.length} characters`);
+    assert.match(said, /left 2 different texts .*x{20}W", ".*x{20}M"$/);
+  });
+
+  test("numbers two look-alikes whose shown parts are the same", async () => {
+    const said = await listedOver(
+      "runs",
+      moving,
+      [200, 250, 300].map((n) => [text(`${"a".repeat(n)}b`)]),
+    );
+    const shown = JSON.stringify(`${"a".repeat(19)}…${"a".repeat(20)}b`);
+    assert.ok(said.includes(`${shown}, ${shown} (2), `), said);
+  });
+
+  test("keeps a text that could not be read apart from one with no words", async () => {
+    const stills = [picture(40), picture(80, 3), picture(120, 7)];
+    const full = { why: "disk full" };
+    assert.match(
+      await listedOver("unread", stills, [[text("one")], full, []]),
+      /left 3 different texts under the floor out, with the words "one" and 1 the page has no words for and 1 whose words were not read: disk full$/,
+    );
+    assert.match(
+      await listedOver("unnamed", stills.slice(1), [full, []]),
+      /left 2 different texts under the floor out; no words there for 1, and words not read for 1: disk full$/,
+    );
+  });
+
+  test("counts past twenty names and the texts with no words together", async () => {
+    const lefts = [20, 180, 340];
+    const tops = Array.from({ length: 8 }, (_, i) => 12 + i * 32);
+    const cells = lefts.flatMap((x) => tops.map((y) => [x, y] as const));
+    // Every place but the last has its own words.
+    const elements = cells
+      .slice(0, -1)
+      .map(([x, y], i) => text(`word ${i}`, [x / W, y / H, (x + 80) / W, (y + 20) / H]));
+    const said = await listedOver("many", [picture(12, 5, lefts, tops)], [elements]);
+    assert.match(
+      said,
+      /left 24 different texts .*, "word \d+" and 3 more and 1 the page has no words for$/,
+    );
+    assert.equal(said.match(/"word \d+"/g)?.length, 20);
   });
 
   test("says how many texts the page has no words for, after the names", async () => {

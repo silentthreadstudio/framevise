@@ -938,7 +938,11 @@ const NOT_ALIKE = "the page drawn again does not match the frame";
 /** A text's words as the report names them. */
 const cut = (words: string) => (words.length > 60 ? `${words.slice(0, 59)}…` : words);
 
-/** The words the page lists where a line stands, whole. */
+/**
+ * The words the page lists where a line stands: each label there as the page's tool gives it. It
+ * gives a label of over 120 characters as its first 119 and an ellipsis, so two texts alike up to
+ * there read as one.
+ */
 function wordsAt(frame: Picture, copy: PageCopy, line: Box): string {
   const at = copy.elements.filter((e) => e.kind === "text" && meets(pixels(e.box, frame), line));
   return at.flatMap((e) => (e.label ? [e.label] : [])).join(" ");
@@ -1207,12 +1211,41 @@ function texts(seen: readonly Sighting[], words: ReadonlyMap<Sighting, string>):
   return new Set(seen.flatMap((s) => words.get(s) ?? [])).size + inked.length;
 }
 
-/** Each text's name: cut, or whole where the cut would give two of them one name. */
+/** How many characters two texts begin alike with. */
+function alike(a: string, b = ""): number {
+  let n = 0;
+  while (n < a.length && a[n] === b[n]) n++;
+  return n;
+}
+
+/**
+ * Each text's name, at most 60 characters between its quotes. Texts that the cut would give one name
+ * show their start and the part where they leave the nearest of them, and are numbered if even that
+ * is the same.
+ */
 function names(all: readonly string[]): string[] {
   const shared = new Map<string, number>();
   for (const t of all) shared.set(cut(t), (shared.get(cut(t)) ?? 0) + 1);
-  return all.map((t) => JSON.stringify(shared.get(cut(t)) === 1 ? cut(t) : t));
+  // Sorted, the text most alike to one stands beside it.
+  const sorted = [...all].sort();
+  const place = new Map(sorted.map((t, i) => [t, i]));
+  const given = new Map<string, number>();
+  return all.map((t) => {
+    let name = cut(t);
+    if (shared.get(name) !== 1) {
+      const i = place.get(t) as number;
+      const from = Math.max(alike(t, sorted[i - 1]), alike(t, sorted[i + 1])) - 20;
+      const to = from + 39;
+      name = `${t.slice(0, 19)}…${t.slice(from, to)}${to < t.length ? "…" : ""}`;
+    }
+    const n = (given.get(name) ?? 0) + 1;
+    given.set(name, n);
+    return `${JSON.stringify(name)}${n > 1 ? ` (${n})` : ""}`;
+  });
 }
+
+/** The most of the reason words were not read for that an area's line gives. */
+const WHY_CHARS = 200;
 
 /** One finding per area: what it is for, and what it left out. */
 async function listed(
@@ -1223,15 +1256,17 @@ async function listed(
 ): Promise<Finding[]> {
   const { format, file, fps, page } = ground;
   const words = new Map<Sighting, string>();
+  /** Why a sighting's words could not be read. */
+  const unread = new Map<Sighting, string>();
   const asked = [...new Set(left.flat().map((s) => s.at))];
-  let unread = page ? "" : "its page is not there to read them";
+  if (!page) for (const s of left.flat()) unread.set(s, "its page is not there to read them");
   if (page && asked.length > 0) {
     const decoded = await decode(file, asked, exec);
     try {
       const copies = await page("none", asked, exec);
       for (const s of left.flat()) {
         const copy = copies[asked.indexOf(s.at)];
-        if (!copy || "why" in copy) unread = copy?.why ?? "no frame was drawn";
+        if (!copy || "why" in copy) unread.set(s, copy?.why ?? "no frame was drawn");
         else {
           const frame = { rgb: new Uint8Array(), w: decoded.w, h: decoded.h };
           const said = wordsAt(frame, copy, s.worst);
@@ -1245,20 +1280,28 @@ async function listed(
   return areas.map((area, i) => {
     const { x, y, w, h } = area.box;
     const seen = left[i] ?? [];
-    const count = texts(seen, words);
+    const read = seen.filter((s) => !unread.has(s));
+    const failed = seen.filter((s) => unread.has(s));
     const all = [...new Set(seen.flatMap((s) => words.get(s) ?? []))];
-    const more = all.length - NAMED_WORDS;
+    // Those read come first: a text also seen where it could be read is not one that was not.
+    const count = texts([...read, ...failed], words);
     // Told by their ink alone, such as letters on a canvas.
-    const wordless = count - all.length;
+    const wordless = texts(read, words) - all.length;
+    const notRead = count - all.length - wordless;
+    const why = (unread.get(failed.at(-1) as Sighting) ?? "").slice(0, WHY_CHARS);
+    const more = all.length - NAMED_WORDS;
     const named = all.length
       ? `, with the words ${names(all).slice(0, NAMED_WORDS).join(", ")}` +
         `${more > 0 ? ` and ${more} more` : ""}` +
-        `${wordless > 0 ? ` and ${wordless} the page has no words for` : ""}`
+        `${wordless > 0 ? ` and ${wordless} the page has no words for` : ""}` +
+        `${notRead > 0 ? ` and ${notRead} whose words were not read: ${why}` : ""}`
       : count === 0
         ? ""
-        : unread
-          ? `; words not read: ${unread}`
-          : "; the page lists no words there";
+        : notRead === 0
+          ? "; the page lists no words there"
+          : wordless === 0
+            ? `; words not read: ${why}`
+            : `; no words there for ${wordless}, and words not read for ${notRead}: ${why}`;
     const span = `${(area.from / fps).toFixed(2)} s to ${(area.to / fps).toFixed(2)} s`;
     const message =
       `glanceAreas ${area.index} of beat ${area.beat}, ${JSON.stringify(area.reason)}: ` +
