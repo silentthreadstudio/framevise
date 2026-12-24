@@ -79,8 +79,7 @@ kill "$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Sup
 The engine is a program that starts with your first film and keeps running until it is stopped: the `kill` line
 stops it. If there is no `engine.lock`, none is running. What stays is your films, and the engine's folder,
 `~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
-approvals, its list of films, its log and the token of the approval page. Delete the folder yourself if you
-want none of it.
+approvals, its list of films and its log. Delete the folder yourself if you want none of it.
 
 ## What is in it
 
