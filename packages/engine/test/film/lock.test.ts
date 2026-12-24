@@ -14,6 +14,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -639,8 +640,8 @@ describe("what a refusal and the page say", () => {
     for (const name of ["a", "b", "c", "d", "e"]) r.write(`beats/b2/${name}.js`, "1");
     r.write("beats/b1/move.js", "// moved");
     assert.deepEqual(pageLines(lock, lockOf({ dir: r.dir })), [
-      "beats/b1/move.js changed",
-      "scene 2 is 0.4 s longer; beats/b2/a.js is new; beats/b2/b.js is new; beats/b2/c.js is new; and 2 more",
+      "scene 1's page or movement changed",
+      "scene 2 is 0.4 s longer; scene 2's page or movement changed",
     ]);
     film(r, (f) => {
       const text = f.world.text as Record<string, { en: string }>;
@@ -658,7 +659,11 @@ describe("what a refusal and the page say", () => {
     await r.made("film/renders");
     assert.equal(await r.submit("film"), "");
     await r.decide("film", "changes");
-    r.write("beats/b1/<img src=x onerror=1>.js", "1");
+    film(r, (f) => {
+      const text = f.world.text as Record<string, { en: string }>;
+      text["<img src=x onerror=1>"] = { en: "x" };
+    });
+    r.write("beats/b1/move.js", "// moved");
     await r.made("film/renders");
     assert.equal(await r.submit("film"), "");
     r.film.process.openGate("film");
@@ -673,9 +678,135 @@ describe("what a refusal and the page say", () => {
     const answer = await page(new Request(url, { headers: { host: "127.0.0.1:80" } }));
     const html = await answer.text();
     assert.match(html, /<strong>Moved since the grey film:<\/strong>/);
-    assert.ok(html.includes("<li>beats/b1/&#60;img src=x onerror=1&#62;.js is new</li>"), "listed");
+    assert.ok(html.includes("&#60;img src=x onerror=1&#62;"), "the word is listed");
+    assert.ok(html.includes("<li>scene 1&#39;s page or movement changed</li>"), "in plain words");
     assert.ok(!html.includes("<img src=x"), "not as markup");
     assert.match(html, /not the picture/);
+  });
+});
+
+describe("the owner's list speaks plainly; the refusal names the file", () => {
+  /** What the owner reads and what the agent reads, for what `change` does to a film. */
+  async function said(change: (r: Rig) => void, prepare?: (dir: string) => void) {
+    const r = await rig(stageGraph() as unknown as Json, prepare);
+    const lock = lockOf({ dir: r.dir });
+    change(r);
+    return {
+      owner: pageLines(lock, lockOf({ dir: r.dir })),
+      agent: moved(lock, { dir: r.dir }),
+    };
+  }
+
+  test("a movement file is told after the length and before the cues, never cut", async () => {
+    const { owner, agent } = await said((r) => {
+      film(r, (f) => (f.beats[0].dur = 0.8));
+      beat(r, "b1", (b) => {
+        for (const name of ["a", "b", "c", "d"]) b.cues[name] = { t: 0.1 };
+      });
+      r.write("beats/b1/move.js", "// moved");
+      r.write("beats/b1/9x16.html", "<html>moved</html>");
+    });
+    assert.deepEqual(owner, [
+      "scene 1 is 0.4 s longer; scene 1's page or movement changed; " +
+        'cue "a" of scene 1 is new; cue "b" of scene 1 is new; and 2 more',
+    ]);
+    for (const line of ["beats/b1/9x16.html changed", "beats/b1/move.js changed"]) {
+      assert.ok(agent.includes(line), line);
+    }
+    assert.ok(!agent.some((line) => /page or movement/.test(line)));
+  });
+
+  test("a change its cues already tell is not told again as movement", async () => {
+    const { owner } = await said((r) => beat(r, "b1", (b) => (b.cues.land = { t: 0.24 })));
+    assert.deepEqual(owner, ['cue "land" of scene 1 is 1 frame later']);
+  });
+
+  test("a scene's movement is not left out past the last line", async () => {
+    const { owner } = await said((r) => {
+      film(r, (f) => {
+        const text = f.world.text as Record<string, { en: string }>;
+        for (let i = 0; i < 30; i++) text[`w${i}`] = { en: "x" };
+      });
+      r.write("beats/b2/move.js", "// moved");
+    });
+    assert.equal(owner.length, 21);
+    assert.equal(owner.at(-2), "scene 2's page or movement changed");
+    assert.equal(owner.at(-1), "and 11 more");
+  });
+
+  test("a file two scenes are served is told of each, and named once", async () => {
+    const { owner, agent } = await said(
+      (r) => r.write("shared/move.js", "// two"),
+      (dir) => {
+        put(dir, "shared/move.js", "// one");
+        for (const id of ["b1", "b2"]) {
+          symlinkSync("../../shared/move.js", join(dir, `beats/${id}/shared.js`));
+        }
+      },
+    );
+    assert.deepEqual(owner, [
+      "scene 1's page or movement changed",
+      "scene 2's page or movement changed",
+    ]);
+    assert.deepEqual(agent, ["beats/b1/shared.js changed", "beats/b2/shared.js changed"]);
+  });
+
+  const entry: [field: string, value: unknown, owner: string][] = [
+    ["title", "the opening", "scene 1's title is new"],
+    ["transitionIn", { kind: "cut" }, "the transition into scene 1 is new"],
+    [
+      "carries",
+      [{ element: "dot", how: "it grows" }],
+      "the list of what scene 1 hands to the next scene is new",
+    ],
+    ["techniques", [{ id: "one", why: "so" }], "the list of scene 1's techniques is new"],
+    [
+      "edges",
+      { first: "free", last: "join" },
+      "the setting for how scene 1 joins the scenes beside it is new",
+    ],
+  ];
+  for (const [field, value, words] of entry) {
+    test(`a scene's ${field} in film.json`, async () => {
+      const { owner, agent } = await said((r) =>
+        film(r, (f) => Object.assign(f.beats[0], { [field]: value })),
+      );
+      assert.deepEqual(owner, [words]);
+      assert.deepEqual(agent, [`scene 1's ${field} in film.json is new`]);
+    });
+  }
+
+  test("a scene moved to another folder", async () => {
+    const { owner } = await said((r) => {
+      renameSync(join(r.dir, "beats/b1"), join(r.dir, "beats/one"));
+      film(r, (f) => Object.assign(f.beats[0], { dir: "beats/one" }));
+      repage(r.dir, "one", "beats/one");
+    });
+    assert.match(owner.join(), /the folder named for scene 1 changed/);
+    assert.doesNotMatch(owner.join(), /beats|\bdir\b|film\.json/);
+  });
+
+  test("the film's own fields", async () => {
+    const { owner, agent } = await said((r) =>
+      film(r, (f) => {
+        f.world.seed = 9;
+        Object.assign(f.world, { ext: { speed: 2 } });
+        Object.assign(f.sound, { holds: [{ from: 0.1, to: 0.2 }] });
+        Object.assign(f, { specVersion: 0, $schema: "film.v1.json" });
+      }),
+    );
+    assert.deepEqual([...owner].sort(), [
+      "the list of the film's silences is new",
+      "the number behind the film's random choices changed",
+      "the set of settings the film shares with its scenes is new",
+      "the version of the film's file format changed",
+    ]);
+    for (const name of ["$schema", "world.seed", "world.ext", "sound.holds"]) {
+      assert.ok(
+        agent.some((line) => line.startsWith(`film.json's ${name} `)),
+        name,
+      );
+    }
   });
 });
 

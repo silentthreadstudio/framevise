@@ -333,16 +333,46 @@ function changes<T>(was: Record<string, T>, is: Record<string, T>): [name: strin
   );
 }
 
-/** A difference in words, with the scene it is of when it is of one. */
+/** A difference, with the scene it is of when it is of one. */
 interface Difference {
   scene?: number;
-  said: string;
+  /** For the agent, naming files and fields; none for what only the owner's list says. */
+  said?: string;
+  /** For the owner, in plain words; none for a file, which his list says once for its scene. */
+  owner?: string;
+  /** His line saying that a scene's page or movement files differ. */
+  moves?: true;
 }
+
+/** A field of `film.json` that moves something, as the owner reads it. */
+const FILM_FIELDS: Record<string, string> = {
+  $schema: "the version of the film's file format",
+  specVersion: "the version of the film's file format",
+  id: "the film's short name",
+  runners: "the version of the renderer the film uses",
+  "world.seed": "the number behind the film's random choices",
+  "world.ext": "the set of settings the film shares with its scenes",
+  "sound.holds": "the list of the film's silences",
+};
+
+/** A field of a scene's entry in `film.json`, as the owner reads it. */
+const SCENE_FIELDS: Record<string, (scene: string) => string> = {
+  title: (scene) => `${scene}'s title`,
+  dir: (scene) => `the folder named for ${scene}`,
+  voice: (scene) => `${scene}'s part of the voice`,
+  transitionIn: (scene) => `the transition into ${scene}`,
+  carries: (scene) => `the list of what ${scene} hands to the next scene`,
+  techniques: (scene) => `the list of ${scene}'s techniques`,
+  edges: (scene) => `the setting for how ${scene} joins the scenes beside it`,
+};
+
+const FIELD_SAID = { new: "is new", gone: "was taken out", changed: "changed" };
 
 function compare(was: FilmLock, is: FilmLock): Difference[] {
   const lines: Difference[] = [];
-  const say = (said: string, scene?: number) =>
-    lines.push({ said, ...(scene === undefined ? {} : { scene }) });
+  const add = (difference: Difference, scene?: number) =>
+    lines.push({ ...difference, ...(scene === undefined ? {} : { scene }) });
+  const say = (said: string, scene?: number, owner = said) => add({ said, owner }, scene);
   if (was.fps !== is.fps) say(`the film runs at ${is.fps} fps, not ${was.fps}`);
   for (const [id, how] of changes(was.formats, is.formats)) {
     const said = {
@@ -353,10 +383,12 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
     say(said[how]);
   }
   for (const [id, how] of changes(was.text, is.text)) {
-    const said = { new: "is new", gone: "was taken out", changed: "changed" };
-    say(`the words on screen "${id}" ${said[how]}`);
+    say(`the words on screen "${id}" ${FIELD_SAID[how]}`);
   }
-  for (const [name] of changes(was.other, is.other)) say(`film.json's ${name} changed`);
+  for (const [name, how] of changes(was.other, is.other)) {
+    const owner = `${FILM_FIELDS[name] ?? "one of the film's settings"} ${FIELD_SAID[how]}`;
+    say(`film.json's ${name} changed`, undefined, owner);
+  }
 
   const before = new Map(was.scenes.map((s) => [s.id, s]));
   const now = new Set(is.scenes.map((s) => s.id));
@@ -377,20 +409,24 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
       const by = Math.round(Math.abs(scene.dur - old.dur) * 1000) / 1000;
       say(`${name} is ${by} s ${scene.dur > old.dur ? "longer" : "shorter"}`, i);
     }
-    for (const [field, how] of changes(old.entry, scene.entry)) {
-      const said = { new: "is new", gone: "was taken out", changed: "changed" };
-      say(`${name}'s ${field} in film.json ${said[how]}`, i);
-    }
     const cued = cueDifferences(old.cues, scene.cues, name);
+    // A cue already named says what changed in its own file.
+    const files = changes(old.files, scene.files).filter(
+      ([path, how]) => !(cued.length > 0 && path.endsWith("/beat.json") && how === "changed"),
+    );
+    // Before the fields and cues, so that a cut line never leaves it out.
+    if (files.length > 0) add({ owner: `${name}'s page or movement changed`, moves: true }, i);
+    for (const [field, how] of changes(old.entry, scene.entry)) {
+      const owner = SCENE_FIELDS[field]?.(name) ?? `one of ${name}'s settings`;
+      say(`${name}'s ${field} in film.json ${FIELD_SAID[how]}`, i, `${owner} ${FIELD_SAID[how]}`);
+    }
     for (const said of cued) say(said, i);
-    for (const [path, how] of changes(old.files, scene.files)) {
-      // A cue already named says what changed in its own file.
-      if (cued.length > 0 && path.endsWith("/beat.json") && how === "changed") continue;
+    for (const [path, how] of files) {
       const said = { new: "is new", gone: "is gone", changed: "changed" };
       const line = `${path} ${said[how]}`;
       if (named.has(line)) continue;
       named.add(line);
-      say(line, i);
+      add({ said: line }, i);
     }
   });
   return lines;
@@ -398,7 +434,7 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
 
 /** What differs between two fingerprints, each in words that name the scene or the file. */
 export const differences = (was: FilmLock, is: FilmLock): string[] =>
-  compare(was, is).map((d) => d.said);
+  compare(was, is).flatMap((d) => d.said ?? []);
 
 /** The most lines the page lists, and the most differences one line names. */
 const LINES_MAX = 20;
@@ -407,23 +443,33 @@ const ON_LINE_MAX = 4;
 const capped = (all: readonly string[], most: number) =>
   all.length > most ? [...all.slice(0, most), `and ${all.length - most} more`] : [...all];
 
-/** The differences for the page: one line for each scene, and one for each of the film's own. */
+/**
+ * The differences for the owner: one line for each scene, and one for each of the film's own. No
+ * line that says a page or movement changed is left out, however many there are.
+ */
 export function pageLines(was: FilmLock, is: FilmLock): string[] {
   const lines: string[][] = [];
   const scenes = new Map<number, string[]>();
-  for (const { scene, said } of compare(was, is)) {
-    const line = scene === undefined ? undefined : scenes.get(scene);
-    if (line) line.push(said);
+  const moving = new Set<string[]>();
+  const ofFilm = new Set<string>();
+  for (const { scene, owner, moves } of compare(was, is)) {
+    // Two fields may read the same to him.
+    if (owner === undefined || (scene === undefined && ofFilm.has(owner))) continue;
+    if (scene === undefined) ofFilm.add(owner);
+    let line = scene === undefined ? undefined : scenes.get(scene);
+    if (line) line.push(owner);
     else {
-      const own = [said];
-      lines.push(own);
-      if (scene !== undefined) scenes.set(scene, own);
+      line = [owner];
+      lines.push(line);
+      if (scene !== undefined) scenes.set(scene, line);
     }
+    if (moves) moving.add(line);
   }
-  return capped(
-    lines.map((line) => capped(line, ON_LINE_MAX).join("; ")),
-    LINES_MAX,
-  );
+  let spare = Math.max(0, LINES_MAX - moving.size);
+  const kept = lines.filter((line) => moving.has(line) || spare-- > 0);
+  const said = kept.map((line) => capped(line, ON_LINE_MAX).join("; "));
+  const left = lines.length - kept.length;
+  return left > 0 ? [...said, `and ${left} more`] : said;
 }
 
 function cueDifferences(
