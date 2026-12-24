@@ -629,6 +629,9 @@ const SAID = {
   none: "no sketch",
   failed: "a sketch whose last render failed",
   stale: "a sketch older than its page",
+  unread:
+    "a sketch older than its page, or a file in its folder that cannot be read (replace a hard " +
+    "link with a copy)",
 } as const;
 
 /** Writes into the idea's record what the submission found, and answers it. */
@@ -641,9 +644,11 @@ function markSketch(dir: string, id: string, format: string): keyof typeof SAID 
   const source = sketchSource(dir, id);
   const found = !video
     ? "none"
-    : source !== "" && rest.source === source
-      ? undefined
-      : ("stale" as const);
+    : source === ""
+      ? ("unread" as const)
+      : rest.source === source
+        ? undefined
+        : ("stale" as const);
   const marked: Partial<SketchRecord> =
     found === "none"
       ? { status: "none", format }

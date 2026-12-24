@@ -574,5 +574,6 @@ describe("a sketch's folder that cannot be read", () => {
     await made("cards");
     const said = await notes();
     assert.match(said[0] ?? "", /^idea thread has a sketch older than its page/);
+    assert.match(said[0] ?? "", /replace a hard link with a copy/);
   });
 });
