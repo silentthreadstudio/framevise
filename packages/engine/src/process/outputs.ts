@@ -210,6 +210,9 @@ const CUT_BEFORE = new RegExp(
   "iu",
 );
 
+/** How much of the text on each side of a line is read to tell whether it cuts an amount. */
+const NEAR = 64;
+
 /**
  * Whether `text` holds `line` word for word, whatever the space between the words: not as a part
  * of a longer word, number or amount, as "5 percent" is of "1.5 percent" and "$5" of "$5 million".
@@ -220,15 +223,18 @@ function holds(text: string, line: string): boolean {
   const before = "(?<![\\p{L}\\p{N}$£€]|\\p{N}[.,:/]|[-−]\\b)";
   const after = "(?![\\p{L}\\p{N}%]|[.,:/]\\p{N})";
   const pattern = new RegExp(`${before}${body}${after}`, "gu");
+  // One space for each run of them, so that a sign or a number is never out of reach.
+  const near = text.replace(/\s+/g, (run) => (run.includes("\n") ? "\n" : " "));
   const starts = STARTS_IN_AMOUNT.test(line.trim());
   const ends = ENDS_IN_AMOUNT.test(line.trim());
-  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+  for (let match = pattern.exec(near); match; match = pattern.exec(near)) {
+    const end = match.index + match[0].length;
     const cut =
-      (starts && CUT_BEFORE.test(text.slice(0, match.index))) ||
-      (ends && CARRIES_ON.test(text.slice(match.index + match[0].length)));
+      (starts && CUT_BEFORE.test(near.slice(Math.max(0, match.index - NEAR), match.index))) ||
+      (ends && CARRIES_ON.test(near.slice(end, end + NEAR)));
     if (!cut) return true;
     // One code point on: from inside a surrogate pair the search would find this match again.
-    pattern.lastIndex = match.index + ((text.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
+    pattern.lastIndex = match.index + ((near.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
   }
   return false;
 }

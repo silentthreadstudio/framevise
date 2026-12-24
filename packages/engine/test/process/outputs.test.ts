@@ -768,6 +768,12 @@ describe("the script step's source files", () => {
     }
   });
 
+  test("answers at once over a script where each match is cut", () => {
+    // Read from its start at each match, this script takes minutes.
+    assert.equal(spoken("one ".repeat(50_000), { lines: ["one"] }).length, 1);
+    assert.equal(spoken(`It cost $${" ".repeat(500)}5 then.`, { lines: ["5 then."] }).length, 1);
+  });
+
   test("refuses a form that brings in a number no fact check reads", () => {
     const text = "It grew a lot. Ask GPT-4.";
     const lines = ["It grew a lot."];
