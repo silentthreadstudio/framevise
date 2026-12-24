@@ -147,6 +147,12 @@
   padding-left: var(--space-4);
 }
 
+/* Long reasons scroll here, so they cannot push the verdict out of the pinned foot. */
+.decide-foot .excused-wide ul {
+  max-height: 18vh;
+  overflow-y: auto;
+}
+
 .excused li,
 .excused-wide li {
   overflow-wrap: anywhere;
