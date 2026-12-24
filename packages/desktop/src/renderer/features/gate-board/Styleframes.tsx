@@ -153,7 +153,11 @@ function Strip(props: StyleframesProps) {
             tabIndex={current ? 0 : -1}
             onClick={() => onSelect(moment.id)}
           >
-            <span className="strip-thumb">
+            <span
+              className="strip-thumb"
+              // The film's shape, so that no dark edge stands beside the picture.
+              style={still ? { aspectRatio: `${still.width} / ${still.height}` } : undefined}
+            >
               {still && (
                 <img
                   crossOrigin="anonymous"
