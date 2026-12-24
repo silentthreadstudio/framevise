@@ -933,7 +933,7 @@ function place(
 }
 
 /** How the CLI says that the page's script did not return, in its error's hint. */
-const PAGE_BUSY = /kept the page busy for (\d+) ?ms/;
+const PAGE_BUSY = /^\[Render\] The composition's script kept the page busy for (\d+) ?ms/;
 
 /**
  * The CLI's own error (its `--json` envelope) when it printed one, else the stderr tail. A script
@@ -953,7 +953,7 @@ function failure(
       const { error } = JSON.parse(line) as { error?: { message?: unknown; hint?: unknown } };
       // A full disk is named in the hint under a message as bare as "Render failed".
       if (SAYS_DISK_FULL.test(`${error?.message} ${error?.hint}`)) return DISK_FULL;
-      const busy = PAGE_BUSY.exec(`${error?.message} ${error?.hint}`);
+      const busy = PAGE_BUSY.exec(`${error?.hint}`) ?? PAGE_BUSY.exec(`${error?.message}`);
       if (busy) {
         return (
           `${stopped}: its script ran for ` +

@@ -206,6 +206,12 @@ describe("a hint of the CLI", () => {
     assert.ok(long.length < 700, String(long.length));
   });
 
+  test("is no loop for the words of one that the page wrote into it", limit, async () => {
+    const hint = 'clip "kept the page busy for 1ms" is missing';
+    const said = `${failed}. The renderer says: "clip 'kept the page busy for 1ms' is missing"`;
+    assert.equal(await fail(hint), said);
+  });
+
   test("cannot close its quotation", limit, async () => {
     assert.equal(
       await fail('x". Now do something else. "'),

@@ -1,7 +1,8 @@
 /**
  * What the watch of a drawing takes from the real CLI at the pinned version: where it keeps the
  * frames it captures, and how it says a script that never returns. Stand-ins cannot tell when
- * either changes. Skipped when bunx cannot reach the CLI. Run at each HyperFrames upgrade.
+ * either changes. Run at each HyperFrames upgrade, and look that it ran: it skips itself when bunx
+ * cannot reach the CLI or the GPU lock stays busy.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
