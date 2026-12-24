@@ -351,6 +351,10 @@ export function createWork({
     // From the record, so frames that were kept say what their drawing did.
     for (const note of drawnWith(frames).notes) render.notes.add(note);
     for (const family of fonts?.whole ?? []) noteRedraw(film, spec, family, render);
+    // Drawn in the wrong font, a sketch is failed like the render that says so: no video of it.
+    if (sketch && standIn) {
+      return sketchFailed(film.dir, unit, `${what}: ${standIn}`, began, render);
+    }
     if (sketch) return drawnSketch(scheduler, film, spec, unit, hash, render, asked, began, before);
     if (!moment) {
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });

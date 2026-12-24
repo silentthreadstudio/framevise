@@ -31,11 +31,19 @@ import { settled } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 
 const FAKE = `
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 const args = process.argv.slice(2);
 const flag = (name) => args[args.indexOf(name) + 1];
 if (existsSync(join(import.meta.dirname, "fail"))) process.exit(1);
+// What the page would say of its text, where a file beside the frame's picture names a font.
+const font = join(args[1], flag("--composition") + ".png.font");
+if (existsSync(font)) {
+  const [family, there] = readFileSync(font, "utf8").split(":");
+  const said = { named: [family], weight: "400", style: "normal", there: there === "there", exact: true, skipped: false, own: false, by: {} };
+  const body = JSON.stringify({ answer: { blankOk: true, said: [said] } });
+  await fetch(process.env.FRAMEVISE_FONT_PROXY + "/said", { method: "POST", body });
+}
 const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
 mkdirSync(flag("--output"), { recursive: true });
 for (let k = 1; k <= count; k++) {
@@ -599,5 +607,39 @@ describe("a sketch that could not be looked at", () => {
       (await film.process.decide(GATE, "approve", undefined, "thread")).status,
       "decided",
     );
+  });
+});
+
+describe("a sketch and its fonts", () => {
+  const draws = (font: string) => write("sketches/thread/9x16.html.png.font", font);
+  const told = () =>
+    journal.submissions(SLUG).findLast((s) => s.stage.id === "concept")?.stage.options?.[0]?.sketch;
+
+  test("drawn in a stand-in is failed, never kept as done", async () => {
+    await made("cards");
+    page("thread", 5);
+    draws("Nope Sans:missing");
+
+    const response = await render("sketches/thread");
+
+    // The agent gets the font and what to do about it.
+    assert.match(misses(response), /Nope Sans is on neither this Mac nor in the film.*@font-face/);
+    assert.equal(record("thread").status, "failed");
+    assert.ok(!there("sketches/thread/sketch.mp4"));
+    await notes();
+    assert.equal(told(), "failed");
+  });
+
+  test("whose font is there ends as fine", async () => {
+    await made("cards");
+    page("thread", 5);
+    draws("Nope Sans:there");
+
+    const response = await render("sketches/thread");
+
+    assert.equal(response.status, "done", JSON.stringify(response));
+    assert.ok(there("sketches/thread/sketch.mp4"));
+    await notes();
+    assert.equal(told(), "fine");
   });
 });
