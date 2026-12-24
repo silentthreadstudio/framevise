@@ -84,7 +84,8 @@ module.exports = async ({ app, win }) => {
   };
 
   await until("document.querySelector('[data-part=bar]')", "drawn");
-  await step("make");
+  // Imported, so that a file broken further down is still opened and said not to load.
+  await step("make-imported");
   await step("gates");
   await until(online, "online");
   const debug = win().webContents.debugger;

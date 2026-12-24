@@ -118,9 +118,13 @@ const FILMS = {
   takes: { gate: "animatic", formats: TAKE_FORMATS },
   hardest: { gate: "beat", formats: ["4x5"] as Format[] },
 } as const;
-const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: [] };
+const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: ["film/renders/"] };
 
-if (step === "make") {
+// An imported film's film step lists no file: the app finds its renders by name, as they lie,
+// broken ones too. A new film's are listed by the engine, and only as framevise made them.
+const imported = step === "make-imported";
+
+if (step === "make" || imported) {
   writeFileSync(at("juno", "film.json"), JSON.stringify(filmJson("juno", FORMATS, SCENES, "Juno")));
   const made = FORMATS.flatMap((f) => render("juno", `film/renders/juno-${f}.mp4`, f, SECONDS));
   recordMade(home, "juno", dir("juno"), made);
@@ -154,14 +158,14 @@ if (step === "make") {
     Object.entries(FILMS).map(([id, { gate }]) => ({
       dir: dir(id),
       definition: {
-        mode: "film" as const,
+        mode: imported && gate === "film" ? ("lab" as const) : ("film" as const),
         stages: [
           {
             id: gate,
             agent: "a",
             skill: "s",
             refs: [],
-            expects: EXPECTS[gate],
+            expects: imported && gate === "film" ? [] : EXPECTS[gate],
             allowedJobs: [],
             gate,
           },
