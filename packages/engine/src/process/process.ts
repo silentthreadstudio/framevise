@@ -81,6 +81,11 @@ export interface Process {
   submit(step: string, options?: GateOption[]): SubmitResponse;
   /** Opens the gate of a stage submitted this round; opening a pending gate again returns it. */
   openGate(stage: string): { gate_id: string; status: "pending" };
+  /**
+   * In `film` mode, whether `stage` is the current one, submitted, with no gate waiting on it: it
+   * may still be worked on before the owner is shown it.
+   */
+  awaitsOpening(stage: string): boolean;
   /** Whether the gate waits on a step that is asked again, so there is nothing to approve yet. */
   awaitsSubmission(gateId: string): boolean;
   /**
@@ -349,6 +354,12 @@ export function openProcess({
         ...(v.stage.gate ? { gate: v.stage.gate } : {}),
         ...(notes.length > 0 ? { notes } : {}),
       };
+    },
+    awaitsOpening: (id) => {
+      const all = views();
+      const cur = current(all);
+      if (lab || cur?.stage.id !== id || !cur.submitted) return false;
+      return cur.gate?.state === "unopened" || cur.gate?.state === "changes";
     },
     openGate: (id) => {
       const v = find(id);

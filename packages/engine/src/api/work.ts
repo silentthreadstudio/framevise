@@ -107,9 +107,7 @@ import type { Film } from "./films.ts";
 import { createMake, type Make } from "./make.ts";
 import {
   clearSketch,
-  conceptUnopened,
   drawnSketch,
-  readSketch,
   refuseStep,
   sketchFailed,
   sketchOutputs,
@@ -464,8 +462,9 @@ export function createWork({
   return {
     async render(film, request) {
       const sketch = request.target.startsWith(SKETCHES);
-      // A concept submitted and not yet shown to the owner may still get its sketches.
-      if (!(sketch && conceptUnopened(journal, film))) {
+      // A concept submitted and not yet shown to the owner, in any round, may still get sketches.
+      const { process: state } = film;
+      if (!(sketch && state.mode === "film" && state.awaitsOpening("concept"))) {
         film.process.checkJob(HYPERFRAMES_KIND);
         refuseStep(film, sketch);
       }
