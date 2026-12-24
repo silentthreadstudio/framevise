@@ -386,8 +386,13 @@ function sourceIssues({ timeline, sources }: Film): Issue[] {
 /** A time as a message says it: enough places that two that differ read as different. */
 const seconds = (t: number) => `${Number(t.toFixed(6))} s`;
 
-/** Half a millisecond: less than this past an end, or into the piece before, is rounding. */
+/** Half a millisecond: less than this into the piece before is rounding. */
 const GRACE = 0.0005;
+/**
+ * An end written up to this far past the take's is played to the take's end: a length rounded
+ * up in a film already made is no reason to refuse it.
+ */
+const PAST_TAKE = 0.05;
 
 /**
  * What one piece of a beat may not ask: to read past its take's end, or to start when its beat is
@@ -399,7 +404,7 @@ function pieceFaults(
   dur: number,
 ): { past?: string; late?: string } {
   return {
-    ...(length !== undefined && to > length + GRACE
+    ...(length !== undefined && to > length + PAST_TAKE
       ? { past: `reads to ${seconds(to)}, past the end of its take at ${seconds(length)}` }
       : {}),
     ...(at >= dur - 1e-6

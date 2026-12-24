@@ -174,9 +174,18 @@ describe("a piece that could not be heard or seen", () => {
     ]);
   });
 
-  test("half a millisecond past the end, or into the piece before, is let through", () => {
-    const near = piece("voice", { from: 0, to: 20.0004, at: 0 });
-    assert.deepEqual(said(playing(near), { voice: 20 }), []);
+  test("up to 50 ms past a take's end is rounding, and more is refused", () => {
+    for (const source of ["voice", "screen"]) {
+      const near = piece(source, { from: 0, to: 20.05, at: 0 });
+      assert.deepEqual(said(playing(near), { [source]: 20 }), []);
+      const far = piece(source, { from: 0, to: 20.051, at: 0 });
+      assert.match(said(playing(far), { [source]: 20 })[0] ?? "", /past the end of its take/);
+    }
+    const slice = { voice: { slice: [1, 20.05], at: 0 } };
+    assert.deepEqual(said(playing(slice), { voice: 20 }), []);
+  });
+
+  test("half a millisecond into the piece before is let through", () => {
     const touching = piece(
       "screen",
       { from: 0, to: 1, at: 0, rate: 0.3 },
