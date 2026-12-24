@@ -95,4 +95,8 @@ test("a new film's gate plays no file the engine does not list, and says there i
   );
   expect(page).toContain("There is no film to watch for this gate.");
   expect(page).not.toContain('aria-label="Player"');
+  // Nothing to play or step through is drawn, and the approval waits.
+  expect(page).not.toContain('class="controls');
+  expect(page).not.toContain("<video");
+  expect(page).toMatch(/<button[^>]*disabled[^>]*>(<[^>]+>)*Approve/);
 });

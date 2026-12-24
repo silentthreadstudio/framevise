@@ -585,7 +585,8 @@ export function Room(props: RoomProps) {
             </ul>
           )}
         </TopBox>
-        <section className="viewer" aria-label="Player">
+        {/* With nothing to play it holds the title and the way to the decision, and is no player. */}
+        <section className="viewer" aria-label={part ? "Player" : undefined}>
           <header className="viewer-head">
             {folded.notes && (
               <Button
