@@ -26,7 +26,7 @@ import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { measureTakes } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
-import { formsHeard } from "../../src/jobs/local-voice.ts";
+import { heardLines } from "../../src/jobs/local-voice.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/write.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -294,26 +294,30 @@ describe("job run voice", () => {
     json(join(f.dir, "voice/lines.json"), { lines: LINES, spoken: { $5: "five dollars" } });
     const { take, note } = done(await f.ask());
     assert.deepEqual([take.amounts, take.numbers], [amounts, numbers]);
-    assert.match(note, /read each line under amounts, numbers and forms/);
+    assert.match(note, /every line of heard beside script\.md/);
     const params = readManifest(f.dir)[0]?.params as Record<string, unknown>;
     assert.deepEqual([params.amounts, params.numbers], [amounts, numbers]);
     assert.deepEqual(f.asked()[0]?.input.spoken, { $5: "five dollars" });
   });
 
-  test("prints and keeps each line a spoken form changes, as written and as heard", async () => {
-    const f = await rig("forms");
-    const lines = ["It is not safe.", "It pays.", "Ask GPT-4o (twice), then stop."];
-    const spoken = { NOT: "always", "gpt-4o": "gee pee tee four oh", "then stop": "go on" };
+  test("prints and keeps the whole text as heard, changed or not, in order", async () => {
+    const f = await rig("heard");
+    // Cut so that a word is lost, one line out of order, one with a form and one with phonemes.
+    const lines = ["It pays.", "It is", "safe.", "Ask GPT-4o (twice), then stop.", "A bet."];
+    const spoken = { "gpt-4o": "gee pee tee four oh", "then stop": "go on", bet: "/bˈɛt/" };
     json(join(f.dir, "voice/lines.json"), { lines, spoken });
     const { take, note } = done(await f.ask());
-    const forms = [
-      { line: lines[0], said: "It is always safe." },
-      { line: lines[2], said: "Ask gee pee tee four oh (twice), go on." },
+    const heard = [
+      { line: "It pays.", said: "It pays." },
+      { line: "It is", said: "It is" },
+      { line: "safe.", said: "safe." },
+      { line: lines[3], said: "Ask gee pee tee four oh (twice), go on." },
+      { line: "A bet.", said: "A /bˈɛt/.", note: "listen to this one" },
     ];
-    assert.deepEqual(take.forms, forms);
+    assert.deepEqual(take.heard, heard);
     const params = readManifest(f.dir)[0]?.params as Record<string, unknown>;
-    assert.deepEqual(params.forms, forms);
-    assert.match(note, /forms as written and as said/);
+    assert.deepEqual(params.heard, heard);
+    assert.match(note, /every line of heard beside script\.md.*listen to it/);
   });
 
   test("runs the worker with uv kept from installing or fetching anything", async () => {
@@ -380,7 +384,7 @@ describe("job run voice", () => {
       ["It is safe ... so go.", "safe ...", "It is deadly ... so go."],
       ["It is ( safe ) now.", "( safe", "It is ( deadly ) now."],
     ] as const) {
-      const [said] = formsHeard([line], { [key]: "safe", safe: "deadly" });
+      const [said] = heardLines([line], { [key]: "safe", safe: "deadly" });
       assert.equal(said?.said, heard, line);
     }
   });

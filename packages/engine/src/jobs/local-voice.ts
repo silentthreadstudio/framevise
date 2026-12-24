@@ -26,6 +26,7 @@ import { delimiter, join } from "node:path";
 import {
   AlignOutput,
   type Asset,
+  type HeardLine,
   type SaidLine,
   SpeakOutput,
   type VoiceLines,
@@ -209,7 +210,7 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
             aligner: { model: found.model, revision: found.revision, stepMs: ALIGNER_STEP_MS },
             amounts: both(made.amounts, found.amounts),
             numbers: both(made.numbers, found.numbers),
-            forms: formsHeard(lines, spoken),
+            heard: heardLines(lines, spoken),
           },
           cost: { credits: 0 },
           licence: { id: "Apache-2.0", commercial: "yes" },
@@ -263,8 +264,8 @@ function around(written: string, form: string): string {
   return `${kept(lead)}${form}${kept(tail)}`;
 }
 
-/** Each line that a form of `spoken` changes, as written and as heard: the longest key first. */
-export function formsHeard(lines: string[], spoken: Record<string, string> = {}): SaidLine[] {
+/** Every line in order, as written and as heard with the forms of `spoken`: the longest key first. */
+export function heardLines(lines: string[], spoken: Record<string, string> = {}): HeardLine[] {
   const forms = new Map(Object.entries(spoken).map(([key, form]) => [keyOf(key), form]));
   const keys = [...forms.keys()];
   const longest = Math.max(1, ...keys.map((key) => key.split(SPACE).filter(Boolean).length));
@@ -272,10 +273,10 @@ export function formsHeard(lines: string[], spoken: Record<string, string> = {})
   const sizes = [...new Set(keys.map((key) => key.split(" ").length))]
     .filter((n) => n > 1 && n <= longest)
     .sort((a, b) => b - a);
-  return lines.flatMap((line) => {
+  return lines.map((line) => {
     const words = line.split(SPACE).filter(Boolean);
     const said: string[] = [];
-    let used = false;
+    let phonemes = false;
     for (let i = 0; i < words.length; ) {
       const stretch = (n: number) => words.slice(i, i + n).join(" ");
       const n =
@@ -283,10 +284,11 @@ export function formsHeard(lines: string[], spoken: Record<string, string> = {})
       const written = stretch(n);
       const form = forms.get(keyOf(written));
       said.push(form === undefined ? written : around(written, form));
-      used ||= form !== undefined;
+      phonemes ||= form?.startsWith("/") ?? false;
       i += n;
     }
-    return used ? [{ line, said: said.join(" ") }] : [];
+    const heard = { line, said: said.join(" ") };
+    return phonemes ? { ...heard, note: "listen to this one" as const } : heard;
   });
 }
 

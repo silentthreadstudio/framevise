@@ -60,6 +60,10 @@ export type VoiceJobRequest = z.infer<typeof VoiceJobRequest>;
 export const SaidLine = z.strictObject({ line: z.string().min(1), said: z.string().min(1) });
 export type SaidLine = z.infer<typeof SaidLine>;
 
+/** A line of a take. `note` marks one whose words cannot be read off `said`: it has phonemes. */
+export const HeardLine = SaidLine.extend({ note: z.literal("listen to this one").optional() });
+export type HeardLine = z.infer<typeof HeardLine>;
+
 export const VoiceTake = z.strictObject({
   id: Slug,
   audio: FilePath,
@@ -70,8 +74,8 @@ export const VoiceTake = z.strictObject({
   credits: z.number().nonnegative(),
   amounts: z.array(SaidLine),
   numbers: z.array(SaidLine),
-  /** Each line that a form of `voice/lines.json` changed. */
-  forms: z.array(SaidLine),
+  /** The whole take: every line in order, as written and as it is heard. */
+  heard: z.array(HeardLine),
 });
 export type VoiceTake = z.infer<typeof VoiceTake>;
 

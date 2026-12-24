@@ -368,7 +368,7 @@ function described(row: Asset): VoiceTake | undefined {
     credits: row.cost.credits,
     amounts: params.amounts,
     numbers: params.numbers,
-    forms: params.forms,
+    heard: params.heard,
   }).data;
 }
 
@@ -388,11 +388,11 @@ function done({ dir }: Film, take: VoiceTake, row: Asset) {
     },
   };
   const sources = own ? listed.map((s) => (s === own ? entry : s)) : [...listed, entry];
-  const heard = take.amounts.length + take.numbers.length + take.forms.length > 0;
+  const marked = take.heard.some((line) => line.note);
   const note = [
-    heard
-      ? "read each line under amounts, numbers and forms as written and as said; where one is wrong, mend voice/lines.json under spoken and run again"
-      : undefined,
+    "show the user every line of heard beside script.md: it is what the voice says, in order",
+    marked ? "where a line says to listen, its words cannot be read, so listen to it" : undefined,
+    "where one is wrong, mend voice/lines.json and run again",
     `listen to ${take.audio}`,
     'make "sources" in film.json the list given here',
     ...(timeline ? ['and take out "timeline"'] : []),
