@@ -89,6 +89,9 @@ The command returns and the window stays open. Quitting the app leaves the engin
 renders your films, running until you stop it (see [Remove](#remove)). To build an app you can open from
 Finder, see [docs/install.md](docs/install.md).
 
+Before you start a newer version of the app, quit any Framevise that is open. Your unsent notes are taken into
+the app's own folder once; notes written after that in an older version are not carried over.
+
 ## Remove
 
 ```sh
@@ -107,7 +110,8 @@ pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Supp
 
 For the desktop app, quit it. If you copied a built **Framevise** into Applications, move it to the Trash.
 Then delete its own folder, `~/Library/Application Support/Framevise App`, which holds the notes you have not
-sent. Builds under `packages/desktop/out` go with the checkout.
+sent. Builds under `packages/desktop/out` go with the checkout. An app you ran before it had that folder left
+its browser files in the engine's folder, `~/Library/Application Support/framevise`, and they go with it.
 
 The engine is a program that starts with your first film and keeps running until it is stopped: the last two
 lines stop it. They read its number from `engine.lock` and stop that process only if it is a framevise engine.
