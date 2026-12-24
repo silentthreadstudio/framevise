@@ -321,7 +321,12 @@ async function collect(
     "research outputs": async () => {
       // No later approval rests on the references.
       for (const at of outputs("research")) {
-        if (at !== REFERENCES || stage === "research") await path(at);
+        if (at !== REFERENCES) await path(at);
+        else if (stage === "research") {
+          await path(at);
+          // Absent is recorded too, so that one first made while the approval waits is a change.
+          inputs[at] ??= sha(canonical(null));
+        }
       }
     },
     "look outputs": async () => {

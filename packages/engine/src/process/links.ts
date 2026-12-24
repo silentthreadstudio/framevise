@@ -1,11 +1,14 @@
 /** What a submit tells of the film folder's links. */
 import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { said } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
 
 /** The entries looked at and the links named at most, so a big folder stays quick. */
 const LINKS_LOOKED = 5000;
 const LINKS_TOLD = 5;
+export const LINKS_CUT =
+  "not every file of the film folder was looked at for links that lead outside it";
 
 /**
  * The links in the film folder that lead outside it: what they hold is neither shown nor hashed.
@@ -14,17 +17,25 @@ const LINKS_TOLD = 5;
 export function linkNotes(dir: string): string[] {
   const notes: string[] = [];
   let looked = 0;
+  let cut = false;
   const walk = (root: string, at: string) => {
     for (const entry of readdirSync(join(root, at), { withFileTypes: true })) {
-      if (notes.length === LINKS_TOLD || looked++ === LINKS_LOOKED) return;
+      if (notes.length >= LINKS_TOLD || looked >= LINKS_LOOKED) {
+        cut = true;
+        return;
+      }
+      looked++;
       if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
       const path = at ? `${at}/${entry.name}` : entry.name;
       try {
         if (entry.isDirectory()) walk(root, path);
-        else if (entry.isSymbolicLink() && !inside(root, realpathSync(join(root, path)))) {
+        else if (entry.isSymbolicLink()) {
+          const to = realpathSync(join(root, path));
+          if (to === root || inside(root, to)) continue;
+          // Quoted: a file's name is not the engine's sentence.
           notes.push(
-            `${path} is a link that leads outside the film folder, so the owner is not shown ` +
-              "what it holds: put a copy in its place",
+            `${JSON.stringify(said(path))} is a link that leads outside the film folder, so the ` +
+              "owner is not shown what it holds: put a copy in its place",
           );
         }
       } catch {
@@ -35,5 +46,5 @@ export function linkNotes(dir: string): string[] {
   try {
     walk(realpathSync(dir), "");
   } catch {}
-  return notes;
+  return cut ? [...notes, LINKS_CUT] : notes;
 }
