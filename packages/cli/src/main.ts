@@ -4,7 +4,7 @@
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
  * never a command by itself. Every command takes `--json` and `--film <dir>`; what it prints and
  * its exit code come from `output/`. With no command, `help` or `--help` it lists them, and
- * `--help` after a command says what that one takes.
+ * `--help` after a command says what that one takes and what each option does.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
@@ -150,13 +150,59 @@ function commandList(): Outcome {
   };
 }
 
+/** What each option in a usage line does; `<command> <option>` comes before `<option>`. */
+const OPTIONS: Record<string, string> = {
+  "--json": "print one JSON object and nothing else",
+  "--film": "the film folder; without it, the nearest one at or above this folder with a film.json",
+  "install --film": "the project folder to set up; without it, this folder",
+  "uninstall --film": "the project folder to remove the files from; without it, this folder",
+  "update --film": "the project folder to update; without it, this folder",
+  "import --film": "the new film folder; without it, ./<the imported folder's name>",
+  "--role": "the name of the agent that asks",
+  "--option": "a choice to offer at the step's gate: a short id, =, one line; repeat for each",
+  "--max": "the most seconds to wait for a decision; 45 by default and at most",
+  "--note": "your words to go with the decision",
+  "--pick": "the id of the offered option you choose",
+  "--format": "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's",
+  "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
+  "--idea": "a file with your own words about the film, copied into idea.md",
+  "--dir": "where to make the film folder <slug>; without it, this folder",
+  "--beat": "only this beat; without it, the whole film",
+  "--synth": "add one of framevise's own effects instead of a file",
+  "--id": "a new name for the asset: lowercase words joined by -",
+  "--capability":
+    "what it is: image, image-edit, video, model3d, music, voice, sfx, capture, render or font",
+  "--provider": "who or what made it available: lowercase words joined by -",
+  "--licence": "its licence, as stated where you got it",
+  "--licence-url": "the page where you read the licence",
+  "--source": "where the file was found",
+  "--author": "who made it",
+  "--fix": "the file you changed, from the film folder",
+  "--say": "one line on what you changed, which the owner reads",
+  "--host": "the agent app: claude or opencode",
+  "--scope": "project (this folder, the default) or user (your own config)",
+  "--check": "write nothing; list what differs from a fresh install",
+  "--no-permissions": "leave the allow rules for framevise out",
+  "--permissions": "put the allow rules back",
+  "--stop-hook": "add the Claude Code Stop hook",
+  "--no-stop-hook": "leave the Stop hook out, as by default",
+  "--model": "the model the host's agents use",
+  "--no-model": "drop the saved model",
+};
+
 /** One command's line and how to call it; a group lists each of its subcommands. */
 function commandHelp(path: string[], command: Command): Outcome {
   const usage = (words: string[], of: Command): string[] =>
     "subcommands" in of
       ? Object.entries(of.subcommands).flatMap(([sub, one]) => usage([...words, sub], one))
       : [`framevise ${words.join(" ")} ${of.usage}`];
-  return { body: { about: COMMANDS[path[0] as string]?.about, usage: usage(path, command) } };
+  const [name = ""] = path;
+  const lines = usage(path, command);
+  const flags = new Set(lines.join(" ").match(/--[a-z][a-z-]*/g));
+  const options = Object.fromEntries(
+    [...flags].map((flag) => [flag, OPTIONS[`${name} ${flag}`] ?? OPTIONS[flag]]),
+  );
+  return { body: { about: COMMANDS[name]?.about, usage: lines, options } };
 }
 
 const HELP = new Set(["--help", "-h"]);

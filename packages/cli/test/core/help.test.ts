@@ -14,6 +14,7 @@ interface Listed {
 interface One {
   about: string;
   usage: string[];
+  options?: Record<string, string>;
 }
 
 for (const args of [
@@ -49,6 +50,21 @@ test("every command answers --help with its line and its usage, and exits 0", ()
       for (const line of usage) assert.ok(line.startsWith(`framevise ${name} `), line);
     }
     assert.equal(existsSync(enginePaths(home).lock), false);
+  }));
+
+test("help says what each option in the usage does", () =>
+  withRig(async ({ home, film }) => {
+    for (const name of Object.keys(COMMANDS)) {
+      const run = await framevise([name, "--help", "--json"], film, home);
+      const { usage, options = {} } = run.json as One;
+      const flags = new Set(usage.join(" ").match(/--[a-z][a-z-]*/g));
+      assert.deepEqual(Object.keys(options).sort(), [...flags].sort(), name);
+      for (const [flag, says] of Object.entries(options)) assert.match(says, /^[^\n]{10,}$/, flag);
+    }
+    const made = (await framevise(["new", "--help", "--json"], film, home)).json as One;
+    assert.match(made.options?.["--dir"] ?? "", /film folder/);
+    const installed = (await framevise(["install", "--help", "--json"], film, home)).json as One;
+    assert.match(installed.options?.["--film"] ?? "", /project/);
   }));
 
 test("help names each subcommand of a group, or the one asked for", () =>
