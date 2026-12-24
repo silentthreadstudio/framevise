@@ -686,6 +686,19 @@ describe("the script step's source files", () => {
     }
   }
 
+  /** The take `voice` names, whose one file holds "x". */
+  const row = {
+    id: "take-1",
+    kind: "audio",
+    files: [{ path: "timeline/take.mp3", sha256: createHash("sha256").update("x").digest("hex") }],
+    tool: "tts",
+    capability: "voice",
+    provider: "user",
+    cost: { credits: 0 },
+    licence: { id: "own", commercial: "yes" },
+    made: { at: "2026-12-21T10:00:00Z" },
+  };
+
   test("asks for none when the film lists no source", () =>
     listing([], (_, missed) => assert.deepEqual(missed(), [])));
 
@@ -697,19 +710,6 @@ describe("the script step's source files", () => {
       assert.deepEqual(missed(), ["timeline/words.json", "manifest.jsonl"]);
       mkdirSync(join(dir, "timeline"));
       writeFileSync(join(dir, "timeline/words.json"), "[]");
-      const row = {
-        id: "take-1",
-        kind: "audio",
-        files: [
-          { path: "timeline/take.mp3", sha256: createHash("sha256").update("x").digest("hex") },
-        ],
-        tool: "tts",
-        capability: "voice",
-        provider: "user",
-        cost: { credits: 0 },
-        licence: { id: "own", commercial: "yes" },
-        made: { at: "2026-12-21T10:00:00Z" },
-      };
       appendAssets(dir, [row]);
       assert.deepEqual(missed(), ["timeline/take.mp3"]);
       writeFileSync(join(dir, "timeline/take.mp3"), "x");
@@ -718,6 +718,55 @@ describe("the script step's source files", () => {
       assert.deepEqual(missed(), ["timeline/take.mp3"]);
     }));
 
+  /** What submit says of the lines of a film with a voice, over this script and these files. */
+  function spoken(script_: string, lines: object, facts?: object[]) {
+    let said: string[] = [];
+    listing([voice], (dir) => {
+      writeFileSync(join(dir, "script.md"), script_);
+      mkdirSync(join(dir, "timeline"));
+      writeFileSync(join(dir, "timeline/words.json"), "[]");
+      writeFileSync(join(dir, "timeline/take.mp3"), "x");
+      appendAssets(dir, [row]);
+      mkdirSync(join(dir, "voice"));
+      writeFileSync(join(dir, "voice/lines.json"), JSON.stringify(lines));
+      if (facts) {
+        mkdirSync(join(dir, "research"));
+        writeFileSync(join(dir, "research/facts.json"), JSON.stringify(facts));
+      }
+      said = checkOutputs(dir, script)
+        .map((m) => m.message)
+        .filter((m) => /spoken line|fact check reads/.test(m));
+    });
+    return said;
+  }
+
+  test("refuses a spoken line that starts or stops inside an amount", () => {
+    for (const [text, line] of [
+      ["It raised $5 million.", "It raised $5"],
+      ["It raised five million.", "It raised five"],
+      ["It takes 5-10 days.", "It takes 5"],
+      ["It takes 5–10 days.", "10 days."],
+      ["It takes 5 to 10 days.", "It takes 5"],
+      ["It takes 5 to 10 days.", "10 days."],
+      ["It cost 5€ then.", "It cost 5"],
+      ["It cost $ 5 then.", "5 then."],
+      ["It holds 5 000 rows.", "It holds 5"],
+      ["It raised 5 million.", "million."],
+      ["It grew 5 percent.", "It grew 5"],
+    ] as const) {
+      assert.equal(spoken(text, { lines: [line] }).length, 1, `${text} / ${line}`);
+    }
+    for (const [text, line] of [
+      ["It raised $5 million.", "It raised $5 million."],
+      ["It raised $5 million.", "It raised"],
+      ["It takes 5\n- 10 ways are known.", "It takes 5"],
+      ["Step 1\n10 days.", "10 days."],
+      ["It takes 5-10 days. It takes 5 minutes.", "It takes 5"],
+      ["The only one to know.", "The only one"],
+    ] as const) {
+      assert.deepEqual(spoken(text, { lines: [line] }), [], `${text} / ${line}`);
+    }
+  });
   test("refuses a list the film may not hold", () =>
     listing([recording, recording], (_, missed) => assert.deepEqual(missed(), ["film.json"])));
 });

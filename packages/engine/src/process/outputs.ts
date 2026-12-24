@@ -161,7 +161,8 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
       if (holds(text, line.normalize("NFC"))) continue;
       const message =
         `script.md does not hold this spoken line word for word: ${JSON.stringify(line)}; write ` +
-        `it there as it is said, so that its numbers are checked, or speak what script.md says; ${again}`;
+        `it there as it is said, so that its numbers are checked, or speak what script.md says ` +
+        `(a line may not start or stop inside an amount); ${again}`;
       misses.push({ path: "script.md", message });
     }
   } catch (e) {
@@ -171,16 +172,50 @@ function voiceMisses(dir: string, script: boolean): Miss[] {
   return misses;
 }
 
+const NUMBER_WORD =
+  "(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|dozen)s?(?!\\p{L})";
+/** What makes one amount with the number before it. */
+const SCALE =
+  "(?:hundred|thousand|million|billion|trillion|dozen|dollar|euro|pound|cent)s?(?!\\p{L})|(?:percent|per cent|bn|mn|k|m|b|usd|eur|gbp)(?!\\p{L})";
+const ENDS_IN_AMOUNT = new RegExp(`(?:\\p{N}|\\p{Sc}|%|(?<!\\p{L})${NUMBER_WORD})$`, "iu");
+const STARTS_IN_AMOUNT = new RegExp(`^(?:\\p{N}|${NUMBER_WORD}|${SCALE})`, "iu");
+const DASH = "[\\p{Pd}−]";
+const GAP = "[^\\S\\n]";
+/** After a line: a range, a sign, a scale word or more digits that go on with its number. */
+const CARRIES_ON = new RegExp(
+  `^(?:${GAP}*(?:${DASH}${GAP}*|(?:to|or)${GAP}+)\\p{Sc}?(?:\\p{N}|${NUMBER_WORD}|${SCALE})` +
+    `|\\s*(?:\\p{Sc}|%|${NUMBER_WORD}|${SCALE})|${GAP}+\\p{N})`,
+  "iu",
+);
+/** Before a line: a sign, or a number that its first word goes on from. */
+const CUT_BEFORE = new RegExp(
+  `(?:(?:\\p{Sc}|(?<!\\p{L})(?:usd|eur|gbp))\\s*` +
+    `|(?:\\p{N}|(?<!\\p{L})${NUMBER_WORD})[\\p{Sc}%]?(?:${GAP}*${DASH}${GAP}*|${GAP}+(?:(?:to|or)${GAP}+)?)\\p{Sc}?)$`,
+  "iu",
+);
+
 /**
  * Whether `text` holds `line` word for word, whatever the space between the words: not as a part
- * of a longer word or number, as "5 percent" is of "1.5 percent".
+ * of a longer word, number or amount, as "5 percent" is of "1.5 percent" and "$5" of "$5 million".
  */
 function holds(text: string, line: string): boolean {
   const words = line.trim().split(/\s+/);
-  const pattern = words.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
+  const body = words.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
   const before = "(?<![\\p{L}\\p{N}$£€]|\\p{N}[.,:/]|[-−]\\b)";
   const after = "(?![\\p{L}\\p{N}%]|[.,:/]\\p{N})";
-  return new RegExp(`${before}${pattern}${after}`, "u").test(text);
+  const pattern = new RegExp(`${before}${body}${after}`, "gu");
+  const starts = STARTS_IN_AMOUNT.test(line.trim());
+  const ends = ENDS_IN_AMOUNT.test(line.trim());
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const cut =
+      (starts && CUT_BEFORE.test(text.slice(0, match.index))) ||
+      (ends && CARRIES_ON.test(text.slice(match.index + match[0].length)));
+    if (!cut) return true;
+    // One code point on: from inside a surrogate pair the search would find this match again.
+    pattern.lastIndex = match.index + ((text.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
+  }
+  return false;
+}
 }
 
 /**
