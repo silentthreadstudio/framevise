@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -410,6 +411,29 @@ describe("a voice job that makes no take", () => {
     );
   });
 
+  test("writes nothing outside a film whose manifest links out of it", async () => {
+    const f = await rig("linked");
+    const outside = join(tmp, "linked-outside.jsonl");
+    symlinkSync(outside, join(f.dir, "manifest.jsonl"));
+    await assert.rejects(f.ask(), refused("validation", /manifest\.jsonl/));
+    assert.deepEqual([existsSync(outside), f.jobs()], [false, []]);
+  });
+
+  test("appends no row through a link that came while the voice waited", async () => {
+    const f = await rig("late-link");
+    const outside = join(tmp, "late-outside.jsonl");
+    writeFileSync(f.hold, "");
+    const render = () => f.work.render(f.film, { film: f.dir, target: "all", maxMs: 1 });
+    await render();
+    await until(() => f.jobs()[0]?.status === "running", "the render runs");
+    const answer = f.work.voice(f.film, { film: f.dir });
+    await until(() => f.jobs().length === 2, "the voice is queued");
+    symlinkSync(outside, join(f.dir, "manifest.jsonl"));
+    rmSync(f.hold);
+    assert.match(failed(await answer), /manifest\.jsonl/);
+    assert.equal(existsSync(outside), false);
+    await settled(render);
+  });
   test("is refused on a step with no voice, and for a film or a choice with none", async () => {
     const early = await rig("early", { at: "look" });
     await assert.rejects(early.ask(), refused("out_of_order", /voice-kokoro/));

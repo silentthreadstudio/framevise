@@ -39,7 +39,7 @@ import {
 } from "../jobs/local-voice.ts";
 import type { JobHandle, Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
-import { appendAssets, readManifest } from "../manifest/write.ts";
+import { appendAssets, MANIFEST, readManifest } from "../manifest/write.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film } from "./films.ts";
 
@@ -123,6 +123,8 @@ export function createVoice({
       );
       const listed = readManifest(film.dir).some((r) => r.id === row.id);
       if (job.status === "done" && recorded && !listed && intact(film.dir, row)) {
+        // `appendAssets` follows a link, and a film may bring one.
+        filmPath(film.dir, MANIFEST);
         appendAssets(film.dir, [row]);
       }
       rmSync(filmPath(film.dir, path), { force: true });
@@ -191,6 +193,8 @@ export function createVoice({
   return {
     async voice(film, request) {
       film.process.checkJob(VOICE_KIND);
+      // Before anything is spoken: the row is appended there, and the list is printed from there.
+      filmPath(film.dir, MANIFEST);
       providerFor(request.with ?? voiceOf(film.dir) ?? "kokoro");
       const { lines, spoken } = readLines(film.dir);
       const voice = request.voice ?? DEFAULT_VOICE;
