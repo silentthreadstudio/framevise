@@ -26,6 +26,7 @@ import { useFold } from "./fold.ts";
 import { KeyList } from "./KeyList.tsx";
 import { command } from "./keys.ts";
 import { type Reading, readScreening } from "./load.ts";
+import { MoreBelow, TopBox } from "./MoreLines.tsx";
 import {
   formatsIn,
   holding,
@@ -277,6 +278,7 @@ export function Room(props: RoomProps) {
     document.querySelector<HTMLElement>(back)?.focus({ preventScroll: true });
   }, [folded.notes]);
 
+  const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     scrollTo(0, 0);
@@ -535,7 +537,7 @@ export function Room(props: RoomProps) {
           }
         }}
       >
-        <div className="bench-top">
+        <TopBox>
           <Notices
             online={online}
             stale={props.stale}
@@ -568,7 +570,7 @@ export function Room(props: RoomProps) {
               ))}
             </ul>
           )}
-        </div>
+        </TopBox>
         <section className="viewer" aria-label="Player">
           <header className="viewer-head">
             {folded.notes && (
@@ -749,6 +751,7 @@ export function Room(props: RoomProps) {
         )}
       </main>
       <aside
+        ref={side}
         className="side"
         id={DECISION_ID}
         tabIndex={-1}
@@ -792,6 +795,7 @@ export function Room(props: RoomProps) {
             />
           )}
         </Decision>
+        <MoreBelow column={side} />
       </aside>
     </div>
   );
