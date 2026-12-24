@@ -301,6 +301,16 @@ describe("what a film asks to be heard and will not be", () => {
     assert.match(said.join("\n"), /\(unplayed-recording\): the film lists the recording "screen"/);
   });
 
+  test("a tape nobody has recorded yet is not told", () => {
+    const dir = folder({ cues: {}, text: [], takeSounds: undefined });
+    film(dir, (f) => {
+      delete f.beats[0]?.plays;
+      const { take: _, ...tape } = SCREEN as typeof SCREEN & { take: string };
+      f.sources = [f.sources?.[0], tape] as never;
+    });
+    assert.deepEqual(built(dir), []);
+  });
+
   test("a key sound that sounds for nothing is told, by beat and kind", () => {
     const sound = { asset: "tick", gainDb: -12 };
     const dir = folder({ takeSounds: { key: sound, click: sound } });

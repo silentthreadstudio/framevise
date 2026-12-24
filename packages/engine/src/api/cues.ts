@@ -211,12 +211,14 @@ type Then = (scene: string, unheard?: boolean) => string;
 
 /**
  * A line for each voice and each recording no scene plays. `cues build` takes a voice listed
- * before it is sliced; a step that renders does not.
+ * before it is sliced; a step that renders does not. A tape with no take yet is no recording:
+ * no beat could play it, and the grey film is sent before it is recorded.
  */
 function unplayed(film: BeatFilm, then: Then): Miss[] {
   const played = new Set(film.beats.flatMap((b) => beatPlays(b).map((p) => p.source)));
   return filmSources(film).flatMap((source) => {
     if (played.has(source.id)) return [];
+    if (source.kind === "recording" && source.take === undefined) return [];
     const { id, kind } = source;
     // The one voice of an old film needs no name, and is put in a scene by its slice.
     const old = kind === "voice" && id === "voice";
