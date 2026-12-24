@@ -11,6 +11,7 @@ const PATHS = {
   down: "M4 6l4 4 4-4",
   right: "M6 4l4 4-4 4",
   left: "M10 4 6 8l4 4",
+  reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

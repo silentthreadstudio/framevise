@@ -20,11 +20,12 @@ import { useLoadAgain, useRetried, useStaleFocus } from "../../shared/review/rel
 import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
-import { formatName, stepTitle } from "../../shared/words.ts";
+import { formatName, stepName, stepTitle } from "../../shared/words.ts";
 import { Controls } from "./Controls.tsx";
 import { useFold } from "./fold.ts";
 import { KeyList } from "./KeyList.tsx";
 import { command } from "./keys.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { type Reading, readScreening } from "./load.ts";
 import { MoreBelow, TopBox } from "./MoreLines.tsx";
 import {
@@ -251,7 +252,13 @@ export function Room(props: RoomProps) {
   const numbered = facts?.exact === true && !facts.variable;
   // Only what changes the room's shape: the clock is written by the controls themselves.
   const settling = useStanding(transport, (p) => p.shown === undefined);
-  const element = file && loads.get(file.path) !== "failed" ? elements.get(file.path) : undefined;
+  const load = file && loads.get(file.path);
+  // Nothing of the file can be drawn: a file cut short may still show what came of it.
+  const unseen =
+    load === "failed" ||
+    load === "unshown" ||
+    (load === "short" && !seen.get(file?.path ?? "")?.size);
+  const element = file && !unseen ? elements.get(file.path) : undefined;
   const length = facts?.frames;
   useEffect(() => transport.attach(element, length, rate), [transport, element, length, rate]);
   useEffect(() => () => transport.attach(undefined), [transport]);
@@ -349,6 +356,12 @@ export function Room(props: RoomProps) {
     retry(unshown);
     again.press();
   };
+  // The panel stays while the file it spoke of is on its way again.
+  const broke = useRef<{ path: string; found: "failed" | "short" | "unshown" }>(undefined);
+  if (file && unseen) {
+    broke.current = { path: file.path, found: load as "failed" | "short" | "unshown" };
+  } else if (!again.reloading) broke.current = undefined;
+  const failed = broke.current?.path === file?.path ? broke.current : undefined;
 
   /** The takes played since these files were loaded. */
   const [played, setPlayed] = useState({ content, ids: new Set<string>() as ReadonlySet<string> });
@@ -640,7 +653,11 @@ export function Room(props: RoomProps) {
           {part && format && fps && (
             <>
               {/* A click on the picture is the Play button again, for the mouse. */}
-              <div className="stage" style={{ "--ratio": ratio } as CSSProperties}>
+              <div
+                className="stage"
+                data-failed={failed ? "" : undefined}
+                style={{ "--ratio": ratio } as CSSProperties}
+              >
                 <Well
                   className="screen-frame"
                   data-settling={settling ? "" : undefined}
@@ -670,6 +687,24 @@ export function Room(props: RoomProps) {
                     <p className="screen-wait muted">Loading.</p>
                   )}
                 </Well>
+                {failed && (
+                  <LoadFailed
+                    found={failed.found}
+                    what={stepName(gate).toLowerCase()}
+                    approve={
+                      !pending
+                        ? undefined
+                        : seenOutside
+                          ? "You said you have looked at it another way."
+                          : toLook.includes(failed.path)
+                            ? "To approve it, look at it another way and say so beside Approve."
+                            : "You cannot approve it yet, because you have not seen it."
+                    }
+                    {...(again.offered
+                      ? { again: { busy: again.reloading, onPress: loadAgain } }
+                      : {})}
+                  />
+                )}
               </div>
               <Controls
                 transport={transport}
@@ -691,7 +726,12 @@ export function Room(props: RoomProps) {
             enabled={Boolean(element) && numbered}
             checking={file !== undefined && loads.get(file.path) === undefined}
             scenes={scenes}
-            sound={soundOf(parts, part, format, timelines)}
+            sound={
+              // The engine's word for a video it could not read says that it still plays.
+              failed
+                ? { say: "The sound lanes come with the picture." }
+                : soundOf(parts, part, format, timelines)
+            }
             rows={takes ? parts.filter((p) => p.option).length + 2 : 3}
             folded={folded.lanes}
             onFold={() => fold("lanes")}
