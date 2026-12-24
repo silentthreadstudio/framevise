@@ -7,7 +7,6 @@ import { type ReactNode, useEffect } from "react";
 import {
   FileMedia,
   fileId,
-  headed,
   type Read,
   type Source,
   size,
@@ -17,6 +16,7 @@ import { breakable, Markdown } from "../../shared/review/Markdown.tsx";
 import { named } from "../../shared/review/model.ts";
 import { Notice, Paper } from "../../shared/ui/index.ts";
 import {
+  headed,
   IDEA,
   isMedia,
   lifted,
@@ -100,14 +100,11 @@ function TextOf(props: { file: RoomFile; source: Source; render(text: string): R
   return <Words {...props} read={useText(props.file, props.source)} />;
 }
 
-/** A character that overrides the reading order is spelled out. */
-const plain = (text: string) => text.replace(/[\u202a-\u202e\u2066-\u2069]/g, (c) => named(c));
-
 const raw = (text: string) => (
   // A scrolling region has to take focus to be read by keyboard.
   // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
   <pre className="source raw" tabIndex={0}>
-    {plain(text)}
+    {named(text)}
   </pre>
 );
 
@@ -130,7 +127,8 @@ function Document(props: {
   const held = useText(read || unshowable(file) ? undefined : file, source);
   const words = read ?? held;
   const rest = file.path === SUBJECT ? lifted(words.text ?? "").rest : (words.text ?? "");
-  const { heading, body } = headed(rest, title);
+  const { heading: written, body } = headed(rest, title);
+  const heading = named(written);
   const known = words.text !== undefined;
   useEffect(() => {
     if (known) onHeading(file.path, heading);
@@ -210,7 +208,7 @@ export function Research(props: {
             source={source}
             render={(text) => (
               <div className="said-idea" dir="auto">
-                {plain(text.trimEnd())}
+                {named(text.trimEnd())}
               </div>
             )}
           />

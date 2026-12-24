@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { markdown, safeAddress } from "../../src/api/room/markdown.ts";
-import { isPlainText, lifted, measurementOf } from "../../src/api/room/research.ts";
+import { headed, isPlainText, lifted, measurementOf } from "../../src/api/room/research.ts";
 import { test } from "../helpers/deadline.ts";
+import { HOSTILE } from "./hostile.ts";
 
 const SUBJECT = `# Subject
 
@@ -50,6 +51,16 @@ describe("the three sections", () => {
     ]) {
       assert.deepEqual(lifted(text), { sections: [], rest: text }, text);
     }
+  });
+
+  test("are lifted with a colon after the heading", () => {
+    const { sections } = lifted(
+      "## Summary:\n\na\n\n## Where the idea and the evidence disagree :\n\nb\n\n## Questions for you: ##\n\nc\n",
+    );
+    assert.deepEqual(
+      sections.map((s) => s.key),
+      ["summary", "disagree", "questions"],
+    );
   });
 
   test("end at the next heading of their level, keeping a smaller one", () => {
@@ -148,4 +159,44 @@ describe("Markdown of a film", () => {
     }
     assert.ok(performance.now() - started < 5_000);
   });
+});
+
+/** Every direction character, and a link a film tries to turn round. */
+const TURNS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";
+
+test("no direction character of a film is left to turn what is drawn", () => {
+  const spoof = "\u202ehttps://evil.example/#/moc.elppa//:sptth";
+  for (const turn of TURNS) {
+    const html = markdown(
+      `# ${turn}h\n\n${turn}p \`${turn}c\` [${turn}l](https://e.example/) ![${turn}i](x)\n\n| ${turn}t |\n|---|\n| ${turn}d |\n\n\`\`\`\n${turn}f\n\`\`\`\n\n- ${turn}m\n> ${turn}q\n\n| ${turn}no rule |\n\n${spoof.replace("\u202e", turn)}`,
+    );
+    assert.equal(
+      [...TURNS].some((c) => html.includes(c)),
+      false,
+      turn.charCodeAt(0).toString(16),
+    );
+  }
+  // An address stands apart from the words round it, and a mark after one is not part of it.
+  assert.match(
+    markdown("\u05d0 https://e.example/a\u200f \u05d1"),
+    /<a href="https:\/\/e\.example\/a"[^>]* dir="ltr">/,
+  );
+  assert.match(
+    markdown("\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627"),
+    /\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627/,
+  );
+});
+
+describe("a hostile file of the largest size", () => {
+  for (const [kind, make] of Object.entries(HOSTILE)) {
+    test(`ends soon: ${kind}`, () => {
+      const text = make();
+      const started = performance.now();
+      lifted(text);
+      headed(text, "t");
+      markdown(text);
+      const took = performance.now() - started;
+      assert.ok(took < 10_000, `${took} ms`);
+    });
+  }
 });

@@ -711,6 +711,11 @@
   white-space: normal;
 }
 
+/* Each block is set by its own first letter: a film's direction marks are spelled, not obeyed. */
+.research .prose.rich :is(p, li > span:last-child, h3, h4, h5, h6, th, td, blockquote) {
+  unicode-bidi: plaintext;
+}
+
 .research .prose.rich a {
   color: inherit;
   text-underline-offset: 3px;
@@ -731,6 +736,11 @@
   line-height: var(--control-hero);
   cursor: pointer;
   font-weight: 600;
+}
+
+/* A disclosure's grid gap does not reach what it folds, so each file is set apart itself. */
+.research .measure > .research-part ~ .research-part {
+  margin-top: var(--space-4);
 }
 
 .research pre.raw {

@@ -203,4 +203,24 @@ describe("the research page", () => {
       },
       ["research/subject.md"],
     ));
+
+  test("leaves an empty section, and one at another level, where it stands", () =>
+    withResearch(
+      {
+        "idea.md": "an idea",
+        "research/subject.md":
+          "# S\n\n## Summary\n\n## Next\n\nafter\n\n### Questions for you\n\nlower\n",
+      },
+      async ({ read }) => {
+        const page = unescaped((await read()).text);
+        assert.equal(page.includes('class="found'), false);
+        inOrder(page, [
+          ">S</h2>",
+          ">Summary</h3>",
+          ">Next</h3>",
+          "after",
+          ">Questions for you</h4>",
+        ]);
+      },
+    ));
 });

@@ -11,6 +11,9 @@ import { Markdown, safeAddress } from "../../../src/renderer/shared/review/Markd
 // The engine's page, which the app may not import: read by path, as one test of the two.
 const ROOM = join(import.meta.dirname, "../../../../engine/src/api/room");
 const page: typeof app = await import(join(ROOM, "research.ts"));
+const { HOSTILE } = (await import(join(ROOM, "../../../test/api/hostile.ts"))) as {
+  HOSTILE: Record<string, () => string>;
+};
 const { markdown, safeAddress: pageAddress } = (await import(join(ROOM, "markdown.ts"))) as {
   markdown: (text: string) => string;
   safeAddress: typeof safeAddress;
@@ -73,6 +76,17 @@ describe("one rule in two places", () => {
     expect(app.WORDS).toEqual(page.WORDS);
     expect(app.SECTIONS).toEqual(page.SECTIONS);
     expect(app.lifted(SUBJECT)).toEqual(page.lifted(SUBJECT));
+    // A colon after a heading, an empty section, and one at another level.
+    for (const subject of [
+      "## Summary:\n\na\n\n## Questions for you : ##\n\nb\n",
+      "## Summary\n\n## Next\n\nafter\n",
+      "### Summary\n\nlower\n",
+    ]) {
+      expect(app.lifted(subject)).toEqual(page.lifted(subject));
+    }
+    for (const text of ["# T\nbody", "## T\r\nbody", "# T", "# \u2028\nx", "#T\nx"]) {
+      expect(app.headed(text, "n")).toEqual(page.headed(text, "n"));
+    }
     expect(app.readingOrder(files(PATHS))).toEqual(page.readingOrder(files(PATHS)));
     const record = '{"script":"rounds.py","output":"output.txt","date":"2026-12-24"}';
     expect(app.measurementOf(record)).toEqual(page.measurementOf(record));
@@ -147,4 +161,28 @@ describe("the research board", () => {
     // Every file is waited for, the folded ones too.
     expect(html).toContain("Loading 9 submitted files.");
   });
+});
+
+const TURNS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";
+
+test("no direction character of a film is left in what the app draws", () => {
+  for (const turn of TURNS) {
+    const text = `# ${turn}h\n\n${turn}p \`${turn}c\` [${turn}l](https://e.example/) ![${turn}i](x)\n\n| ${turn}t |\n|---|\n| ${turn}d |\n\n\`\`\`\n${turn}f\n\`\`\`\n\n- ${turn}m\n> ${turn}q\n\n| ${turn}no rule |\n\n${turn}https://evil.example/#/moc.elppa//:sptth\n\nhttps://e.example/a${turn} b`;
+    const shown = renderToStaticMarkup(<Markdown text={text} rich />);
+    expect([...TURNS].filter((c) => shown.includes(c))).toEqual([]);
+    expect(read(shown)).toBe(read(markdown(text)));
+  }
+});
+
+describe("a hostile file of the largest size", () => {
+  for (const [kind, make] of Object.entries(HOSTILE)) {
+    test(`ends soon in the app: ${kind}`, () => {
+      const text = make();
+      const started = performance.now();
+      app.lifted(text);
+      app.headed(text, "t");
+      renderToStaticMarkup(<Markdown text={text} rich />);
+      expect(performance.now() - started).toBeLessThan(20_000);
+    }, 60_000);
+  }
 });

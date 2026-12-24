@@ -34,9 +34,10 @@ import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Film, Films } from "./films.ts";
-import { markdown } from "./room/markdown.ts";
+import { markdown, spelled } from "./room/markdown.ts";
 import { filmRoot, openFilmFile } from "./room/media.ts";
 import {
+  headed,
   IDEA,
   isMedia,
   lifted,
@@ -955,13 +956,6 @@ const standing = (gate: Gate) => {
 /** A path wraps after a slash, never inside a name. */
 const pathed = (value: string) => text(value).replaceAll("/", "/<wbr>");
 
-/** A document's own first heading names it, so nothing is said twice. */
-function headed(body: string, title: string) {
-  const lead = /^\s*#{1,2}[ \t]+(.*)(\r?\n|$)/.exec(body);
-  const heading = lead?.[1]?.trim();
-  return lead && heading ? { heading, body: body.slice(lead[0].length) } : { heading: title, body };
-}
-
 /**
  * The research, in the order it is read: the owner's idea, what was found and asked, the documents,
  * then the measurements, folded. Every file's words are escaped, and Markdown makes its own
@@ -1004,7 +998,7 @@ function researchBody(view: View, media: (path: string) => string) {
     entries.push([id, label]);
     return `<section class="${kind}" id="${id}" tabindex="-1"><h2 dir="auto">${heading}</h2>${body}</section>`;
   };
-  const raw = (content: string) => `<pre class="raw" tabindex="0">${document_(content)}</pre>`;
+  const raw = (content: string) => `<pre class="raw" tabindex="0">\n${text(content)}</pre>`;
 
   const document = (file: RoomFile) => {
     const title = titleOf(file.path);
@@ -1022,8 +1016,7 @@ function researchBody(view: View, media: (path: string) => string) {
   if (idea) {
     const body = shown(
       idea,
-      (content) =>
-        `<div class="said" dir="auto">${escapeHtml(content.trimEnd().replace(/[\u202a-\u202e\u2066-\u2069]/g, spelled))}</div>`,
+      (content) => `<div class="said" dir="auto">${text(content.trimEnd())}</div>`,
     );
     out += section("idea", fileId(IDEA), WORDS.idea, WORDS.idea, body);
   }
@@ -1207,12 +1200,8 @@ function size(bytes: number): string {
 const fileId = (path: string) =>
   `file-${createHash("sha256").update(path).digest("hex").slice(0, 16)}`;
 
-/** A character that reorders text is spelled out, so a name or a line reads as it is. */
-const spelled = (c: string) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`;
-
-/** A name or a line of a film, safe to put in the page. */
-const text = (value: string) =>
-  escapeHtml(value.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, spelled));
+/** A name or a line of a film, safe to put in the page: what turns text round is spelled out. */
+const text = (value: string) => escapeHtml(spelled(value));
 
 /** A document's text: only what overrides the reading order is spelled out. */
 const document_ = (value: string) =>
@@ -1333,6 +1322,7 @@ code.path,p.path,span.path{display:block;max-width:100%;overflow-x:auto}
 .research>.doc>h2{font-size:20px}
 .research .part>h3{font-size:15px}
 .research p{white-space:normal}
+.research :is(p,li>span:last-child,h3,h4,h5,h6,th,td,blockquote){unicode-bidi:plaintext}
 .idea{padding:12px 16px;border-left:3px solid var(--owner);border-radius:6px;background:var(--panel)}
 .said{font-size:18px;white-space:pre-wrap}
 .found{padding:12px 16px;border:1px solid var(--line);border-radius:6px}
@@ -1350,6 +1340,7 @@ th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-a
 .measure{border-top:1px solid var(--line)}
 .measure:not([open]){display:block}
 .measure summary{overflow-wrap:break-word}
+.measure>.part~.part{margin-top:16px}
 pre.raw{white-space:pre;overflow-wrap:normal}
 nav.contents ul{margin:0}
 @media (forced-colors:active){button{border:1px solid}}

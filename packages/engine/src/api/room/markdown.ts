@@ -7,12 +7,12 @@
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** A character that overrides the reading order is spelled out. */
-const spelled = (value: string) =>
-  value.replace(
-    /[\u202a-\u202e\u2066-\u2069]/g,
-    (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`,
-  );
+/** Every character that changes the direction text is drawn in. */
+const TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** Those characters spelled out, so a line reads as it is and no address is turned round. */
+export const spelled = (value: string) =>
+  value.replace(TURNS, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`);
 
 const say = (value: string) => escapeHtml(spelled(value));
 
@@ -36,7 +36,7 @@ export const breakable = (value: string) =>
   say(value).replace(/(\/|\?|=|&#38;)(?![/\s])/g, "$1<wbr>");
 
 const link = (href: string) =>
-  `<a href="${escapeHtml(href)}" rel="noreferrer noopener" target="_blank">${breakable(href)}</a>`;
+  `<a href="${escapeHtml(href)}" rel="noreferrer noopener" target="_blank" dir="ltr">${breakable(href)}</a>`;
 
 // Each part is bounded, or cannot start again inside itself, so a hostile line stays quick.
 const INLINE = new RegExp(
@@ -60,7 +60,7 @@ export function addressEnd(found: string): number {
   while (end > 0) {
     const last = found.charAt(end - 1);
     if (last === ")" && open < 0) open++;
-    else if (!".,;:!?'\"]*_".includes(last)) break;
+    else if (!".,;:!?'\"]*_".includes(last) && last.search(TURNS) < 0) break;
     end--;
   }
   return end;
@@ -96,7 +96,15 @@ export function inline(text: string): string {
 }
 
 const LIST = /^\s*([-*+]|\d+[.)])\s+/;
-const HEADING = /^(#{1,6})\s+(.*)$/;
+/** A heading's mark; what follows it is read apart, so a long line is read once. */
+const MARK = /^(#{1,6})\s+/;
+
+function headingOf(line: string): { level: number; words: string } | undefined {
+  const mark = MARK.exec(line);
+  const words = mark ? line.slice(mark[0].length) : "";
+  if (!mark || /[\r\u2028\u2029]/.test(words)) return undefined;
+  return { level: mark[1]?.length ?? 1, words };
+}
 const FENCE = /^\s*(```|~~~)/;
 /** The most cells a table is drawn with; a larger one is shown as written. */
 export const CELLS_MAX = 5_000;
@@ -113,7 +121,7 @@ const isRule = (line: string | undefined) =>
   line?.includes("-") === true && cells(line).every((cell) => /^:?-+:?$/.test(cell));
 
 const BLOCK = (line: string) =>
-  HEADING.test(line) || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
+  headingOf(line) !== undefined || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
 
 /** A scrolling region takes focus, so it can be read by keyboard. */
 const pre = (value: string) => `<pre tabindex="0">\n${say(value)}</pre>`;
@@ -141,13 +149,13 @@ export function markdown(text: string): string {
   };
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    const heading = HEADING.exec(line);
+    const heading = headingOf(line);
     if (!line.trim()) {
       i++;
     } else if (heading) {
       i++;
-      const level = Math.min(Math.max((heading[1]?.length ?? 1) + 1, 3), 6);
-      out += `<h${level}>${inline(heading[2] ?? "")}</h${level}>`;
+      const level = Math.min(Math.max(heading.level + 1, 3), 6);
+      out += `<h${level}>${inline(heading.words)}</h${level}>`;
     } else if (FENCE.test(line)) {
       i++;
       const after = (l: string) => l.replace(FENCE, "").trim();

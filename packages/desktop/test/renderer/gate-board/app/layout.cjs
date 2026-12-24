@@ -112,6 +112,39 @@ module.exports = async ({ app, win }) => {
     ["The subject", "Who watches", "References", "Photo"],
     "On this page names each sheet by its heading",
   );
+  // As drawn: each address reads left to right, letter after letter, and Hebrew right to left.
+  same(
+    await js(`(() => {
+      const places = (node) => [...node.textContent].map((_, i) => {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const box = range.getBoundingClientRect();
+        return { top: Math.round(box.top), left: box.left, width: box.width };
+      }).filter((box) => box.width > 0);
+      const forward = (boxes) => boxes.every((box, i) => i === 0 ||
+        box.top > boxes[i - 1].top + 4 || box.left > boxes[i - 1].left);
+      const texts = (element) => {
+        const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const found = [];
+        while (walk.nextNode()) found.push(walk.currentNode);
+        return found;
+      };
+      const links = [...document.querySelectorAll('.paper a')];
+      const hebrew = texts(document.querySelector('.research h4'))
+        .find((node) => node.textContent.includes('\\u05e9'));
+      const word = places(hebrew).slice(0, 4);
+      return [
+        links.length,
+        links.every((a) => a.textContent === a.getAttribute('href') &&
+          forward(texts(a).flatMap(places))),
+        word.every((box, i) => i === 0 || box.left < word[i - 1].left),
+        /[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/.test(document.body.textContent),
+      ];
+    })()`),
+    [3, true, true, false],
+    "addresses as drawn",
+  );
   for (const width of [420, 1360]) {
     await size(width);
     same(

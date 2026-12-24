@@ -6,6 +6,7 @@
  * whole. The engine's `api/room/markdown.ts` reads the same way for the browser page.
  */
 import { Fragment, type ReactNode } from "react";
+import { named as spelled } from "./model.ts";
 
 /**
  * The address a link may open, as it will be opened: a look-alike host reads as what it is.
@@ -34,7 +35,7 @@ export function breakable(value: string): ReactNode[] {
 }
 
 const link = (href: string, key: number) => (
-  <a key={key} href={href} rel="noreferrer noopener" target="_blank">
+  <a key={key} href={href} rel="noreferrer noopener" target="_blank" dir="ltr">
     {breakable(href)}
   </a>
 );
@@ -61,12 +62,13 @@ function addressEnd(found: string): number {
   while (end > 0) {
     const last = found.charAt(end - 1);
     if (last === ")" && open < 0) open++;
-    else if (!".,;:!?'\"]*_".includes(last)) break;
+    else if (!".,;:!?'\"]*_".includes(last) && spelled(last) === last) break;
     end--;
   }
   return end;
 }
 
+/** As drawn: no character of a film is left to turn its words, or an address, round. */
 function richInline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
   let from = 0;
@@ -75,7 +77,7 @@ function richInline(text: string): ReactNode[] {
     const key = match.index;
     out.push(text.slice(from, key));
     from = key + all.length;
-    if (code) out.push(<code key={key}>{breakable(code.slice(1, -1))}</code>);
+    if (code) out.push(<code key={key}>{breakable(spelled(code.slice(1, -1)))}</code>);
     else if (image) out.push(image);
     else if (named) {
       const at = named.indexOf("](");
@@ -83,7 +85,7 @@ function richInline(text: string): ReactNode[] {
       const href = safeAddress(named.slice(at + 2, -1));
       if (!href) out.push(named);
       else if (!label || label === href) out.push(link(href, key));
-      else out.push(<Fragment key={key}>{[`${label} (`, link(href, 0), ")"]}</Fragment>);
+      else out.push(<Fragment key={key}>{[`${spelled(label)} (`, link(href, 0), ")"]}</Fragment>);
     } else if (bold) out.push(<strong key={key}>{richInline(bold.slice(2, -2))}</strong>);
     else if (italic) out.push(<em key={key}>{richInline(italic.slice(1, -1))}</em>);
     else if (angled) {
@@ -93,11 +95,11 @@ function richInline(text: string): ReactNode[] {
       const end = addressEnd(bare);
       const href = safeAddress(bare.slice(0, end));
       if (!href) out.push(bare);
-      else out.push(<Fragment key={key}>{[link(href, 0), bare.slice(end)]}</Fragment>);
+      else out.push(<Fragment key={key}>{[link(href, 0), spelled(bare.slice(end))]}</Fragment>);
     }
   }
   out.push(text.slice(from));
-  return out;
+  return out.map((part) => (typeof part === "string" ? spelled(part) : part));
 }
 
 /** `code` and **bold**; everything else is as written. */
@@ -113,7 +115,15 @@ function inline(text: string, rich: boolean): ReactNode[] {
 }
 
 const LIST = /^\s*([-*+]|\d+[.)])\s+/;
-const HEADING = /^(#{1,6})\s+(.*)$/;
+/** A heading's mark; what follows it is read apart, so a long line is read once. */
+const MARK = /^(#{1,6})\s+/;
+
+function headingOf(line: string): { level: number; words: string } | undefined {
+  const mark = MARK.exec(line);
+  const words = mark ? line.slice(mark[0].length) : "";
+  if (!mark || /[\r\u2028\u2029]/.test(words)) return undefined;
+  return { level: mark[1]?.length ?? 1, words };
+}
 const FENCE = /^\s*(```|~~~)/;
 /** The line under a table's headings: `|---|:--:|`. */
 const RULE = /^\s*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?)?\s*$/;
@@ -138,7 +148,7 @@ function Table({ lines, rich }: { lines: readonly string[]; rich: boolean }) {
   const width = rows.reduce((most, row) => Math.max(most, row.length), head.length);
   if (rich && width * (rows.length + 1) > CELLS_MAX) {
     // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
-    return <pre tabIndex={0}>{lines.join("\n")}</pre>;
+    return <pre tabIndex={0}>{spelled(lines.join("\n"))}</pre>;
   }
   const columns = Array.from({ length: width }, (_, i) => i);
   return (
@@ -169,11 +179,12 @@ function Table({ lines, rich }: { lines: readonly string[]; rich: boolean }) {
 }
 
 const BLOCK = (line: string) =>
-  HEADING.test(line) || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
+  headingOf(line) !== undefined || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
 
 export function Markdown({ text, rich = false }: { text: string; rich?: boolean }) {
   const lines = text.split(/\r?\n/);
   const out: ReactNode[] = [];
+  const written = (value: string) => (rich ? spelled(value) : value);
   let i = 0;
   const take = (test: (line: string) => boolean) => {
     const taken: string[] = [];
@@ -183,16 +194,16 @@ export function Markdown({ text, rich = false }: { text: string; rich?: boolean 
   while (i < lines.length) {
     const line = lines[i] ?? "";
     const key = i;
-    const heading = HEADING.exec(line);
+    const heading = headingOf(line);
     if (!line.trim()) {
       i++;
     } else if (heading) {
       i++;
       // The file's name is the h2 above, so its headings start a level down; `rich` skips none.
-      const level = heading[1]?.length ?? 1;
+      const { level } = heading;
       const under = rich ? Math.max(level + 1, 3) : level + 2;
       const Tag = `h${Math.min(under, 6)}` as "h3";
-      out.push(<Tag key={key}>{inline(heading[2] ?? "", rich)}</Tag>);
+      out.push(<Tag key={key}>{inline(heading.words, rich)}</Tag>);
     } else if (FENCE.test(line)) {
       i++;
       const after = (l: string) => l.replace(FENCE, "").trim();
@@ -202,7 +213,7 @@ export function Markdown({ text, rich = false }: { text: string; rich?: boolean 
       const opening = after(line);
       out.push(
         <pre key={key} {...(rich ? { tabIndex: 0 } : {})}>
-          {(opening ? [opening, ...code] : code).join("\n")}
+          {written((opening ? [opening, ...code] : code).join("\n"))}
         </pre>,
       );
       if (closing && after(closing))
@@ -214,7 +225,7 @@ export function Markdown({ text, rich = false }: { text: string; rich?: boolean 
           <Table key={key} lines={rows} rich={rich} />
         ) : (
           <pre key={key} {...(rich ? { tabIndex: 0 } : {})}>
-            {rows.join("\n")}
+            {written(rows.join("\n"))}
           </pre>
         ),
       );

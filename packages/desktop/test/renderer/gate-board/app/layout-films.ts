@@ -74,7 +74,12 @@ put(
   "research/subject.md",
   "# The subject\n\nA tide clock.\n\n| Stone | Where it stands | State |\n|---|:--|--:|\n| First | by the pans | upright |\n| Second | past the toll house | fallen \\| moss |\n",
 );
-put("papers", "research/audience.md", "# Who watches\n\nPeople who walk.\n");
+// A film that tries to turn a link round, beside honest Hebrew and Arabic.
+put(
+  "papers",
+  "research/audience.md",
+  "# Who watches\n\nPeople who walk.\n\n\u202ehttps://evil.example/#/moc.elppa//:sptth\n\n### \u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627 https://example.org/a/b\n\n[\u202eelppa](https://example.org/c?d=1)\n",
+);
 put("papers", "research/photo.png", png(640, 360, [60, 60, 60]));
 put("three", "sketches/warm-thread.png", png(320, 180, [20, 60, 90]));
 writeRegistry(

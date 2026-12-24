@@ -47,16 +47,42 @@ interface Heading {
   title: string;
 }
 
+/** A line that holds one of these is not read as a heading. */
+const BROKEN = /[\r\u2028\u2029]/;
+
+/** `text` without the run of `ends` that closes it: a loop, so a long run costs one pass. */
+function without(text: string, ends: string): string {
+  let end = text.length;
+  while (end > 0 && ends.includes(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
+
+/** A heading as it is compared: no closing hashes, and no colon after it. */
+const asAsked = (words: string) =>
+  without(without(without(words, " \t#"), ":"), " \t")
+    .trimStart()
+    .toLowerCase();
+
+/** A document's own first heading names it, so nothing is said twice. */
+export function headed(body: string, title: string): { heading: string; body: string } {
+  // Only the mark is matched: a pattern that also had to reach the line's end would try each start.
+  const mark = /^\s*#{1,2}[ \t]+/.exec(body);
+  const end = mark ? body.indexOf("\n", mark[0].length) : -1;
+  const line = mark ? body.slice(mark[0].length, end < 0 ? body.length : end) : "";
+  const words = end >= 0 && line.endsWith("\r") ? line.slice(0, -1) : line;
+  const heading = BROKEN.test(words) ? "" : words.trim();
+  return heading ? { heading, body: end < 0 ? "" : body.slice(end + 1) } : { heading: title, body };
+}
+
 /** The headings of levels 1 and 2, outside fences. */
 function headings(lines: readonly string[]): Heading[] {
   const found: Heading[] = [];
   let fenced = false;
   for (const [line, text] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(text)) fenced = !fenced;
-    const mark = !fenced && /^(#{1,2})[ \t]+(.*)$/.exec(text);
-    if (!mark) continue;
-    const title = (mark[2] ?? "").replace(/[ \t#]+$/, "").toLowerCase();
-    found.push({ line, level: mark[1]?.length ?? 1, title });
+    const mark = !fenced && /^(#{1,2})[ \t]/.exec(text);
+    if (!mark || BROKEN.test(text)) continue;
+    found.push({ line, level: mark[1]?.length ?? 1, title: asAsked(text.slice(mark[0].length)) });
   }
   return found;
 }
