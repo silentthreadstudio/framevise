@@ -778,7 +778,7 @@ button.pin[data-span]:hover:not(:disabled) {
 
 /* An upright film: the picture takes the height, and what else there is stands to its left. */
 @media (min-width: 900px) {
-  .bench[data-shape="tall"] {
+  .bench[data-shape="tall"]:has(.bench-left) {
     grid-template-columns:
       minmax(var(--left), 1fr)
       minmax(360px, calc((100vh - var(--bar-height) - 140px) * 0.5625 + 2 * var(--space-3)))
@@ -788,18 +788,6 @@ button.pin[data-span]:hover:not(:disabled) {
       "left viewer side"
       "time viewer side";
   }
-
-  /* With the list folded and no takes, the timeline has the whole of the left. */
-  .bench[data-shape="tall"]:not(:has(.bench-left)) {
-    grid-template-areas:
-      "top top top"
-      "time viewer side"
-      "time viewer side";
-  }
-
-  .bench[data-shape="tall"]:not(:has(.bench-left)) .timeline {
-    align-self: end;
-  }
 }
 
 @media (min-width: 900px) and (max-width: 1199px) {
@@ -808,7 +796,7 @@ button.pin[data-span]:hover:not(:disabled) {
     grid-template-columns: var(--left) minmax(0, 1fr) 290px;
   }
 
-  .bench[data-shape="tall"] {
+  .bench[data-shape="tall"]:has(.bench-left) {
     grid-template-columns: minmax(var(--left), 1fr) minmax(0, 360px) 290px;
   }
 }
