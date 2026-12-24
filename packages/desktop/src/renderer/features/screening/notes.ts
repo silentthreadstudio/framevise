@@ -63,6 +63,24 @@ export function about({ where, state }: Note): string {
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
+/**
+ * Where along the track a pin is drawn, in seconds of the video: on its time, but no later than the
+ * last frame, nor so near the end of a track `width` wide that its number or its focus ring would be
+ * cut. `chars` is the length of what its badge may say; a stretch starts at its left edge. The
+ * note's own time is left as it is.
+ */
+export function drawnAt(
+  { from, to }: { from: number; to?: number },
+  { total, rate, width, chars }: { total: number; rate: number; width: number; chars: number },
+): number {
+  if (!(total > 0)) return from;
+  // The pin is 22 px, or its digits in 12 px mono inside the badge's padding; the ring is 4 px.
+  const wide = Math.max(22, chars * 7.2 + 8);
+  const reach = (to === undefined ? wide / 2 : wide) + 4;
+  const fits = width > 0 ? (total * (width - reach)) / width : total;
+  return Math.max(0, Math.min(from, total - 1 / rate, fits));
+}
+
 /** Room a pin needs to itself along the track: closer than this, one would lie on the other. */
 export const PIN_ROOM = 32;
 

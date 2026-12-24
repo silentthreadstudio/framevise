@@ -7,7 +7,7 @@ import type { PointerEvent as Pointed } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/index.ts";
 import { moment } from "./model.ts";
-import { type Numbered, stacked, when } from "./notes.ts";
+import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
 import { type Scene, sceneAt } from "./scenes.ts";
 import type { Transport } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
@@ -142,6 +142,11 @@ export function Timeline(props: {
   }, []);
   const ticks = useMemo(() => ruler(total, offset), [total, offset]);
   const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
+  // Stacked as drawn, so that a pin moved in from the end does not lie on its neighbour.
+  const drawn = pins.map((pin) => {
+    const chars = Math.max(String(pin.number).length, String(pins.length).length + 1);
+    return { pin, from: drawnAt(pin, { total, rate, width, chars }) };
+  });
 
   return (
     <section
@@ -226,11 +231,11 @@ export function Timeline(props: {
       <div className="tl-row tl-notes">
         <span className="tl-name">Notes</span>
         <div className="tl-track" ref={notes}>
-          {stacked(pins, total, width).map((group) => {
-            const [pin, ...rest] = group as [Pin, ...Pin[]];
+          {stacked(drawn, total, width).map((group) => {
+            const [{ pin, from }, ...rest] = group as [(typeof drawn)[0], ...typeof drawn];
             const many = rest.length > 0;
             const to = many ? undefined : pin.to;
-            const current = group.some((p) => p.note.id === props.selected);
+            const current = group.some((p) => p.pin.note.id === props.selected);
             return (
               <button
                 key={pin.note.id}
@@ -246,8 +251,8 @@ export function Timeline(props: {
                     : `Note ${pin.number} at ${when(pin.note)}`
                 }
                 style={{
-                  left: percent(pin.from),
-                  ...(to === undefined ? {} : { width: percent(to - pin.from) }),
+                  left: percent(from),
+                  ...(to === undefined ? {} : { width: percent(to - from) }),
                 }}
                 onClick={() => (many ? props.onPickMany(pin) : props.onPick(pin))}
               >

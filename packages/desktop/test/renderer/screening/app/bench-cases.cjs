@@ -3,7 +3,7 @@
  * with a long box on top, files that do not load, and short windows. Each check is collected, so one
  * run says everything that is wrong.
  */
-const { copyFileSync, renameSync, writeFileSync } = require("node:fs");
+const { copyFileSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const { ROOT, SHOTS } = process.env;
@@ -478,6 +478,55 @@ module.exports = async ({ app, win }) => {
     "a note of another scene does not say why it cannot be pressed",
   );
   await picture("hardest-one-time");
+
+  // A pin at either end of the video shows its whole number and is pressed over its centre: the
+  // first frame, the frame the film holds past a render one frame short, and the true last one.
+  const filmJson = join(ROOT, "films/hardest/film.json");
+  const timed = readFileSync(filmJson, "utf8");
+  const add = (time, text) =>
+    js(`(async () => {
+      const { origin, token } = await window.framevise.room();
+      await fetch(origin + '/room/v0/notes?token=' + encodeURIComponent(token), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ film: 'hardest', time: ${time}, text: '${text}' }),
+      });
+    })()`);
+  const ends = async (name, times) => {
+    for (const [width, height] of [
+      [1360, 880],
+      [900, 700],
+      [420, 880],
+    ]) {
+      await size(width, height);
+      await until("document.querySelector('.readout').dataset.frame !== ''", "a picture again");
+      await js("document.querySelector('.tl-notes').scrollIntoView({ block: 'center' })");
+      await pause(200);
+      for (const time of times) {
+        await check(
+          `(() => {
+            const pin = [...document.querySelectorAll('.tl-notes .pin')].find((p) => p.ariaLabel.endsWith('at ${time}'));
+            if (!pin) return false;
+            const badge = pin.querySelector('.badge').getBoundingClientRect();
+            const box = pin.getBoundingClientRect();
+            const edge = Math.min(document.querySelector('.timeline').getBoundingClientRect().right, document.documentElement.clientWidth);
+            return badge.left >= 0 && badge.right <= edge &&
+              pin.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+          })()`,
+          `the lone ${name} pin at ${time} is cut or cannot be pressed at ${width}`,
+        );
+      }
+      await picture(`pin-${name}-${width}`, width, height);
+    }
+  };
+  // A third of a frame more makes the scene's share one frame longer than its render.
+  writeFileSync(filmJson, timed.replace(/("title":"The flowers","dur":)4\b/, "$14.03"));
+  await add(3, "first");
+  await add(7, "held");
+  await ends("held", ["0:03.00", "0:07.00"]);
+  writeFileSync(filmJson, timed);
+  await add(3 + 119 / 30, "last");
+  await ends("last", ["0:06.96"]);
+  await size(1360);
 
   // The bars of a voice that is not playing stand out from their ground, 3:1 or more.
   await go("takes.animatic", `document.querySelectorAll('.take').length === 3 && ${loaded}`);

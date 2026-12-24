@@ -820,7 +820,8 @@ button.note[aria-current] {
   min-height: 20px;
   height: 20px;
   padding: 0;
-  translate: -11px 0;
+  /* Centred on its time, however long its number. */
+  translate: -50% 0;
 }
 
 button.pin,

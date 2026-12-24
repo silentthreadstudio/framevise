@@ -404,3 +404,39 @@ describe("a scene starts on the frame the engine starts it on", () => {
     expect(film.scenes?.[0]).toMatchObject({ from: 104 / 30, dur: (207 - 104) / 30 });
   });
 });
+
+// A note on the frame the film holds stands at the video's very end, where half its pin would be
+// off the window: it is drawn on the last frame, and keeps its own time.
+test.each([
+  ["held", 120],
+  ["last", 119],
+])("a lone pin on the %s frame is drawn no later than the last frame", (_, frame) => {
+  const written = note("a", { time: frame / 30 });
+  const html = renderToStaticMarkup(
+    <Timeline
+      transport={
+        {
+          subscribe: () => () => {},
+          current: () => ({ frames: 120 }),
+          go: () => {},
+        } as unknown as Transport
+      }
+      rate={30}
+      offset={0}
+      enabled={true}
+      checking={false}
+      scenes={[]}
+      sound={{ lanes: [] }}
+      rows={3}
+      folded={false}
+      onFold={() => {}}
+      pins={[{ note: written, number: 1, from: frame / 30 }]}
+      selected={undefined}
+      onPick={() => {}}
+      onPickMany={() => {}}
+    />,
+  );
+  const left = /class="pin"[^>]*style="left:([\d.]+)%/.exec(html)?.[1];
+  expect(Number(left)).toBeCloseTo((119 / 120) * 100, 6);
+  expect(html).toContain(`aria-label="Note 1 at ${when(written)}"`);
+});
