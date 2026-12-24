@@ -902,6 +902,29 @@ describe("a page in a folder a later step writes to", () => {
   });
 });
 
+describe("a film written to all through a submit", () => {
+  test("is told to run it again, with nothing to fix", async () => {
+    const r = await rig();
+    await r.greyFilm();
+    r.write("stylesheet.md", "warm paper");
+    const clip = openSync(join(r.dir, "beats/b1/clip.mp4"), "w");
+    ftruncateSync(clip, 256 * 2 ** 20);
+    closeSync(clip);
+    let n = 0;
+    const writing = setInterval(() => r.write(`beats/b1/${++n}.js`, "1"), 2);
+    let said: string;
+    try {
+      said = await r.submit("look");
+    } finally {
+      clearInterval(writing);
+    }
+    assert.equal(
+      said,
+      "the film kept changing while it was read; once nothing writes to it, run framevise submit look",
+    );
+  });
+});
+
 describe("a large file in a scene's folder", () => {
   test("is hashed while the engine goes on", async () => {
     const r = await rig();

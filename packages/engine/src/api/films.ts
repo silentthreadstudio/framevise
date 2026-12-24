@@ -27,7 +27,7 @@ import {
   pageLines,
 } from "../film/lock.ts";
 import { madeRecord } from "../film/made.ts";
-import type { Digests } from "../film/picture.ts";
+import { type Digests, Moved } from "../film/picture.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { openGates, splitGateId } from "../gates/index.ts";
@@ -433,6 +433,11 @@ const movedMiss = (lines: readonly string[], greyStep: string): Miss => ({
 /** Why the film could not be compared, as a miss; anything but its files' fault is thrown. */
 function unreadable(e: unknown, step: string): Miss {
   if (!(e instanceof RefusalError) && typeof (e as { code?: unknown }).code !== "string") throw e;
+  // Nothing of the film is wrong, so there is nothing to fix.
+  if (e instanceof Moved) {
+    const wait = "the film kept changing while it was read; once nothing writes to it";
+    return { message: `${wait}, run framevise submit ${step}` };
+  }
   const own = e instanceof RefusalError ? e.body.misses : undefined;
   const why = own?.map((m) => m.message).join("; ") ?? (e as Error).message;
   return { message: `${why}; fix it, then run framevise submit ${step}` };
