@@ -46,7 +46,8 @@ export interface ScreenEndings {
   transitioned: boolean;
   /**
    * With `end`, moves what is running in every document on and lets the pages get the events. What
-   * is started by then is held. Returns whether anything moved, ended or began.
+   * is started by then is held. Returns whether anything moved, ended or began; what began is not
+   * told of once a frame has waited for it `WAITS` times.
    */
   round(end: boolean): Promise<boolean>;
   /** Every document's `unseen`, in one. */
@@ -87,7 +88,14 @@ export function prepareEndings(): void {
   const { __smil: smil } = window as unknown as Required<SmilWindow>;
   delete (window as unknown as SmilWindow).__smil;
 
+  /**
+   * How often one frame waits for what has just begun. A handler of `animationstart` that starts
+   * another would otherwise hold the frame for ever, and a browser starts only one a frame.
+   */
+  const WAITS = 10;
+
   if (window === window.top) {
+    let waits = 0;
     const documents: DocumentEndings[] = [];
     const screen: ScreenEndings = {
       join: (document) => documents.push(document),
@@ -121,6 +129,7 @@ export function prepareEndings(): void {
         }
         screen.delivering = end;
         screen.rolling ||= end;
+        if (end) waits = 0;
         if (end) for (const document of documents) ended = document.end() || ended;
         // The screen's own paint: every document's events come before it, and it cannot go.
         if (ended) await new Promise((done) => paint(done));
@@ -135,7 +144,7 @@ export function prepareEndings(): void {
           await (window as unknown as RecorderWindow).__recorder?.turns();
         }
         // What the page did on hearing of that is waited for too.
-        return ended || fresh;
+        return ended || (fresh && ++waits <= WAITS);
       },
     };
     Object.defineProperty(window, "__ends", { get: () => screen, set: () => {} });

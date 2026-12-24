@@ -92,6 +92,25 @@ describe("animations and transitions", { skip }, () => {
     assert.deepEqual(said, ["arrived"]);
   });
 
+  // A browser starts one a frame. Each start waited for on its own frame never let that frame end.
+  test("a page whose animationstart starts another for ever is filmed", async () => {
+    const { said } = await take({
+      "index.html": html(
+        `${STYLE}<p id="p">x</p>${button(`p.className = "in"; setTimeout(() => ${say("starts > 20")}, 400);`)}<script>
+let starts = 0;
+p.onanimationstart = () => {
+  starts++;
+  p.className = "";
+  p.offsetWidth;
+  p.className = "in";
+};
+</script>`,
+      ),
+    });
+    // They went on past what one frame waits for. How many there were is not the same in two takes.
+    assert.deepEqual(said, [true]);
+  });
+
   // Whether the browser painted between the click and the frame that ends it was chance.
   test("one an input begins is told of as begun, as in a browser", async () => {
     const run = await same(
