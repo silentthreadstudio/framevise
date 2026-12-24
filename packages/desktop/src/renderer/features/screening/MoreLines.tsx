@@ -98,7 +98,12 @@ export function TopBox({ children }: { children: ReactNode }) {
             className="quiet more"
             aria-expanded={open}
             aria-controls="top-lines"
-            onClick={() => (open ? setKept(undefined) : show())}
+            onClick={() => {
+              if (!open) return show();
+              setKept(undefined);
+              // Closed, it shows its first lines again: nothing is left above them unsaid.
+              if (lines.current) lines.current.scrollTop = 0;
+            }}
           >
             {open ? "Show less" : said(hidden)}
           </button>

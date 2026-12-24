@@ -241,6 +241,41 @@ module.exports = async ({ app, win }) => {
     await key("Enter");
   }
 
+  for (const [width, height] of [
+    [1132, 720],
+    [420, 880],
+  ]) {
+    for (const by of ["keyboard", "mouse"]) {
+      await size(width, height);
+      await js("scrollTo(0, 0)");
+      const toggle = async () => {
+        if (by === "keyboard") {
+          await js("document.querySelector('.bench-top .more')?.focus()");
+          return key("Enter");
+        }
+        const at = JSON.parse(
+          await js(`(() => {
+          const b = document.querySelector('.bench-top .more').getBoundingClientRect();
+          return JSON.stringify({ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) });
+        })()`),
+        );
+        for (const type of ["mouseDown", "mouseUp"]) {
+          win().webContents.sendInputEvent({ type, ...at, button: "left", clickCount: 1 });
+          await pause(150);
+        }
+      };
+      if (!(await js("!!document.querySelector('.bench-top .more')"))) continue;
+      await toggle();
+      await js("document.querySelector('.top-lines').scrollTop = 1e6");
+      await pause(150);
+      await toggle();
+      await check(
+        "document.querySelector('.top-lines').scrollTop === 0",
+        `the box closed by ${by} at ${width} is not back at its first line`,
+      );
+    }
+  }
+
   // Files that do not load: said in the picture's place, and the decision stays whole.
   const renders = join(ROOT, "films", "juno", "film", "renders");
   for (const format of ["9x16", "1x1"]) {
