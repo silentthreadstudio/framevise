@@ -1113,14 +1113,14 @@ describe("after the last frame", { skip, concurrency: 3 }, () => {
       { do: "hold", ms: 40 },
       { do: "hold", ms: "fps" in more ? 500 : 1010 },
     ];
-    let last = 0;
-    const run = await work(app, { ...small, steps }, { onStep: () => (last = Date.now()) });
-    const after = Date.now() - last;
+    let first = 0;
+    const run = await work(app, { ...small, steps }, { onStep: () => (first ||= Date.now()) });
+    const span = Date.now() - first;
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.ok(run.result?.ok);
     // The step limit leaves room for a slow start, so it cannot show that the take did not wait:
-    // the span from the last step to the worker's exit can, and the start is not part of it.
-    assert.ok(after < 8000, `the take ended ${after} ms after its last step`);
+    // the span from the first step's end to the worker's exit can, and the start is not part of it.
+    assert.ok(span < 8000, `the take went on for ${span} ms after its first step`);
     const { frameCount, fps } = run.result.output;
     const events = json(run.result.output.events) as Logged[];
     const requests = events.filter((e) => e.kind === "request");
