@@ -13,7 +13,7 @@ import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { roomHandler } from "./room/handover.ts";
-import { engineStarter, startHandler } from "./room/start.ts";
+import { engineFor, engineStarter, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
   ROOM_PAGE,
@@ -99,7 +99,10 @@ function start() {
   confineWindow(win.webContents, (url) => void shell.openExternal(url));
   keepButtonsInTheBar(win);
   ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
-  const start = engineStarter({ appPath: app.getAppPath(), resources: process.resourcesPath });
+  const sources = { appPath: app.getAppPath(), resources: process.resourcesPath };
+  // A built app holds no engine yet: the page then offers no button that could not work.
+  const page = engineFor(sources) ? ROOM_PAGE : `${ROOM_PAGE}?start=none`;
+  const start = engineStarter(sources);
   ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));
   const menu = Menu.buildFromTemplate(
     menuTemplate({
@@ -112,7 +115,7 @@ function start() {
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.
-  const load = check ? win.loadURL(shellPage({ pattern: true })) : win.loadURL(ROOM_PAGE);
+  const load = check ? win.loadURL(shellPage({ pattern: true })) : win.loadURL(page);
   load
     .then(() => check && runCheck(win, native, check))
     .catch((error: unknown) => check?.log("error", { message: String(error) }));

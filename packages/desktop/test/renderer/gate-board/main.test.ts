@@ -108,7 +108,8 @@ describe("main", () => {
     ]);
     expect(calls).toContainEqual(["protocol", "framevise-room"]);
     expect(calls).toContainEqual(["handle", "fv:room"]);
-    expect(calls).toContainEqual(["loadURL", "framevise-room://app/index.html"]);
+    // No engine stands beside `/app`, so the page is told it cannot start one.
+    expect(calls).toContainEqual(["loadURL", "framevise-room://app/index.html?start=none"]);
     expect(handler?.({ senderFrame: mainFrame })).toEqual({
       origin: "http://127.0.0.1:4100",
       token: "tok",

@@ -10,11 +10,15 @@ import type { Start } from "./use-start.ts";
 /** What to run by hand: any command in a film's folder starts the engine. */
 export const START_BY_HAND = "framevise status";
 
+/** Main puts `?start=none` on the page's address when this app has no engine it could start. */
+const appCanStart = () => new URLSearchParams(globalThis.location?.search).get("start") !== "none";
+
 export function NotRunning({
   stopped,
   silent = false,
   asked,
   onStart,
+  canStart = appCanStart(),
 }: {
   /** It ran while this window was open, and stopped. */
   stopped: boolean;
@@ -23,6 +27,8 @@ export function NotRunning({
   /** Where the last press of the button has got to. */
   asked: Start;
   onStart: () => void;
+  /** Whether this app has an engine to start; without one there is no button. */
+  canStart?: boolean;
 }) {
   const [copied, setCopied] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -41,7 +47,7 @@ export function NotRunning({
   const starting = asked === "starting" || asked === "answered";
   // After a press its end is said aloud; on arrival the heading says it.
   const refused = asked === "silent" && silent;
-  const byHand = asked === "failed" || silent;
+  const byHand = asked === "failed" || silent || !canStart;
   const ask = () => {
     setCopied("");
     onStart();
@@ -78,16 +84,27 @@ export function NotRunning({
           <h2 id="start-it">
             {silent
               ? "When it answers, your films come back here by themselves"
-              : "Start it, and your films come back here by themselves"}
+              : canStart
+                ? "Start it, and your films come back here by themselves"
+                : "It starts with your first film, and this window then finds it by itself"}
           </h2>
-          <Button
-            variant="light"
-            large
-            aria-disabled={starting || undefined}
-            onClick={starting ? undefined : ask}
-          >
-            {starting ? "Starting framevise" : "Start framevise"}
-          </Button>
+          {canStart ? (
+            <Button
+              variant="light"
+              large
+              aria-disabled={starting || undefined}
+              onClick={starting ? undefined : ask}
+            >
+              {starting ? "Starting framevise" : "Start framevise"}
+            </Button>
+          ) : (
+            !silent && (
+              <p>
+                This app cannot start framevise itself. If you have no film yet, open Claude Code or
+                OpenCode in your films folder and ask for your first one.
+              </p>
+            )
+          )}
           {byHand && (
             <div
               // A new element for each end of a press, so that it is announced.
@@ -96,18 +113,29 @@ export function NotRunning({
               role={asked === "failed" || refused ? "alert" : undefined}
             >
               <p id="did-not-start">
-                {asked === "failed" ? (
+                {silent ? (
+                  asked === "failed" ? (
+                    <>
+                      <strong>framevise did not start.</strong> Open Terminal in a film's folder and
+                      run this. This window then connects by itself.
+                    </>
+                  ) : (
+                    <>
+                      <strong>{refused ? "Nothing new was started." : "Still nothing?"}</strong>{" "}
+                      {refused && "framevise is still running and does not answer. "}
+                      Restart your Mac. Then{canStart ? " press Start framevise, or" : ""} open
+                      Terminal in a film's folder and run this.
+                    </>
+                  )
+                ) : canStart ? (
                   <>
-                    <strong>framevise did not start.</strong> To start it yourself, open Terminal in
-                    a film's folder and run this. This window then connects by itself.
+                    <strong>framevise did not start.</strong> If you have no film yet, open Claude
+                    Code or OpenCode in your films folder and ask for your first one: that starts
+                    framevise. With a film, open Terminal in its folder and run this. This window
+                    then connects by itself.
                   </>
                 ) : (
-                  <>
-                    <strong>{refused ? "Nothing new was started." : "Still nothing?"}</strong>{" "}
-                    {refused && "framevise is still running and does not answer. "}
-                    Restart your Mac. Then press Start framevise, or open Terminal in a film's
-                    folder and run this.
-                  </>
+                  <>With a film, open Terminal in its folder and run this.</>
                 )}
               </p>
               <div className="row">

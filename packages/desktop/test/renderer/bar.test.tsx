@@ -156,6 +156,26 @@ describe("the not-running screen", () => {
     expect(after).toContain("Nothing new was started.");
   });
 
+  test("without an engine to start offers no button and says what starts one", () => {
+    const render = (silent: boolean) =>
+      renderToStaticMarkup(
+        <NotRunning
+          stopped={false}
+          silent={silent}
+          asked="no"
+          onStart={() => {}}
+          canStart={false}
+        />,
+      );
+    const html = render(false);
+    expect(html).not.toContain("Start framevise");
+    expect(html).toContain("It starts with your first film");
+    expect(html).toContain("open Claude Code or OpenCode in your films folder");
+    expect(html).toContain("framevise status");
+    expect(render(true)).not.toContain("Start framevise");
+    expect(render(true)).toContain("Restart your Mac. Then open Terminal");
+  });
+
   test("keeps a title's own direction", () => {
     expect(bar([film("kite", 4)], "kite.beat")).toContain('<p dir="auto" title="The kite">');
   });
