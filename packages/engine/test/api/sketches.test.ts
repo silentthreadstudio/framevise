@@ -486,6 +486,29 @@ describe("a sketch's page", () => {
   });
 });
 
+describe("what the owner was told of a sketch, while the gate waits", () => {
+  /** Submits and opens the gate with one idea's sketch in the state a test begins from. */
+  const waiting = async (before?: () => void) => {
+    await made("thread");
+    await made("cards");
+    before?.();
+    await submit();
+    film.process.openGate("concept");
+  };
+  const stale = () => page("thread", 5, "other colours");
+  const approve = () => film.process.decide(GATE, "approve", undefined, "thread");
+
+  test("submitted again while the gate waits, no render is offered as if it could run", async () => {
+    await waiting();
+    stale();
+    await assert.rejects(async () => approve(), /changed since/);
+    const [said = ""] = await notes();
+    assert.match(said, /^idea thread has a sketch older than its page: no render runs while /);
+    assert.match(said, new RegExp(`framevise gate wait ${GATE}`));
+    await assert.rejects(render("sketches/thread"), RefusalError);
+  });
+});
+
 describe("a sketch's folder that cannot be read", () => {
   test("is never taken for unchanged", async () => {
     write("mine.txt", "x");

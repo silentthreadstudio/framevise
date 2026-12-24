@@ -566,9 +566,15 @@ export function keepSketch(dir: string, id: string, round: number, format: strin
 /**
  * What a submitted concept says of each idea's sketch that is missing, failed or older than its
  * page, with the command that answers it. It refuses nothing. The idea's record is marked the same
- * way, which is what the app reads, and the round keeps what the idea has.
+ * way, which is what the app reads, and the round keeps what the idea has. `live` names the gate
+ * when it waits again as soon as this submission is in, so that no render can run.
  */
-export function sketchNotes(dir: string, stage: Submission, round: number): string[] {
+export function sketchNotes(
+  dir: string,
+  stage: Submission,
+  round: number,
+  live?: string,
+): string[] {
   if (!stage.expects.includes(SKETCHES)) return [];
   const concept = readJson(dir, "concept.json");
   const film = readJson(dir, "film.json");
@@ -577,12 +583,16 @@ export function sketchNotes(dir: string, stage: Submission, round: number): stri
   const [format] = Object.keys(Film.safeParse(film.value).data?.formats ?? {});
   if (format === undefined) return [];
   return options.flatMap(({ id }) => {
-    const command = `run framevise render ${SKETCHES}${id}, then framevise submit ${stage.id}`;
+    const render = `run framevise render ${SKETCHES}${id}`;
+    const command = live
+      ? `no render runs while ${live} waits, and the card tells the owner: run framevise gate ` +
+        `wait ${live}, and if he asks for changes, ${render}`
+      : `${render}, then framevise submit ${stage.id}`;
     try {
       const said = markSketch(dir, id, format);
       keepSketch(dir, id, round, format);
       if (said === undefined) return [];
-      const write = said === "none" ? `write ${sketchFile(id, `${format}.html`)}, ` : "";
+      const write = said === "none" && !live ? `write ${sketchFile(id, `${format}.html`)}, ` : "";
       return [`idea ${id} has ${SAID[said]}: ${write}${command}`];
     } catch (e) {
       // A link where the engine writes, say: the submission stands.

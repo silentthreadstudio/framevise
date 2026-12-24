@@ -340,6 +340,8 @@ export function openProcess({
       );
       const skipped = lab ? runPast(all.slice(0, v.index)) : [];
       const made = v.gate && inputsNow?.(id);
+      // A gate asked again waits as soon as this is in.
+      const live = v.gate?.state === "pending" ? v.gate.id : undefined;
       journal.transaction(() => {
         journal.appendStage(film, record);
         if (v.gate && made) {
@@ -348,7 +350,7 @@ export function openProcess({
         for (const gate of skipped) gates.append(gate);
       });
       if (skipped.length > 0) gates.changed(skipped.map((g) => g.gate_id));
-      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film));
+      const notes = lab ? [] : sketchNotes(dir, record, sketchRound(journal, film), live);
       return {
         ok: true,
         ...(v.stage.gate ? { gate: v.stage.gate } : {}),
