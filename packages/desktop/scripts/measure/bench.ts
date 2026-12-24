@@ -152,11 +152,22 @@ export function media(
   // Fifteen minutes: a half-second encode over and over, copied, so it is one long file of it. At a
   // lower quality than the master, which keeps it near 1 GB.
   const piece = spaced("long-piece", 0.5, ["-crf", "20"]);
+  const seconds = videoFacts(piece).seconds;
+  const times = Math.ceil(900 / seconds);
+  // The picture is joined alone and the sound laid under it after: joined together, the sound's
+  // lead-in pushes the picture past zero, and the room cannot step such a file.
+  const picture = ffmpeg(join(dir, `long-picture-${keyOf(piece)}.mp4`), [
+    ...["-i", piece, "-an", "-c", "copy"],
+  ]);
   const list = join(dir, "long.txt");
-  const times = Math.ceil(900 / videoFacts(piece).seconds);
-  writeFileSync(list, `file '${piece}'\n`.repeat(times));
-  const out = join(dir, `long-${keyOf(piece, times)}.mp4`);
-  return [ffmpeg(out, ["-f", "concat", "-safe", "0", "-i", list, "-c", "copy"])];
+  writeFileSync(list, `file '${picture}'\n`.repeat(times));
+  const out = join(dir, `long-${keyOf(picture, times, "sound apart")}.mp4`);
+  return [
+    ffmpeg(out, [
+      ...["-f", "concat", "-safe", "0", "-i", list, "-stream_loop", "-1", "-vn", "-i", piece],
+      ...["-map", "0:v", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac", "-t", `${times * seconds}`],
+    ]),
+  ];
 }
 
 const filmId = (name: string) => `bench-${name}`;
