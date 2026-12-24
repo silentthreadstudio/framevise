@@ -188,7 +188,8 @@ running when it has loaded starts on the first frame; on a later page it starts 
 A timer or `requestAnimationFrame` callback of the page reads an animation where it is at that
 moment, and one it begins while another is running starts then; any other code that runs between two
 frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
-a frame after the browser's.
+a frame after the browser's. A chain whose links each start in a `requestAnimationFrame` callback
+gains about a frame a link.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
 `playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
@@ -255,9 +256,11 @@ Not repeatable, and not detected:
   frame is taken: what the page does on hearing of it may land a frame apart.
 - An element that moves and fades at once under a transition may differ by a few levels of a colour
   at its edge, in a few frames: the film looks the same, its hashes do not.
-- A page that moves by its own `requestAnimationFrame` beside a CSS movement may, in two takes,
-  differ in faint pixels at moving edges: the film looks the same, its hashes do not.
+- A page that moves by its own `requestAnimationFrame` or a timer beside a CSS movement may, in two
+  takes, differ in faint pixels at moving edges: the film looks the same, its hashes do not.
   `"motion": "instant"` gives exact repeats, of this and of the element above.
+- A page whose `animationstart` handler starts another animation starts several on a frame, where a
+  browser starts one. If it never stops, two takes may count different numbers of starts.
 - A card revealed on scroll by an `IntersectionObserver` may start a frame later in one take.
 - A scroll-driven animation may differ while its box is scrolled a step at a time.
 - `will-change` put on an element as it moves may draw its edge differently.
