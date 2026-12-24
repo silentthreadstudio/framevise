@@ -23,6 +23,7 @@ import type {
 } from "@framevise/spec";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { writeRegistry } from "../../src/client/index.ts";
+import { briefFor } from "../../src/film/briefs/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
@@ -60,6 +61,7 @@ const FILM = {
 interface Rig {
   process: Film["process"];
   put(path: string, text: string): void;
+  link(path: string, to: string): void;
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
   misses(step: string, options?: GateOption[] | null): Promise<Miss[]>;
@@ -118,6 +120,7 @@ async function withFilm(mode: ProcessMode, fn: (rig: Rig) => void | Promise<void
     await fn({
       process,
       put,
+      link: (path, to) => symlinkSync(to, join(dir, path)),
       remove: (path) => rmSync(join(dir, path), { recursive: true }),
       misses,
       pass: async (step, verdict) => {
@@ -186,6 +189,55 @@ describe("submit on a new film", () => {
       );
       assert.equal(rig.process.next()?.step, "research");
     }));
+
+  test("lists research/references.md for the owner, and never misses it", () =>
+    withFilm("film", async (rig) => {
+      assert.ok(rig.process.next()?.expects.includes("research/references.md"));
+      research(rig);
+      assert.deepEqual(await rig.misses("research"), []);
+    }));
+
+  test("refuses a research/references.md that leads outside the film", () =>
+    withFilm("film", async (rig) => {
+      research(rig);
+      rig.link("research/references.md", tmpdir());
+      assert.deepEqual(
+        (await rig.misses("research")).map((m) => m.path),
+        ["research/references.md"],
+      );
+    }));
+
+  test("tells the agent at submit of a link that leads outside the film", () =>
+    withFilm("film", async (rig) => {
+      research(rig);
+      rig.put("research/kept.md", "x");
+      rig.link("research/inside.md", "kept.md");
+      rig.link("research/elsewhere", tmpdir());
+      const answer = await rig.process.submit("research");
+      assert.ok(answer.ok);
+      assert.deepEqual(answer.notes, [
+        "research/elsewhere is a link that leads outside the film folder, so the owner is not " +
+          "shown what it holds: put a copy in its place",
+      ]);
+    }));
+
+  test("a reference added at a later step asks for no approval again", () =>
+    withFilm("film", async (rig) => {
+      research(rig);
+      rig.put("research/references.md", "A note.");
+      await toConcept(rig);
+      rig.put("research/references.md", "A note.\nAnother.");
+      concept(rig, option);
+      await rig.pass("concept");
+      rig.put("research/references.md", "A third.");
+      assert.equal(rig.process.next()?.step, "script");
+      // A submit is what would find an earlier approval's inputs changed.
+      await assert.rejects(async () => rig.process.submit("concept"), /the current step is script/);
+    }));
+
+  test("tells the script step to title the film", () => {
+    assert.ok(briefFor("script")?.some((line) => line.includes('"title"')));
+  });
 
   test("refuses research on an idea.md with no visible text", () =>
     withFilm("film", async (rig) => {

@@ -29,7 +29,7 @@ import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
 import { checkFacts } from "../research/index.ts";
-import { SKETCHES } from "./inputs.ts";
+import { REFERENCES, SKETCHES } from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 import { absence, readJson } from "./sketches.ts";
 
@@ -46,6 +46,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
     (assembles && path.startsWith("film/")) || (path === "beats/" && (rough || keptElsewhere(dir)));
   const missing: Miss[] = [...new Set([...stage.expects, ...sources.paths])].flatMap((path) => {
     const why = path === SKETCHES || toldLater(path) ? undefined : absence(dir, path);
+    if (path === REFERENCES && why === "is missing") return [];
     return why ? [{ path, message: `${path} ${why}` }] : [];
   });
   missing.push(...sources.misses);

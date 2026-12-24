@@ -8,7 +8,7 @@
  */
 import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
 import { ASSEMBLE_KIND, HYPERFRAMES_KIND, MIX_KIND } from "../jobs/index.ts";
-import { SKETCHES } from "../process/inputs.ts";
+import { REFERENCES, SKETCHES } from "../process/inputs.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "./fingerprint.ts";
 
 type StageId = (typeof DEFAULT_STAGES)[number];
@@ -130,6 +130,8 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
     "research/subject.md",
     "research/audience.md",
     "research/measurements/",
+    // Optional, as the sketches are.
+    REFERENCES,
   ],
   // The sketches are optional: listed when there, never missing when not (`outputs.ts`).
   concept: ["concepts.md", "concept.json", SKETCHES],

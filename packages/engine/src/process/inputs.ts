@@ -9,6 +9,9 @@ import type { Journal } from "../journal/index.ts";
 /** Where each idea keeps its moving sketch, `sketches/<idea>/`. */
 export const SKETCHES = "sketches/";
 
+/** The user's references: listed for the research, written only when they show one. */
+export const REFERENCES = "research/references.md";
+
 /**
  * The input of a concept's approval that holds what the owner is told of each idea's sketch. A
  * refusal names it, so it reads as words.
@@ -51,9 +54,11 @@ export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
 
 /**
  * By step, the files compared between its submit and its approval alone: the script the owner reads
- * with the grey film. The approval records none of them, so a later edit of one brings nothing back.
+ * with the grey film, and the references, which may be added at any later step. The approval records
+ * none of them, so a later edit of one brings nothing back.
  */
 export const UNTIL_APPROVED: Record<string, readonly string[]> = {
+  research: [REFERENCES],
   script: ["script.md", "research/script.md"],
 };
 

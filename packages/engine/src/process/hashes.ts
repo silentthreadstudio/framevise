@@ -27,6 +27,7 @@ import {
   type Input,
   type Inputs,
   olderHashes,
+  REFERENCES,
   SKETCHES,
   SKETCHES_TOLD,
   UNTIL_APPROVED,
@@ -318,7 +319,10 @@ async function collect(
       inputs[SKETCHES_TOLD] = sketchTold(dir);
     },
     "research outputs": async () => {
-      for (const at of outputs("research")) await path(at);
+      // No later approval rests on the references.
+      for (const at of outputs("research")) {
+        if (at !== REFERENCES || stage === "research") await path(at);
+      }
     },
     "look outputs": async () => {
       for (const at of outputs("look")) {
