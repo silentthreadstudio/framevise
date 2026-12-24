@@ -86,7 +86,7 @@ export function NotRunning({
               ? "When it answers, your films come back here by themselves"
               : canStart
                 ? "Start it, and your films come back here by themselves"
-                : "It starts with your first film, and this window then finds it by itself"}
+                : "Any film starts it, and this window then finds it by itself"}
           </h2>
           {canStart ? (
             <Button

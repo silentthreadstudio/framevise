@@ -169,7 +169,8 @@ describe("the not-running screen", () => {
       );
     const html = render(false);
     expect(html).not.toContain("Start framevise");
-    expect(html).toContain("It starts with your first film");
+    // True for someone with films too, whose engine has stopped.
+    expect(html).toContain("Any film starts it");
     expect(html).toContain("open Claude Code or OpenCode in your films folder");
     expect(html).toContain("framevise status");
     expect(render(true)).not.toContain("Start framevise");
