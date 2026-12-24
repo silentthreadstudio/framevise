@@ -84,8 +84,10 @@ if (step === "make") {
   writeRegistry(
     [...Object.keys(HELD), ...ODD].map((id) => ({
       dir: dir(id),
+      // Imported films: their film step lists no file, so the app finds the renders by name, as
+      // they lie now, half written too.
       definition: {
-        mode: "film" as const,
+        mode: "lab" as const,
         stages: [
           {
             id: "film",

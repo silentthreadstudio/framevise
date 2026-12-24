@@ -19,8 +19,9 @@ const at = (film: string, path: string) => {
 /** Each film has one stage, the gate it is for. */
 const FILMS = { "beat-film": "beat", "cut-film": "animatic", "last-film": "film" } as const;
 const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: [] };
+// A film step that lists no file is an imported film's: the app finds its renders by their names.
 const definition = (id: "beat" | "animatic" | "film") => ({
-  mode: "film" as const,
+  mode: id === "film" ? ("lab" as const) : ("film" as const),
   stages: [
     { id, agent: "a", skill: "s", refs: [], expects: EXPECTS[id], allowedJobs: [], gate: id },
   ],

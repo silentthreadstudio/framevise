@@ -18,7 +18,7 @@ const at = (film: string, path: string) => {
 };
 
 const FILMS = { "one-format": "film", "one-take": "animatic", "one-beat": "beat" } as const;
-const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: [] };
+const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: ["film/renders/"] };
 
 if (step === "make") {
   const film = beatFilm("one-format");
@@ -60,6 +60,10 @@ if (step === "make") {
     home,
   );
   // The undecodable files are recorded too: the app, not the engine, is what these films try.
+  recordMade(home, "one-format", dir("one-format"), [
+    "film/renders/one-format-16x9.mp4",
+    "film/renders/one-format-9x16.mp4",
+  ]);
   recordMade(home, "one-take", dir("one-take"), [
     "film/animatic/ledger-16x9.mp4",
     "film/animatic/paper-16x9.mp4",
