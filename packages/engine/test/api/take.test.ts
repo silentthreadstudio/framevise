@@ -14,7 +14,7 @@ import { differences, lockOf } from "../../src/film/lock.ts";
 import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { soundOf } from "../../src/media/sound.ts";
+import { soundOf, sounds } from "../../src/media/sound.ts";
 import { approvalInputs } from "../../src/process/hashes.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, VOICE } from "../cues/film.ts";
@@ -210,5 +210,19 @@ describe("what else reads a film with a recording", () => {
     delete film.beats[0].voice;
     put(dir, "film.json", film);
     assert.equal((await heard(dir)).plan?.takeSounds?.length, 1);
+  });
+
+  test("a film heard only by its keys is told to mix, and counts as sounding without a take", () => {
+    const dir = folder();
+    const film = json(dir, "film.json");
+    film.sources = [SCREEN];
+    delete film.beats[0].voice;
+    put(dir, "film.json", film);
+    const stage = { id: "build", allowedJobs: ["hyperframes", "mix", "assemble"] };
+    assert.match(cueMisses(dir, stage)[0]?.message ?? "", /framevise mix/);
+    const { film: spec, beats, takes } = readFilm(dir);
+    assert.ok(sounds({ film: spec, beats }));
+    assert.ok(takes && sounds({ film: spec, beats, takes }));
+    assert.ok(!sounds({ film: spec, beats: {} }));
   });
 });

@@ -68,7 +68,7 @@ const LIST_VOICE =
   ', the words file being [{"id", "text", "start", "end"}] in take seconds, or [] when nobody timed them';
 
 export function buildCueFile(dir: string): CuesBuildResponse {
-  const { film, root, table, scenes, takes } = resolveFilm(dir);
+  const { film, root, table, scenes, drawn } = resolveFilm(dir);
   const text = `${JSON.stringify(table, null, 2)}\n`;
   if (Buffer.byteLength(text) > CUES_MAX_BYTES) {
     throw refuse(
@@ -78,14 +78,14 @@ export function buildCueFile(dir: string): CuesBuildResponse {
   authorsOwn(
     root,
     scenes.map((s) => s.path),
-    takes.filter((t) => t.text !== undefined).map((t) => t.path),
+    drawn.filter((t) => t.text !== undefined).map((t) => t.path),
   );
   replace(root, CUES, text);
   // A file written again is drawn again, so one whose bytes stay is left alone.
   for (const scene of scenes) {
     if (kept(root, scene.path) !== scene.text) replace(root, scene.path, scene.text);
   }
-  for (const { path, text } of takes) {
+  for (const { path, text } of drawn) {
     const found = kept(root, path);
     if (text === undefined) {
       // A scene that plays no recording keeps none of ours; a file of another's stays.
@@ -124,7 +124,7 @@ function authorsOwn(root: string, times: readonly string[], takes: readonly stri
  */
 export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">): Miss[] {
   if (!stage.allowedJobs.includes(HYPERFRAMES_KIND)) return [];
-  let folder: Pick<FilmFolder, "film" | "beats"> | undefined;
+  let folder: Pick<FilmFolder, "film" | "beats" | "takes"> | undefined;
   // What puts a miss right, in the order to run it, naming only what this step allows.
   const then = (scene: string, unheard = false) => {
     const drawn = stage.id === "styleframes" ? "styleframes" : scene;
@@ -144,7 +144,7 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
   try {
     const resolved = resolveFilm(dir);
     folder = resolved;
-    const { film, root, scenes, takes } = resolved;
+    const { film, root, scenes, drawn } = resolved;
     // `cues build` takes a voice listed before it is sliced; a step that renders does not.
     const voices = new Set(filmSources(film).flatMap((s) => (s.kind === "voice" ? [s.id] : [])));
     const heard = film.beats.some((b) => beatPlays(b).some((p) => voices.has(p.source)));
@@ -175,7 +175,7 @@ export function cueMisses(dir: string, stage: Pick<Stage, "id" | "allowedJobs">)
         );
       }
     });
-    const old = takes.flatMap(({ id, path, text }) => {
+    const old = drawn.flatMap(({ id, path, text }) => {
       try {
         const found = kept(root, path);
         if (text === undefined ? !found?.startsWith(TAKE_OURS) : found === text) return [];
@@ -219,7 +219,7 @@ function resolveFilm(dir: string) {
   const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) throw unresolved(issues);
   const scenes = sceneTimes(film, beats, takes, table);
-  return { film, beats, root, table, scenes, takes: takeFiles(film, takes) };
+  return { film, beats, takes, root, table, scenes, drawn: takeFiles(film, takes) };
 }
 
 /** Each scene's `take.json`, or no text for a scene that plays no recording. */

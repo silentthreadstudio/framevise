@@ -53,14 +53,37 @@ export function sounds(
   folder: Pick<FilmFolder, "film" | "beats" | "takes">,
   beat?: string,
 ): boolean {
-  const { film, beats, takes = {} } = folder;
+  const { film, beats, takes } = folder;
   if (!("beats" in film)) return false;
   const own = film.beats.filter((b) => beat === undefined || b.id === beat);
   return (
     film.sound.music !== undefined ||
     own.some((b) => beatPlays(b).some((p) => voicesOf(film).some((v) => v.id === p.source))) ||
     own.some((b) => (beats[b.id]?.sfx.length ?? 0) > 0) ||
-    takeSoundCues(film, beats, takes).some((s) => own.some((b) => b.id === s.beat))
+    keyed(film, beats, takes, own)
+  );
+}
+
+/**
+ * Whether key sounds play in these beats: by their takes' events, and with no takes at hand, by
+ * plan, a beat with `takeSounds` that plays a recording.
+ */
+function keyed(
+  film: BeatFilm,
+  beats: FilmFolder["beats"],
+  takes: FilmFolder["takes"],
+  own: BeatFilm["beats"],
+): boolean {
+  if (takes) {
+    return takeSoundCues(film, beats, takes).some((s) => own.some((b) => b.id === s.beat));
+  }
+  const recorded = new Set(
+    filmSources(film).flatMap((s) => (s.kind === "recording" ? [s.id] : [])),
+  );
+  return own.some(
+    (b) =>
+      Object.values(beats[b.id]?.takeSounds ?? {}).some(Boolean) &&
+      beatPlays(b).some((p) => recorded.has(p.source)),
   );
 }
 
