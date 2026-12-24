@@ -71,14 +71,17 @@ framevise uninstall
 [ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"
 cd /path/to/framevise/packages/cli
 bun unlink
-kill "$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"
+pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"
+ps -ww -p "$pid" -o command= | grep -qE '(engine/src/main\.ts|framevise-engine) serve$' && kill "$pid"
 ```
 
 `uninstall` removes what `install` wrote and leaves your films. The `[` line removes the short name `fv`, if
 `install` made it.
 
-The engine is a program that starts with your first film and keeps running until it is stopped: the `kill` line
-stops it. If there is no `engine.lock`, none is running. What stays is your films, and the engine's folder,
+The engine is a program that starts with your first film and keeps running until it is stopped: the last two
+lines stop it. They read its number from `engine.lock` and stop that process only if it is a framevise engine.
+A lock can be left behind by a crash, so a lock does not mean that an engine is running; with none to stop, the
+lines stop nothing, and may print an error. What stays is your films, and the engine's folder,
 `~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
 approvals, its list of films and its log. Delete the folder yourself if you want none of it.
 

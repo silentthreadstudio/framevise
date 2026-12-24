@@ -3,8 +3,8 @@
  * Each line is either run here or listed as checked by hand, so a new one cannot go untried.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { stopEngine } from "../core/helpers.ts";
@@ -48,7 +48,8 @@ const RUN = {
     "cd /path/to/framevise/packages/cli",
     "bun unlink",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell's ${}, as the README writes it
-    'kill "$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"',
+    'pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"',
+    'ps -ww -p "$pid" -o command= | grep -qE \'(engine/src/main\\.ts|framevise-engine) serve$\' && kill "$pid"',
   ],
 };
 
@@ -125,3 +126,48 @@ test("the README's commands set framevise up, and remove it", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** The child's end (the ChildProcess typings miss its events under this setup). */
+interface ChildEvents {
+  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
+}
+
+/** The lines that stop the engine, as the README prints them: all after `bun unlink`. */
+const STOP = () => block("Remove").slice(block("Remove").indexOf("bun unlink") + 1);
+
+// `plutil` is macOS's own.
+if (process.platform === "darwin") {
+  for (const where of ["FRAMEVISE_HOME", "the default engine folder"]) {
+    test(`a lock left behind in ${where} stops no other program`, async () => {
+      const root = mkdtempSync(join(tmpdir(), "fv-stale-"));
+      // Stands for whatever took the dead engine's number.
+      const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+      const ended = new Promise<string | null>((resolve) => {
+        (other as unknown as ChildEvents).once("exit", (_, signal) => resolve(signal));
+      });
+      try {
+        const standard = join(root, "Library", "Application Support", "framevise");
+        const engine = where === "FRAMEVISE_HOME" ? join(root, "e") : standard;
+        mkdirSync(engine, { recursive: true });
+        writeFileSync(join(engine, "engine.lock"), JSON.stringify({ pid: other.pid }));
+        const env = {
+          HOME: root,
+          PATH: "/usr/bin:/bin",
+          ...(engine === standard ? {} : { FRAMEVISE_HOME: engine }),
+        };
+        for (const shell of ["/bin/bash", "/bin/zsh"]) {
+          try {
+            execFileSync(shell, ["-c", STOP().join("\n")], { env, stdio: "pipe" });
+          } catch {
+            // Nothing to stop: the lines fail, and that is all.
+          }
+        }
+      } finally {
+        // A SIGTERM sent by the lines would have ended it first.
+        other.kill("SIGKILL");
+        assert.equal(await ended, "SIGKILL");
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+}
