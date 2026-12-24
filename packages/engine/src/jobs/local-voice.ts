@@ -1,8 +1,8 @@
 /**
  * The `voice-kokoro` job: the audio worker speaks the lines, then finds their words, in one place
  * in the queue. Both are made in a folder of their own and moved in whole once both read, so a job
- * that fails, is cancelled or dies leaves no take. `uv` runs with `--no-sync`: a job installs and
- * downloads nothing. The lines reach the worker in a job file, never through a shell.
+ * that fails, is cancelled or dies leaves no take. `uv` runs with `--no-sync --offline`: a job installs
+ * and downloads nothing. The lines reach the worker in a job file, never through a shell.
  *
  * The take's manifest row is left in `.fv/voice/<take>.json` before the take is moved in. The row
  * is written into the manifest only from there, and only when the journal's done job holds the
@@ -118,7 +118,7 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
     const job = join(dir, `${name}.json`);
     const result = join(dir, `${name}.result.json`);
     writeFileSync(job, JSON.stringify({ id: ctx.job, task: name, input }));
-    const argv = ["uv", "run", "--no-sync", "--project", worker, name];
+    const argv = ["uv", "run", "--no-sync", "--offline", "--project", worker, name];
     argv.push("--in", job, "--out", result);
     const exit = await ctx.exec(command ? command(argv) : argv, {});
     const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);

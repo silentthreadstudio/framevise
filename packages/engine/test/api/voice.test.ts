@@ -143,7 +143,14 @@ async function rig(id: string, { at = "script", options = {} as Partial<WorkOpti
     headroom: { read: async () => ({ load: 0, freePct: 100 }), recheckMs: 20 },
     totalMemGb: 16,
     freeDiskGb: () => 100,
-    voice: { command: (argv) => [process.execPath, WORKER, settings, ...argv.slice(5)] },
+    voice: {
+      command: (argv) => [
+        process.execPath,
+        WORKER,
+        settings,
+        ...argv.slice(argv.indexOf("--in") - 1),
+      ],
+    },
     ...options,
   });
   open.push(work);
@@ -307,6 +314,23 @@ describe("job run voice", () => {
     assert.deepEqual(params.forms, forms);
     assert.match(note, /forms as written and as said/);
   });
+
+  test("runs the worker with uv kept from installing or fetching anything", async () => {
+    const seen: (readonly string[])[] = [];
+    const settings = join(tmp, "offline.argv.json");
+    json(settings, {});
+    const command = (argv: readonly string[]) => {
+      seen.push(argv);
+      return [process.execPath, WORKER, settings, ...argv.slice(argv.indexOf("--in") - 1)];
+    };
+    const f = await rig("offline", { options: { voice: { command } } });
+    done(await f.ask());
+    assert.equal(seen.length, 2);
+    for (const argv of seen) {
+      assert.deepEqual(argv.slice(0, 5), ["uv", "run", "--no-sync", "--offline", "--project"]);
+    }
+  });
+
   test("keeps the other sources of the film in the list it prints", async () => {
     const f = await rig("others");
     const screen = { id: "screen", kind: "recording", tape: "tape.json" };
