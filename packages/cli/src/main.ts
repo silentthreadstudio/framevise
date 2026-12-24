@@ -3,7 +3,8 @@
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
  * never a command by itself. Every command takes `--json` and `--film <dir>`; what it prints and
- * its exit code come from `output/`.
+ * its exit code come from `output/`. With no command, `help` or `--help` it lists them, and
+ * `--help` after a command says what that one takes.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
@@ -34,29 +35,79 @@ export type Command =
     }
   | { subcommands: Record<string, Command> };
 
-/** The commands this build has, by name, in the order usage lists them. */
-export const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
-  assemble: () => import("./commands/assemble/index.ts"),
-  asset: () => import("./commands/asset/index.ts"),
-  check: () => import("./commands/check/index.ts"),
-  cues: () => import("./commands/cues/index.ts"),
-  gate: () => import("./commands/gate/index.ts"),
-  hook: () => import("./commands/hook/index.ts"),
-  import: () => import("./commands/import/index.ts"),
-  install: () => import("./commands/install/index.ts"),
-  mix: () => import("./commands/mix/index.ts"),
-  new: () => import("./commands/new/index.ts"),
-  next: () => import("./commands/next/index.ts"),
-  note: () => import("./commands/note/index.ts"),
-  open: () => import("./commands/open/index.ts"),
-  render: () => import("./commands/render/index.ts"),
-  status: () => import("./commands/status/index.ts"),
-  submit: () => import("./commands/submit/index.ts"),
-  uninstall: () => import("./commands/uninstall/index.ts"),
-  update: () => import("./commands/update/index.ts"),
+/** Loads one command; `about` is the one line help says of it. */
+export type Listed = (() => Promise<{ default: Command }>) & { about: string };
+
+function command(about: string, load: () => Promise<{ default: Command }>): Listed {
+  return Object.assign(load, { about });
+}
+
+/** The commands this build has, by name, in the order usage and help list them. */
+export const COMMANDS: Record<string, Listed> = {
+  assemble: command(
+    "make the video of the film, or of one beat, from rendered frames",
+    () => import("./commands/assemble/index.ts"),
+  ),
+  asset: command(
+    "copy a file into the film and record where it came from",
+    () => import("./commands/asset/index.ts"),
+  ),
+  check: command("run the checks over the film folder", () => import("./commands/check/index.ts")),
+  cues: command(
+    "write the time of every cue the beats name",
+    () => import("./commands/cues/index.ts"),
+  ),
+  gate: command(
+    "open an approval, wait for it, or decide it",
+    () => import("./commands/gate/index.ts"),
+  ),
+  hook: command(
+    "what the opt-in Claude Code Stop hook runs",
+    () => import("./commands/hook/index.ts"),
+  ),
+  import: command(
+    "copy an existing film folder into a new one",
+    () => import("./commands/import/index.ts"),
+  ),
+  install: command(
+    "set up a folder for Claude Code or OpenCode",
+    () => import("./commands/install/index.ts"),
+  ),
+  mix: command(
+    "mix the sound of the film, or of one beat",
+    () => import("./commands/mix/index.ts"),
+  ),
+  new: command("start a new film folder", () => import("./commands/new/index.ts")),
+  next: command("print the step to do now", () => import("./commands/next/index.ts")),
+  note: command(
+    "list the notes on a film and hand back fixes",
+    () => import("./commands/note/index.ts"),
+  ),
+  open: command("open the approval that is waiting", () => import("./commands/open/index.ts")),
+  render: command(
+    "render one beat, every beat or the styleframes",
+    () => import("./commands/render/index.ts"),
+  ),
+  status: command(
+    "show where a film stands and what waits on you",
+    () => import("./commands/status/index.ts"),
+  ),
+  submit: command(
+    "hand in a step's work to be checked",
+    () => import("./commands/submit/index.ts"),
+  ),
+  uninstall: command("remove what install wrote", () => import("./commands/uninstall/index.ts")),
+  update: command(
+    "bring installed files up to this version",
+    () => import("./commands/update/index.ts"),
+  ),
 };
 
-const COMMON: ParseArgsOptionsConfig = { json: { type: "boolean" }, film: { type: "string" } };
+const COMMON: ParseArgsOptionsConfig = {
+  json: { type: "boolean" },
+  film: { type: "string" },
+  help: { type: "boolean" },
+};
 
 /** Runs one command line and prints its outcome; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<number> {
@@ -81,12 +132,37 @@ function setAsideFolderSettings(): void {
   }
 }
 
+/** Every command and its line. */
+function commandList(): Outcome {
+  const lines = Object.entries(COMMANDS).map(([name, { about }]) => [name, about]);
+  return {
+    body: {
+      usage: "framevise <command>; framevise <command> --help says what it takes",
+      commands: Object.fromEntries(lines),
+    },
+  };
+}
+
+/** One command's line and how to call it; a group lists each of its subcommands. */
+function commandHelp(path: string[], command: Command): Outcome {
+  const usage = (words: string[], of: Command): string[] =>
+    "subcommands" in of
+      ? Object.entries(of.subcommands).flatMap(([sub, one]) => usage([...words, sub], one))
+      : [`framevise ${words.join(" ")} ${of.usage}`];
+  return { body: { about: COMMANDS[path[0] as string]?.about, usage: usage(path, command) } };
+}
+
 async function dispatch(argv: string[]): Promise<Outcome> {
-  const [name, ...rest] = argv;
-  const load = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  if (name === undefined || load === undefined) {
-    const given = name === undefined ? "no command" : `unknown command ${quoted(name)}`;
-    throw new UsageError(`${given}: framevise <${Object.keys(COMMANDS).join("|")}> …`);
+  const [name = "", ...rest] = argv;
+  const bare = argv.every((arg) => arg === "--json");
+  if (bare || name === "--help" || name === "help") {
+    const topic = rest.filter((arg) => !["--json", "--help", "help"].includes(arg));
+    return topic.length === 0 ? commandList() : dispatch([...topic, "--help"]);
+  }
+  const load = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (load === undefined) {
+    const names = Object.keys(COMMANDS).join("|");
+    throw new UsageError(`unknown command ${quoted(name)}: framevise <${names}> …`);
   }
   let command = (await load()).default;
   let args = rest;
@@ -94,6 +170,7 @@ async function dispatch(argv: string[]): Promise<Outcome> {
   while ("subcommands" in command) {
     const [sub, ...more] = args;
     const group: Record<string, Command> = command.subcommands;
+    if (sub?.startsWith("-") && args.includes("--help")) return commandHelp(path, command);
     if (sub === undefined || !Object.hasOwn(group, sub)) {
       throw new UsageError(`framevise ${path.join(" ")} <${Object.keys(group).join("|")}> …`);
     }
@@ -113,6 +190,7 @@ async function dispatch(argv: string[]): Promise<Outcome> {
     const why = escaped(e instanceof Error ? e.message : String(e));
     throw new UsageError(`${why}: framevise ${path.join(" ")} ${command.usage}`);
   }
+  if (input.values.help === true) return commandHelp(path, command);
   for (const value of [...input.positionals, ...Object.values(input.values)].flat()) {
     if (typeof value === "string" && hasControl(value)) {
       throw new UsageError(`${quoted(value)} holds a control character`);

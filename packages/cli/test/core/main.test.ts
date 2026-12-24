@@ -36,12 +36,13 @@ test("the command table names every commands folder holding an index.ts, and no 
   );
 });
 
-test("usage lists exactly the commands in the table", () =>
+test("an unknown command's usage lists exactly the commands in the table", () =>
   withRig(async ({ home, film }) => {
-    const run = await framevise([], film, home);
+    const run = await framevise(["frobnicate"], film, home);
     assert.equal(run.code, 2, run.stdout);
     const { message } = run.json as { message: string };
-    assert.equal(message, `no command: framevise <${Object.keys(COMMANDS).join("|")}> …`);
+    const names = Object.keys(COMMANDS).join("|");
+    assert.equal(message, `unknown command "frobnicate": framevise <${names}> …`);
   }));
 
 test("a usage error into an early-closed stdout exits 2 with no stack trace", () =>

@@ -296,7 +296,7 @@ describe("framevise loop", () => {
 describe("framevise usage", () => {
   const usage = [
     ["an unknown command", ["frobnicate"]],
-    ["no command", []],
+    ["an unknown flag and no command", ["--fast"]],
     ["an unknown gate subcommand", ["gate", "close", "x"]],
     ["submit without a step", ["submit"]],
     ["an --option with no =", ["submit", "research", "--option", "a"]],
