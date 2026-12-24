@@ -19,6 +19,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { closeSync, readSync } from "node:fs";
 import { extname } from "node:path";
 import {
+  excusedWords,
   FormatId,
   type Gate,
   GateDecideRequest,
@@ -26,6 +27,7 @@ import {
   ROOM_ORIGIN,
   ROOM_TEXT_MAX,
   ROOM_TITLE_MAX,
+  type RoomExcused,
   type RoomFile,
   type RoomSubmission,
   sketchVideo,
@@ -35,6 +37,7 @@ import { printable } from "../client/registry.ts";
 import { readFilmJson } from "../film/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import { excusedIn } from "../process/submitted.ts";
 import type { Film, Films } from "./films.ts";
 import { markdown, spelled } from "./room/markdown.ts";
 import { filmRoot, openFilmFile } from "./room/media.ts";
@@ -293,6 +296,8 @@ interface View {
   chosen: boolean;
   options: readonly GateOption[];
   submission: RoomSubmission;
+  /** Where small text is not checked, when anywhere. */
+  excused: RoomExcused | undefined;
   /** Every submitted path. */
   listed: Set<string>;
   /** The files to read: with a styleframe plan there are none, and its stills are what is read. */
@@ -336,9 +341,10 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
     .filter((n) => n.state !== "closed")
     .map((n) => `${n.where.format ? `${n.where.format}: ` : ""}${n.text}`);
   const before = decisions.filter((d) => d.decision.verdict === "changes").at(-1)?.decision;
-  const submission = latest
+  const submission: RoomSubmission = latest
     ? await readSubmission(film.dir, latest)
     : { files: [], truncated: false };
+  const excused = latest && excusedIn(journal, film, latest, submission.moments);
 
   const { moments } = submission;
   const stills = new Set(moments?.flatMap((m) => m.stills.map((s) => s.path)));
@@ -429,6 +435,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
         submission.files.filter((f) => !aside.includes(f)).map((f) => [f.path, f.bytes]),
         submission.critics,
         submission.criticsUnreadable,
+        excused,
       ]),
     )
     .digest("base64url");
@@ -438,6 +445,7 @@ async function look(journal: Journal, film: Film, id: string): Promise<View | un
   return {
     film,
     gate,
+    excused,
     chosen: ideaChosen(journal.decisions(film.slug), film.slug),
     options,
     submission,
@@ -885,7 +893,8 @@ function gateBody(view: View, ask: Ask): string {
             return `<p class="missing">${ICON_ERROR}No ${format} still was submitted for this moment.</p>`;
           }
           const src = media(still.path);
-          return `<figure class="${still.width < still.height ? "tall" : "wide"}"><figcaption>${format} <span class="meta">${still.width} × ${still.height}</span></figcaption><a href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" width="${still.width}" height="${still.height}" alt="Still ${escapeHtml(moment.id)}, ${format}, full size"></a></figure>`;
+          const areas = outlines(view.excused, moment.id, still);
+          return `<figure class="${still.width < still.height ? "tall" : "wide"}"><figcaption>${format} <span class="meta">${still.width} × ${still.height}</span></figcaption><a${areas ? ' class="framed"' : ""} href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" width="${still.width}" height="${still.height}" alt="Still ${escapeHtml(moment.id)}, ${format}, full size">${areas}</a>${areas ? `<p class="meta">${OUTLINED}</p>` : ""}</figure>`;
         })
         .join("");
       return `<section class="moment" id="moment-${escapeHtml(moment.id)}" tabindex="-1"><h2>${text(moment.id)}</h2><p class="meta">${text(moment.beat)} at ${moment.t} s</p><p class="why">${text(moment.why)}</p><div class="stills">${stills}</div></section>`;
@@ -1117,6 +1126,45 @@ function judged(view: View, id: string): string {
   return flags.join("");
 }
 
+const OUTLINED = "Outlined: small text in there was not checked.";
+
+/** The areas up in a still, drawn over it. */
+function outlines(
+  excused: RoomExcused | undefined,
+  moment: string,
+  { format, width, height }: { format: FormatId; width: number; height: number },
+): string {
+  const part = (value: number, of: number) => `${Math.min(100, (value / of) * 100).toFixed(2)}%`;
+  return (excused?.areas ?? [])
+    .filter((a) => a.format === format && a.moments?.includes(moment))
+    .map(({ box }) => {
+      const style = `left:${part(box.x, width)};top:${part(box.y, height)};width:${part(Math.min(box.w, width - box.x), width)};height:${part(Math.min(box.h, height - box.y), height)}`;
+      return `<span class="area" aria-hidden="true" style="${style}"></span>`;
+    })
+    .join("");
+}
+
+/** Where small text is not checked: a line per scene that opens, and the warning when wide. */
+function excusedParts({ excused }: View): { calm: string; warning: string } {
+  if (!excused) return { calm: "", warning: "" };
+  const { warning, scenes, also } = excusedWords(excused);
+  const list = (lines: readonly string[]) =>
+    `<ul>${lines.map((said) => `<li>${text(said)}</li>`).join("")}</ul>`;
+  const calm =
+    scenes
+      .map(
+        ({ line, areas }) =>
+          `<details class="notice excused"><summary>${text(line)}</summary>${list(areas)}</details>`,
+      )
+      .join("") + also.map((said) => `<p class="notice">${text(said)}</p>`).join("");
+  return {
+    calm,
+    warning: warning
+      ? `<div class="notice bad" id="excused">${ICON_ERROR}<p><strong>${text(warning.lead)}</strong></p>${list(warning.lines)}</div>`
+      : "",
+  };
+}
+
 /** What is wrong with an idea's sketch, as the app says it. */
 function sketched(view: View, { id, sketch }: GateOption): string {
   const shown = view.submission.files.some((file) => file.path === sketchVideo(id));
@@ -1143,6 +1191,7 @@ function decision(view: View, ask: Ask): string {
   if (gate.status === "skipped") {
     return "<p>This gate was skipped in lab mode. There is nothing to decide.</p>";
   }
+  const excused = excusedParts(view);
   if (gate.status === "decided") {
     const { verdict, note, pick, at } = gate.decision;
     const when = new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -1158,7 +1207,7 @@ function decision(view: View, ask: Ask): string {
     return `${ask.late ? `<div class="notice" role="alert"><p>${LATE}</p></div>${unsent}` : ""}<p class="verdict ${verdict}" role="status">${verdict === "approve" ? "Approved" : "Changes asked"}</p>
 <p class="meta">Decided: <b>${verdict}</b> · ${escapeHtml(when)}</p>
 ${note ? `<blockquote>${text(note)}</blockquote>` : ""}
-${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)}
+${unreadable}${list ? `<ul class="offered">${list}</ul>` : ""}${notOffered(view)}${excused.warning}${excused.calm}
 <p class="meta">The files shown are the ones on disk now.</p>`;
   }
 
@@ -1194,10 +1243,12 @@ ${options.length ? `<fieldset${submission.criticsUnreadable ? ' aria-describedby
 ${notOffered(view)}${earlier}
 <label class="field" for="note">Note</label>
 <textarea id="note" name="note" rows="5" maxlength="${ROOM_TEXT_MAX}" placeholder=" ">${ask.said.note ? `\n${text(ask.said.note)}` : ""}</textarea>
+${excused.calm}
 ${tick}${holds}
+${excused.warning}
 ${media ? `<p>${LOOK_AND_PLAY}</p>` : ""}
 <div class="verdicts">
-<button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}${gate.stage === "research" ? " starts" : ""}"${off ? " disabled" : ""}>Approve</button>
+<button type="submit" name="verdict" value="approve" class="primary" aria-describedby="${off ? "holds" : "needs"}${excused.warning ? " excused" : ""}${gate.stage === "research" ? " starts" : ""}"${off ? " disabled" : ""}>Approve</button>
 <button type="submit" name="verdict" value="changes" formnovalidate aria-describedby="needs">Ask for changes</button>
 </div>
 <div class="meta" id="needs">${options.length && !off ? `<p class="need-pick">${NEEDS_PICK}</p>` : ""}<p class="need-note">${NEEDS_NOTE}</p><p>${KEPT_WHEN_SENT}</p></div>
@@ -1300,6 +1351,10 @@ figcaption{padding-bottom:8px;font-weight:600}
 .notice.bad{position:relative;border-left:4px solid var(--text);padding-left:38px}
 .notice.bad>.icon{position:absolute;top:12px;left:12px}
 .notice.yours{border-left:3px solid var(--owner)}
+.notice ul{margin:0;padding-left:20px}
+.excused summary{line-height:1.4;padding:11px 0}
+.framed{display:block;position:relative}
+.area{position:absolute;border:2px dashed var(--text);outline:2px solid var(--deck);pointer-events:none}
 .icon{flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
 .pre,blockquote{white-space:pre-wrap}
 blockquote{padding-left:12px;border-left:3px solid var(--owner);font-weight:600}

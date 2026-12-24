@@ -30,6 +30,7 @@ import { printable, registeredDirs, said } from "../../client/registry.ts";
 import { readFilmJson } from "../../film/index.ts";
 import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
+import { excusedIn } from "../../process/submitted.ts";
 import type { Film, Films } from "../films.ts";
 import { loopbackHosts, readBody, tokenCheck } from "../page.ts";
 import { refusalStatus } from "../status.ts";
@@ -142,7 +143,10 @@ export function createRoom(options: RoomOptions): Handler {
     return {
       ...answer,
       gates: gates.map(({ gate, latest, options }) => {
-        const submission = latest && read.get(latest.id);
+        const found = latest && read.get(latest.id);
+        // Kept apart from the folder's read, which requests share: this one is of the journal too.
+        const excused = found && excusedIn(journal, film, latest, found.moments);
+        const submission = excused ? { ...found, excused } : found;
         return { gate, ...(options ? { options } : {}), ...(submission ? { submission } : {}) };
       }),
     };
