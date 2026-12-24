@@ -1362,4 +1362,18 @@ describe("what a person meets at a gate that waits", () => {
     write = () => {};
     assert.match(await approval(r, "film"), /"decided"/);
   });
+
+  test("a file missing at approval is to be put back, not submitted", async () => {
+    const r = await rig({ at: "script" });
+    await r.deliverables("film/animatic");
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("script");
+    const script = join(r.dir, "script.md");
+    rmSync(script);
+    const said = await approval(r, "animatic");
+    assert.match(said, /script\.md is missing: put it back and press approve again, or ask/);
+    assert.doesNotMatch(said, /framevise submit/);
+    writeFileSync(script, "One line.\n");
+    assert.match(await approval(r, "animatic"), /"decided"/);
+  });
 });

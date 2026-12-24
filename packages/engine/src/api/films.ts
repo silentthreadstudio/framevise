@@ -34,7 +34,8 @@ import { openGates, splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
-import { type Inputs, recordedInputs } from "../process/inputs.ts";
+import { approvalsOf, type Inputs, recordedInputs } from "../process/inputs.ts";
+
 import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
@@ -331,6 +332,13 @@ export function openFilms(options: FilmsOptions): Films {
         ? withStillMisses(journal, film, judge, onStillRead)
         : withMadeMisses(journal, film, stage, judge, onStillRead);
     };
+    /** The files the submit behind a gate was made from that are no longer there at all. */
+    const gone = (gateId: string, now: Inputs | undefined) => {
+      const submitted = approvalsOf(journal, slug, gateId).submitted?.inputs ?? {};
+      return Object.keys(submitted).filter(
+        (name) => now?.[name] === undefined && !NO_PATH.test(name) && !existsSync(join(dir, name)),
+      );
+    };
     /**
      * An approval records the hashes of its inputs. One of a gate that shows videos is also judged
      * as their submit was, and recorded with nothing between the last look and the journal. Asking
@@ -365,6 +373,13 @@ export function openFilms(options: FilmsOptions): Films {
           return record();
         }
         moved("its files were read");
+        // A submit of a film that lacks a file is refused, so the step is not asked again for it.
+        const missing = process.awaitsSubmission(id) ? [] : gone(id, now.get(stage.id));
+        if (missing.length > 0) {
+          const [is, them] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
+          const message = `${id} cannot be approved: ${missing.join(" and ")} ${is} missing: put ${them} back and press approve again, or ask for changes`;
+          throw new RefusalError({ error: "validation", message });
+        }
         // This asks for the step again, so it may render, and says what changed.
         const askAgain = () => withInputs(now, () => process.askAgainIfChanged(id));
         if (process.mode === "lab" || !showsVideo(stage)) {
@@ -441,6 +456,9 @@ export function openFilms(options: FilmsOptions): Films {
     },
   };
 }
+
+/** The names among an approval's inputs that are not paths of the film (`process/hashes.ts`). */
+const NO_PATH = /^(?:the |what was told |film\.json |beat \S+ as drawn in )/;
 
 /** The most differences one sentence names. */
 const MOVES_NAMED = 10;
