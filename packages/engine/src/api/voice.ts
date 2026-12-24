@@ -16,6 +16,7 @@ import {
   type Job,
   type JobCancelResponse,
   RENDER_WAIT_MS,
+  SaidLine,
   VOICE_LINES_FILE,
   VOICE_LINES_MAX_BYTES,
   type VoiceJobRequest,
@@ -360,6 +361,7 @@ function described(row: Asset): VoiceTake | undefined {
   const [audio, words] = row.files;
   // Worked out here from what the row says was spoken: a film may bring a row with any list.
   const spoken = VoiceLines.safeParse({ lines: params.lines, spoken: params.spoken }).data;
+  const read = SaidLine.array().safeParse([params.amounts, params.numbers].flat()).data;
   return VoiceTake.safeParse({
     id: row.id,
     audio: audio?.path,
@@ -370,7 +372,7 @@ function described(row: Asset): VoiceTake | undefined {
     credits: row.cost.credits,
     amounts: params.amounts,
     numbers: params.numbers,
-    heard: spoken && heardLines(spoken.lines, spoken.spoken),
+    heard: spoken && heardLines(spoken.lines, spoken.spoken, read),
   }).data;
 }
 

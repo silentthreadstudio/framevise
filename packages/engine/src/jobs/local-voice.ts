@@ -191,6 +191,8 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
           const sha256 = await fileDigest(filmPath(dir, `${temp}/${file}`), { signal: ctx.signal });
           files.push({ path: `${folder}/${file}`, sha256 });
         }
+        const amounts = both(made.amounts, found.amounts);
+        const numbers = both(made.numbers, found.numbers);
         const row: Asset = {
           id: take,
           kind: "audio",
@@ -208,9 +210,9 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
             seconds: Number(duration.toFixed(3)),
             revision: made.revision,
             aligner: { model: found.model, revision: found.revision, stepMs: ALIGNER_STEP_MS },
-            amounts: both(made.amounts, found.amounts),
-            numbers: both(made.numbers, found.numbers),
-            heard: heardLines(lines, spoken),
+            amounts,
+            numbers,
+            heard: heardLines(lines, spoken, [...amounts, ...numbers]),
           },
           cost: { credits: 0 },
           licence: { id: "Apache-2.0", commercial: "yes" },
@@ -296,8 +298,16 @@ export function usedKeys(lines: string[], spoken: Record<string, string>): Set<s
   return new Set(said.flatMap(({ key }) => (key === undefined ? [] : [key])));
 }
 
-/** Every line in order, as written and as heard with the forms of `spoken`. */
-export function heardLines(lines: string[], spoken: Record<string, string> = {}): HeardLine[] {
+/**
+ * Every line in order, as written and as heard: the worker's own reading where it gave one in
+ * `read`, its `amounts` and `numbers`, which also says ranges as words; else the forms of `spoken`.
+ */
+export function heardLines(
+  lines: string[],
+  spoken: Record<string, string> = {},
+  read: SaidLine[] = [],
+): HeardLine[] {
+  const told = new Map(read.map((r) => [r.line, r.said]));
   return readings(lines, spoken).map(({ line, said }) => {
     let phonemes = false;
     const words = said.map(({ written, key }) => {
@@ -306,7 +316,7 @@ export function heardLines(lines: string[], spoken: Record<string, string> = {})
       phonemes ||= form.startsWith("/");
       return around(written, form);
     });
-    const heard = { line, said: words.join(" ") };
+    const heard = { line, said: told.get(line) ?? words.join(" ") };
     return phonemes ? { ...heard, note: "listen to this one" as const } : heard;
   });
 }

@@ -320,6 +320,21 @@ describe("job run voice", () => {
     assert.match(note, /every line of heard beside script\.md.*listen to it/);
   });
 
+  test("shows a range or an amount in heard as the worker read it", async () => {
+    const f = await rig("ranges");
+    const lines = ["They won 3-5.", "It raised $5.", "A bet."];
+    const amounts = [{ line: lines[1] as string, said: "It raised five dollars." }];
+    const numbers = [{ line: lines[0] as string, said: "They won 3 to 5." }];
+    f.worker({ amounts, numbers });
+    json(join(f.dir, "voice/lines.json"), { lines, spoken: { $5: "five dollars" } });
+    const { take } = done(await f.ask());
+    const heard = [...numbers, ...amounts, { line: "A bet.", said: "A bet." }];
+    assert.deepEqual(take.heard, heard);
+    const params = readManifest(f.dir)[0]?.params as Record<string, unknown>;
+    assert.deepEqual(params.heard, heard);
+    assert.deepEqual(done(await f.ask()).take.heard, heard);
+  });
+
   test("works out the heard text again, whatever list the row brought", async () => {
     const f = await rig("brought");
     json(join(f.dir, "voice/lines.json"), { lines: LINES, spoken: { bet: "sure thing" } });
