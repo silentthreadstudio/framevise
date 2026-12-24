@@ -174,11 +174,20 @@ export async function soundOf(
     heard.set(s.asset, sum);
     keys.push([sum, time(s.cue), s.gainDb]);
   }
-  // The other voices' takes, and the key sounds, are added only when there are any: the hash of a
-  // film without them stays as it was.
-  const more: string[] = [];
-  for (const other of others) {
-    if (voice) more.push(await digest(other.take, `the take of voice ${other.id}`));
+  // With more voices than one, each clip is told with its own take, so that two takes changing
+  // places change the hash; a film with one voice, and no key sounds, keeps the hash it had.
+  let clips: (NonNullable<typeof voice>["clips"][number] & { take?: string })[] | undefined;
+  if (voice && others.length > 0) {
+    const takeOf = new Map(voicesOf(film).map((v) => [v.id, v]));
+    const sums = new Map<string, string>();
+    clips = [];
+    for (const clip of voice.clips) {
+      const id = clip.source ?? "voice";
+      const own = takeOf.get(id);
+      const sum = sums.get(id) ?? (own && (await digest(own.take, `the take of voice ${id}`)));
+      if (sum) sums.set(id, sum);
+      clips.push({ ...clip, ...(sum ? { take: sum } : {}) });
+    }
   }
   const made = {
     fps: film.fps,
@@ -187,7 +196,7 @@ export async function soundOf(
     holds: holds.map((h) => [time(h.from), time(h.to)]).filter(([, to]) => (to as number) > 0),
     voice:
       voice && source
-        ? [await digest(source.take, "the voice take"), voice.clips, voice.words, ...more]
+        ? [await digest(source.take, "the voice take"), clips ?? voice.clips, voice.words]
         : null,
     music: music ? [await digest(music.asset, "the music"), from] : null,
     sections: own.map((b) => [time(starts.get(b.id) ?? 0), b.dur]),
