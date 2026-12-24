@@ -1,17 +1,21 @@
 # framevise
 
-framevise takes an idea to a crafted, published film, without slop.
+framevise is being built to take an idea to a crafted, published film, without slop.
 
-It is not an AI video generator. It ships the process: research, a concept with a feeling, a stylesheet,
-styleframes, one beat, script and voice, the film in 16:9, 9:16, 1:1 and 4:5, and packaging, with the director's
-approval between stages. You bring the host (Claude Code or OpenCode) and the model.
+It is not an AI video generator. It ships the process: research, a concept with a feeling, the film as moving
+grey shapes, its look, stills, the hardest scene and then the whole film, in 9:16, 16:9, 1:1 or 4:5, with the
+director's approval along the way. You bring the host (Claude Code or OpenCode) and the model.
 
-> **Status: pre-alpha.** It runs from a source checkout and changes often.
+> **Status: pre-alpha.** It runs from a source checkout and changes often. No new film has yet gone from an
+> idea to a finished film.
 
-- **Works:** the `framevise` command and its engine, the stages and approvals, the setup for Claude Code and
-  OpenCode, rendering with HyperFrames, the checks and the sound mix.
-- **Does not yet:** voice is not connected, so a film has no voice unless you bring a recording. No package is
-  published, neither the command nor the desktop app.
+- **How far it has been taken:** a script has walked the first approvals.
+- **In place:** the `framevise` command and its engine, the approvals, the setup for Claude Code and OpenCode,
+  rendering with HyperFrames, the checks and the sound mix.
+- **Not ready:** the steps after the scenes are built (putting the film together, the review and the final
+  cut) are not ready for a normal session yet. Nothing packages or publishes a film.
+- **Not connected:** voice, so a film has no voice unless you bring a recording.
+- **Not published:** no package, neither the command nor the desktop app.
 - **Tested on:** a Mac with Apple silicon. Other machines are untested.
 
 ## What you need
@@ -27,7 +31,7 @@ approval between stages. You bring the host (Claude Code or OpenCode) and the mo
 
 ## Start
 
-From the source to the first approval:
+From the source to the first approval. The repository is private for now, so cloning it needs access.
 
 ```sh
 git clone https://github.com/silentthreadstudio/framevise.git
@@ -52,32 +56,42 @@ For OpenCode, the last two lines are `framevise install --host opencode` and `op
 
 Then tell the host your idea, in your own words. It makes a folder for the film with `framevise new`, does the
 research and opens the first approval. It gives you a link: open it in a browser, read the research, and
-approve it or ask for changes. Nothing moves on until you do.
+approve it or ask for changes. Nothing moves on until you do. The approvals come in this order: research,
+concept, grey film, look, stills, hardest scene, film.
 
 `framevise status --film <film folder>` shows where a film stands, and `framevise --help` lists the commands.
 
 ## Remove
 
 ```sh
+export PATH="$(bun pm bin -g):$PATH"
 cd ~/framevise-films
 framevise uninstall
 [ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"
 cd /path/to/framevise/packages/cli
 bun unlink
+kill "$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"
 ```
 
-`uninstall` removes what `install` wrote and leaves your films. The third line removes the short name `fv`, if
+`uninstall` removes what `install` wrote and leaves your films. The `[` line removes the short name `fv`, if
 `install` made it.
 
-## What is in v1
+The engine is a program that starts with your first film and keeps running until it is stopped: the `kill` line
+stops it. If there is no `engine.lock`, none is running. What stays is your films, and the engine's folder,
+`~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
+approvals, its list of films, its log and the token of the approval page. Delete the folder yourself if you
+want none of it.
+
+## What is in it
 
 - **The `framevise` CLI.** It drives the process through a local engine that keeps one journal of every stage,
   gate and job, and never lets a gate pass silently.
-- **The desktop app.** The director's room, for review and direction: frame-pinned notes, gates, plans and
-  sheets. It is not an editor.
+- **The desktop app.** The director's room, for review and direction: it lists your films, shows what waits
+  for approval, plays videos frame by frame, takes notes marked on a region of a still and records your
+  decision. It is not an editor.
 - **Host adapters** for Claude Code and OpenCode: the agents and skills a host needs, generated from one source.
-- **Workers** the engine runs as separate programs: HyperFrames, ffmpeg, ComfyUI, Blender and a Python audio
-  worker.
+- **Workers** the engine runs as separate programs: HyperFrames, ffmpeg and a Python audio worker. Workers for
+  ComfyUI and Blender are planned, not built.
 
 How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -129,5 +143,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
-Apache-2.0 ([LICENSE](LICENSE)), except [`workers/blender`](workers/blender), which is GPL-3.0-or-later because
-it drives Blender's Python API and runs as a separate program.
+Apache-2.0 ([LICENSE](LICENSE)), except [`workers/blender`](workers/blender), the place of the planned Blender
+worker, which is GPL-3.0-or-later because it is to drive Blender's Python API as a separate program.

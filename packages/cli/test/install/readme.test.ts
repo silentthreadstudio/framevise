@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { stopEngine } from "../core/helpers.ts";
 import { test } from "../spawning.ts";
 import { script } from "./helpers.ts";
 
@@ -40,11 +41,14 @@ const RUN = {
     "framevise install --host claude",
   ],
   Remove: [
+    'export PATH="$(bun pm bin -g):$PATH"',
     "cd ~/framevise-films",
     "framevise uninstall",
     '[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"',
     "cd /path/to/framevise/packages/cli",
     "bun unlink",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell's ${}, as the README writes it
+    'kill "$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"',
   ],
 };
 
@@ -57,13 +61,22 @@ for (const [heading, run] of Object.entries(RUN)) {
   });
 }
 
+/** Waits for the engine to have removed its lock, at most 5 s. */
+async function stopped(lock: string): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (existsSync(lock) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(!existsSync(lock), "the kill line stopped the engine");
+}
+
 const BUN = process.versions.bun
   ? dirname(process.execPath)
   : ((process.env.PATH ?? "")
       .split(delimiter)
       .find((dir) => dir !== "" && existsSync(join(dir, "bun"))) ?? "");
 
-test("the README's commands set framevise up, and remove it", () => {
+test("the README's commands set framevise up, and remove it", async () => {
   const root = mkdtempSync(join(tmpdir(), "fv-readme-"));
   try {
     const home = join(root, "home");
@@ -71,8 +84,11 @@ test("the README's commands set framevise up, and remove it", () => {
     for (const dir of [home, fake]) mkdirSync(dir);
     script(join(fake, "claude"), 'echo "2.1.353 (Claude Code)"');
     // Bun's folders are in the temp HOME: the real ones are never written.
+    // A short engine home: the temp HOME's own is too long a socket path.
+    const engine = join(root, "e");
     const env = {
       HOME: home,
+      FRAMEVISE_HOME: engine,
       BUN_INSTALL: join(home, ".bun"),
       PATH: [fake, BUN, "/usr/bin", "/bin"].join(delimiter),
     };
@@ -86,20 +102,26 @@ test("the README's commands set framevise up, and remove it", () => {
     const films = join(home, "framevise-films");
     const bin = join(home, ".bun", "bin");
 
-    const said = sh([...RUN.Start, "framevise status --json || true"]);
+    const said = sh([...RUN.Start, "framevise status --json || true", "framevise new a-film"]);
     assert.ok(existsSync(join(films, ".claude", "skills", "fv-directing", "SKILL.md")));
     assert.ok(existsSync(join(bin, "framevise")));
     assert.ok(!said.includes("not on the PATH"), said);
     assert.match(said, /framevise new <slug>/);
 
-    sh([
-      'export PATH="$(bun pm bin -g):$PATH"',
-      ...RUN.Remove.map((line) => line.replace("/path/to/framevise", REPO)),
-    ]);
+    assert.ok(existsSync(join(engine, "engine.lock")), "new started an engine");
+    // `plutil` is macOS's own.
+    const lines = RUN.Remove.filter(
+      (line) => process.platform === "darwin" || !line.includes("plutil"),
+    );
+    sh(lines.map((line) => line.replace("/path/to/framevise", REPO)));
     assert.ok(!existsSync(join(films, ".claude")));
     assert.ok(!existsSync(join(bin, "framevise")));
     assert.ok(!existsSync(join(bin, "fv")));
+    if (process.platform === "darwin") {
+      await stopped(join(engine, "engine.lock"));
+    }
   } finally {
+    await stopEngine(join(root, "e"));
     rmSync(root, { recursive: true, force: true });
   }
 });
