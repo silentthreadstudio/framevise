@@ -114,13 +114,18 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   answer with the take they have. It is allowed on the script, beat,
   assemble and film steps. It needs `uv` and the local voice installed; when it is not, the refusal says what to run
   and how big it is, and installs nothing: ask the user first. It answers within 45 seconds; while `status` is
-  `pending`, run the same command again (a render under way makes it wait, and `reason` says so). `done` returns
-  `take` with its `seconds`, its `credits` (0), `sources`, a `note` and, as written and as said, the lines with
-  `amounts` and `numbers` and the lines that a form of `spoken` changed (`forms`). Read each of them, and have the user listen to the take, before anything is timed to it. Then make
-  `"sources"` in `film.json` the list returned and set each beat's `voice` slice and length from the words.
+  `pending`, run the same command again (a render under way makes it wait, and `reason` says so); a job that was
+  cancelled is told once, and starts only when the user wants it run again. `done` returns `take` with its
+  `seconds`, its `credits` (0), `amounts` and `numbers` as the worker read them, and `heard`, the whole take: every
+  line in order, `line` as written and `said` as it is heard; with it `sources` and a `note`. Show the user every
+  line of `heard` beside `script.md`, on every take, changed or not: a line cut short or left out shows nowhere
+  else. Where a line has a `note`, its `said` holds phonemes: have them listen to it. Have the user listen to the
+  take before anything is timed to it. Then make `"sources"` in `film.json` the list returned and set each beat's
+  `voice` slice and length from the words. A key of `spoken` may not start or end with punctuation alone.
   `submit script` refuses a take whose files changed, another take's words, a spoken line that `script.md` does not
-  hold or that starts or stops inside an amount, and a form that brings in a number its word does not hold, unless a
-  fact in `research/facts.json` with a source has that word as its `claim`.
+  hold or that touches a number just before or after it, and a form in use that brings in a number its word does
+  not hold, unless a fact in `research/facts.json` has that word as its `claim`, with a `source` or a `notAClaim`
+  reason.
 - `{{profile.cli.name}} job list --json`: the film's jobs, each with its `id`, `kind`, `status`, `reason` and
   `credits`.
 - `{{profile.cli.name}} job cancel <id> --json`: stops one of them.
