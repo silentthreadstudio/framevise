@@ -27,8 +27,8 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
-import { test } from "../helpers/deadline.ts";
-import { runMs } from "../helpers/spawning.ts";
+import { MEDIA_TIMEOUT, test } from "../helpers/deadline.ts";
+import { within } from "../helpers/limits.ts";
 import { type Home, reach, withHome } from "./helpers.ts";
 
 const ROOTS = { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" };
@@ -699,20 +699,25 @@ function sceneFrames(dir: string, beatDir: string, frames: number, fps: number):
 /** The boxes on the ground. Words are left out, which only makes the picture stiller. */
 function draw(boxes: readonly Box[]): Buffer {
   const picture = Buffer.alloc(STAND_IN.w * STAND_IN.h, GREY.ground);
-  /** Paints where `cover` says how much of a pixel is in the shape. */
-  const paint = (level: number, cover: (x: number, y: number) => number) => {
-    for (let y = 0; y < STAND_IN.h; y += 1) {
-      for (let x = 0; x < STAND_IN.w; x += 1) {
+  /** Paints where `cover` says how much of a pixel is in the shape, which lies in the bounds. */
+  const paint = (
+    level: number,
+    [l, t, r, b]: readonly [number, number, number, number],
+    cover: (x: number, y: number) => number,
+  ) => {
+    // Only the pixels the shape reaches: a film's frames of whole pictures cost seconds.
+    for (let y = Math.max(0, Math.floor(t)); y < Math.min(STAND_IN.h, Math.ceil(b)); y += 1) {
+      for (let x = Math.max(0, Math.floor(l)); x < Math.min(STAND_IN.w, Math.ceil(r)); x += 1) {
         const part = Math.min(1, Math.max(0, cover(x, y)));
         const at = y * STAND_IN.w + x;
         if (part > 0) picture[at] = Math.round((picture[at] ?? 0) * (1 - part) + level * part);
       }
     }
   };
-  const within = (from: number, to: number, at: number) =>
+  const overlap = (from: number, to: number, at: number) =>
     Math.max(0, Math.min(to, at + 1) - Math.max(from, at));
   const rect = (level: number, l: number, t: number, w: number, h: number) =>
-    paint(level, (x, y) => within(l, l + w, x) * within(t, t + h, y));
+    paint(level, [l, t, l + w, t + h], (x, y) => overlap(l, l + w, x) * overlap(t, t + h, y));
   for (const { kind, style } of boxes) {
     if (kind === "words" || String(style.opacity) === "0") continue;
     const px = (name: string) => Number.parseFloat(style[name] ?? "0") / STAND_IN.scale;
@@ -727,7 +732,9 @@ function draw(boxes: readonly Box[]): Buffer {
     const line = 6 / STAND_IN.scale;
     if (kind === "gas") {
       const [cx, cy, r] = [l + w / 2, top + h / 2, w / 2];
-      paint(GREY.gas, (x, y) => r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+      // The soft edge reaches under a pixel past the circle.
+      const round = [cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1] as const;
+      paint(GREY.gas, round, (x, y) => r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
     } else if (kind === "box") {
       rect(GREY.line, l, top, w, h);
       rect(GREY.box, l + line, top + line, w - 2 * line, h - 2 * line);
@@ -747,10 +754,13 @@ function standIn(dir: string): string {
   const out = join(dir, "stand-in.mp4");
   const size = `${STAND_IN.w}x${STAND_IN.h}`;
   const input = ["-f", "rawvideo", "-pix_fmt", "gray", "-s", size, "-r", String(film.fps)];
+  // Lossless all the same, on one thread at the least work: a busy Mac has no core to spare.
+  const fast = ["-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-qp", "0"];
   const made = spawnSync(
     "ffmpeg",
-    ["-v", "error", ...input, "-i", "-", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", out],
-    { input: Buffer.concat(frames), timeout: runMs(), killSignal: "SIGKILL" },
+    ["-v", "error", ...input, "-i", "-", ...fast, "-pix_fmt", "yuv420p", out],
+    // All the test has left: a shorter limit of its own is what a loaded Mac met.
+    { input: Buffer.concat(frames), timeout: within(MEDIA_TIMEOUT), killSignal: "SIGKILL" },
   );
   assert.equal(made.status, 0, String(made.stderr));
   return out;
