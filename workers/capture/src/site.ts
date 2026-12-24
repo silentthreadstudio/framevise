@@ -177,7 +177,11 @@ export async function serve(
   let closed = false;
   /** Logged requests that have not ended, by the hop now on the way. */
   const logged = new Map<PageRequest, string>();
-  /** What a redirect was answered with: one the page does not follow is reported as cancelled. */
+  /**
+   * The status of the redirect a request was answered with, or of the hop that led to it. Cancelled,
+   * it ends as answered with that: one the page does not follow is reported as cancelled, and of a
+   * chain the browser was given a hop, cookies and all.
+   */
   const redirected = new WeakMap<PageRequest, number>();
   const held = new Map<PageRequest, Held>();
   const synchronous = new Set<string>();
@@ -190,6 +194,10 @@ export async function serve(
     if (id === undefined) return;
     logged.delete(request);
     hooks.onEnd(id, end);
+  };
+  const cancelled = (request: PageRequest) => {
+    const status = redirected.get(request);
+    ended(request, status ? { outcome: "answered", status } : { outcome: "aborted" });
   };
 
   /** What the worker's own address says to one request. */
@@ -298,6 +306,9 @@ export async function serve(
     if (/^(https?|wss?):$/.test(url.protocol) && url.origin !== ORIGIN) gate.note(request.url());
     const from = request.redirectedFrom();
     if (from) {
+      // The browser goes on to the next hop only once it has been given this one's answer.
+      const status = from.existingResponse()?.status();
+      if (status) redirected.set(request, status);
       const id = logged.get(from);
       logged.delete(from);
       if (id !== undefined) logged.set(request, id);
@@ -330,14 +341,8 @@ export async function serve(
     // cookies of a `keepalive` request it has reported cancelled.
     held.delete(request);
     dropped.add(request);
-    // The browser reports a redirect the page chose not to follow (`redirect: "manual"`) this way.
-    const status = redirected.get(request);
-    const cancelled = request.failure()?.errorText === "net::ERR_ABORTED";
-    // A chain cancelled after a hop's answer reached the browser, cookie and all, has a later hop
-    // here, with no status of its own, and reads `aborted` though not nothing was given. The log
-    // has no word for partly: `answered` would say the page got its answer.
-    if (cancelled && status !== undefined) ended(request, { outcome: "answered", status });
-    else ended(request, { outcome: cancelled ? "aborted" : "failed" });
+    if (request.failure()?.errorText === "net::ERR_ABORTED") cancelled(request);
+    else ended(request, { outcome: "failed" });
   });
   await context.route("**/*", (route) =>
     answer(route).catch(async (error: unknown) => {
@@ -370,7 +375,7 @@ export async function serve(
       return () => {
         // One given its answer since is logged as answered, when the browser says it has it.
         for (const request of old.filter((request) => !released.has(request))) {
-          ended(request, { outcome: "aborted" });
+          cancelled(request);
           dropped.add(request);
           held.get(request)?.release();
         }

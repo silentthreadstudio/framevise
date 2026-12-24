@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { BrowserContext } from "playwright-core";
 import type { Gate } from "../src/gate.ts";
-import { ORIGIN, serve } from "../src/site.ts";
+import { ORIGIN, type PageEnd, serve } from "../src/site.ts";
 import { app, click, html, link, record, same, say, server, skip } from "./pages.ts";
 
 const SYNC = (url: string) =>
@@ -131,6 +131,76 @@ setTimeout(() => f.contentWindow.postMessage(1, "*"), 700);
     });
   }
 
+  // No keepalive: the browser follows none of its redirects here. The page sees a hop's answer by
+  // its cookie, and that the server has the next hop by an image.
+  test("a redirect chain of which a hop was given reads as answered when cancelled", async () => {
+    const files = {
+      "index.html": html(`<button id="go">go</button><script>
+const whenAsked = (cookie, hop, then) => {
+  let tries = 0;
+  const look = () => {
+    const image = new Image();
+    image.onload = then;
+    image.onerror = look;
+    image.src = "/asked?" + hop + "&" + tries++;
+  };
+  const seen = () => {
+    if (!document.cookie.includes(cookie)) return;
+    cookieStore.removeEventListener("change", seen);
+    look();
+  };
+  cookieStore.addEventListener("change", seen);
+};
+go.onclick = () => {
+  const stop = new AbortController();
+  whenAsked("a=1", "a", () => {
+    stop.abort();
+    // A turn of the network, for the browser to cancel before the server is asked anything more.
+    const turn = new Image();
+    turn.onload = turn.onerror = () => {
+      whenAsked("c=1", "b", () => { location.href = "two.html"; });
+      fetch("/b1");
+    };
+    turn.src = "/turn";
+  });
+  fetch("/a1", { signal: stop.signal }).catch(() => {});
+};
+</script>`),
+      "two.html": html(`<script>${SYNC("/release")} ${COOKIES}</script>`),
+      "server.mjs": `const asked = new Set();
+const { promise, resolve } = Promise.withResolvers();
+const to = (status, location, name) =>
+  new Response(null, { status, headers: { location, "set-cookie": name + "=1; path=/" } });
+export async function fetch(request) {
+  const { pathname, search } = new URL(request.url);
+  if (pathname === "/a1") return to(302, "/slow?a", "a");
+  if (pathname === "/b1") return to(302, "/b2", "b");
+  if (pathname === "/b2") return to(307, "/slow?b", "c");
+  if (pathname === "/release") resolve();
+  if (pathname === "/asked") {
+    if (!asked.has(search.slice(1, 2))) return new Response("", { status: 404 });
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
+    return new Response(svg, { headers: { "content-type": "image/svg+xml" } });
+  }
+  if (pathname !== "/slow") return new Response("ok");
+  asked.add(search.slice(1));
+  await promise;
+  return new Response("", { headers: { "set-cookie": "late=1; path=/" } });
+}`,
+    };
+    const run = await record(app(files), [...click("#go"), { do: "hold", ms: 800 }]);
+    const ends = ["/a1", "/b1"].map((url) => {
+      const request = run.events.find((e) => e.url === url);
+      const end = run.events.find((e) => e.request === request?.id);
+      return [end?.outcome, end?.status];
+    });
+    assert.deepEqual(run.said, ["a=1; b=1; c=1"]);
+    assert.deepEqual(ends, [
+      ["answered", 302],
+      ["answered", 307],
+    ]);
+  });
+
   test("two cookies on one answer are both set, on a redirect's next page too", async () => {
     const two = (a: string, b: string) =>
       `{ headers: [["content-type", "text/html"], ["set-cookie", "${a}=1; path=/"], ["set-cookie", "${b}=1; path=/"]] }`;
@@ -166,8 +236,8 @@ setTimeout(() => f.contentWindow.postMessage(1, "*"), 700);
   });
 });
 
-// No page reaches this order, so the browser is played by hand: it only records what it is given.
-test("an answer given while the page is being replaced is logged as answered", async () => {
+/** The browser played by hand, for orders no page reaches: it only records what it is given. */
+async function byHand() {
   const folder = app({ "server.mjs": `export const fetch = () => new Response("");` });
   const events = new Map<string, (request: unknown) => void>();
   let route: (route: unknown) => Promise<void> = async () => {};
@@ -179,28 +249,35 @@ test("an answer given while the page is being replaced is logged as answered", a
     routeWebSocket: async () => {},
   } as unknown as BrowserContext;
   const gate = { answerWith() {}, note() {}, blocked: () => undefined } as unknown as Gate;
-  const ends: string[] = [];
-  const given: string[] = [];
+  const ends: PageEnd[] = [];
   const site = await serve(context, folder, "main.js", gate, {
     onCall: () => "request-1",
-    onEnd: (_, end) => ends.push(end.outcome),
+    onEnd: (_, end) => ends.push(end),
     onSave() {},
   });
+  const request = (status: number, from: object | null = null) => ({
+    url: () => `${ORIGIN}/slow`,
+    method: () => "GET",
+    resourceType: () => "fetch",
+    headers: () => ({}),
+    allHeaders: async () => ({}),
+    redirectedFrom: () => from,
+    isNavigationRequest: () => false,
+    postDataBuffer: () => null,
+    existingResponse: () => ({ status: () => status, headers: () => ({}) }),
+  });
+  const emit = (name: string, of: object) => events.get(name)?.(of);
+  return { site, ends, request, emit, route: (of: unknown) => route(of) };
+}
+
+test("an answer given while the page is being replaced is logged as answered", async () => {
+  const { site, ends, request, emit, route } = await byHand();
+  const given: string[] = [];
   try {
-    const request = {
-      url: () => `${ORIGIN}/slow`,
-      method: () => "GET",
-      resourceType: () => "fetch",
-      headers: () => ({}),
-      allHeaders: async () => ({}),
-      redirectedFrom: () => null,
-      isNavigationRequest: () => false,
-      postDataBuffer: () => null,
-      existingResponse: () => ({ status: () => 200, headers: () => ({}) }),
-    };
-    events.get("request")?.(request);
+    const slow = request(200);
+    emit("request", slow);
     const routed = route({
-      request: () => request,
+      request: () => slow,
       fulfill: async () => given.push("fulfilled"),
       abort: async () => given.push("aborted"),
     });
@@ -213,9 +290,23 @@ test("an answer given while the page is being replaced is logged as answered", a
     site.held()[0]?.release();
     await routed;
     left();
-    events.get("requestfinished")?.(request);
+    emit("requestfinished", slow);
     assert.deepEqual(given, ["fulfilled"]);
-    assert.deepEqual(ends, ["answered"]);
+    assert.deepEqual(ends, [{ outcome: "answered", status: 200 }]);
+  } finally {
+    await site.close();
+  }
+});
+
+test("a chain of which a hop was given is answered, however late the browser cancels", async () => {
+  const { site, ends, request, emit } = await byHand();
+  try {
+    const first = request(302);
+    emit("request", first);
+    emit("request", request(200, first));
+    // The new document is in place before the browser has said anything of the old hop.
+    site.leaving()();
+    assert.deepEqual(ends, [{ outcome: "answered", status: 302 }]);
   } finally {
     await site.close();
   }
