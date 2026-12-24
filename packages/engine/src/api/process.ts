@@ -113,34 +113,52 @@ function everyFinding(findings: readonly string[]): string {
 }
 
 /**
- * The scenes the grey film was drawn from, by `<scene> <format>`: the picture of the last render of
- * each before the grey film was last assembled. Nothing records which video the owner approved, so
- * there is none to say once it was assembled from more than one picture, or is not approved.
+ * The scenes surely still as the grey film had them: drawn in every format as the render that went
+ * into the first grey film, which was made before there was a look. A later grey film may hold
+ * finished scenes, so it says nothing of them. Where that cannot be told, no scene is named: the
+ * grey film is not approved, or the look was submitted before it was.
  */
-function greyPictures(journal: Journal, slug: string): ReadonlyMap<string, string> {
-  const jobs = journal.jobs(slug).filter((j) => j.status === "done");
-  const made = jobs.map((j) => j.made?.filter((f) => f.path.startsWith(`${ANIMATIC}/`)) ?? []);
-  const pictures = new Map<string, Set<string | undefined>>();
-  for (const file of made.flat()) {
-    const known = pictures.get(file.path) ?? new Set();
-    pictures.set(file.path, known.add(file.from?.picture));
-  }
+export async function greyScenes(
+  journal: Journal,
+  film: Of,
+  digests: Digests,
+): Promise<ReadonlySet<string>> {
+  const still = new Set<string>();
+  const gate = `${film.slug}.${GREY_GATE}`;
   const approved = journal
-    .gates(slug)
-    .some(
-      (g) =>
-        g.gate_id === `${slug}.${GREY_GATE}` &&
-        g.status === "decided" &&
-        g.decision.verdict === "approve",
-    );
+    .gates(film.slug)
+    .some((g) => g.gate_id === gate && g.status === "decided" && g.decision.verdict === "approve");
+  const first = journal
+    .decisions(film.slug)
+    .find((d) => d.gate_id === gate && d.decision.verdict === "approve");
+  const looked =
+    first !== undefined &&
+    journal.submissions(film.slug).some((s) => s.stage.id === "look" && s.seq < first.seq);
+  if (!approved || looked) return still;
+  const jobs = journal.jobs(film.slug).filter((j) => j.status === "done");
+  const assembled = jobs.findIndex((j) => j.made?.some((f) => f.path.startsWith(`${ANIMATIC}/`)));
   const grey = new Map<string, string>();
-  if (!approved || [...pictures.values()].some((p) => p.size > 1)) return grey;
-  const last = made.findLastIndex((files) => files.length > 0);
-  for (const job of jobs.slice(0, Math.max(0, last))) {
+  for (const job of jobs.slice(0, Math.max(0, assembled))) {
     const of = job.kind === HYPERFRAMES_KIND ? Drew.safeParse(job.drew).data?.of : undefined;
     if (of) grey.set(`${of.beat} ${of.format}`, of.picture);
   }
-  return grey;
+  if (grey.size === 0) return still;
+  const { dir, film: spec } = readFilm(film.dir);
+  const written = engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+  const formats = Object.keys(spec.formats) as FormatId[];
+  for (const listedPart of parts(spec)) {
+    const part =
+      "beats" in spec ? { ...listedPart, roots: beatRoots(dir, listedPart) } : listedPart;
+    let same = 0;
+    for (const format of formats) {
+      const before = grey.get(`${part.id} ${format}`);
+      if (before === undefined) break;
+      const inputs = pictureInputs(dir, spec, part, format);
+      if ((await contentHash(inputs, written, digests)) === before) same++;
+    }
+    if (same === formats.length) still.add(part.id);
+  }
+  return still;
 }
 
 /** A scene is rendered when its kept frames stand in every format, as `assemble` asks. */
@@ -152,8 +170,7 @@ async function scenes(
   /** A scene's `times.js` is not the film's: building the cues changes what draws the scenes. */
   staleCues: boolean,
 ): Promise<Evidence> {
-  const grey = greyPictures(journal, film.slug);
-  const written = engineWritten(journal, film, new Set([LOOK_TEST.video, LOOK_TEST.strip]));
+  const grey = await greyScenes(journal, film, digests);
   const own = engineWritten(journal, film, new Set());
   const formats = Object.keys(spec.formats) as FormatId[];
 
@@ -164,20 +181,15 @@ async function scenes(
       "beats" in spec ? { ...listedPart, roots: beatRoots(dir, listedPart) } : listedPart;
     const missing: FormatId[] = [];
     const standIns: string[] = [];
-    let unchanged = 0;
     for (const format of formats) {
       const kept = await keptFrames(dir, spec, part, format, own, digests);
       if (!framesStand(kept)) {
         missing.push(format);
         standIns.push(...kept.standIns);
       }
-      const before = grey.get(`${part.id} ${format}`);
-      if (before === undefined) continue;
-      const inputs = pictureInputs(dir, spec, part, format);
-      if ((await contentHash(inputs, written, digests)) === before) unchanged++;
     }
     if (missing.length > 0) undrawn.push({ id: part.id, formats: missing, standIns });
-    else if (unchanged === formats.length) asGrey.push(part.id);
+    else if (grey.has(part.id)) asGrey.push(part.id);
   }
 
   const remarks = asGrey.map(

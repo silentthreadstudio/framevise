@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -50,6 +51,7 @@ import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
+import { approvalInputs } from "../../src/process/hashes.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { recordedInputs } from "../../src/process/inputs.ts";
 import { test } from "../helpers/deadline.ts";
@@ -1412,8 +1414,8 @@ describe("what a person meets at a gate that waits", () => {
 });
 
 describe("what the app is given to play at the film gate", () => {
-  /** The files of the waiting film gate, as the app's room reads them. */
-  async function listedAtGate(r: Awaited<ReturnType<typeof rig>>): Promise<string[]> {
+  /** The waiting film gate's submission, as the app's room reads it. */
+  async function atGate(r: Awaited<ReturnType<typeof rig>>) {
     const room = createRoom({
       journal: r.journal,
       films: r.films,
@@ -1428,8 +1430,10 @@ describe("what the app is given to play at the film gate", () => {
     const url = "http://127.0.0.1:1/room/v0/films/demo?token=t";
     const { gates } = JSON.parse(await (await room(new Request(url, { headers }))).text());
     const film = gates.find((g: { gate: { gate_id: string } }) => g.gate.gate_id === "demo.film");
-    return film.submission.files.map((f: { path: string }) => f.path);
+    return film.submission;
   }
+  const listedAtGate = async (r: Awaited<ReturnType<typeof rig>>): Promise<string[]> =>
+    (await atGate(r)).files.map((f: { path: string }) => f.path);
 
   test("a new film lists its video in every declared format", async () => {
     const r = await rig();
@@ -1448,5 +1452,123 @@ describe("what the app is given to play at the film gate", () => {
     const stage = importedDefinition().stages.find((s) => s.id === "film");
     assert.ok(stage);
     assert.deepEqual((await readSubmission(r.dir, stage)).files, []);
+  });
+});
+
+describe("the grey scene rule after more grey films", () => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const taken = async (r: Rig, step: string) => assert.equal(await r.said(step), "", step);
+  const approve = async (r: Rig, gate: string) =>
+    assert.match((await ways(r, `demo.${gate}`).socket("approve")).text, /"decided"/);
+  const film = (dir: string) => JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+  const scenes = (r: Rig): string[] => film(r.dir).beats.map((b: { id: string }) => b.id);
+  const longer = (r: Rig, dur: number) => {
+    const spec = film(r.dir);
+    spec.beats[0].dur = dur;
+    json(join(r.dir, "film.json"), spec);
+  };
+  /** The look put on a scene, rendered, with its own video. */
+  const dress = async (r: Rig, id: string) => {
+    mkdirSync(join(r.dir, `beats/${id}/look`), { recursive: true });
+    writeFileSync(join(r.dir, `beats/${id}/look/paint.css`), "body{color:red}");
+    await draw(r, id);
+    await beatVideos(r, id);
+  };
+  const beatVideos = async (r: Rig, id: string) => {
+    for (const format of Object.keys(FORMATS)) {
+      await r.make(`beats/${id}/renders/${id}-${format}.mp4`, videoFor(format), id);
+    }
+  };
+  /** Every scene rendered, the grey film made of them, submitted and approved. */
+  const grey = async (r: Rig) => {
+    for (const id of scenes(r)) await draw(r, id);
+    await r.deliverables("film/animatic");
+    for (const id of scenes(r)) {
+      if (existsSync(join(r.dir, `beats/${id}/renders`))) await beatVideos(r, id);
+    }
+    await taken(r, "script");
+    r.film.process.openGate("script");
+    await approve(r, "animatic");
+  };
+  /** A step approved as it stands, with the hashes its approval records. */
+  const approved = async (r: Rig, step: string) => {
+    const stages = stageGraph().stages;
+    const inputs = await approvalInputs(r.journal, r.film, stages, step, new Map());
+    r.journal.appendStage("demo", stages.find((s) => s.id === step) as never);
+    const decision = { verdict: "approve" as const, at: "2026-12-21T10:00:00Z" };
+    const gate = { gate_id: `demo.${step}`, stage: step };
+    r.journal.appendGate("demo", { ...gate, status: "decided", decision });
+    r.journal.appendApproval("demo", { gate_id: gate.gate_id, what: "recorded", inputs });
+  };
+  /** The grey film, the look and the stills approved, then b1 dressed. */
+  async function dressed(one = false) {
+    const r = await rig({ at: "script" });
+    if (one) {
+      const spec = film(r.dir);
+      spec.beats.pop();
+      json(join(r.dir, "film.json"), spec);
+    }
+    await grey(r);
+    writeFileSync(join(r.dir, "stylesheet.md"), "x");
+    await approved(r, "look");
+    await approved(r, "styleframes");
+    await dress(r, "b1");
+    return r;
+  }
+  /** b1 made longer, which only a new grey film can answer. */
+  async function again(r: Rig, dur: number) {
+    longer(r, dur);
+    assert.match(await r.said("beat"), /moved since the grey film/);
+    // Naming the grey step opens its approval again.
+    await r.said("script");
+    await grey(r);
+    assert.equal(r.film.process.next()?.step, "beat");
+  }
+  const refusedAsGrey = /drawn as it was in the approved grey film/;
+
+  for (const one of [true, false]) {
+    test(`a dressed scene is accepted after a second grey film (${one ? "one scene" : "two"})`, async () => {
+      const r = await dressed(one);
+      await again(r, 0.6);
+      await taken(r, "beat");
+    });
+  }
+
+  test("a dressed scene is accepted after a third grey film", async () => {
+    const r = await dressed();
+    await again(r, 0.6);
+    await again(r, 0.8);
+    await taken(r, "beat");
+  });
+
+  test("a scene never dressed is still refused after a second grey film", async () => {
+    const r = await dressed();
+    await again(r, 0.6);
+    rmSync(join(r.dir, "beats/b1/renders"), { recursive: true });
+    await beatVideos(r, "b2");
+    assert.match(await r.said("beat"), /scene b2 is drawn as it was in the approved grey film/);
+  });
+
+  test("nothing is said of a scene that the second grey film added", async () => {
+    const r = await dressed(true);
+    longer(r, 0.6);
+    const spec = film(r.dir);
+    spec.beats.push({ id: "b2", dur: 0.4, dir: "beats/b2" });
+    json(join(r.dir, "film.json"), spec);
+    await r.said("beat");
+    await r.said("script");
+    await grey(r);
+    rmSync(join(r.dir, "beats/b1/renders"), { recursive: true });
+    await beatVideos(r, "b2");
+    assert.doesNotMatch(await r.said("beat"), refusedAsGrey);
+  });
+
+  test("nothing is said of a film whose look came before its grey film", async () => {
+    const r = await rig({ at: "script" });
+    r.journal.appendStage("demo", stageGraph().stages.find((s) => s.id === "look") as never);
+    await grey(r);
+    await beatVideos(r, "b1");
+    const { greyScenes } = await import("../../src/api/process.ts");
+    assert.deepEqual([...(await greyScenes(r.journal, r.film, new Map()))], []);
   });
 });

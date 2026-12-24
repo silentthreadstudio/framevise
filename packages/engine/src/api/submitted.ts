@@ -19,7 +19,6 @@ import {
 import { printable } from "../client/registry.ts";
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
-import { GREY_GATE } from "../film/lock.ts";
 import { LOOK_TEST } from "../film/look-test.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
 import {
@@ -42,6 +41,7 @@ import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { SILENT, soundFolder, soundOf } from "../media/sound.ts";
 import { RefusalError } from "../process/index.ts";
+import { greyScenes } from "./process.ts";
 import { isScratch, madeHere } from "./room/submission.ts";
 
 /** A step whose submit judges videos: one that may make them. */
@@ -73,45 +73,6 @@ function drawnPictures(jobs: ReturnType<Journal["jobs"]>): Map<string, string> {
     if (of) drawn.set(`${of.beat} ${of.format}`, of.picture);
   }
   return drawn;
-}
-
-/**
- * The scenes, of those with a video, that are still drawn in every format as the approved grey
- * film was made from: their video does not show a scene finished. The grey film was drawn by the
- * last render of each scene before it was last assembled.
- */
-async function stillGrey(
-  journal: Journal,
-  film: { slug: string; dir: string },
-  spec: BeatFilm,
-  beats: readonly string[],
-  digests: Digests,
-): Promise<ReadonlySet<string>> {
-  const still = new Set<string>();
-  const gate = `${film.slug}.${GREY_GATE}`;
-  const approved = journal
-    .gates(film.slug)
-    .some((g) => g.gate_id === gate && g.status === "decided" && g.decision.verdict === "approve");
-  if (!approved) return still;
-  const jobs = journal.jobs(film.slug);
-  const assembled = jobs.findLastIndex(
-    (j) => j.status === "done" && j.made?.some((f) => f.path.startsWith(`${ANIMATIC}/`)),
-  );
-  const grey = drawnPictures(jobs.slice(0, Math.max(0, assembled)));
-  const written = sceneWritten(journal, film);
-  const formats = Object.keys(spec.formats) as FormatId[];
-  for (const part of parts(spec)) {
-    if (!beats.includes(part.id)) continue;
-    const own = { ...part, roots: beatRoots(film.dir, part) };
-    let same = 0;
-    for (const format of formats) {
-      const inputs = pictureInputs(film.dir, spec, own, format);
-      const drawn = grey.get(`${part.id} ${format}`);
-      if (drawn !== undefined && (await contentHash(inputs, written, digests)) === drawn) same++;
-    }
-    if (same === formats.length) still.add(part.id);
-  }
-  return still;
 }
 
 /** What a scene's render is compared by, as `submit build` compares it. */
@@ -347,7 +308,7 @@ async function judge(
     )
     .map((ref) => ref.id);
   if (beats && !whole && complete.length > 0 && misses.length === 0) {
-    const grey = await stillGrey(journal, film, spec, complete, digests);
+    const grey = await greyScenes(journal, film, digests);
     onRead();
     if (complete.every((id) => grey.has(id))) {
       const [id = ""] = complete;
