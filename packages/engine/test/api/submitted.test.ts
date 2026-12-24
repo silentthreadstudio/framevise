@@ -39,6 +39,7 @@ import { pictureOf } from "../../src/film/made.ts";
 import {
   beatRoots,
   contentHash,
+  countingBeatWhole,
   engineWritten,
   parts,
   pictureInputs,
@@ -886,6 +887,111 @@ let draws = 0;
 
 const edit = (dir: string, beat: string, format: Format = "9x16") =>
   writeFileSync(join(dir, `beats/${beat}/${format}.html`), `<html>${++draws}</html>`);
+
+describe("an approval and the areas a scene names as seen and not read", () => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const AREA = { box: { "9x16": { x: 0, y: 0, w: 9, h: 9 } }, glance: "a drawn screen" };
+  const name = (r: Rig, areas?: object[]) => {
+    const file = join(r.dir, "beats/b1/beat.json");
+    const beat = JSON.parse(readFileSync(file, "utf8"));
+    json(file, { ...beat, glanceAreas: areas });
+  };
+  const refusal = async (answer: () => unknown) => {
+    try {
+      await answer();
+    } catch (e) {
+      assert.ok(e instanceof RefusalError, String(e));
+      return e.body.message ?? "";
+    }
+    assert.fail("not refused");
+  };
+  const approve = async (r: Rig, step: string, gate = step) => {
+    assert.deepEqual(await r.misses(step), []);
+    r.film.process.openGate(step);
+    await r.film.process.decide(`demo.${gate}`, "approve");
+  };
+  const CHANGES: [string, object[] | undefined, object[] | undefined][] = [
+    ["named", undefined, [AREA]],
+    ["moved", [AREA], [{ ...AREA, box: { "9x16": { x: 1, y: 1, w: 9, h: 9 } } }]],
+    ["reworded", [AREA], [{ ...AREA, glance: "another screen" }]],
+    ["removed", [AREA], undefined],
+  ];
+  const hardest = async (r: Rig) => {
+    for (const format of Object.keys(FORMATS)) {
+      await r.make(`beats/b1/renders/b1-${format}.mp4`, undefined, "b1");
+    }
+  };
+
+  for (const [step, videos] of [
+    ["film", (r: Rig) => r.deliverables()],
+    ["beat", hardest],
+  ] as const) {
+    for (const [what, before, after] of CHANGES) {
+      test(`of the ${step}: a waiting gate is not approved once one is ${what}`, async () => {
+        const r = await rig({ at: step });
+        name(r, before);
+        await videos(r);
+        assert.deepEqual(await r.misses(), []);
+        r.film.process.openGate(step);
+        name(r, after);
+        const said = await refusal(() => r.film.process.decide(`demo.${step}`, "approve"));
+        assert.match(said, /scene b1's areas, which framevise check reads, changed since/);
+        assert.ok(said.endsWith(`run framevise submit ${step}`), said);
+        // Nothing is made again: the same videos are taken.
+        await approve(r, step);
+      });
+    }
+
+    test(`of the ${step}: one already given comes back, with no render to repeat`, async () => {
+      const r = await rig({ at: step });
+      await videos(r);
+      await approve(r, step);
+      name(r, [AREA]);
+      const next = r.film.process.next()?.step as string;
+      assert.match(
+        await refusal(() => r.submit(next)),
+        new RegExp(`scene b1's areas.*run framevise submit ${step}`),
+      );
+      await approve(r, step);
+      assert.equal(r.film.process.next()?.step, next);
+    });
+  }
+
+  /** The film approved as an engine before this recorded it: `beat.json` whole, no areas. */
+  const approvedBefore = async () => {
+    const r = await rig();
+    name(r, [AREA]);
+    const spec = readFilm(r.dir).film;
+    const whole = (format: Format, beat?: string) =>
+      pictureOf(r.journal, r.film, spec, format, beat, countingBeatWhole(new Map()));
+    for (const format of Object.keys(FORMATS) as Format[]) {
+      const path = `film/renders/demo-${format}.mp4`;
+      mkdirSync(dirname(join(r.dir, path)), { recursive: true });
+      copyFileSync(videoFor(path), join(r.dir, path));
+      const from = { picture: await whole(format), sound: "silent" };
+      const made = [{ path, sha256: await fileDigest(join(r.dir, path)), from }];
+      r.journal.appendJob("demo", { id: `old-${format}`, kind: "assemble", status: "done", made });
+    }
+    await approve(r, "film");
+    const now = recordedInputs(r.journal, "demo", "demo.film") ?? {};
+    const inputs: Record<string, string> = {};
+    for (const [key, value] of Object.entries(now)) {
+      if (key.startsWith("scene ")) continue;
+      const drawn = /^(?:beat (\S+)|the film) as drawn in (\S+)$/.exec(key);
+      inputs[key] = drawn ? `picture-2:${await whole(drawn[2] as Format, drawn[1])}` : value;
+    }
+    r.journal.appendApproval("demo", { gate_id: "demo.film", what: "recorded", inputs });
+    return r;
+  };
+
+  test("leaves one given before this standing, until an area changes", async () => {
+    const r = await approvedBefore();
+    mkdirSync(join(r.dir, "package"));
+    assert.equal((await r.submit("package")).ok, true);
+    name(r, [{ ...AREA, glance: "another screen" }]);
+    assert.match(await refusal(() => r.submit("publish")), /as drawn in.*submit film/);
+  });
+});
 
 describe("submit build", () => {
   test("names every scene with no render and what to run, which then passes", async () => {

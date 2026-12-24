@@ -8,7 +8,15 @@ import { type Film, FilmSource, type FormatId, filmSources, type Stage } from "@
 import { inside } from "../film/confine.ts";
 import { DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
 import { pictureOf } from "../film/made.ts";
-import { type Digests, fileDigest, identity, Moved, PASSES, parts } from "../film/picture.ts";
+import {
+  countingBeatWhole,
+  type Digests,
+  fileDigest,
+  identity,
+  Moved,
+  PASSES,
+  parts,
+} from "../film/picture.ts";
 import { readFilm, readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
@@ -27,6 +35,13 @@ import { sketchTold } from "./sketches.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** By step, what reads the areas its owner is shown the film with. */
+const AREAS_READ_BY: Record<string, string> = {
+  styleframes: "framevise render styleframes",
+  beat: "framevise check",
+  film: "framevise check",
+};
+
 const SKETCH_RECORD = /^sketches\/[^/]+\/sketch\.json(\.tmp)?$/;
 
 /** JSON with every object's keys in order, so writing the same values again changes nothing. */
@@ -43,6 +58,8 @@ const canonical = (value: unknown): string =>
  * One recorded by the old method sees a change only if that hash is still given (`olderHashes`).
  */
 export const PICTURE_METHOD = "picture-2";
+/** `pictureOf` without the areas, where that differs from `picture-2`, which counted them. */
+const APART_METHOD = "picture-3";
 export const SOUND_METHOD = "sound-1";
 
 /** The hashes of sound files, kept beside each caller's `digests` and dropped with them. */
@@ -205,10 +222,15 @@ async function collect(
     try {
       const own = readFilm(dir);
       const drawn = async (name: string, beat?: string) => {
-        const hash = (fonts?: "unasked") =>
-          pictureOf(journal, film, own.film, format, beat, digests, fonts);
-        inputs[name] = `${PICTURE_METHOD}:${await hash()}`;
-        older[name] = `picture-1:${await hash("unasked")}`;
+        const hash = (read = digests, fonts?: "unasked") =>
+          pictureOf(journal, film, own.film, format, beat, read, fonts);
+        const now = await hash();
+        const whole = await hash(countingBeatWhole(digests));
+        inputs[name] = `${now === whole ? PICTURE_METHOD : APART_METHOD}:${now}`;
+        older[name] =
+          now === whole
+            ? `picture-1:${await hash(digests, "unasked")}`
+            : `${PICTURE_METHOD}:${whole}`;
       };
       for (const part of parts(own.film)) {
         const beat = "beats" in own.film ? part.id : undefined;
@@ -225,6 +247,25 @@ async function collect(
       // A film that cannot be drawn leaves these out, which reads as changed.
       const unreadable = typeof (e as { code?: unknown }).code === "string";
       if (e instanceof Moved || !(e instanceof RefusalError || unreadable)) throw e;
+    }
+  };
+
+  /**
+   * Each scene's areas, apart from the picture, which they are no part of: they excuse text from
+   * being read, so the owner approves them. One per scene, so that a refusal names it.
+   */
+  const areas = (command: string) => {
+    const spec = json();
+    for (const ref of spec && "beats" in spec && Array.isArray(spec.beats) ? spec.beats : []) {
+      try {
+        const file = posix.join(ref.dir, "beat.json");
+        const beat = readFilmJson(dir, file) as { glanceAreas?: unknown };
+        const name = `scene ${ref.id}'s areas, which ${command} reads,`;
+        inputs[name] = sha(canonical(beat.glanceAreas ?? []));
+      } catch (e) {
+        // Left out, which reads as changed.
+        if (!(e instanceof RefusalError)) throw e;
+      }
     }
   };
 
@@ -287,6 +328,8 @@ async function collect(
       else await path(at);
     }
   }
+  const reader = AREAS_READ_BY[stage];
+  if (reader) areas(reader);
   for (const at of UNTIL_APPROVED[stage] ?? []) await file(at);
   return inputs;
 }

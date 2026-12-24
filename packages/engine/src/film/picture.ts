@@ -215,6 +215,20 @@ export function engineWritten(
 
 export type Digests = Map<string, Promise<string>>;
 
+const countsWhole = new WeakSet<Digests>();
+const wholeOf = new WeakMap<Digests, Digests>();
+
+/**
+ * Digests under which `beat.json` counts whole in every hash taken with them: what an engine
+ * before this recorded of a video is compared by it.
+ */
+export function countingBeatWhole(digests: Digests): Digests {
+  const own = wholeOf.get(digests) ?? (new Map() as Digests);
+  countsWhole.add(own);
+  wholeOf.set(digests, own);
+  return own;
+}
+
 /** A file that, when read, was no longer the one listed. */
 export class Moved extends RefusalError {
   constructor() {
@@ -533,7 +547,10 @@ export async function hashInputs(
   const add = (entry: unknown[]) => hash.update(`${JSON.stringify(entry)}\n`);
   add(settings);
   const drawn = await counted(entries);
-  const apart = whole ? new Set<string>() : await areasApart(beatFiles, drawn, digests);
+  const apart =
+    whole || countsWhole.has(digests)
+      ? new Set<string>()
+      : await areasApart(beatFiles, drawn, digests);
   for (const entry of drawn) {
     if ("link" in entry) {
       // A link's line is its path, its identity, the arrow and where it points.

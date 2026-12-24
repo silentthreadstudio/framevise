@@ -12,7 +12,14 @@ import type { BeatFilm, FormatId, MadeFile, Miss, Stage } from "@framevise/spec"
 import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
-import { type Digests, FRAMES, identity, Moved, PASSES } from "../film/picture.ts";
+import {
+  countingBeatWhole,
+  type Digests,
+  FRAMES,
+  identity,
+  Moved,
+  PASSES,
+} from "../film/picture.ts";
 import { type FilmFolder, readFilm } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import type { Journal } from "../journal/index.ts";
@@ -253,7 +260,12 @@ async function judge(
     const { path, format, beat } = video;
     const picture = await pictureOf(journal, film, spec, format, beat, digests);
     onRead();
-    if (from?.picture !== picture) {
+    // One recorded before this counted `beat.json` whole, its areas among it.
+    const whole = countingBeatWhole(digests);
+    if (
+      from?.picture !== picture &&
+      from?.picture !== (await pictureOf(journal, film, spec, format, beat, whole))
+    ) {
       return `${path} was made from an older picture: run ${await make(video, true)}`;
     }
     const sound = await soundNow(video);

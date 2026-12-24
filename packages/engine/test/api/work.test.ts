@@ -431,6 +431,23 @@ describe("stills of a scene with a named area", () => {
     name(film, [area]);
     assert.equal((await stills()).status, "done");
     assert.deepEqual(await film.process.submit("styleframes"), { ok: true, gate: "styleframes" });
+
+    // What the gate waits with is what it approves.
+    const gate = film.process.openGate("styleframes").gate_id;
+    const approve = () => film.process.decide(gate, "approve");
+    const asked = /scene b1's areas, which framevise render styleframes reads, changed since/;
+    name(film, [{ ...area, glance: "a third screen" }]);
+    await assert.rejects(async () => approve(), asked);
+    assert.equal((await stills()).status, "done");
+    assert.deepEqual(await film.process.submit("styleframes"), { ok: true, gate: "styleframes" });
+    film.process.openGate("styleframes");
+    await approve();
+
+    name(film, [area]);
+    const next = film.process.next()?.step as string;
+    await assert.rejects(async () => film.process.submit(next), asked);
+    assert.equal((await stills()).status, "done");
+    assert.equal(renders().length, drawn);
   });
 });
 
