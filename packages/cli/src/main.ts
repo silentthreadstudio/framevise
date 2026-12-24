@@ -87,6 +87,10 @@ export const COMMANDS: Record<string, Listed> = {
     "set up a folder for Claude Code or OpenCode",
     () => import("./commands/install/index.ts"),
   ),
+  job: command(
+    "speak the film's lines, and list or stop its jobs",
+    () => import("./commands/job/index.ts"),
+  ),
   mix: command(
     "mix the sound of the film, or of one beat",
     () => import("./commands/mix/index.ts"),
@@ -193,6 +197,10 @@ const OPTIONS: Record<string, string> = {
   "--beat": "only this beat; without it, the whole film",
   "--synth": "add one of framevise's own effects instead of a file",
   "--id": "a new name for the asset: lowercase words joined by -",
+  "job --id": "a name for the take, or of the one to show; kokoro-<n> without it",
+  "--with": "who speaks: kokoro, the free local voice, or elevenlabs; the film's choice without it",
+  "--voice": "a Kokoro English voice, such as af_heart or bm_george; af_heart without it",
+  "--speed": "how fast it speaks, from 0.8 to 2; 1 without it",
   "--capability":
     "what it is: image, image-edit, video, model3d, music, voice, sfx, capture, render or font",
   "--provider": "who or what made it available: lowercase words joined by -",
