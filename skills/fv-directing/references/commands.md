@@ -42,7 +42,8 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
     trigger, effect or text and no `times.js` is a miss too;
   - on such a step, a voice `film.json` lists has at least one beat with a slice of it.
   An `ok` answer may carry `notes[]`: things worth doing that refuse nothing, such as an idea whose sketch is
-  missing, failed or older than its page, with the command that answers it.
+  missing, failed or older than its page, with the command that answers it, or a link that leads outside the
+  film.
 - `{{profile.cli.name}} submit <step> --option <id>=<line> … --json`: the same, offering the owner a choice at the
   stage's gate. Repeat `--option` once per choice: the id is lowercase words joined by `-` (`warm-open`), the line
   is one line of text. A stage with no gate, or a repeated id, exits 4.

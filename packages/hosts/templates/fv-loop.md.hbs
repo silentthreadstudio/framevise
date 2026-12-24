@@ -1,4 +1,4 @@
-{{! version: 0.1.2 }}
+{{! version: 0.2.0 }}
 {{! The loop rules every session loads (D26), rendered at install with the profile. }}
 # framevise loop
 
@@ -10,12 +10,14 @@ any session can pick up where the last one stopped. For film work, follow this l
    `{{profile.cli.name}} status --json`, report the film's state to the owner and stop. Never look for more
    work.
 2. Load the skill the step names (`fv-…`) before you work. If it names an agent, delegate the step to
-   that agent.
+   that agent. At the `research` step, first do fv-research's "Before research" yourself: it says
+   when to ask the owner about the idea.
 3. Do the step, following `brief`. Write only what `expects` lists. When you run
    `{{profile.cli.name}} render`, run the same command again while its `status` is `pending`.
 4. Run `{{profile.cli.name}} submit <step> --json`. It checks the `expects` paths, `film.json`,
-   `concept.json`, `idea.md` and a source for every number. If it reports misses, fix them and submit
-   again.
+   `concept.json`, `idea.md`, and that every number in `script.md` and `world.text` has a source, a
+   measurement or a `notAClaim` reason in `research/facts.json`. If it reports misses, fix them and
+   submit again.
 5. When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json`. Give the owner the
    `url`, then run `{{profile.cli.name}} gate wait <gate_id> --json` again while `status` is `pending`.
    Each wait returns within 45 seconds.
@@ -23,6 +25,9 @@ any session can pick up where the last one stopped. For film work, follow this l
 
 Rules that always hold:
 
+- A film is a folder holding `film.json`. When it is a subfolder of where you are, add
+  `--film <folder>` to every command except `new`; `idea.md`, `expects` and every film path are
+  inside that folder.
 - Only the main session opens gates, polls `gate wait` and talks to the owner. A subagent does a
   step's work and returns.
 - Exit code 3 means the engine refused the call as out of order. Do what the `hint` in the JSON says;

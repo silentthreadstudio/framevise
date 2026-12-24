@@ -21,5 +21,35 @@ describe("the research skill", () => {
   test("says what to do when nothing can be measured, and invents nothing", () =>
     says("leave it empty", "Never make up a measurement"));
 
+  test("asks before research only when the idea does not say what the film shows", () =>
+    says(
+      "Can you name the one thing the film shows?",
+      "at most three questions",
+      "your suggested answer first",
+      "A clear idea gets no question",
+      "in their words",
+      "do not ask again",
+    ));
+
+  test("reads the earlier notes once the research is asked again", () =>
+    says("asked again", "`decisions/research.json`"));
+
   test("does not pick who the film is for", () => says("`Who it is for: not said`"));
+});
+
+describe("the loop rules", () => {
+  const read = (path: string) => readFileSync(path, "utf8").replace(/\s+/g, " ");
+  const loop = read("packages/hosts/templates/fv-loop.md.hbs");
+
+  test("work from the folder above the film", () =>
+    assert.ok(loop.includes("add `--film <folder>` to every command except `new`")));
+
+  test("ask the owner about a vague idea before the research is delegated", () =>
+    assert.ok(loop.includes("Before research")));
+
+  test("name the numbers that need a source as the command reference does", () => {
+    const rule = "number in `script.md` and `world.text`";
+    assert.ok(loop.includes(rule), "loop");
+    assert.ok(read("skills/fv-directing/references/commands.md").includes(rule), "reference");
+  });
 });
