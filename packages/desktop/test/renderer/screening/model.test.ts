@@ -9,7 +9,6 @@ import {
   programme,
   readiness,
   screenedGate,
-  timecode,
   toLookAt,
   watched,
 } from "../../../src/renderer/features/screening/model.ts";
@@ -266,12 +265,6 @@ describe("when Approve is possible", () => {
     expect(readiness({ ...unshown, retried, seenOutside: true })).toEqual({});
     expect(readiness(material({ unpicked: true })).approve).toBe("Pick a take to approve.");
   });
-});
-
-test("timecode counts hours, minutes, seconds and frames", () => {
-  expect(timecode(0, 30)).toBe("00:00:00:00");
-  expect(timecode(137, 30)).toBe("00:00:04:17");
-  expect(timecode(25 * 3661 + 3, 25)).toBe("01:01:01:03");
 });
 
 test("keys are the player's unless the focused control needs them", () => {

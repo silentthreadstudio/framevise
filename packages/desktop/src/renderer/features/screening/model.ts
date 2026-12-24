@@ -324,15 +324,6 @@ export function unread(format: FormatId, load: Load | undefined, seen: Seen | un
   return `The frames of the ${ratio(format)} file could not be read, so it cannot be stepped exactly. Make it again with framevise.`;
 }
 
-/** `00:00:01:15`: hours, minutes, seconds and the frame within the second. */
-export function timecode(frame: number, fps: number): string {
-  const whole = Math.round(fps);
-  const two = (n: number) => String(n).padStart(2, "0");
-  const seconds = Math.floor(frame / whole);
-  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  return [...parts, frame % whole].map(two).join(":");
-}
-
 /** `0:17.00`: minutes and seconds, to `digits` of a second. Never rounded up into the next one. */
 export function moment(seconds: number, digits = 2): string {
   const unit = 10 ** digits;
