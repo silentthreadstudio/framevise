@@ -73,8 +73,13 @@ export function Notices(props: {
       {submission?.moved && (
         <Notice as="div" className="yours">
           <p>
-            <strong>Moved since the grey film:</strong> {submission.moved.join("; ")}
+            <strong>Moved since the grey film:</strong>
           </p>
+          <ul>
+            {submission.moved.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
           <p className="muted">
             This compares the film's files and timing with the grey film you approved, not the
             picture.

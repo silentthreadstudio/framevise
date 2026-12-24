@@ -440,9 +440,13 @@ export function Room(props: RoomProps) {
     reading.film !== "unreadable"
       ? submission?.truncated
         ? submission
-        : { files, truncated: false }
+        : { ...submission, files, truncated: false }
       : gate === "film" && !submission?.files.length
-        ? { files: [{ path: "film.json", kind: "document" as const, bytes: 0 }], truncated: false }
+        ? {
+            ...submission,
+            files: [{ path: "film.json", kind: "document" as const, bytes: 0 }],
+            truncated: false,
+          }
         : submission;
   const declared = format ? shape?.formats[format] : undefined;
   const picture = file ? seen.get(file.path)?.size : undefined;
