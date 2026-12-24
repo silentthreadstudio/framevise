@@ -969,6 +969,33 @@ describe("a large file in a scene's folder", () => {
   });
 });
 
+describe("a page kept in another scene's look/", () => {
+  const WAY =
+    /b2's page .*9x16\.html is in beats\/b1\/look\/, where b1 keeps its look: move it into beats\/b2\//;
+
+  test("is refused at the grey film, with where to move it", async () => {
+    const r = await rig(stageGraph() as unknown as Json, (dir) =>
+      repage(dir, "b2", "beats/b1/look/b2"),
+    );
+    r.through("script");
+    await r.made("film/animatic");
+    assert.match(await r.submit("script"), WAY);
+  });
+
+  for (const [name, link] of [
+    ["a link into it", "beats/b1/look"],
+    ["written Look/", undefined],
+  ] as const) {
+    test(`${name} is refused too`, async () => {
+      const r = await rig(stageGraph() as unknown as Json, (dir) => {
+        if (link) symlinkSync(join(dir, link), join(dir, "pages"));
+        repage(dir, "b2", link ? "pages" : "beats/b1/Look");
+      });
+      assert.throws(() => lockOf({ dir: r.dir }), /where b1 keeps its look/);
+    });
+  }
+});
+
 describe("lockOf and moved", () => {
   test("says nothing of a film as it was, and names what differs", async () => {
     const r = await rig();

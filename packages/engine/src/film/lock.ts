@@ -156,7 +156,16 @@ function sceneFiles({ dir: root, film, beats }: FilmFolder & { film: BeatFilm })
       : [];
     for (const [format, page] of pages) {
       if (!statSync(join(root, page), { throwIfNoEntry: false })?.isFile()) continue;
-      // A page it names counts wherever it lies, a `look/` among them.
+      const holder = lookOfAnother(root, page, folders, own);
+      if (holder !== undefined) {
+        const other = film.beats[folders.indexOf(holder)]?.id;
+        throw refuse(
+          `${part.id}'s page ${page} is in ${holder}/look/, where ${other} keeps its look: ` +
+            `move it into ${own}/`,
+        );
+      }
+      // A page it names counts wherever it lies, its scene's `look/` among them.
+      // A page it names counts wherever it lies, its scene's `look/` among them.
       add(page);
       if (page.startsWith(`${own}/`)) continue;
       const served = dirname(page);
@@ -191,6 +200,32 @@ const atTop = (what: string) =>
     `${what} is at the film's top folder, where a render is served every file of the film: ` +
       "move it into a folder of its own under beats/",
   );
+
+/**
+ * The other scene's folder whose `look/` holds `page`, as written or where its links lead. A look
+ * changes freely, so a page another scene draws may not be kept in one.
+ */
+function lookOfAnother(
+  root: string,
+  page: string,
+  folders: readonly string[],
+  own: string,
+): string | undefined {
+  for (const path of [page, relative(root, realpathSync(join(root, page)))]) {
+    // A path is judged by the innermost scene folder that holds it.
+    const [home] = folders
+      .filter((f) => path.startsWith(`${f}/`))
+      .sort((a, b) => b.length - a.length);
+    if (home === undefined || home === own) continue;
+    if (
+      path
+        .slice(home.length + 1)
+        .toLowerCase()
+        .startsWith("look/")
+    )
+      return home;
+  }
+}
 
 /** The folder a later step writes to that `folder` is in, as written or where its links lead. */
 function writtenLater(root: string, folder: string): string | undefined {
