@@ -342,6 +342,9 @@ describe("job run voice", () => {
     const file = join(f.dir, "manifest.jsonl");
     const row = parsed(file);
     row.params.heard = [];
+    // Nor from what the row says was spoken.
+    delete row.params.spoken;
+    row.params.lines = ["It pays."];
     writeFileSync(file, `${JSON.stringify(row)}\n`);
     assert.deepEqual(done(await f.ask()).take, take);
     assert.equal(take.heard[0]?.said, "A cache is a sure thing.");

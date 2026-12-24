@@ -51,6 +51,9 @@ export interface Voice {
 
 const DEFAULT_VOICE = "af_heart";
 
+/** What an ask says: its lines and forms, and the hash of them and the settings. */
+type Asked = Pick<LocalVoiceInput, "lines" | "spoken" | "settings">;
+
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 /** The scheduler, keeping the handle of each job under way, which `job cancel` stops. */
@@ -138,11 +141,11 @@ export function createVoice({
   };
 
   /** The take these settings already have, its files as their row says. */
-  const takeOf = (film: Film, settings: string, id: string | undefined) => {
+  const takeOf = (film: Film, asked: Asked, id: string | undefined) => {
     for (const row of readManifest(film.dir)) {
       const params = (row.params ?? {}) as { settings?: unknown };
-      if (params.settings !== settings || (id !== undefined && row.id !== id)) continue;
-      const take = described(row);
+      if (params.settings !== asked.settings || (id !== undefined && row.id !== id)) continue;
+      const take = described(row, asked);
       if (take && intact(film.dir, row)) return { take, row };
     }
     return undefined;
@@ -180,7 +183,7 @@ export function createVoice({
           throw new Error(`the voice job ${job.status}: ${job.reason ?? "no reason"}`);
         }
         adopt(film);
-        if (!takeOf(film, input.settings, input.take)) {
+        if (!takeOf(film, input, input.take)) {
           throw new Error(
             `${takeFolder(input.take)} was made and not recorded: manifest.jsonl has another asset "${input.take}", or a file changed; ask again with another --id`,
           );
@@ -193,8 +196,8 @@ export function createVoice({
     return run;
   };
 
-  const answer = (film: Film, settings: string, id: string | undefined): VoiceJobResponse => {
-    const found = takeOf(film, settings, id);
+  const answer = (film: Film, asked: Asked, id: string | undefined): VoiceJobResponse => {
+    const found = takeOf(film, asked, id);
     if (!found) throw refuse("the take is not there: run framevise job run voice again");
     return { status: "done", ...done(film, found.take, found.row) };
   };
@@ -213,6 +216,7 @@ export function createVoice({
       const settings = createHash("sha256")
         .update(JSON.stringify(["kokoro", voice, speed, lines, forms]))
         .digest("hex");
+      const asked: Asked = { lines, ...(spoken ? { spoken } : {}), settings };
       const key = JSON.stringify([film.dir, settings, request.id ?? null]);
       let run = runs.get(key);
       // One that made its take and was not asked again: the take is looked for like any other. A
@@ -220,7 +224,7 @@ export function createVoice({
       if (run?.settled && run.failed === undefined) run = undefined;
       if (!run) {
         adopt(film);
-        if (takeOf(film, settings, request.id)) return answer(film, settings, request.id);
+        if (takeOf(film, asked, request.id)) return answer(film, asked, request.id);
         if (request.id !== undefined && taken(film, request.id)) {
           throw refuse(
             `there is a take or an asset "${request.id}" already, and it is never written over: give another --id`,
@@ -232,11 +236,9 @@ export function createVoice({
         const input: LocalVoiceInput = {
           dir: film.dir,
           take,
-          lines,
-          ...(spoken ? { spoken } : {}),
+          ...asked,
           voice,
           speed,
-          settings,
         };
         run = start(film, input);
         runs.set(key, run);
@@ -257,7 +259,7 @@ export function createVoice({
       if (run.failed !== undefined) {
         return { status: "failed", misses: [{ message: run.failed }] };
       }
-      return answer(film, settings, run.take);
+      return answer(film, asked, run.take);
     },
   };
 }
@@ -356,11 +358,9 @@ function intact(dir: string, row: Asset): boolean {
 }
 
 /** A take as its row tells it; undefined for a row this command did not write. */
-function described(row: Asset): VoiceTake | undefined {
+function described(row: Asset, asked: Asked): VoiceTake | undefined {
   const params = (row.params ?? {}) as Record<string, unknown>;
   const [audio, words] = row.files;
-  // Worked out here from what the row says was spoken: a film may bring a row with any list.
-  const spoken = VoiceLines.safeParse({ lines: params.lines, spoken: params.spoken }).data;
   const read = SaidLine.array().safeParse([params.amounts, params.numbers].flat()).data;
   return VoiceTake.safeParse({
     id: row.id,
@@ -372,7 +372,8 @@ function described(row: Asset): VoiceTake | undefined {
     credits: row.cost.credits,
     amounts: params.amounts,
     numbers: params.numbers,
-    heard: spoken && heardLines(spoken.lines, spoken.spoken, read),
+    // From the ask's own words, whose hash the row holds: a film may bring a row that says others.
+    heard: heardLines(asked.lines, asked.spoken, read),
   }).data;
 }
 
