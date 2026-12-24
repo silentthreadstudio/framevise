@@ -3,7 +3,15 @@
  * misses, the sound, the grey-film lock, the word-cut check and the approvals.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -20,7 +28,9 @@ import { approvalInputs } from "../../src/process/hashes.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, VOICE } from "../cues/film.ts";
 import { type Logged, SCREEN, screenFilm, takeFiles, wav, writeTake } from "../cues/take.ts";
+import { test as engineTest } from "../helpers/deadline.ts";
 import { tone } from "../media/fixtures.ts";
+import { reach, withHome } from "./helpers.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-played-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -437,4 +447,30 @@ describe("the checks of a film with a recording", () => {
     const [finding] = (await checked(dir, "word-cuts")).findings;
     assert.doesNotMatch(finding?.message ?? "", /does not apply/);
   });
+});
+
+describe("a voice's take is measured before the film is read", () => {
+  test("by a submit, for what it then judges", async () => {
+    const dir = folder();
+    const journal = openJournal(join(root, `journal-measured-${made}.db`));
+    try {
+      const film = { slug: "played", dir };
+      assert.equal(readFilm(dir).unmeasured?.length, 1);
+      await approvalInputs(journal, film, STAGES, "brief", new Map());
+      assert.deepEqual(readFilm(dir).unmeasured ?? [], []);
+    } finally {
+      journal.close();
+    }
+  });
+
+  engineTest("by the cues build route, which refuses a piece past it", () =>
+    withHome(async (h) => {
+      const dir = folder();
+      put(dir, "film.json", { ...json(dir, "film.json"), id: "toy" });
+      writeFileSync(join(dir, "sound/take.wav"), wav(0.5));
+      cpSync(dir, h.film, { recursive: true });
+      const engine = await reach({ home: h.home });
+      await assert.rejects(engine.cuesBuild({ film: h.film }), /is not valid/);
+    }),
+  );
 });

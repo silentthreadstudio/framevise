@@ -492,6 +492,15 @@ describe("a take carried over a beat's cut", () => {
     assert.deepEqual(sounded(playing(1, [{ from: 2.35, to: 3, at: 0 }], "b2")), ["b1"]);
   });
 
+  test("does not sound it where the first beat showed it and has no key sound", () => {
+    const refs = [
+      playing(1.4, [{ from: 1, to: 2.35, at: 0 }]),
+      playing(1, [{ from: 2.35, to: 3, at: 0 }], "b2"),
+    ];
+    const beats = { b1: beat("b1", {}), b2: own("b2") };
+    assert.deepEqual(takeSoundCues(screenFilm(refs), beats, { screen: T }), []);
+  });
+
   test("sounds it again when the second beat goes back to it", () => {
     const back = playing(2, [{ from: 2, to: 3, at: 0 }], "b2");
     assert.deepEqual(sounded(back), ["b1", "b2"]);

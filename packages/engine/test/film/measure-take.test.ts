@@ -18,6 +18,7 @@ import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { measureSounds } from "../../src/cues/index.ts";
 import { measureTakes, readFilm } from "../../src/film/read.ts";
+import { soundOf } from "../../src/media/sound.ts";
 import { beat, beatRef, film, VOICE } from "../cues/film.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-measure-"));
@@ -161,6 +162,21 @@ describe("measuring a voice's take", () => {
     const second = folder(["ok 0.6"]);
     await Promise.all([measureTakes(first, 1000), measureTakes(second, 1000)]);
     assert.deepEqual([...unmeasured(first), ...unmeasured(second)], []);
+  });
+
+  test("opens no file of one film until the film before it is measured", async () => {
+    const at = (dir: string) => join(realpathSync(dir), "v0.wav");
+    const [first, second] = [at(folder(["ok 0"])), at(folder(["ok 0"]))];
+    const order: string[] = [];
+    const before = measureSounds([first], () => {}).then(() => order.push("first measured"));
+    const after = measureSounds([second], () => order.push("second opened"));
+    await Promise.all([before, after]);
+    assert.deepEqual(order, ["first measured", "second opened"]);
+  });
+
+  test("is done by the mix, which then refuses a piece past the take", async () => {
+    const dir = folder(["ok 0"], 9);
+    await assert.rejects(soundOf(readFilm(dir), undefined, "16x9"), /is not valid/);
   });
 
   test("runs one at a time, and a film with nothing to measure never waits", async () => {
