@@ -341,7 +341,18 @@ export interface TakeSoundCue extends TakeSound {
   cue: number;
 }
 
-/** Every key sound of the film, in film order: one for each showing of an event that has one. */
+/** What a beat leaves of a source: the take frame on its last film frame, and the kinds it sounds. */
+interface Left {
+  beat: number;
+  plate: number;
+  kinds: ReadonlySet<string>;
+}
+
+/**
+ * Every key sound of the film, in film order: one for each showing of an event that has one. A
+ * beat that opens on the frame the one before it ended on, or further into the take, does not
+ * sound again what that one left on screen and sounded.
+ */
 export function takeSoundCues(
   film: BeatFilm,
   beats: Readonly<Record<string, Beat>>,
@@ -349,14 +360,30 @@ export function takeSoundCues(
 ): TakeSoundCue[] {
   const out: TakeSoundCue[] = [];
   const walked = meter();
+  const left = new Map<string, Left>();
   for (const [i, span] of spans(film).entries()) {
     const sounds = Object.hasOwn(beats, span.id) ? beats[span.id]?.takeSounds : undefined;
     if (!sounds) continue;
     const kinds = new Set<string>(SOUNDED.filter((k) => sounds[k]));
     if (kinds.size === 0) continue;
     for (const play of playing(film.beats[i] as BeatFilm["beats"][number], takes)) {
+      const list = pieces(film.fps, span, play);
+      const before = left.get(play.source);
+      const [open] = list;
+      const carried =
+        before?.beat === i - 1 &&
+        open?.from === span.from &&
+        open.from < open.to &&
+        open.plate(open.from) >= before.plate
+          ? before
+          : undefined;
+      const last = list.findLast((p) => p.from < p.to);
+      if (last) left.set(play.source, { beat: i, plate: last.plate(last.to - 1), kinds });
       walked(film.fps, span, i, play, (event, frame) => {
         if (!kinds.has(event.kind)) return;
+        if (carried && frame === span.from && event.frame <= carried.plate) {
+          if (carried.kinds.has(event.kind)) return;
+        }
         if (out.length >= TAKE_SOUNDS_MAX) {
           throw tooMuch(
             i,

@@ -466,3 +466,27 @@ describe("what one film may ask of its takes", () => {
     );
   });
 });
+
+describe("a take carried over a beat's cut", () => {
+  const own = (id: string) => ({
+    ...beat(id, {}),
+    takeSounds: { key: { asset: "tick", gainDb: 0 } },
+  });
+  const T = take(150, [["key-1", 70, "a"]]);
+  const sounded = (second: BeatRef, first = playing(1.4, [{ from: 1, to: 2.35, at: 0 }])) =>
+    takeSoundCues(screenFilm([first, second]), { b1: own("b1"), b2: own("b2") }, { screen: T }).map(
+      (c) => c.beat,
+    );
+
+  test("sounds a key once, though both beats show its frame", () => {
+    // The cut at 2.35 s is inside frame 70: the first beat ends on it, the second starts on it.
+    assert.deepEqual(sounded(playing(1, [{ from: 2.35, to: 3, at: 0 }], "b2")), ["b1"]);
+  });
+
+  test("sounds it again when the second beat goes back, or starts later", () => {
+    const back = playing(2, [{ from: 2, to: 3, at: 0 }], "b2");
+    assert.deepEqual(sounded(back), ["b1", "b2"]);
+    const later = playing(2, [{ from: 2.35, to: 3, at: 0.5 }], "b2");
+    assert.deepEqual(sounded(later), ["b1", "b2"]);
+  });
+});
