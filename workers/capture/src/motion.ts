@@ -15,7 +15,7 @@ import type { RecorderWindow } from "./init.ts";
 export type Motion = (
   screen: ScreenEndings,
   listed: (deep: boolean) => Animation[],
-) => Omit<DocumentEndings, "unseen" | "frames">;
+) => Omit<DocumentEndings, "unseen">;
 
 export interface MotionWindow {
   __motion?: Motion;
@@ -159,7 +159,7 @@ export function prepareMotion(): void {
       }
     };
     const host = window as unknown as Record<string, (...args: unknown[]) => unknown>;
-    const timers = ["setTimeout", "setInterval", "requestIdleCallback"];
+    const timers = ["setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"];
     for (const name of timers) {
       const schedule = host[name] as (...args: unknown[]) => unknown;
       host[name] = (then: unknown, ...rest: unknown[]) =>

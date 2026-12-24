@@ -185,17 +185,10 @@ shows them where a browser would have them, to about one frame, and `animationen
 menu slides open, a toast stays for the length of its bar, a splash screen of 1.2 s is filmed for 36
 frames at 30 a second. A paused one waits, and an endless one goes on. What the first page has
 running when it has loaded starts on the first frame; on a later page it starts as the page loads.
-From the first frame on, the page's `requestAnimationFrame` callbacks run on each frame, after its
-animations are there and before its picture, in one pass for each paint a screen at 60 a second would
-have made: two at 30 frames a second, in one task, so only what the second left is seen. In the
-first of the two, `performance.now()` and `Date` read its earlier time, or the latest the page has
-read since if that is later, and what the page awaits goes on before the second. A callback runs in
-the first pass after the moment it was asked for, so one asked for on a frame, by a timer, an answer
-or an ending's handler, runs after that frame. A page that comes in as a frame is taken is
-photographed before its callbacks run. A timer of the page reads an animation where it is at that
+A timer or `requestAnimationFrame` callback of the page reads an animation where it is at that
 moment, and one it begins while another is running starts then; any other code that runs between two
-frames reads it where it was on the last one. A transition taken back half way, as by a menu or a
-hover, is followed, and may end a frame after the browser's.
+frames reads it where it was on the last one. A transition taken back half way, as by a menu or a hover, is followed, and may end
+a frame after the browser's.
 
 The recorder holds each at a rate of 0 and sets its time itself. The page still reads the
 `playbackRate` it asked for, and `reverse()`, `updatePlaybackRate()`, setting `playbackRate` or
@@ -262,19 +255,15 @@ Not repeatable, and not detected:
   frame is taken: what the page does on hearing of it may land a frame apart.
 - An element that moves and fades at once under a transition may differ by a few levels of a colour
   at its edge, in a few frames: the film looks the same, its hashes do not.
-- A slide under a transition beside a box moved by `requestAnimationFrame` may, in a take now and
-  then, draw an edge differently for a few frames: faint, and again the hashes differ.
-  A film that needs equal takes of either page can ask for `"motion": "instant"`.
+- A page that moves by its own `requestAnimationFrame` beside a CSS movement may, in two takes,
+  differ in faint pixels at moving edges: the film looks the same, its hashes do not.
+  `"motion": "instant"` gives exact repeats, of this and of the element above.
 - A card revealed on scroll by an `IntersectionObserver` may start a frame later in one take.
 - A scroll-driven animation may differ while its box is scrolled a step at a time.
 - `will-change` put on an element as it moves may draw its edge differently.
 - An animated SVG shown by an `<img>` runs in real time.
-- A loop that goes through a task between two animation frames (`setTimeout`, `MessageChannel`)
-  steps once a frame: 30 times a second at 30 frames, where a browser does 60.
-- In an animation frame callback `window.event` is set, and what a callback queues as a microtask
-  runs after the other callbacks of its pass.
 - A layer moved by a `setTimeout` or `setInterval` callback, between two frames, may keep a picture
-  made there, at its edge: move it by `requestAnimationFrame`, or ask for `"motion": "instant"`.
+  made there, at its edge: ask for `"motion": "instant"`.
 - A `<meta>` refresh with a delay is timed by the browser's own clock: go on from a timer instead.
 - Other work that answers in real time is not waited for: `crypto.subtle`, the Cache API and blob
   reading among it, and IndexedDB in a web worker or a frame inside the page. A page that goes on once

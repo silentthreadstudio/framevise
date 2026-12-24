@@ -426,8 +426,6 @@ export class Take implements Film {
     // Animations end once for each frame, when all else has landed.
     let end = onFrame;
     let endedSome = false;
-    // A page that came in on this frame is photographed before its animation frames run.
-    let arrived = false;
     for (;;) {
       this.waiting = "the page's own scripts, fonts and images";
       // A few turns of the event loop, on a channel the fake clock does not hold.
@@ -448,7 +446,6 @@ export class Take implements Film {
         // A new page's are ended on this frame too, unless an ending is what led to it: two
         // pages that go to each other that way would do so for ever within one frame.
         end = onFrame && !endedSome;
-        arrived = true;
         continue;
       }
       // Quiet: all that is still on the way is held here, and the page waits for no more than that.
@@ -469,16 +466,10 @@ export class Take implements Film {
         this.waiting = "the browser to hand over its hidden parts";
         if (end) await this.parts();
         this.waiting = "the page to run what is due on this frame";
-        // One for each paint a screen at 60 a second has made since the last frame.
-        const painted = (frame: number) => Math.floor((frame * 60) / this.fps);
-        const passes = arrived ? 0 : painted(this.frame) - painted(this.frame - 1);
-        const { ended, left } = await this.page.evaluate(
-          async ([end, passes]) => {
-            const screen = (window as unknown as EndingsWindow).__ends;
-            return { ended: await screen?.round(end, passes), left: screen?.left() };
-          },
-          [end, passes] as const,
-        );
+        const { ended, left } = await this.page.evaluate(async (end) => {
+          const screen = (window as unknown as EndingsWindow).__ends;
+          return { ended: await screen?.round(end), left: screen?.left() };
+        }, end);
         end = false;
         // The page that is leaving is photographed first: it is brought in for the next frame.
         // So no page is passed over whole, however soon its ending sends it on.

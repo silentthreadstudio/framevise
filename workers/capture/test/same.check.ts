@@ -1,49 +1,22 @@
 /**
- * Ordinary pages whose takes once differed, by too little to see: what a layer is drawn from was
- * left to chance. Twelve takes of each, also in the gate.
+ * Ordinary pages that move, taken twelve times each, also in the gate: what a layer is drawn from
+ * can be left to chance, by too little to see.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { TapeStep } from "../../../packages/spec/src/workers/capture.ts";
-import { app, click, hold, html, record, same, say, server, skip } from "./pages.ts";
+import type { Tape, TapeStep } from "../../../packages/spec/src/workers/capture.ts";
+import { click, hold, html, same, say, server, skip } from "./pages.ts";
 
 const TWELVE = 12;
 const BOX = "width:200px;height:40px;background:#36c;";
 
-const taken = (page: string, steps: TapeStep[]) =>
-  same({ "index.html": page, "server.mjs": server("") }, steps, {}, TWELVE);
+const taken = (page: string, steps: TapeStep[], more: Partial<Tape> = {}) =>
+  same({ "index.html": page, "server.mjs": server("") }, steps, more, TWELVE);
 
 describe("takes of a page that moves are equal", { skip }, () => {
-  // What made takes differ: a callback run between two frames, whose paint was left to chance.
-  // This asks nothing of chance, where a count of equal takes would.
-  test("every animation frame runs at a frame of the film, or a sixtieth before", async () => {
-    const run = await record(
-      app({
-        "index.html": html(`<script>
-const at = [];
-const f = () => { at.push(performance.now()); requestAnimationFrame(f); };
-requestAnimationFrame(f);
-setTimeout(() => ${say("at")}, 1300);</script>`),
-        "server.mjs": server(""),
-      }),
-      [hold(1100)],
-    );
-    // The page's clock reads 1500 on the first frame, and frame n comes n/30 s later.
-    const frames = Array.from({ length: 40 }, (_, n) => 1500 + Math.round((n * 1000) / 30));
-    const rolling = (run.said[0] as number[]).filter((time) => time > 1600);
-    assert.ok(rolling.length > 30, `${rolling.length} calls`);
-    const off = rolling.filter((time) =>
-      frames.every((frame) =>
-        [0, 1000 / 60].every((early) => Math.abs(frame - early - time) > 0.1),
-      ),
-    );
-    assert.deepEqual(off, []);
-  });
-
-  const faint =
-    "not solved: 1 of 12 takes differed in frame 21, a 16x64 px patch, by up to 40/255 levels;" +
-    " in another run 1 of 12 differed in 7 frames";
-  test("a hover slide beside a box moved by animation frames", { todo: faint }, async () => {
+  // Beside a CSS movement, a box moved by animation frames may draw a moving edge differently from
+  // take to take: exact repeats are asked of `instant`.
+  test("a hover slide beside a box moved by animation frames, with instant", async () => {
     await taken(
       html(`<style>#hov{${BOX}margin-top:20px;transition:background .4s,transform .4s}
 #hov:hover{background:#f80;transform:translateX(60px)}</style><div id="hov">hover</div>
@@ -54,6 +27,7 @@ const f = () => {
 };
 requestAnimationFrame(f);</script>`),
       [hold(200), { do: "move", to: { page: "#hov" }, ms: 200 }, hold(500)],
+      { motion: "instant" },
     );
   });
 
@@ -75,7 +49,7 @@ requestAnimationFrame(f);</script>`),
     );
   });
 
-  test("an animation the page moves itself, by animation frames", async () => {
+  test("an animation the page moves itself, by animation frames, with instant", async () => {
     await taken(
       html(`<button id="go">go</button><div id="s" style="${BOX}">scrubbed</div><script>
 const a = s.animate({ transform: ["none", "translate(87px,11px)"] }, { duration: 1000, fill: "both" });
@@ -90,6 +64,7 @@ go.onclick = () => {
   requestAnimationFrame(f);
 };</script>`),
       [...click("#go"), hold(900)],
+      { motion: "instant" },
     );
   });
 

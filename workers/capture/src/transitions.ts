@@ -31,7 +31,6 @@ export function prepareTransitions(notice: string): void {
     },
     hold: () => false,
     unseen: () => [],
-    frames: () => false,
   });
 
   const Channel = window.MessageChannel;

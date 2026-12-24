@@ -11,7 +11,6 @@ import {
 import { openEditor } from "./editor.ts";
 import { type EndingsWindow, keepPaint, prepareEndings } from "./endings.ts";
 import { copyApp, overlaps } from "./folders.ts";
-import { prepareFrames } from "./frames.ts";
 import { type Gate, openGate } from "./gate.ts";
 import { MARK, prepareDocument } from "./init.ts";
 import { hashFolder, sha256, watchMemory } from "./measure.ts";
@@ -310,10 +309,7 @@ export async function capture(
       await context.addInitScript(prepareDocument, [tape.seed, MARK] as [number, string]);
       await context.addInitScript(prepareTransitions, APART_TRANSITION);
       await context.addInitScript(prepareScrolls, SMOOTH_SCROLL);
-      if (onFilmClock) {
-        await context.addInitScript(prepareMotion);
-        await context.addInitScript(prepareFrames);
-      }
+      if (onFilmClock) await context.addInitScript(prepareMotion);
       await context.addInitScript(prepareSmil);
       await context.addInitScript(prepareEndings);
       await page.goto(`${ORIGIN}/_rig/screen.html`);
