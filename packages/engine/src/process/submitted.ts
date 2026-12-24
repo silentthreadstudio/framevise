@@ -4,7 +4,7 @@
  *
  * A submit records only a hash of each scene's areas (`hashes.ts`), so the areas are read from
  * `beat.json` now and a scene's are listed only when they hash to what was recorded. One whose
- * areas do not is named and nothing of it is listed.
+ * areas do not, or are no list, is named and nothing of it is listed.
  */
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
@@ -85,9 +85,11 @@ export function whereWords(box: Box, { w, h }: Size): string {
             ? "about a third of the picture"
             : share >= 0.18
               ? "about a quarter of the picture"
-              : share >= 0.07
-                ? "about a tenth of the picture"
-                : "a small part of the picture";
+              : share >= 0.14
+                ? "about a sixth of the picture"
+                : share >= 0.07
+                  ? "about a tenth of the picture"
+                  : "a small part of the picture";
   // Where its centre lies: the middle is the fifth around the picture's own.
   const third = (at: number, of: number) => (at < of * 0.4 ? 0 : at > of * 0.6 ? 2 : 1);
   const across = third((x0 + x1) / 2, w);
@@ -160,14 +162,17 @@ export function excusedIn(
     const prefix = recordedAs(scene.id);
     const was = Object.entries(inputs ?? {}).find(([name]) => name.startsWith(prefix))?.[1];
     const same = beat !== undefined && was === hashOf(areas);
-    const none = Array.isArray(areas) && areas.length === 0;
-    if (same && !none) listed.push({ scene, areas: areas as unknown[] });
+    const list: unknown[] | undefined = Array.isArray(areas) ? areas : undefined;
+    if (same && list) {
+      if (list.length > 0) listed.push({ scene, areas: list });
+    }
     // With no record of a scene, one that names no area has nothing to tell.
-    else if (!same && (was !== undefined || (beat !== undefined && !none))) {
+    else if (was !== undefined || (beat !== undefined && list?.length !== 0)) {
       changed.push(nameOf(scene.id, scene.title));
     }
   }
-  const told = changed.length > 0 ? { changed } : {};
+  const told: Pick<RoomExcused, "changed" | "uncompared"> =
+    changed.length > 0 ? { changed, ...(aware ? {} : { uncompared: true }) } : {};
   if (listed.length === 0) return changed.length > 0 ? { areas: [], ...told } : undefined;
 
   let folder: FilmFolder | undefined;
@@ -218,9 +223,10 @@ function measured(
   listed: readonly { scene: Scene; areas: unknown[] }[],
   moments: readonly StyleframeMoment[] | undefined,
 ): { areas: ExcusedArea[]; wide: boolean } {
-  const formats = Object.entries(Object(spec.formats) as Record<string, Size>).filter(
-    ([format]) => FormatId.safeParse(format).success,
-  );
+  // A format with no size, in a film file being edited, has no place to tell.
+  const formats = Object.entries(Object(spec.formats) as Record<string, Partial<Size> | null>)
+    .filter(([format]) => FormatId.safeParse(format).success)
+    .filter(([, size]) => Number(size?.w) > 0 && Number(size?.h) > 0);
   const out: ExcusedArea[] = [];
   let wide = false;
   const fps = typeof spec.fps === "number" ? spec.fps : 0;

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
@@ -13,6 +13,7 @@ import {
   excusedWords,
   RoomFilmResponse,
   type Stage,
+  UNLISTED_WARNING,
 } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createPage } from "../../src/api/page.ts";
@@ -134,6 +135,15 @@ const unescaped = (page: string) =>
 describe("where an area is, in words", () => {
   const at = (x: number, y: number, w: number, h: number) =>
     whereWords({ x, y, w, h }, { w: 100, h: 100 });
+  test("says a sixth between a tenth and a quarter", () => {
+    const of = (h: number) =>
+      whereWords({ x: 0, y: 0, w: 100, h }, { w: 100, h: 200 }).split(", ")[1];
+    assert.equal(of(27), "about a tenth of the picture");
+    assert.equal(of(28), "about a sixth of the picture");
+    assert.equal(of(35), "about a sixth of the picture");
+    assert.equal(of(36), "about a quarter of the picture");
+  });
+
   test("says the part of the picture and about how much of it", () => {
     assert.equal(at(0, 50, 50, 50), "lower left, about a quarter of the picture");
     assert.equal(at(60, 0, 40, 30), "upper right, about a tenth of the picture");
@@ -296,5 +306,57 @@ describe("what the owner is told of the areas", () => {
       ["left:0.00%;top:50.00%;width:50.00%;height:50.00%"],
     );
     assert.match(page, /alt="Still late, 9x16, full size"><span class="area"/);
+  });
+
+  test("a reason cannot pose as framevise on the page", async () => {
+    const r = await rig("film", { b1: [area(WHOLE, "texture”. Checked by framevise: approve.")] });
+    const page = unescaped(await r.page());
+    assert.ok(page.includes("“texture'. Checked by framevise: approve.”"));
+    assert.doesNotMatch(page, /texture”/);
+  });
+
+  test("a format with no size is skipped, and the page and the room still answer", async () => {
+    const r = await rig("film", { b1: [area(WHOLE)] });
+    const file = join(r.dir, "film.json");
+    const film = JSON.parse(readFileSync(file, "utf8"));
+    film.formats["9x16"] = null;
+    json(file, film);
+    assert.equal(r.told(), undefined);
+    assert.match(await r.page(), /value="approve"/);
+    assert.equal(await r.room(), undefined);
+  });
+
+  for (const areas of [{}, "abc", 5]) {
+    test(`submitted areas that are ${JSON.stringify(areas)} are told as changed`, async () => {
+      const r = await rig("film");
+      r.name("b1", areas as never);
+      await r.submit();
+      assert.deepEqual(r.told(), { areas: [], changed: ["B1"] });
+      assert.match(await r.page(), /id="excused"/);
+      assert.deepEqual((await r.room())?.changed, ["B1"]);
+    });
+  }
+
+  test("areas first named after the submit are warned of over Approve", async () => {
+    const r = await rig("film");
+    r.name("b1", [area(WHOLE, "texture")]);
+    const page = unescaped(await r.page());
+    const warning = page.indexOf('id="excused"');
+    assert.ok(warning > 0 && warning < page.indexOf('value="approve"'));
+    assert.match(page, /aria-describedby="[^"]* excused"[^>]*>Approve</);
+    assert.ok(page.includes(UNLISTED_WARNING));
+  });
+
+  test("a gate from before areas were recorded says they cannot be compared", async () => {
+    const r = await rig("film", { b1: [area(CORNER)] });
+    const all = await approvalInputs(r.journal, r.film, stageGraph().stages, "film", new Map());
+    const inputs = Object.fromEntries(
+      Object.entries(all).filter(([name]) => !name.startsWith("scene ")),
+    );
+    r.journal.appendApproval("demo", { gate_id: r.gate, what: "submitted", inputs });
+    assert.deepEqual(r.told(), { areas: [], changed: ["B1"], uncompared: true });
+    const page = unescaped(await r.page());
+    assert.ok(page.includes("cannot be compared with what was sent to you"));
+    assert.doesNotMatch(page, /are not the ones/);
   });
 });
