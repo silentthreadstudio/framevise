@@ -97,6 +97,7 @@ import {
   hyperframesRunner,
   pageCopies,
 } from "../jobs/hyperframes.ts";
+import { type LocalVoiceOptions, localVoiceRunner } from "../jobs/local-voice.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { PEAKS } from "../jobs/peaks.ts";
@@ -117,6 +118,7 @@ import {
   sketchOutputs,
   sketchUnit,
 } from "./sketches.ts";
+import { cancellable, createVoice, type Voice } from "./voice.ts";
 
 /**
  * Memory left to the owner and the system, GB (GiB). Renders get the rest of the machine: 11 GB on
@@ -137,6 +139,8 @@ export interface WorkOptions {
   freeDiskGb?: FreeDisk;
   /** How the audio worker is run; its own folder and `uv` when absent. */
   mix?: MixRunnerOptions & { searchPath?: string };
+  /** How the local voice is run; the audio worker and `uv` when absent. */
+  voice?: LocalVoiceOptions;
   /** Told after each listing of a folder a render hashes; a test moves the film there. */
   onListed?: () => void;
 }
@@ -145,6 +149,8 @@ export interface Work {
   render(film: Film, request: RenderRequest): Promise<RenderResponse>;
   assemble: Make["assemble"];
   mix: Make["mix"];
+  voice: Voice["voice"];
+  cancelJob: ReturnType<typeof cancellable>["cancel"];
   /** Cancels every job and waits for its processes to exit. */
   close(): Promise<void>;
 }
@@ -197,14 +203,26 @@ export function createWork({
   const totalGb = options.totalMemGb ?? totalmem() / 2 ** 30;
   const budgetGb = totalGb - OWNER_RESERVE_GB;
   const freeDiskGb = diskSpace(options.freeDiskGb);
-  const scheduler = createScheduler({
+  const made = createScheduler({
     journal,
     log,
-    runners: [hyperframesRunner(options.hyperframes), mixRunner(options.mix), assembleRunner()],
+    runners: [
+      hyperframesRunner(options.hyperframes),
+      mixRunner(options.mix),
+      assembleRunner(),
+      localVoiceRunner(options.voice),
+    ],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
     machine: { memBudgetGb: Math.max(budgetGb, Number.MIN_VALUE), gpuSlots: 1 },
     ...(options.spawn ? { spawn: options.spawn } : {}),
     ...(options.headroom ? { headroom: options.headroom } : {}),
+  });
+  const { scheduler, cancel } = cancellable(made, journal);
+  const { voice } = createVoice({
+    journal,
+    scheduler,
+    log,
+    ...(options.voice ? { options: options.voice } : {}),
   });
   /** Renders not yet answered, by request and the hash of what they render. */
   const renders = new Map<string, Render>();
@@ -557,6 +575,8 @@ export function createWork({
     },
     assemble,
     mix,
+    voice,
+    cancelJob: cancel,
     close: () => scheduler.close(),
   };
 }

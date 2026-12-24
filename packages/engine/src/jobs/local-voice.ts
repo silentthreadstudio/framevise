@@ -1,0 +1,239 @@
+/**
+ * The `voice-kokoro` job: the audio worker speaks the lines, then finds their words, in one place
+ * in the queue. Both are made in a folder of their own and moved in whole once both read, so a job
+ * that fails, is cancelled or dies leaves no take. `uv` runs with `--no-sync`: a job installs and
+ * downloads nothing. The lines reach the worker in a job file, never through a shell.
+ *
+ * The take's manifest row is left in `.fv/voice/<take>.json` before the take is moved in. The row
+ * is written into the manifest only from there, and only when the journal's done job holds the
+ * same hashes (`api/voice.ts`), so an engine stopped between the two still adopts the take, and a
+ * take no job finished is never trusted.
+ */
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import {
+  AlignOutput,
+  type Asset,
+  type SaidLine,
+  SpeakOutput,
+  type VoiceLines,
+  WorkerResult,
+} from "@framevise/spec";
+import { parseWords } from "../cues/index.ts";
+import { filmPath } from "../film/confine.ts";
+import { fileDigest } from "../film/fingerprint.ts";
+import { readFilmJson } from "../film/read.ts";
+import { probe } from "../media/measure.ts";
+import { AUDIO_WORKER } from "./mix.ts";
+import { declared, PEAKS } from "./peaks.ts";
+import type { RunContext, Runner } from "./runner.ts";
+
+export const VOICE_KIND = "voice-kokoro";
+/** The aligner's time step, `STEP` in `workers/audio/fv_audio/align.py`; a test holds them equal. */
+export const ALIGNER_STEP_MS = 80;
+/** The most one take runs: what one `align` job takes (`LIMIT` in the same file). */
+export const TAKE_SECONDS_MAX = 120;
+/** The folder of the pending rows, under `.fv`, which no fingerprint counts. */
+export const PENDING_ROWS = ".fv/voice";
+
+export interface LocalVoiceOptions {
+  /** The audio worker's folder; `AUDIO_WORKER` when absent. */
+  worker?: string;
+  /** What runs in place of the worker's `uv run …` command line; a stand-in in tests. */
+  command?: (argv: readonly string[]) => readonly string[];
+  /** Where `uv` is looked for; the engine's PATH when absent. */
+  searchPath?: string;
+}
+
+export interface LocalVoiceInput extends VoiceLines {
+  /** The film folder. */
+  dir: string;
+  /** The take's name: its folder under `voice/` and its asset id. */
+  take: string;
+  voice: string;
+  speed: number;
+  /** A hash of the lines and settings. */
+  settings: string;
+}
+
+/** A take's manifest row, waiting for its job to be done. */
+export interface PendingRow {
+  job: string;
+  row: Asset;
+}
+
+export const takeFolder = (take: string) => `voice/${take}`;
+export const pendingRow = (take: string) => `${PENDING_ROWS}/${take}.json`;
+
+const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+
+/** What installs the local voice, and how big it is. */
+export function installHelp(worker: string): string {
+  const uv = (rest: string) => rest.replace("@", quoted(worker));
+  return (
+    "to install the local voice (Apple silicon, macOS 15 or later; about 1.6 GB of models, once, " +
+    `and Python packages), run: ${uv("uv sync --project @ --inexact --group speaking")}; ` +
+    `${uv("uv run --project @ fetch-models speaking")} (342 MB); ` +
+    `${uv("uv run --project @ fetch-models aligning")} (1277 MB)`
+  );
+}
+
+/** Why the voice cannot run here, in words that say what to run; undefined when it can. */
+export function cannotSpeak(options: LocalVoiceOptions = {}): string | undefined {
+  if (options.command) return undefined;
+  const worker = options.worker ?? AUDIO_WORKER;
+  if (!existsSync(join(worker, "pyproject.toml"))) {
+    return `framevise job run voice needs the audio worker's folder, and there is none at ${worker}: run the engine from a framevise checkout`;
+  }
+  const places = (options.searchPath ?? process.env.PATH ?? "").split(delimiter);
+  if (!places.some((place) => place !== "" && existsSync(join(place, "uv")))) {
+    return "framevise job run voice needs uv to run the audio worker, and there is none on the engine's PATH: install uv and start the engine again";
+  }
+  // Without it, `uv run` would make an empty one, and fetch a Python for it if none is there.
+  if (!existsSync(join(worker, ".venv"))) {
+    return `the local voice is not installed, and nothing was downloaded: ${installHelp(worker)}`;
+  }
+  return undefined;
+}
+
+export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
+  const { worker = AUDIO_WORKER, command } = options;
+
+  /** One worker task through its job file; its output, or what it said went wrong. */
+  const task = async (name: "speak" | "align", input: object, dir: string, ctx: RunContext) => {
+    const job = join(dir, `${name}.json`);
+    const result = join(dir, `${name}.result.json`);
+    writeFileSync(job, JSON.stringify({ id: ctx.job, task: name, input }));
+    const argv = ["uv", "run", "--no-sync", "--project", worker, name];
+    argv.push("--in", job, "--out", result);
+    const exit = await ctx.exec(command ? command(argv) : argv, {});
+    const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
+    const died = (what: string) =>
+      new Error(`the voice worker ${what} (${how}): ${exit.stderr.trim() || "no output"}`);
+    if (exit.error || !existsSync(result)) {
+      throw died(existsSync(result) ? "did not finish" : "wrote no result");
+    }
+    const said = WorkerResult.parse(JSON.parse(readFileSync(result, "utf8")));
+    if (!said.ok) {
+      const missing = /install group|fetch-models/.test(said.error);
+      const help = missing ? `; nothing was downloaded: ${installHelp(worker)}` : "";
+      throw new Error(`the voice could not ${name}: ${said.error}${help}`);
+    }
+    if (exit.code !== 0) throw died("failed after writing its result");
+    return said.output;
+  };
+
+  return {
+    kind: VOICE_KIND,
+    resources: () => declared(PEAKS[VOICE_KIND]),
+    run: async (raw, ctx) => {
+      const input = raw as LocalVoiceInput;
+      const { dir, take, lines, spoken, voice, speed, settings } = input;
+      const folder = takeFolder(take);
+      mkdirSync(filmPath(dir, "voice"), { recursive: true });
+      for (const entry of readdirSync(filmPath(dir, "voice"))) {
+        if (entry.startsWith(`.${take}.`) && entry.endsWith(".tmp")) {
+          rmSync(filmPath(dir, `voice/${entry}`, { linkItself: true }), {
+            recursive: true,
+            force: true,
+          });
+        }
+      }
+      /** A take is never written over. */
+      const free = () => {
+        if (lstatSync(filmPath(dir, folder, { linkItself: true }), { throwIfNoEntry: false })) {
+          throw new Error(`${folder} is there already, and a take is never written over`);
+        }
+      };
+      free();
+      const temp = `voice/.${take}.${randomUUID()}.tmp`;
+      const jobs = mkdtempSync(join(tmpdir(), "fv-voice-"));
+      let kept = false;
+      try {
+        mkdirSync(filmPath(dir, temp));
+        const outDir = filmPath(dir, temp);
+        const forms = spoken ? { spoken } : {};
+        const made = SpeakOutput.parse(
+          await task("speak", { lines, voice, speed, ...forms, outDir }, jobs, ctx),
+        );
+        const audio = filmPath(dir, `${temp}/take.wav`);
+        const { duration } = await probe(audio, ctx.exec);
+        if (duration > TAKE_SECONDS_MAX) {
+          throw new Error(
+            `the lines make ${Math.ceil(duration)} s of speech, and a take may be ${TAKE_SECONDS_MAX} s at most: ` +
+              "shorten voice/lines.json",
+          );
+        }
+        ctx.progress(0.5);
+        const found = AlignOutput.parse(
+          await task("align", { audio, lines, ...forms, outDir }, jobs, ctx),
+        );
+        if (parseWords(readFilmJson(dir, `${temp}/words.json`)).length === 0) {
+          throw new Error("the voice worker found no words");
+        }
+        const files = [];
+        for (const file of ["take.wav", "words.json"]) {
+          const sha256 = await fileDigest(filmPath(dir, `${temp}/${file}`), { signal: ctx.signal });
+          files.push({ path: `${folder}/${file}`, sha256 });
+        }
+        const row: Asset = {
+          id: take,
+          kind: "audio",
+          files,
+          tool: "framevise job run voice",
+          model: made.model,
+          capability: "voice",
+          provider: "kokoro",
+          params: {
+            voice,
+            speed,
+            lines,
+            ...forms,
+            settings,
+            seconds: Number(duration.toFixed(3)),
+            revision: made.revision,
+            aligner: { model: found.model, revision: found.revision, stepMs: ALIGNER_STEP_MS },
+            amounts: both(made.amounts, found.amounts),
+            numbers: both(made.numbers, found.numbers),
+          },
+          cost: { credits: 0 },
+          licence: { id: "Apache-2.0", commercial: "yes" },
+          made: { job: ctx.job, at: new Date().toISOString() },
+        };
+        mkdirSync(filmPath(dir, PENDING_ROWS), { recursive: true });
+        const pending: PendingRow = { job: ctx.job, row };
+        const part = `${pendingRow(take)}.tmp`;
+        writeFileSync(filmPath(dir, part), JSON.stringify(pending));
+        renameSync(filmPath(dir, part), filmPath(dir, pendingRow(take)));
+        ctx.signal.throwIfAborted();
+        free();
+        renameSync(filmPath(dir, temp), filmPath(dir, folder));
+        kept = true;
+        const from = { sound: settings };
+        return { credits: 0, made: files.map((file) => ({ ...file, from })) };
+      } finally {
+        rmSync(filmPath(dir, temp), { recursive: true, force: true });
+        if (!kept) rmSync(filmPath(dir, pendingRow(take)), { force: true });
+        rmSync(jobs, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+/** The lines of the two tasks, each once: `align` also lists a word it has no words for. */
+function both(a: SaidLine[] = [], b: SaidLine[] = []): SaidLine[] {
+  const all = new Map([...a, ...b].map((s) => [JSON.stringify(s), s]));
+  return [...all.values()];
+}

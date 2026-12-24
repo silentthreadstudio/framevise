@@ -105,6 +105,23 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   seconds, then where it starts in the beat.
 - `{{profile.cli.name}} asset add --synth tick|knock|swish [--id <id>] --json`: adds one of framevise's own effects
   as `synth-<name>`, or `<id>`. Each film gets its own version of each.
+- `{{profile.cli.name}} job run voice [--with <provider>] [--voice <name>] [--speed <n>] [--id <take>] --json`: gives
+  the film a spoken take and its timed words with the free local voice (Kokoro); nothing leaves the Mac. First write
+  what it says in `voice/lines.json`: `{"lines": ["A cache is a bet."], "spoken": {"$5": "five dollars"}}`, each
+  line word for word as `script.md` has it, `spoken` for how odd names and every amount are said. `--voice` is a
+  Kokoro English voice (`af_heart` without it) and `--speed` 0.8 to 2. It makes `voice/<take>/take.wav` and
+  `words.json` and one row of `manifest.jsonl`; a take is never written over, and the same lines and settings again
+  answer with the take they have. It is allowed on the script, beat,
+  assemble and film steps. It needs `uv` and the local voice installed; when it is not, the refusal says what to run
+  and how big it is, and installs nothing: ask the user first. It answers within 45 seconds; while `status` is
+  `pending`, run the same command again (a render under way makes it wait, and `reason` says so). `done` returns
+  `take` with its `seconds`, its `credits` (0) and `amounts` and `numbers` as said, `sources` and a `note`. Read each
+  amount and number as said, and have the user listen to the take, before anything is timed to it. Then make
+  `"sources"` in `film.json` the list returned and set each beat's `voice` slice and length from the words.
+  `submit script` refuses a take whose files changed and a spoken line that `script.md` does not hold.
+- `{{profile.cli.name}} job list --json`: the film's jobs, each with its `id`, `kind`, `status`, `reason` and
+  `credits`.
+- `{{profile.cli.name}} job cancel <id> --json`: stops one of them.
 - `{{profile.cli.name}} mix [--beat <id>] [--format <id>] --json`: mixes the film's sound, or one beat's: the
   voice, music and effects it has, any of them alone, in every format unless `--format` names one. It writes sound
   only, to `.fv/sound/<video path without .mp4>/` (`voice.wav`, `music.wav`, `effects.wav`, `mix.wav`); `assemble`

@@ -18,6 +18,7 @@ import {
   GateWaitRequest,
   ImportRequest,
   type ImportResponse,
+  JobCancelRequest,
   MixRequest,
   NewFilmRequest,
   type NewFilmResponse,
@@ -28,6 +29,7 @@ import {
   StatusRequest,
   type StatusResponse,
   SubmitRequest,
+  VoiceJobRequest,
 } from "@framevise/spec";
 import { measureTakes } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
@@ -51,7 +53,7 @@ export interface ApiOptions {
   films: Films;
   /**
    * The renders and videos, which go through the scheduler; without it there is no `render` and no
-   * `assemble` or `mix` route.
+   * `assemble`, `mix` or `job` route.
    */
   work?: Work;
   /** The engine home: a new or imported film joins its registry. */
@@ -172,6 +174,14 @@ export function createApi(options: ApiOptions): Handler {
     routes.mix = (body) => {
       const request = parseRecord(MixRequest, body, "request");
       return work.mix(films.byDir(request.film), request);
+    };
+    routes["job/voice"] = (body) => {
+      const request = parseRecord(VoiceJobRequest, body, "request");
+      return work.voice(films.byDir(request.film), request);
+    };
+    routes["job/cancel"] = (body) => {
+      const { film, id } = parseRecord(JobCancelRequest, body, "request");
+      return work.cancelJob(films.byDir(film), id);
     };
   }
 

@@ -35,6 +35,15 @@ export {
   RENDER_STAMP,
 } from "./hyperframes.ts";
 export {
+  ALIGNER_STEP_MS,
+  cannotSpeak,
+  type LocalVoiceInput,
+  type LocalVoiceOptions,
+  localVoiceRunner,
+  TAKE_SECONDS_MAX,
+  VOICE_KIND,
+} from "./local-voice.ts";
+export {
   AUDIO_WORKER,
   MIX_KIND,
   type MixJobInput,

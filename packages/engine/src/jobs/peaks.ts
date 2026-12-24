@@ -43,6 +43,13 @@ export const PEAKS = {
       "music: 2.05 GB at 88 s and 7.3 GB at 352 s (2026-12-23); declared as 0.3 GB and 1.4 GB a " +
       "minute (MIX_GB_PER_MINUTE)",
   },
+  "voice-kokoro": {
+    memGb: 4,
+    gpu: "heavy",
+    source:
+      "the audio worker's peak footprint on an M1 Pro, 16 GB: 3.6 GB to speak its longest single " +
+      "chunk and 3.9 GB to align 116 s (workers/audio/README.md); one job does the one after the other",
+  },
   "voice-elevenlabs": {
     memGb: 0,
     gpu: "none",

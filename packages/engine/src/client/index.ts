@@ -29,6 +29,8 @@ import {
   GateWaitResponse,
   type ImportRequest,
   ImportResponse,
+  type JobCancelRequest,
+  JobCancelResponse,
   type MixRequest,
   MixResponse,
   type NewFilmRequest,
@@ -44,6 +46,8 @@ import {
   Step,
   type SubmitRequest,
   SubmitResponse,
+  type VoiceJobRequest,
+  VoiceJobResponse,
 } from "@framevise/spec";
 import {
   claimStart,
@@ -158,6 +162,10 @@ export interface EngineClient {
   assemble(request: AssembleRequest): Promise<AssembleResponse>;
   /** Mixes the film's or a beat's sound; `pending` means make the same request again. */
   mix(request: MixRequest): Promise<MixResponse>;
+  /** Makes a film's spoken take; `pending` means make the same request again. */
+  voice(request: VoiceJobRequest): Promise<VoiceJobResponse>;
+  /** Stops one of a film's jobs. */
+  jobCancel(request: JobCancelRequest): Promise<JobCancelResponse>;
   /** Runs the film's checks; `pending` means ask again with the run it names. */
   check(request: CheckRequest): Promise<CheckAnswer>;
   /** Copies a file, or one of the engine's effects, into a film and records it. */
@@ -292,6 +300,8 @@ export function clientOn(paths: EnginePaths): EngineClient {
     render: async (request) => RenderResponse.parse(await post("render", request)),
     assemble: async (request) => AssembleResponse.parse(await post("assemble", request)),
     mix: async (request) => MixResponse.parse(await post("mix", request)),
+    voice: async (request) => VoiceJobResponse.parse(await added("job/voice", request)),
+    jobCancel: async (request) => JobCancelResponse.parse(await added("job/cancel", request)),
     check: async (request) => CheckAnswer.parse(await post("check", request)),
     assetAdd: async (request) => AssetAddResponse.parse(await added("asset/add", request)),
     cuesBuild: async (request) => CuesBuildResponse.parse(await post("cues/build", request)),
