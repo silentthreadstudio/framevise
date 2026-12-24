@@ -25,6 +25,14 @@ describe("LookTestPlan", () => {
     assert.ok(fails({ ...plan, failed: { why: "no other way" } }));
     assert.ok(fails({ ...plan, failed: { why: "two\nlines", instead: "one" } }));
   });
+
+  test("holds the agent's words to 500 characters each", () => {
+    const long = "a".repeat(501);
+    const most = "a".repeat(500);
+    assert.ok(!fails({ ...plan, failed: { why: most, instead: most } }));
+    assert.ok(fails({ ...plan, failed: { why: long, instead: "one" } }));
+    assert.ok(fails({ ...plan, failed: { why: "one", instead: long } }));
+  });
 });
 
 describe("EarlyTest", () => {

@@ -7,6 +7,10 @@ import { z } from "zod";
 // Nothing of `api/` here: job rows and submissions use these shapes, which would close a circle.
 import { FilePath, FormatId, Slug, TextLine } from "./common.ts";
 
+/** The longest a line of the test that the owner reads may be, in characters. */
+export const LOOK_TEST_LINE_MAX = 500;
+const Said = TextLine.max(LOOK_TEST_LINE_MAX, `must be at most ${LOOK_TEST_LINE_MAX} characters`);
+
 /** A moment: a scene, and seconds from its start. */
 const CutPoint = z.strictObject({ beat: Slug, t: z.number().nonnegative() });
 
@@ -15,7 +19,7 @@ export const LookTestPlan = z.strictObject({
   /** Not in the test; everything between the two is. */
   to: CutPoint,
   /** The agent's word that the test failed, and what it offers instead. */
-  failed: z.strictObject({ why: TextLine, instead: TextLine }).optional(),
+  failed: z.strictObject({ why: Said, instead: Said }).optional(),
 });
 export type LookTestPlan = z.infer<typeof LookTestPlan>;
 
