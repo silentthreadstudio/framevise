@@ -1389,4 +1389,11 @@ describe("what a person meets at a gate that waits", () => {
     assert.match(said, /film\.json is not JSON; fix it, then run framevise submit film/);
     assert.doesNotMatch(said, /No render, mix or assemble/);
   });
+
+  test("a copied film folder is told what to do", async () => {
+    const r = await rig();
+    const copy = join(tmp, `copy-${++films}`);
+    cpSync(r.dir, copy, { recursive: true });
+    assert.throws(() => r.films.byDir(copy), /is not registered.*framevise new/);
+  });
 });

@@ -434,7 +434,15 @@ export function openFilms(options: FilmsOptions): Films {
       const known = byDir.get(real);
       if (known) return known;
       const entry = readRegistry(registry).find((e) => realpathOf(e.dir) === real);
-      if (!entry) throw notFound(`film ${JSON.stringify(path)} is not registered`);
+      if (!entry) {
+        const where = JSON.stringify(path);
+        throw notFound(
+          `film ${where} is not registered: framevise does not add a folder that was copied or ` +
+            "moved here. Put it back where it was made, or make a new film with framevise new " +
+            "and copy your scenes and research into that folder",
+        );
+      }
+
       return load(real, entry.definition);
     },
     byGate: (gateId) => {
