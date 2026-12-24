@@ -126,15 +126,20 @@ function answers(host: Host | undefined, values: Input["values"]): Given {
   };
 }
 
-/** The answer; for a person, the PATH command is printed by itself, as it is to be typed. */
+/**
+ * The answer; for a person, the PATH command is printed by itself, as it is to be typed, and at a
+ * terminal the next step is the last line.
+ */
 function installed(body: Awaited<ReturnType<typeof install>>): Answer {
   const { path_fix: fix, ...rest } = body;
-  if (fix === undefined) return { body };
+  const said = { lines: [`framevise: next: ${body.next}`] };
+  if (fix === undefined) return { body, said };
   const lasts = fix.includes("export PATH=")
     ? " (an export lasts for this terminal; framevise edits no shell profile)"
     : "";
   return {
     body,
+    said,
     plain: { body: rest, lines: [`framevise: the PATH command${lasts}:`, `  ${fix}`] },
   };
 }

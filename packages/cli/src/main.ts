@@ -26,8 +26,17 @@ export interface Input {
   values: Record<string, string | boolean | (string | boolean)[] | undefined>;
 }
 
-/** What a command answers, and what a person gets instead when it holds text to copy. */
-export type Answer = Outcome & { plain?: Plain };
+/** Words for a person at a terminal: after the answer, or `instead` of it. */
+export interface Said {
+  lines: string[];
+  instead?: boolean;
+}
+
+/**
+ * What a command answers, what a person gets instead when it holds text to copy, and what is said
+ * only when stdout is a terminal. A pipe or an agent reads the answer alone.
+ */
+export type Answer = Outcome & { plain?: Plain; said?: Said };
 
 /** A command, or a group of subcommands (`gate open|wait|decide`). */
 export type Command =
@@ -123,11 +132,15 @@ export async function main(argv: readonly string[]): Promise<number> {
     outcome = { ...failure(e), ...(e instanceof CopyError ? { plain: e.plain } : {}) };
   }
   const json = argv.includes("--json");
-  const person = json ? undefined : outcome.plain;
-  write(person ? person.body : outcome.body, json);
-  if (person) process.stderr.write(person.lines.map((line) => `${escaped(line)}\n`).join(""));
+  const said = !json && process.stdout.isTTY ? outcome.said : undefined;
+  const person = json || said?.instead ? undefined : outcome.plain;
+  if (!said?.instead) write(person ? person.body : outcome.body, json);
+  if (person) process.stderr.write(asLines(person.lines));
+  if (said) process.stdout.write(asLines(said.lines));
   return outcome.exit ?? 0;
 }
+
+const asLines = (lines: string[]) => lines.map((line) => `${escaped(line)}\n`).join("");
 
 /** For a run without the flags (`bun main.ts`); what is printed names folders, so it is escaped. */
 function setAsideFolderSettings(): void {
