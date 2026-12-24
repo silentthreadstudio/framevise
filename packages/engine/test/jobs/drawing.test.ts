@@ -53,8 +53,8 @@ function started() {
 const extracted = () =>
   readdirSync(tmpdir()).filter((n) => n.startsWith(`framevise-extract-${process.pid}-`));
 
-/** Renders frames 0 to 8 in two chunks of four with a stand-in that does `how`. */
-async function render(how: string, limits: Limits, cancel = false) {
+/** Renders frames 0 to 8 with a stand-in that does `how`, in two chunks of four but where told. */
+async function render(how: string, limits: Limits, { cancel = false, chunkFrames = 4 } = {}) {
   const dir = mkdtempSync(join(tmp.dir, "r-"));
   const chunks = join(dir, "chunks");
   const journal = openJournal(join(dir, "journal.db"));
@@ -78,7 +78,7 @@ async function render(how: string, limits: Limits, cancel = false) {
         fps: 30,
         from: 0,
         to: 8,
-        chunkFrames: 4,
+        chunkFrames,
         frames: join(dir, "16x9"),
       },
     });
@@ -144,7 +144,11 @@ describe("a renderer that stops drawing", () => {
   });
 
   test("that is cancelled ends at once and is not started again", limit, async () => {
-    const { job, starts, cancelledFor, left } = await render("stuck", { quietMs: 60_000 }, true);
+    const { job, starts, cancelledFor, left } = await render(
+      "stuck",
+      { quietMs: 60_000 },
+      { cancel: true },
+    );
     assert.equal(job.status, "cancelled");
     assert.equal(starts, 3);
     assert.ok(cancelledFor > 0 && cancelledFor < 10_000);
@@ -155,10 +159,11 @@ describe("a renderer that stops drawing", () => {
 describe("a renderer that draws slowly is never stopped", () => {
   test("while each picture comes before the limit, however long all take", limit, async () => {
     const began = performance.now();
-    // Eight pictures a chunk, half a second apart: 4 s under a limit of 3 s.
-    const { job, starts } = await render("slow", { quietMs: 60_000, noPictureMs: 3000 });
+    // Eight pictures in one chunk, half a second apart: 4 s under a limit of 3 s.
+    const limits = { quietMs: 60_000, noPictureMs: 3000 };
+    const { job, starts } = await render("slow", limits, { chunkFrames: 8 });
     assert.deepEqual([job.status, job.reason], ["done", undefined]);
-    assert.equal(starts, 2);
+    assert.equal(starts, 1);
     assert.ok(performance.now() - began > 3000);
   });
 });
