@@ -76,3 +76,31 @@ export function writeTake(
   };
   writeFileSync(join(dir, "manifest.jsonl"), `${JSON.stringify(row)}\n`, { flag: "a" });
 }
+
+/** A silent mono 16-bit WAV of `seconds`: a voice take whose length can be read. */
+export function wav(seconds: number): Buffer {
+  const rate = 8000;
+  const data = Math.round(seconds * rate) * 2;
+  const out = Buffer.alloc(44 + data);
+  out.write("RIFF", 0);
+  out.writeUInt32LE(36 + data, 4);
+  out.write("WAVEfmt ", 8);
+  for (const [at, value] of [
+    [16, 16],
+    [24, rate],
+    [28, rate * 2],
+    [40, data],
+  ] as const) {
+    out.writeUInt32LE(value, at);
+  }
+  for (const [at, value] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ] as const) {
+    out.writeUInt16LE(value, at);
+  }
+  out.write("data", 36);
+  return out;
+}

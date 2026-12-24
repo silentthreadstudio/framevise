@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { readFilm } from "../../src/film/read.ts";
-import { beat, beatRef, film } from "../cues/film.ts";
-import { SCREEN, takeFiles, writeTake } from "../cues/take.ts";
+import { beat, beatRef, film, VOICE } from "../cues/film.ts";
+import { SCREEN, takeFiles, wav, writeTake } from "../cues/take.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-take-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -66,5 +66,89 @@ describe("a recording's take", () => {
     const dir = folder();
     writeFileSync(join(dir, "capture/screen/take/meta.json"), " ".repeat(2 ** 20 + 1));
     assert.throws(() => readFilm(dir), /meta\.json is larger than 1 MiB/);
+  });
+});
+
+/** A 2 s beat of a film with the voices `voice` and `host`, each a 4 s take, playing `plays`. */
+function voices(plays: object[], own: object = {}, take: Buffer = wav(4)): string {
+  const dir = join(root, `film-${made++}`);
+  mkdirSync(join(dir, "beats", "b1"), { recursive: true });
+  mkdirSync(join(dir, "sound"), { recursive: true });
+  const { timeline: _, ...spec } = film([beatRef("b1", 2)], { formats: ["16x9"] });
+  const sources = [
+    { id: "voice", ...VOICE },
+    { id: "host", ...VOICE, take: "take-2", words: "host.json" },
+  ];
+  const beats = [{ ...beatRef("b1", 2), plays }];
+  writeFileSync(join(dir, "film.json"), JSON.stringify({ ...spec, sources, beats }));
+  writeFileSync(join(dir, "beats/b1/beat.json"), JSON.stringify({ ...beat("b1", {}), ...own }));
+  const words = (path: string, text: string) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), JSON.stringify([{ id: "w0", text, start: 0.2, end: 0.6 }]));
+  };
+  words("timeline/words.json", "one");
+  words("host.json", "two");
+  const rows = ["take-1", "take-2"].map((id) => {
+    writeFileSync(join(dir, `sound/${id}.wav`), take);
+    return JSON.stringify({
+      id,
+      kind: "audio",
+      files: [{ path: `sound/${id}.wav`, sha256: "0".repeat(64) }],
+      tool: "test",
+      capability: "voice",
+      provider: "user",
+      cost: { credits: 0 },
+      licence: { id: "own", commercial: "yes" },
+      made: { at: "2026-01-01T00:00:00Z" },
+    });
+  });
+  writeFileSync(join(dir, "manifest.jsonl"), `${rows.join("\n")}\n`);
+  return dir;
+}
+
+const speaks = (source: string, to = 1) => ({ source, segments: [{ from: 0, to, at: 0 }] });
+const misses = (dir: string) => {
+  try {
+    readFilm(dir);
+    return "";
+  } catch (e) {
+    const body = (e as { body?: { message: string; misses?: { message: string }[] } }).body;
+    return [body?.message, ...(body?.misses ?? []).map((m) => m.message)].join("\n");
+  }
+};
+
+describe("a film with two voices", () => {
+  test("keeps which voice says each word", () => {
+    const read = readFilm(voices([speaks("voice"), speaks("host")]));
+    assert.deepEqual(
+      read.words.map((w) => [w.source, w.text]),
+      [
+        [undefined, "one"],
+        ["host", "two"],
+      ],
+    );
+  });
+
+  test("refuses a piece past the end of a take, by the length of its file", () => {
+    assert.match(
+      misses(voices([speaks("host", 9)])),
+      /source "host": segment 0 reads to 9 s, past the end of its take at 4 s/,
+    );
+  });
+
+  test("says which take it cannot measure, and does not guess", () => {
+    const read = readFilm(voices([speaks("host", 9)], {}, Buffer.from("not a sound")));
+    assert.deepEqual(
+      read.unmeasured?.map((u) => [u.source, u.path]),
+      [["host", "sound/take-2.wav"]],
+    );
+  });
+
+  test("refuses a key sound the manifest does not have, naming beat and kind", () => {
+    const own = { takeSounds: { save: { asset: "nothing", gainDb: 0 } } };
+    assert.match(
+      misses(voices([speaks("voice")], own)),
+      /beat "b1" takeSounds\.save: manifest\.jsonl has no asset "nothing"/,
+    );
   });
 });

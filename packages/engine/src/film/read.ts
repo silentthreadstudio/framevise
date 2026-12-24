@@ -11,18 +11,21 @@ import { closeSync, lstatSync, readFileSync, realpathSync, statSync } from "node
 import { isAbsolute, join, posix, relative, sep } from "node:path";
 import {
   Beat,
+  beatPlays,
   FilePath,
   Film,
   filmSources,
   type RecordingSource,
   SOURCES_OF_A_KIND_MAX,
   shortName,
+  type VoiceSource,
   validateFilm,
 } from "@framevise/spec";
 import { fileFault, RECORD_MAX_BYTES, readAtMost } from "../client/registry.ts";
 import {
   parseTake,
   parseWords,
+  soundSeconds,
   TAKE_FILES,
   type Take,
   type TakeFile,
@@ -52,6 +55,8 @@ export interface FilmFolder {
   words: Word[];
   /** Each recording's take by source id, for those that name one. */
   takes?: Record<string, Take>;
+  /** The voices played whose take has a file and no length that can be read. */
+  unmeasured?: { source: string; path: string; why: string }[];
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -193,6 +198,59 @@ function readTake(dir: string, { id, take }: RecordingSource & { take: string })
 }
 
 /**
+ * How long the take of each voice a beat plays runs, by source id. A take with no file is left to
+ * the mix, which refuses it; one with a file that cannot be measured is listed, not guessed.
+ */
+function voiceLengths(dir: string, film: Film | undefined) {
+  const lengths: Record<string, number> = {};
+  const unmeasured: NonNullable<FilmFolder["unmeasured"]> = [];
+  if (!film || !("beats" in film)) return { lengths, unmeasured };
+  const played = new Set(film.beats.flatMap((b) => beatPlays(b).map((p) => p.source)));
+  const voices = filmSources(film)
+    .filter((s): s is VoiceSource => s.kind === "voice" && played.has(s.id))
+    .slice(0, SOURCES_OF_A_KIND_MAX);
+  if (voices.length === 0) return { lengths, unmeasured };
+  let rows: ReturnType<typeof readManifest>;
+  try {
+    rows = readManifest(dir);
+  } catch (e) {
+    if (e instanceof RefusalError) return { lengths, unmeasured };
+    throw e;
+  }
+  for (const { id, take } of voices) {
+    const path = rows.find((r) => r.id === take)?.files[0]?.path;
+    if (path === undefined) continue;
+    try {
+      const file = join(dir, path);
+      lengths[id] = soundSeconds(file, () => readFilmFile(dir, path));
+    } catch (e) {
+      const why = e instanceof RefusalError ? e.body.message : "it cannot be read as sound";
+      unmeasured.push({ source: id, path, why });
+    }
+  }
+  return { lengths, unmeasured };
+}
+
+/** A key sound whose asset the manifest does not list would be found out only by a mix. */
+function unknownSounds(dir: string, beats: Readonly<Record<string, Beat>>): void {
+  const asked = Object.entries(beats).flatMap(([beat, b]) =>
+    Object.entries(b.takeSounds ?? {}).map(([kind, sound]) => ({ beat, kind, ...sound })),
+  );
+  if (asked.length === 0) return;
+  const listed = new Set(readManifest(dir).map((r) => r.id));
+  const misses = asked
+    .filter((s) => !listed.has(s.asset))
+    .map((s) => ({
+      message:
+        `beat "${shortName(s.beat)}" takeSounds.${s.kind}: manifest.jsonl has no asset ` +
+        `"${shortName(s.asset)}": add it, or correct the name`,
+    }));
+  if (misses.length === 0) return;
+  const message = `the film names key sounds it does not have: fix each miss`;
+  throw new RefusalError({ error: "validation", message, misses });
+}
+
+/**
  * Reads and validates the film at `dir`: `film.json`, each declared beat's `beat.json`, the
  * voices' words and the recordings' takes, checked with `validateFilm`. Any issue refuses the film, listing them all.
  * Callers take what they need from the validated film, its runner pins (`film.runners`) included.
@@ -229,9 +287,11 @@ export function readFilm(dir: string): FilmFolder {
   for (const [id, take] of Object.entries(takes)) {
     for (const event of take.events) marks.push(`${id}:${event.id}`);
   }
-  const lengths = Object.fromEntries(
-    Object.entries(takes).map(([id, take]) => [id, takeSeconds(take)]),
-  );
+  const voiced = voiceLengths(root, parsed.success ? parsed.data : undefined);
+  const lengths = {
+    ...voiced.lengths,
+    ...Object.fromEntries(Object.entries(takes).map(([id, take]) => [id, takeSeconds(take)])),
+  };
   const issues = validateFilm({ film: raw, beats, marks }, lengths);
   if (issues.length > 0) {
     throw new RefusalError({
@@ -240,11 +300,16 @@ export function readFilm(dir: string): FilmFolder {
       misses: issues.map((i) => ({ message: `${i.file}${i.path} (${i.rule}): ${i.message}` })),
     });
   }
+  const parsedBeats = Object.fromEntries(
+    Object.entries(beats).map(([id, b]) => [id, Beat.parse(b)]),
+  );
+  unknownSounds(root, parsedBeats);
   return {
     dir: root,
     film: Film.parse(raw),
-    beats: Object.fromEntries(Object.entries(beats).map(([id, b]) => [id, Beat.parse(b)])),
+    beats: parsedBeats,
     words,
     takes,
+    unmeasured: voiced.unmeasured,
   };
 }

@@ -12,6 +12,7 @@ export {
   resolveCues,
   toFrame,
 } from "./build.ts";
+export { soundSeconds } from "./length.ts";
 export {
   type BeatTake,
   beatTakes,
