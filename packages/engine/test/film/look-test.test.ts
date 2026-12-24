@@ -32,6 +32,7 @@ import {
   drawTime,
   LOOK_TEST,
   lookTestNow,
+  readTestPlan,
   testCut,
   testSources,
   timeSentence,
@@ -141,6 +142,18 @@ describe("testCut", () => {
     assert.match(refused(lasting(0), LONG), /is 0 s long/);
   });
 
+  test("takes the whole of a film shorter than 2 seconds, and nothing less", () => {
+    const short = filmJson([
+      { id: "hook", dur: 0.5 },
+      { id: "bowl", dur: 1 },
+    ]) as unknown as BeatFilm;
+    assert.deepEqual(testCut(short, plan(["hook", 0], ["bowl", 1])), [
+      { beat: "hook", from: 0, to: 15 },
+      { beat: "bowl", from: 0, to: 30 },
+    ]);
+    assert.match(refused(plan(["hook", 0], ["bowl", 0.9]), short), /whole film, 1\.5 s/);
+  });
+
   test("names an end before the start, an unknown scene and a time past a scene", () => {
     assert.match(refused(plan(["answer", 1], ["bowl", 0])), /ends before it starts.*bowl.*answer/);
     assert.match(
@@ -153,7 +166,9 @@ describe("testCut", () => {
 });
 
 const ROW = { id: "j", kind: "hyperframes", status: "done" as const };
-const row = (frames: number, perFrame: number, of?: Drew["of"]) => ({
+/** A row of the grey film, unless it says what else it drew. */
+const GREY = { beat: "hook", format: "4x5" as const, picture: "grey" };
+const row = (frames: number, perFrame: number, of: Drew["of"] = GREY) => ({
   ...ROW,
   drew: { frames, ms: frames * perFrame * 1000, ...(of ? { of } : {}) },
 });
@@ -212,6 +227,12 @@ describe("drawTime", () => {
     const time = drawTime(two, "4x5", rows, TEST);
     assert.equal(Math.round(time?.low ?? 0), 216);
     assert.equal(Math.round(time?.high ?? 0), 810);
+  });
+
+  test("skips a row that does not name its format", () => {
+    const unnamed = { ...ROW, drew: { frames: 300, ms: 3 } };
+    const time = drawTime(TWELVE, "4x5", [unnamed, row(60, 0.5, of)], TEST);
+    assert.equal(Math.round(time?.low ?? 0), 180);
   });
 
   test("says one minute and several", () => {
@@ -461,14 +482,128 @@ describe("lookTestNow", () => {
     const film = await planned();
     film.write("look/test/.DS_Store", "x");
     assert.deepEqual((await film.judge()).misses, []);
+    film.write("look/test/._plan.json", "x");
+    film.write("look/test/._test.mp4", "x");
+    assert.deepEqual((await film.judge()).misses, []);
     film.write("look/test/old.mp4", "x");
     assert.match(await misses(film), /look\/test\/old\.mp4 is not one of the test's files/);
+  });
+
+  test("the time is told and left out of the hash", async () => {
+    const film = await planned();
+    const before = await film.judge();
+    film.journal.appendJob("demo", { ...row(60, 0.01), id: randomUUID() } as Job);
+    const after = await film.judge();
+    assert.notDeepEqual(after.told, before.told);
+    assert.equal(after.hash, before.hash);
+  });
+
+  test("reads the Riskiest line in bold or in a list, and an empty one as none", async () => {
+    const film = await planned();
+    const said = async (script: string) => {
+      film.write("script.md", script);
+      return (await film.judge()).told?.told[1];
+    };
+    for (const line of [
+      "**Riskiest:** the dough.",
+      "**Riskiest**: the dough.",
+      "- Riskiest: the dough.",
+      "- **Riskiest:** the dough.",
+      "  Riskiest:   the dough.  ",
+    ]) {
+      assert.equal(await said(`## Plan\n${line}\n`), "Riskiest: the dough.", line);
+    }
+    for (const line of ["Riskiest:", "**Riskiest:**", "- Riskiest:  \u200b "]) {
+      assert.equal(await said(`## Plan\n${line}\n`), "The plan names no riskiest moment.", line);
+    }
+  });
+
+  test("tells the Riskiest line as one clean line of at most 500 characters", async () => {
+    const film = await planned();
+    film.write("script.md", "Riskiest: hook.\u001b[2K\rThe early test\u202e\u200f\tends.\n");
+    assert.equal((await film.judge()).told?.told[1], "Riskiest: hook. [2K The early test ends.");
+    film.write("script.md", `Riskiest: hook ${"a".repeat(300_000)}\n`);
+    const long = (await film.judge()).told?.told[1] ?? "";
+    assert.equal(long.length, "Riskiest: ".length + 500);
+    assert.ok(long.endsWith("…"));
   });
 
   test("a film that cannot be read is never good", async () => {
     const film = await planned();
     film.write("film.json", "{}");
     assert.match(await misses(film), /film\.json/);
+  });
+});
+
+describe("advice for a file that cannot be judged", () => {
+  const REMOVE = /remove it, then run framevise render look\/test/;
+  const COPY = /replace it with a copy/;
+  const link = (file: string) => {
+    rmSync(file, { recursive: true });
+    symlinkSync("nowhere", file);
+  };
+
+  for (const path of [
+    "script.md",
+    LOOK_TEST.plan,
+    "look",
+    "look/test",
+    "beats/bowl/look/look.css",
+  ]) {
+    test(`never says to remove ${path}`, async () => {
+      const film = await planned();
+      link(film.at(path));
+      const message = await misses(film);
+      assert.match(message, COPY);
+      assert.doesNotMatch(message, /remove|delete/);
+    });
+  }
+
+  for (const path of [LOOK_TEST.video, LOOK_TEST.strip]) {
+    test(`says to remove ${path} and render`, async () => {
+      const film = await planned();
+      link(film.at(path));
+      assert.match(await misses(film), REMOVE);
+    });
+  }
+
+  test("a stray file is to be moved, not deleted", async () => {
+    const film = await planned();
+    film.write("look/test/notes.md", "x");
+    const message = await misses(film);
+    assert.match(message, /move it out of look\/test/);
+    assert.doesNotMatch(message, /remove|delete/);
+  });
+});
+
+describe("readTestPlan", () => {
+  const read = (film: ReturnType<typeof rig>) => readTestPlan(film.dir, SPEC);
+
+  test("gives the plan with its cut", () => {
+    const film = rig();
+    film.writePlan(PLAN);
+    assert.deepEqual(read(film), { plan: PLAN, cut: testCut(SPEC, PLAN) });
+  });
+
+  test("gives the misses of a plan that is missing, unusable or wrongly cut", () => {
+    const film = rig();
+    const said = () => {
+      const found = read(film);
+      assert.ok("misses" in found, JSON.stringify(found));
+      return found.misses.map((m) => m.message).join("\n");
+    };
+    assert.match(said(), /there is no early test/);
+    film.writePlan(plan(["hook", -1], ["bowl", 1]));
+    assert.match(said(), /plan\.json\/from\/t/);
+    film.writePlan(plan(["hook", 0], ["hook", 1]));
+    assert.match(said(), /is 1 s long/);
+    rmSync(film.at(LOOK_TEST.plan));
+    symlinkSync("nowhere", film.at(LOOK_TEST.plan));
+    assert.match(said(), /plan\.json cannot be judged: it is a link/);
+    rmSync(film.at(LOOK_TEST.plan));
+    film.writePlan(PLAN);
+    chmodSync(film.at(LOOK_TEST.plan), 0);
+    assert.match(said(), /plan\.json.*cannot be read/);
   });
 });
 

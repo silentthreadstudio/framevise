@@ -13,8 +13,10 @@ import {
   type EarlyTest,
   type FormatId,
   type Job,
+  LOOK_TEST_LINE_MAX,
   LookTestPlan,
   type Miss,
+  VISIBLE,
 } from "@framevise/spec";
 import { RECORD_MAX_BYTES } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
@@ -100,10 +102,15 @@ export function testCut(film: BeatFilm, plan: Pick<LookTestPlan, "from" | "to">)
     );
   }
   const [least, most] = SECONDS;
-  if (frames < toFrame(least, fps) || frames > toFrame(most, fps)) {
+  // A film shorter than the least is tested whole.
+  const length = spans.reduce((n, s) => n + s.count, 0);
+  if (frames < Math.min(toFrame(least, fps), length) || frames > toFrame(most, fps)) {
+    const must =
+      length < toFrame(least, fps)
+        ? `the whole film, ${rounded(length / fps, 2)} s`
+        : `${least} to ${most} s`;
     throw refuse(
-      `the test is ${rounded(frames / fps, 2)} s long, and it must be ${least} to ${most} s: ` +
-        "change from or to",
+      `the test is ${rounded(frames / fps, 2)} s long, and it must be ${must}: change from or to`,
     );
   }
   return beats.slice(first.at, last.at + 1).flatMap((ref, i) => {
@@ -150,20 +157,20 @@ export function drawTime(
     (n, id) => n + (scenes * (pixels(id) ?? 0)) / base,
     0,
   );
+  // A row that does not name its format says nothing of a frame's size, so it is left out.
   const drawn = rows.flatMap((row) => {
-    const parsed = Drew.safeParse(row.drew);
-    const drew = row.status === "done" ? parsed.data : undefined;
-    return drew && drew.frames > 0 && drew.ms > 0 ? [drew] : [];
+    const drew = row.status === "done" ? Drew.safeParse(row.drew).data : undefined;
+    return drew?.of && drew.frames > 0 && drew.ms > 0 ? [{ ...drew, of: drew.of }] : [];
   });
-  // Seconds a frame of `format`'s size; a row that does not say its format is taken to be in it.
+  // Seconds a frame of `format`'s size.
   const each = drawn.flatMap((d) => {
-    const size = pixels(d.of?.format ?? format);
+    const size = pixels(d.of.format);
     const perFrame = d.ms / 1000 / d.frames;
     return size && d.frames >= FASTEST_FRAMES ? [perFrame / (size / base)] : [];
   });
   const own = drawn.filter(
     ({ of }) =>
-      of?.format === format && test.some((t) => t.beat === of.beat && t.picture === of.picture),
+      of.format === format && test.some((t) => t.beat === of.beat && t.picture === of.picture),
   );
   if (each.length === 0 || own.length === 0) return undefined;
   const ms = own.reduce((n, d) => n + d.ms, 0);
@@ -184,9 +191,12 @@ export function timeSentence(time: { low: number; high: number } | undefined): s
   );
 }
 
+/** What puts a file right with nothing lost. */
+const COPY = "replace it with a copy";
+
 /** Why a file of the film cannot be judged. */
 class Unjudged extends RefusalError {
-  constructor(path: string, what: string, fix = "put an ordinary file there") {
+  constructor(path: string, what: string, fix = COPY) {
     super({ error: "validation", message: `${path} cannot be judged: it ${what}; ${fix}` });
   }
 }
@@ -196,12 +206,14 @@ class Unjudged extends RefusalError {
  * ordinary file (or folder) reached through no link. Anything else is `Unjudged`.
  */
 function lies(root: string, path: string, folder = false): BigIntStats | undefined {
-  const fix = `remove it, then ${RENDER}`;
   const names = path.split("/");
   let stat: BigIntStats | undefined;
   for (const i of names.keys()) {
     const at = names.slice(0, i + 1).join("/");
-    const fault = (what: string) => new Unjudged(at, what, fix);
+    // Only what a render makes again may be removed.
+    const made = at === LOOK_TEST.video || at === LOOK_TEST.strip;
+    const fault = (what: string) =>
+      new Unjudged(at, what, made ? `remove it, then ${RENDER}` : COPY);
     try {
       stat = lstatSync(join(root, at), { bigint: true });
     } catch (e) {
@@ -253,7 +265,7 @@ async function ordinary(root: string, inputs: ReturnType<typeof pictureInputs>):
   // Only what a render may draw: a video framevise saved there or git's own files are not held.
   for (const full of await drawnFiles(inputs)) {
     if (statSync(full).nlink > 1) {
-      throw new Unjudged(relative(root, full), "has other hard links", "replace it with a copy");
+      throw new Unjudged(relative(root, full), "has other hard links");
     }
   }
 }
@@ -305,7 +317,10 @@ export interface LookTestNow {
   misses: Miss[];
   /** What the owner is told, when nothing is missing. */
   told?: EarlyTest;
-  /** Of everything the answer rests on, to tell whether it has changed. */
+  /**
+   * Of everything the answer rests on but the time to draw, to tell whether it has changed: any
+   * render moves that estimate, so it is told and not compared.
+   */
   hash: string;
 }
 
@@ -345,21 +360,9 @@ async function judge(
   const [format] = Object.keys(spec.formats) as [FormatId];
   const found = filesOf(root);
   if ("misses" in found) return missed(found.misses);
-  if (!found.plan) {
-    const write = `write ${LOOK_TEST.plan}, then ${RENDER}`;
-    return missed([{ path: LOOK_TEST.plan, message: `there is no early test: ${write}` }]);
-  }
-  const read = planOf(textOf(root, LOOK_TEST.plan, found.plan));
+  const read = readTestPlan(root, spec);
   if ("misses" in read) return missed(read.misses);
-  const { plan } = read;
-  let cut: Segment[];
-  try {
-    cut = testCut(spec, plan);
-  } catch (e) {
-    if (!(e instanceof RefusalError)) throw e;
-    const message = `${e.message} in ${LOOK_TEST.plan}, then ${RENDER}`;
-    return missed([{ path: LOOK_TEST.plan, message }]);
-  }
+  const { plan, cut } = read;
   const sources = await testSources(journal, film, spec, format, cut, digests);
   const riskiest = riskiestOf(root);
 
@@ -372,22 +375,23 @@ async function judge(
   if (wrong !== undefined) return missed([{ path: LOOK_TEST.video, message: wrong }]);
 
   const time = drawTime(spec, format, journal.jobs(film.slug), sources.scenes);
-  const sentences = [
+  const before = [
     ...opening(plan, cut, spec.fps, video !== undefined),
     ...riskiestSaid(riskiest, spec, cut),
-    timeSentence(time),
-    ...(video === undefined ? [] : ["This is a test. The finished scene has its own approval."]),
   ];
+  const after =
+    video === undefined ? [] : ["This is a test. The finished scene has its own approval."];
   const told: EarlyTest = {
-    told: sentences,
+    told: [...before, timeSentence(time), ...after],
     ...(video === undefined ? {} : { path: LOOK_TEST.video }),
     ...(plan.failed ? { failed: true } : {}),
   };
-  return { misses: [], told, hash: sha(JSON.stringify([told, sources.picture, video ?? null])) };
+  const compared = [before, after, plan.failed !== undefined, sources.picture, video ?? null];
+  return { misses: [], told, hash: sha(JSON.stringify(compared)) };
 }
 
-/** The plan and the video as they lie, or every miss of the test's folder. */
-function filesOf(root: string): { plan?: BigIntStats; video?: BigIntStats } | { misses: Miss[] } {
+/** The video as it lies, or every miss of the test's folder. */
+function filesOf(root: string): { video?: BigIntStats } | { misses: Miss[] } {
   const misses: Miss[] = [];
   const look = <T>(path: string, read: () => T): T | undefined => {
     try {
@@ -404,15 +408,46 @@ function filesOf(root: string): { plan?: BigIntStats; video?: BigIntStats } | { 
   const own: string[] = Object.values(LOOK_TEST);
   for (const name of readdirSync(join(root, FOLDER)).sort()) {
     const path = `${FOLDER}/${name}`;
-    if (own.includes(path) || name === ".DS_Store") continue;
+    // `._` files are what macOS writes beside a file on some drives.
+    if (own.includes(path) || name === ".DS_Store" || name.startsWith("._")) continue;
     const message =
-      `${path} is not one of the test's files: delete it, ` +
-      "as the folder holds plan.json, test.mp4 and strip.png only";
+      `${path} is not one of the test's files: move it out of ${FOLDER}, ` +
+      "which holds plan.json, test.mp4 and strip.png only";
     misses.push({ path, message });
   }
-  const [plan, video] = Object.values(LOOK_TEST).map((path) => look(path, () => lies(root, path)));
+  const [, video] = Object.values(LOOK_TEST).map((path) => look(path, () => lies(root, path)));
   if (misses.length > 0) return { misses };
-  return { ...(plan ? { plan } : {}), ...(video ? { video } : {}) };
+  return video ? { video } : {};
+}
+
+/**
+ * The plan of the test at `dir` with its cut, read through no link, or what is wrong with it: the
+ * one way the plan is read, so that drawing and judging take the same.
+ */
+export function readTestPlan(
+  dir: string,
+  film: BeatFilm,
+): { plan: LookTestPlan; cut: Segment[] } | { misses: Miss[] } {
+  const path = LOOK_TEST.plan;
+  try {
+    const root = realpathSync(dir);
+    const stat = lies(root, path);
+    if (!stat) {
+      return {
+        misses: [{ path, message: `there is no early test: write ${path}, then ${RENDER}` }],
+      };
+    }
+    const read = planOf(textOf(root, path, stat));
+    if ("misses" in read) return read;
+    try {
+      return { plan: read.plan, cut: testCut(film, read.plan) };
+    } catch (e) {
+      if (!(e instanceof RefusalError)) throw e;
+      return { misses: [{ path, message: `${e.message} in ${path}, then ${RENDER}` }] };
+    }
+  } catch (e) {
+    return { misses: unreadable(e, dir) };
+  }
 }
 
 function planOf(text: string): { plan: LookTestPlan } | { misses: Miss[] } {
@@ -455,12 +490,20 @@ function videoMiss(
   return `${what}: ${RENDER}${failed ? ` again, or delete ${LOOK_TEST.video}` : ""}`;
 }
 
-/** The script's `Riskiest:` line as written; none when the script has none. */
+/** `Riskiest:` as a script may write it: in a list, in bold, or both. */
+const RISKIEST = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?Riskiest(?:\*\*|__)?:(?:\*\*|__)?(.*)$/;
+/** What would break a line, turn it round or drive a terminal. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: taking control characters out is the point
+const UNCLEAN = /[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+
+/** What the script's `Riskiest:` line says, as one clean line; none when it has none or is empty. */
 function riskiestOf(root: string): string | undefined {
   const stat = lies(root, SCRIPT);
   if (!stat) return undefined;
-  const lines = textOf(root, SCRIPT, stat).split(/\r?\n/);
-  return lines.findLast((line) => /^\s*Riskiest:/.test(line))?.trim();
+  const lines = textOf(root, SCRIPT, stat).split("\n");
+  return lines
+    .map((line) => RISKIEST.exec(line.replace(UNCLEAN, " "))?.[1]?.replace(/\s+/g, " ").trim())
+    .findLast((said) => said !== undefined && VISIBLE.test(said));
 }
 
 const ended = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
@@ -482,12 +525,18 @@ function opening(plan: LookTestPlan, cut: Segment[], fps: number, played: boolea
 /** The plan's line, and a word when the scenes it names are all outside the test. */
 function riskiestSaid(line: string | undefined, film: BeatFilm, cut: Segment[]): string[] {
   if (line === undefined) return ["The plan names no riskiest moment."];
+  const whole = [...line];
+  const shown =
+    whole.length > LOOK_TEST_LINE_MAX
+      ? `${whole.slice(0, LOOK_TEST_LINE_MAX - 1).join("")}…`
+      : line;
+  const told = `Riskiest: ${shown}`;
   // By name only; a scene's name is no part of a longer word.
   const named = film.beats.filter((b) =>
     new RegExp(`(?<![\\w-])${b.id}(?![\\w-])`, "i").test(line),
   );
   const held = named.some((b) => cut.some((s) => s.beat === b.id));
   return named.length > 0 && !held
-    ? [line, "The plan names another scene as the riskiest."]
-    : [line];
+    ? [told, "The plan names another scene as the riskiest."]
+    : [told];
 }
