@@ -233,7 +233,8 @@ describe("the browser's clock for animations", { skip }, () => {
     assert.deepEqual(said, [0, 0]);
   });
 
-  // Work takes real time and no film time: a transition must not run out during it.
+  // Work takes real time and no film time: a transition must not run out during it. Its 200 ms run on
+  // the film's clock, so the page goes on at frame 7; one that had run out would send it on in frame 0.
   test("so a page busy as a transition starts is filmed like any other", async () => {
     const busy = html(`<p id="p" style="transition:color .2s">splash</p><script>
 p.ontransitionend = () => { location.href = "two.html"; };
