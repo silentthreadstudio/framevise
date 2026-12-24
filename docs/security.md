@@ -82,10 +82,6 @@ ELEVENLABS_API_KEY=your-key
 ELEVENLABS_VOICE_ID=your-voice-id
 ```
 
-A film's `budget.credits` caps what a provider may be charged, but up to two takes already sent can pass it,
-by whatever the provider charges for them. What a film has spent is counted under its `id`, so a film given a
-new `id` starts a new count.
-
 The file must be readable by you only:
 
 ```sh
@@ -154,6 +150,46 @@ This does not hide a key you export:
 
 Leaving a key out of the environment does not protect it from a film you don't trust: that film can read
 `secrets.env`.
+
+## What a film may spend
+
+No command makes a paid voice yet. These are the rules of the engine's ElevenLabs runner and its job queue,
+which every paid job passes through.
+
+**No cap, no paid request.** A film spends a provider's credits only when its `film.json` caps that provider,
+with the most the film may spend in all:
+
+```json
+"budget": { "credits": { "elevenlabs": 500 } }
+```
+
+Nothing is sent, and the refusal says why, when:
+
+- the film has no cap for the provider, or a cap of 0;
+- the cap is written under another spelling, such as `ElevenLabs` or `eleven_labs`, even beside the right one;
+- `film.json` is missing, cannot be read, is not whole, is a link that leads out of the film, or holds a cap
+  that is not a number of zero or more.
+
+The cap is read from the file when the job is asked for and again right before the paid request, so a cap you
+lower while a job waits is seen. Local work, such as a render or a mix, needs no cap.
+
+**What is counted.** The engine writes down its estimate before the request is sent, and counts the estimate
+until the provider reports what it took. A request that was sent and got no clear answer keeps its estimate in
+the count: it may already be charged. Your provider's usage page is what says.
+
+**What a cap does not do.** It stops accidents, not someone set on spending:
+
+- It is a line in `film.json`. Any program that can write your files can change it, an agent included.
+- It is per film, not per account. Ten films with a cap of 500 may spend 5,000 between them. What a film has
+  spent is counted under its `id`, in framevise's home on this computer, so a film given a new `id` starts a
+  new count.
+- Up to two takes already sent can pass it, by whatever the provider charges for them, and a provider may
+  charge more than the estimate.
+- It does not guard the key. A film's code, and any program you run, can read `secrets.env` and ask the
+  provider directly.
+
+The outer limit is your account with the provider: what your plan holds, and whatever limits the provider lets
+you set on the account or on the key. framevise can neither see nor enforce those.
 
 ## Reporting a vulnerability
 
