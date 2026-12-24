@@ -26,6 +26,7 @@ import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { measureTakes } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
+import { formsHeard } from "../../src/jobs/local-voice.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/write.ts";
 import { RefusalError } from "../../src/process/index.ts";
@@ -371,6 +372,17 @@ describe("job run voice", () => {
       json(file, film);
     }
     assert.deepEqual(f.jobs(), []);
+  });
+
+  test("reads an odd pair of keys as the worker does", () => {
+    for (const [line, key, heard] of [
+      ["It is safe — so go.", "safe —", "It is deadly — so go."],
+      ["It is safe ... so go.", "safe ...", "It is deadly ... so go."],
+      ["It is ( safe ) now.", "( safe", "It is ( deadly ) now."],
+    ] as const) {
+      const [said] = formsHeard([line], { [key]: "safe", safe: "deadly" });
+      assert.equal(said?.said, heard, line);
+    }
   });
 
   test("states the aligner's own time step", () => {

@@ -239,6 +239,8 @@ export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
 const OPENING = "[]{}()`\"'“”‘’";
 const CLOSING = `${OPENING}.,;:!?…—–`;
 const HEARD_MARKS = '.,;:!?…—“”"()';
+/** What parts two words for the worker: `\uFEFF` does not, as it does for `\s`. */
+const SPACE = /[^\S\uFEFF]+/;
 
 function split(word: string): [string, string, string] {
   let start = 0;
@@ -264,15 +266,21 @@ function around(written: string, form: string): string {
 /** Each line that a form of `spoken` changes, as written and as heard: the longest key first. */
 export function formsHeard(lines: string[], spoken: Record<string, string> = {}): SaidLine[] {
   const forms = new Map(Object.entries(spoken).map(([key, form]) => [keyOf(key), form]));
-  const longest = Math.max(1, ...[...forms.keys()].map((key) => key.split(" ").length));
+  const keys = [...forms.keys()];
+  const longest = Math.max(1, ...keys.map((key) => key.split(SPACE).filter(Boolean).length));
+  // Only as many words as some key has, the most first, as the worker counts them.
+  const sizes = [...new Set(keys.map((key) => key.split(" ").length))]
+    .filter((n) => n > 1 && n <= longest)
+    .sort((a, b) => b - a);
   return lines.flatMap((line) => {
-    const words = line.trim().split(/\s+/);
+    const words = line.split(SPACE).filter(Boolean);
     const said: string[] = [];
     let used = false;
     for (let i = 0; i < words.length; ) {
-      let n = Math.min(longest, words.length - i);
-      let written = words.slice(i, i + n).join(" ");
-      while (n > 1 && !forms.has(keyOf(written))) written = words.slice(i, i + --n).join(" ");
+      const stretch = (n: number) => words.slice(i, i + n).join(" ");
+      const n =
+        sizes.find((size) => i + size <= words.length && forms.has(keyOf(stretch(size)))) ?? 1;
+      const written = stretch(n);
       const form = forms.get(keyOf(written));
       said.push(form === undefined ? written : around(written, form));
       used ||= form !== undefined;

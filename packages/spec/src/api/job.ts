@@ -20,11 +20,21 @@ export const SPOKEN_FORM_MAX = 200;
 
 /** A script word, or up to 20 with one space between, with no control or format character. */
 const SPOKEN_KEY = /^(?!__proto__$)[^\s\p{C}]+(?: [^\s\p{C}]+){0,19}$/u;
+/** A word of nothing but what the voice's worker reads as punctuation (`fv_audio/spoken.py`). */
+const PUNCTUATION = /^[[\]{}()`"'“”‘’.,;:!?…—–\-\u2010\u2011]+$/;
 
 export const VoiceLines = z.strictObject({
   lines: z.array(TextLine.max(VOICE_LINE_MAX)).min(1).max(VOICE_LINES_MAX),
   spoken: ownKeys(z.record(z.string().regex(SPOKEN_KEY), TextLine.max(SPOKEN_FORM_MAX)))
     .refine((forms) => Object.keys(forms).length <= SPOKEN_MAX, `may hold ${SPOKEN_MAX} words`)
+    .superRefine((forms, context) => {
+      for (const key of Object.keys(forms)) {
+        const words = key.split(" ");
+        if (![words[0], words.at(-1)].some((word) => PUNCTUATION.test(word ?? ""))) continue;
+        const message = `the key ${JSON.stringify(key)} starts or ends with punctuation alone, which the voice does not read as written: take it off the key`;
+        context.addIssue({ code: "custom", path: [key], message });
+      }
+    })
     .optional(),
 });
 export type VoiceLines = z.infer<typeof VoiceLines>;

@@ -53,3 +53,12 @@ describe("a voice job request", () => {
     }
   });
 });
+
+test("refuses a spoken key that starts or ends with punctuation alone", () => {
+  for (const key of ["safe —", "safe ...", "( safe", "safe -", "so — "]) {
+    assert.ok(!ok({ lines: ["a"], spoken: { [key.trim()]: "b" } }), key);
+  }
+  for (const key of ["safe—", "(safe", "AT & T", "one — two", "5 %", "§"]) {
+    assert.ok(ok({ lines: ["a"], spoken: { [key]: "b" } }), key);
+  }
+});
