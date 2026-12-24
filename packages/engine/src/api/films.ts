@@ -400,13 +400,16 @@ export function openFilms(options: FilmsOptions): Films {
             if (misses.length === 0) return record(now);
             // One that only waits for the writing to end says that itself, and nothing more.
             const moving = misses.some((m) => unsettled.has(m));
-            const after = onlySaved
+            let after = onlySaved
               ? "Take it out of that folder and press approve again, or ask for changes, and the " +
                 "agent does the rest"
               : "No render, mix or assemble runs while the gate waits: put the file back, or ask " +
                 "for changes, and the agent then runs that and submits again";
+            if (asked) after = `The step is asked again: then run framevise submit ${stage.id}`;
             const why = misses.map((m) => m.message).join("; ");
-            const message = `${id} cannot be approved: ${why}${moving ? "" : `. ${after}`}`;
+            const told = moving || (asked && why.includes("framevise submit"));
+            const message = `${id} cannot be approved: ${why}${told ? "" : `. ${after}`}`;
+
             throw new RefusalError({ error: "validation", message });
           },
           onStillRead,

@@ -1376,4 +1376,17 @@ describe("what a person meets at a gate that waits", () => {
     writeFileSync(script, "One line.\n");
     assert.match(await approval(r, "animatic"), /"decided"/);
   });
+
+  test("an invalid film.json while the film is asked again is named, and renders allowed", async () => {
+    const r = await rig();
+    await r.deliverables();
+    assert.deepEqual(await r.misses(), []);
+    r.film.process.openGate("film");
+    writeFileSync(join(r.dir, "beats/b1/9x16.html"), "<html>new</html>");
+    assert.match(await approval(r, "film"), /the step is asked again/);
+    writeFileSync(join(r.dir, "film.json"), "{ nope");
+    const said = await approval(r, "film");
+    assert.match(said, /film\.json is not JSON; fix it, then run framevise submit film/);
+    assert.doesNotMatch(said, /No render, mix or assemble/);
+  });
 });
