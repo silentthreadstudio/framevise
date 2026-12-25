@@ -737,6 +737,29 @@ describe("the looks a submit offers", () => {
       assert.deepEqual(said("Night blue.", earlier), []);
     }));
 
+  test("holds the motion test to the pick too, but not an earlier film's", () =>
+    withFilm("film", ({ dir, put }) => {
+      const beat = stageGraph().stages.find((s) => s.id === "beat") as Stage;
+      const said = () => checkOutputs(dir, beat).map((m) => m.message);
+      put("beats/b1/look/look.css", "");
+      const decisions = [{ verdict: "approve", at: "2026-12-21T10:00:00Z", pick: "ink" }];
+      const decided = (stage: string) =>
+        JSON.stringify({ gate_id: `demo.${stage}`, stage, status: "decided", decisions });
+      put("decisions/styleframes.json", decided("styleframes"));
+      put("stylesheet.md", "The pick: paper.");
+      assert.match(
+        said().join(),
+        /does not name "ink".* then render that scene again and run framevise submit beat$/,
+      );
+      rmSync(join(dir, "stylesheet.md"));
+      assert.match(said().join(), /does not name "ink"/);
+      put("stylesheet.md", "The pick: ink.");
+      assert.deepEqual(said(), []);
+      put("stylesheet.md", "Night blue.");
+      put("decisions/look.json", decided("look"));
+      assert.deepEqual(said(), []);
+    }));
+
   test("asks an earlier film's plan for no look and no option", async () => {
     assert.deepEqual(await misses([plain], undefined, earlierGraph()), []);
   });

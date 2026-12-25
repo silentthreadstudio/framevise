@@ -75,8 +75,7 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   if (stage.expects.includes("concept.json"))
     misses.push(...conceptMisses(dir, stage.gate ? (stage.options ?? []) : undefined));
   if (stage.expects.includes("styleframes/")) misses.push(...lookMisses(dir, stage));
-  // With a gate of its own the look is written before any is picked: an earlier film's.
-  if (stage.expects.includes("stylesheet.md") && !stage.gate) misses.push(...pickMisses(dir));
+  if (wearsPick(dir, stage)) misses.push(...pickMisses(dir, stage.id));
   // Only a new film's graph has these paths; an imported film keeps its own.
   if (stage.expects.includes("research/measurements/")) misses.push(...ideaMisses(dir));
   if (stage.expects.includes("script.md")) {
@@ -618,21 +617,31 @@ function lookMisses(dir: string, stage: Submission): Miss[] {
 }
 
 /**
+ * Whether the picked look is held to at this step: where it is written down, and at the motion test,
+ * which is made in it. An earlier film wrote its look at a gate of its own before any was picked, so
+ * the step has that gate, and by the motion test its decision is there.
+ */
+function wearsPick(dir: string, stage: Submission): boolean {
+  if (stage.id === "beat") return absence(dir, "decisions/look.json") !== undefined;
+  return stage.expects.includes("stylesheet.md") && !stage.gate;
+}
+
+/**
  * What says that the look written down is another than the user picked: a stylesheet that does not
  * hold the pick's name as a word. Nothing where no pick is recorded.
  */
-function pickMisses(dir: string): Miss[] {
+function pickMisses(dir: string, step: string): Miss[] {
   const read = readJson(dir, "decisions/styleframes.json");
   const kept = "miss" in read ? undefined : GateDecisions.safeParse(read.value).data;
   const pick = kept?.decisions.findLast((d) => d.verdict === "approve")?.pick;
   if (pick === undefined) return [];
   const path = "stylesheet.md";
-  const text = readFilmFile(dir, path).toString("utf8");
+  const text = absence(dir, path) ? "" : readFilmFile(dir, path).toString("utf8");
   if (new RegExp(`(?<![\\w-])${pick}(?![\\w-])`, "i").test(text)) return [];
   const message =
     `${path} does not name "${pick}", the look the user picked: write that look down in it, ` +
     `beginning with "The pick: ${pick}", and copy ${LOOKS}${pick}/look/ into the scene's look/, ` +
-    "then run framevise submit look";
+    `then ${step === "beat" ? "render that scene again and " : ""}run framevise submit ${step}`;
   return [{ path, message }];
 }
 
