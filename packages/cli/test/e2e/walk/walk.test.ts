@@ -246,6 +246,13 @@ async function styleframes(film: Film): Promise<void> {
   await expectStep(film, "styleframes");
   paintLooks(film);
   await film.ok("cues", "build");
+  // A look that moves otherwise than the approved scene is drawn for nobody to pick.
+  const move = join(film.dir, "looks/rose/move.js");
+  const approved = readFileSync(move, "utf8");
+  writeFileSync(move, `${approved}// another move\n`);
+  const strayed = await film.refused(4, "render", "styleframes");
+  assert.match(JSON.stringify(strayed), /look rose .*move\.js differs/);
+  writeFileSync(move, approved);
   assert.equal((await film.job("render", "styleframes")).status, "done");
   looksDiffer(film, { amber: TOKENS.dot, rose: ROSE.dot });
   const gate = await film.gate("styleframes", ...LOOKS);
