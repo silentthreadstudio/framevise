@@ -12,12 +12,15 @@ body {
   visibility: hidden;
 }
 #s clipPath *,
-#s .words {
+#s text {
   visibility: visible;
 }
-#s .words {
+#s text {
   fill: #26323b;
-  font:
-    500 76px "Unbounded",
-    sans-serif;
+  font-family: "Unbounded", sans-serif;
+  font-weight: 500;
+}
+/* Each kind of words in your move.js needs its size here. */
+#s .words {
+  font-size: 76px;
 }

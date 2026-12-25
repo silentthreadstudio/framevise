@@ -112,19 +112,109 @@ const fvPaint = () => {
     return ctx.createPattern(c.canvas, "repeat");
   })();
 
-  /** Scissors make short straight cuts, never a perfect curve. `at` is where the sheet's own zero is. */
-  const cut = (node, step = 34, slip = 1.7) => {
+  /** The points of a shape that is drawn with straight lines, in its own units. A curve has none. */
+  const points = (node) => {
+    const v = (name) => Number(node.getAttribute(name) ?? 0);
+    if (node.tagName === "rect") {
+      const [x, y, r, b] = [v("x"), v("y"), v("x") + v("width"), v("y") + v("height")];
+      const c = 0.6 * Math.min(v("rx"), v("width") / 2, v("height") / 2); // a round corner: one snip
+      const all = [
+        [x + c, y],
+        [r - c, y],
+        [r, y + c],
+        [r, b - c],
+        [r - c, b],
+        [x + c, b],
+        [x, b - c],
+        [x, y + c],
+      ];
+      return c
+        ? all
+        : [
+            [x, y],
+            [r, y],
+            [r, b],
+            [x, b],
+          ];
+    }
+    const d = node.getAttribute("d") ?? "";
+    if (!/^M[^a-zMCSQTA]+Z?$/.test(d)) return [];
+    const all = [];
+    for (const [, how, rest] of d.matchAll(/([MLHV])([^MLHVZ]*)/g)) {
+      const n = (rest.match(/-?[\d.]+/g) ?? []).map(Number);
+      const [x, y] = all.at(-1) ?? [0, 0];
+      if (how === "H") for (const to of n) all.push([to, y]);
+      else if (how === "V") for (const to of n) all.push([x, to]);
+      else for (let k = 0; k < n.length; k += 2) all.push([n[k], n[k + 1]]);
+    }
+    return all.filter(
+      ([x, y], k) => k === 0 || Math.hypot(x - all[k - 1][0], y - all[k - 1][1]) > 0.01,
+    );
+  };
+  /**
+   * Scissors make short straight cuts, never a perfect curve. A sharp corner stays; between two of
+   * them there is a cut every `step`, at a fixed place: a bar that grows gets new cuts at its end,
+   * and keeps the old ones. A curve has a fixed number, `cuts`. So move a thing by its transform,
+   * or its cuts crawl over it.
+   */
+  const cut = (node, { step = 40, cuts = 24, slip = 1.7 } = {}) => {
     const m = node.getCTM(),
-      k = Math.hypot(m.a, m.b),
-      long = node.getTotalLength(),
-      n = Math.max(9, Math.round((long * k) / step));
-    const path = new Path2D();
-    for (let i = 0; i < n; i++) {
-      const p = node.getPointAtLength((long * i) / n);
-      const x = m.a * p.x + m.c * p.y + m.e + slip * (2 * chance(i, 7) - 1),
-        y = m.b * p.x + m.d * p.y + m.f + slip * (2 * chance(i, 8) - 1);
-      if (i) path.lineTo(x, y);
-      else path.moveTo(x, y);
+      path = new Path2D(),
+      all = points(node);
+    let begun = false;
+    const snip = (x, y, seed, off = slip) => {
+      const to = [
+        m.a * x + m.c * y + m.e + off * (2 * chance(seed, 7) - 1),
+        m.b * x + m.d * y + m.f + off * (2 * chance(seed, 8) - 1),
+      ];
+      if (begun) path.lineTo(...to);
+      else path.moveTo(...to);
+      begun = true;
+    };
+    const way = (k) => {
+      const [a, b] = [all[k % all.length], all[(k + 1) % all.length]];
+      return Math.atan2(b[1] - a[1], b[0] - a[0]);
+    };
+    const sharp = all
+      .map((_, k) => k)
+      .filter((k) => Math.cos(way(k + all.length - 1) - way(k)) < 0.85);
+    if (sharp.length < 2) {
+      const long = node.getTotalLength();
+      for (let k = 0; k < cuts; k++) {
+        const { x, y } = node.getPointAtLength((long * k) / cuts);
+        snip(x, y, k);
+      }
+    } else {
+      sharp.forEach((from, side) => {
+        const to = sharp[side + 1] ?? sharp[0] + all.length;
+        const [a, b] = [all[from], all[to % all.length]];
+        const by = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1; // measured along x or y
+        snip(...a, side);
+        for (let k = from; k < to; k++) {
+          const [p, q] = [all[k % all.length], all[(k + 1) % all.length]];
+          const up = Math.sign(q[by] - p[by]);
+          if (!up) continue;
+          for (
+            let n = up * (Math.floor((up * p[by]) / step) + 1);
+            up * (q[by] - n * step) >= 0;
+            n += up
+          ) {
+            const u = (n * step - p[by]) / (q[by] - p[by]);
+            // Beside a corner a cut has no slip yet, so that a new one does not pop out.
+            const near = Math.min(
+              1,
+              Math.abs(n * step - a[by]) / step,
+              Math.abs(b[by] - n * step) / step,
+            );
+            snip(
+              p[0] + (q[0] - p[0]) * u,
+              p[1] + (q[1] - p[1]) * u,
+              1000 * (side + 1) + n,
+              slip * near,
+            );
+          }
+        }
+      });
     }
     path.closePath();
     return path;
@@ -170,7 +260,12 @@ const fvPaint = () => {
       ball = place("ball"),
       body = place("fish");
     const sea = (i) =>
-      lay(cut(nodes(`deep-${i + 1}`)[0], 60, 1.4), water[i][0], water[i][1], 20 + 7 * i);
+      lay(
+        cut(nodes(`deep-${i + 1}`)[0], { cuts: 88, slip: 1.4 }),
+        water[i][0],
+        water[i][1],
+        20 + 7 * i,
+      );
     sea(0);
     sea(1);
 
@@ -183,7 +278,7 @@ const fvPaint = () => {
     sea(2);
     for (const node of nodes("snow")) {
       const r = Number(node.getAttribute("r"));
-      if (r > 2.4) lay(cut(node, 7, 0.5), "#e9f6ee", "#ffffff", 3);
+      if (r > 2.4) lay(cut(node, { cuts: 9, slip: 0.5 }), "#e9f6ee", "#ffffff", 3);
     }
 
     for (const p of parts("barbel")) {
@@ -198,21 +293,22 @@ const fvPaint = () => {
       ctx.restore();
     }
     for (const n of nodes("lure"))
-      lay(cut(n, 12, 0.8), "#ffd23f", "#fff3c0", 6, place("lure").home);
-    for (const n of nodes("fin")) lay(cut(n, 26, 1.8), "#7c1f45", "#c97a92", 10, body.home);
-    lay(cut(nodes("jaw")[0], 26, 1.6), "#8f2550", "#d2849c", 9, body.home);
+      lay(cut(n, { cuts: 9, slip: 0.8 }), "#ffd23f", "#fff3c0", 6, place("lure").home);
+    for (const n of nodes("fin")) lay(cut(n, { cuts: 18 }), "#7c1f45", "#c97a92", 10, body.home);
+    lay(cut(nodes("jaw")[0], { cuts: 18 }), "#8f2550", "#d2849c", 9, body.home);
     lay(parts("teeth")[0].path, "#fff6e3", "#ffffff", 4, body.home);
-    lay(cut(nodes("fish")[0], 32, 1.8), "#b8325f", "#f0a3b6", 15, body.home);
+    lay(cut(nodes("fish")[0], { step: 32 }), "#b8325f", "#f0a3b6", 15, body.home);
     lay(parts("teeth")[1].path, "#fff6e3", "#ffffff", 4, body.home);
-    lay(cut(nodes("eye")[0], 15, 1), "#fff6e3", "#ffffff", 6, body.home);
-    lay(cut(nodes("pupil")[0], 11, 0.8), "#1b1636", "#5a5480", 3, body.home);
+    lay(cut(nodes("eye")[0], { cuts: 14, slip: 1 }), "#fff6e3", "#ffffff", 6, body.home);
+    lay(cut(nodes("pupil")[0], { cuts: 9, slip: 0.8 }), "#1b1636", "#5a5480", 3, body.home);
     ctx.lineCap = "round";
     for (const p of parts("gill")) {
       ctx.strokeStyle = "#7c1f45";
       ctx.lineWidth = p.line;
       ctx.stroke(p.path);
     }
-    for (const n of nodes("spot")) lay(cut(n, 9, 0.7), "#bff4ff", "#ffffff", 3, body.home);
+    for (const n of nodes("spot"))
+      lay(cut(n, { cuts: 9, slip: 0.7 }), "#bff4ff", "#ffffff", 3, body.home);
 
     for (const p of parts("cable")) {
       ctx.save();
@@ -224,12 +320,13 @@ const fvPaint = () => {
       ctx.stroke(p.path);
       ctx.restore();
     }
-    for (const n of nodes("skid")) lay(cut(n, 60, 2), "#1d2146", "#666b9b", 12, ball.home);
-    for (const n of nodes("port")) lay(cut(n, 60, 1.4), "#e0662f", "#ffb890", 10, ball.home);
+    for (const n of nodes("skid")) lay(cut(n), "#1d2146", "#666b9b", 12, ball.home);
+    for (const n of nodes("port")) lay(cut(n), "#e0662f", "#ffb890", 10, ball.home);
     for (const n of nodes("glass"))
-      lay(cut(n, 30, 0.8), beam.seen ? "#fffdf0" : "#1d2146", "#ffffff", 4, ball.home);
-    lay(cut(nodes("ball")[0], 46, 2), "#f58a3c", "#ffd0a4", 24, ball.home);
-    lay(cut(nodes("hatch")[0], 38, 1.6), "#ffb25c", "#ffe3b8", 10, ball.home);
-    for (const n of nodes("bolt")) lay(cut(n, 9, 0.7), "#1d2146", "#666b9b", 3, ball.home);
+      lay(cut(n, { slip: 0.8 }), beam.seen ? "#fffdf0" : "#1d2146", "#ffffff", 4, ball.home);
+    lay(cut(nodes("ball")[0], { cuts: 27, slip: 2 }), "#f58a3c", "#ffd0a4", 24, ball.home);
+    lay(cut(nodes("hatch")[0], { cuts: 16 }), "#ffb25c", "#ffe3b8", 10, ball.home);
+    for (const n of nodes("bolt"))
+      lay(cut(n, { cuts: 9, slip: 0.7 }), "#1d2146", "#666b9b", 3, ball.home);
   });
 }

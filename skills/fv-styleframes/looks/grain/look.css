@@ -12,13 +12,16 @@ body {
   visibility: hidden;
 }
 #s clipPath *,
-#s .words {
+#s text {
   visibility: visible;
 }
-#s .words {
+#s text {
   fill: #ffe7a6;
-  font:
-    800 92px "Bricolage Grotesque",
-    sans-serif;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-weight: 800;
   letter-spacing: -0.02em;
+}
+/* Each kind of words in your move.js needs its size here. */
+#s .words {
+  font-size: 92px;
 }

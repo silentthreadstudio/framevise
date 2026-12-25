@@ -12,12 +12,15 @@ body {
   visibility: hidden;
 }
 #s clipPath *,
-#s .words {
+#s text {
   visibility: visible;
 }
-#s .words {
+#s text {
   fill: #f2e8d3;
-  font:
-    400 118px "IM Fell English",
-    serif;
+  font-family: "IM Fell English", serif;
+  font-weight: 400;
+}
+/* Each kind of words in your move.js needs its size here. */
+#s .words {
+  font-size: 118px;
 }
