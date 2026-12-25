@@ -9,10 +9,13 @@ body {
 .stripe {
   fill: #f6c67c;
 }
-.shade,
-.drop-shade {
+.shade {
   fill: #2a1408;
   opacity: 0.2;
+}
+.mirrored {
+  fill: #fff6e0;
+  opacity: 0.22;
 }
 .saucer,
 .cup {
@@ -81,8 +84,8 @@ body {
   fill: #ffb648;
 }
 .warm {
-  fill: #ffb648;
-  opacity: 0.2;
+  fill: #ff9a6b;
+  opacity: 0.09;
 }
 .smoke {
   fill: #3d4c8f;
