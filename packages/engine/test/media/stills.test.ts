@@ -70,6 +70,12 @@ describe("saveStill", () => {
     assert.deepEqual(rows[0]?.made.job, "job-1");
   });
 
+  test("names the look a still shows in its row", async () => {
+    const input = { ...still("look", await png("look.png", 48)), moment: "ink", look: "ink" };
+    await saveStill(input);
+    assert.deepEqual(readManifest(input.dir)[0]?.params, { beat: "b1", t: 0.5, look: "ink" });
+  });
+
   test("fails a still whose text is under the floor", async () => {
     const saved = await saveStill(still("small", await png("small.png", 20)));
     assert.equal(saved.ok, false);

@@ -21,6 +21,8 @@ export interface StillInput {
   beat: string;
   /** Seconds from the start of the beat or window. */
   t: number;
+  /** The look of the beat it shows, when it is one of several. */
+  look?: string;
   format: FormatId;
   /** The rendered frame, a PNG. */
   frame: string;
@@ -89,7 +91,7 @@ function record(input: StillInput, path: string, sha256: string): void {
       tool: "hyperframes",
       capability: "render",
       provider: "hyperframes",
-      params: { beat: input.beat, t: input.t },
+      params: { beat: input.beat, t: input.t, ...(input.look ? { look: input.look } : {}) },
       cost: { credits: 0 },
       licence: { id: "unknown", commercial: "unknown" },
       made: { step: "styleframes", job: input.job, at: new Date().toISOString() },

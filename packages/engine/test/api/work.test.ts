@@ -27,12 +27,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, type TestContext } from "node:test";
+import { afterEach, before, beforeEach, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse, SubmitResponse } from "@framevise/spec";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { JournalBusyError, serve } from "../../src/api/index.ts";
 import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
+import { pictureOf } from "../../src/film/made.ts";
+import { readFilm } from "../../src/film/read.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
@@ -42,6 +44,7 @@ import { cpuTimer, watchLoop } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
 import { settled, waitMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
+import { earlierGraph } from "../process/earlier.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
 const FORMATS = { "9x16": [270, 480], "16x9": [480, 270] } as const;
@@ -229,11 +232,12 @@ function filmJson(id: string, seconds: number, extra: object = {}) {
 
 /**
  * A film registered with the graph `framevise new` stored before today's, its gates before `at`
- * approved, with a plan of two moments.
+ * approved, with a plan of two moments: its look was written before its stills. With `graph` it is
+ * one made today.
  */
 function makeFilm(
   id: string,
-  { seconds = 1, at = "styleframes", extra = {} as object } = {},
+  { seconds = 1, at = "styleframes", extra = {} as object, graph = earlierGraph() } = {},
 ): Film {
   const dir = join(root, id);
   json(join(dir, "film.json"), filmJson(id, seconds, extra));
@@ -255,7 +259,6 @@ function makeFilm(
       { id: "turn", beat: "b2", t: 0.5, why: "the change" },
     ],
   });
-  const graph = stageGraph();
   const stored = {
     ...graph,
     stages: graph.stages.map((s) => ({
@@ -932,6 +935,203 @@ describe("submit styleframes after the renders", () => {
     const { film } = await rendered();
     writeFileSync(join(film.dir, "styleframes", "plan.json"), "{");
     assert.match((await refusals(film))[0] ?? "", /plan\.json.*render styleframes$/);
+  });
+});
+
+describe("two or three looks of one moment", () => {
+  const LOOKS = ["ink", "paper", "wire"];
+  const row = (look: string, t = 0.5) => ({ id: look, look, beat: "b2", t, why: "the change" });
+  const plan = (film: Film, moments: object[]) =>
+    json(join(film.dir, "styleframes/plan.json"), { moments });
+  const shas = (film: Film, format: Id = "9x16") =>
+    LOOKS.map((look) => {
+      const still = readFileSync(join(film.dir, `styleframes/${look}/${format}.png`));
+      return createHash("sha256").update(still).digest("hex");
+    });
+
+  /** A film made today whose scene b2 is copied to a folder for each look, each drawn its own way. */
+  function lookFilm(at = "styleframes"): Film {
+    const film = makeFilm("demo", { graph: stageGraph(), at });
+    for (const [i, look] of LOOKS.entries()) {
+      cpSync(join(film.dir, "beats/b2"), join(film.dir, "looks", look), { recursive: true });
+      repaint(film, look, 24 + 6 * i);
+    }
+    plan(
+      film,
+      LOOKS.map((look) => row(look)),
+    );
+    return film;
+  }
+  /** Gives a look a picture of its own, by the size of its letters. */
+  function repaint(film: Film, look: string, cap: number): void {
+    for (const id of Object.keys(FORMATS)) {
+      writeFileSync(join(film.dir, "looks", look, `${id}.html.png`), readFileSync(caps(cap)));
+    }
+  }
+  const caps = (cap: number) => join(tmp.dir, `caps-${cap}.png`);
+  before(async () => {
+    for (const cap of [24, 30, 36, 42]) await picture(`caps-${cap}.png`, [270, 480], cap);
+  });
+  const draw = async (film: Film, doer = work()) => {
+    const answer = await doer.render(film, request(film, "styleframes"));
+    assert.equal(answer.status, "done", JSON.stringify(answer));
+    return answer.status === "done" ? answer : undefined;
+  };
+  const submit = (film: Film, looks: string[] = LOOKS) =>
+    film.process.submit(
+      "styleframes",
+      looks.length > 0 ? looks.map((id) => ({ id, line: `the ${id} one` })) : undefined,
+    );
+
+  test("each is a picture of its own, of the same second of the same scene", async () => {
+    const film = lookFilm();
+    const answer = await draw(film);
+    assert.deepEqual(
+      answer?.outputs.map((o) => [o.beat, o.moment, o.path]),
+      ["9x16", "16x9"].flatMap((format) =>
+        LOOKS.map((look) => ["b2", look, `styleframes/${look}/${format}.png`]),
+      ),
+    );
+    assert.equal(new Set(shas(film)).size, 3);
+    for (const look of LOOKS) {
+      // The scene's frame at 0.5 s.
+      const kept = readdirSync(join(film.dir, `.fv/frames/.looks/${look}/9x16.noindex`));
+      assert.ok(kept.includes("frame_000015.png"), kept.join());
+    }
+    assert.equal(existsSync(join(film.dir, ".fv/frames/b2")), false);
+    assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
+  });
+
+  test("the answer tells how long each picture took, again where they are kept", async () => {
+    const film = lookFilm();
+    const doer = work();
+    const time =
+      /^one picture took: ink in 9x16 \d+ s, paper in 9x16 \d+ s, .*wire in 16x9 \d+ s\. Much/;
+    assert.match((await draw(film, doer))?.note ?? "", time);
+    const before = renders().length;
+    assert.match((await draw(film, doer))?.note ?? "", time);
+    assert.equal(renders().length, before);
+  });
+
+  test("a changed file in one makes only its picture old", async () => {
+    const film = lookFilm();
+    const doer = work();
+    await draw(film, doer);
+    const before = shas(film);
+    repaint(film, "paper", 42);
+    const answer = await submit(film);
+    const said = answer.ok ? [] : answer.misses.map((m) => m.message);
+    assert.deepEqual(
+      said.map((m) => /^look (\S+) in (\S+) no longer matches the film/.exec(m)?.slice(1)),
+      [
+        ["paper", "9x16"],
+        ["paper", "16x9"],
+      ],
+    );
+    const drawn = renders().length;
+    await draw(film, doer);
+    assert.deepEqual(
+      renders()
+        .slice(drawn)
+        .map((line) => /looks\/(\w+) /.exec(line)?.[1]),
+      ["paper", "paper"],
+    );
+    const now = shas(film);
+    assert.deepEqual([now[0], now[2]], [before[0], before[2]]);
+    assert.notEqual(now[1], before[1]);
+    assert.equal((await submit(film)).ok, true);
+  });
+
+  test("a changed file in one makes no scene's frames old, nor what a video is made from", async () => {
+    const film = lookFilm("beat");
+    const doer = work();
+    assert.equal((await doer.render(film, request(film, "all"))).status, "done");
+    const picture = () =>
+      pictureOf(journal, film, readFilm(film.dir).film, "9x16", undefined, new Map());
+    const [drawn, was] = [renders().length, await picture()];
+    repaint(film, "paper", 42);
+    writeFileSync(join(film.dir, "looks/paper/beat.json"), "{}");
+    assert.equal((await doer.render(film, request(film, "all"))).status, "done");
+    assert.equal(renders().length, drawn);
+    assert.equal(await picture(), was);
+  });
+
+  test("a submit without an option for each is refused", async () => {
+    const film = lookFilm();
+    await draw(film);
+    for (const [offered, why] of [
+      [[], /none is offered/],
+      [["ink", "paper"], /left out: wire/],
+    ] as const) {
+      const answer = await submit(film, [...offered]);
+      assert.match(answer.ok ? "" : (answer.misses[0]?.message ?? ""), why);
+    }
+  });
+
+  test("a submit with a look whose folder is empty or gone names the file it lacks", async () => {
+    const film = lookFilm();
+    await draw(film);
+    const why =
+      /^look wire has no looks\/wire\/9x16\.html: copy the whole of beats\/b2\/ to looks\/wire\//;
+    const lacking = async () => {
+      const answer = await submit(film);
+      assert.match(answer.ok ? "" : (answer.misses[0]?.message ?? ""), why);
+    };
+    rmSync(join(film.dir, "looks/wire"), { recursive: true });
+    await lacking();
+    mkdirSync(join(film.dir, "looks/wire"));
+    await lacking();
+    for (const look of LOOKS) rmSync(join(film.dir, "looks", look), { recursive: true });
+    const empty = await submit(film);
+    assert.match(empty.ok ? "" : (empty.misses[0]?.message ?? ""), /^look ink has no looks\/ink\//);
+  });
+
+  test("one, four or two different seconds are refused, before anything runs", async () => {
+    const film = lookFilm();
+    for (const [moments, why] of [
+      [[row("ink")], /2 or 3 looks, and 1 is planned/],
+      [[...LOOKS, "clay"].map((look) => row(look)), /2 or 3 looks, and 4 are planned/],
+      [[row("ink"), row("paper", 0.6)], /every look shows the one moment, b2 at 0\.5 s/],
+    ] as const) {
+      plan(film, [...moments]);
+      await assert.rejects(
+        work().render(film, request(film, "styleframes")),
+        (e) => e instanceof RefusalError && why.test(JSON.stringify(e.body)),
+      );
+    }
+    assert.deepEqual(renders(), []);
+  });
+
+  test("a look that is no whole copy of the scene is refused, saying what to copy", async () => {
+    const film = lookFilm();
+    rmSync(join(film.dir, "looks/wire/16x9.html"));
+    await assert.rejects(
+      work().render(film, request(film, "styleframes")),
+      refused(
+        "validation",
+        /look wire has no looks\/wire\/16x9\.html: copy the whole of beats\/b2\//,
+      ),
+    );
+  });
+});
+
+describe("the render of the motion test", () => {
+  const noteOf = async (at: string, target: string, seconds = 2) => {
+    const film = makeFilm("demo", { at, seconds });
+    const answer = await work().render(film, request(film, target));
+    assert.equal(answer.status, "done", JSON.stringify(answer));
+    return answer.status === "done" ? (answer.note ?? "") : "";
+  };
+
+  test("tells how long the whole film takes to draw", async () => {
+    assert.match(
+      await noteOf("beat", "b1"),
+      /^Drawing the whole film takes about \d.* on this Mac/,
+    );
+  });
+
+  test("is the one that does", async () => {
+    assert.equal(await noteOf("build", "b1"), "");
   });
 });
 
@@ -1812,6 +2012,12 @@ async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void
   }
 }
 
+/** A font framevise ships with its app, for a look to bring as a file. */
+const FONT = join(
+  import.meta.dirname,
+  "../../../desktop/src/renderer/shared/ui/fonts/Geist-SemiBold.woff2",
+);
+
 /** A picture's mean colour, as red, green and blue of 255. */
 function meanColour(file: string): Promise<number[]> {
   const raw = ["-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"];
@@ -1883,6 +2089,49 @@ describe("render with the real CLI", () => {
           /^moment first in 9x16: .*floor is 24 px/,
         );
         assert.notEqual(statSync(frame).mtimeMs, rendered);
+      }),
+  );
+
+  test(
+    "draws each look of a scene by its own paint, one in a font of its own",
+    {
+      timeout: 300_000,
+      skip: offline,
+    },
+    (t) =>
+      onGpu(t, async () => {
+        const film = makeFilm("looks", { graph: stageGraph() });
+        const beat = join(film.dir, "beats/b1");
+        for (const id of Object.keys(FORMATS) as Id[]) {
+          const page = composition(FORMATS[id], 44)
+            .replace("<body", '<head><link rel="stylesheet" href="look/look.css"></head><body')
+            .replace(" sans-serif", " var(--face, sans-serif)");
+          writeFileSync(join(beat, `${id}.html`), page);
+        }
+        const looks = ["plain", "own-font"];
+        for (const look of looks) {
+          cpSync(beat, join(film.dir, "looks", look), { recursive: true });
+          mkdirSync(join(film.dir, "looks", look, "look"));
+          writeFileSync(join(film.dir, "looks", look, "look/look.css"), "");
+        }
+        const own = join(film.dir, "looks/own-font/look");
+        cpSync(FONT, join(own, "face.woff2"));
+        writeFileSync(
+          join(own, "look.css"),
+          '@font-face { font-family: "Own Face"; font-weight: 700; src: url("face.woff2"); }\n' +
+            ':root { --face: "Own Face"; }\n',
+        );
+        const row = { beat: "b1", t: 0.5, why: "the words are up" };
+        const moments = looks.map((look) => ({ id: look, look, ...row }));
+        json(join(film.dir, "styleframes/plan.json"), { moments });
+        const doer = work({ hyperframes: {} });
+        const made = await doer.render(film, request(film, "styleframes", { format: "9x16" }));
+        // A font that did not load would have been drawn in another, which fails the render.
+        assert.equal(made.status, "done", JSON.stringify(made));
+        const [plain, faced] = looks.map((look) =>
+          readFileSync(join(film.dir, `styleframes/${look}/9x16.png`)),
+        );
+        assert.notDeepEqual(plain, faced);
       }),
   );
 
@@ -2917,9 +3166,9 @@ describe("render with a web font", () => {
       asked.join(),
     );
     assert.equal(renders().length, drawn + 2);
-    assert.equal(
-      all.status === "done" && all.note,
-      "Zz Test is now kept whole, so b1 will be drawn again and may differ slightly",
+    assert.match(
+      (all.status === "done" && all.note) || "",
+      /^Zz Test is now kept whole, so b1 will be drawn again and may differ slightly; Drawing the/,
     );
     assert.match(renders().at(-1) ?? "", /b1/);
   });

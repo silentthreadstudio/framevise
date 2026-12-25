@@ -1425,7 +1425,6 @@ describe("a film framevise new made", () => {
       for (const name of ["inspiration", "subject", "audience"]) put(`research/${name}.md`, "x");
       put("research/measurements/README.md", "none yet");
       await ok("submit", "research");
-      await approve("research");
 
       const sentence = "One request, followed.";
       const option = {
@@ -1481,16 +1480,20 @@ describe("a film framevise new made", () => {
       await ok("submit", "script");
       await approve("script", "animatic");
 
-      put("stylesheet.md", "x");
-      await ok("submit", "look");
-      await approve("look");
-      put(
-        "styleframes/plan.json",
-        JSON.stringify({ moments: [{ id: "hook", beat: "b1", t: 0, why: "the opening" }] }),
-      );
+      const looks = ["ink", "paper"];
+      for (const look of looks) {
+        cpSync(join(dir, "beats/b1"), join(dir, "looks", look), { recursive: true });
+        put(`looks/${look}/look/paint.css`, `/* ${look} */`);
+      }
+      const row = { beat: "b1", t: 0, why: "the opening" };
+      const moments = looks.map((look) => ({ id: look, look, ...row }));
+      put("styleframes/plan.json", JSON.stringify({ moments }));
       await ok("render", "styleframes");
-      await ok("submit", "styleframes");
-      await approve("styleframes");
+      assert.match(await missed("styleframes"), /offer every look .*none is offered/);
+      await ok("submit", "styleframes", "--option", "ink=Ink, 1 s", "--option", "paper=Paper, 1 s");
+      await approve("styleframes", "styleframes", ["--pick", "ink"]);
+      put("stylesheet.md", "The pick: ink.");
+      await ok("submit", "look");
 
       assert.match(await missed("beat"), /framevise render b1, then framevise assemble --beat b1/);
       await ok("render", "b1");

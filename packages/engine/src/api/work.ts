@@ -18,6 +18,10 @@
  * and floors it was checked against, and whether it passed. It is emptied when a render of the still
  * is asked for and again before its job, and `stillMisses` reads it at submit.
  *
+ * A still of a look (`look` in the plan) is drawn as a beat is, from `looks/<look>/`, which holds a
+ * painted copy of the beat's folder. No film is made of that folder, so only the look's own still is
+ * old after a change in it.
+ *
  * On the concept step the one thing rendered is an idea's sketch (`sketches.ts`).
  */
 import {
@@ -38,7 +42,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir, totalmem } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setImmediate as turn } from "node:timers/promises";
 import {
@@ -57,7 +61,7 @@ import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
 import { DRAWS } from "../film/fingerprint.ts";
-import { LOOK_TEST } from "../film/look-test.ts";
+import { drawTime, LOOK_TEST, type ScenePicture, timeSentence } from "../film/look-test.ts";
 import {
   ANY_STILL,
   beatRoots,
@@ -107,6 +111,7 @@ import type { Journal } from "../journal/index.ts";
 import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import { SKETCHES } from "../process/inputs.ts";
+import { LOOKS } from "../process/outputs.ts";
 import { readSketch } from "../process/sketches.ts";
 import type { Film } from "./films.ts";
 import { createMake, type Make } from "./make.ts";
@@ -161,7 +166,8 @@ export interface Unit {
   format: FormatId;
   from: number;
   to: number;
-  moment?: { id: string; t: number };
+  /** `beat` is the scene shown, which is not the part's id where `look` is drawn in its place. */
+  moment?: { id: string; t: number; beat: string; look?: string };
   /** An idea's sketch: the idea, its length in seconds and the concept's round. */
   sketch?: { id: string; seconds: number; round: number };
 }
@@ -186,6 +192,11 @@ export interface Render {
   misses: Miss[];
   /** What a done render says of its fonts. */
   notes: Set<string>;
+  /** Asked for on the motion test's step, which may be over once it is done. */
+  motionTest: boolean;
+  /** The picture each whole scene was drawn as, and how long each look's one picture took. */
+  scenes: (ScenePicture & { format: FormatId })[];
+  looks: string[];
   settled: boolean;
   finished: Promise<void>;
 }
@@ -316,7 +327,7 @@ export function createWork({
     const picture = await timedPicture(journal, film, spec, unit, digests, options.onListed);
     // A sketch is known by its idea's id; its part's own id is the engine's.
     const scene = {
-      name: sketch?.id ?? part.id,
+      name: sketch?.id ?? (moment?.look ? `${moment.beat} in look ${moment.look}` : part.id),
       ...(Object.keys(spec.formats).length > 1 && { format }),
       // A window, the one part with no folder of its own, counts its frames from the film's start.
       ...(part.dir === undefined && { ofFilm: true }),
@@ -353,7 +364,7 @@ export function createWork({
       film: film.dir,
       scene,
       ...(black.length > 0 ? { intendedBlack: black } : {}),
-      ...(picture === undefined ? {} : { of: { beat: part.id, format, picture } }),
+      ...(picture === undefined ? {} : { of: { beat: sceneOf(unit), format, picture } }),
     };
     const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
     render.job = handle.id;
@@ -395,16 +406,22 @@ export function createWork({
     }
     if (sketch) return drawnSketch(scheduler, film, spec, unit, hash, render, asked, began, before);
     if (!moment) {
+      if (picture !== undefined) render.scenes.push({ beat: part.id, format, picture });
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
+    }
+    const ms = moment.look && picture ? drawnIn(journal, film.slug, format, picture) : undefined;
+    if (ms !== undefined) {
+      render.looks.push(`${moment.look} in ${format} ${Math.max(1, Math.round(ms / 1000))} s`);
     }
     const seen = areasUp(film.dir, unit);
     const still = await saveStill({
       dir: film.dir,
       film: spec,
       moment: moment.id,
-      beat: part.id,
+      beat: moment.beat,
       t: moment.t,
+      ...(moment.look ? { look: moment.look } : {}),
       format,
       frame: join(frames, frameFile(unit.from)),
       job: handle.id,
@@ -417,7 +434,7 @@ export function createWork({
       ),
     });
     render.outputs.push({
-      beat: part.id,
+      beat: moment.beat,
       format,
       moment: moment.id,
       path: still.path,
@@ -439,7 +456,13 @@ export function createWork({
     });
   };
 
-  const start = (film: Film, spec: FilmSpec, units: Unit[], asked: Asked): Render => {
+  const start = (
+    film: Film,
+    spec: FilmSpec,
+    units: Unit[],
+    asked: Asked,
+    motionTest: boolean,
+  ): Render => {
     // From here until it passes again, a still asked for is not one to show the owner.
     for (const u of units) if (u.moment) markStill(film.dir, u.moment.id, u.format);
     const render: Render = {
@@ -449,6 +472,9 @@ export function createWork({
       outputs: [],
       misses: [],
       notes: new Set(),
+      motionTest,
+      scenes: [],
+      looks: [],
       settled: false,
       finished: Promise.resolve(),
     };
@@ -467,12 +493,13 @@ export function createWork({
           if (replacedSince(film.dir, folder).length === 0) continue;
           render.outputs = render.outputs.filter(
             (o) =>
-              o.beat !== unit.part.id ||
+              o.beat !== sceneOf(unit) ||
               o.format !== unit.format ||
               ("moment" in o ? o.moment : undefined) !== unit.moment?.id,
           );
           await run(film, spec, unit, render, asked);
         }
+        for (const note of timeNotes(journal, film.slug, spec, render)) render.notes.add(note);
       } catch (e) {
         // A job that failed ends the render: the ones after it would fail the same way.
         const message = existsSync(film.dir) ? messageOf(e) : goneDuringRender(film.dir);
@@ -517,6 +544,7 @@ export function createWork({
         film.process.checkJob(HYPERFRAMES_KIND);
         refuseStep(film, sketch);
       }
+      const motionTest = !sketch && state.mode === "film" && state.next()?.stage === "beat";
       // Which folder the film is, before anything of it is drawn.
       const border = filmBorder(film.dir);
       const spec = readFilm(film.dir).film;
@@ -558,7 +586,7 @@ export function createWork({
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
         const picture = (unit: Unit) => pictures.get(unit) as string;
-        render = start(film, spec, units, { picture, now, prints, border });
+        render = start(film, spec, units, { picture, now, prints, border }, motionTest);
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -632,10 +660,40 @@ const ownOutputs = (units: Unit[]) =>
     ...units.flatMap(({ sketch }) => (sketch ? sketchOutputs(sketch.id) : [])),
   ]);
 
+/** The scene of the film a unit shows. */
+const sceneOf = ({ part, moment }: Unit) => moment?.beat ?? part.id;
+
 const nameOfUnit = ({ part, moment, sketch }: Unit) => {
   if (sketch) return `sketch ${sketch.id}`;
+  if (moment?.look) return `look ${moment.look}`;
   return moment ? `moment ${moment.id}` : `beat ${part.id}`;
 };
+
+/** How long the latest job that drew this picture took, ms: a kept one was drawn by an earlier job. */
+const drawnIn = (journal: Journal, film: string, format: FormatId, picture: string) =>
+  journal
+    .jobs(film)
+    .findLast(({ drew }) => drew?.of?.picture === picture && drew.of.format === format)?.drew?.ms;
+
+/**
+ * What a done render says of time: how long each look's picture took and, at the motion test, how
+ * long the whole film would. That is told by its heaviest scene, where more than one was drawn.
+ */
+function timeNotes(journal: Journal, film: string, spec: FilmSpec, render: Render): string[] {
+  if (render.looks.length > 0) {
+    const each = [...new Set(render.looks)].join(", ");
+    return [
+      `one picture took: ${each}. Much of that is the renderer's start, so it is a first hint ` +
+        "only: the motion test says how long the whole film takes",
+    ];
+  }
+  if (!render.motionTest || render.scenes.length === 0 || !("beats" in spec)) return [];
+  const rows = journal.jobs(film);
+  const [heaviest] = render.scenes
+    .flatMap((scene) => drawTime(spec, scene.format, rows, [scene]) ?? [])
+    .sort((a, b) => b.high - a.high);
+  return [timeSentence(heaviest)];
+}
 
 /** The stills a render of `units` writes. */
 const ownStills = (units: Unit[]) =>
@@ -646,15 +704,16 @@ const ownStills = (units: Unit[]) =>
  * (the plan and `film.json` can lie outside the project folder, and the plan is never drawn), so
  * both are compared.
  */
-const drawn = ({ part, from }: Unit) => ({ beat: part.id, frame: from });
+const drawn = (unit: Unit) => ({ beat: sceneOf(unit), frame: unit.from });
 
 const floorsOf = (spec: FilmSpec, format: FormatId) => JSON.stringify(spec.formats[format]?.floors);
 
 /** The areas of a unit's scene that are up in the frame its still is. */
-function areasUp(dir: string, { part, from, format }: Unit): PlacedArea[] {
+function areasUp(dir: string, unit: Unit): PlacedArea[] {
+  const { part, from, format } = unit;
   const at = part.offset + from;
   return placedAreas(readFilm(dir), format).areas.filter(
-    (a) => a.beat === part.id && a.from <= at && at < a.to,
+    (a) => a.beat === sceneOf(unit) && a.from <= at && at < a.to,
   );
 }
 
@@ -849,7 +908,7 @@ function stillMisses(
       // A file that cannot be read stops this still's check and no other's.
       try {
         const why = stillFault(dir, spec, unit, moment.id, picture, digest);
-        return why ? [missAt(`moment ${moment.id} in ${format} ${why}`, path)] : [];
+        return why ? [missAt(`${nameOfUnit(unit)} in ${format} ${why}`, path)] : [];
       } catch (e) {
         // Anything else, such as a manifest that cannot be read, is the whole film's fault.
         if (typeof (e as { path?: unknown }).path !== "string") throw e;
@@ -952,14 +1011,16 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
   if (request.target === "styleframes") {
     wanted = filedUnder(PLAN, () => {
       const { moments } = parseRecord(StyleframePlan, readFilmJson(dir, PLAN), PLAN);
-      return moments.map(({ id, beat, t }) => {
+      return moments.map(({ id, beat, t, look }) => {
         const part = find(beat, `moment ${id}`);
         const at = toFrame(t, spec.fps);
         if (at >= part.count) {
           throw refuse(`moment ${id} is at ${t} s, past the end of ${beat}`);
         }
         const from = part.first + at;
-        return { part, from, to: from + 1, moment: { id, t } };
+        const drawn = look === undefined ? part : lookPart(dir, part, look);
+        const moment = { id, t, beat, ...(look === undefined ? {} : { look }) };
+        return { part: drawn, from, to: from + 1, moment };
       });
     });
   } else {
@@ -970,6 +1031,37 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
   // Every composition is found before the first job starts.
   for (const unit of units) sources(dir, unit.part, unit.format);
   return units;
+}
+
+/**
+ * The scene `part` as `look` paints it: the same pages in `looks/<look>/`, whose frames are kept
+ * apart from the scene's. Its roots are the scene's own, never those in the copy's `beat.json`,
+ * which still name the scene's folder.
+ */
+function lookPart(dir: string, part: Part, look: string): Part {
+  if (part.dir === undefined) {
+    throw refuse(`a look is a copy of a scene's folder, and ${part.id} is a window with none`);
+  }
+  const own = posix.join(part.dir, "/");
+  const folder = `${LOOKS}${look}`;
+  const roots: Part["roots"] = {};
+  for (const [format, root] of Object.entries(part.roots) as [FormatId, string][]) {
+    const page = posix.normalize(root);
+    if (!page.startsWith(own)) {
+      throw refuse(
+        `scene ${part.id}'s page ${root} is not in ${own}, so a copy of that folder does not ` +
+          "hold it: move the page there",
+      );
+    }
+    roots[format] = `${folder}/${page.slice(own.length)}`;
+    if (!statSync(join(dir, roots[format]), { throwIfNoEntry: false })?.isFile()) {
+      throw refuse(
+        `look ${look} has no ${roots[format]}: copy the whole of ${own} to ${folder}/, then ` +
+          `paint ${folder}/look/`,
+      );
+    }
+  }
+  return { ...part, id: `.looks/${look}`, dir: folder, roots };
 }
 
 const PLAN = "styleframes/plan.json";
