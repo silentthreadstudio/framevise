@@ -1,0 +1,78 @@
+{
+  "round": 1,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 5,
+      "at": 17.5,
+      "why": "The turn that the second half rests on is told by words and a counter, not seen."
+    },
+    {
+      "part": "transitions",
+      "score": 6,
+      "at": 25,
+      "why": "Something survives every change, but this one has no cause and an unreadable shape halfway."
+    },
+    {
+      "part": "shapes",
+      "score": 6,
+      "at": 9,
+      "why": "The one line leads from start to end, but the planets become bars and the Sun a grey dot without a name."
+    },
+    {
+      "part": "reading",
+      "score": 6,
+      "at": 16.3,
+      "why": "Large and clear, but a dot and a trail touch the key sentence while Venus turns."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "loop-too-early",
+      "scenes": ["loops"],
+      "from": 16.4,
+      "to": 18.5,
+      "part": "argument",
+      "why": "The trail is eaten from behind, so the loop is never whole, and \"1 loop\" stands a second before it closes."
+    },
+    {
+      "id": "grey-caterpillar",
+      "scenes": ["name"],
+      "from": 24.4,
+      "to": 26,
+      "part": "transitions",
+      "why": "A chain of grey circles links the two drawings. No word and no earlier picture explains it."
+    },
+    {
+      "id": "planets-become-bars",
+      "scenes": ["rose"],
+      "from": 5.2,
+      "to": 9.2,
+      "part": "shapes",
+      "why": "The two things I follow become thick bars that leap about, and I lose who draws the rose."
+    }
+  ],
+  "redone": [
+    {
+      "id": "tiny-turning-back",
+      "change": "The camera goes in until only Earth, Venus and their line are left, and the turn is slower.",
+      "kept": "new",
+      "why": "Chosen blind: the turn is the only thing on screen and shows what the words say."
+    },
+    {
+      "id": "heart-and-leaf",
+      "change": "The old lines were dimmed while Earth goes to the middle, and the Sun says its name again.",
+      "kept": "old",
+      "why": "Chosen blind: the main thing was nearly invisible, so it read as a fade to a new picture. The light went back; the Sun's name stays."
+    },
+    {
+      "id": "unequal-views",
+      "change": "The two views are nearer in size, and the last word stands apart from both.",
+      "kept": "new",
+      "why": "Chosen blind, narrowly: both shapes can be read, and there is air round the sentence."
+    }
+  ],
+  "stop": null
+}

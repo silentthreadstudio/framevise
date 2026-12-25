@@ -1,0 +1,78 @@
+{
+  "round": 2,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 6,
+      "at": 13,
+      "why": "I can tell it back, but the turn itself is a knot, and I felt only \"nice\"."
+    },
+    {
+      "part": "transitions",
+      "score": 6,
+      "at": 24.8,
+      "why": "Something always survives, but twice the shape between is a blob."
+    },
+    {
+      "part": "shapes",
+      "score": 6,
+      "at": 13,
+      "why": "The line carries the film and the rose is named at once. The knot and the bubbles have no name."
+    },
+    {
+      "part": "reading",
+      "score": 6,
+      "at": 29,
+      "why": "Large and clear, but letters grow over the figure, and the last picture has four texts."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "knot",
+      "scenes": ["turn"],
+      "from": 12.3,
+      "to": 13.5,
+      "part": "argument",
+      "why": "About 700 lines bend at once and the rose becomes a knot, so I do not see that only the standpoint changed."
+    },
+    {
+      "id": "back-from-what",
+      "scenes": ["loops"],
+      "from": 16.3,
+      "to": 17.7,
+      "part": "argument",
+      "why": "Venus turns back while I still read that it will, and nothing stands still against which it goes back."
+    },
+    {
+      "id": "word-as-caption",
+      "scenes": ["name"],
+      "from": 28.6,
+      "to": 30.9,
+      "part": "reading",
+      "why": "The last word grows as crumbs over the loops and then reads as the caption of that figure only."
+    }
+  ],
+  "redone": [
+    {
+      "id": "loop-too-early",
+      "change": "Closer still, the Sun gone, one trail that begins at the loop. Number, mark and bell come when the loop closes.",
+      "kept": "new",
+      "why": "Chosen blind, clearly: the loop is counted when I can see it."
+    },
+    {
+      "id": "grey-caterpillar",
+      "change": "All lines leave the loops together and open into the rose on the way, instead of one after another.",
+      "kept": "new",
+      "why": "Chosen blind: one body slides out and becomes the rose, half a second sooner."
+    },
+    {
+      "id": "planets-become-bars",
+      "change": "The planets are shorter and paler while time runs, and come back when the rose is whole.",
+      "kept": "new",
+      "why": "Chosen blind, narrowly: I look at the petals and not at the bars."
+    }
+  ],
+  "stop": null
+}

@@ -3,8 +3,9 @@
 const { arrive, mix, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { turn, loops } = sky.JOINS;
+const { LAP, MEET, VENUS } = sky;
 
-const LONG = 1.15; // seconds that one line takes
+const LONG = 1.05; // seconds that one line takes
 sky.play((t) => {
   const day = t < cues.year ? turn.day[0] : sky.between(t, cues.year, dur, turn.day, loops.day);
   return {
@@ -14,7 +15,12 @@ sky.play((t) => {
       const from = mix(cues.go, cues.there - LONG, far);
       return travel(t, from, from + LONG);
     },
-    path: [sky.LAP - 150, day],
+    // The old way goes, so that later each loop is drawn and counted in the same second.
+    path: [mix(LAP - VENUS.year, LAP + 0.07 * MEET, travel(t, cues.go, dur)), day],
+    orbit: 1 - travel(t, cues.go + 0.5, cues.there - 0.4),
+    // The Sun leaves the middle: it says its name again.
+    names: [0, 0, travel(t, cues.go + 0.3, cues.go + 0.7) * (1 - travel(t, dur - 0.5, dur - 0.1))],
+    under: 1,
     zoom: sky.between(t, 0, dur, turn.zoom, loops.zoom),
     live: 1,
     beads: travel(t, cues.go + 0.5, cues.there),

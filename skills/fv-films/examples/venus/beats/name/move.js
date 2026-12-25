@@ -3,7 +3,7 @@
 const { mix, travel, arrive } = fvMotion;
 const { cues, dur } = sky.times();
 const { name } = sky.JOINS;
-const { LAP, NEAR, VENUS } = sky;
+const { LAP, MEET, NEAR, VENUS } = sky;
 const { word, aside, rose, middle, size } = sky.layout();
 
 const { make, put, stroke } = fvPage();
@@ -30,8 +30,8 @@ function loopsAt(t) {
   return { stand: 1, zoom, middle: at, size: mix(size, aside[2], u) };
 }
 
-// From the Sun: line after line leaves the loops and lands in the rose.
-const LONG = 0.9; // seconds that one line flies
+// From the Sun: the lines leave the loops, all but together, and open into the rose on the way.
+const LONG = 1.5; // seconds that one line flies
 sky.play((t) => {
   const done = travel(t, cues.build + LONG, cues.there);
   const { day, ...same } = both(t);
@@ -62,11 +62,11 @@ sky.play((t) => {
     live: 1,
     // sound.mjs hears the lines fly.
     moved: travel(t, cues.build, cues.there),
-    sunlight: name.sunlight * (1 - u),
-    path: [LAP - 150, name.day[0]],
+    sunlight: 0,
+    path: [LAP + 0.07 * MEET, name.day[0]],
     beads: 1 - 0.5 * u,
     lines: 0.8,
-    passes: NEAR.map(() => 1),
+    passes: NEAR.map(() => 0.6),
     trace: 1 - 0.3 * u,
     also: (seen) => {
       for (const [i, letter] of letters.entries()) fly(t, letter, i, seen(VENUS, NEAR[i]));

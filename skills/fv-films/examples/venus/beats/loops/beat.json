@@ -4,27 +4,44 @@
   "cues": {
     "near": [
       {
-        "t": 1.9
+        "t": 2.6
       },
       {
-        "t": 4.0
+        "t": 5.3
       },
       {
-        "t": 5.0
+        "t": 6.05
       },
       {
-        "t": 6.0
+        "t": 6.8
       },
       {
-        "t": 6.9
+        "t": 7.5
+      }
+    ],
+    "closed": [
+      {
+        "t": 3.95
+      },
+      {
+        "t": 5.55
+      },
+      {
+        "t": 6.3
+      },
+      {
+        "t": 7.05
+      },
+      {
+        "t": 7.75
       }
     ],
     "rest": [
       {
-        "t": 2.75
+        "t": 4.05
       },
       {
-        "t": 3.15
+        "t": 4.35
       }
     ]
   },
@@ -37,35 +54,35 @@
       "asset": "movement-loops",
       "gainDb": 0,
       "kind": "action",
-      "what": "one bell each time that Venus is near, one step higher"
+      "what": "one bell each time that a loop closes, one step higher"
     }
   ],
   "text": [
     {
       "id": "back",
       "on": {
-        "t": 0.15
+        "t": 1.35
       },
       "off": {
-        "t": 3.2
+        "t": 4.25
       }
     },
     {
       "id": "loops",
       "on": {
-        "t": 1.9
+        "t": 3.95
       },
       "off": {
-        "t": 7.75
+        "t": 8.65
       }
     },
     {
       "id": "five",
       "on": {
-        "t": 3.4
+        "t": 4.6
       },
       "off": {
-        "t": 7.6
+        "t": 8.55
       }
     }
   ],

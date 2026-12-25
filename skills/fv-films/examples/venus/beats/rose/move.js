@@ -32,7 +32,9 @@ sky.play((t) => {
     // The newest lines shine. When the rose is whole, the planets stand, and the light goes on
     // through the lines once more: the end of the film shows it again, in two figures.
     sweep: t < cues.full ? undefined : LAP + LIGHT * (t - cues.full),
-    fresh: 1 - travel(t, dur - 1, dur),
+    fresh: mix(1, 0.3, travel(t, cues.full, cues.full + 0.5)) * (1 - travel(t, dur - 1, dur)),
+    // While time runs, the lines lead. The planets are only there to say who draws.
+    planets: 1 - 0.6 * travel(t, 1, 1.8) * (1 - travel(t, cues.full - 0.8, cues.full)),
     names: [0, 0, 1 - travel(t, cues.sun - 0.4, cues.sun)],
     live: travel(t, cues.full, cues.full + 0.4),
     blur: day - dayAt(t - 1 / 60),

@@ -119,7 +119,7 @@ function air(voice) {
 const change = (key, t) => Math.abs(skyAt(t + 0.01)[key] - skyAt(t - 0.01)[key]) / 0.02 || 0;
 const inOut = (t) => Math.min(1, t / 0.4) * Math.min(1, (LONG - t) / 1.6);
 /** The hum sinks away before the view turns and before the first loop: what comes after quiet is heard. */
-const HUSH = [by.turn.start + by.turn.cues.call, by.loops.start + by.loops.cues.near[0]];
+const HUSH = [by.turn.start + by.turn.cues.call, by.loops.start + by.loops.cues.closed[0]];
 const calm = (t) => {
   const quiet = HUSH.map(
     (at) =>
@@ -184,8 +184,8 @@ const call = by.turn.start + by.turn.cues.call;
 bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
 air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * (change("stand", t) + change("moved", t)), 0]);
 
-// Five times near, one step higher each time; the same five notes then make the word.
-by.loops.cues.near.forEach((t, i) => {
+// Five loops closed, one step higher each time; the same five notes then make the word.
+by.loops.cues.closed.forEach((t, i) => {
   bell(by.loops.start + t, note(10 + i), 0.16, { ring: 0.8 });
 });
 by.name.cues.letter.forEach((t, i) => {

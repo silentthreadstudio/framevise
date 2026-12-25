@@ -57,7 +57,7 @@ globalThis.sky = (() => {
     rose: { day: [40, 30], zoom: [0.14, -0.15], x: [0.6 - MID, 0.25], y: [-0.1, 0.08] },
     turn: { day: [LAP, 0], zoom: [0.08, 0.012] },
     loops: { day: [LAP + 292, 200], zoom: [0.08, 0] },
-    name: { day: [2 * LAP + 0.07 * MEET, 20], zoom: [0.08, 0], sunlight: 0.3 },
+    name: { day: [2 * LAP + 0.07 * MEET, 20], zoom: [0.08, 0] },
   };
   /** One value from one join to another, or to any [value, change in a second]. */
   const between = (t, from, to, a, b) => fvMotion.glide(t, [from, ...a], [to, ...b]);
@@ -73,18 +73,18 @@ globalThis.sky = (() => {
       middle: [1345, 540],
       size: 432,
       tail: -34,
-      close: 0.46,
-      aside: [330, 570, 175],
-      rose: [1345, 490, 385],
-      word: [132, 930, 134],
+      close: 1.8,
+      aside: [368, 577, 215],
+      rose: [1400, 500, 330],
+      word: [132, 975, 134],
     },
     "9x16": {
       middle: [540, 1230],
       size: 460,
       tail: -21,
-      close: 0.3,
-      aside: [265, 800, 171],
-      rose: [640, 1352, 338],
+      close: 1.45,
+      aside: [303, 843, 205],
+      rose: [680, 1365, 300],
       word: [78, 575, 145],
     },
   };
@@ -101,6 +101,8 @@ globalThis.sky = (() => {
     sunlight: 1,
     planets: 1,
     trace: 1,
+    orbit: 1, // Earth's own way
+    under: 0, // the Sun's name stands under it, for a Sun near the edge
     x: 0,
     y: 0,
     stand: 0,
@@ -110,10 +112,9 @@ globalThis.sky = (() => {
     names: [0, 0, 0],
     pen: 4,
     path: [0, 0], // the days of Venus's own way that are drawn
-    // `stand` for each line alone, by how far round the orbit it is from Earth on the day `since`:
-    // 0 is where Earth is then, 1 the other side. So Earth goes first and pulls the ends after it.
+    // `stand` for each line alone, by how far round the orbit it is from Earth when the rose is
+    // whole: 0 is where Earth is then, 1 the other side.
     pull: undefined,
-    since: LAP,
   };
 
   /** What look.js paints: one entry for each view. */
@@ -152,8 +153,8 @@ globalThis.sky = (() => {
       const long = size * Math.exp(s.zoom) * room(s.stand);
       const standOf = (day) => {
         if (!s.pull) return s.stand;
-        const round = Math.abs((s.since - day) / EARTH.year) % 1;
-        return s.pull(day > s.since ? 0 : 2 * Math.min(round, 1 - round));
+        const round = Math.abs((LAP - day) / EARTH.year) % 1;
+        return s.pull(day > LAP ? 0 : 2 * Math.min(round, 1 - round));
       };
       const see = ([x, y], day, stand = standOf(day)) => {
         const [ex, ey] = place(EARTH, day);
@@ -203,8 +204,8 @@ globalThis.sky = (() => {
         lines.push({
           from: a,
           to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
-          fresh: Math.max(s.fresh * (1 - span(age, 12, 110)), 0.6 * (1 - flown)),
-          held: stand,
+          fresh: Math.max(s.fresh * (1 - span(age, 12, 110)), 0.15 * (1 - flown)),
+          held: Math.max(stand, 1 - flown),
           day,
         });
       }
@@ -214,14 +215,17 @@ globalThis.sky = (() => {
       const centre = see([0, 0], s.day);
       const big = Math.exp(s.zoom / 2) * Math.sqrt(size / home.size); // discs grow less than distances
 
-      put(ringEarth, { d: path(EARTH, Math.max(tail, s.day - 366), s.day), opacity: s.trace });
+      put(ringEarth, {
+        d: path(EARTH, Math.max(tail, s.day - 366), s.day),
+        opacity: s.trace * s.orbit,
+      });
       put(ringVenus, { d: path(VENUS, ...s.path), opacity: s.trace });
       put(live, { d: `M${now.join(" ")}L${then.join(" ")}`, opacity: s.live });
       dotAt(sun, ...centre, 15 * big);
       put(sun, { opacity: Math.sqrt(s.sunlight) });
 
       // At speed a planet is a streak: the way it goes in one frame.
-      const blur = Math.min(11, s.blur ?? 0);
+      const blur = Math.min(6, s.blur ?? 0);
       put(earth, {
         d: path(EARTH, s.day - blur, s.day + 0.01, 2),
         "stroke-width": 26 * big,
@@ -243,7 +247,8 @@ globalThis.sky = (() => {
       });
 
       [now, then, centre].forEach(([x, y], i) => {
-        put(names[i].node, { x: x + names[i].away, y, opacity: s.names[i] });
+        const side = i === 2 && s.under ? [-62, 78] : [names[i].away, 0];
+        put(names[i].node, { x: x + side[0], y: y + side[1], opacity: s.names[i] });
       });
       if (count && s.count) count.textContent = s.count;
       titles(t);

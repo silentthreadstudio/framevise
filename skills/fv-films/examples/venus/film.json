@@ -147,7 +147,7 @@
     },
     {
       "id": "turn",
-      "dur": 3.8,
+      "dur": 3.3,
       "dir": "beats/turn",
       "carries": [
         {
@@ -162,12 +162,12 @@
     },
     {
       "id": "loops",
-      "dur": 7.8,
+      "dur": 8.7,
       "dir": "beats/loops",
       "carries": [
         {
           "element": "lines",
-          "how": "the loops step aside, and their own lines fly over and build the rose"
+          "how": "the loops step aside, and their own lines leave them and open into the rose"
         },
         {
           "element": "sky",
@@ -177,7 +177,7 @@
     },
     {
       "id": "name",
-      "dur": 7.8,
+      "dur": 7.6,
       "dir": "beats/name"
     }
   ],

@@ -6,13 +6,13 @@
       "t": 0.15
     },
     "build": {
-      "t": 0.8
+      "t": 0.55
     },
     "aside": {
       "t": 1.35
     },
     "there": {
-      "t": 2.9
+      "t": 2.4
     },
     "letter": [
       {
@@ -41,26 +41,26 @@
       "asset": "movement-name",
       "gainDb": 0,
       "kind": "action",
-      "what": "air while the lines fly over, the chord of the rose, one bell for each letter that lands, then the last chord"
+      "what": "air while the lines go over, the chord of the rose, one bell for each letter that lands, then the last chord"
     }
   ],
   "text": [
     {
       "id": "earth",
       "on": {
-        "t": 2.4
+        "t": 1.9
       },
       "off": {
-        "t": 7.8
+        "t": 7.6
       }
     },
     {
       "id": "sun",
       "on": {
-        "t": 2.5
+        "t": 2.3
       },
       "off": {
-        "t": 7.8
+        "t": 7.6
       }
     },
     {
@@ -69,7 +69,7 @@
         "t": 2.75
       },
       "off": {
-        "t": 7.8
+        "t": 7.6
       }
     }
   ],
@@ -101,16 +101,16 @@
     {
       "box": {
         "16x9": {
-          "x": 120,
-          "y": 360,
-          "w": 420,
-          "h": 420
+          "x": 128,
+          "y": 337,
+          "w": 480,
+          "h": 480
         },
         "9x16": {
-          "x": 60,
-          "y": 595,
-          "w": 410,
-          "h": 410
+          "x": 72,
+          "y": 612,
+          "w": 462,
+          "h": 462
         }
       },
       "from": {
@@ -121,16 +121,16 @@
     {
       "box": {
         "16x9": {
-          "x": 908,
-          "y": 52,
-          "w": 874,
-          "h": 874
+          "x": 1010,
+          "y": 110,
+          "w": 780,
+          "h": 780
         },
         "9x16": {
-          "x": 280,
-          "y": 1010,
-          "w": 720,
-          "h": 720
+          "x": 330,
+          "y": 1015,
+          "w": 700,
+          "h": 700
         }
       },
       "from": {

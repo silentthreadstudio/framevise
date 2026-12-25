@@ -1,0 +1,59 @@
+{
+  "round": 0,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 5,
+      "at": 17.4,
+      "why": "The first half is clear without words. The turn of the second half stands only in the sentence: I did not tell my friend about it."
+    },
+    {
+      "part": "transitions",
+      "score": 6,
+      "at": 13,
+      "why": "Something always survives, but both big changes pass through a blob that I cannot name."
+    },
+    {
+      "part": "shapes",
+      "score": 6,
+      "at": 22,
+      "why": "The line carries the film. But the planet and the marks of the loops look the same, and the Sun loses its name."
+    },
+    {
+      "part": "reading",
+      "score": 6,
+      "at": 22.4,
+      "why": "The big lines are clear and nothing crosses them. \"5 loops\", the proof, is gone in 0.6 s."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "tiny-turning-back",
+      "scenes": ["loops"],
+      "from": 16.9,
+      "to": 18.4,
+      "part": "argument",
+      "why": "The turning back is the point of the second half, and it lasts 0.8 s, is 90 px small and is half covered by a mark that looks like Venus."
+    },
+    {
+      "id": "heart-and-leaf",
+      "scenes": ["turn"],
+      "from": 12.5,
+      "to": 13.6,
+      "part": "transitions",
+      "why": "At \"Now stand on Earth\" the rose collapses into a heart and a leaf, and I lose what I am looking at."
+    },
+    {
+      "id": "unequal-views",
+      "scenes": ["name"],
+      "from": 26,
+      "to": 31,
+      "part": "argument",
+      "why": "The last picture compares two views, but one is less than half as big, and the word below it reads as its caption."
+    }
+  ],
+  "redone": [],
+  "stop": null
+}

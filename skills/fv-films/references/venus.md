@@ -1,0 +1,55 @@
+# The film, file by file
+
+## Run it
+
+1. `sh <this skill>/examples/venus/share.sh into <film folder>`, then go there. Is the film's name not
+   `venus`, put yours into `id` of `film.json`.
+2. `sh share.sh plain`: shared scripts and the animatic's paint go into every scene. A page loads only
+   what lies beside it, so without this no page works.
+3. `{{profile.cli.name}} cues build`, `node sound.mjs`, then for each file of `made/`:
+   `{{profile.cli.name}} asset add made/line.wav --id movement-line --capability sfx --provider film`.
+4. The steps as `next` gives them. After the look is picked: `sh share.sh`, and the same pages have the
+   finished paint.
+
+| File | Holds |
+|---|---|
+| `sketches/venus/` | the storyboard: six held pictures |
+| `shared/sky.js` | the numbers, what a line means, the state at each join, the layout of each format |
+| `beats/<scene>/move.js` | what the sky does here, as a function of time |
+| `beats/<scene>/beat.json` | every time of the scene, for picture and sound |
+| `plain/look/` · `shared/look/` | the animatic's paint · the finished paint |
+| `looks/thread/look/` | the second look, thread and pins: another material, not another colour |
+| `sound.mjs` | plays every `move.js` without a picture and makes sound from its numbers |
+| `research/` | each number with its source, and the script that counts the rest |
+| `critique/rounds/` | what viewers found weak, what was redone, which version stayed |
+
+## Another subject
+
+Change one thing, render that scene, look, then the next.
+
+1. **Numbers in `sky.js`.** `VENUS` means "the other planet": keep the name, change its numbers and
+   the word in `names`. Mars: `year: 686.98, away: 1.524`, `EVERY = 8`, `LAP = 5480` give seven petals in
+   15 years. For what does not go round, write another `place` and `lineOf`.
+2. **`LAP`,** the day when the figure closes, a multiple of `EVERY`. Count it with
+   `research/measurements/eight-years/count.mjs`: under 10 degrees short of a whole round.
+3. **Times** in `beat.json`, never in `move.js`. `near` in `loops` needs one for each close pass.
+4. **The last word** in `beats/name/move.js`, one `letter` time for each letter. `letters.js` holds only V,
+   E, N, U, S. For another word take out `fly` and set it as a second title.
+5. **Every other word:** pages, `film.json`, `script.md`, `research/`, `idea.md`, `concepts.md`,
+   `concept.json`, storyboard. A new number needs its own source.
+
+## Why it holds together
+
+- **One drawing for all scenes** (must). `JOINS` in `sky.js` says the state at each join and how fast it
+  changes there. One scene ends in it, the next begins in it.
+- **One thing first** (must). One line, close, for three seconds. 730 lines mean something only to
+  somebody who understood one.
+- **What we stand on moves first** (must). In `turn`, `pull` gives each line its own start: near Earth
+  first, the far side last. So the eye has Earth to hold on to while all else opens.
+- **Words are true in their second** (must). When the counter stands, the planets stand. Venus only
+  seems to turn back, so the title says "seems".
+- **Show, then say** (must). At the end the lines of the loops fly over and are the rose (`from`,
+  `flown`); then names, sentence, word. `sky.play` is called twice: one drawing, two views.
+- **Close for what counts** (good). The first loop is small, so the camera comes near and rests.
+- **No sound without a cause** (must). A bell is a line that was born, its height the length of that
+  line. A time moved: run `sound.mjs` again, add the files under new ids.
