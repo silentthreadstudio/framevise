@@ -111,6 +111,10 @@ describe("stage briefs", () => {
     assert.match(look, /web family.*framevise fetches it and keeps it/);
   });
 
+  test("look keeps the picked look but for a wish the user gave with it", () => {
+    assert.match(briefFor("look").join("\n"), /Change only what they wished with the pick/);
+  });
+
   test("look covers everything the film shows, places too", () => {
     assert.match(briefFor("look").join("\n"), /each main thing.*how we know a place/);
   });

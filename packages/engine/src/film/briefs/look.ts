@@ -1,6 +1,6 @@
 export const BRIEF: readonly string[] = [
   "No looks/ in inputs: an older film, nothing is picked yet. Make a new look; skip the next two lines.",
-  "Write down the look the user picked: the pick in decisions/styleframes.json. Change nothing in it.",
+  "Write down the user's look: the pick in decisions/styleframes.json. Change only what they wished with the pick.",
   "Copy looks/<pick>/look/ into that scene's look/. The other scenes are painted at the build step.",
   "stylesheet.md first names the look, its technique and why that carries the subject (D78).",
   "Give each colour a role and each typeface its sizes and places.",
