@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
-import { type PolishPlace, PolishRound } from "@framevise/spec";
+import { PolishPlace, PolishRound } from "@framevise/spec";
 import { keepPolish, polishMisses } from "../../src/film/polish.ts";
 import { test } from "../helpers/deadline.ts";
 import { drew, round, roundPath, writeRound } from "../helpers/rounds.ts";
@@ -481,16 +481,74 @@ describe("once for each approval", () => {
     sentAgain(r, "script");
     assert.match(lacks(r, "beat"), /beat\/2\.json is missing/);
     assert.match(lacks(r, "film"), /film\/2\.json is missing/);
-    // Made anew, not changed as he asked: his words alone are not a round here.
-    const asked = {
-      stop: "asked" as const,
-      cause: { why: "a third scene" },
-      scores: [],
-      weakest: [],
-    };
-    write(r, "beat", round("beat", 2, asked));
-    assert.match(lacks(r, "beat"), /beat\/2\.json has no score for/);
+    // He approved the motion test before, so his words are enough there; the film he never did.
+    write(r, "beat", round("beat", 2, WISH));
+    write(r, "film", round("film", 2, WISH));
+    assert.equal(lacks(r, "beat"), "");
+    assert.match(lacks(r, "film"), /film\/2\.json has no score for/);
   });
+
+  /** All three places polished and approved. */
+  async function finished() {
+    const r = await approved();
+    r.answered("styleframes");
+    for (const place of ["beat", "film"] as const) {
+      write(r, place, round(place, 0), round(place, 1, { stop: "at the measure" }));
+      sentAgain(r, place);
+      r.answered(place);
+    }
+    return r;
+  }
+
+  for (const [wish, steps] of [
+    ["a deeper blue, through the motion test", ["beat", "film"]],
+    ["another word, through the animatic", ["script", "beat", "film"]],
+  ] as const) {
+    test(`after the film is approved, his words are enough all the way: ${wish}`, async () => {
+      const r = await finished();
+      for (const step of steps) {
+        const place = PolishPlace.options.find((p) => STEP[p] === step);
+        assert.ok(place);
+        const said = lacks(r, step);
+        assert.match(said, new RegExp(`${place}/2\\.json is missing.*write only his words`));
+        write(r, place, round(place, 2, WISH));
+        assert.equal(lacks(r, step), "");
+        sentAgain(r, step);
+        r.answered(step);
+      }
+      // The next wish goes the same way.
+      for (const step of steps) assert.match(lacks(r, step), /3\.json is missing.*only his words/);
+    });
+  }
+
+  for (const [what, anew, free] of [
+    ["a new storyboard", "concept", []],
+    // The animatic wears no look.
+    ["a new pick", "styleframes", ["animatic"]],
+  ] as const) {
+    test(`after ${what} his words are not enough until the place is approved again`, async () => {
+      const r = await finished();
+      sentAgain(r, anew);
+      r.answered(anew);
+      for (const place of PolishPlace.options) {
+        const step = STEP[place];
+        const passes = (free as readonly string[]).includes(place);
+        assert.equal(/only his words/.test(lacks(r, step)), passes, place);
+        write(r, place, round(place, 2, WISH));
+        if (passes) {
+          assert.equal(lacks(r, step), "");
+          continue;
+        }
+        assert.match(lacks(r, step), /2\.json has no score for/);
+        write(r, place, round(place, 2));
+        drew(r.journal, "demo", "b1", `anew for ${place}`);
+        sentAgain(r, step);
+        r.answered(step);
+        write(r, place, round(place, 3, WISH));
+        assert.equal(lacks(r, step), "");
+      }
+    });
+  }
 
   test("a step back asks for a round at each place after it, not before", async () => {
     const r = await approved();

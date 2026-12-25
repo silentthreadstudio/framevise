@@ -17,8 +17,9 @@
  * An accepted submit journals how many rounds and jobs it stood on, under a key that is no gate's.
  * After an approval, and at each place after a step that was submitted again, a round is wanted
  * that is newer than the last there was. The owner's "changes" frees the gate it was given at, until
- * an earlier step is submitted again. After an approval, his own words are enough for the change he
- * asked for (`asked`).
+ * an earlier step is submitted again. Where he has approved before, his own words are enough for the
+ * change he asked for (`asked`), also when it goes through an earlier step; not after a new
+ * storyboard or a new pick, which make anew what he approved.
  */
 import { createHash } from "node:crypto";
 import {
@@ -528,8 +529,27 @@ function answers(journal: Journal, slug: string, place: PolishPlace) {
   const back = kept(journal, slug, STEPS_BEFORE[place]).findLast(
     ({ inputs }) => inputs[place] !== undefined,
   );
-  if (back && back.seq > (own?.seq ?? 0)) return { round: Number(back.inputs[place]) };
-  return own?.round === undefined ? undefined : { round: own.round, approved: true };
+  if (back && back.seq > (own?.seq ?? 0)) return Number(back.inputs[place]);
+  return own?.round;
+}
+
+/**
+ * Whether the owner's words alone are a round of `place`: he approved it before, and what he saw
+ * there was not made anew since, by another storyboard or, where the look is worn, another pick.
+ */
+function wordsDo(journal: Journal, slug: string, place: PolishPlace): boolean {
+  const at = approvedAt(journal, slug, place);
+  if (at === 0) return false;
+  const retold = journal.submissions(slug).some((s) => s.seq > at && s.stage.id === "concept");
+  const repicked =
+    STEPS_BEFORE[place].includes("styleframes") &&
+    journal
+      .decisions(slug)
+      .some(
+        (d) =>
+          d.seq > at && d.gate_id === `${slug}.styleframes` && d.decision.verdict === "approve",
+      );
+  return !retold && !repicked;
 }
 
 /**
@@ -580,7 +600,8 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   const first = step === "critique";
   if (!first && sentBack(journal, slug, place)) return [];
   const before = first ? undefined : answers(journal, slug, place);
-  const from = before?.round ?? 0;
+  const words = before !== undefined && wordsDo(journal, slug, place);
+  const from = before ?? 0;
   const { rounds: all, miss } = readRounds(dir, place, from);
   const rounds = first ? all.slice(0, 1) : all;
   if (miss && !(first && rounds.length > 0)) return [miss];
@@ -592,12 +613,14 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
     journal.jobs(slug).flatMap((j) => Drew.safeParse(j.drew).data?.of?.beat ?? []),
   );
   const last = rounds.at(-1) as PolishRound;
-  // The change he asked for after he approved: his words are its round.
-  if (before?.approved && rounds.length > 1 && last.stop === "asked" && last.cause) {
+  // The change he asked for once he had approved: his words are its round.
+  if (words && rounds.length > 1 && last.stop === "asked" && last.cause) {
     return strangers(place, last, scenes, drawn);
   }
   // The round an accepted submit stood on is done with, and may hold his words alone.
-  const lacking = rounds.slice(before ? 1 : 0).flatMap((r) => gaps(place, r, scenes, drawn));
+  const lacking = rounds
+    .slice(before === undefined ? 0 : 1)
+    .flatMap((r) => gaps(place, r, scenes, drawn));
   if (lacking.length > 0 || first) return lacking;
   const { judged } =
     (step === "film" && from === 0 && stood(journal, slug, "critique").at(-1)) || {};
@@ -611,12 +634,12 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   const wish = before !== undefined && !whole(place, start);
   if (rounds.length === 1) {
     const path = roundFile(place, from + 1);
-    if (wish) return [refused(path, afterWords(place, from + 1, before.approved === true))];
+    if (wish) return [refused(path, afterWords(place, from + 1, words))];
     const why = before === undefined ? "a first try" : "it again without a new round";
     const message =
       `${path} is missing: the weakest moments of round ${from} were not redone, and the owner is ` +
       `never shown ${why}. Next: ${nextRound(place, start)}` +
-      (before?.approved
+      (words
         ? `. Or, if he asked for the change himself, write only his words: ${askedLike(from + 1)}`
         : start.stop === "asked"
           ? ". If he wants to see it now, tell him where the video lies; the gate opens after one round"
@@ -648,11 +671,11 @@ const judge = (place: PolishPlace, n: number) =>
   "three weakest moments";
 
 /** Why round `n` is wanted after one of the owner's words alone, which named nothing to redo. */
-function afterWords(place: PolishPlace, n: number, approved: boolean): string {
+function afterWords(place: PolishPlace, n: number, words: boolean): string {
   const why =
     `${roundFile(place, n)} is missing: round ${n - 1} was sent on already, and what changed ` +
     "since needs a round of its own. Next: ";
-  return approved
+  return words
     ? `${why}change what the owner asked for; run ${make(place, ["<scene>"])}; then write only his ` +
         `words: ${askedLike(n)}. If he asked for nothing, then ${judge(place, n)}`
     : `${why}${judge(place, n)}. One entry of each, filled in: ` +
@@ -694,7 +717,7 @@ export function keepPolish(journal: Journal, { slug, dir }: Of, step: string): v
   const place = PLACES[step];
   const inputs: Inputs = {};
   if (place) {
-    const { rounds } = readRounds(dir, place, answers(journal, slug, place)?.round ?? 0);
+    const { rounds } = readRounds(dir, place, answers(journal, slug, place) ?? 0);
     const last = rounds.at(-1);
     if (last) inputs.round = String(last.round);
     if (step === "critique" && rounds[0]) inputs.judged = JSON.stringify(rounds[0]);
