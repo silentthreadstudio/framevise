@@ -132,10 +132,10 @@ const NOT_AN_INPUT =
 /** A file whose text can have a picture drawn: pages, styles, scripts, drawings, data, playlists. */
 export const DRAWS = /\.(html?|css|[cm]?[jt]sx?|svg|json|gltf|m3u8?|mpd|ffconcat)$/i;
 /**
- * A written note of a review: never part of the film, whatever a page names. The critique's judgement
- * is one, written of a check report, and would make that report old if it counted.
+ * What a review writes: never part of the film, whatever a page names. The critique's judgement and
+ * each polish round are written of a check report, and would make that report old if they counted.
  */
-const REVIEW = /^critique\/.*\.(md|txt)$/i;
+const REVIEW = /^critique\/(.*\.(md|txt)|rounds\/(animatic|beat|film)\/\d+\.json)$/i;
 export interface FilmState {
   /** One hash over the path and bytes of every file counted, and the target of every link. */
   fingerprint: string;

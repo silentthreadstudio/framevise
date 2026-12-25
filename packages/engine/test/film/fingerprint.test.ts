@@ -135,6 +135,34 @@ describe("the film's fingerprint", () => {
     assert.equal(await print(dir), named);
   });
 
+  test("never counts a polish round, and still counts what lies beside one", async () => {
+    const dir = folder("rounds");
+    put(dir, "beats/b1/move.js", "one");
+    put(dir, "beats/b1/look/look.css", "one");
+    const before = await print(dir);
+    for (const place of ["animatic", "beat", "film"]) {
+      put(dir, `critique/rounds/${place}/0.json`, "{}");
+      put(dir, `critique/rounds/${place}/12.json`, "{}");
+    }
+    assert.equal(await print(dir), before);
+    let last = before;
+    for (const path of [
+      "critique/rounds/film/notes.json",
+      "critique/rounds/other/0.json",
+      "critique/rounds/film/sheets/0.json",
+      "critique/rounds/0.json",
+      "critique/film/0.json",
+      "beats/b1/16x9.html",
+      "beats/b1/move.js",
+      "beats/b1/look/look.css",
+    ]) {
+      put(dir, path, "changed");
+      const now = await print(dir);
+      assert.notEqual(now, last, path);
+      last = now;
+    }
+  });
+
   test("never counts vim's test file, kate's swap file or a .bak file no file names", async () => {
     const dir = folder("editors");
     const before = await print(dir);
