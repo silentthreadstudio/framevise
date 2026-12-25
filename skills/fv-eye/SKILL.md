@@ -75,7 +75,8 @@ as many as it needs (step 8). `<place>` is `animatic`, `beat` or `film`.
 - **Listen to the feeling before the points.** Viewers put films in the right order, but are too kind about each one.
   With a good film beside yours, ask one viewer for the order and the one reason that decides. While the other film comes
   first, that reason is your next weak moment, also when every part has 8.
-- **The last round of the film gets two new viewers,** each alone. Write down the lower score of each part.
+- **The last round of the film gets two new viewers,** each alone. Write down the lower score of each part. The three
+  moments: first those that both name, then the one with the larger effect on the feeling.
 - The fields: [polish rounds](../fv-directing/references/commands.md#polish-rounds).
 
 ## 3. Redo a moment
@@ -94,7 +95,8 @@ as many as it needs (step 8). `<place>` is `animatic`, `beat` or `film`.
 ## 4. When a part does not rise
 
 - **The feeling is only "nice", "relief" or "some trust":** no polish helps, the story must change (scorecard, "Clear and
-  correct").
+  correct"). Do not wait for `"no gain"`, which needs two rounds: ask the user now, in one question, whether to go back
+  to the storyboard.
 - **The same moment is weak after two repairs:** throw it away. The idea of it is wrong, not its timing.
 - **Two rounds without gain:** stop polishing. The cause lies in an earlier step; write that step into `cause`:
   argument `concept` · transitions, shapes, a missing quiet `script` · look, reading `styleframes` · animation `beat`.

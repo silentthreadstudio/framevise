@@ -2,9 +2,8 @@
 
 ## Ask for the wish, not for the mark
 
-After a storyboard or an animatic ask two things, in this order:
-1. "What happened?" It tells you if the film is clear.
-2. "Do you want to see this finished?" It tells you if they want it.
+Ask one question. After a storyboard: "What happens in it, in your words?" It tells you if the film is clear. After an
+animatic: "Do you want to see this one finished?" It tells you if they want it.
 
 **"Good" and "fine" are not a yes to finishing.** The film is clear, and it has not won them. Films that got only "good"
 were often stopped later, after more work; the ones that made somebody laugh or want more were finished.
