@@ -3,7 +3,7 @@ name: fv-frame
 description: Composes each picture of a framevise film around one large idea, with few words that act as things, one accent colour and one highlight. Use when planning views, writing text on screen, or when a frame looks like a page or a dashboard. Not for camera moves, light or the film's palette as a whole.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # One strong picture, few words
@@ -11,60 +11,41 @@ metadata:
 A page lets the reader choose. A film's picture is soon gone, so it must choose for the viewer. This
 is about each picture; how many a story needs is in `fv-plot`.
 
-**Marks.** These rules come from one person's films. CONFIRMED: he said it. PROPOSED: films he
-approved do it, and the rule is our reading of why. TO TEST: no approved film proves it. *Craft*:
-use it for anyone. *Taste*: offer it, and let the user choose. Advice with no mark is ours and
-untested. A number is one case that worked, in a picture 1080 px wide: take the reason, and work out
-your own number.
-
 ## Rules
 
-1. **One idea on screen at a time, and it is big.** PROPOSED, craft. With two, the viewer starts
-   both and finishes neither.
-2. **Text is an object in the scene.** PROPOSED, craft for a title. It lands, is cut, becomes
-   something, so it is no label. Keep captions quiet: they serve the voice.
-3. **Words enter from behind an edge.** PROPOSED, taste. They come out of a slot; a fade comes from
-   nowhere. Worked, for large words in a paper film: 0.55 s in, 0.30 s out. For an interface,
-   quicker: 0.36 s for a word.
-4. **One accent colour, and it means one thing.** CONFIRMED in spirit, craft. Then the colour itself
-   says "look, this again". A shape too: one ring for customers, money and zeros confused people
-   (PROPOSED).
-5. **Highlight one thing at a time in any interface.** PROPOSED, craft. Dim the rest. The viewer
-   does not know the screen as you do.
-6. **Design one real screen with real content before animating it.** PROPOSED, craft. Real names are
-   longer than stand-ins, and break the layout late. A drawn device has to be believed: real menus
-   and states, a keyboard that types, a clock and dates that agree:
-   [interfaces](references/interface.md). Open it before you draw any screen.
-7. **Nothing readable under 40 px** at 1080 wide. PROPOSED, craft. On a phone it is a grey line. If
-   `film.json` has a higher floor, keep that.
+1. **Must: one idea on screen at a time, and it is big.** With two, the viewer starts both and finishes
+   neither. It fills about half of the frame's width, or more.
+2. **Good: text is an object in the scene.** It lands, is cut, becomes something. Captions stay quiet:
+   they serve the voice.
+3. **Must: text never crosses text, and no line, edge or moving thing crosses a word,** in any frame.
+   Look at the first, the middle and the last frame of every text at full size.
+4. **Try: words enter from behind an edge,** a slot or a fold, not by a fade. Large words in a paper film:
+   0.55 s in, 0.30 s out. A word in an interface: 0.36 s.
+5. **Must: one accent colour, and it means one thing.** Then the colour itself says "look, this again". A
+   shape too: one ring for customers, money and zeros confused people.
+6. **Must: one thing lit at a time in any interface.** Dim the rest: the viewer does not know the screen as
+   you do.
+7. **Must: one real screen with real content before animating it.** Real names are longer than stand-ins and
+   break the layout late. Open [interfaces](references/interface.md) before you draw any screen.
+8. **Must: nothing to be read under 40 px** at 1080 wide. On a phone it is a grey line. A higher floor in
+   `film.json` wins.
 
-**Size follows from what the picture has to do**
-- The words are the picture: a typed command at 176 px; one amount of money at 344 px, stretched to
-  1.5 times its height.
-- The words close the film: a name at 250 px over a line at 76 px.
-- The picture is huge: a title at only 58 px.
+**Size follows from what the picture has to do,** in films that worked: a typed command that is the picture,
+176 px; one amount of money, 344 px; a closing name, 250 px over a line of 76 px; a title over a huge
+picture, only 58 px.
 
-## Building a picture
+**In layers.** Far, middle, near: a place and not a surface. Each nearer step a little larger, its shadow
+wider; in cut paper 2.8 % and 16 px of blur. Far layers paler, nearer to the air's colour (`fv-light`).
 
-PROPOSED, craft: films he approved are built so. The rules are our reading.
-- **In layers.** Far, middle, near, so that there is a place and not a surface. Each step nearer is
-  a little larger, and its shadow wider. Worked, in cut paper: 2.8 % larger and 16 px more blur a
-  step.
-- **Letters.** A normal font where words are read. Draw letters from strokes only where they must
-  move or turn into something.
-
-- **What did not happen.** TO TEST: first show the thing that was ready for it. Hold on the sign
-  that should have changed and does not, in silence; then the ready thing is put away.
-
-TO TEST: far layers paler, nearer to the sky's colour; three are enough to start with. One picture
-built from sky to texture, with code: [roofs at night](../fv-light/references/night.md).
+**What did not happen** can be shown: first the thing that was ready for it. Hold on the sign that should
+have changed and does not, in silence; then the ready thing is put away.
 
 ## What failed, and what cured it
 
 | Fault | What the viewer feels | Cure |
 |---|---|---|
 | The accent colour as the whole background, with black bars | strange | quiet page, deep objects; the accent only for light and the live value |
-| Charts shown whole, in a frame | could be much better | a close view of each, data that rebuilds itself, one highlight |
+| Charts shown whole, in a frame | could be better | a close view of each, data that rebuilds itself, one highlight |
 | All dark; then one strong colour everywhere | stiff; then hard to read | one calm wall, a darker floor, the warm colour only as light |
 | A name on a card with boxes | ugly, foreign to the film | no card: the name was sewn into the wall |
 

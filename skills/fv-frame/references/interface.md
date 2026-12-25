@@ -1,7 +1,6 @@
 # Interfaces that people believe
 
-Everybody uses a screen for hours a day, so everybody sees what is wrong with a drawn one, and then stops believing the
-film. PROPOSED, from one approved sketch, not yet a film: the rules are our reading. The numbers are ours, TO TEST.
+Everybody uses a screen for hours a day, so everybody sees what is wrong with a drawn one, and stops believing the film.
 
 **Whose screen is it?**
 - *The person's own product:* the real screen, captured or rebuilt exactly, with its real words. Invent no feature.
@@ -25,7 +24,7 @@ film. PROPOSED, from one approved sketch, not yet a film: the rules are our read
 7. **Real speed, then a rest.** A finger holds about half a second before a menu comes. People stop between words. Then the
    film may look closer, or cut a wait, but not slow the machine down.
 
-**Only a part is shown.** For the film one thing on this screen matters (`fv-frame` 5). Come close, dim the rest, and
+**Only a part is shown.** For the film one thing on this screen matters (`fv-frame` 6). Come close, dim the rest, and
 keep it alive but quiet. The full screen is seen once, so that people know where they are.
 
 ## One list for all screens
@@ -61,10 +60,9 @@ const longPress = (t, at, hold = 0.5) => ({ press: Math.min(1, Math.max(0, (t - 
 
 ## Check
 
-- Stop at any frame and read it as the owner of that phone: the time, the last row, the battery. Is there a frame that could
-  not be?
-- Lay both devices beside each other at one second. Do they tell the same evening?
-- Every word is read by somebody: names, times, small print. An invented name is said to be invented. A small text that
-  nobody has to read is declared (`glanceAreas`, in `fv-styleframes`).
+- Stop at any frame and read it as the owner of that phone: time, last row, battery. Could it be?
+- Both devices beside each other at one second: the same evening?
+- An invented name is said to be invented. Small text that nobody has to read is declared (`glanceAreas`, in
+  `fv-styleframes`).
 - Ask a stranger: "What can you do on this screen?" They name an app: change the design. They cannot say: a control is
   missing.
