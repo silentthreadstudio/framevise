@@ -191,7 +191,21 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   another order, or a new format, goes back the same way: `{{profile.cli.name}} submit film`, then render and
   assemble, submit it again and open the gate. A film approved before hashes were kept opens with the same command.
   A cue moved or a beat trimmed does not bring the grey film's approval back, and a measurement added brings none
-  back.
+  back. Nor does writing the look down after the owner picked it from the stills.
+- Going back a step has no command of its own: change what that step left, then submit it. Its approval opens again,
+  it is the current step, and its renders run there. Leave `--option` out of this first submit: it exits 4 for the
+  offer or the old pictures, which keeps the step open. An offer that is complete would wait for the owner at once,
+  and nothing can be drawn while it waits. Draw, then submit with every `--option` and open the gate.
+
+  | What failed | Change first | Then |
+  | --- | --- | --- |
+  | the animatic, for its story | `concepts.md`, with the reason | `submit concept`, draw the new storyboard |
+  | the style frames, for the moment itself | the scene in `beats/` | `submit script`, render, mix and assemble |
+  | the motion test, for its look | `looks/` and the times in `styleframes/plan.json` | `submit styleframes`, render the stills |
+
+  The research and the look have no approval in a new film, so `next` does not ask for them again: after a new pick,
+  write the look down again at the motion test. A film made before the look was picked from stills keeps its own
+  order, with an approval of the research and one of the look.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, link, status: "pending"}`. `link` opens the gate in the desktop app, `url` in a browser; give
   `url` to the owner only.
